@@ -261,6 +261,79 @@ export function pathPlanFromMenu(menu: StartMenu, width: number, freePlan: boole
 }
 
 /**
+ * Intent first (Task 8 review): a plan written again with the person's own paths, and how many of them came over as nothing because
+ * every own word in them was already carried (a true duplicate: the same words are sent once). Room never leaves one out.
+ */
+export type PathPlanCarried = Readonly<{ plan: PathPlan; leftOut: number }>;
+
+/**
+ * Intent first (plan 2026-12-21, Task 8 review, rounds 1 to 3; the controller's ruling "what the person typed is kept, but never by
+ * breaking the plan's own rules"): the plan of a menu written again (`fresh`) with what the person typed on the old plan carried
+ * over, as paths of their own:
+ *  - a path of their own words, or one whose words they rewrote, comes as one path with those words (its own words are its
+ *    viewpoints; a rewritten path of the AI's viewpoints becomes its rewritten question as their words, those viewpoints belonging
+ *    to the old menu); their own words typed into a path of the AI's come as one path of their own (one in its own words; more,
+ *    joined);
+ *  - each own text once, as Start sends it (`own_text`; the server takes the same own words once in a Start): a path whose own
+ *    words were all carried already comes as nothing (counted in `leftOut`); one with some left keeps those;
+ *  - in the person's order and where they were, as the plan's own rules keep them: those on the list stay on it while How wide
+ *    holds them (the rest go to the front of "+ N more", as a path swapped off the list does), those in "+ N more" stay there; no
+ *    count bounds "+ N more" (it is never sent at Start), so room never leaves one out;
+ *  - the new menu's paths fill what is left of the list; one asking the words of a carried path on the list goes to "+ N more"
+ *    beside the others (the person's own path stays chosen; a menu path off the list is never sent).
+ * What names the old menu's paths (picks, combines, links, the selection, suggestions applied, Undo) cannot carry and goes. New keys
+ * from the plan's own counter, so no key of the old plan is met again.
+ */
+export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCarried {
+  const keys = keyCounter(Math.max(fresh.nextKey, old.nextKey));
+  const same = (words: string): string => words.trim();
+  /** Own texts already carried, as Start sends them. */
+  const sent = new Set<string>();
+  let leftOut = 0;
+  const ownOf = (question: string): PlanViewpoint => ({ key: keys.own(), source: { kind: "OWN" }, title: null, question, angleId: null });
+  const carried = (listed: PlanPath): PlanPath | null => {
+    const seen = adopted(listed);
+    // Linked paths whose words an AI is writing over the person's own: theirs are what they typed.
+    const theirs = seen.wording === "WRITING" ? seen.linked?.own : undefined;
+    const path: PlanPath = theirs === undefined ? seen : { ...seen, title: theirs.title, question: theirs.question, wording: "PERSON" };
+    const typed = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN");
+    const rewritten = path.wording === "PERSON";
+    if (typed.length === 0 && !rewritten) return null;
+    const left = typed.filter((viewpoint) => !sent.has(same(viewpoint.question))).map((viewpoint) => ({ ...viewpoint, key: keys.own() }));
+    let made: PlanPath | null = null;
+    if (rewritten) {
+      const own = left.length > 0 ? left : sent.has(same(path.question)) || same(path.question).length === 0 ? [] : [ownOf(path.question)];
+      if (own.length > 0) made = { ...madePath(keys.next()), title: path.title, question: path.question, viewpoints: own, wording: "PERSON", tag: "ADDED_BY_YOU" };
+    } else if (left.length === 1) {
+      made = inOwnWords(madePath(keys.next()), left[0]!);
+    } else if (left.length > 1) {
+      const words = joinedPathWords(left.map((viewpoint) => ({ title: viewpointTitle(viewpoint), question: viewpoint.question })));
+      made = { ...madePath(keys.next()), ...words, viewpoints: left, wording: "PERSON", tag: "ADDED_BY_YOU" };
+    }
+    if (made === null) {
+      leftOut += 1;
+      return null;
+    }
+    for (const viewpoint of made.viewpoints) sent.add(same(viewpoint.question));
+    return made;
+  };
+  const fromList = old.paths.map(carried).filter((path): path is PlanPath => path !== null);
+  const fromMore = old.more.map(carried).filter((path): path is PlanPath => path !== null);
+  if (fromList.length === 0 && fromMore.length === 0) return { plan: fresh, leftOut };
+  const onList = fromList.slice(0, fresh.width);
+  const asked = new Set(onList.map((path) => same(path.question)));
+  const menuFirst = fresh.paths.filter((path) => !asked.has(same(path.question)));
+  const menuAsked = fresh.paths.filter((path) => asked.has(same(path.question)));
+  const room = Math.max(0, fresh.width - onList.length);
+  const plan: PathPlan = {
+    ...fresh, paths: [...onList, ...menuFirst.slice(0, room)],
+    more: [...fromList.slice(fresh.width), ...fromMore, ...[...menuFirst.slice(room), ...menuAsked].map(intoMore), ...fresh.more],
+    nextKey: keys.value
+  };
+  return { plan, leftOut };
+}
+
+/**
  * The angle kinds whose paths speak to what the person will do with the answer, most practical first: what to actually do
  * (PRACTICAL), then what the person is worried about or trying to decide (ASKER_WORRY).
  */

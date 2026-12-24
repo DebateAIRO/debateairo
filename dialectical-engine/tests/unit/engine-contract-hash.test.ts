@@ -68,6 +68,8 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "ask.clarify.v3",
   // The clarifying call's version 4 (the form of address), on its own sealed list after version 3.
   "ask.clarify.v4",
+  // Intent first (plan 2026-12-21, Task 2): version 5 (the outcome question), last on the same list.
+  "ask.clarify.v5",
   // R22 report 2 (decision 26): the writer who may ask once, the later version's, the checker of "every path in the material".
   "report.answer.v3", "report.answer.later.v3", "report.answer-check.v3",
   // The owner put back the v3 writer's lost first sentence.
@@ -123,7 +125,25 @@ const ENGINE_SEALED_IDS: readonly string[] = ["verdict.investigate.v1", "verdict
   "report.graphic.v1",
   // The report's story v4: version 3's words, with a short answer that gives the conclusion alone. Its check stays version 3's; the v3
   // writer stays sealed, unused.
-  "report.story.v4"];
+  "report.story.v4",
+  // Intent first, part 2 (each path settles one thing; drafted 2026-12-21 in the approved design), one block, last: the start list
+  // writers of a result debate, the path opening (plain and sources, unknown then resolved), the round-1 support and attack (plain,
+  // consideration, sources, consideration with sources, each unknown then resolved), the dig planner for a path and the two page
+  // readers, then the answer so far that says what the path settles and its check.
+  "start.list.result.v1",
+  "judge.path-root.result.unknown.v1", "judge.path-root.result.resolved.v1", "judge.path-root.result.unknown.sources.v1",
+  "judge.path-root.result.resolved.sources.v1",
+  "judge.support.result.unknown.length.v1", "judge.support.result.resolved.length.v1", "judge.support.result.consideration.unknown.length.v1", "judge.support.result.consideration.resolved.length.v1",
+  "judge.support.result.unknown.sources.v1", "judge.support.result.resolved.sources.v1", "judge.support.result.consideration.unknown.sources.v1", "judge.support.result.consideration.resolved.sources.v1",
+  "judge.attack.result.unknown.length.v1", "judge.attack.result.resolved.length.v1", "judge.attack.result.consideration.unknown.length.v1", "judge.attack.result.consideration.resolved.length.v1",
+  "judge.attack.result.unknown.sources.v1", "judge.attack.result.resolved.sources.v1", "judge.attack.result.consideration.unknown.sources.v1", "judge.attack.result.consideration.resolved.sources.v1",
+  "web.plan-dig.result.v1", "web.read-all.result.v1", "web.read-top.result.v1",
+  "path.outcome.result.v1", "path.outcome-check.result.v1",
+  // The end game, stage 1: the answer's writer (also after a dig), its check, its attack, its repair (also after a dig); then the first
+  // debate's story, the report's four answers and its check, told the end game is there.
+  "end-game.write.v1", "end-game.write.after-dig.v1", "end-game.check.v1", "end-game.attack.v1", "end-game.repair.v1", "end-game.repair.after-dig.v1",
+  "story.paths.end-game.v1", "report.answer.end-game.v1", "report.answer.follow-ups.end-game.v1", "report.answer.later.end-game.v1",
+  "report.answer.later.follow-ups.end-game.v1", "report.answer-check.end-game.v1"];
 
 /**
  * R1d's seal: sha256 of the header text alone, no trailing newline. Printed once with
@@ -173,8 +193,21 @@ const R1D_ENGINE_CONTRACT_HASH = "b98a45d5933d82205d5c6514082d4151bfb8f3f45b3677
 // + story.paths.v7, last: the first debate's story, told that no text of its short version opens with a label for its own part
 // (ef084912e9db12653e5fd9c0abc192f4751823d1430ed11df49ee17d8afa28ef, history). Then + report.graphic.v1, last: the report PDF's graphics
 // (78f92aafe59ddc44410d829923f714572e92dc0acf700ff1a20f3eb3cd131b27, history). Then + report.story.v4, last: the report's story, whose short
-// answer gives the conclusion alone.
-const ENGINE_CONTRACT_HASH_SEALED = "d43af2b91bd3386155ae5b413d02718c0ddfcb1a4a657024b37194f1402c8fd2";
+// answer gives the conclusion alone (d43af2b91bd3386155ae5b413d02718c0ddfcb1a4a657024b37194f1402c8fd2, history). Intent first (plan
+// 2026-12-21, Task 2): + ask.clarify.v5 (the outcome question), last on the clarifying call's own list, right after ask.clarify.v4
+// (ca6e04c03146c4476e9707a724a1691f61b66ead304e4b446a72cbe1ec843278, part 1 alone, history). Then intent first, part 2,
+// one block, last: a result debate's start list writer, its path opening and round-1 support and attack (20), the dig planner for a
+// path and the two page readers, and the answer so far that says what the path settles with its check
+// (2f8249c6a07b3019637d0eb004db45198ab02f39665426afd91f47877ab81296, part 2 alone, history). Then + the result's
+// fourteen, last (intent first, part 3a): result.build.v1, result.test.v1, result.repair.v1, and the answer's, its check's, the update's,
+// its check's and the story's variants told of the result (b63c545ef320d0688187cab265c96d9022f4332aeca327f96f512cfe847c76f8, parts 2 and
+// 3a without part 1, history). Parts 1, 2 and 3a joined: all of the above (86fa7ae359b7d25a1628bb12126089d61b78679b1d93a624f8e4b19b33566104, history). Integration step 1, fix B:
+// result.repair.v1's reply form names only what its instruction names ("Still argued"; the "Not argued in this debate" clause taken out),
+// its id kept, since it is new on this branch and shipped nowhere (8b000afd05a694ce1db40842ed3060b149c63c623de26af326032a175a086311, history).
+// Then + the end game's twelve, last (design 2026-12-22, stage 1): nothing before them moved (tests/unit/end-game-prompts.test.ts)
+// (26fb5eaf3bd6ebb0c9d7511d029c9fd3bf8a58fc6c1ae755b2ee216139c1a02c, history). Then - the result's fourteen (stage 1, Task 12): the end game
+// took their place, and no other contract moved (tests/unit/end-game-report.test.ts).
+const ENGINE_CONTRACT_HASH_SEALED = "64c08702651a7267c9d69405b2b5c23629ac21ca1a91023d01259cfde88b553e";
 const SELECT = "SELECT value_json FROM register.register_row WHERE register_version=$1 AND row_key=$2";
 const runtime = { nodeVersion: "v26.8.2", pnpmVersion: "11.20.0", sourceRevision: "a".repeat(40), sourceTree: "b".repeat(40),
   operatorSha256: "c".repeat(64), observedAt: "2026-10-16T12:00:00.000Z" };

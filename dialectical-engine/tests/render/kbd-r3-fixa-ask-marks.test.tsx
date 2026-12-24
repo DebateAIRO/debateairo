@@ -6,8 +6,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  warmCrisisCheck, type AskClarifyResponse, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
-  type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse, type StartStepRoom
+  warmCrisisCheck, type AskClarifyResponse, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
+  type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse, type StartStepRoom
 } from "@debateai/contract";
 
 /*
@@ -16,6 +16,7 @@ import {
  * mark on the rendered page, on the step's own root, in every state. The site-updated banner, when it comes mid-session,
  * takes no mark: the mark staying where it was keeps focus where the skip link put it. Made-up words only.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -26,6 +27,7 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   asked: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -69,6 +71,10 @@ vi.mock("@/lib/api", () => ({
       server.asked.push(input.question_line);
       return server.clarifyAnswer(input.question_line);
     },
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent });
+    }),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       abortable(signal, reject);
       server.lists.push({ input, onEvent });
@@ -130,7 +136,8 @@ async function focusWindow(): Promise<void> {
   await settle();
 }
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK: StartCheckEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 
@@ -171,6 +178,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.asked = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -238,7 +246,6 @@ const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElemen
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const banner = (): HTMLElement | null => [...host!.querySelectorAll<HTMLElement>("[role='status']")]
   .find((region) => region.textContent?.includes(UPDATED)) ?? null;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
@@ -249,16 +256,18 @@ async function emit(...events: StartListsEvent[]): Promise<void> {
   await settle();
 }
 
-async function toReady(): Promise<void> {
-  await emit(CHECK, list(1), list(2), cut(2));
-  await act(async () => { server.merges.at(-1)!.answer({ source: "AI", menu: signedMenu(NUCLEAR_MENU) }); });
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
   await settle();
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
-  await click(remove!);
+/** After Next: the check passes, "Show me the paths" asks the lists (Task 7), and the menu lands. */
+async function toReady(): Promise<void> {
+  await emitCheck(CHECK, DONE);
+  await click(buttonNamed(CATALOG["v4.read.showPaths"]!, host!)!);
+  await emit(list(1), list(2), cut(2));
+  await act(async () => { server.merges.at(-1)!.answer({ source: "AI", menu: signedMenu(NUCLEAR_MENU) }); });
+  await settle();
 }
 
 const marks = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("#page-content")];

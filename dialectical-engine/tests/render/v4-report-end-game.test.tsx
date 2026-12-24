@@ -1,0 +1,260 @@
+// @vitest-environment jsdom
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { InvestigationReportsSchema, type CorrectedEndGame, type EndGame, type InvestigationReports } from "../../packages/contract/src/index.js";
+import { reportVersionBody } from "../../tools/v4-mock-api/rewrite-seed.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
+import { skipsALevel } from "../support/heading-order.js";
+import { CATALOG, harness, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
+
+const reports = vi.hoisted(() => ({
+  load: (async () => null) as (runId: string) => Promise<unknown>,
+  /** The question's language the page's read carries (undefined: none). */
+  language: undefined as string | undefined
+}));
+vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
+vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
+vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
+vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
+vi.mock("@/lib/v4/load", async (original) => {
+  const base = (await import("./v4-debate-harness.js")).loadMock(await original());
+  return {
+    ...base,
+    loadV4: async (id: string) => {
+      const served = await base.loadV4(id);
+      if (served.kind !== "SERVED") return served;
+      return { ...served, ...(reports.language === undefined ? {} : { language: reports.language }) };
+    },
+    loadInvestigation: (runId: string) => reports.load(runId)
+  };
+});
+vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
+vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
+vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
+
+/*
+ * The end game on the owner's report page: the thing the person asked for opens the report, whole (a report never folds), then what could
+ * still change it, why this version with the report's own text, what was set aside, the paths, the story and the sources. A version whose
+ * page the team corrected shows their plain lines and says so; one with no thing but the advice line shows today's report with the warning
+ * above its answer; any other version is today's report. Each version is drawn by what it holds itself. Made-up words only.
+ */
+const RECIPE = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+const HEALTH = END_GAME_SCENES.find((scene) => scene.key === "FREE_HEALTH")!.endGame;
+const HEBREW = END_GAME_SCENES.find((scene) => scene.key === "HEBREW")!.endGame;
+type Holds = Readonly<{ end_game?: EndGame | CorrectedEndGame; advice_line?: true }>;
+
+function versionOf(version: number, holds: Holds, at = "2026-12-20T18:40:00.000Z"): Record<string, unknown> {
+  return { ...reportVersionBody({ version, closedAt: at, writtenAt: at }), ...holds };
+}
+function investigation(runId: string, ...versions: readonly Holds[]): InvestigationReports {
+  return InvestigationReportsSchema.parse({
+    investigation_id: "55555555-5555-4555-8555-555555555555", root_run_id: runId, state: "CLOSED", digs: 0, current: versions.length,
+    versions: versions.map((holds, at) => versionOf(at + 1, holds))
+  });
+}
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+async function mountReport(runId: string): Promise<HTMLDivElement> {
+  const { V4ReportClient } = await import("../../apps/ui/components/v4/V4ReportClient.js");
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root?.render(<V4ReportClient id={runId} locale="en" initialLevel="background" catalog={CATALOG} newDebateCatalog={{}} />));
+  await settle();
+  return host;
+}
+/** The current version of a debate's report, as the owner's page draws it. */
+async function report(...versions: readonly Holds[]): Promise<HTMLElement> {
+  await unmountReport();
+  const runId = crypto.randomUUID();
+  reports.load = vi.fn(async () => investigation(runId, ...versions));
+  return (await mountReport(runId)).querySelector<HTMLElement>("[data-report-version-body]")!;
+}
+async function unmountReport(): Promise<void> {
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+}
+const flat = (node: Element | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
+const rows = (within: ParentNode): HTMLElement[] => [...within.querySelectorAll<HTMLElement>("[data-end-game-row]")];
+const follows = (first: Node, second: Node): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+/** React's own ids differ from one mount to the next; the run id is the test's. */
+const still = (markup: string, runId: string): string => markup.replaceAll(runId, "RUN").replace(/«r[0-9a-z]+»|:r[0-9a-z]+:|_r_[0-9a-z]+_/gu, "ID");
+/** The report's parts by name, in the order the page holds them. */
+function sectionOrder(body: HTMLElement): string[] {
+  const parts: [string, Element][] = [];
+  const add = (name: string, element: Element | null) => { if (element !== null) parts.push([name, element]); };
+  add("You asked for", body.querySelector("[data-end-game-asked]"));
+  add("end game", body.querySelector("section[data-end-game]"));
+  for (const heading of body.querySelectorAll("[data-end-game-details] h2")) add(flat(heading), heading);
+  add("paths", body.querySelector("#rp-paths"));
+  add("story", body.querySelector("#rp-story"));
+  add("sources", body.querySelector("#rp-sources"));
+  return parts.sort(([, a], [, b]) => (follows(a, b) ? -1 : 1)).map(([name]) => name);
+}
+const openItem = (body: HTMLElement, words: string): string =>
+  flat([...body.querySelectorAll("[data-end-game-open]")].find((one) => flat(one).startsWith(words)));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-21T09:00:00.000Z"));
+  resetHarness();
+  reports.language = undefined;
+  reports.load = async () => null;
+  window.history.replaceState(null, "", "/");
+});
+afterEach(async () => {
+  await unmountReport();
+  await unmountMap().catch(() => undefined);
+  vi.useRealTimers();
+});
+
+describe("a report whose answer is the thing asked for", () => {
+  it("opens with it, in the debate page's order, whole: no fold and no \"Show all\"", async () => {
+    const body = await report({ end_game: RECIPE });
+    expect(sectionOrder(body)).toEqual(["You asked for", "end game", "What could still change it", "Why this version", "Set aside, and why", "paths", "story", "sources"]);
+    const card = body.querySelector("section[data-end-game]")!;
+    expect(rows(card)).toHaveLength(31);
+    expect([...body.querySelectorAll("button")].map(flat)).not.toContain("Show all");
+    expect(card.querySelector("button")).toBeNull();
+    // Under the question, in the cover, where the short answer stood.
+    expect(card.closest(".rp-cov")).toBe(body.querySelector("section#rp-answer .rp-cov"));
+    expect(follows(body.querySelector("#v4-report-title")!, body.querySelector("[data-end-game-asked]")!)).toBe(true);
+    expect(flat(card.querySelector("h2"))).toBe(RECIPE.title);
+    expect(card.textContent).not.toContain(ADVICE);
+    // No report says that a dig of its reader wrote it.
+    expect(flat(body)).not.toContain(CATALOG["v4.endGame.updatedAfterDig"]);
+    expect(skipsALevel(body)).toBe(false);
+  });
+
+  it("the report's own text stands with \"Why this version\", its short answer with the story after the paths", async () => {
+    const body = await report({ end_game: RECIPE });
+    const why = [...body.querySelectorAll("[data-end-game-details] section")].find((one) => flat(one.querySelector("h2")) === "Why this version")!;
+    const own = reportVersionBody({ version: 1, closedAt: "2026-12-20T18:40:00.000Z", writtenAt: "2026-12-20T18:40:00.000Z" }) as
+      { answer: { segments: string[] }; story: { short_answer: string } };
+    expect(flat(why)).toContain(RECIPE.reasons.why_this_version);
+    expect(flat(why.querySelector("[data-report-answer-text]"))).toContain(own.answer.segments[0]);
+    expect(body.querySelectorAll("[data-report-answer-text]")).toHaveLength(1);
+    const story = body.querySelector("#rp-story")!;
+    expect(flat(story.querySelector("h2"))).toBe(CATALOG["v4.report.fullStoryHeading"]);
+    expect(flat(story)).toContain(own.story.short_answer);
+    expect(flat(body.querySelector(".rp-cov"))).not.toContain(own.story.short_answer);
+    expect(follows(story, body.querySelector("#rp-change")!)).toBe(true);
+  });
+
+  it("each open point keeps its label, also one the answer left out", async () => {
+    const body = await report({ end_game: RECIPE });
+    expect(openItem(body, "A starter gives a longer shelf life")).toContain("Settled in the debate, not in the answer");
+    expect(openItem(body, "A glaze of almonds")).toContain("Found in the debate, not used in the answer");
+    expect(openItem(body, "Whether a hand mixer")).toContain("Not checked in this debate");
+  });
+
+  it("the page's own list of parts names them, each with its place", async () => {
+    const body = await report({ end_game: RECIPE });
+    const links = [...body.ownerDocument.querySelectorAll<HTMLAnchorElement>("nav.rp-toc a")];
+    expect(links.slice(0, 6).map(flat)).toEqual([CATALOG["v4.investigation.heading.answer"], "What could still change it", "Why this version", "Set aside, and why",
+      CATALOG["v4.investigation.heading.paths"], CATALOG["v4.report.fullStoryHeading"]]);
+    for (const link of links) expect(document.getElementById(link.getAttribute("href")!.slice(1)), link.href).not.toBeNull();
+  });
+
+  it("a question that could harm opens with the warning", async () => {
+    const card = (await report({ end_game: HEALTH })).querySelector("section[data-end-game]")!;
+    expect(flat(card.firstElementChild)).toBe(ADVICE);
+    expect(flat(card)).toContain(CATALOG["v4.result.ownKnowledge"]);
+  });
+
+  it("Hebrew: every line in the debate's language, read right to left, `500 g` one left-to-right piece", async () => {
+    reports.language = "he";
+    const card = (await report({ end_game: HEBREW })).querySelector("section[data-end-game]")!;
+    const lines = [...card.querySelectorAll("li.m4ResultLine")];
+    expect(lines).toHaveLength(HEBREW.parts.flatMap((part) => part.lines).length);
+    for (const line of lines) expect(line.getAttribute("dir")).toBe("rtl");
+    expect(flat(lines[0])).toBe("500 g קמח");
+    expect([...lines[0]!.querySelectorAll("bdi[dir=ltr]")].map((piece) => piece.textContent)).toEqual(["500 g"]);
+    expect(lines[0]!.querySelector("[data-ai-generated]")!.getAttribute("lang")).toBe("he");
+  });
+});
+
+describe("a report of a public debate whose page the team corrected", () => {
+  for (const harm of [true, false]) {
+    it(`shows their plain lines and says so, nothing of the structure (harm ${String(harm)})`, async () => {
+      const body = await report({ end_game: correctedGame(harm) });
+      const card = body.querySelector("section[data-end-game]")!;
+      expect(rows(card).map(flat)).toEqual(["Panettone for a home oven", "Butter: 160 g", "Bake it at 165 °C"]);
+      expect(flat(card)).toContain("Corrected by our team");
+      expect(flat(card).includes(ADVICE)).toBe(harm);
+      expect(flat(body)).toContain("The lower heat is safer for the middle.");
+      expect(body.querySelector("[data-end-game-asked], [data-end-game-mark], [data-end-game-open], [data-end-game-note]")).toBeNull();
+      // The report has its own part "What is still open"; the thing's card and what stands under it say nothing of the kind.
+      expect([...body.querySelectorAll("[data-end-game], .rp-endGame")].map(flat).join(" ")).not.toContain("still open");
+      expect(flat(body)).not.toContain(CATALOG["v4.result.ownKnowledge"]);
+      expect(card.querySelector("button")).toBeNull();
+      // The team's words stand among the AI's: the card keeps its one badge, and every line of both texts is marked.
+      expect(card.querySelectorAll(".aiBadge")).toHaveLength(1);
+      const lines = [...rows(card), ...body.querySelectorAll("[data-end-game-details] > *")];
+      expect(lines).toHaveLength(4);
+      for (const line of lines) expect(line.getAttribute("data-ai-generated"), flat(line)).toBe("true");
+      // The report's own text keeps its heading, then the paths and the story; no heading level is skipped.
+      expect(flat(body.querySelector("[data-report-answer-text] h3"))).toBe(CATALOG["v4.report.answerHeading"]);
+      expect(sectionOrder(body)).toEqual(["end game", "paths", "story", "sources"]);
+      expect(skipsALevel(body)).toBe(false);
+      // The report's own heading stands over the card, which has none: no second one, and nothing says "as it stands now" of a kept version.
+      expect(card.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
+      expect(flat(body)).not.toContain(CATALOG["v4.mainAnswer.title"]);
+    });
+  }
+
+  it("only its reasons corrected: the thing as it was written, the shorter reasons", async () => {
+    const body = await report({ end_game: reasonsCorrectedGame() });
+    expect(rows(body).map(flat)).toContain("Butter: 180 g");
+    expect(flat(body.querySelector("[data-end-game-details]"))).toBe("Shorter reasons.");
+  });
+
+  it("each version by what it holds: a private one whole, the public one after it as corrected", async () => {
+    const body = await report({ end_game: RECIPE }, { end_game: correctedGame(false) });
+    expect(flat(body)).toContain("Corrected by our team");
+    expect(flat(body)).not.toContain(RECIPE.title);
+    const first = [...document.querySelectorAll<HTMLElement>(".rp-vers button, .rp-vers a")].find((one) => flat(one).includes("Version 1"))!;
+    await act(async () => { first.click(); });
+    await settle();
+    const earlier = document.querySelector<HTMLElement>("[data-report-version-body]")!;
+    expect(rows(earlier)).toHaveLength(31);
+    expect(flat(earlier)).not.toContain("Corrected by our team");
+  });
+});
+
+describe("a report with no such thing", () => {
+  it("with the advice line: today's report and that one line, above its answer", async () => {
+    const plain = await report({});
+    const id = (host!.querySelector<HTMLAnchorElement>("[data-report-back]")!.getAttribute("href") ?? "").split("/").at(-1)!;
+    expect(flat(plain)).not.toContain(ADVICE);
+    expect(plain.querySelector("[data-end-game], [data-advice-line]")).toBeNull();
+    const today = still(plain.innerHTML, id);
+    const body = await report({ advice_line: true });
+    const nextId = (host!.querySelector<HTMLAnchorElement>("[data-report-back]")!.getAttribute("href") ?? "").split("/").at(-1)!;
+    const line = body.querySelector("[data-advice-line]")!;
+    expect(flat(line)).toBe(ADVICE);
+    expect(line.closest(".rp-cov")).not.toBeNull();
+    expect(follows(line, body.querySelector(".rp-covH")!)).toBe(true);
+    line.remove();
+    expect(still(body.innerHTML, nextId)).toBe(today);
+  });
+});
+
+describe("the report page before a report is written", () => {
+  it("the first answer of a question that could harm carries the warning, however the read says it; another's none", async () => {
+    for (const [holds, warned] of [[{ advice_line: true }, true], [{ end_game: HEALTH }, true], [{ end_game: RECIPE }, false], [{}, false]] as const) {
+      await unmountReport();
+      const runId = crypto.randomUUID();
+      harness.answer = { ...seededAnswer(runId), ...holds } as typeof harness.answer;
+      const node = await mountReport(runId);
+      const first = node.querySelector("[data-report-first-answer]")!;
+      expect(flat(first).includes(ADVICE), JSON.stringify(Object.keys(holds))).toBe(warned);
+    }
+  });
+});

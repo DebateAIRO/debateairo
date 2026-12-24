@@ -29,7 +29,7 @@ import {
 } from "./debate-shape-ceiling.js";
 import type { DebateShapeCeilingInput } from "./debate-shape-policy.js";
 import {
-  DEBATE_SHAPE_V2_FORMULA_VERSION as SHAPE_V2_FORMULA, assertDebateShapeV2Input, debateShapeReceiptV2, debateShapeSiteCountsV2,
+  assertDebateShapeV2Input, debateShapeV2FormulaOf, debateShapeReceiptV2, debateShapeSiteCountsV2,
   type DebateShapeV2Input
 } from "./debate-shape-v2.js";
 import { lengthGuidanceReceipt, type LengthGuidance } from "./length-guidance-policy.js";
@@ -299,9 +299,12 @@ export const SERVE_LEG = Object.freeze({
     }
     return input.synthesizerMaxRounds + input.evaluatorMaxRounds;
   },
-  /** The site count a DISCLOSED leg bills, for a reader of a persisted receipt. */
-  billed(leg: { readonly synthesis_loop_sites: number }): number {
-    return leg.synthesis_loop_sites;
+  /**
+   * The site count a leg bills, for the constructor and for a reader of a persisted receipt: the loop's sites and, on a debate that
+   * writes an end game, one per attacker (`attack_sites`, the end-game formula only).
+   */
+  billed(leg: { readonly synthesis_loop_sites: number; readonly attack_sites?: number | undefined }): number {
+    return leg.synthesis_loop_sites + (leg.attack_sites ?? 0);
   }
 } as const);
 
@@ -507,6 +510,7 @@ export function computeStructuralCeilingBasis(input: StructuralCeilingInput): Re
   // V4 start step, Task 13 (decided 3 Nov): a path debate's author sites are its map, its nodes and every path's answer
   // so far (the runner books those calls as the debate's own, so the serve reserve stays the answer's, whole); it has
   // no cross replies; its graders and reviewers sit on every node, as v1's.
+  // An end game adds nothing here: the thing asked for is the answer itself, and its attackers are the answer's calls (`serve_leg`).
   const authorSites = shapedV2 !== null
     ? shapedV2.counts.mapSites + shapedV2.counts.nodes + shapedV2.counts.pathOutcomeSites
     : shaped === null ? materializedNodes : shaped.counts.mapSites + shaped.counts.nodes;
@@ -541,7 +545,15 @@ export function computeStructuralCeilingBasis(input: StructuralCeilingInput): Re
   }
   // F-T17T9-3: the serve leg is the SHIPPED chain, read from the one rule.
   const synthesisLoopSites = SERVE_LEG.sites(input);
-  const serveSites = synthesisLoopSites;
+  // The end game (stage 1, Task 5): its attackers join the leg, so the reserve that protects the answer pays them and the arguing never
+  // can. Present, as 0 too, exactly when the shape names them; absent, the leg and its bytes are today's.
+  const attackSites = shapedV2?.shape.endGameAttackers;
+  const serveLeg = Object.freeze({
+    synthesis_loop_sites: synthesisLoopSites,
+    selected: SERVE_LEG.chain,
+    ...(attackSites === undefined ? {} : { attack_sites: attackSites })
+  });
+  const serveSites = SERVE_LEG.billed(serveLeg);
   // In v4 the cross-exchange term equals the cooldown term, so this is v4's sum exactly.
   const maxModelAttempts = (authorSites - crossExchangeAuthorSites + reviewerSites) * cooldownSiteAttempts
     + crossExchangeAuthorSites * crossExchangeSiteAttempts
@@ -581,10 +593,7 @@ export function computeStructuralCeilingBasis(input: StructuralCeilingInput): Re
      * literal here and the parser's accepted value come from `SERVE_LEG.chain`
      * — one constant, so a stale receipt fails loudly instead of parsing.
      */
-    serve_leg: Object.freeze({
-      synthesis_loop_sites: synthesisLoopSites,
-      selected: SERVE_LEG.chain
-    }),
+    serve_leg: serveLeg,
     /**
      * Engine money rule, Task M1 (spec 2026-09-26 §14.4.1) — THE ANSWER'S
      * CALLS, HELD BACK: the serve leg priced in attempts exactly as it is
@@ -604,7 +613,7 @@ export function computeStructuralCeilingBasis(input: StructuralCeilingInput): Re
     serve_reserve_attempts: serveSites * serveSiteAttempts,
     hold_cap: input.maxCooldownHoldsPerRun,
     final_retry_attempts: input.finalRetryAttempts,
-    formula_version: shapedV2 !== null ? SHAPE_V2_FORMULA
+    formula_version: shapedV2 !== null ? debateShapeV2FormulaOf(shapedV2.shape)
       : shaped !== null ? DEBATE_SHAPE_FORMULA_VERSION : backupSequences === 1 ? "DR-184-v5" : "DR-184-v4",
     bounds_source_ref: "engine-exports+register",
     // Debate shape: the run's frozen sizes, LAST and only when shaped, so a receipt minted without them keeps its bytes.
@@ -1420,11 +1429,21 @@ export {
   debateShapeStartStepOf,
   debateShapeStartStepStartValues,
   type DebateShapeStartStep,
-  type DebateShapeWidths
+  type DebateShapeWidths,
+  // The end game: its attackers per plan, the owner's switch and who writes one.
+  END_GAME_ATTACKERS_START,
+  withEndGamePolicy,
+  askWritesEndGame,
+  policyWritesEndGame,
+  endGameAttackersOf
 } from "./debate-shape-policy.js";
 // V4 start step, Task 12: shape receipt v2 (a path debate's frozen sizes).
 export {
   DEBATE_SHAPE_V2_FORMULA_VERSION,
+  // The end game: its receipt formula, the formulas the release before cannot read, and the formula a receipt v2 is minted under.
+  DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION,
+  FORMULAS_NEW_TO_THIS_RELEASE,
+  debateShapeV2FormulaOf,
   assertDebateShapeV2Input,
   debateShapeReceiptV2,
   debateShapeReceiptV2Schema,

@@ -155,6 +155,28 @@ function comparisonGroups(answers: readonly ComparisonEntry[]): readonly (readon
   return groups;
 }
 
+/**
+ * The receipt's parts that hold members of their own, with every member a debate's receipt was ever minted with that the page may name
+ * (packages/register `computeStructuralCeilingBasis`, its retired formulas included). The server lets only the receipt's public parts
+ * through, but each of them whole; a member not listed here (who attacked an end game, or a later one) is not printed.
+ */
+const PRINTED_BASIS_PARTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["per_site_attempts", new Set(["judge", "organ", "panel_member", "cooldown_site", "cross_exchange_site"])],
+  ["call_sites", new Set(["author", "panel", "reviewer", "serve"])],
+  ["serve_leg", new Set(["composition_sites", "composition_sites_per_round", "post_compose_sites_per_run", "synthesis_loop_sites", "selected"])]
+]);
+const isWhole = (value: unknown): boolean => value !== null && typeof value === "object";
+
+/** The receipt as the drawer prints it: its plain members, the parts above with the members listed, and never the end game's formula name. */
+function pageBasis(basis: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(Object.entries(basis).flatMap(([key, value]): [string, unknown][] => {
+    if (!isWhole(value)) return key === "formula_version" && typeof value === "string" && value.endsWith("-end-game") ? [] : [[key, value]];
+    const printed = PRINTED_BASIS_PARTS.get(key);
+    return printed === undefined ? []
+      : [[key, Object.fromEntries(Object.entries(value as object).filter(([member, inner]) => printed.has(member) && !isWhole(inner)))]];
+  }));
+}
+
 export function AnswerHonestyDrawer({
   answer,
   live,
@@ -577,7 +599,7 @@ export function AnswerHonestyDrawer({
                     <span>{t(catalog, "misc.answerHonesty.budgetTier", { tier: answer.composition_budget_tier })}</span>
                   </p>
                   <p className="sm t2">{t(catalog, "misc.answerHonesty.protectedCore", { core: answer.cost_envelope.protected_core })}</p>
-                  <p className="sm t2">{t(catalog, "misc.answerHonesty.basis", { basis: JSON.stringify(answer.cost_envelope.basis) })}</p>
+                  <p className="sm t2">{t(catalog, "misc.answerHonesty.basis", { basis: JSON.stringify(pageBasis(answer.cost_envelope.basis)) })}</p>
                 </div>
               </Fold>
             </section>

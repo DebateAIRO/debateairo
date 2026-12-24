@@ -7,16 +7,22 @@
 // made-up figures and pages.
 import { describe, expect, it } from "vitest";
 import { questionWithPurposeLines, type PurposeLines } from "@debateai/contract";
-import { WEB_DIG_PLANNER_V4_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
+import {
+  WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT, WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_DIG_PLANNER_V4_PROMPT_CONTRACT,
+  WEB_PICK_V2_CONTRACT_ID, WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_PROMPT_CONTRACT, WEB_READ_ALL_V3_CONTRACT_ID,
+  WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_V2_CONTRACT_ID, framedJudgePromptForTest, type JudgeLeg
+} from "@debateai/judgement";
 import { LENGTH_GUIDANCE_START, type LengthGuide } from "@debateai/kernel";
-import { createPerplexitySearchPort, readPromptFrame, type PromptPacket } from "@debateai/providers";
+import { createPerplexitySearchPort, readPromptFrame, type PerplexitySearchPort, type PromptPacket, type ProviderGateway } from "@debateai/providers";
+import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { addressKey, selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import { questionWithPurposeLines as apiQuestionWithPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { pathChosenText, type WebPathsPlannerPath } from "../../apps/runner/src/web-planner.js";
 import { debateWebPacks, legWithWebSources, pathsPackShares, webSourcesText, type WebPack } from "../../apps/runner/src/web-packs.js";
 import type { WebReuseSource } from "../../apps/runner/src/web-reuse.js";
-import { runWebStep, webStepRowId, type WebStepPathsMode } from "../../apps/runner/src/web-step.js";
-import { CANARY, RUN_ID, membersOf, memoryStore, stepInput, team } from "../support/web-step-world.js";
+import { callCreditsOf, createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
+import { runWebStep, webStepRowId, type WebStepPathsMode, type WebStepPorts } from "../../apps/runner/src/web-step.js";
+import { CANARY, RUN_ID, membersOf, memoryStore, openedValue, recorded, stepInput, team, type Team } from "../support/web-step-world.js";
 
 const Q = "Should Cluj build a second tram line?";
 /** The line as the v2 page sends it: the person's words, a blank line, then each answer as a sentence. */
@@ -293,5 +299,133 @@ describe("Task 48: every leg reads every path's pack, labelled by its path's tit
     const long = pathChosenText({ question: `${"a".repeat(1_998)}\u{1F68B}`, viewpoints: [{ title: "Riders" }] });
     expect(long).toBe(`${"a".repeat(1_998)}…`);
     expect(pathChosenText({ question: "b".repeat(2_500), viewpoints: [] })).toHaveLength(2_000);
+  });
+});
+
+describe("intent first, part 2, Task 3: a result debate's paths ask the result planner and readers (wordings F and G)", () => {
+  const TODAY_IDS = [WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_READ_ALL_V3_CONTRACT_ID, WEB_PICK_V2_CONTRACT_ID, WEB_READ_TOP_V2_CONTRACT_ID];
+  const RESULT_IDS = [WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_PICK_V2_CONTRACT_ID, WEB_READ_TOP_RESULT_CONTRACT_ID];
+  /** Every body any AI was sent, in a fixed order (the calls go out together). */
+  const bodiesOf = (ais: Team): readonly string[] => ais.all.flatMap((vendor) => vendor.bodies).sort();
+  /** A body with its frame's fence and canary masked (each framing draws fresh ones), so two runs' bodies compare as bytes. */
+  const canonical = (bodies: readonly string[]): readonly string[] => bodies.map((body) => {
+    const { messages, ...rest } = JSON.parse(body) as { messages: PromptPacket["messages"] };
+    return JSON.stringify({ ...rest, messages: canonicalPromptFingerprint(messages) });
+  }).sort();
+  const idsOf = (bodies: readonly string[]): ReadonlySet<string> => new Set(bodies.map((body) => frameOf(body).contractId));
+  const run = async (overrides: Partial<WebStepPathsMode>) => {
+    const ais = team({ haiku: { planner: englishPlans } });
+    const result = await runWebStep(stepInput({ members: membersOf(ais.all), search: perplexity().port, prepare: memoryStore().prepare,
+      question: LINE, pathsMode: modeOf(3, overrides) }));
+    return { ais, result, bodies: bodiesOf(ais) };
+  };
+
+  it("result: true: every planner asks web.plan-dig.result.v1, reader 1 web.read-all.result.v1, readers 2 and 3 web.read-top.result.v1", async () => {
+    const { result, bodies } = await run({ result: true });
+    expect(result.paths.map((path) => [path.pathRef, path.status])).toEqual(["b1", "b2", "b3"].map((ref) => [ref, "SEARCHED"]));
+    expect(idsOf(bodies)).toEqual(new Set(RESULT_IDS));
+    for (const id of [WEB_DIG_PLANNER_V4_CONTRACT_ID, WEB_READ_ALL_V3_CONTRACT_ID, WEB_READ_TOP_V2_CONTRACT_ID]) expect(idsOf(bodies).has(id)).toBe(false);
+    const count = (id: string) => bodies.filter((body) => frameOf(body).contractId === id).length;
+    expect(count(WEB_DIG_PLANNER_RESULT_CONTRACT_ID)).toBe(3);
+    expect(count(WEB_READ_ALL_RESULT_CONTRACT_ID)).toBeGreaterThanOrEqual(3);
+    expect(count(WEB_READ_TOP_RESULT_CONTRACT_ID)).toBeGreaterThanOrEqual(3);
+    // Each is sent its sealed words; the material is today's (the planner reads the question and the path's words as before).
+    const sent = (id: string) => bodies.filter((body) => frameOf(body).contractId === id).map((body) => JSON.stringify(JSON.parse(body)));
+    for (const [id, contract] of [[WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT],
+      [WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_PROMPT_CONTRACT], [WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_PROMPT_CONTRACT]] as const) {
+      for (const body of sent(id)) expect(body).toContain(JSON.stringify(contract.instruction).slice(1, -1));
+    }
+    for (const body of bodies.filter((body) => frameOf(body).contractId === WEB_DIG_PLANNER_RESULT_CONTRACT_ID)) {
+      expect(fieldOf(body, "question")).toBe(`${Q}\n\nIn the north.\n\nCluj, Romania`);
+    }
+  });
+
+  it("absent or false: today's four ids, and the same bytes either way", async () => {
+    const absent = await run({});
+    const off = await run({ result: false });
+    expect(idsOf(absent.bodies)).toEqual(new Set(TODAY_IDS));
+    expect(canonical(off.bodies)).toEqual(canonical(absent.bodies));
+    for (const body of absent.bodies.filter((entry) => frameOf(entry).contractId === WEB_DIG_PLANNER_V4_CONTRACT_ID)) {
+      expect(JSON.stringify(JSON.parse(body))).toContain(JSON.stringify(WEB_DIG_PLANNER_V4_PROMPT_CONTRACT.instruction).slice(1, -1));
+    }
+  });
+
+  it("a dig's path step (origin DIG) keeps today's planner and readers, even with the flag set (plan decision 1)", async () => {
+    const dig = await run({ origin: "DIG", result: true });
+    const today = await run({ origin: "DIG" });
+    expect(idsOf(dig.bodies)).toEqual(new Set(TODAY_IDS));
+    expect(canonical(dig.bodies)).toEqual(canonical(today.bodies));
+  });
+
+  /*
+   * A resumed result step (the reading carried after the passage sweep, as tests/unit/web-step-carried-reading.test.ts): a quote longer
+   * than the 120 characters a page shows sends readers 2 and 3 back to the top pages, and that recovery read asks the result reader.
+   */
+  const READER = /^WEB:(?:read1|pick|read-top):/u;
+  const longOpenings = (base: PerplexitySearchPort): PerplexitySearchPort => ({ search: async (request) => {
+    const answer = await base.search(request);
+    if (answer.outcome !== "FOUND") return answer;
+    return { ...answer, pages: answer.pages.map((page) => ({ ...page, text: `The harbour authority's survey of ${page.title ?? ""} counted every rider on every crossing over a whole year and found the queues grew each winter morning. ${page.text}` })) };
+  } });
+  /** The in-memory store with 0139's saved replies and shown quotes, and the sweep that takes the texts, extracts, packs and replies. */
+  const retainedWorld = () => {
+    const store = memoryStore();
+    const shown = new Map<string, Readonly<{ row: Record<string, unknown>; quote: string }>>();
+    const retention: NonNullable<WebStepPorts["retention"]> = {
+      recordReplyText: async () => "RECORDED",
+      recordShownQuote: async (_run, extractId, sealed) => {
+        if (shown.has(extractId)) return "ALREADY";
+        const extract = store.extracts.get(extractId)!;
+        const page = store.pages.get(extract.pageId as string)!;
+        const search = store.searches.get(page.searchId as string)!;
+        shown.set(extractId, { quote: (openedValue(sealed) as { quote: string }).quote, row: { extract_id: extractId, page_id: extract.pageId,
+          path_ref: search.pathRef, label: extract.label, found_by: [...(extract.foundBy as number[])], created_at: "now", content: sealed.envelope } });
+        return "RECORDED";
+      },
+      readShownQuotes: async () => [...shown.values()].map((entry) => entry.row as never)
+    };
+    const sweep = () => {
+      for (const pageId of new Set([...store.picks.values()].flat())) store.texts.delete(pageId);
+      store.extracts.clear();
+      store.packs.clear();
+    };
+    return { shown, sweep, prepare: async (): Promise<WebStepPorts> => ({ ...(await store.prepare()), retention }) };
+  };
+  const resumedAfterSweep = async (result: boolean) => {
+    const world = retainedWorld();
+    const first = team({ haiku: { planner: englishPlans } });
+    await runWebStep(stepInput({ members: membersOf(first.all), search: longOpenings(perplexity().port), prepare: world.prepare,
+      question: LINE, pathsMode: modeOf(2, { result }) }));
+    const cut = [...world.shown.values()].filter((entry) => entry.quote.endsWith("…")).length;
+    world.sweep();
+    const earlier: RecordedAttempt[] = recorded(first.all).map((attempt) => ({ ...attempt, attemptId: attempt.ledgerEntryRef, charged: true,
+      ...(READER.test(attempt.callSiteKey) && attempt.outcome === "OK" ? { artifact: null, replyWiped: true } : {}) }));
+    const book = createReplayBook({ calls: recordedCalls(earlier), earlierNodes: [], credits: callCreditsOf(earlier),
+      heldAttemptIds: earlier.map((attempt) => attempt.attemptId!) });
+    const madeAgain: string[] = [];
+    const replayed = (gateway: ProviderGateway): ProviderGateway => replayingGateway(book, gateway, () => undefined, false, async () => undefined,
+      async (_runId, _subject, callSiteKey) => { madeAgain.push(callSiteKey); });
+    const again = team({ haiku: { planner: englishPlans }, deepseek: { topExtracts: (text) => [text.slice(0, text.indexOf(".") + 1)] } });
+    await runWebStep(stepInput({ members: membersOf(again.all, replayed), search: longOpenings(perplexity().port), prepare: world.prepare,
+      question: LINE, pathsMode: modeOf(2, { result }) }));
+    return { cut, madeAgain, sent: bodiesOf(again) };
+  };
+
+  it("a resumed result step reads a cut quote again with web.read-top.result.v1; the same resume without the flag asks web.read-top.v2", async () => {
+    const resumed = await resumedAfterSweep(true);
+    expect(resumed.cut).toBeGreaterThan(0);
+    // The recovery read is made again (site-paid), by readers 2 and 3 only: reader 1 and the pick are carried, never asked again.
+    expect(resumed.madeAgain.filter((key) => key.startsWith("WEB:read-top:")).length).toBeGreaterThan(0);
+    expect(resumed.madeAgain.filter((key) => READER.test(key) && !key.startsWith("WEB:read-top:"))).toEqual([]);
+    const readTop = resumed.sent.filter((body) => frameOf(body).contractId.startsWith("web.read-top"));
+    expect(readTop.length).toBeGreaterThan(0);
+    expect(new Set(readTop.map((body) => frameOf(body).contractId))).toEqual(new Set([WEB_READ_TOP_RESULT_CONTRACT_ID]));
+    for (const body of readTop) expect(JSON.stringify(JSON.parse(body))).toContain(JSON.stringify(WEB_READ_TOP_RESULT_PROMPT_CONTRACT.instruction).slice(1, -1));
+    // Today's resume, the same in every other way: today's reader.
+    const today = await resumedAfterSweep(false);
+    expect(today.cut).toBe(resumed.cut);
+    const todayTop = today.sent.filter((body) => frameOf(body).contractId.startsWith("web.read-top"));
+    expect(todayTop.length).toBe(readTop.length);
+    expect(new Set(todayTop.map((body) => frameOf(body).contractId))).toEqual(new Set([WEB_READ_TOP_V2_CONTRACT_ID]));
   });
 });
