@@ -45,8 +45,8 @@ describe("the run read's expected figure (contract)", () => {
     expect(RunProjectionSchema.safeParse({ ...BASE, quota_own_work_basis_points: 210 }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...BASE, state: "FAILED", terminal_reason: "X", quota_expected: SHOWN }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...BASE, state: "FAILED", terminal_reason: "X", quota_so_far_basis_points: 1 }).success).toBe(false);
-    expect(Object.keys(RunProjectionSchema.shape).slice(-5))
-      .toEqual(["quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by"]);
+    expect(Object.keys(RunProjectionSchema.shape).slice(-6))
+      .toEqual(["quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by", "waits_for_ais"]);
   });
 
   it("is shares and a basis only: low <= typical <= high, tenths of a percent from 0 to 1000, nothing else", () => {

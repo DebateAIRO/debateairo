@@ -1,12 +1,14 @@
 "use client";
 
 import { V4CancelWaiting } from "./V4CancelWaiting";
+import { V4FinishedMailTick } from "./V4FinishedMailTick";
 import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx, I, State, Tile, TrustWord as TrustChip, type Trust } from "@/components/ui/kit";
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { formatDate, t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { aisWaitKey } from "@/lib/v4/aisWait";
 import { addedLines, ownWords } from "@/lib/v4/askText";
 import type { DigProgress } from "@/lib/v4/digProgress";
 import { digPathsMax } from "@/lib/v4/digPathPlan";
@@ -498,7 +500,7 @@ function DigLinkRow(props: Readonly<{ dig: DigView; map: V4Map; onSelect: PanelP
       >
         <span className="mp-pRowB">
           <TitleText className="b m4PanelRowTitle" title={digTitle(dig, props.catalog, 70, props.map)} catalog={props.catalog} />
-          <span className={`state ${paused ? "wait" : working ? "run" : dig.state === "FAILED" ? "bad" : "done"} m4MapNote`}>
+          <span className={`state ${paused || dig.waitsForAis !== undefined ? "wait" : working ? "run" : dig.state === "FAILED" ? "bad" : "done"} m4MapNote`}>
             <i aria-hidden="true" /><span>{dotParts(digNote(dig, props.catalog, props.locale, props.map.oneCompany === true, props.map.answerOneCompany)).join(" ")}</span>
           </span>
         </span>
@@ -1179,6 +1181,7 @@ function BranchAbout(props: Readonly<{ path: V4Path; branch: V4Branch; catalog: 
  */
 function BranchAnswer(props: Readonly<{ path: V4Path; branch: V4Branch; startingTop: ReactNode; bar: ReactNode; catalog: MessageCatalog }>) {
   const { path, branch, catalog } = props;
+  if (branch.waits === true) return <p className="t2 m4PanelText m4PathLookingLine">{t(catalog, "v4.state.WAITING.noTime")}</p>;
   if (branch.state === "LOOKING") {
     const title = pathTitle(path, catalog, HEADING_MAX);
     // A one-company path is never checked point by point: its findings show once the path is ready.
@@ -1659,11 +1662,12 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
             {dig.link.mode !== null && panel.showDigModes !== false ? <p className="mp-pTagLine m4PanelText"><span className="tag m4PanelModeTag">{t(panel.catalog, `v4.digMode.${dig.link.mode}`)}</span></p> : null}
           </>
         ) : (
-          <p className={`state ${digWorking(dig) ? "run" : dig.state === "FAILED" ? "bad" : "done"} m4PanelText`}>
+          <p className={`state ${dig.waitsForAis !== undefined ? "wait" : digWorking(dig) ? "run" : dig.state === "FAILED" ? "bad" : "done"} m4PanelText`}>
             <i aria-hidden="true" />
             <span>
               {rewrite !== undefined && dig.state === "DONE"
                 ? dotParts(digNote(dig, panel.catalog, panel.locale, oneCompany, panel.map.answerOneCompany)).join(" ")
+                : dig.waitsForAis !== undefined ? t(panel.catalog, aisWaitKey(dig.waitsForAis, "dig"))
                 : dig.state === "WAITING"
                   ? <WaitingLine key={dig.link.childRunId} startedAt={dig.link.startedAt} catalog={panel.catalog} />
                   : t(panel.catalog, `v4.panel.digState.${dig.state}`)}
@@ -1674,6 +1678,8 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
             </span>
           </p>
         )}
+        {dig.waitsForAis !== undefined
+          ? <V4FinishedMailTick key={`mail-${dig.link.childRunId}`} runId={dig.link.childRunId} initial={dig.finishedMail === true} catalog={panel.catalog} /> : null}
         {pause === null && dig.state === "WAITING" && panel.onDigCancelOutcome !== undefined
           ? <V4CancelWaiting key={dig.link.childRunId} runId={dig.link.childRunId} catalog={panel.catalog}
             onOutcome={(outcome) => panel.onDigCancelOutcome?.(dig.link.childRunId, outcome)} />

@@ -26,8 +26,7 @@ import {
   type RunFailureFacts,
   type RunFailureOutcome,
   type StartPathsStore,
-  type StoredStartPathSet,
-  privateContentStays
+  type StoredStartPathSet
 } from "@debateai/db";
 import {
   RUN_PATH_SET_REFUSALS,
@@ -375,8 +374,11 @@ import {
 } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
+import { assertNotLeaving, mayStillBeAsked } from "./leaving-stop.js";
+import { backInLineStop, GONE_AT_PICKUP, isBackInLineStop, type BackInLine } from "./back-in-line.js";
 import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
 import { CHECK_NOT_SENT_LEDGER_REF, DEBATE_DELETED, checkNotDelivered, checkNotSent, debateStillThere, type OwnCompanyChecks } from "./own-company-checks.js";
+import type { PickupChecks } from "./pickup-checks.js";
 import type { ReturningCompanies, ReturningCompanyWatch } from "./returning-companies.js";
 import {
   alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, saveFailureSkipsOneTurn, seatPlaceOf, type OwnErrorSkipStep,
@@ -3080,11 +3082,16 @@ export interface WalkingSkeletonSettings {
     readonly modelId: string | null;
     readonly failureCode: string | null;
   }>;
-  /** Probe sealed synthesis identities outside the selected plan's debate panel. */
+  /** Preview only: the panel's checks at a pickup, held to each gate's own count (pickup-checks.ts), in place of `claimTimeProbe` one by one. */
+  readonly pickupChecks?: Pick<PickupChecks, "panel">;
+  /** The way back in line (./back-in-line.ts). Absent: a debate that finds too few companies' AIs at its first pickup is stopped. */
+  readonly backInLine?: BackInLine;
+  /** Probe sealed synthesis identities outside the selected plan's debate panel. `notAsked`: its gate's count let no check leave. */
   readonly claimTimeSynthesisRoleProbe?: (providerRef: string, stays: () => Promise<boolean>) => Promise<{
     readonly state: "HEALTHY" | "ABSENT";
     readonly modelId: string | null;
     readonly failureCode: string | null;
+    readonly notAsked?: true;
   }>;
   /**
    * Role rotation, Task 11 (orchestrator ruling 2026-10-11): may the SEALED answer-role ref `roleRef` stand in for a
@@ -6815,10 +6822,10 @@ export class WalkingSkeletonRunner {
       if (attackedWriterRef !== null && request.callSiteKey.startsWith(END_GAME_ATTACK_PREFIX)) return { writerRef: attackedWriterRef, writerIsLast: false };
       return finalWriterRef !== null && /^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey)
         ? { writerRef: finalWriterRef, writerIsLast: true } : null;
-    }, () => privateContentStays(this.pool, run.runId));
+    }, () => mayStillBeAsked(this.pool, run.runId));
     /** One small call of the pickup, for a debate that is still there: once its person deleted it no AI is asked, and the pickup ends. */
     const askedAtPickup = async <T>(providerRef: string, ask: (stays: () => Promise<boolean>) => Promise<T>): Promise<T> => {
-      const stays = (): Promise<boolean> => privateContentStays(this.pool, run.runId);
+      const stays = (): Promise<boolean> => mayStillBeAsked(this.pool, run.runId);
       await debateStillThere(stays, providerRef);
       const seen = await ask(stays);
       // Deleted while this AI was asked: the next one is not. An answer that came stands when this cannot be read.
@@ -6860,14 +6867,22 @@ export class WalkingSkeletonRunner {
       readonly providerRef: string;
       readonly maker: string;
     }> = [];
+    const debateStays = (): Promise<boolean> => mayStillBeAsked(this.pool, run.runId);
+    const panelChecks = settings.pickupChecks === undefined ? null : await settings.pickupChecks.panel(
+      run.discoveredPanel.map((member) => member.provider_ref).filter((ref) => configuredByProviderRef.has(ref)), debateStays);
+    // Deleted while its AIs were asked: the pickup ends. Answers that came stand when this cannot be read.
+    if (panelChecks !== null) await debateStillThere(() => debateStays().catch(() => true), run.discoveredPanel.map((member) => member.provider_ref).join(","));
     for (const member of run.discoveredPanel) {
       const configured = configuredByProviderRef.get(member.provider_ref);
+      let notAsked = false;
       let state: "HEALTHY" | "ABSENT" = configured === undefined ? "ABSENT" : "HEALTHY";
       let modelId: string | null = configured === undefined ? null : member.model_id;
       let failureCode: string | null = configured === undefined ? "CLAIM_GATEWAY_UNRESOLVED" : null;
       if (configured !== undefined && settings.claimTimeProbe !== undefined) {
         try {
-          const probe = await askedAtPickup(member.provider_ref, (stays) => settings.claimTimeProbe!(member, stays));
+          const panelCheck = panelChecks?.get(member.provider_ref);
+          const probe = panelCheck ?? await askedAtPickup(member.provider_ref, (there) => settings.claimTimeProbe!(member, there));
+          notAsked = panelCheck?.notAsked === true;
           state = probe.state;
           modelId = probe.modelId;
           failureCode = probe.failureCode;
@@ -6886,15 +6901,18 @@ export class WalkingSkeletonRunner {
       }
       if (state === "ABSENT") {
         const resolvedFailureCode = failureCode ?? "CLAIM_PROVIDER_ABSENT";
-        await this.#providerProbes.record({
-          probeEvidenceRef: randomUUID(),
-          providerRef: member.provider_ref,
-          maker: member.maker,
-          state: "ABSENT",
-          modelId: null,
-          failureCode: resolvedFailureCode,
-          probedAt: new Date()
-        });
+        // An AI that was not asked is out of this debate, and its last check stays what it was.
+        if (!notAsked) {
+          await this.#providerProbes.record({
+            probeEvidenceRef: randomUUID(),
+            providerRef: member.provider_ref,
+            maker: member.maker,
+            state: "ABSENT",
+            modelId: null,
+            failureCode: resolvedFailureCode,
+            probedAt: new Date()
+          });
+        }
         absentAtClaim.push(Object.freeze({ member, failureCode: resolvedFailureCode }));
         continue;
       }
@@ -7063,6 +7081,7 @@ export class WalkingSkeletonRunner {
           readonly state: "HEALTHY" | "ABSENT";
           readonly modelId: string | null;
           readonly failureCode: string | null;
+          readonly notAsked?: true;
         };
         try {
           observation = await askedAtPickup(candidate.providerRef, (stays) => settings.claimTimeSynthesisRoleProbe!(candidate.providerRef, stays));
@@ -7078,7 +7097,7 @@ export class WalkingSkeletonRunner {
           : observation.state === "HEALTHY"
             ? "CLAIM_MODEL_IDENTITY_CHANGED"
             : observation.failureCode ?? "CLAIM_PROVIDER_ABSENT";
-        await this.#providerProbes.record({
+        if (observation.notAsked !== true) await this.#providerProbes.record({
           probeEvidenceRef: randomUUID(), providerRef: candidate.providerRef, maker: configured.maker,
           state: failureCode === null ? "HEALTHY" : "ABSENT",
           modelId: failureCode === null ? observation.modelId : null, failureCode, probedAt: new Date()
@@ -7115,6 +7134,24 @@ export class WalkingSkeletonRunner {
         failureCode
       })));
     }
+    /**
+     * TOO FEW COMPANIES AT THE FIRST PICKUP, AND THEY MAY COME BACK. The line started this debate and its AIs could not be reached after all.
+     * Nothing was asked yet, so where the missing AIs were only not reached (or not asked, to spare their gate) it goes back to its place and
+     * starts by itself later. An AI this release has no more, or that is another model now, does not come back: without enough others the
+     * debate is stopped below.
+     */
+    const companiesOf = (members: readonly Readonly<{ maker: string }>[]): number => new Set(members.map((member) => member.maker)).size;
+    const companiesAdmitted = roleAssignment === null ? companiesOf(run.discoveredPanel) : roleAssignment.roles.POSITION.length;
+    const companiesLeft = assignedSeats === null ? companiesOf(configuredMakers) : assignedSeats.book.position.length;
+    const companiesNeeded = oneCompany || companiesAdmitted === 1 ? 1 : 2;
+    if (settings.backInLine !== undefined && companiesLeft < companiesNeeded) {
+      const present = assignedSeats === null ? configuredMakers : assignedSeats.book.position.map((seat) => seat.main);
+      const mayComeBack = companiesOf([...present, ...absentAtClaim.filter((absent) => !GONE_AT_PICKUP.has(absent.failureCode)).map((absent) => absent.member)]);
+      if (mayComeBack >= companiesNeeded && !(await runHasRecordedAiCall(this.pool, run.runId))
+        && await settings.backInLine.returnToLine({ runId: run.runId, workItemId: claimed.workItemId, workerId: claimInput.workerId })) {
+        throw backInLineStop();
+      }
+    }
     if ((assignedSeats === null ? configuredMakers.length : assignedSeats.book.position.length) === 0) {
       // J26(b): this refusal is TERMINAL for the work item, for the same reason
       // the sealed-role refusal below is — every pinned provider being absent is
@@ -7147,9 +7184,6 @@ export class WalkingSkeletonRunner {
      * retry, and a second stop is FAILED with Continue offered, so a copy that finds the other companies back goes on from what was
      * saved, each call already answered replayed and never bought twice.
      */
-    const companiesOf = (members: readonly Readonly<{ maker: string }>[]): number => new Set(members.map((member) => member.maker)).size;
-    const companiesAdmitted = roleAssignment === null ? companiesOf(run.discoveredPanel) : roleAssignment.roles.POSITION.length;
-    const companiesLeft = assignedSeats === null ? companiesOf(configuredMakers) : assignedSeats.book.position.length;
     if (!oneCompany && companiesAdmitted > 1 && companiesLeft === 1) {
       if (!(await runHasRecordedAiCall(this.pool, run.runId))) {
         throw new TypedDomainError("ONE_COMPANY_AT_PICKUP", "Only one company's AIs were left when the debate was first picked up");
@@ -7262,7 +7296,7 @@ export class WalkingSkeletonRunner {
         else synthesisFailures.set(roleRef, claimVerdict.failureCode);
         continue;
       }
-      let observation;
+      let observation: Awaited<ReturnType<typeof settings.claimTimeSynthesisRoleProbe>>;
       try {
         observation = await askedAtPickup(roleRef, (stays) => settings.claimTimeSynthesisRoleProbe!(roleRef, stays));
       } catch (error) {
@@ -7274,7 +7308,7 @@ export class WalkingSkeletonRunner {
       }
       const healthy = observation.state === "HEALTHY" && observation.modelId !== null;
       const failureCode = healthy ? null : observation.failureCode ?? "CLAIM_PROVIDER_ABSENT";
-      await this.#providerProbes.record({
+      if (observation.notAsked !== true) await this.#providerProbes.record({
         probeEvidenceRef: randomUUID(), providerRef: roleRef, maker: configured.maker,
         state: healthy ? "HEALTHY" : "ABSENT",
         modelId: healthy ? observation.modelId : null, failureCode, probedAt: new Date()
@@ -14841,6 +14875,12 @@ export class WalkingSkeletonRunner {
         console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "ONE_COMPANY_AT_PICKUP", runId: claimedRunId, setAside }));
         throw new TypedDomainError("SETTINGS_VERSION_UNSUPPORTED", "SETTINGS_VERSION_UNSUPPORTED");
       }
+      if (isBackInLineStop(error)) {
+        // The job this copy held is gone and nothing is left to write: it ends without a failure, and the line starts the debate again.
+        keepAlive.stop();
+        console.warn(JSON.stringify({ kind: "DEBATEAI_RUNNER_CLAIM", event: "BACK_IN_LINE", runId: claimedRunId }));
+        return { kind: "BACK_IN_LINE" };
+      }
       if (!isMonthPausedStop(error)) throw error;
       /**
        * R22 W3-8 (the money rule) — THE MONTH WALL'S PLANNED STOP. The pause is recorded (./month-pause.ts), the arguing
@@ -14899,7 +14939,9 @@ export type RunnerExecutionResult =
    * R22 W3-8 (the money rule): the debate reached the month wall. Its pause is recorded, its claim released, nothing is
    * FAILED and no answer written: it stays paused in the database until the person continues (./month-pause.ts).
    */
-  | { readonly kind: "MONTH_PAUSED" };
+  | { readonly kind: "MONTH_PAUSED" }
+  /** Its AIs were away at its first pickup: it is back in line, its job gone, nothing FAILED (./back-in-line.ts). */
+  | { readonly kind: "BACK_IN_LINE" };
 
 export interface RunnerFailureRecorder {
   recordTerminalFailure(input: {
@@ -16720,7 +16762,10 @@ export function createPostgresProviderGateway(
         inFlightAttempts: releaseCall === undefined ? 0 : inFlight!.attempts(leasedRunId) - 1
       });
       let costEnvelope: InFlightReleasingSeam | undefined;
+      // A debate its person deleted buys nothing more: asked here, before anything is read or counted, and again before each send below.
+      const stays = () => assertNotLeaving(pool, leasedRunId, storyScope || authenticatedEvaluatorScope ? "BESIDE" : "DEBATE");
       try {
+      await stays();
       if (runCeilingBinds) {
         await budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight());
       }
@@ -16780,9 +16825,10 @@ export function createPostgresProviderGateway(
           // retry loop (B26c's hook, wired here), not only once per call; the refusal is the
           // run's own RUN_COST_ENVELOPE_EXHAUSTED and no ledger row is written for it. The
           // run id is the leased one the S06 seam bound above, not a re-read of the request.
-          ...(runCeilingBinds ? {
-            assertAttemptAllowed: () => budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight())
-          } : {}),
+          assertAttemptAllowed: async () => {
+            if (runCeilingBinds) await budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight());
+            await stays();
+          },
           ...(costEnvelope === undefined ? {} : { costEnvelope }),
           // 0254: a prompt the gateway's own checks refuse before it is sent is kept sealed with the debate (refused-prompt.ts).
           refusedPromptRecord: refusedPromptRecordOf(refused, incoming.packet)

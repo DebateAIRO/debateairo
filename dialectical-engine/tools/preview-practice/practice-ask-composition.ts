@@ -58,6 +58,7 @@ import {
   type TypicalCostEstimator
 } from "@debateai/budget";
 import {
+  createPreviewGateStateRpcPort,
   createPreviewGuardedFetch,
   createPreviewRemainingRpcPort,
   PREVIEW_GLM_DEADLINE_MS,
@@ -106,6 +107,7 @@ import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep, startStepRouteOf } from "../../apps/api/src/start-step/step.js";
 import { createStartTransport } from "../../apps/api/src/start-step/transport.js";
+import { createWaitingAis } from "../../apps/api/src/waiting-for-ais.js";
 import { practicePinsRequireRotation, practiceRotationCountsWithPins, type PracticeWriterPins } from "./practice-pins.js";
 import type { PracticeSettings, PracticeSockets } from "./practice-settings.js";
 
@@ -130,6 +132,18 @@ export function practiceRemainingPorts(settings: PracticeSettings, sockets: Prac
     anthropic: read(sockets.anthropic),
     ...(sockets.nanogpt === undefined ? {} : { nanogpt: read(sockets.nanogpt) }),
     ...(sockets.openai === undefined ? {} : { openai: read(sockets.openai) })
+  });
+}
+
+/** Each forwarded gate's read-only count and state, for the debates that wait for AIs. */
+export function practiceGateStatePorts(settings: PracticeSettings, sockets: PracticeSockets) {
+  const scope = settings.runner.PREVIEW_GATE_SETTINGS.scope_id;
+  const port = (socket: string) => createPreviewGateStateRpcPort({ budget_socket: socket, scope_id: scope });
+  return Object.freeze({
+    deepinfra: port(sockets.deepinfra),
+    anthropic: port(sockets.anthropic),
+    ...(sockets.nanogpt === undefined ? {} : { nanogpt: port(sockets.nanogpt) }),
+    ...(sockets.openai === undefined ? {} : { openai: port(sockets.openai) })
   });
 }
 
@@ -387,6 +401,11 @@ export async function composePracticeAsk(input: Readonly<{
     settlementWatchHandle: settings.settlementWatchHandle,
     // Hosted, as main.ts: the room when it is composed (the band); else the mapping's daily guard; neither locally. No `billing`.
     ...(askRoom === undefined ? {} : { room: askRoom, waitingLine: askRoom }),
+    // As main.ts: a debate waits for AIs in that line; the gates' own counts are read over the forwarded sockets, no AI asked.
+    ...(askRoom === undefined || previewGate === undefined ? {} : { waitingAis: createWaitingAis({
+      addresses: declaredProviderTargets, gates: practiceGateStatePorts(settings, input.sockets),
+      readLatest: (providerRefs) => probes.readLatest(providerRefs), readAbsentSince: (providerRef) => new RunWaitRepository(pool).absentSince(providerRef)
+    }) }),
     resolveDiscoveredPanel: resolveProviderPanel,
     // Side-by-side spec §13, as main.ts: the active version and each version's members (S10 reads them per ask).
     admissionSettings: {

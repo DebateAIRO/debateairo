@@ -70,7 +70,7 @@ describe("the statement of reasons, for every pair of answers the check can comb
     // One sentence for the whole outcome: a refusal when any answer refused, else a doubt.
     expect(lines.get("outcome")).toBe(C[`v4.makePublic.refused.outcome.${anyBlock ? "BLOCK" : "UNSURE"}`]);
     // With no refusal anywhere, no sentence says anything was refused.
-    if (!anyBlock) for (const [key, text] of lines) if (key !== "*" && key !== "appeal" && key !== "onlyNow") expect(text, key).not.toMatch(/refused/u);
+    if (!anyBlock) for (const [key, text] of lines) if (key !== "*" && key !== "appeal") expect(text, key).not.toMatch(/refused/u);
 
     // Personal details: exactly the parts the personal-details rule refused or doubted.
     const personal = PARTS.filter(([, kind]) => personalOf(answers[kind])).map(([, kind]) => kind);
@@ -91,7 +91,7 @@ describe("the statement of reasons, for every pair of answers the check can comb
 
     // The rule is about any private person, the owner included; nothing says "found" (a doubt finds nothing).
     expect(lines.get("*")).not.toMatch(/other people|found/u);
-    for (const key of ["automated", "onlyNow", "appeal"]) expect(lines.has(key), key).toBe(true);
+    for (const key of ["automated", "appeal"]) expect(lines.has(key), key).toBe(true);
   });
 });
 

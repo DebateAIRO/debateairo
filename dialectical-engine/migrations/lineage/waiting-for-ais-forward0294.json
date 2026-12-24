@@ -1,0 +1,18 @@
+{
+  "version": "waiting-for-ais-forward0294-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0293_waiting_run_cancel.sql",
+    "manifestSha256": "535cc3914b009769a9bb34aca3e5861cbb4ec076deee71bc6103813a5a8add53",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0294_waiting_for_ais.sql",
+    "sha256": "c91a14be0898db78c366d7e53216c7497fd7653b7a66f582793a2a9691844878"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

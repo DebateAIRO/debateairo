@@ -133,7 +133,8 @@ describe("the approved sentences are the catalogue's, word for word", () => {
     expect(CATALOG["v4.oneCompany.ask.title"]).toBe("Only one company's AIs can be reached right now");
     expect(CATALOG["v4.oneCompany.ask.body"]).toBe("If you start now, AIs from one company will write the whole debate, and an AI from the same company will check the points. It may be the same AI that wrote them. If an AI from another company can be reached again, it takes over the checking. It is not told who wrote the text and has its own instructions, but you lose the benefit of different companies checking each other. Nothing has started yet and nothing was used from your quota.");
     expect(CATALOG["v4.oneCompany.ask.start"]).toBe("Start with one company");
-    expect(CATALOG["v4.oneCompany.ask.later"]).toBe("Try again later");
+    expect(CATALOG["v4.oneCompany.ask.wait"]).toBe("Wait for the others");
+    expect(CATALOG["v4.oneCompany.ask.later"]).toBeUndefined();
     expect(CATALOG["v4.oneCompany.dig.body"]).toBe("If you dig now, AIs from one company will write this dig, and an AI from the same company will check it, unless one from another company can be reached again.");
     expect(CATALOG["v4.oneCompany.head.running"]).toBe(S5);
     expect(CATALOG["v4.oneCompany.head.done"]).toBe(S6);
@@ -616,7 +617,7 @@ describe("the notice's two buttons (V4OneCompanyNotice)", () => {
   }
 
   it("ask: laid out as the kit's note: its icon, then one column holding the title, the body and the buttons' row", () => {
-    const note = drawn(<V4OneCompanyNotice kind="ask" onStart={() => undefined} onLater={() => undefined} catalog={CATALOG} />)
+    const note = drawn(<V4OneCompanyNotice kind="ask" onStart={() => undefined} onWait={() => undefined} catalog={CATALOG} />)
       .querySelector(".note[data-one-company-notice='ask']")!;
     expect(note.classList.contains("stack")).toBe(false);
     const children = [...note.children];
@@ -625,26 +626,28 @@ describe("the notice's two buttons (V4OneCompanyNotice)", () => {
     expect(column.classList.contains("stack")).toBe(true);
     expect(column.querySelector("[role='alert'] p.b")!.textContent).toBe(CATALOG["v4.oneCompany.ask.title"]);
     expect(column.querySelector(".row [data-one-company-start]")).not.toBeNull();
-    expect(column.querySelector(".row [data-one-company-later]")).not.toBeNull();
+    expect(column.querySelector(".row [data-one-company-wait]")).not.toBeNull();
   });
 
   for (const kind of ["ask", "dig"] as const) {
-    it(`${kind}: the title, its own body, and the two buttons, each doing only its own thing; a busy Start does nothing`, async () => {
+    it(`${kind}: the title, its own body, and the two buttons, each doing only its own thing; once one is on its way neither does anything`, async () => {
       const onStart = vi.fn();
-      const onLater = vi.fn();
-      const node = await mount(<V4OneCompanyNotice kind={kind} onStart={onStart} onLater={onLater} catalog={CATALOG} />);
+      const onWait = vi.fn();
+      const node = await mount(<V4OneCompanyNotice kind={kind} onStart={onStart} onWait={onWait} catalog={CATALOG} />);
       expect(flat(node)).toBe([CATALOG["v4.oneCompany.ask.title"], CATALOG[kind === "ask" ? "v4.oneCompany.ask.body" : "v4.oneCompany.dig.body"],
-        CATALOG["v4.oneCompany.ask.start"], CATALOG["v4.oneCompany.ask.later"]].join(""));
+        CATALOG["v4.oneCompany.ask.start"], CATALOG["v4.oneCompany.ask.wait"]].join(""));
       expect(node.querySelector("[data-one-company-start]")!.textContent).toBe(CATALOG["v4.oneCompany.ask.start"]);
-      expect(node.querySelector("[data-one-company-later]")!.textContent).toBe(CATALOG["v4.oneCompany.ask.later"]);
+      expect(node.querySelector("[data-one-company-wait]")!.textContent).toBe(CATALOG["v4.oneCompany.ask.wait"]);
       await act(async () => { node.querySelector<HTMLButtonElement>("[data-one-company-start]")!.click(); });
       expect(onStart).toHaveBeenCalledTimes(1);
-      expect(onLater).not.toHaveBeenCalled();
-      await act(async () => { node.querySelector<HTMLButtonElement>("[data-one-company-later]")!.click(); });
-      expect(onLater).toHaveBeenCalledTimes(1);
-      await act(async () => root!.render(<V4OneCompanyNotice kind={kind} busy onStart={onStart} onLater={onLater} catalog={CATALOG} />));
+      expect(onWait).not.toHaveBeenCalled();
+      await act(async () => { node.querySelector<HTMLButtonElement>("[data-one-company-wait]")!.click(); });
+      expect(onWait).toHaveBeenCalledTimes(1);
+      await act(async () => root!.render(<V4OneCompanyNotice kind={kind} busy onStart={onStart} onWait={onWait} catalog={CATALOG} />));
       await act(async () => { node.querySelector<HTMLButtonElement>("[data-one-company-start]")!.click(); });
+      await act(async () => { node.querySelector<HTMLButtonElement>("[data-one-company-wait]")!.click(); });
       expect(onStart).toHaveBeenCalledTimes(1);
+      expect(onWait).toHaveBeenCalledTimes(1);
       expect(node.querySelector("[data-one-company-start]")!.getAttribute("aria-busy")).toBe("true");
     });
   }
@@ -694,12 +697,21 @@ describe("a dig held for the one-company notice, in its note on the map", () => 
     expect(flat(page())).toContain(CATALOG["v4.dig.seeIt"]);
   });
 
-  it("\"Try again later\": the note goes, and nothing more is sent", async () => {
+  it("\"Wait for the others\" sends the same dig to wait, and the note says so, never that it started", async () => {
     await heldDig();
-    await click(digNotice()!.querySelector<HTMLButtonElement>("[data-one-company-later]")!);
+    harness.submit.mockResolvedValue({ ...STARTED, waitsForAis: "ONE_COMPANY" } as never);
+    await click(digNotice()!.querySelector<HTMLButtonElement>("[data-one-company-wait]")!);
     await advance(100);
+    await settle();
+    expect(harness.submit).toHaveBeenCalledTimes(2);
+    const [first, second] = (harness.submit as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    for (const at of [0, 1, 2, 3, 4, 5, 6]) expect(second![at], `argument ${String(at)}`).toEqual(first![at]);
+    expect(second![7]).toEqual({ oneCompany: HELD, waitForOthers: true });
     expect(digNotice()).toBeNull();
-    expect(harness.submit).toHaveBeenCalledTimes(1);
+    const note = page().querySelector<HTMLElement>(".m4Undo")!;
+    expect(flat(note)).toContain("Only one company's AIs can be reached right now. Your dig starts on its own when others are back. You can close this page.");
+    expect(flat(note)).toContain(CATALOG["v4.dig.seeIt"]);
+    expect(flat(note)).not.toContain("Started");
   });
 });
 
@@ -744,8 +756,8 @@ describe("the dig note that holds the notice (V4DigNotes)", () => {
     expect(reversed[0]!.classList.contains("m4UndoFolded")).toBe(true);
   });
 
-  for (const which of ["later", "start"] as const) {
-    it(`"${which === "later" ? "Try again later" : "Start with one company"}" pressed from the keyboard gives focus back where Close does`, async () => {
+  for (const which of ["wait", "start"] as const) {
+    it(`"${which === "wait" ? "Wait for the others" : "Start with one company"}" pressed from the keyboard gives focus back where Close does`, async () => {
       const back = document.createElement("button");
       const node = await notes([{ kind: "REFUSED", message: "m", oneCompany: HELD }], back);
       const button = node.querySelector<HTMLButtonElement>(`[data-one-company-${which}]`)!;

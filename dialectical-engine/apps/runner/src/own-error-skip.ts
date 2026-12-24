@@ -77,6 +77,7 @@ import { TypedDomainError, isRunLevelSpendStop, teamAlarm } from "@debateai/kern
 import { JudgeContentRefusedError, NodeReviewContentRefusedError } from "@debateai/judgement";
 import { ProviderCallFailedError, ProviderContentUnacceptedError } from "@debateai/providers";
 import { RUN_PATH_SET_REFUSALS, RUN_STOPS_NOT_OURS } from "@debateai/battery";
+import { RUN_BACK_IN_LINE } from "./back-in-line.js";
 import { CALL_LANE_HELD_BACK, CALL_LANE_STOPPED } from "./call-scheduler.js";
 import { failurePlaceOf, typedFailureCodeOf } from "./failure-site.js";
 import { RUN_MONTH_PAUSED } from "./month-pause.js";
@@ -101,7 +102,8 @@ const STAYS_AS_IT_IS: ReadonlySet<string> = new Set([
   "INTERNAL_ALLOWANCE_UNAVAILABLE", "INTERNAL_PROVIDER_SETTLEMENT_UNCERTAIN", "INTERNAL_PROVIDER_FRAME_INVALID",
   "RUN_FUNDING_BASIS_CONFLICT", "RUN_FUNDING_BASIS_INVALID",
   // A stop that ends this copy or sets the debate aside.
-  "RUNNER_CLAIM_LOST", "RUNNER_TIME_LIMIT_REACHED", "RUNNER_RETIRING", RUN_HANDOVER_IMPOSSIBLE, CALL_LANE_STOPPED, CALL_LANE_HELD_BACK,
+  "RUNNER_CLAIM_LOST", "RUNNER_TIME_LIMIT_REACHED", "RUNNER_RETIRING", RUN_HANDOVER_IMPOSSIBLE, RUN_BACK_IN_LINE,
+  CALL_LANE_STOPPED, CALL_LANE_HELD_BACK,
   // The content lease, the database, the run itself, the release fence.
   "DATABASE_POOL_FAILED", "DATABASE_AHEAD_NOT_ACCEPTED", "CONTENT_CIPHER_UNAVAILABLE", "CONTENT_CIPHERTEXT_ENVELOPE_MISSING",
   "RUN_FROZEN_HEAD_READ_FAILED", "RUN_NOT_FOUND", "RUN_HOLD_RECORDER_UNRESOLVED", "RUN_SETTINGS_VERSION_DRIFT",

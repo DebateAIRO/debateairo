@@ -81,7 +81,7 @@ describe("the drawn page: one company left, and a line that grows", () => {
   it("what you can do: the fix with its steps, what may fix itself, next time; nothing on it is a button", async () => {
     await scene("LINE");
     expect(hints()).toEqual([
-      ["Fixes it now", "Raise Alder's limit for today", "Then two companies answer again, and the line starts by itself within a minute or two."],
+      ["Fixes it now", "Raise Alder's limit for today", "Then two companies answer again, and the line starts by itself."],
       ["May fix itself", "Wait for Birch", "The site keeps checking it. Last check at 14:09: no answer in time. Alder's own limit starts again at 00:00."],
       ["For next time", "Raise Alder's limit for good, or add an AI of another company", "Alder reached its limit on 3 of the last 7 days. A new AI needs an upload."]]);
     const steps = one("[data-hint=RAISE_LIMIT_TODAY] details");

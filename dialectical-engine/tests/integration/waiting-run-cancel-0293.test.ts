@@ -412,6 +412,16 @@ describe("0293: what open pages show of it", () => {
     expect(await publicMark(debate)).toEqual(page);
     await cancelled(bo, run);
     expect([await listMark(bo), await ownMark(bo, run)]).toEqual(after);
+    // One dig of several linked cards holds each of them, and gives each back.
+    const linked = await pressed(OLD, bo, { public_parent: { public_ref: debate.ref, places: ["path:added:w", "path:added:o:0"], mode: "quick", picks: [pick] } } as never);
+    const taken = (who: StoryEncryptedOwner) => inside(who, async () => Object.fromEntries((await new PostgresPublicTreeRepository(pools.runtime).readCards(debate.ref))!.taken));
+    await inside(bo, async () => {
+      expect((await new PostgresPublicTreeRepository(pools.runtime).joinCards({ ownerRef: bo.ownerRef, publicationRef: debate.ref, parentRunId: debate.root,
+        childRunId: linked, positionRefs: ["added:w", "added:o:0"] })).outcome).toBe("JOINED");
+    });
+    expect(await taken(cy)).toEqual({ "added:w": "DIGGING", "added:o:0": "DIGGING" });
+    expect(await cancelled(bo, linked)).toEqual({ outcome: "CANCELLED", questionKept: false });
+    expect(await taken(cy)).toEqual({});
     // Somebody else digs the same card.
     await publicDig(OLD, cy, debate, "added:w");
     expect(await card(ana)).toBe("DIGGING");
@@ -434,9 +444,9 @@ describe("0293: the question the debate was started from", () => {
     for (let made = 0; made < count; made += 1) ids.push((await inside(who, () => service.create(caller, { doc: savedDocOf(savedSigner(signing, caller), { page }) }, gate))).id);
     const listed = () => inside(who, async () => (await service.list(caller, gate)).questions.map((question) => question.id));
     const read = (id: string) => inside(who, () => service.read(caller, id, gate));
-    const sweep = () => new RunWaitRepository(pools.system).startedQuestions(100).then(async (due) => {
-      const pass = createSavedQuestionService({ store: savedQuestionStoreFrom((sql, values) => pools.system.query(sql, values)), keys, key: signing, waiting: { ...waitingRows, startedQuestions: async () => due }, report: (code) => { reported.push(code); } });
-      return pass.removeStarted!((ownerRef) => readActiveAccountOf(pools.system, ownerRef));
+    const sweep = () => new RunWaitRepository(pools.system).servedQuestions(100).then(async (due) => {
+      const pass = createSavedQuestionService({ store: savedQuestionStoreFrom((sql, values) => pools.system.query(sql, values)), keys, key: signing, waiting: { ...waitingRows, servedQuestions: async () => due }, report: (code) => { reported.push(code); } });
+      return pass.removeServed!((ownerRef) => readActiveAccountOf(pools.system, ownerRef));
     });
     const waitingRows = { holdQuestion: () => Promise.reject(new Error("unused")), questionsAway: () => Promise.reject(new Error("unused")) };
     const hold = (id: string, run: string) => inside(who, () => service.hold!(caller, id, run));
@@ -468,7 +478,9 @@ describe("0293: the question the debate was started from", () => {
     await expect(api(OLD).wakeWaitingRuns()).resolves.toMatchObject({ started: 1 });
     expect(await world.listed()).toEqual([]);
     expect(await cancelled(bo, next)).toEqual({ outcome: "STARTED", questionKept: false });
-    // Once the debate has started, the question and its key go.
+    // The debate may still find its AIs away and go back in line; once an AI was asked for it, the question and its key go.
+    expect(await world.sweep()).toBe(0);
+    await seeded([["INSERT INTO ledger.call_prompt (attempt_id, run_id, prompt_text) VALUES (gen_random_uuid(), $1, 'a prompt sent')", [next]]]);
     expect(await world.sweep()).toBe(1);
     expect([await world.read(id), await world.keys.exists(id), await rows("identity.waiting_question", "saved_question_id", id)]).toEqual([null, false, 0]);
     expect(await world.sweep()).toBe(0);
@@ -628,7 +640,7 @@ describe("0293's functions", () => {
         await may("identity.read_started_questions(integer)"), await may("identity.waiting_question_state(uuid)")]).toEqual([role, billing, billing, billing, role === "debateai_rls_all_accounts", false]);
     }
     const bo = await account();
-    await expect(inside(bo, () => new RunWaitRepository(pools.runtime).startedQuestions(10))).rejects.toMatchObject({ code: "42501" });
+    await expect(inside(bo, () => new RunWaitRepository(pools.runtime).servedQuestions(10))).rejects.toMatchObject({ code: "42501" });
   });
 
   it("applies a second time over itself", async () => {

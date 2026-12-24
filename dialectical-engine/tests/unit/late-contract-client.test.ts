@@ -119,7 +119,7 @@ describe("a client made before the maker's script is here", () => {
     expect(fetches.count).toBe(1);
     arrive();
     await refused;
-    expect(calls).toEqual(["/api/v1/runs/11111111-1111-4111-8111-111111111111"]);
+    expect(calls).toEqual(["/api/v1/runs/11111111-1111-4111-8111-111111111111?reads_ais_wait=1"]);
   });
 
   it("once the script is here a call goes straight to the real client, with no second fetch of the script", async () => {

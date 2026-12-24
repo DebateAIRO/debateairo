@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import * as contract from "@debateai/contract";
 import type { ActionBinding } from "@debateai/kernel";
 import type { PostgresGateReopenRepository } from "@debateai/db";
-import { createPreviewGateStateRpcPort, previewGateSocket, PreviewGateReopenRefusal, type PreviewGateSettings, type PreviewGateState,
+import { createPreviewGateStateRpcPort, gateClearsItsCount, previewGateSocket, PreviewGateReopenRefusal, type PreviewGateSettings, type PreviewGateState,
   type PreviewGateStatePort } from "@debateai/providers";
 import { parseCanonicalRegisterJson } from "@debateai/register";
 import type { StaffAccessApplication, StaffAuthentication } from "./access.js";
@@ -58,8 +58,10 @@ export function canonicalGateReopenBinding(gate: contract.GateName, haltedAt: st
   return { action: "TEAM_GRANT", targetId: ownerUserId, expectedRevision: 0, operationId, bodySha256: sha(canonical(body)) };
 }
 
-/** One port per gate the gate settings name a socket for, in the tab's order. Off the preview there are none. `details`: each read
- * also asks for the gate's own trial calls, which the tab shows. */
+/**
+ * One port per gate the gate settings name a socket for, in the tab's order. Off the preview there are none. `details`: each state is asked
+ * with what the gate says of its own calls, its own trial calls among them, which the tab shows.
+ */
 export function gateStatePortsOf(settings: PreviewGateSettings, asks: Readonly<{ details?: boolean }> = {}): Readonly<Partial<Record<contract.GateName, PreviewGateStatePort>>> {
   const ports: Partial<Record<contract.GateName, PreviewGateStatePort>> = {};
   for (const gate of contract.GATE_NAMES) {
@@ -104,6 +106,19 @@ export async function readGateRows(ports: GatesStaffService["ports"]): Promise<c
       return { gate, reachable: false };
     }
   }));
+}
+
+/** Every gate's row, with the gates that switch the waiting line off (waiting-for-ais.ts `offered`): each state is asked once for both. */
+export async function readGatesPage(ports: GatesStaffService["ports"]): Promise<contract.GatesPage> {
+  const older = new Set<contract.GateName>();
+  const gates = await readGateRows(Object.fromEntries(Object.entries(ports).map(([gate, port]) => [gate, { ...port, state: async () => {
+    const state = await port.state();
+    if (!gateClearsItsCount(state)) older.add(gate as contract.GateName);
+    return state;
+  } }])));
+  // Only a gate that answered as itself: any other is a row that says it did not answer.
+  const off = gates.filter((row) => row.reachable && older.has(row.gate)).map((row) => row.gate);
+  return { gates, ...(off.length === 0 ? {} : { waiting_off: off }) };
 }
 
 /**
@@ -151,7 +166,7 @@ export function registerGateRoutes(route: Route, service: () => GatesStaffServic
   route("GET", "/v1/admin/gates", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     await owner(request);
-    const page = contract.GatesPageSchema.safeParse({ gates: await readGateRows(present().ports) });
+    const page = contract.GatesPageSchema.safeParse(await readGatesPage(present().ports));
     if (!page.success) throw new GatesHttpError(503, "STAFF_UNAVAILABLE");
     return page.data;
   });

@@ -409,7 +409,7 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(pathCount()).toBe(5);
   });
 
-  it("Start after Pick up sends the stored start_check and start_paths byte for byte, and the saved question's id", async () => {
+  it("Start after Pick up sends the stored start_check and start_paths byte for byte, and the saved question's id; the page itself deletes nothing", async () => {
     const kept = keptOf();
     keep(kept);
     await pickedUp();
@@ -424,7 +424,8 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(sent.savedQuestionId).toBe(PICKED);
     expect(sent.carryOnToReport).toBe(true);
     noAiCall();
-    expect(callNames(accountCalls().filter((call) => call.method === "DELETE"))).toEqual([`DELETE ${SAVED}/${PICKED}`]);
+    // The server removes the kept question, once the debate can go back in line no more.
+    expect(callNames(accountCalls().filter((call) => call.method === "DELETE"))).toEqual([]);
   });
 
   // Task 76m (spec §3.2: "the combined questions already written, so that Undo and combine again stays free"): a combine the

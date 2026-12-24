@@ -10,8 +10,8 @@ import { ContractHttpError, warmCrisisCheck } from "@debateai/contract";
 /*
  * The ask page when only one company's AIs can be reached: the API holds the Start with 409 ASK_ONE_COMPANY_NOTICE_REQUIRED (nothing
  * started, nothing used), the page shows the notice where a refusal would stand, and nothing else. "Start with one company" sends the
- * very same ask again, its only difference the notice's sign; "Try again later" leaves the step as it was before Start, the question
- * kept. The page, its hooks and the real consent and crisis checks are the real ones; the server is stood in (as in
+ * very same ask again, its only difference the notice's sign; "Wait for the others" sends it with that
+ * choice instead, to wait. The page, its hooks and the real consent and crisis checks are the real ones; the server is stood in (as in
  * kbd-r2-w2v4a-press.test.tsx). Made-up texts only.
  */
 const server = vi.hoisted(() => ({
@@ -135,7 +135,7 @@ describe("the notice at Start", () => {
     // A first ask with no path list (no start step here: the ask carries no chosen paths) keeps the body that names the quota.
     expect(((server.createDebate.mock.calls[0] as unknown[])[8] as Record<string, unknown> | undefined)?.startPaths).toBeUndefined();
     expect(notice()!.querySelector("[data-one-company-start]")!.textContent).toBe(CATALOG["v4.oneCompany.ask.start"]);
-    expect(notice()!.querySelector("[data-one-company-later]")!.textContent).toBe(CATALOG["v4.oneCompany.ask.later"]);
+    expect(notice()!.querySelector("[data-one-company-wait]")!.textContent).toBe(CATALOG["v4.oneCompany.ask.wait"]);
     // Nothing started and nothing was used: the notice says it, and no refusal line says anything else.
     expect(host!.querySelector(".a4AskRefusal")).toBeNull();
     expect(host!.textContent).not.toContain(CATALOG["v4.ask.failed"]);
@@ -158,16 +158,35 @@ describe("the notice at Start", () => {
     expect(router.push).toHaveBeenCalledWith("/debates/11111111-1111-4111-8111-111111111111");
   });
 
-  it("\"Try again later\": the notice goes, nothing is sent, the step and the question are as before Start, focus on Start", async () => {
+  it("\"Wait for the others\" sends the same ask again, to wait: only that choice is added to its lane, and the debate's page opens", async () => {
     await heldAtStart();
-    const box = host!.querySelector("textarea")?.value ?? null;
-    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-later]")!);
+    server.createDebate.mockResolvedValueOnce({ id: "11111111-1111-4111-8111-111111111111", waits_for_ais: "ONE_COMPANY" });
+    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-wait]")!);
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    const [first, second] = server.createDebate.mock.calls as unknown[][];
+    for (const at of [0, 1, 2, 3, 4, 5, 6]) expect(second![at], `argument ${String(at)}`).toBe(first![at]);
+    expect(second![7]).toEqual({ ...(first![7] as object | undefined), waitForOthers: true });
+    expect(second![8]).toEqual(first![8]);
     expect(notice()).toBeNull();
-    expect(server.createDebate).toHaveBeenCalledTimes(1);
-    expect(onStepTwo()).toBe(true);
-    expect(host!.querySelector("textarea")?.value ?? null).toBe(box);
+    expect(router.push).toHaveBeenCalledWith("/debates/11111111-1111-4111-8111-111111111111");
+  });
+
+  it("\"Wait for the others\" keeps its choice in the one retry after a settings change", async () => {
+    await heldAtStart();
+    server.roomAnswer = () => Promise.resolve({ ...room, settings_version: 8 });
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("UNPROCESSABLE", 409, "ASK_SETTINGS_CHANGED", "ASK_SETTINGS_CHANGED"));
+    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-wait]")!);
+    expect((server.createDebate.mock.calls[2] as unknown[])[7]).toEqual({ waitForOthers: true });
+  });
+
+  it("as many as may wait already do: the person is told how many, and the step stays with its question", async () => {
+    await heldAtStart();
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("UNPROCESSABLE", 422, "ASK_WAITING_LIMIT", "ASK_WAITING_LIMIT"));
+    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-wait]")!);
+    expect(notice()).toBeNull();
+    expect(host!.querySelector(".a4AskRefusal")!.textContent)
+      .toBe("5 of your debates and digs are already waiting. You can add another when one of them starts.");
     expect(host!.textContent).toContain(QUESTION);
-    expect(document.activeElement).toBe(startButton());
     expect(router.push).not.toHaveBeenCalled();
   });
 

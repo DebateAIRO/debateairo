@@ -251,17 +251,18 @@ export function useDigQueue(input: Readonly<{
         ...(digsGoPublic === true ? { digOnPublic: true as const } : {}), ...(counted ? { countedBefore: true as const } : {}),
         ...(boxId === undefined ? {} : { beforeStartId: boxId }) };
       outcome = await (dig.oneCompany !== undefined
-        ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver, { oneCompany: dig.oneCompany })
+        ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver, { oneCompany: dig.oneCompany, ...(dig.waitForOthers === true ? { waitForOthers: true as const } : {}) })
         : handOver === undefined
           ? ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target))
           : ask.submit(question, dig.mode, "dig", parent, undefined, aboutOf(dig.target), handOver));
     } catch {
       outcome = { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
     }
+    const waits = outcome.kind === "STARTED" && outcome.waitsForAis !== undefined ? { waitsForAis: outcome.waitsForAis } : {};
     if (outcome.kind === "STARTED" && boxKey !== null) dropDigBoxId(boxKey);
     if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
       // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.
-      const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString() };
+      const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString(), ...waits };
       if (press === undefined) {
         leaveForCopy();
         return started;
@@ -296,7 +297,7 @@ export function useDigQueue(input: Readonly<{
       rememberSentDig(link.childRunId, { target: dig.target, mode: dig.mode, ...(paths === undefined ? {} : { paths }),
         ...(dig.brief === undefined ? {} : { brief: dig.brief }), ...(dig.questionLine === undefined ? {} : { questionLine: dig.questionLine }) });
       void recordDig(link);
-      const started: DigUndoResult = { kind: "STARTED", childRunId: link.childRunId, startedAt };
+      const started: DigUndoResult = { kind: "STARTED", childRunId: link.childRunId, startedAt, ...waits };
       if (!mounted.current) return started;
       // Shown at once (as working); the dig loop reads its real state straight away.
       setVisitLinks((previous) => [...previous.filter((known) => known.childRunId !== link.childRunId), link]);

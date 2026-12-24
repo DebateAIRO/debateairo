@@ -323,6 +323,26 @@ describe("linked cards", () => {
     expect(ticked()).toEqual([]);
   });
 
+  it("held for the one-company notice, then told to wait for the others: the same linked dig goes again with its words, asked for once, and waits", async () => {
+    const [heldAsk, runs] = [{ args: ["held"] }, [] as unknown[][]];
+    lane.submit = vi.fn(async (...args: unknown[]) => { runs.push(args); return runs.length === 1 ? { kind: "STOPPED", oneCompany: heldAsk } : { ...started(1), waitsForAis: "ONE_COMPANY" }; });
+    await mount();
+    await tick("o:0");
+    await link("o:0", "o:1");
+    await click(startButton());
+    await undoRunsOut();
+    const wait = [...notes()[0]!.querySelectorAll("button")].find((button) => button.textContent === V4["v4.oneCompany.ask.wait"])!;
+    await click(wait);
+    await arrive();
+    expect(runs).toHaveLength(2);
+    expect(runs[1]![7]).toEqual({ oneCompany: heldAsk, waitForOthers: true });
+    expect(runs[1]!.slice(0, 7)).toEqual(runs[0]!.slice(0, 7));
+    expect(sent()[1]!.paths).toEqual([{ title: AI_TITLE, question: AI_QUESTION, combine_ref: REF, members: [{ pick_no: 1 }, { pick_no: 2 }] }]);
+    expect(lane.combine).toHaveBeenCalledTimes(1);
+    expect(notes()[0]!.textContent).toContain(V4["v4.wait.ais.dig.oneCompany"]);
+    expect([box("o:0"), box("o:1")]).toEqual([null, null]);
+  });
+
   it("Undo stops all of them: nothing is asked, nothing is sent, and the list is as it was", async () => {
     await mount();
     await tick("o:0", "o:3");

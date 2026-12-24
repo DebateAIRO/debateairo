@@ -210,7 +210,7 @@ describe("0282: the emails of the afternoon", () => {
   it("four went out: early at 12:55, then ten minutes, one hour and the all clear when the alarm asked", () => {
     expect(sent.map((one) => [one.at.slice(11, 16), one.mail.to, one.mail.templateId, one.mail.params.headline])).toEqual([
       ["10:55", TO, "AI_LINE_NOTICE", "DeepInfra has used 80% of its limit for today"], ["12:08", TO, "AI_LINE_NOTICE", "New debates have to wait or start with one company"],
-      ["12:58", TO, "AI_LINE_NOTICE", "Still waiting after one hour"], ["13:06", TO, "AI_LINE_NOTICE", "Nothing is waiting any more"]]);
+      ["12:58", TO, "AI_LINE_NOTICE", "Still waiting after one hour"], ["13:06", TO, "AI_LINE_NOTICE", "Nothing is waiting for AIs any more"]]);
   });
   it("each equals the drawing's", () => {
     expect(sent[0]!.mail.params).toEqual(params(earlyLimitMail(scripted("12:55"), FULL, APP)));

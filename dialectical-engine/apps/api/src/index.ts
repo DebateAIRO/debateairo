@@ -40,7 +40,7 @@ import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
 import type { OwnDigRefusal, OwnReportRefusal, PublicCardTaken, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
-import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError, RunWaitRepository } from "@debateai/db";
 import { DIG_CHECK_LIMITS, LIVE_TOKEN_HEADER } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
@@ -111,6 +111,8 @@ import {
   PublicationTransitionSchema,
   PublishWaitCancelledSchema,
   PublishWaitingSchema,
+  PublishNotKeptSchema,
+  PublishRequestStateSchema,
   RunVisibilitySchema,
   LINKED_PUBLIC_CARDS_OFFERED,
   OwnerPublicChangesSchema,
@@ -139,6 +141,7 @@ import {
   type PublicDigParent,
   PublishDebateRequestSchema,
   RunEventSchema,
+  READS_AIS_WAIT_QUERY,
   RunProjectionSchema,
   // V4 start step, Task 75c: the run read's reading level.
   ReadingLevelSchema,
@@ -232,7 +235,7 @@ import {
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
 } from "@debateai/contract";
 import type { Pool, PoolClient, QueryResultRow, QueryResult } from "pg";
-import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
+import { assertPreviewBudgetAdmits, PREVIEW_UNAVAILABLE_CODE, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
 import { createInitialBatteryRows, recordReasonFailure, SplitLifecycleProjection, WorkItemRepository } from "@debateai/battery";
 import type { AdmissionHold, SpendScope, WaitsFor } from "@debateai/budget";
 import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
@@ -268,7 +271,7 @@ import {
   PostgresPublicTreeRepository as PublicTreeOfRunReader, type RunLoadingProjection
 } from "@debateai/db";
 // V4 start step, Task 56b: Task 53a's counts of a public debate's report versions, for the person's own closings of it.
-import type { OwnClosingsStore, RunWaitRepository } from "@debateai/db";
+import type { OwnClosingsStore } from "@debateai/db";
 // V4 start step, Task 79c: a dig's first pick (0135), for its card on "Your maps" when it was made on someone else's public page.
 import { PostgresDigPicksRunnerRepository } from "@debateai/db";
 import { WEB_CONTRACT_LIMITS, type DigPick, type QuestionCheckTypedText } from "@debateai/contract";
@@ -389,6 +392,9 @@ import {
   type AskRoomPort,
   type AskRoomReader,
   type AskWaitingLinePort,
+  type AisStanding,
+  type AisWait,
+  AskWaitingLimitError,
   type RoomPreview,
   type RoomQuestion,
   type WaitingStart
@@ -397,6 +403,7 @@ import {
   keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readWaitingReceiptFacts, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
 } from "./readmission.js";
 import { planWaitingHandover, readWaitingRunAdmission, releaseTakesHandovers, type WaitingHandoverPlan } from "./waiting-handover.js";
+import type { WaitingAisPass, WaitingAisPort } from "./waiting-for-ais.js";
 import {
   ASK_SIGN_IN_REQUIRED,
   appliedAskOf,
@@ -442,6 +449,7 @@ import { startStepBindingOf, type StartCombineInput, type StartStepContext, type
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
+import { DEBATE_DELETED, registerLeavingDoor, withoutLeavingDebates, type DebateDeletionApplication } from "./debate-deletion.js";
 import { registerImproveSettingRoutes, type ImproveSettingApplication } from "./improve-setting.js";
 import type { SavedQuestionBinding, SavedQuestionFinished, SavedQuestionService } from "./saved-questions/service.js";
 import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
@@ -462,6 +470,7 @@ import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-rel
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import { UNCONFIGURED_SYNTHESIS_PUBLISH_GATE, type SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import type { PublishWaits } from "./publish-wait.js";
+import { olderWaitOf, type PublishRequests } from "./publish-request.js";
 import { createPublicationReviewOwnerRoutes } from "./publication-review/owner.js";
 import { OPEN_SYNTHESIS_ANSWER_ACCESS, type SynthesisAnswerAccess } from "./synthesis-check/hold.js";
 import type { AnswerStoryApplication } from "./stories.js";
@@ -1663,6 +1672,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "PUT /v1/account/saved-questions/{id}", auth: "user", resource: "identity", action: "save-saved-question" },
   { route: "GET /v1/account/saved-questions/{id}", auth: "user", resource: "identity", action: "read-saved-question" },
   { route: "DELETE /v1/account/saved-questions/{id}", auth: "user", resource: "identity", action: "delete-saved-question" },
+  { route: "POST /v1/account/saved-questions/{id}/keep", auth: "user", resource: "identity", action: "keep-saved-question" },
   { route: "GET /v1/account/legal-status", auth: "user", resource: "identity", action: "read-legal-status" },
   { route: "GET /v1/account/moderation-statements", auth: "user", resource: "identity", action: "read-moderation-statements" },
   { route: "POST /v1/account/legal-accept", auth: "user", resource: "identity", action: "accept-legal" },
@@ -1682,6 +1692,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/account/email/change/confirm", auth: "public", origin: "trusted", resource: "identity", action: "confirm-email-change" },
   { route: "POST /v1/account/email/change/cancel", auth: "public", origin: "trusted", resource: "identity", action: "cancel-email-change-link" },
   { route: "DELETE /v1/debates/{id}", auth: "user", resource: "run-owner", action: "erase-private" },
+  { route: "GET /v1/debates/{id}/deletion", auth: "user", resource: "run-owner", action: "read-deletion" },
   { route: "GET /v1/public/debates", auth: "public", resource: "public-debate", action: "list" },
   { route: "GET /v1/public/debates/{id}", auth: "public", resource: "public-debate", action: "read" },
   // Addition D24 (owner 2026-10-22): the companies the declared provider targets reach, for the "AI providers" page.
@@ -1748,6 +1759,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
   // Migration 0237: the person stops a Publish that waits for its checks, owner-scoped in the database.
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
+  // Migration 0296: where the owner's latest Make public stands, owner-scoped in the database.
+  { route: "GET /v1/runs/{id}/publish-request", auth: "user", resource: "run-owner", action: "read-publish-request" },
   // Migration 0250: the one check on the person's own dig of a public debate, owner-scoped in the database.
   { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
   { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
@@ -2241,6 +2254,11 @@ export interface ApiOptions {
    */
   readonly publishWaits?: PublishWaits;
   /**
+   * Migration 0296 (./publish-request.ts): every press of Make public is kept as a request the site finishes by itself, and answered at once.
+   * `publishWaits` beside it goes on telling and stopping the waits opened before. Absent, a press runs its checks inside its own request.
+   */
+  readonly publishRequests?: PublishRequests;
+  /**
    * Migration 0250: the one check on a person's own dig of a public debate: its rounds, its proposal and the person's version for a re-check.
    * `pool`: the request pool (the person's own request reaches only their own dig). `recheckShare`: what one re-check is expected to take
    * of the person's month, from what that dig's checks took. Absent: GET and POST /v1/runs/{id}/dig-check answer 404.
@@ -2348,6 +2366,8 @@ export interface ApiOptions {
   readonly finishedMail?: Readonly<{
     read(ownerRef: string, runId: string): Promise<boolean>;
     wish(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<"ON" | "OFF" | "NOT_FAILED" | "NOT_OWNED">;
+    /** Migration 0300: the same tick on a debate or dig that waits for AIs. Absent: only a failed one takes it. */
+    wishWaiting?(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<"ON" | "OFF" | "NOT_WAITING" | "NOT_OWNED">;
   }>;
   /**
    * R22 W5-1: the final report over an investigation (./investigation-report.ts): 0136's reports read, 0133's open, close
@@ -2365,6 +2385,8 @@ export interface ApiOptions {
     readOneCompany?(runId: string): Promise<boolean>;
   }>;
   readonly accountErasure?: AccountErasureApplication;
+  /** A person's Delete, kept and finished by the site (0295, ./debate-deletion.ts). Absent: `accountErasure`'s Delete, all at once or not at all. */
+  readonly debateDeletion?: DebateDeletionApplication;
   readonly dataExport?: DataExportApplication;
   /** Paid plans L4: re-acceptance of the Terms and the Privacy Policy; the routes answer 503 without it. */
   readonly legal?: LegalAcceptanceApplication;
@@ -3008,7 +3030,10 @@ function sendAnswer(reply: FastifyReply, answer: RouteAnswer): FastifyReply {
   return reply.status(answer.status).send(answer.body);
 }
 
-export function buildApi(options: ApiOptions): FastifyInstance {
+export function buildApi(given: ApiOptions): FastifyInstance {
+  // Every read of a debate goes through these: one its person asked to delete is not there any more.
+  const options: ApiOptions = given.debateDeletion === undefined ? given
+    : { ...given, application: withoutLeavingDebates(given.application, given.debateDeletion) };
   const processNetworkPseudonym = createProcessNetworkPseudonym();
   // The page's framing sentences of a dig's question, read once here where digs on public debates are served; a catalogue that could not
   // be read is said in one line, by code only, and its lines are judged as typed.
@@ -3617,6 +3642,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!hidden) return;
     return reply.status(404).send({ error: route === "/v1/runs/:id/answer" ? "ANSWER_NOT_SERVED" : "RUN_NOT_FOUND" });
   });
+  if (options.debateDeletion !== undefined) registerLeavingDoor(api, options.debateDeletion);
   /**
    * L1-F6: unknown routes, and HEAD/OPTIONS on known ones (`exposeHeadRoutes`
    * stays false), returned Fastify's own {message,error,statusCode} envelope —
@@ -4677,13 +4703,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(404).send({ error:"NOT_FOUND" });
       }
       const input=parseRequest(PrivateDebateErasureRequestSchema,request.body);
-      if (options.accountErasure===undefined) {
+      const deletion=options.debateDeletion;
+      if (deletion===undefined && options.accountErasure===undefined) {
         return reply.status(503).send({ error:"ACCOUNT_ERASURE_UNAVAILABLE" });
       }
-      const outcome=await options.accountErasure.deletePrivateDebate({
-        runId,authenticated,grantToken:input.step_up_grant,
-        source:sourceFor(request)
-      });
+      const pressed={ runId,authenticated,grantToken:input.step_up_grant,source:sourceFor(request) };
+      const outcome=deletion===undefined ? await options.accountErasure!.deletePrivateDebate(pressed) : await deletion.press(pressed);
+      // Nothing was kept and the confirmation is still good: the page sends the same press again by itself.
+      if (outcome==="NOT_KEPT") return reply.status(503).send({ error:"DELETE_NOT_KEPT" });
       if (outcome==="NOT_FOUND") return reply.status(404).send({ error:"NOT_FOUND" });
       if (outcome==="PUBLISHED") {
         return reply.status(409).send({ error:"DEBATE_MUST_BE_PRIVATE" });
@@ -4705,6 +4732,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       );
     }
   );
+  // How far that Delete is, for the page that pressed it, one that lost the answer, and every other page of the person's.
+  api.get<{ Params:{ id:string } }>("/v1/debates/:id/deletion", routePolicy("GET /v1/debates/{id}/deletion"), async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+    const authenticated = request.authenticatedSession;
+    const deletion = options.debateDeletion === undefined || !parsedRunId.success || authenticated === undefined ? null
+      : await options.debateDeletion.read({ runId: parsedRunId.data, authenticated });
+    return deletion === null ? reply.status(404).send({ error: "NOT_FOUND" }) : reply.send(deletion);
+  });
 
   api.get<{ Querystring: { limit?: string; offset?: string; languages?: string } }>(
     "/v1/public/debates",
@@ -5906,13 +5942,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (owner !== null) await options.beforeStart?.started({ ownerRef: owner.ownerRef, tryRefs: startTries, runId: accepted.run_ref });
     // V4 start step
     // Task 39e (saved questions spec 2026-11-04 §3.7; owner answer S4 A): the debate is accepted and now holds the question, so the
-    // question not started yet it came from goes, exactly as Delete removes it (the caller's own only, its key destroyed first). A
-    // refusal above removed nothing; a failure here never changes the 202, and its line names no word (the page deletes it too).
-    // 0293: a debate that waits has not started, so its question stays kept, away from the list, until it does; its person may take the
-    // debate back, and then the question is theirs again. One that could not be put away stays in the list: seen twice, never lost.
+    // question not started yet it came from goes from the list. 0294: it stays kept, away from the list, until an AI was asked for the
+    // debate, one that started at once too: a debate that waits, or goes back in line, can be taken back by its person, and then the question is
+    // theirs again. The waker's pass then removes it as Delete does (the caller's own only, its key destroyed first). A refusal above put
+    // nothing away; a failure here never changes the 202, and its line names no word: the question stays in the list, seen twice, never lost.
     if (savedQuestionId !== undefined && owner !== null && options.savedQuestions !== undefined) {
       const caller = Object.freeze({ ownerRef: owner.ownerRef, userId: owner.userId });
-      const holds = accepted.status === "WAITING" && options.savedQuestions.hold !== undefined;
+      const holds = options.savedQuestions.hold !== undefined;
       try {
         if (holds) await options.savedQuestions.hold!(caller, savedQuestionId, accepted.run_ref);
         else await options.savedQuestions.remove(caller, savedQuestionId);
@@ -6917,12 +6953,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // Migration 0237: on the owner's finished debates, a Publish that waits for its checks, or one that ended without publishing and that
     // the owner has not seen on the debate's page yet. A read that fails leaves the rows without the mark.
     const authenticatedOwner = request.authenticatedSession;
-    const waitMarks: ReadonlyMap<string, "WAITING" | "NOT_PUBLISHED"> = options.publishWaits === undefined || authenticatedOwner === undefined
-      || items.length === 0 ? new Map()
-      : await options.publishWaits.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
-        .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
+    const marksOf = async (from: Pick<PublishWaits, "readOwnList"> | undefined): Promise<ReadonlyMap<string, "WAITING" | "NOT_PUBLISHED">> =>
+      from === undefined || authenticatedOwner === undefined || items.length === 0 ? new Map()
+        : from.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
+          .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
+    const [waitMarks, requestMarks] = await Promise.all([marksOf(options.publishWaits), marksOf(options.publishRequests)]);
     const waitPart = (runRef: string) => {
-      const mark = waitMarks.get(runRef.toLowerCase());
+      const marks = [requestMarks.get(runRef.toLowerCase()), waitMarks.get(runRef.toLowerCase())];
+      // One that is still open is what happens now, whatever the other kind ended as.
+      const mark = marks.includes("WAITING") ? "WAITING" : marks[0] ?? marks[1];
       return mark === undefined ? {} : { publish_wait: mark };
     };
     // Migration 0265: a run that is a dig of the person's private copy names the public debate it belongs to, so the list never draws it as
@@ -7200,18 +7239,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       streamSlot.release();
     }
   });
-  api.get<{ Params: { id: string } }>("/v1/runs/:id", routePolicy("GET /v1/runs/{id}"), async (request, reply) => {
+  api.get<{ Params: { id: string }; Querystring: Record<string, unknown> }>("/v1/runs/:id", routePolicy("GET /v1/runs/{id}"), async (request, reply) => {
     const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
     if (!parsedRunId.success) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     const runId = await resolvedRunId(options, parsedRunId.data);
     // Side-by-side C14: after C9's resolution, so the key read is the newest run's.
-    const run = await withNewerReleaseFallback(
+    const read = await withNewerReleaseFallback(
       () => readOwnerRun(options, runId, request.session, ownershipFor(request)),
       () => options.application.readRunReleaseKey?.(runId) ?? Promise.resolve(null),
       options.releaseKey,
       { route: "GET /v1/runs/{id}", id: runId }
     );
-    if (run === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    if (read === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // Only a page that says it reads `waits_for_ais` gets it: one from before that member could not read the answer at all.
+    const { waits_for_ais: waitsForAis, ...withoutAisWait } = read;
+    const run: RunProjection = waitsForAis === undefined || request.query[READS_AIS_WAIT_QUERY] === "1" ? read : withoutAisWait;
     if (run.state === "FAILED") {
       // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A): a failed debate says whether any of the person's quota was used (0165),
       // after its owner-gated read above; nothing is said where the server cannot say. A debate that did not fail reads as before.
@@ -7257,6 +7299,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : RunProjectionSchema.parse({ ...run, ...(share === null ? {} : { quota_share_basis_points: share }), ...expectedMember,
           ...(ownWork === null ? {} : { quota_own_work_basis_points: ownWork }) }));
     }
+    if (run.waits_for_ais !== undefined) {
+      // 0300: while it waits for AIs, whether its person ticked the email; nothing when it cannot be read.
+      const mailWaits = ownerRef === undefined || options.finishedMail?.wishWaiting === undefined ? false
+        : await options.finishedMail.read(ownerRef, runId).catch(() => false);
+      return reply.send(expected === null && !mailWaits ? run : RunProjectionSchema.parse({ ...run, ...expectedMember, ...(mailWaits ? { finished_mail: true } : {}) }));
+    }
     // While it runs: what its own work used so far (the scope the expected figure predicts), read afresh, beside what was expected.
     // Read only for a debate that was shown a figure, so a debate asked before the figure was stored costs no more reads than before.
     const soFar = expected === null || ownerRef === undefined || options.runQuotaOwnWork === undefined ? null
@@ -7291,8 +7339,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       });
       if (visibility === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       // Migration 0237: a private debate's publishing wait, or how the latest one ended, told to its owner. A read that fails says nothing more.
-      const wait = visibility.state !== "PRIVATE" || visibility.dig === true || options.publishWaits === undefined ? null
+      const told = visibility.state === "PRIVATE" && visibility.dig !== true;
+      // Migration 0296: a press the site keeps is the debate's latest, so a page that knows only the older wait is told of it in those words.
+      const asked = !told || options.publishRequests === undefined ? null
+        : await options.publishRequests.readOwn({ runId, authenticated }).catch(() => null);
+      const wait = !told || options.publishWaits === undefined || (asked !== null && asked.state !== "NONE" && asked.state !== "ENDED") ? null
         : await options.publishWaits.readOwn({ runId, authenticated }).catch(() => null);
+      // A wait still open beside a press that ended is what happens now: it is told, and can be stopped.
+      if (asked !== null && asked.state !== "NONE" && wait?.state !== "WAITING") {
+        const older = olderWaitOf(asked);
+        if (older !== null && asked.state === "ENDED") await options.publishRequests?.markSeen({ runId, authenticated }).catch(() => undefined);
+        return reply.send(RunVisibilitySchema.parse(older === null ? visibility : { ...visibility, publish_wait: older }));
+      }
       // An ending told here is no longer news on the owner's list. A mark that fails to be written leaves the list's mark as it was.
       if (wait !== null && wait.state !== "WAITING") await options.publishWaits?.markSeen({ runId, authenticated }).catch(() => undefined);
       return reply.send(RunVisibilitySchema.parse(wait === null ? visibility : { ...visibility, publish_wait: wait }));
@@ -7348,6 +7406,88 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : await Promise.resolve().then(() => options.publicTree!.contributions.readOwnRefusals(ownerRef, runId)).catch((): readonly OwnDigRefusal[] => []);
     return reply.send({ ...answer, contribution: withRefusals(told, contribution.dig_run_id, refusals) });
   });
+  /**
+   * Migration 0296: MAKE PUBLIC, KEPT. The press asks no AI: it is bound to the copy as it is now, kept with its confirmation, and answered
+   * (202); the site carries it from there. What stands in the way is said by its own name, to the debate's owner alone; for anyone else, and
+   * for a debate that is not one to publish, it is the same RUN_NOT_FOUND as ever. A press whose answer was lost reads as what it did: it
+   * finds its own request, or the debate public.
+   */
+  const keepPublishRequest = async (request: FastifyRequest, reply: FastifyReply,
+    press: Readonly<{ runId: string; authenticated: AuthenticatedSession; grantToken: string }>) => {
+    const { runId, authenticated } = press;
+    const publications = options.publications!, requests = options.publishRequests!;
+    const kept = () => reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }));
+    const notKept = (error: "CONFIRMATION_EXPIRED" | "ALREADY_PUBLIC") => reply.status(409).send(PublishNotKeptSchema.parse({ error, message: error }));
+    const notFound = () => reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // A Delete pressed while this press was read: nothing is kept, and its person is told why.
+    const notThere = async () => options.debateDeletion !== undefined && await options.debateDeletion.isLeaving(runId)
+      ? reply.status(409).send({ error: DEBATE_DELETED, message: DEBATE_DELETED }) : notFound();
+    const [visibility, granted] = [await publications.readOwnedVisibility({ runId, authenticated }),
+      await publications.preflightGrant({ runId, authenticated, grantToken: press.grantToken, action: "PUBLISH" })];
+    if (!granted) {
+      if (visibility?.state === "PUBLISHED") return notKept("ALREADY_PUBLIC");
+      if (visibility !== null && visibility.dig !== true && await waitsAlready(runId, authenticated)) return kept();
+      await publications.auditPreflightDenial({ authenticated, requestId: request.id });
+      return visibility === null || visibility.dig === true ? notFound() : notKept("CONFIRMATION_EXPIRED");
+    }
+    if (visibility?.dig === true || await publications.isDig?.({ runId, authenticated }) === true) {
+      return reply.status(409).send(DigNotPublishableSchema.parse({ error: DIG_NOT_PUBLISHABLE, message: DIG_NOT_PUBLISHABLE }));
+    }
+    if (visibility === null) return notFound();
+    if (visibility.state === "PUBLISHED") return notKept("ALREADY_PUBLIC");
+    if (await waitsAlready(runId, authenticated)) return kept();
+    // NV-46: each press the site takes on is counted per owner, because its checks are paid ones.
+    if (!admitOrRefuse(reply, "publishChecks", "POST /v1/runs/{id}/publish", authenticated.ownerRef)) return reply;
+    const contentLease = {
+      run: <T>(use: () => Promise<T>) => options.application.withContentLease(runId, use),
+      readAnswer: () => options.application.readRunAnswer(runId, request.session, ownershipFor(request))
+    };
+    const answer = await contentLease.run(contentLease.readAnswer).catch((error: unknown) => {
+      if (!(error instanceof TypedDomainError) || error.code !== "PRIVATE_CONTENT_ERASED") throw error;
+      return null;
+    });
+    if (answer === null) {
+      const access = options.synthesisAnswerAccess ?? OPEN_SYNTHESIS_ANSWER_ACCESS;
+      if (await access.ownerOf?.(runId) === authenticated.ownerRef && await access.stateOf({ runId }) === "REMOVED"
+        && await access.removalNoticeExists(authenticated.ownerRef)) {
+        return reply.status(410).send({ error: DEBATE_REMOVED_BY_CHECK, message: DEBATE_REMOVED_BY_CHECK });
+      }
+      return notThere();
+    }
+    const copy = await publications.publicCopyOf?.({ runId, answer, authenticated, source: sourceFor(request), contentLease }) ?? null;
+    if (copy === null) return notThere();
+    const pressed = await requests.open({ runId, authenticated, grantToken: press.grantToken, answer, copy });
+    switch (pressed) {
+      case "ASKED": case "ALREADY": return kept();
+      case "ALREADY_PUBLIC": return notKept("ALREADY_PUBLIC");
+      case "CONFIRMATION_EXPIRED": return notKept("CONFIRMATION_EXPIRED");
+      case "CHANGED": case "NOT_ALLOWED": return notThere();
+      default: return exhaustive(pressed);
+    }
+  };
+  /** Whether a press of Make public on this debate is under way, kept by this release or by the one before. */
+  const waitsAlready = async (runId: string, authenticated: AuthenticatedSession): Promise<boolean> => {
+    const state = (await options.publishRequests?.readOwn({ runId, authenticated }))?.state;
+    if (state === "CHECKING" || state === "WAITING_FOR_AIS" || state === "NEEDS_TEAM" || state === "WITH_TEAM") return true;
+    return (await options.publishWaits?.readOwn({ runId, authenticated }))?.state === "WAITING";
+  };
+  // Migration 0296: where the owner's latest Make public stands. An ending told here is no longer news on their list.
+  api.get<{ Params: { id: string } }>(
+    "/v1/runs/:id/publish-request",
+    routePolicy("GET /v1/runs/{id}/publish-request"),
+    async (request, reply) => {
+      const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+      const runId = parsedRunId.success ? await resolvedRunId(options, parsedRunId.data) : null;
+      const authenticated = request.authenticatedSession;
+      if (runId === null || authenticated === undefined || options.publications === undefined || options.publishRequests === undefined
+        || await options.publications.readOwnedVisibility({ runId, authenticated }) === null) {
+        return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      }
+      const state = await options.publishRequests.readOwn({ runId, authenticated });
+      if (state.state === "ENDED") await options.publishRequests.markSeen({ runId, authenticated }).catch(() => undefined);
+      return reply.header("Cache-Control", "no-store").send(PublishRequestStateSchema.parse(state));
+    }
+  );
   api.post<{ Params: { id: string } }>(
     "/v1/runs/:id/publish",
     credentialRoutePolicy("POST /v1/runs/{id}/publish"),
@@ -7363,6 +7503,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (options.publications === undefined) {
         return reply.status(503).send({ error: "PUBLICATION_UNAVAILABLE" });
       }
+      if (options.publishRequests !== undefined) return keepPublishRequest(request, reply, { runId, authenticated, grantToken: input.step_up_grant });
       if (!await options.publications.preflightGrant({
         runId,
         authenticated,
@@ -7413,6 +7554,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       }
       const pressedAnswer = answer;
+      // A Delete pressed while this goes on ends it here: no check is asked for it any more, and its person is told why.
+      const deletedMeanwhile = async (): Promise<boolean> => options.debateDeletion !== undefined && await options.debateDeletion.isLeaving(runId);
+      const sayDeleted = () => reply.status(409).send({ error: DEBATE_DELETED, message: DEBATE_DELETED });
       /**
        * A check could not run (no verdict): with waits wired, the press is kept as a wait while its grant is still live, and the debate goes
        * public by itself when its checks pass (202). Without them, or when the wait cannot be kept (the grant ran out meanwhile, the debate
@@ -7420,6 +7564,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
        * to `digest`, the copy built before the check that could not run (null: none, and the press cannot wait).
        */
       const checkUnavailable = async (digest: string | null) => {
+        if (await deletedMeanwhile()) return sayDeleted();
         const waiting = publishWaits === undefined || digest === null ? false
           : await publishWaits.open({ runId, authenticated, grantToken: input.step_up_grant, answer: pressedAnswer, publicCopyDigest: digest })
             .catch(() => false);
@@ -7450,6 +7595,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(410).send({ error: DEBATE_REMOVED_BY_CHECK, message: DEBATE_REMOVED_BY_CHECK });
       }
       if (synthesisDecision === "UNAVAILABLE") return checkUnavailable(pressedCopyDigest);
+      if (await deletedMeanwhile()) return sayDeleted();
       const published = await options.publications.publish({
         runId,
         answer,
@@ -7459,6 +7605,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         contentCheck: options.publicationContentCheck ?? UNCONFIGURED_PUBLICATION_CONTENT_CHECK,
         contentLease
       });
+      if ((published === null || published.state === "REFUSED") && await deletedMeanwhile()) return sayDeleted();
       if (published === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       // hate-speech S02 (SPEC-v2 R6, R9): a refusal is 409 with the closed-code
       // statement and nothing else; an unavailable check is the house 503 shape.
@@ -7486,7 +7633,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (runId === null || authenticated === undefined || options.publishWaits === undefined) {
         return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       }
-      const cancelled = await options.publishWaits.cancel({ runId, authenticated });
+      // Both kinds, always: after a switch back to the release before, which keeps only waits, a debate may have one of each open.
+      const stopped = [await options.publishRequests?.cancel({ runId, authenticated }), await options.publishWaits.cancel({ runId, authenticated })];
+      const cancelled = stopped.includes("STOPPED") || stopped.includes("CANCELLED") ? "CANCELLED" : "NOT_WAITING";
       return reply.header("Cache-Control", "no-store").send(PublishWaitCancelledSchema.parse({ state: cancelled }));
     }
   );
@@ -7645,7 +7794,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // Migration 0257: "Email me when it has finished", offered only where Continue no longer is (the FAILED read's `keeps_failing`, the
   // rule ./run-continue.ts shares), ticked or unticked inside the person's own request in the language of the page. Another account's
   // debate is the closed 404; a debate that is not keeping failing now is 409 FINISHED_MAIL_NOT_OFFERED (nothing written); an untick
-  // is always allowed.
+  // is always allowed. Migration 0300: offered too while it waits for AIs, by the database's own look at it.
   api.post<{ Params: { id: string } }>("/v1/runs/:id/finished-mail", credentialRoutePolicy("POST /v1/runs/{id}/finished-mail"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.finishedMail === undefined || options.failedRunContinue === undefined) {
@@ -7653,13 +7802,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     const body = FinishedMailRequestSchema.safeParse(request.body ?? {});
     if (!body.success) return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    const wish = { ownerRef: target.ownerRef, runId: target.runId, mailLocale: catalogLocaleOf(sourceFor(request).mailLocale), on: body.data.on };
+    const waiting = await options.finishedMail.wishWaiting?.(wish) ?? "NOT_WAITING";
+    if (waiting === "ON" || waiting === "OFF") return reply.send(FinishedMailResponseSchema.parse({ on: waiting === "ON" }));
+    if (waiting === "NOT_OWNED") return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     if (body.data.on) {
       const mark = await readFailedRunMark(target, { store: options.failedRunContinue.store,
         ...(options.runHandover === undefined ? {} : { handover: options.runHandover }) });
       if (mark !== "KEEPS_FAILING") return reply.status(409).send({ error: "FINISHED_MAIL_NOT_OFFERED", message: "FINISHED_MAIL_NOT_OFFERED" });
     }
-    const wished = await options.finishedMail.wish({ ownerRef: target.ownerRef, runId: target.runId,
-      mailLocale: catalogLocaleOf(sourceFor(request).mailLocale), on: body.data.on });
+    const wished = await options.finishedMail.wish(wish);
     switch (wished) {
       case "ON": return reply.send(FinishedMailResponseSchema.parse({ on: true }));
       case "OFF": return reply.send(FinishedMailResponseSchema.parse({ on: false }));
@@ -8334,6 +8486,11 @@ export interface RunCreationSettings {
   /** Budget spec §2.7 (B7b): the line the waker drains. main.ts supplies the room itself. */
   readonly waitingLine?: AskWaitingLinePort;
   /**
+   * Migration 0294: a debate or dig whose AIs cannot be reached at Start waits for them in the line, and the waker finds out when they can,
+   * asking no AI (./waiting-for-ais.ts). Read with the room and the preview's gates only. Absent: such an ask is refused, as before.
+   */
+  readonly waitingAis?: WaitingAisPort;
+  /**
    * `busyModelIds` (preview only, spec 2026-10-11 busy model §3/§3a): the models whose probe this round
    * was a gate-proven unbilled refusal, none of them in the panel (`createProviderDiscoveryResolver`'s
    * preview round, which never resends at ask time).
@@ -8933,6 +9090,7 @@ const ROLE_ROTATION_UNAVAILABLE_RETRY_MS = 60_000;
  * V4 start step, Task 34: `start` is the ask's start shape (`askStartShapeOf` over `startStepWidthsFor`), null when the start
  * step does not run for it. With a start and two makers or more on the admitted panel, the receipt is shape receipt v2
  * (`askShapesForPanel`); otherwise today's. The picker's path (a VALID scorecard) never reads it.
+ * `waitingPanel`: the plan's AIs with no health check, for a debate that waits for them in the line. Nothing is asked of any AI or gate.
  */
 export async function evaluateAskAdmission(
   settings: RunCreationSettings,
@@ -8940,7 +9098,8 @@ export async function evaluateAskAdmission(
   personRoom: PersonRoomInput | null = null,
   previewAdmissionLock?: PreviewAdmissionLock,
   shapePlanKey: DebateShapePlanKey | null = null,
-  start: AskStartShape | null = null
+  start: AskStartShape | null = null,
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null
 ): Promise<AskAdmission> {
   const previewConfig=validatePreviewProviderTestConfig(settings.previewProviderTestConfig);
   if(previewConfig!==undefined&&settings.modelPicker?.scorecard.state==="VALID")
@@ -8987,7 +9146,7 @@ export async function evaluateAskAdmission(
   const roster = previewPlanTierRosters(previewConfig,PLAN_TIER_ROSTERS)[planTier as keyof typeof PLAN_TIER_ROSTERS];
   // The roster path seats only the roster's models, so only those are probed (a declared model no line-up seats is sent
   // nothing). A VALID scorecard may seat any discovered model, so its path discovers every target.
-  const discoveredPanel = await settings.resolveDiscoveredPanel(
+  const discoveredPanel: Awaited<ReturnType<RunCreationSettings["resolveDiscoveredPanel"]>> = waitingPanel ?? await settings.resolveDiscoveredPanel(
     modelPicker !== undefined && modelPicker.scorecard.state === "VALID" ? undefined : roster
   );
   if (modelPicker !== undefined && modelPicker.scorecard.state === "VALID") {
@@ -9066,14 +9225,15 @@ export async function evaluateAskAdmission(
   // it count no repair call, and the runner never asks that gate for one (`previewStructureRepairShut`).
   // A one-company debate never asks the structure-repair model (a fixed model of one company, structure-repair-choice.ts in the
   // runner), so its receipt always says so: no repair copy is counted for it, whatever that model's gate does.
-  if (oneCompany || (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
+  if (oneCompany || (previewConfig !== undefined && waitingPanel === null && await previewStructureRepairShut(settings.previewBudgetGate,
     { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null }))) {
     envelopeBasis = Object.freeze({ ...envelopeBasis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
   }
   // Owner's rule (never stop a debate half-way): on the preview, the debate's estimated calls and
   // money must fit what the gate has left today, BEFORE any run exists. The panel is known and the
   // basis resolved; the only model calls so far are discovery's. A refusal is the daily code (429).
-  if (previewConfig !== undefined) {
+  // A debate that waits for AIs starts none of its calls today: the waker asks the gates when it would start it.
+  if (previewConfig !== undefined && waitingPanel === null) {
     try {
       // Review finding 2: with the submit's lock, taken here and held until the debate is queued.
       await assertPreviewBudgetAdmits(settings.previewBudgetGate, {
@@ -9241,14 +9401,42 @@ export async function evaluationOrRefusal(
   ask: AskRequest,
   personRoom: PersonRoomInput | null = null,
   shapePlan: DebateShapePlanKey | null = null,
-  start: AskStartShape | null = null
+  start: AskStartShape | null = null,
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null
 ): Promise<AskEvaluation | AskRefusal> {
   try {
-    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start);
+    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start, waitingPanel);
   } catch (error) {
     if (error instanceof AskRefusal) return error;
     throw error;
   }
+}
+
+/**
+ * An ask's admission on its plan's AIs with none of them asked and no gate read, for a debate that waits for AIs in the line: `null` where
+ * nothing can wait for AIs (`waitingAis` not composed, or no preview gates), or where the plan's AIs are not of two companies here.
+ */
+async function evaluationAskingNoAi(
+  settings: RunCreationSettings, ask: AskRequest, shapePlan: DebateShapePlanKey | null, start: AskStartShape | null
+): Promise<AskEvaluation | AskRefusal | null> {
+  const config = validatePreviewProviderTestConfig(settings.previewProviderTestConfig);
+  if (settings.waitingAis === undefined || config === undefined || settings.modelPicker?.scorecard.state === "VALID") return null;
+  const panel = settings.waitingAis.lineUp(previewPlanTierRosters(config, PLAN_TIER_ROSTERS)[ask.plan_tier]);
+  if (new Set(panel.map((member) => member.maker)).size < 2) return null;
+  return evaluationOrRefusal(settings, ask, null, shapePlan, start, panel);
+}
+
+/**
+ * The refusals of a Start that only say its AIs cannot be reached now: the plan's AIs did not answer, no gate has room for the debate today,
+ * or no gate answers. With `may_wait` the debate waits for them instead (migration 0294). One company's AIs answering is not one of them:
+ * its person is shown the notice, and may choose (`wait_for_others`).
+ */
+const WAITS_FOR_AIS_REFUSALS: ReadonlySet<string> = new Set(["ASK_PLAN_TIER_MODEL_UNAVAILABLE", PREVIEW_UNAVAILABLE_CODE, "DAILY_COST_ENVELOPE_REACHED"]);
+
+/** What an ask refused this way waits for, or null when it is refused: the page must have said that it can show the wait. */
+function aisWaitOfRefusal(refusal: AskRefusal, ask: AskRequest): AisWait | null {
+  if (refusal.code === ASK_ONE_COMPANY_NOTICE_REQUIRED) return ask.wait_for_others === true ? "ONE_COMPANY" : null;
+  return ask.may_wait === true && WAITS_FOR_AIS_REFUSALS.has(refusal.code) ? "BUSY" : null;
 }
 
 /** What the room's locked decision produced inside the lease. */
@@ -9259,7 +9447,8 @@ export async function evaluationOrRefusal(
  */
 type RoomOutcome =
   | Readonly<{ kind: "START"; runId: string; workItemId: string }>
-  | Readonly<{ kind: "WAIT"; runId: string; waitsUntil: Date; scope: SpendScope; waitsFor: WaitsFor | null; cause: AdmissionHold | null }>;
+  | Readonly<{ kind: "WAIT"; runId: string; waitsUntil: Date; scope: SpendScope; waitsFor: WaitsFor | null; cause: AdmissionHold | null;
+      waitsForAis?: AisWait }>;
 
 /**
  * A run's first job, named once: `submit` queues it, and a failed setup records
@@ -9855,7 +10044,7 @@ export class PostgresAskApplication implements AskApplication {
         let swappedAt = substitutedAt;
         let decisionQuestion = question;
         let swappedEvaluation = await evaluationOrRefusal(settings, ask, personRoomOf(preview), shapePlan, start?.shape ?? null);
-        const plannedEvaluation = substitutedAt === null
+        let plannedEvaluation = substitutedAt === null
           ? swappedEvaluation
           : await evaluationOrRefusal(settings, plannedAsk, null, shapePlan, start?.shape ?? null);
         if (swappedAt !== null && swappedEvaluation instanceof AskRefusal && !(plannedEvaluation instanceof AskRefusal)) {
@@ -9866,9 +10055,29 @@ export class PostgresAskApplication implements AskApplication {
           decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
           await room.precheck(decisionQuestion);
         }
-        if (swappedEvaluation instanceof AskRefusal) throw swappedEvaluation;
+        if (swappedEvaluation instanceof AskRefusal) {
+          // Migration 0294: its AIs cannot be reached, and the page can show the wait: the question waits for them, on its plan's own ask
+          // and AIs, as every question that waits. Anything else this ask is refused for, it is refused for now.
+          const wanted = principal.kind === "server" && !settingsUnavailable ? aisWaitOfRefusal(swappedEvaluation, ask) : null;
+          const waitsForAis = wanted !== null && await settings.waitingAis?.offered() === true ? wanted : null;
+          // Asked to wait on the notice, where waiting is not offered: the notice again would lead nowhere.
+          if (wanted === "ONE_COMPANY" && waitsForAis === null) {
+            throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_MODEL_UNAVAILABLE", "ASK_PLAN_TIER_MODEL_UNAVAILABLE"));
+          }
+          const waiting = waitsForAis === null ? null : await evaluationAskingNoAi(settings, plannedAsk, shapePlan, start?.shape ?? null);
+          if (waitsForAis === null || waiting === null || waiting instanceof AskRefusal) throw swappedEvaluation;
+          startAsk = plannedAsk;
+          swappedAt = null;
+          swappedEvaluation = waiting;
+          decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}), waitsForAis });
+        }
+        if (swappedAt !== null && plannedEvaluation instanceof AskRefusal && principal.kind === "server" && aisWaitOfRefusal(plannedEvaluation, ask) !== null
+          && await settings.waitingAis?.offered() === true) {
+          // Only the lighter AIs answer: a wait for the person's quota or the site's day is taken on the plan's own, which the waker looks at.
+          plannedEvaluation = await evaluationAskingNoAi(settings, plannedAsk, shapePlan, start?.shape ?? null) ?? plannedEvaluation;
+        }
         const startEvaluation = swappedEvaluation;
-        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, expected, now, tx }): Promise<RoomOutcome> => {
+        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, expected, now, tx, waitsForAis }): Promise<RoomOutcome> => {
           // B8 (A5, spec §2.3.4): only a START runs on the swapped roster. A
           // question that WAITs is stored on its plan's roster and settings.
           // Nothing is written yet, so a refusal of the plan's own admission
@@ -9981,7 +10190,7 @@ export class PostgresAskApplication implements AskApplication {
             if (expected !== undefined) pinned.storedExpected = await room.recordExpected?.(tx, runId, expected) ?? null;
             return Object.freeze({
               kind: "WAIT" as const, runId, waitsUntil: admission.waitsUntil, scope: admission.worstScope,
-              waitsFor: admission.waitsFor ?? null, cause: admission.cause ?? null
+              waitsFor: admission.waitsFor ?? null, cause: admission.cause ?? null, ...(waitsForAis === undefined ? {} : { waitsForAis })
             });
           }
           if (swappedAt !== null) {
@@ -10013,6 +10222,7 @@ export class PostgresAskApplication implements AskApplication {
     } catch (error) {
       if (createdRunId !== undefined) await this.#recordRunSetupFailure(createdRunId, setupStep);
       if (error instanceof AskAlreadyWaitingError) throw startFailedWithRun(new AskAlreadyWaitingRefusal(error), createdRunId);
+      if (error instanceof AskWaitingLimitError) throw startFailedWithRun(new AskRefusal(error), createdRunId);
       if (error instanceof TypedDomainError && error.code === "OWNER_PRIVATE_HISTORY_SCAN_SATURATED") {
         throw startFailedWithRun(new AskRefusal(error), createdRunId);
       }
@@ -10029,7 +10239,9 @@ export class PostgresAskApplication implements AskApplication {
       // Final fix wave S8b: a wait the hold alone decided (a switch, or the version not passed: SWITCHING; the site's cap:
       // SITE_BUSY; the person's share of its places: PERSON_BUSY) names that cause, not the day's scope it never
       // measured; any other wait names its scope, as before.
-      console.info(JSON.stringify(Object.freeze(outcome.cause === null
+      // A wait for AIs names that (AIS_BUSY, AIS_ONE_COMPANY).
+      console.info(JSON.stringify(Object.freeze(outcome.waitsForAis !== undefined
+        ? { event: "api.ask.waiting", runId: outcome.runId, cause: `AIS_${outcome.waitsForAis}` } : outcome.cause === null
         ? { event: "api.ask.waiting", runId: outcome.runId, scope: outcome.scope }
         : { event: "api.ask.waiting", runId: outcome.runId, cause: outcome.cause })));
       return Object.freeze({
@@ -10038,6 +10250,7 @@ export class PostgresAskApplication implements AskApplication {
         waits_until: outcome.waitsUntil.toISOString(),
         waiting_scope: outcome.scope,
         ...(outcome.waitsFor === null ? {} : { waits_for: outcome.waitsFor }),
+        ...(outcome.waitsForAis === undefined ? {} : { waits_for_ais: outcome.waitsForAis }),
         ...decidedFields
       });
     }
@@ -10104,12 +10317,29 @@ export class PostgresAskApplication implements AskApplication {
     let failed = 0;
     let stopped = false;
     let after: WaitingRunCursor | null = null;
+    // Migration 0294: after the line itself, the runs that wait for AIs, which hold nobody back. `ais` is this tick's one look at the gates;
+    // null: nobody looks, and those runs are started as the others are.
+    const ais = await this.#aisPass();
+    const everyWait = ais === null && this.settings.waitingAis !== undefined;
+    let waitForAis = false;
+    /** `out`: a start that is only a try is out, so until the next look every other try waits. */
+    const tries = { out: false };
+    const looked = new Set<string>();
     while (!stopped) {
-      const page = await line.wakeCandidates({ after, everyPerson });
-      if (page.length === 0) break;
+      const page: ReadonlyArray<WaitingRun> = waitForAis ? await line.aisCandidates?.({ after }) ?? [] : await line.wakeCandidates({ after, everyPerson, ...(everyWait ? { waitsForAis: true } : {}) });
+      if (page.length === 0) {
+        if (waitForAis || ais === null) break;
+        this.#wakeSweptEveryPerson = true;
+        waitForAis = true;
+        after = null;
+        continue;
+      }
       const team = await this.#previewTeamRuns(page.map((run) => run.runId));
       for (const run of page) {
         after = Object.freeze({ waitingSince: run.waitingSince, runId: run.runId });
+        // Found in this tick to wait for AIs: looked at already.
+        if (looked.has(run.runId)) continue;
+        looked.add(run.runId);
         waiting += 1;
         // Step 1: on the preview only the team's runs start; an outsider's leaves the line FAILED.
         if (team === PREVIEW_TEAM_UNSET) {
@@ -10126,16 +10356,33 @@ export class PostgresAskApplication implements AskApplication {
           skipped += 1;
           continue;
         }
-        persons.add(person);
         // Side-by-side C11: the first job of the run that starts — the waiting run, or the new run re-admitting it.
         const enqueue = (tx: PoolClient, runId: string) => this.#work.enqueueOn(tx, { runId, ...firstRunJob(runId), nodeSet: [] });
         // How far a re-admission got: its new row committed (the orphan path), its START committed (C11 review).
         const readmitted: ReadmissionProgress = {};
         let outcome: WaitingStart<string>;
+        const standingOf = async (look: WaitingAisPass): Promise<AisStanding> => {
+          const standing = await this.#aisStanding(run, look);
+          return standing === "TRY" && tries.out ? "BUSY" : standing;
+        };
         try {
-          outcome = await line.startWaiting(run, enqueue);
+          // A run that still waits for AIs is only asked whether they are back; now and then the room looks at it whole, so a plan that changed,
+          // a month that filled or a public debate that went is found while the AIs are away too.
+          let standing: AisStanding = waitForAis && ais !== null ? await standingOf(ais) : "NOT_LOOKED";
+          if (standing === "BUSY" && ais?.wholeLookDue(run.reasonAt) === false) {
+            skipped += 1;
+            continue;
+          }
+          persons.add(person);
+          outcome = ais === null ? await line.startWaiting(run, enqueue) : await line.startWaiting(run, enqueue, undefined, standing);
+          if (outcome.kind === "LOOK_AT_AIS" && ais !== null) {
+            standing = await standingOf(ais);
+            outcome = await line.startWaiting(run, enqueue, undefined, standing);
+          }
+          // It started as a try, or another one is still out.
+          if (standing === "TRY" && (outcome.kind === "STARTED" || outcome.kind === "WAITS_FOR_AIS")) tries.out = true;
           if (outcome.kind === "NEEDS_READMISSION") {
-            const second = await this.#startReadmitted(run, outcome, line, enqueue, readmitted);
+            const second = await this.#startReadmitted(run, outcome, line, enqueue, readmitted, ais, standing, tries);
             // NOT_NOW, or a plan made for another billing plan (S13: or settings version) than the one now in force: the
             // run keeps its place.
             if (second === null || second.kind === "NEEDS_READMISSION") {
@@ -10244,6 +10491,29 @@ export class PostgresAskApplication implements AskApplication {
     return tick;
   }
 
+  /** Migration 0294: this tick's look at the gates, on the active settings; null where nothing can wait for AIs, or a gate does not clear its own count. */
+  async #aisPass(): Promise<WaitingAisPass | null> {
+    if (this.settings.waitingAis === undefined) return null;
+    const { settings } = await askSettingsOf(this.settings);
+    if (validatePreviewProviderTestConfig(settings.previewProviderTestConfig) === undefined) return null;
+    const pass = this.settings.waitingAis.pass(settings.previewBudgetGate);
+    return await pass.inUse() ? pass : null;
+  }
+
+  /**
+   * Whether the AIs of a waiting run can be reached, on the panel and the receipt it was admitted with. When this release has them no more, a
+   * debate can only start as a new one on the plan's own AIs, so those are looked at before anything is planned; a dig, and a run that is back in line, are closed either way.
+   */
+  async #aisStanding(run: WaitingRun, ais: WaitingAisPass): Promise<AisStanding> {
+    const admission = await readWaitingRunAdmission(this.pool, run.runId);
+    if (admission === null) return "READY";
+    const standing = await ais.standing(admission);
+    if (standing !== "GONE" || admission.dig || run.backInLine === true) return standing;
+    const { settings } = await askSettingsOf(this.settings);
+    const roster = previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[run.planTier ?? "premium"];
+    return await ais.reachable(this.settings.waitingAis?.lineUp(roster) ?? []) ? "GONE" : "BUSY";
+  }
+
   /**
    * Side-by-side spec §13 (C14, Task S13) — THE WAKER OBSERVES AN ACTIVATION. The reader's answer (cached for a second;
    * the site version while the pointer is empty) is compared with the last one this waker saw; a change clears the
@@ -10284,7 +10554,10 @@ export class PostgresAskApplication implements AskApplication {
     first: Extract<WaitingStart<string>, { kind: "NEEDS_READMISSION" }>,
     line: AskWaitingLinePort,
     enqueue: (tx: PoolClient, runId: string) => Promise<string>,
-    readmitted: ReadmissionProgress
+    readmitted: ReadmissionProgress,
+    ais: WaitingAisPass | null,
+    looked: AisStanding,
+    tries: { out: boolean }
   ): Promise<WaitingStart<string> | null> {
     const stored = await this.#runs.readStoredAsk(run.runId);
     if (stored === null) return null;
@@ -10316,15 +10589,27 @@ export class PostgresAskApplication implements AskApplication {
       ...(stored.contentEncrypted && run.ownerRef !== null && settings.purposeLines !== undefined
         ? { readPurposeLines: () => openPurposeLinesOf(this.pool, run.ownerRef!, run.runId) } : {})
     };
-    const handover = await this.#planHandover(run, settings, choices, first.dig === true);
+    const handover = await this.#planHandover(run, settings, choices, first.sameRun === true);
     const plan = handover.kind !== "NOT_CARRIED" ? handover : await planReadmission({
       ...choices,
-      evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
+      // Migration 0294: where the waker looks at the gates itself, it asks no AI here either (each look would send every AI one more call).
+      evaluate: async (ask, shapePlan, start) => (ais === null ? null : await evaluationAskingNoAi(settings, ask, shapePlan, start ?? null))
+        ?? evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
       ...(oneCompanySigned ? { oneCompanySigned: true } : {})
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
       return null;
+    }
+    // A debate handed over runs on the panel it was looked at on; one admitted again may have other AIs, so those are looked at now.
+    let standing = ais === null ? undefined : looked;
+    if (plan.kind === "READMIT" && ais !== null) {
+      standing = await ais.standing(Object.freeze({ panel: plan.evaluation.discoveredPanel, receipt: plan.evaluation.envelopeBasis,
+        storyTier: plan.ask.composition_budget_tier, rotated: plan.evaluation.roleRotation !== undefined }));
+      if (standing === "BUSY" || standing === "GONE" || (standing === "TRY" && tries.out)) {
+        console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" })));
+        return null;
+      }
     }
     const principal = readmissionPrincipalOf(run, stored);
     const admissionPool = principal.kind === "readmitted-owner" ? this.#serverAskAdmissionPool : this.#legacyAskAdmissionPool;
@@ -10341,7 +10626,8 @@ export class PostgresAskApplication implements AskApplication {
           createRun: plan.kind === "READMIT"
             ? () => this.#readmit(settings, run, plan, principal, lease, readmitted)
             : () => Promise.reject(new TypeError("ASK_ROOM_READMISSION_WITHOUT_PLAN"))
-        });
+        }, standing);
+        if (standing === "TRY" && (outcome.kind === "STARTED" || outcome.kind === "WAITS_FOR_AIS")) tries.out = true;
         // The START committed (edge, hold, first job): from here only the lease's release can throw.
         if (outcome.kind === "STARTED") readmitted.startedRunId = outcome.runId;
         // Said only when the room closes the run on it, not at each tick a full room keeps it waiting.
@@ -10361,27 +10647,29 @@ export class PostgresAskApplication implements AskApplication {
   /**
    * Migration 0279: whether the waiting run itself starts in this release (`planWaitingHandover`), asked before a re-admission is planned.
    * Only a signed-in person's run another release admitted, under a release 0143's record can name; NOT_CARRIED for every other, which is
-   * re-admitted as before. A debate is also not carried while a scorecard picks the seats: a new admission picks them. A dig that cannot be
-   * carried is closed, never re-admitted: a new run would be no dig.
+   * re-admitted as before. A debate is also not carried while a scorecard picks the seats: a new admission picks them. `sameRun`: a dig, or a
+   * run that is back in line, that cannot be carried is closed, never re-admitted.
    */
   async #planHandover(
     run: WaitingRun, settings: RunCreationSettings,
-    choices: Omit<Parameters<typeof planWaitingHandover>[0], "admission" | "offered" | "evaluate">, dig: boolean
+    choices: Omit<Parameters<typeof planWaitingHandover>[0], "admission" | "offered" | "evaluate">, sameRun: boolean
   ): Promise<WaitingHandoverPlan> {
-    const notCarried: WaitingHandoverPlan = Object.freeze({ kind: "NOT_CARRIED" });
+    // No new run may take the place of one that is back in line, whatever keeps it from being carried.
+    const notCarried: WaitingHandoverPlan = Object.freeze({ kind: run.backInLine === true ? "ASK_AGAIN" : "NOT_CARRIED" });
     if (!choices.stored.contentEncrypted || run.ownerRef === null || run.releaseKey === settings.releaseKey || !releaseTakesHandovers(settings.releaseKey)) {
       return notCarried;
     }
-    if (!dig && settings.modelPicker?.scorecard.state === "VALID") return notCarried;
+    if (!sameRun && settings.modelPicker?.scorecard.state === "VALID") return notCarried;
     const admission = await readWaitingRunAdmission(this.pool, run.runId);
     const tier = choices.stored.planTier;
     if (admission === null || tier === null) return notCarried;
+    const roster = previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[tier];
     const plan = await planWaitingHandover({
       ...choices, admission,
-      offered: previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[tier],
+      offered: settings.waitingAis?.lineUp(roster) ?? roster.map((model_id) => ({ model_id })),
       evaluate: (panel, oneCompany) => evaluateCarriedRun(settings, panel, oneCompany)
     });
-    return dig && plan.kind === "NOT_CARRIED" ? Object.freeze({ kind: "ASK_AGAIN" }) : plan;
+    return sameRun && plan.kind === "NOT_CARRIED" ? Object.freeze({ kind: "ASK_AGAIN" }) : plan;
   }
 
   /**
@@ -10611,12 +10899,14 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   async readRun(runId: string, _session: Session, ownership: RunOwnershipAccess, read?: Readonly<{ withOneCompany?: false }>): Promise<RunProjection | null> {
-    const run = await this.#runs.readLoadingProjection(runId, ownership);
-    if (run === null) return null;
+    const stored = await this.#runs.readLoadingProjection(runId, ownership);
+    if (stored === null) return null;
+    const run = stored.state === "QUEUED" && (await this.#backInLine([runId])).has(runId) ? { ...stored, state: "WAITING" as const } : stored;
     // Budget spec §2.7: a waiting run's expected start. The room keeps it per run for a short window (thirty
     // seconds, or until the waker's next tick) so a page polling this read does not recompute it every poll (P4-G).
     let waitsUntil: Date | null = null;
     let waitsFor: WaitsFor | null = null;
+    let waitsForAis: AisWait | null = null;
     if (run.state === "WAITING") {
       // With no room composed nothing would ever start it. B6b's boot refuses a
       // hosted register without the band while any run waits, so this is a
@@ -10631,6 +10921,7 @@ export class PostgresAskApplication implements AskApplication {
       waitsUntil = expected?.waitsUntil ?? nextWholeMinute(new Date());
       // Final review Part 1b, Important 1: the person's own running debates are all it waits for.
       waitsFor = expected?.waitsFor ?? null;
+      waitsForAis = expected?.waitsForAis ?? null;
     }
     return RunProjectionSchema.parse({
       run_ref: run.runRef,
@@ -10641,6 +10932,7 @@ export class PostgresAskApplication implements AskApplication {
       argument_language: runArgumentLanguage(run.argumentLanguage),
       ...(waitsUntil === null ? {} : { waits_until: waitsUntil.toISOString() }),
       ...(waitsFor === null ? {} : { waits_for: waitsFor }),
+      ...(waitsForAis === null ? {} : { waits_for_ais: waitsForAis }),
       // V4 start step, Task 58: a path debate's paths, each path's progress and the part a carry-on debate is running; none on R22.
       ...await this.#runPaths(runId, run.state, ownership),
       // V4 start step, Task 75c (owner answer Q15, 5 Nov): the level the debate was asked at, which its map page shows; none when it
@@ -10740,8 +11032,16 @@ export class PostgresAskApplication implements AskApplication {
     return carryOnReportOfInvestigation(await new PostgresInvestigationReportRepository(this.pool).read(ownerRef, runId));
   }
 
-  readAnswerIndex(_session: Session, limit: number, offset: number, ownership: RunOwnershipAccess): Promise<AnswerIndex> {
-    return this.#serve.readAnswerIndex(ownership, limit, offset);
+  async readAnswerIndex(_session: Session, limit: number, offset: number, ownership: RunOwnershipAccess): Promise<AnswerIndex> {
+    const index = await this.#serve.readAnswerIndex(ownership, limit, offset);
+    const back = await this.#backInLine(index.open_runs.filter((run) => run.state === "QUEUED").map((run) => run.run_ref));
+    if (back.size === 0) return index;
+    return { ...index, open_runs: index.open_runs.map((run) => back.has(run.run_ref) ? { ...run, state: "WAITING" as const } : run) };
+  }
+
+  /** 0294: of these runs, none of which has a job, those that started once and are back in line: they wait, like any other in it. */
+  async #backInLine(runIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return this.settings.waitingAis === undefined ? new Set() : new RunWaitRepository(this.pool).backInLine(runIds);
   }
 
   async readSynthesisChecks(answerId: string, _session: Session, ownership: RunOwnershipAccess): Promise<readonly {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseCostEnvelopeBasis, receiptIsOneCompany } from "@debateai/budget";
-import { ProviderProbeRepository, privateContentStays, type DiscoveredPanelMember, type Pool } from "@debateai/db";
+import { ProviderProbeRepository, type DiscoveredPanelMember, type Pool } from "@debateai/db";
 import {
   PREVIEW_GLM_DEADLINE_MS, createPreviewGateStateRpcPort, observeProviderTarget, previewGateSocket, previewProbeControls, sameModelAsPinned,
   type PreviewGateName, type PreviewGateSettings, type PreviewGateState, type PreviewGateStateCount, type ProviderDiscoveryTarget,
@@ -11,6 +11,7 @@ import { CALL_CONCURRENCY_LIMITS } from "@debateai/register";
 import { previewCallSubjects, type CallSubjectResolver } from "./call-lane-gateway.js";
 import type { CallScheduler, DebateCallLane } from "./call-scheduler.js";
 import type { RunSeatedModels } from "./final-step-backups.js";
+import { mayStillBeAsked } from "./leaving-stop.js";
 import type { ModelCallCounter } from "./runner-retirement.js";
 
 /**
@@ -341,7 +342,7 @@ export function composeReturningCompanies(input: Readonly<{
       ...previewProbeControls(target), fetchImplementation: input.fetch, clock: () => new Date(now()) })),
     scheduler: input.scheduler,
     subjects: previewCallSubjects(input.previewGate),
-    stays: (runId) => privateContentStays(input.pool, runId),
+    stays: (runId) => mayStillBeAsked(input.pool, runId),
     gateState: async (gate) => {
       const socket = previewGateSocket(input.previewGate, gate as PreviewGateName);
       if (socket === undefined) throw new Error("this gate has no socket here");

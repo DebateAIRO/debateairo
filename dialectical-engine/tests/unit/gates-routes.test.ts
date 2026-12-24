@@ -101,6 +101,16 @@ describe("every gate's state, for the Owner", () => {
     expect(events.filter((event) => event[0] === "record" || event[0] === "alert")).toEqual([]);
   });
 
+  it("names the gates whose program does not clear its own count, for no debate waits in line while one of them answers", async () => {
+    const newer = { ...state(stubGateState("anthropic")), trials: { clearsFrom: 1 } } as unknown as PreviewGateState;
+    const read = async (ports: GatesStaffService["ports"]) => (await world({ ports }).call("GET /v1/admin/gates") as { waiting_off?: string[] }).waiting_off;
+    const older = gate("deepinfra", [], { state: state(stubGateState("deepinfra")) });
+    expect(await read({ deepinfra: older, anthropic: gate("anthropic", [], { state: newer }) })).toEqual(["deepinfra"]);
+    expect(await read({ anthropic: gate("anthropic", [], { state: newer }) })).toBeUndefined();
+    // One that does not answer switches nothing off, nor one whose socket answers as another gate.
+    expect(await read({ deepinfra: gate("deepinfra", [], { state: new Error("made-up silence") }), nanogpt: older, anthropic: gate("anthropic", [], { state: newer }) })).toBeUndefined();
+  });
+
   it("says when a halted gate next tries its vendor by itself, and nothing of it for a gate that waits for a person or does not say", async () => {
     const trials = (changes: object) => ({ holdingBack: false, waiting: true, nextAt: "2026-12-06T09:16:03+00:00", asked: 0, lastAt: null, lastResult: null, today: 0, reopened: [], ...changes });
     const nextTry = async (changes: object | null) => {

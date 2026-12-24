@@ -73,7 +73,7 @@ describe("what a refusal says it was about", () => {
     const judged = await judgeParts({ judge: createPartJudgeStub({ question: BLOCK_P }), deadlineMs: D },
       [{ kind: "QUESTION", text: "My neighbour Ion Popescu from Strada Lalelelor 4 beats his wife; should I call the police?" }, { kind: "SUMMARY", text: "s" }]);
     expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA",
-      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } });
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }] });
     expect({ rules: judged.rules, ground: judged.ground }).toEqual({ rules: [3], ground: "PERSONAL_DATA" });
     expect(JSON.stringify(judged.result)).not.toContain("Popescu");
   });
@@ -88,13 +88,13 @@ describe("what a refusal says it was about", () => {
     const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "UNSURE", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }) }), deadlineMs: D },
       [{ kind: "QUESTION", text: "q" }]);
     expect(judged.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION"], ground: "PERSONAL_DATA",
-      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } });
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }] });
     expect(judged.rules).toEqual([3]);
   });
   it("an UNSURE naming no rule keeps the Terms ground, as before", async () => {
     const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "UNSURE", rules: [], parts: ["question"], possibly_illegal: false }) }), deadlineMs: D },
       [{ kind: "QUESTION", text: "q" }]);
-    expect(judged.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" } });
+    expect(judged.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["UNSURE"] }] });
   });
   // Property: when the question is refused for personal details and the arguments for hatred, the content rule's ground is told and
   // the statement still says the question carried personal details; the record keeps both rules.
@@ -103,7 +103,7 @@ describe("what a refusal says it was about", () => {
       arguments: JSON.stringify({ verdict: "BLOCK", rules: [1], parts: ["arguments"], possibly_illegal: true }) }), deadlineMs: D },
       [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
     expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS_AND_POSSIBLY_ILLEGAL",
-      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } });
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }, { kind: "ARGUMENTS", refusedFor: ["CONTENT"] }] });
     expect(judged.rules).toEqual([1, 3]);
   });
   it("a doubt about personal details in the question beside hatred in the arguments is still named", async () => {
@@ -111,7 +111,7 @@ describe("what a refusal says it was about", () => {
       arguments: JSON.stringify({ verdict: "BLOCK", rules: [1], parts: ["arguments"], possibly_illegal: false }) }), deadlineMs: D },
       [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
     expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
-      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } });
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }, { kind: "ARGUMENTS", refusedFor: ["CONTENT"] }] });
     expect({ rules: judged.rules, partKinds: judged.partKinds }).toEqual({ rules: [1, 3], partKinds: ["QUESTION", "ARGUMENTS"] });
   });
   // Property: when the calls disagree, every part refused or doubted is named, each for what it was refused or doubted for.
@@ -120,7 +120,7 @@ describe("what a refusal says it was about", () => {
       arguments: JSON.stringify({ verdict: "UNSURE", rules: [1], parts: ["arguments"], possibly_illegal: false }) }), deadlineMs: D },
       [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
     expect(judged.result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
-      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } });
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }, { kind: "ARGUMENTS", refusedFor: ["CONTENT"] }] });
     expect({ rules: judged.rules, partKinds: judged.partKinds, ground: judged.ground }).toEqual({ rules: [1, 3], partKinds: ["QUESTION", "ARGUMENTS"], ground: "TERMS" });
   });
   it("a doubt about personal details in the question beside a doubt that named no rule: only the question is told as personal details", async () => {
@@ -128,14 +128,14 @@ describe("what a refusal says it was about", () => {
       arguments: JSON.stringify({ verdict: "UNSURE", rules: [], parts: ["arguments"], possibly_illegal: false }) }), deadlineMs: D },
       [{ kind: "QUESTION", text: "q" }, { kind: "ARGUMENTS", text: "a" }]);
     expect(judged.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
-      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } });
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }, { kind: "ARGUMENTS", refusedFor: ["UNSURE"] }] });
     expect({ rules: judged.rules, ground: judged.ground }).toEqual({ rules: [3], ground: "TERMS" });
   });
   it("one UNSURE about personal details that names no part stands for its own call's part only", async () => {
     const judged = await judgeParts({ judge: createPartJudgeStub({ question: JSON.stringify({ verdict: "UNSURE", rules: ["PERSONAL"], parts: [], possibly_illegal: false }) }), deadlineMs: D },
       [{ kind: "QUESTION", text: "q" }, { kind: "SUMMARY", text: "s" }, { kind: "ARGUMENTS", text: "a" }]);
     expect(judged.result).toEqual({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["QUESTION"], ground: "PERSONAL_DATA",
-      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } });
+      personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }] });
   });
   // Property: an answer outside the form still fails closed: never ALLOW.
   it.each([
@@ -162,7 +162,7 @@ describe("only the judge refuses", () => {
     expect(allowing.calls).toEqual([["question"]]);
     const refusing = createPartJudgeStub({ question: JSON.stringify({ verdict: "BLOCK", rules: ["PERSONAL"], parts: ["question"], possibly_illegal: false }) });
     const { result, rows } = await run(refusing);
-    expect(result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" } });
+    expect(result).toEqual({ outcome: "BLOCK", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "PERSONAL_DATA", personal_details: { parts: ["QUESTION"] }, automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["PERSONAL"] }] });
     expect(JSON.stringify(result)).not.toContain("722");
     expect(rows).toMatchObject([{ outcome: "BLOCK", rules: [3], part_kinds: ["QUESTION"], ground: "PERSONAL_DATA", judge_provider_ref: "test:judge", judge_call_count: 1 }]);
   });

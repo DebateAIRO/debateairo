@@ -38,6 +38,8 @@ const scene = vi.hoisted(() => ({
   /** What the visibility read answers (an Error: it fails); `reads` first, one per read, then this. */
   visibility: {} as Record<string, unknown> | Error,
   reads: [] as (Record<string, unknown> | Error)[],
+  /** Where the kept press stands. */
+  kept: { state: "NONE" } as Record<string, unknown>,
   readCount: 0,
   /** Set: the next visibility read waits for this. */
   held: null as Promise<unknown> | null,
@@ -72,6 +74,7 @@ vi.mock("@/lib/api", async (original) => {
         }
         return answer(scene.reads.length > 0 ? scene.reads.shift()! : scene.visibility);
       },
+      readPublishRequest: async () => scene.kept,
       readAccountEmail: () => scene.account === null ? Promise.reject(new Error("no account read")) : answer(scene.account),
       requestPublicationReview: async () => ({ state: "UNDER_REVIEW" }),
       takeRemovalNotice: async () => {
@@ -120,6 +123,7 @@ beforeEach(() => {
   scene.review = { flagged: true, state: "NONE", categories: ["SUICIDE_OR_HARM_TO_OTHERS"], asks_used: 0, may_ask: true, refusal: null };
   scene.visibility = OFFERED;
   scene.reads = [];
+  scene.kept = { state: "NONE" };
   scene.readCount = 0;
   scene.held = null;
   scene.account = { email: "maria@example.com", recovery_email: null, pending: null, pseudonym: "CobaltFalcon4821" };
@@ -299,7 +303,7 @@ describe("the warning before anything is sent", () => {
 });
 
 describe("what the press led to", () => {
-  it("while it runs: the mark says it is being checked, the wait says to stay; published: the Public mark, said aloud, focus on it", async () => {
+  it("while it runs: the mark says it is being checked, the dialog says it goes on without the page; published: the Public mark, said aloud, focus on it", async () => {
     let finish: (value: unknown) => void = () => undefined;
     scene.publish = () => new Promise((resolve) => { finish = resolve; });
     await mountMap(1600);
@@ -308,7 +312,7 @@ describe("what the press led to", () => {
     expect(opener()).toBeNull();
     expect(said()).toBe(CATALOG["v4.publicMark.BEING_CHECKED"]);
     expect(dialog()!.getAttribute("data-make-public-step")).toBe("CHECKING");
-    expect(flat(dialog()!.querySelector("[data-make-public-checking]"))).toContain(CATALOG["v4.makePublic.checkingNote"]);
+    expect(flat(dialog()!.querySelector("[data-make-public-checking]"))).toContain(CATALOG["v4.publishRequest.checking"]);
     expect(document.activeElement).toBe(dialog()!.querySelector("h2"));
     // The region that says it was there before the mark changed.
     const region = page().querySelector("[data-made-public-said]")!;
@@ -339,11 +343,10 @@ describe("what the press led to", () => {
 
   const cases: [string, () => Promise<unknown>, string, boolean][] = [
     ["a check that could not run", failing(503, "PUBLICATION_CHECK_UNAVAILABLE"), "unavailable", true],
-    ["publishing not set up", failing(503, "PUBLICATION_UNAVAILABLE"), "publishingUnavailable", true],
     ["the owner's limit of tries", failing(429, "ADMISSION_RATE_LIMITED"), "limit", true],
     ["a dig", failing(409, "DIG_NOT_PUBLISHABLE"), "dig", false],
     ["a refused request", failing(400, "BAD_REQUEST"), "notAccepted", true],
-    ["a grant that was not accepted, on a debate still private", failing(404, "RUN_NOT_FOUND"), "notAccepted", true]
+    ["a request the server will not take, on a debate still private", failing(404, "RUN_NOT_FOUND"), "notAccepted", true]
   ];
   for (const [name, answer, key, again] of cases) {
     it(`${name}: says so in a dialog with Close; still private only because a read after it says so${again ? "; Make public again" : ""}`, async () => {
@@ -354,7 +357,8 @@ describe("what the press led to", () => {
       expect(scene.readCount).toBeGreaterThan(before + 1);
       const open = dialog()!;
       expect(flat(open.querySelector("h2"))).toBe(CATALOG["v4.makePublic.notPublishedTitle"]);
-      expect(flat(open)).toContain(CATALOG[`v4.makePublic.${key}`]);
+      expect(flat(open)).toContain(key === "notAccepted" ? "Your press did not reach us properly, so nothing was published. Press Make public again." : CATALOG[`v4.makePublic.${key}`]);
+      expect(flat(open)).not.toMatch(/reload/iu);
       expect(open.querySelector("[data-private-now]")!.getAttribute("data-private-now")).toBe("PRIVATE");
       expect(flat(open)).toContain(CATALOG["v4.makePublic.stillPrivate"]);
       expect(document.activeElement).toBe(open.querySelector("h2"));
@@ -366,7 +370,19 @@ describe("what the press led to", () => {
     });
   }
 
-  it("a read after the answer that fails: no word that it is private, only that it could not be checked", async () => {
+  it("a debate the person deleted on another page: said, with no word that it is still private, and never offered again", async () => {
+    scene.publish = failing(409, "DEBATE_DELETED");
+    await mountMap(1600);
+    await pressThrough();
+    const open = dialog()!;
+    expect(flat(open)).toContain(CATALOG["v4.makePublic.deleted"]);
+    expect(open.querySelector("[data-private-now]")).toBeNull();
+    expect(flat(open)).not.toContain(CATALOG["v4.makePublic.stillPrivate"]);
+    await press(named(CATALOG["v4.makePublic.close"]!, open));
+    expect(opener()).toBeNull();
+  });
+
+  it("a read after the answer that fails: no word that it is private, and no request to reload", async () => {
     scene.publish = failing(503, "PUBLICATION_CHECK_UNAVAILABLE");
     await mountMap(1600);
     await press(opener()!);
@@ -374,8 +390,8 @@ describe("what the press led to", () => {
     scene.visibility = new Error("down");
     await press(named("Confirm it is you"));
     const open = dialog()!;
-    expect(open.querySelector("[data-private-now]")!.getAttribute("data-private-now")).toBe("UNKNOWN");
-    expect(flat(open)).toContain(CATALOG["v4.makePublic.readFailed"]);
+    expect(open.querySelector("[data-private-now]")).toBeNull();
+    expect(flat(open)).not.toMatch(/reload/iu);
     expect(flat(open)).not.toContain(CATALOG["v4.makePublic.stillPrivate"]);
   });
 
@@ -390,33 +406,10 @@ describe("what the press led to", () => {
     expect(place()!.querySelector("[data-public-stage='PUBLIC']")).not.toBeNull();
     expect(madeSaid()).toBe(CATALOG["v4.makePublic.published"]);
     expect(page().textContent).not.toContain(CATALOG["v4.makePublic.stillPrivate"]);
-    expect(page().textContent).not.toContain(CATALOG["v4.makePublic.notAccepted"]);
+    expect(page().textContent).not.toContain(CATALOG["v4.publishRequest.notAccepted"]);
   });
 
-  it("no answer (the website's server gave up while the API went on): says the check may still finish, nothing about private, no second press", async () => {
-    scene.publish = failing(504, "GATEWAY_TIMEOUT");
-    await mountMap(1600);
-    await pressThrough();
-    const open = dialog()!;
-    expect(flat(open.querySelector("h2"))).toBe(CATALOG["v4.makePublic.noAnswerTitle"]);
-    expect(flat(open)).toContain(CATALOG["v4.makePublic.unknown"]);
-    expect(open.querySelector("[data-private-now]")).toBeNull();
-    await press(named(CATALOG["v4.makePublic.close"]!, open));
-    expect(opener()).toBeNull();
-  });
-
-  it("no answer, then the API published it after all: the read after the answer shows it public", async () => {
-    scene.publish = failing(502, "BAD_GATEWAY");
-    await mountMap(1600);
-    await press(opener()!);
-    await press(named(CATALOG["v4.makePublic.confirm"]!, dialog()!));
-    scene.visibility = PUBLISHED;
-    await press(named("Confirm it is you"));
-    expect(place()!.querySelector("[data-public-stage='PUBLIC']")).not.toBeNull();
-    expect(madeSaid()).toBe(CATALOG["v4.makePublic.published"]);
-  });
-
-  it("a refusal: its statement of reasons in the dialog, shown only now; Close puts focus in the mark's place and 'Why' shows it again", async () => {
+  it("a refusal: its statement of reasons in the dialog, kept by the page; Close puts focus in the mark's place and 'Why' shows it again", async () => {
     const statement = { automated: true, visibility: "PRIVATE", outcome: "BLOCK", parts: ["QUESTION", "ARGUMENTS"], ground: "TERMS",
       personal_details: { parts: ["QUESTION"] } } as PublicationRefusalStatement;
     scene.publish = async () => { throw http(409, "PUBLICATION_CONTENT_REFUSED", statement); };
@@ -424,7 +417,7 @@ describe("what the press led to", () => {
     await pressThrough();
     const open = dialog()!;
     expect(open.querySelector("[data-publish-refused='BLOCK']")).not.toBeNull();
-    for (const key of ["automated", "onlyNow", "appeal"]) expect(flat(open), key).toContain(CATALOG[`v4.makePublic.refused.${key}`]);
+    for (const key of ["automated", "appeal"]) expect(flat(open), key).toContain(CATALOG[`v4.makePublic.refused.${key}`]);
     expect(flat(open)).toContain(CATALOG["v4.makePublic.stillPrivate"]);
     // The head did not grow: the statement is in the dialog, not in the head.
     expect(page().querySelector("[data-debate-head] [data-publish-refused]")).toBe(open.querySelector("[data-publish-refused]"));
@@ -477,25 +470,5 @@ describe("what the press led to", () => {
     await pressThrough();
     expect(page().querySelector("[data-removed-by-check='PLAIN']")!.textContent).toContain(CATALOG["v4.makePublic.removed"]);
     expect(page().querySelector("[data-debate-head]")).toBeNull();
-  });
-});
-
-describe("leaving while it is checked, and coming back", () => {
-  it("the server keeps no stage for the press: coming back shows Private with Make public, or Public, and never the reasons", async () => {
-    scene.publish = () => new Promise(() => undefined);
-    const runId = await mountMap(1600);
-    await pressThrough();
-    expect(flat(dialog())).toContain(CATALOG["v4.makePublic.checkingNote"]);
-    await unmountMap();
-    // Back while the check still runs, or after a refusal: the read says private, as before the press.
-    await mountMap(1600, runId);
-    expect(place()!.querySelector("[data-public-stage='PRIVATE']")).not.toBeNull();
-    expect(opener()).not.toBeNull();
-    expect(page().querySelector("[data-publish-refused], [data-make-public-why]")).toBeNull();
-    await unmountMap();
-    // Back after it was published: Public.
-    scene.visibility = PUBLISHED;
-    await mountMap(1600, runId);
-    expect(page().querySelector("[data-make-public]")).toBeNull();
   });
 });

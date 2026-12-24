@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
+import { publishUnlessLeaving } from "./debate-deletion.js";
 
 /**
  * Public debates anyone can dig (migration 0137; plan 2026-10-31-r22-owner-changes decision 13), through 0137's definers only.
@@ -169,7 +170,7 @@ export class PostgresPublicDebateRunnerRepository {
   async publishFree(input: Readonly<{ runId: string; publicationRef: string; grantTokenHash: string; content: CryptoEnvelope; presentedAt: Date }>):
     Promise<"PUBLISHED" | "NOT_WAITING" | "NO_INTENT"> {
     return (await this.pool.query<{ outcome: "PUBLISHED" | "NOT_WAITING" | "NO_INTENT" }>(
-      "SELECT core.publish_free_debate($1,$2,$3,$4::jsonb,$5) AS outcome",
+      `SELECT ${publishUnlessLeaving("$1::uuid", "core.publish_free_debate($1,$2,$3,$4::jsonb,$5)", "'NOT_WAITING'")} AS outcome`,
       [input.runId, input.publicationRef, input.grantTokenHash, JSON.stringify(input.content), input.presentedAt])).rows[0]!.outcome;
   }
 

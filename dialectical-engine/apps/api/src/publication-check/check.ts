@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { PUBLICATION_PART_KINDS, type PublicDebate, type PublicationPartKind, type PublicationRefusalStatement } from "../../../../packages/contract/src/index.js";
 import { TypedDomainError } from "../../../../packages/kernel/src/index.js";
 import type { PromptPacket } from "../../../../packages/providers/src/index.js";
@@ -14,8 +15,11 @@ export class PublicationJudgeFailure extends Error {
    * `noBackup`: no other AI is asked after this failure: a money stop at the gate, or a vendor that declined to answer.
    * `slotsFull`: the gate's slots stayed full for its whole slot wait (gate-transport.ts gateSlotsFull): with a backup, the call
    * goes to the backup at once instead of to this AI a second time.
+   * `notSent`: the call never left (own-calls.ts), so it is not counted as one that was made.
+   * `answered`: the AI did reply, and the call was paid, but the reply is no answer (it declined, was cut off or was empty).
    */
-  constructor(override readonly cause: JudgeFailureCause, readonly refused = false, readonly noBackup = false, readonly slotsFull = false) {
+  constructor(override readonly cause: JudgeFailureCause, readonly refused = false, readonly noBackup = false, readonly slotsFull = false,
+    readonly notSent = false, readonly answered = false) {
     super(cause);
     this.name = "PublicationJudgeFailure";
   }
@@ -54,9 +58,16 @@ export interface PublicationJudgePort {
   readonly modelId: string;
   complete(input: { packet: PromptPacket; signal: AbortSignal }): Promise<{ text: string; usage?: Readonly<{ input_tokens?: number; output_tokens?: number; cost_usd?: number }> }>;
 }
+/** A whole public copy that passed, as it is kept: the policy it passed under and the copy's digest, so a changed policy asks again. */
+export function passedCopyKeyOf(publicCopyDigest: string): string {
+  return createHash("sha256").update(JSON.stringify([PUBLICATION_CHECK_POLICY_VERSION, publicCopyDigest]), "utf8").digest("hex");
+}
 export type PublicationRefusalGround = PublicationRefusalStatement["ground"];
+/** One kind of text the check did not clearly allow, and what for; UNSURE also when no AI answered on it. Codes only. */
+export type RefusedKind = Readonly<{ kind: PublicationPartKind; refusedFor: readonly ("PERSONAL" | "CONTENT" | "UNSURE")[] }>;
 export type PublicationCheckResult = { outcome: "ALLOW" }
-  | { outcome: "BLOCK" | "UNSURE"; statement: PublicationRefusalStatement }
+  /** `refused`: every kind of text not clearly allowed. The statement names only the kinds behind the outcome, and hides a doubt beside a refusal. */
+  | { outcome: "BLOCK" | "UNSURE"; statement: PublicationRefusalStatement; refused?: readonly RefusedKind[] }
   /** `not_asked`: no judge was called at all (the sweeps' waits and turns, public-tree.ts); the cause then says nothing of this text.
    *  `out_of_time`: the check's time ran out on one of its calls, and `cause` names another call's earlier failure. */
   | { outcome: "UNAVAILABLE"; cause: JudgeFailureCause; not_asked?: true; out_of_time?: true;
@@ -114,7 +125,19 @@ type JudgeOptions = {
    * When it cannot be read, that call is not sent either and counts as one that could not be made.
    */
   mayStillSend?: () => Promise<boolean>;
+  /**
+   * For a check that is made again when no AI answered (publish-request.ts): the calls an earlier attempt already had allowed, by key,
+   * which stand and are not sent again, and where each newly allowed call's key goes. A key names the rule and the very text of its call
+   * (callKeyOf), so a changed text is always asked about.
+   */
+  allowedBefore?: ReadonlySet<string>;
+  allowed?: (key: string) => void;
 };
+
+/** What one call asked: the policy it was asked under and the texts it carried. */
+function callKeyOf(fields: readonly Readonly<{ name: string; content: string }>[]): string {
+  return createHash("sha256").update(JSON.stringify([PUBLICATION_CHECK_POLICY_VERSION, fields.map(({ name, content }) => [name, content])]), "utf8").digest("hex");
+}
 
 /** What `ask` answers; UNREAD when it fails or when the check's time runs out first. */
 export async function askedInTime(signal: AbortSignal, ask: () => Promise<boolean>): Promise<boolean | "UNREAD"> {
@@ -251,11 +274,13 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
       const result = parseJudgeAnswer(response.text, call.fields.map(field => field.name), expectedCall);
       results[index] = result;
       if (result.ok) answeredBy[index] = by;
+      if (result.ok && result.answer.verdict === "ALLOW") options.allowed?.(callKeyOf(call.fields));
     } catch (error) {
       const cause = error instanceof TypedDomainError && error.code.startsWith("PROMPT_") ? "JUDGE_DOOR_REFUSED"
         : signal.aborted ? "JUDGE_DEADLINE"
         : error instanceof PublicationJudgeFailure ? error.cause : "JUDGE_TRANSPORT_FAILED";
       results[index] = { ok: false, cause };
+      if (error instanceof PublicationJudgeFailure && error.notSent) judgeCallCount--;
       if (error instanceof PublicationJudgeFailure && error.refused) refused.add(index);
       if (error instanceof PublicationJudgeFailure && error.noBackup) noBackup.add(index);
       if (error instanceof PublicationJudgeFailure && error.slotsFull) slotsFull.add(index);
@@ -268,7 +293,12 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
     await Promise.all(Array.from({ length: Math.min(concurrency, indexes.length) }, () => worker()));
   }
   const failedCalls = (): number[] => results.flatMap((result, index) => result.ok ? [] : [index]);
-  await wave(calls.map((_call, index) => index), judge);
+  calls.forEach((call, index) => {
+    if (options.allowedBefore?.has(callKeyOf(call.fields)) === true) {
+      results[index] = { ok: true, answer: { verdict: "ALLOW", rules: [], parts: [], possibly_illegal: false } };
+    }
+  });
+  await wave(calls.flatMap((_call, index) => results[index] === undefined ? [index] : []), judge);
   // One AI call that ends badly must not stop the person's task: when only such failures stand between the parts and an answer,
   // the failed calls are sent once more, in one second wave, inside the same deadline. Not when any call already gave a verdict
   // that refuses or doubts (that stands as given and decides), when a failure is one a second send cannot cure, or when time is up.
@@ -340,12 +370,26 @@ export async function judgeParts(options: JudgeOptions, parts: readonly CheckedT
   const partsOf = (names: ReadonlySet<string>) => PUBLICATION_PART_KINDS.filter(kind => names.has(kind.toLowerCase()));
   const personalParts = partsOf(personalNames), contentParts = partsOf(contentNames);
   const partKinds = PUBLICATION_PART_KINDS.filter(kind => personalParts.includes(kind) || contentParts.includes(kind));
+  const refusedFor = new Map<PublicationPartKind, Set<RefusedKind["refusedFor"][number]>>();
+  results.forEach((result, index) => {
+    if (result?.ok && result.answer.verdict === "ALLOW") return;
+    const named = result?.ok ? result.answer.parts : [];
+    for (const name of named.length > 0 ? named : calls[index]!.fields.map(field => field.name)) {
+      const kind = PUBLICATION_PART_KINDS.find(one => one.toLowerCase() === name);
+      if (kind === undefined) continue;
+      const whys = refusedFor.get(kind) ?? new Set();
+      refusedFor.set(kind, whys);
+      if (!result?.ok || result.answer.rules.length === 0) whys.add("UNSURE");
+      else for (const rule of result.answer.rules) whys.add(rule === PERSONAL_DETAILS_RULE ? "PERSONAL" : "CONTENT");
+    }
+  });
   const ground: PublicationRefusalGround = contentParts.length === 0 ? "PERSONAL_DATA"
     : combined.outcome === "BLOCK" && combined.possibly_illegal ? "TERMS_AND_POSSIBLY_ILLEGAL" : "TERMS";
   return {
     result: { outcome: combined.outcome, statement: { outcome: combined.outcome, parts: partKinds, ground,
       ...(personalParts.length > 0 ? { personal_details: { parts: personalParts } } : {}),
-      automated: true, visibility: "PRIVATE" } },
+      automated: true, visibility: "PRIVATE" },
+      refused: PUBLICATION_PART_KINDS.flatMap(kind => refusedFor.has(kind) ? [{ kind, refusedFor: [...refusedFor.get(kind)!] }] : []) },
     rules: [...rules].sort((x, y) => x - y), partKinds, ground, judgeCallCount, usage,
     judges: judgesOf(results.flatMap((result, index) => result?.ok && result.answer.verdict !== "ALLOW" ? [index] : []))
   };
@@ -360,6 +404,9 @@ export function createPublicationContentCheck(deps: {
   maxConcurrentCalls?: number;
   /** The AIs asked after the judge, in turn (judgeParts); none without the gates. */
   backups?: readonly PublicationJudgePort[];
+  /** What an earlier attempt of this check already had allowed, and where newly allowed calls go (judgeParts). */
+  allowedBefore?: ReadonlySet<string>;
+  allowed?: (key: string) => void;
   /** Where the check says it sent calls a second time, or to a backup, and how that ended (judgeParts). */
   report?: (line: Readonly<{ event: string; code: string }>) => void;
   /** Whether this debate or dig still has its private content (judgeParts): not once its person deleted it. */
@@ -375,6 +422,8 @@ export function createPublicationContentCheck(deps: {
     const gone = judged.result.outcome === "UNAVAILABLE" && judged.result.debate_gone === true;
     // The record names the AIs the result rests on (JudgedParts.judges); with the first AI alone, its own identifiers.
     const named = judgeIdentifiersOf(judged.judges);
+    // Every call was allowed before, each written in the record of its own attempt: this one asked nobody and adds no record.
+    if (judged.result.outcome === "ALLOW" && judged.judgeCallCount === 0) return judged.result;
     if (!gone) await deps.recorder.record({
       run_id: runId, attempted_at: attemptedAt, outcome: judged.result.outcome,
       failure_cause: judged.result.outcome === "UNAVAILABLE" ? judged.result.cause : null,

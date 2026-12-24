@@ -19,6 +19,7 @@ import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import type { BackInLine } from "../../apps/runner/src/back-in-line.js";
 import type { OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import type { ReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
@@ -111,6 +112,8 @@ export type PathsDebateOptions = Readonly<{
   owner: StoryEncryptedOwner;
   /** The plan the receipt was priced on (default "plus"; "free" never searches and has no gap round). */
   plan?: DebateShapePlanKey;
+  /** The way back in line, as main.ts wires it on the preview; absent, too few companies at the first pickup stop the debate. */
+  backInLine?: BackInLine;
   /** How many paths (default 3). */
   paths?: number;
   /** Where the set comes from (default MENU, written before the run; RUN_BUILT: none, the run builds its own). */
@@ -279,6 +282,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.returningCompanies === undefined ? {} : { returningCompanies: options.returningCompanies }),
     ...(options.ownChecks === undefined ? {} : { oneCompanyOwnChecks: options.ownChecks }),
     ...(options.checksSpareGates === undefined ? {} : { checksSpareGates: options.checksSpareGates }),
+    ...(options.backInLine === undefined ? {} : { backInLine: options.backInLine }),
     ...(options.atPickup === undefined ? {} : { atPickup: options.atPickup }),
     ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
