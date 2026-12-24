@@ -230,8 +230,11 @@ async function sentOnce(...routes: Route[]): Promise<void> {
 /** The person closes the dialog and then signs in all the same: nothing that was pressed before goes. */
 async function cancels(): Promise<void> {
   await act(async () => { closeSignInAgain(); });
+  const at = Date.now();
   await settle();
   expect(readSignInAgain()).toBeNull();
+  // The next press is a later one: nobody presses twice in the same millisecond.
+  await vi.waitFor(() => { expect(Date.now()).toBeGreaterThan(at); }, { interval: 1 });
 }
 
 /** The real page's load ends all the page before it did to the browser's history: its functions, and what it no longer lets anyone hear. */
