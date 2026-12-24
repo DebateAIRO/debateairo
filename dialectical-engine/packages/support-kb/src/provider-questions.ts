@@ -33,7 +33,8 @@ type Words = Readonly<{
  */
 const AI_NAMES = /\b(?:chat[\s-]*gpt|gpt(?:[\s-]*\d[\w.]*)?|open[\s-]?ai|claude|anthropic|gemini|deep[\s-]?seek|deep[\s-]?infra|nano[\s-]?gpt|qwen|glm|mi[\s-]?mo[\s-]*v?\d[\w.]*|mistral|(?:meta[\s-]+)?llama[\s-]*\d[\w.]*|meta[\s-]+llama|copilot|grok|perplexity|bedrock)\b/u;
 
-/** A message that is hardly more than the name asks about it ("Is this ChatGPT?"); a longer one ("How do I publish my debate about Mistral?") does not. */
+const SENTENCE_END = /[!?;,\n。？！]+|\.(?:\s|$)/u;
+/** A sentence that is hardly more than the name asks about it ("Is this ChatGPT?"); a longer one ("How do I publish my debate about Mistral?") does not. */
 const NAME_QUESTION_WORDS = 5;
 
 /** A payment company, an invoice or a sign-in account is a question about something else. */
@@ -154,9 +155,10 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
     parts.reduce((left,part) => left.replaceAll(part," "),value).replace(/\s+/gu," ").trim();
   const named = [...text.matchAll(new RegExp(AI_NAMES.source,"gu"))].map(([name]) => name);
   if (named.length > 0) {
-    const rest = cut(text,named);
-    const words = [...new Intl.Segmenter(language,{ granularity:"word" }).segment(rest)].filter(({ isWordLike }) => isWordLike === true);
-    if (words.length <= NAME_QUESTION_WORDS) return Object.freeze({ rest });
+    const words = new Intl.Segmenter(language,{ granularity:"word" });
+    const asks = text.split(SENTENCE_END).some((sentence) => named.some((name) => sentence.includes(name))
+      && [...words.segment(cut(sentence,named))].filter(({ isWordLike }) => isWordLike === true).length <= NAME_QUESTION_WORDS);
+    if (asks) return Object.freeze({ rest:cut(text,named) });
   }
   if (OTHER_SUBJECT.test(text)) return null;
   const sentences = [...ENGLISH,...language === "ro" ? ROMANIAN : []];
