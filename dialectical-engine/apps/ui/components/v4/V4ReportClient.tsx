@@ -2049,7 +2049,7 @@ export function versionToc(version: FinishedReportVersion, catalog: MessageCatal
     if (!("corrected" in game)) {
       if (game.open.length > 0) items.push({ id: END_GAME_IDS.open, label: t(catalog, "v4.endGame.couldChange") });
       items.push({ id: END_GAME_IDS.why, label: t(catalog, "v4.endGame.why") });
-      if (game.set_aside.length > 0) items.push({ id: END_GAME_IDS.aside, label: t(catalog, "v4.endGame.setAside") });
+      if (game.set_aside.length > 0 || game.shortened === true) items.push({ id: END_GAME_IDS.aside, label: t(catalog, "v4.endGame.setAside") });
     }
     items.push(...pathsItem);
     if (story !== null) items.push({ id: "rp-story", label: t(catalog, "v4.report.fullStoryHeading") });

@@ -162,6 +162,15 @@ describe("a report whose answer is the thing asked for", () => {
     for (const link of links) expect(document.getElementById(link.getAttribute("href")!.slice(1)), link.href).not.toBeNull();
   });
 
+  it("the list of parts names \"Set aside, and why\" also when only the long debate's line stands there, and not when nothing does", async () => {
+    const asideLink = (body: HTMLElement): HTMLAnchorElement | undefined =>
+      [...body.ownerDocument.querySelectorAll<HTMLAnchorElement>("nav.rp-toc a")].find((one) => flat(one) === "Set aside, and why");
+    const long = asideLink(await report({ end_game: { ...RECIPE, set_aside: [], shortened: true } }));
+    expect(long).toBeDefined();
+    expect(flat(document.getElementById(long!.getAttribute("href")!.slice(1))!.querySelector("h2"))).toBe("Set aside, and why");
+    expect(asideLink(await report({ end_game: { ...RECIPE, set_aside: [] } }))).toBeUndefined();
+  });
+
   it("a question that could harm opens with the warning", async () => {
     const card = (await report({ end_game: HEALTH })).querySelector("section[data-end-game]")!;
     expect(flat(card.firstElementChild)).toBe(ADVICE);

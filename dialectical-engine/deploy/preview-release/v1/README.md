@@ -5216,7 +5216,7 @@ The points, each to be done first:
   - the end game, stage 2, who added a path that came from an open point: `v4.public.addedPath.openPoint`,
     `v4.public.addedPathGone.openPoint`, `v4.privateCopy.addedPath.openPoint` (all three are in Romanian);
   - what stage 2 added to the end game: `v4.endGame.changedAfterDig`, `v4.endGame.shortened`,
-    `public.report.endGame.shortened` (in English in Romanian too).
+    `public.report.endGame.shortened` (all three are in Romanian).
 - **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
   Two of them concern the operator on the day:

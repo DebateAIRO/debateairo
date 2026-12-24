@@ -197,7 +197,7 @@
   "public.report.endGame.settledLeftOut": "Lămurit în dezbatere, absent din răspuns",
   "public.report.endGame.foundLeftOut": "Găsit în dezbatere, nefolosit în răspuns",
   "public.report.endGame.corrected": "Corectat de echipa noastră",
-  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
+  "public.report.endGame.shortened": "Această dezbatere a fost foarte lungă, așa că modelul de IA care a scris acest răspuns nu a citit fiecare argument și fiecare citat dintr-o pagină web. A citit însă tot ce au stabilit căile și fiecare obiecție adusă direct unui răspuns.",
   "public.story.morePaths.one": "și încă {count} poziție",
   "public.story.morePaths.few": "și încă {count} poziții",
   "public.story.morePaths.other": "și încă {count} de poziții",

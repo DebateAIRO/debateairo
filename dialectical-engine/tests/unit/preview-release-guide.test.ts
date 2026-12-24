@@ -4158,6 +4158,10 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(flat(section)).toContain('are in all 35 languages of the site, but for the last line of this list.');
     const last = section.trimEnd().split(/\n {2}- /u).at(-1)!;
     for (const key of waiting) expect(last, key).toContain(`\`${key}\``);
+    // They wait in the 33 other languages only: the line says that Romanian has them, and it has.
+    expect(flat(last)).toContain('(all three are in Romanian)');
+    const romanian = catalog('ro');
+    for (const key of waiting) expect(romanian[key], `${key} in Romanian`).not.toBe(english[key]);
   });
 
   it('every code of the team\'s table is written by the code it names', () => {

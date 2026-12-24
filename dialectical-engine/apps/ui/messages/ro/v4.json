@@ -1743,6 +1743,6 @@
   "v4.endGame.settledLeftOut": "Lămurit în dezbatere, absent din răspuns",
   "v4.endGame.foundLeftOut": "Găsit în dezbatere, nefolosit în răspuns",
   "v4.endGame.corrected": "Corectat de echipa noastră",
-  "v4.endGame.changedAfterDig": "changed after your dig",
-  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
+  "v4.endGame.changedAfterDig": "modificat după aprofundarea dvs.",
+  "v4.endGame.shortened": "Această dezbatere a fost foarte lungă, așa că modelul de IA care a scris acest răspuns nu a citit fiecare argument și fiecare citat dintr-o pagină web. A citit însă tot ce au stabilit căile și fiecare obiecție adusă direct unui răspuns."
 }

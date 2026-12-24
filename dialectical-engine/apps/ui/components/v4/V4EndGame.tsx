@@ -248,7 +248,7 @@ export function V4EndGameCard(props: Readonly<{
               </div>
               {limit < game.lineCount ? (
                 <div className="m4EndGameSite" dir={siteDir}>
-                  <button type="button" className="btn out sm m4EndGameAll" aria-expanded="false" aria-controls={linesId}
+                  <button type="button" className="btn out sm m4EndGameAll" aria-expanded="false" aria-controls={linesId} aria-describedby={title === null ? undefined : titleId}
                     onClick={() => { pressed.current = true; setAll(true); }}>
                     {t(catalog, "v4.endGame.showAll")}<I.chev />
                   </button>
@@ -367,7 +367,7 @@ export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: Mes
           )}
           {!asideFolded ? null : (
             <div className="m4EndGameSite">
-              <button type="button" className="btn out sm m4EndGameAll" aria-expanded="false" aria-controls={`${ids}-asideList`} onClick={() => setAllAside(true)}>
+              <button type="button" className="btn out sm m4EndGameAll" aria-expanded="false" aria-controls={`${ids}-asideList`} aria-describedby={`${ids}-aside`} onClick={() => setAllAside(true)}>
                 {t(catalog, "v4.endGame.showAll")}<I.chev />
               </button>
             </div>
