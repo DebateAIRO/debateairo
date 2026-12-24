@@ -25,13 +25,13 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
 
 const root = process.cwd();
 
-/** Section 2's paragraph on Next, all but its last two sentences, in English. */
+/** Section 2's paragraph on Next, all but its last three sentences, in English. */
 const NEXT_SENTENCE =
   "When you press Next, an AI checks your question and an AI suggests a few questions back to you. When you ask for the paths, several AIs, usually from several companies, read your question and the answers to suggest what to look into; if you change your answers and ask for the paths again, they read them again. If you skip the questions, an AI suggests them and assumes the answers when you press Start. The calls that suggest questions, or suggest or join paths, count in your allowance, even if you never start. The calls that check your question and find its language count too, unless our check refuses the question. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls made before it started back out, together with the debate's own calls. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds what the AIs answered in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.";
 
-/** The paragraph's last two sentences: what the tab keeps, and what it keeps on the way to Google for a sign-in. */
+/** The paragraph's last three sentences: what the tab keeps, and what it keeps on the way to Google for a sign-in. */
 const TAB_SENTENCE = "Your question's words, and what you see and write in a dig's box before you start it, are also kept in this browser tab until you close it or sign out; we cannot read them there.";
-const TRIP_SENTENCE = "If you go to Google to sign in again, what you were about to send is kept in this tab for that trip only, for at most 30 minutes, and is cleared when you are signed in again, or when you cancel on our page.";
+const TRIP_SENTENCE = "If you go to Google to sign in again, what you were about to send is kept in this tab for that trip only. It can be used for at most 30 minutes, and is cleared when you are signed in again, when you cancel on our page, or when our site next opens in this tab after that time.";
 
 /** English: section 2's row. */
 const SAVED_ROW =
@@ -247,10 +247,10 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(said, `${code}: the paragraph's sentences`).toHaveLength(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE} ${TRIP_SENTENCE}`).length);
     expect(said.join(gap), `${code}: one gap between the sentences`).toBe(nextParagraph(next, code));
     expect(sha256Of(`${said[0]!}${gap}${said[1]!}`), `${code}: the first two sentences, unchanged`).toBe(FIRST_TWO_SENTENCES[code]);
-    // The third sentence from the end names the 10 minutes and section 2's row; the two about the tab are last.
-    expect(said.at(-3), `${code}: the third sentence from the end names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
-    expect(said.at(-3), `${code}: the third sentence from the end names section 2's row`).toContain(category[0]!.slice(2, -2));
-    for (const last of said.slice(-2)) expect(last, `${code}: the last two sentences are the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
+    // The fourth sentence from the end names the 10 minutes and section 2's row; the three about the tab are last.
+    expect(said.at(-4), `${code}: the fourth sentence from the end names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
+    expect(said.at(-4), `${code}: the fourth sentence from the end names section 2's row`).toContain(category[0]!.slice(2, -2));
+    for (const last of said.slice(-3)) expect(last, `${code}: the last three sentences are the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
     expect(text, `${code}: no line says "after a site update"`).not.toContain(SITE_UPDATE_CLAUSE[code]!);
 
     if (code !== "en") {

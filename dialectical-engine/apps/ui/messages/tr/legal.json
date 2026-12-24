@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Bu sekmede hangi indirme bağlantısı iletisinin gösterileceğini hatırlar.",
   "legal.cookies.exportPending.life": "Sekme kapanana, oturum kapatılana, yeni bağlantı açılana, ilk başarılı indirme yapılana veya geçersiz bağlantı ya da yanlış hesap sonucu alınana kadar",
   "legal.cookies.exportLinkOutcome.life": "Sekme kapanana, oturum kapatılana veya yeni bağlantı açılana kadar",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, which can be used for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Her e-postayı bir kişi okur ve Romence ile İngilizce yanıt veririz.",
   "legal.contact.ways": "Bize ulaşmanın yolları",

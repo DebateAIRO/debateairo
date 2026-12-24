@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "이 탭에 표시할 다운로드 링크 메시지를 기억합니다.",
   "legal.cookies.exportPending.life": "탭을 닫거나 로그아웃하거나 새 링크를 열거나 첫 다운로드가 성공하거나 링크가 유효하지 않거나 계정이 다르다는 결과가 나올 때까지",
   "legal.cookies.exportLinkOutcome.life": "탭을 닫거나 로그아웃하거나 새 링크를 열 때까지",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, which can be used for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "모든 이메일은 담당자가 직접 읽으며, 루마니아어와 영어로 답변합니다.",
   "legal.contact.ways": "연락 방법",

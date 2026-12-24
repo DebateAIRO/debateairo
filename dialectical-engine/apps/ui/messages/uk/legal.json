@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Запам’ятовує, яке повідомлення про посилання для завантаження показувати в цій вкладці.",
   "legal.cookies.exportPending.life": "До закриття вкладки, виходу, нового посилання, першого успішного завантаження або результату про недійсне посилання чи неправильний обліковий запис",
   "legal.cookies.exportLinkOutcome.life": "До закриття вкладки, виходу або нового посилання",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, which can be used for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Кожен лист читає людина, а відповідаємо ми румунською та англійською.",
   "legal.contact.ways": "Способи зв’язку",

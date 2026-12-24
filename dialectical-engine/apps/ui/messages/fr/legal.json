@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Mémorise le message concernant le lien de téléchargement à afficher dans cet onglet.",
   "legal.cookies.exportPending.life": "Jusqu’à la fermeture de l’onglet, la déconnexion, un nouveau lien, le premier téléchargement réussi ou un résultat de lien invalide ou de mauvais compte",
   "legal.cookies.exportLinkOutcome.life": "Jusqu’à la fermeture de l’onglet, la déconnexion ou un nouveau lien",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, which can be used for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Chaque e-mail est lu par une personne, et nous répondons en roumain et en anglais.",
   "legal.contact.ways": "Moyens de nous joindre",

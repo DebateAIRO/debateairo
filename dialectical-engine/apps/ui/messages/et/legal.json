@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Jätab meelde, millist allalaadimislingi teadet sellel vahekaardil näidata.",
   "legal.cookies.exportPending.life": "Kuni vahekaardi sulgemise, väljalogimise, uue lingi, esimese õnnestunud allalaadimise või vigase lingi või vale konto tulemuseni",
   "legal.cookies.exportLinkOutcome.life": "Kuni vahekaardi sulgemise, väljalogimise või uue lingini",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, which can be used for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Iga e-kirja loeb inimene ning vastame rumeenia ja inglise keeles.",
   "legal.contact.ways": "Võimalused meiega ühendust võtta",
