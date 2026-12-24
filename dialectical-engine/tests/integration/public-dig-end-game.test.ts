@@ -911,6 +911,9 @@ describe("the author's next private dig and their report build on their own page
       expect(rewriteCalls(by)).toBe(2);
       expect(by.written().get("earlier_answer")).toBe(endGameText(GAME));
       expect(sentBy(by)).not.toMatch(gone);
+      // The author's own page shows it.
+      expect((await asOwner(debate.author, () => new ServeRepository(request).readRunAnswerProjection(debate.root,
+        { ownerRef: debate.author.ownerRef, legacyAskerId: null })))?.end_game?.title).toBe("Mine");
       // Shown again, the page still holds nothing of it, and the next private dig goes on from the author's own.
       await act(debate, "REPUBLISH");
       const next = world({ title: "Mine again" });
