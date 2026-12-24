@@ -3,6 +3,7 @@
 // what stands beside it inside the fence, a person's own words marked as views to be checked), its reply reader and slip order, its money and
 // limits as the clarifying call's, the server's material by the siblings rule, and the route: the dig's own admission first (a card being dug
 // gets no brief), then the clarifying call's refusals, each answered NONE. Made-up words and ids.
+import { EventEmitter } from "node:events";
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +19,10 @@ import {
 } from "@debateai/judgement";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_SITE_SPEND_REF, ASK_CLARIFY_SPEND_REF, type AskClarifyReportLine } from "../../apps/api/src/ask-clarify.js";
-import { createDigBrief, digBriefTransportFor, readDigBriefReply, type DigBriefListener, type DigBriefPort } from "../../apps/api/src/dig-brief.js";
+import { createDigBrief, DIG_BRIEF_PAGE_STOPS_MS, digBriefTransportFor, readDigBriefReply, type DigBriefListener, type DigBriefPort } from "../../apps/api/src/dig-brief.js";
+import { startClientGoneOf } from "../../apps/api/src/start-step/stream.js";
+import * as websiteRoute from "../../apps/ui/app/api/[...path]/route.js";
+import { DIG_BRIEF_PAGE_WAIT_MS, readDigBrief } from "../../apps/ui/lib/v4/digBrief.js";
 import { briefSourceOfAnswer, briefSourceOfOwnersPublicDig, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
@@ -208,14 +212,14 @@ describe("the call", () => {
  * Stage 1 repairs, Task 4c: the clarifying call's rule (tests/unit/ask-clarify.test.ts) for the brief before a dig. Nothing keeps a brief but ten
  * minutes in memory, so it was received only when the dig's window was still open.
  */
-describe("a brief that failed or that nobody got is the site's cost, and its reason is logged", () => {
+describe("a brief that failed or that nobody got is the site's cost, and its reason is logged", { timeout: 20_000 }, () => {
   const good = reply(BRIEF);
   const GIVEN = { source: "AI", brief: BRIEF };
-  const THE_LIMIT = 20_000;
+  const THE_LIMIT = 120_000;
   type Try = Readonly<{ after: number; text?: string; fails?: unknown; unnamed?: true }>;
 
   /** The call over tries that take their time, as the paid transport tells their cost: a reply its real size (or, `unnamed`, the largest); a failed or a cut one the largest. */
-  function stage(script: readonly Try[], over: Readonly<{ siteFails?: unknown }> = {}) {
+  function stage(script: readonly Try[], over: Readonly<{ siteFails?: unknown; deadlineMs?: number }> = {}) {
     const left = [...script];
     const events: string[] = [];
     const persons: AskClarifyChargeEntry[] = [];
@@ -224,6 +228,7 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
     let sends = 0;
     let ids = 0;
     const port = createDigBrief({ limits: { perHour: 9, perDay: 9 }, newId: () => `charge-${String(ids += 1)}`, clock: () => new Date(), report: (line) => { lines.push(line); },
+      ...(over.deadlineMs === undefined ? {} : { deadlineMs: over.deadlineMs }),
       transportFor: (onUsage) => async ({ signal }) => {
         const next = left.shift()!;
         const size = 100 * (sends += 1);
@@ -349,6 +354,102 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
     expect(await guarded.read(OWNER, MATERIAL, null, here)).toEqual({ source: "NONE" });
     expect(lines).toEqual([expect.objectContaining({ code: "TRANSPORT", cause: "MADE_UP_HELD_BACK" })]);
     expect(costs).toEqual([]);
+  });
+
+  /** A page that stops waiting as the website's does, and tells the server so. */
+  const pageUntilItStops = (): DigBriefListener => {
+    const opened = Date.now();
+    return { listening: () => Date.now() - opened < DIG_BRIEF_PAGE_WAIT_MS };
+  };
+
+  it("a brief that takes 60 s is not lost: the site has its cost, and the same dig opened again gets it at once, free", async () => {
+    const { port, persons, sites, lines, sends } = stage([{ after: 60_000, text: good }]);
+    await after(port.read(OWNER, MATERIAL, null, pageUntilItStops()), 60_000);
+    expect(lines).toEqual([{ event: "api.dig_brief.answered", code: "AI", cause: "NOBODY", ms: 60_000, tries: 1 }]);
+    expect(await port.read(OWNER, MATERIAL, null, pageUntilItStops())).toEqual(GIVEN);
+    expect([sends(), persons.length, sites.map((entry) => entry.spendId)]).toEqual([1, 0, ["charge-1"]]);
+  });
+
+  it("opened again while it is still being written: the same call, and the person who then gets it pays for it once", async () => {
+    const { port, persons, sites, sends } = stage([{ after: 60_000, text: good }]);
+    const first = port.read(OWNER, MATERIAL, null, pageUntilItStops());
+    await vi.advanceTimersByTimeAsync(45_000);
+    const second = port.read(OWNER, MATERIAL, null, pageUntilItStops());
+    expect(await after(Promise.all([first, second]), 15_000)).toEqual([GIVEN, GIVEN]);
+    expect([sends(), persons.length, sites.length]).toEqual([1, 1, 0]);
+  });
+
+  it("a page that has stopped waiting never pays, also when the server was not told that it left", async () => {
+    expect(DIG_BRIEF_PAGE_STOPS_MS).toBe(DIG_BRIEF_PAGE_WAIT_MS);
+    for (const [ms, whose] of [[DIG_BRIEF_PAGE_WAIT_MS - 1, [1, 0]], [DIG_BRIEF_PAGE_WAIT_MS, [0, 1]]] as const) {
+      const { port, persons, sites } = stage([{ after: ms, text: good }]);
+      await after(port.read(OWNER, MATERIAL, null, here), ms);
+      expect([persons.length, sites.length]).toEqual(whose);
+    }
+  });
+
+  it("nothing within the setting's limit: a failure the site pays for, and the next opening is a new call", async () => {
+    const { port, persons, sites, lines, sends } = stage([{ after: 200_000, text: good }, { after: 1_000, text: good }], { deadlineMs: 40_000 });
+    expect(await after(port.read(OWNER, MATERIAL, null, pageUntilItStops()), 40_000)).toEqual({ source: "NONE" });
+    expect(lines).toEqual([{ event: "api.dig_brief.none", code: "DEADLINE", ms: 40_000, tries: 1 }]);
+    expect([persons.length, sites.length]).toEqual([0, 1]);
+    expect(await after(port.read(OWNER, MATERIAL, null, pageUntilItStops()), 1_000)).toEqual(GIVEN);
+    expect([sends(), persons.map((entry) => entry.spendId), sites.length]).toEqual([2, ["charge-2"], 1]);
+  });
+
+  it("another person at the same point never gets it, neither while it is written nor after: theirs is a call of their own", async () => {
+    const other = "22222222-2222-4222-8222-222222222222";
+    const theirs = { ...BRIEF, goal_question: "Which kind of defeat would follow from the other person's own call?" };
+    const { port, persons, sites, sends } = stage([{ after: 60_000, text: good }, { after: 200_000, text: good }, { after: 1_000, text: reply(theirs) }]);
+    const first = port.read(OWNER, MATERIAL, null, pageUntilItStops());
+    const early = port.read(other, MATERIAL, null, pageUntilItStops());
+    await vi.advanceTimersByTimeAsync(THE_LIMIT);
+    expect([await first, await early]).toEqual([GIVEN, { source: "NONE" }]);
+    expect(await after(port.read(other, MATERIAL, null, pageUntilItStops()), 1_000)).toEqual({ source: "AI", brief: theirs });
+    expect([sends(), persons.map((entry) => entry.ownerRef), sites.length]).toEqual([3, [other], 2]);
+  });
+
+  it("it waits ten minutes from when it came, and then is gone", async () => {
+    const { port, sends } = stage([{ after: 100_000, text: good }, { after: 1_000, text: good }]);
+    await after(port.read(OWNER, MATERIAL, null, gone), 100_000);
+    await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
+    expect(await port.read(OWNER, MATERIAL, null, here)).toEqual(GIVEN);
+    expect(sends()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await after(port.read(OWNER, MATERIAL, null, here), 1_000)).toEqual(GIVEN);
+    expect(sends()).toBe(2);
+  });
+
+  it("the API restarted in between: the brief is gone with its memory, and the next opening is a new call the person pays for once, when they get it", async () => {
+    const before = stage([{ after: 60_000, text: good }]);
+    await after(before.port.read(OWNER, MATERIAL, null, pageUntilItStops()), 60_000);
+    const restarted = stage([{ after: 1_000, text: good }]);
+    expect(await after(restarted.port.read(OWNER, MATERIAL, null, pageUntilItStops()), 1_000)).toEqual(GIVEN);
+    expect([before.persons.length, before.sites.length, restarted.persons.length, restarted.sites.length]).toEqual([0, 1, 1, 0]);
+  });
+
+  it("at most 2,000 finished briefs are held: past that the oldest goes, and its person's next opening is a new call", async () => {
+    const { port, sends } = stage(Array.from({ length: 2_002 }, () => ({ after: 1, text: good })));
+    for (let at = 0; at < 2_001; at += 1) await after(port.read(`person-${String(at)}`, MATERIAL, null, gone), 1);
+    expect(await port.read("person-1", MATERIAL, null, here)).toEqual(GIVEN);
+    expect(sends()).toBe(2_001);
+    expect(await after(port.read("person-0", MATERIAL, null, here), 1)).toEqual(GIVEN);
+    expect(sends()).toBe(2_002);
+  });
+
+  it("at most 2,000 are being written at once: the next gets the point's own words, with no call and no charge, and a place is free again when one ends", async () => {
+    const { port, persons, sites, lines, sends } = stage(Array.from({ length: 2_001 }, () => ({ after: 30_000, text: good })));
+    const waiting = Array.from({ length: 2_000 }, (_one, at) => port.read(`person-${String(at)}`, MATERIAL, null, gone));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await port.read(OWNER, MATERIAL, null, here)).toEqual({ source: "NONE" });
+    expect(lines).toEqual([{ event: "api.dig_brief.none", code: "BUSY", ms: 0, tries: 0 }]);
+    expect([sends(), persons.length, sites.length]).toEqual([2_000, 0, 0]);
+    // One already being written is still joined.
+    waiting.push(port.read("person-7", MATERIAL, null, gone));
+    await after(Promise.all(waiting), 30_000);
+    expect(sends()).toBe(2_000);
+    expect(await after(port.read(OWNER, MATERIAL, null, gone), 30_000)).toEqual(GIVEN);
+    expect(sends()).toBe(2_001);
   });
 
   it("a site record that fails trips the breaker as the person's does", async () => {
@@ -727,6 +828,62 @@ describe("POST /v1/asks/dig-brief", () => {
     } finally {
       await open.close();
     }
+  });
+  it("through the website's own route: the page stops at 22 s, the brief comes at 25 s, so the site pays, and the next opening is free", { timeout: 20_000 }, async () => {
+    const wait = setTimeout;
+    const until = async (true_: () => boolean): Promise<void> => {
+      for (let at = 0; at < 200 && !true_(); at += 1) await new Promise((done) => wait(done, 25));
+      expect(true_()).toBe(true);
+    };
+    const persons: AskClarifyChargeEntry[] = [];
+    const sites: LanguageCheckSpendEntry[] = [];
+    const lines: AskClarifyReportLine[] = [];
+    let sends = 0;
+    let there: () => boolean = () => true;
+    // Only the page's and the AI's waits are pretended: the server's own clock stands still, so what decides is the page's stop reaching it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const port = createDigBrief({ limits: LIMITS, reserve: async () => undefined, clock: () => new Date(), report: (line) => { lines.push(line); },
+      transportFor: (onUsage) => async () => {
+        sends += 1;
+        await new Promise((done) => setTimeout(done, 25_000));
+        await onUsage({ inputTokens: 100, outputTokens: 100, projected: false });
+        return reply(BRIEF);
+      },
+      record: async (entry) => { persons.push(entry); }, recordSite: async (entry) => { sites.push(entry); } });
+    const open = apiOver({ read: (ownerRef, material, funding, listener) => {
+      there = listener!.listening!;
+      return port.read(ownerRef, material, funding, listener);
+    } }).api;
+    const page = () => readDigBrief({ parent_run_id: PARENT, place: "w" }, new AbortController().signal, async (asked, stop) => {
+      const answer = await websiteRoute.POST(new Request("http://web.local/api/v1/asks/dig-brief", { method: "POST", signal: stop,
+        headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(asked) }), { params: Promise.resolve({ path: ["v1", "asks", "dig-brief"] }) });
+      expect(answer.status).toBe(200);
+      return DigBriefResponseSchema.parse(await answer.json());
+    });
+    try {
+      await open.listen({ port: 0, host: "127.0.0.1" });
+      vi.stubEnv("DIALECTICAL_API_BASE", `http://127.0.0.1:${String((open.server.address() as AddressInfo).port)}`);
+      const first = page();
+      await until(() => sends === 1);
+      expect(there()).toBe(true);
+      await vi.advanceTimersByTimeAsync(DIG_BRIEF_PAGE_WAIT_MS);
+      expect(await first).toEqual({ kind: "NONE" });
+      await until(() => !there());
+      await vi.advanceTimersByTimeAsync(25_000 - DIG_BRIEF_PAGE_WAIT_MS);
+      await until(() => lines.length === 1);
+      expect(lines).toEqual([expect.objectContaining({ event: "api.dig_brief.answered", cause: "NOBODY" })]);
+      expect([persons.length, sites.length]).toEqual([0, 1]);
+      expect(await page()).toMatchObject({ kind: "READY", brief: BRIEF });
+      expect([sends, persons.length, sites.length]).toEqual([1, 0, 1]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+      await open.close();
+    }
+  });
+  it("a page that closed before the route began counts as gone from the start", () => {
+    const over = (destroyed: boolean) => startClientGoneOf({ raw: Object.assign(new EventEmitter(), { destroyed, writableEnded: false }) } as never).aborted;
+    expect([over(true), over(false)]).toEqual([true, false]);
   });
   it("nobody signed in, or a body that is not one point: refused, nothing read", async () => {
     const { api, seen } = apiOver();

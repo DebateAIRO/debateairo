@@ -4,7 +4,7 @@ import { ClarifyQuestionSchema, DIG_BRIEF_LIMITS, DigBriefSchema, WEB_CONTRACT_L
 import { DIG_BRIEF_CONTRACT_ID, DIG_BRIEF_V2_SEALED_CONTRACTS, framedDigBrief, type DigBriefMaterial } from "@debateai/judgement";
 import { appendFramedRejection, decodeModelJson, type PromptPacket } from "@debateai/providers";
 import type { FundingBasis } from "@debateai/kernel";
-import type { QuestionLanguageFastCheck, QuestionLanguagePolicy } from "@debateai/register";
+import { askClarifyPolicyStartValues, type QuestionLanguageFastCheck, type QuestionLanguagePolicy } from "@debateai/register";
 import {
   ASK_CLARIFY_SITE_SPEND_REF, ASK_CLARIFY_SPEND_REF, askClarifyTransportFor, typedCodeOf, type AskClarifyListener, type AskClarifyReportLine
 } from "./ask-clarify.js";
@@ -26,6 +26,10 @@ import type { FastCheckUsage } from "./question-language/transport.js";
  * window within the memory's time gets the brief from there, free: one the site paid for stays the site's. A record or a reservation that
  * cannot be written stops the calls until a restart (never spend unrecorded).
  *
+ * A slow brief is not lost: the page stops waiting after DIG_BRIEF_PAGE_STOPS_MS and offers the point's own words, the call runs on to the
+ * clarifying call's limit (the register's askClarifyPolicy row; never less than 20 s), and the brief then waits in the memory for that person. A restart of the API
+ * loses the memory and the calls still running: the next opening is a new call, which the person pays for when they get its brief.
+ *
  * The person's charge is recorded under the clarifying call's ledger code (ASK_CLARIFY_SPEND_REF): 0144's writer takes no other shape, and both are
  * the same model's small call before a debate. It counts in the person's quota at once; it is not yet given to the dig it prepares.
  *
@@ -33,8 +37,13 @@ import type { FastCheckUsage } from "./question-language/transport.js";
  * hash under a per-process key, so it never answers one person with another's words.
  */
 
-/** The server's bound on the whole call, the one retry included. The page waits a little past it. */
-const DIG_BRIEF_DEADLINE_MS = 20_000;
+/** The bound on the whole call, the one retry included, where the register holds no askClarifyPolicy row: the clarifying call's own. */
+const DIG_BRIEF_LIMIT_MS = askClarifyPolicyStartValues().call_limit_ms;
+/**
+ * When the website's page stops waiting for a brief (its DIG_BRIEF_PAGE_WAIT_MS; a test holds the two together). A page that has asked for longer
+ * did not get the brief, whether or not the server was told that it left, so it never pays for one.
+ */
+export const DIG_BRIEF_PAGE_STOPS_MS = 22_000;
 
 /**
  * What the call is sent with: the clarifying call's model and effort, with room for a brief of the contract's lengths. The largest reply
@@ -46,7 +55,7 @@ export const DIG_BRIEF_MODEL_SETTINGS: QuestionLanguageFastCheck = Object.freeze
   provider: "anthropic",
   model: "claude-haiku-5-5",
   effort: "low",
-  timeoutMs: DIG_BRIEF_DEADLINE_MS,
+  timeoutMs: DIG_BRIEF_LIMIT_MS,
   maxOutputTokens: 3_600,
   priceMicrosUsdPerMillionTokens: Object.freeze({ input: 0, output: 0 })
 });
@@ -65,14 +74,17 @@ export function digBriefTransportFor(route: QuestionLanguagePaidRoute): DigBrief
 }
 
 const WINDOWS = Object.freeze({ hourMs: 3_600_000, dayMs: 86_400_000 });
+/** A finished brief waits ten minutes from when it came; past `entries` the oldest goes (its person's next opening is a new call). */
 const CACHE = Object.freeze({ ttlMs: 10 * 60_000, entries: 2_000 });
+/** The most briefs being written at once: past it a new opening makes no call and gets the point's own words, and nobody is charged. */
+const RUNNING_MAX = 2_000;
 const PEOPLE_MAX = 20_000;
 const RECORD_LATCHING_CODES: ReadonlySet<string> = new Set(["42501", "42883", "23514"]);
 const RECORD_FAILURES_IN_A_ROW = 3;
 /** The reservation's refusal of a request whose session is no longer the person's (0171): this request's alone, never the breaker's. */
 const REQUEST_OWNER_MISMATCH = "REQUEST_OWNER_MISMATCH";
 
-export type DigBriefFallback = "RATE_LIMITED" | "DEADLINE" | "TRANSPORT" | "UNREADABLE" | "RECORD_DOWN" | "REQUEST_OWNER_MISMATCH";
+export type DigBriefFallback = "RATE_LIMITED" | "BUSY" | "DEADLINE" | "TRANSPORT" | "UNREADABLE" | "RECORD_DOWN" | "REQUEST_OWNER_MISMATCH";
 
 /** Whether the dig's window is still open, asked once when the brief is there. Absent (a caller that hands the brief on itself): it is received. */
 export type DigBriefListener = Pick<AskClarifyListener, "listening">;
@@ -171,10 +183,11 @@ export function createDigBrief(deps: Readonly<{
   reserve: (entry: Readonly<{ spendId: string; ownerRef: string }>) => Promise<void>;
   clock: () => Date;
   report: (line: AskClarifyReportLine) => void;
+  /** The setting: how long the whole call may run (the register's askClarifyPolicy row; absent, its start value). */
   deadlineMs?: number;
   newId?: () => string;
 }>): DigBriefPort {
-  const deadlineMs = deps.deadlineMs ?? DIG_BRIEF_DEADLINE_MS;
+  const deadlineMs = deps.deadlineMs ?? DIG_BRIEF_LIMIT_MS;
   // The call asks with the newest sealed version.
   if (DIG_BRIEF_V2_SEALED_CONTRACTS.at(-1)?.contractId !== DIG_BRIEF_CONTRACT_ID) throw new TypeError("DIG_BRIEF_CONTRACT_NOT_SEALED");
   const cacheKey = randomBytes(32);
@@ -228,6 +241,7 @@ export function createDigBrief(deps: Readonly<{
     funding: FundingBasis | null, listener: DigBriefListener | undefined): RunningBrief => {
     const refused = (code: DigBriefFallback): RunningBrief => Object.freeze({ answer: Promise.resolve(fallback(code)), join: () => undefined });
     if (recordDown) return refused("RECORD_DOWN");
+    if (running.size >= RUNNING_MAX) return refused("BUSY");
     if (!admitted(ownerRef, now)) return refused("RATE_LIMITED");
     const unsent: { code: "REQUEST_OWNER_MISMATCH" | "RECORD_DOWN" | null } = { code: null };
     /** The step's calls in their order, each with its cost once it is told; `ended`: who pays is decided, and what is told later is the site's. */
@@ -263,8 +277,8 @@ export function createDigBrief(deps: Readonly<{
         if (usage !== null) await charge({ spendId, usage, on }, at === theirs && !usage.projected ? { ownerRef, funding } : null);
       }
     };
-    const listeners: (DigBriefListener | undefined)[] = [listener];
     const startedAt = performance.now();
+    const listeners: Readonly<{ one: DigBriefListener | undefined; since: number }>[] = [{ one: listener, since: startedAt }];
     const took = (): number => Math.round(performance.now() - startedAt);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), deadlineMs);
@@ -289,14 +303,15 @@ export function createDigBrief(deps: Readonly<{
         return fallback("UNREADABLE", { ms, tries: tries.length });
       }
       const answer: DigBriefResponse = Object.freeze({ source: "AI", brief: read.brief });
-      const received = listeners.map((one) => one?.listening?.() ?? true).includes(true);
+      const received = listeners.some(({ one, since }) => one?.listening === undefined
+        || (performance.now() - since < DIG_BRIEF_PAGE_STOPS_MS && one.listening()));
       await settle(received ? read.at : null);
       deps.report({ event: "api.dig_brief.answered", code: "AI", cause: received ? "RECEIVED" : "NOBODY", ms, tries: tries.length });
-      cache.set(key, Object.freeze({ at: now, answer }));
+      cache.set(key, Object.freeze({ at: deps.clock().getTime(), answer }));
       if (cache.size > CACHE.entries) cache.delete(cache.keys().next().value!);
       return answer;
     };
-    return Object.freeze({ answer: answered(), join: (one: DigBriefListener | undefined): void => { listeners.push(one); } });
+    return Object.freeze({ answer: answered(), join: (one: DigBriefListener | undefined): void => { listeners.push({ one, since: performance.now() }); } });
   };
   return Object.freeze({
     async read(ownerRef: string, material: DigBriefMaterial, funding: FundingBasis | null, listener?: DigBriefListener): Promise<DigBriefResponse> {

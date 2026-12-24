@@ -42,10 +42,12 @@ describe("the clarifying call's two waits", () => {
     for (const go_on_ms of [5_000, 20_000]) expect(parseAskClarifyPolicy({ ...START, go_on_ms })).toEqual({ ...START, go_on_ms });
   });
 
-  it("the API's start hands both to the clarifying step", () => {
+  it("the API's start hands both to the clarifying step, and the limit to a dig's brief", () => {
     const main = readFileSync(resolve(import.meta.dirname, "../../apps/api/src/main.ts"), "utf8");
-    expect(main).toContain("deadlineMs: askClarifyPolicy.call_limit_ms,");
-    expect(main).toContain("goOnMs: askClarifyPolicy.go_on_ms,");
+    const step = (create: string): string => main.slice(main.indexOf(`${create}({`), main.indexOf("transportFor:", main.indexOf(`${create}({`)));
+    expect(step("createAskClarify")).toContain("  deadlineMs: askClarifyPolicy.call_limit_ms,\n  goOnMs: askClarifyPolicy.go_on_ms,\n");
+    // The brief before a dig takes the same limit, never below the 20 s it always had (tests/unit/dig-brief.test.ts).
+    expect(step("createDigBrief")).toContain("  deadlineMs: Math.max(20_000, askClarifyPolicy.call_limit_ms),\n");
   });
 
   it("both bounds are taken: 10 000 and 180 000", () => {
