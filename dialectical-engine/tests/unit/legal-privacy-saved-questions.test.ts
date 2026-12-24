@@ -15,7 +15,7 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
 /**
  * What the Privacy Policy says happens when you press Next, and about the questions not started yet: several AIs, usually
  * from several companies, read the question to suggest what to look into, even if you never start, and those calls count in
- * the allowance (the calls that suggested a debate's paths are taken back out when it stops on our side and cannot be
+ * the allowance (the calls made before a debate started are taken back out when it stops on our side and cannot be
  * continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
  * its debate starts, Delete or the account's closing; and the browser tab keeps the question's words only. Section 2 has a row for
  * it and a paragraph on Next, and section 7 has a row that names section 2's. English is pinned word for word; the
@@ -27,7 +27,7 @@ const root = process.cwd();
 
 /** Section 2's paragraph on Next, its first four sentences, in English. */
 const NEXT_SENTENCE =
-  "When you press Next, several AIs, usually from several companies, read your question to suggest what to look into, even if you never start. These calls count in your allowance. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls that suggested its paths back out, together with the debate's own calls; a call that only asked you a clarifying question stays counted. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
+  "When you press Next, several AIs, usually from several companies, read your question to suggest what to look into, even if you never start. These calls count in your allowance. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls made before it started back out, together with the debate's own calls. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
 
 /** The paragraph's last sentence: the tab keeps the words only. */
 const TAB_SENTENCE = "Your question's words are also kept in this browser tab until you close it; we cannot read them there.";
