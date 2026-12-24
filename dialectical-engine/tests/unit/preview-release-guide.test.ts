@@ -4156,27 +4156,33 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(begins).toContain('"Before the first upload with results"');
   });
 
-  it('names every point to finish before that yes, (a) to (h), each true to the code', () => {
-    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  it('names every point to finish before that yes, (a) to (i), each true to the code', () => {
+    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']);
     const points: Record<string, readonly string[]> = {
-      a: ['Change the privacy page\'s words, and have the owner approve them.', 'becomes untrue with this upload'],
-      b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.'],
+      a: ['Check that the commit\'s privacy page says when a question is sent.', 'The owner approved the new words on 24 December 2026', 'version 1.0 and its date stay', 'do not upload that commit: ask'],
+      b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.',
+        'The owner\'s answer of 24 December 2026 is "No trial": it is not ordered.', 'results stay off (`ENDGAME=\'\'`) until the owner\'s written yes.'],
       c: ['in a browser', 'on a phone too', 'in one right-to-left language'],
       d: ['Rehearse this upload and the way back once', 'on a copy of the site\'s database', 'with the real release before', 'one debate paused at a person\'s month limit and one failed debate'],
       e: ['Check which release is live that day.', 'The way-back proof (`tests/unit/way-back-end-game.test.ts`) holds for release r49 (`78fcd1745`), the live one on 24 December 2026',
         'Other tests name `835a6d892`: that is a later state of the shared branch, which was never live.', 'the proof is made again for that one first'],
-      f: ['Translate the lines still in English, and have the owner read the Romanian lines.'],
+      f: ['Lines still in English may go up; have the owner read the Romanian lines.', 'The owner decided so on 24 December 2026'],
       g: ['the operator follows them if the site goes back:', '`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'its count may not reach 0 for weeks',
         'only the debate\'s person ends the pause, by pressing Continue', 'A new month alone does not end it, and neither does the forced stop of a release that retires.',
         'What to do then is the owner\'s decision: ask before going back.', 'A failed debate of the new kind, or of one company\'s AIs, must NOT be continued while the release before serves,',
-        'That release may open it again', 'Two such failures end its chance to continue for good', 'read its list before going back, and tell the team.'],
-      h: ['whole on the head that is uploaded', 'because GitHub does not run them']
+        'That release may open it again', 'Two such failures end its chance to continue for good', 'read its list before going back, and tell the team.',
+        '"First: can people use the site?"', 'Not built yet:'],
+      h: ['whole on the head that is uploaded', 'because GitHub does not run them'],
+      i: ['Upload the repairs of 24 December whole, never one of their branches alone.']
     };
     for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
-    // (a) The sentence the guide quotes is the privacy page's own, still today.
+    // (a) The guide tells two sentences apart: the page says the new one, and the old one is gone.
+    const [before, now] = ['When you press Next, several AIs, ', 'When you press Next, one AI reads your question'];
     expect(stopPoint('a')).toContain('"When you press Next, several AIs, …"');
-    expect(read('apps/ui/legal/en/privacy-policy.md'), 'The privacy page no longer says it. When its new words are approved, take point (a) off the guide\'s list.')
-      .toContain('When you press Next, several AIs, ');
+    expect(flat(stopPoint('a'))).toContain('"When you press Next, one AI reads your question …"');
+    const page = read('apps/ui/legal/en/privacy-policy.md');
+    expect(page).toContain(now);
+    expect(page).not.toContain(before);
     // (e) The release the way-back proof was made for.
     expect(read('tests/fixtures/way-back-78fcd1745/strict-shapes.ts')).toContain('WAY_BACK_RELEASE = "78fcd1745"');
     expect(stopPoint('e')).toContain('`tests/unit/way-back-end-game.test.ts`');
@@ -4188,7 +4194,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     // Both faults hold with results off too (a debate of one company's AIs starts then as well), so an upload with results off waits for them.
     const told = flat(stopList);
     for (const sentence of ['Only two things in the list are about results alone: point (b), and in point (c) the pages of the new answer itself.',
-      'Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g) and (h).',
+      'Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g), (h) and (i).',
       'Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with results off as well.']) expect(told, sentence).toContain(sentence);
     // An upload with results on leaves two points open at most, and only on a site nobody but the team uses; the check it adds is the one that asks the gates' daily pots before the switch.
     for (const sentence of ['**On an upload with results on (`ENDGAME=\'on\'`), every point of the list is done first,** the pages of the new answer in (c) included.',
@@ -4211,6 +4217,99 @@ describe('the end game in the guide: the way back, what people and the team see'
     }
     // The ledger is named by its folder's name alone: no path of one computer.
     expect(stopList).not.toMatch(/\/Users\/|\/home\/|~\//u);
+  });
+
+  it('names the owner\'s three answers of 24 December beside the stop, and takes none of them for the yes', () => {
+    const told = flat(stopList);
+    for (const sentence of ['**The stop below stands.**', 'none of the answers is the yes that it asks for', 'the shared branch may be uploaded before that yes',
+      'may go live without its second stage, once it is repaired', 'no trial with real AIs, point (b), is ordered', 'ask the owner before that upload']) expect(told, sentence).toContain(sentence);
+    for (const text of [guide, mainSite, read('deploy/vps/README.md')]) expect(flat(text)).not.toMatch(/gave the yes for the first upload|has the owner's yes of/u);
+  });
+
+  it('the clarifying call\'s setting waits until the release before cannot come back, and its start values are the code\'s', async () => {
+    const { askClarifyPolicyStartValues } = await import('../../packages/register/src/index.js');
+    expect(askClarifyPolicyStartValues()).toMatchObject({ call_limit_ms: 120_000, go_on_ms: 15_000 });
+    const told = flat(stopList);
+    for (const sentence of ['`askClarifyPolicy`', '120,000 ms', '15,000 ms', 'leave `CLARIFY` empty on this upload',
+      'Publish the row only once the release before can no longer come back (SB15)']) expect(told, sentence).toContain(sentence);
+  });
+
+  it('the drained upload, the main site\'s upload day and the VPS paper point to what comes before the first upload with results', () => {
+    const NAME = '"Before the first upload with results"';
+    const vps = read('deploy/vps/README.md');
+    const places: Record<string, string> = {
+      'the drained upload': sectionOf(guide, DRAINED), 'the main site\'s upload day': sectionOf(mainSite, '## 2. The upload day, with every lock closed'),
+      'the VPS paper\'s upgrades': sectionOf(vps, '### Side-by-side upgrades')
+    };
+    for (const [place, section] of Object.entries(places)) {
+      const script = section.indexOf('\n```');
+      expect(script, place).toBeGreaterThan(0);
+      expect(flat(section.slice(0, script)), place).toContain(NAME);
+    }
+    // And one line at the top of each paper, before its first part.
+    for (const [paper, text] of Object.entries({ guide, mainSite, vps })) expect(flat(text.slice(0, text.indexOf('\n## '))), paper).toContain(NAME);
+    for (const text of [mainSite, vps]) expect(flat(text.slice(0, text.indexOf('\n## ')))).toContain('`deploy/preview-release/v1/README.md`');
+  });
+
+  it('the drained way says what to do when the changed privacy page stops it', () => {
+    const told = flat(sectionOf(guide, DRAINED));
+    for (const sentence of ['The Privacy Policy whose words changed on 24 December 2026 kept version 1.0 and its date, so it stops here with `legal-date`',
+      'Side by side nothing asks it.', 'ask the owner', '`pnpm run legal:redate --date <upload day>`']) expect(told, sentence).toContain(sentence);
+  });
+
+  it('a dig that found nothing is given back', () => {
+    const told = flat(policy);
+    expect(told).toContain('**A dig that found no answer on any of its paths** changes nothing: the answer before it stays.');
+    for (const sentence of ['The AI calls of such a dig are given back to its person by themselves, within about half an hour after the dig has ended',
+      'after failures on our side it can take up to about a day', 'What stays charged:', '`EMPTY_DIG_GIVEN_BACK`', 'Nothing on the site tells the person.']) expect(told, sentence).toContain(sentence);
+    expect(told).not.toContain('The AI calls that answered are charged.');
+  });
+
+  it('the way back says what a private copy\'s dig and a debate published meanwhile lose', () => {
+    const told = flat(wayBackSection);
+    for (const sentence of ['**What going back loses.**', 'the release before cannot read what such a dig starts from, and ends it as `HELD_COPY_MATERIAL_MALFORMED`',
+      'Nothing is written, and it cannot be tried again.', 'A dig on the public page itself only waits, and the new release finishes it.',
+      'its page is plain text until a later dig on that page writes the answer again, also when the new release is back',
+      'nothing else that is stored is lost']) expect(told, sentence).toContain(sentence);
+    // What makes them true: the code of the end, and that no later try gets past it.
+    expect(read('apps/runner/src/held-copy-dig.ts')).toContain('"HELD_COPY_MATERIAL_MALFORMED"');
+    expect(read('migrations/0262_private_copy_way_out.sql')).toContain("p_failure_code NOT IN ('HELD_COPY_MATERIAL_MALFORMED'");
+    // The unlimited promise is gone.
+    expect(told).not.toMatch(/serves again: nothing stored is lost|seven hours at most; nothing is lost/u);
+    // Step 3 looks for them before WB2, with one line that only reads (tests/integration/private-copy-way-out-0262.test.ts runs it).
+    const step3 = wayBackSection.slice(wayBackSection.indexOf('3. **WBCOUNT'), wayBackSection.indexOf('4. **WB2'));
+    expect(step3).toContain('`. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*) FROM held_copy.dig AS d ');
+    expect(flat(step3)).toContain('ask the owner before WB2');
+    // From a later stage: only to a release that holds both repairs.
+    expect(told).toContain('A way back from the second stage of this work goes only to a release that holds both');
+  });
+
+  it('going back starts with whether people can use the site, and with a paused debate the owner is asked', () => {
+    const at = ['**First: can people use the site?**', '**After SB13, in this order.**'].map(words => wayBackSection.indexOf(words));
+    expect(at.every(place => place > 0), JSON.stringify(at)).toBe(true);
+    expect(at[0]).toBeLessThan(at[1]!);
+    const first = flat(wayBackSection.slice(at[0], at[1]));
+    for (const sentence of ['**They cannot:**', 'Go back at once', '**They can:**', 'the wait of step 3 stays', 'a paused debate can wait for weeks',
+      'Do not go back then without asking the owner.', '"Repair, end it only if needed"', 'repair the new version first, so that the debate goes on there.',
+      'No step of this guide ends a paused debate: ask.']) expect(first, sentence).toContain(sentence);
+    // The seven hours are said of a running debate only.
+    const count = flat(wayBackSection.slice(wayBackSection.indexOf('**WBCOUNT: before WB2'), wayBackSection.indexOf('# WBCOUNT: ')));
+    expect(count).toContain('**A debate paused at its person\'s month limit is not running, and has no such end:** only its person\'s own Continue ends the pause; a new month alone does not');
+    expect(guide).not.toMatch(/seven\s+hours\s+at\s+most/u);
+  });
+
+  it('the three switches go on runner, API, website, and off the other way', () => {
+    const section = sectionOf(mainSite, '### 5.12 Private copies of public debates: three switches, all off');
+    const told = flat(section);
+    const steps = ['1. **The runner', '2. **The API', '3. **The website'].map(step => section.indexOf(step));
+    expect(steps.every(place => place > 0), JSON.stringify(steps)).toBe(true);
+    expect([...steps].sort((one, other) => one - other)).toEqual(steps);
+    for (const sentence of ['The owner decided on 24 December 2026 that it goes on at the next upload.', 'After the upload is finished and checked, never during one',
+      'has read the Romanian lines', 'Off: the website first, then the API, then the runner', 'take the three lines out']) expect(told, sentence).toContain(sentence);
+    for (const file of ['runner-<label>.env', 'api-<label>.env', 'ui-<label>.env']) expect(section, file).toContain(file);
+    expect(told).not.toContain('No step of this document turns the switches on yet');
+    // No sentence of the three is a script, and the line itself is described, never written ready to paste.
+    expect(section).not.toContain('```');
   });
 
   it('names exactly the lines that still stand in English in the other languages, and none of the end game\'s own', () => {
@@ -4239,13 +4338,22 @@ describe('the end game in the guide: the way back, what people and the team see'
   });
 
   it('every code of the team\'s table is written by the code it names', () => {
-    const rows = [...policy.matchAll(/^\| `([A-Z_]+)`(?: with `([A-Z_]+)`)? \|/gmu)].flatMap(match => [match[1]!, ...(match[2] === undefined ? [] : [match[2]])]);
+    const rows = [...policy.matchAll(/^\| `([A-Z_]+|api\.[a-z_.]+|serve\.[a-z_.]+)`(?: with `([A-Z_]+)`)? \|/gmu)].flatMap(match => [match[1]!, ...(match[2] === undefined ? [] : [match[2]])]);
     const written: Record<string, string> = {
       MAIN_ANSWER_PAGE_REVIEWED: 'apps/runner/src/dig-retry.ts', MAIN_ANSWER_COPY_OUTDATED: 'apps/runner/src/dig-retry.ts',
       MAIN_ANSWER_INPUT_EMPTY: 'apps/runner/src/end-game-after-dig.ts', PUBLIC_DIG_PAGE_REVIEWED: 'apps/runner/src/public-contribution.ts',
       END_GAME_PART_UNREAD: 'packages/db/src/path-results.ts', DIG_MATERIAL_TOO_LARGE: 'apps/api/src/public-tree.ts',
       DIG_MATERIAL_STILL_TOO_LARGE: 'apps/api/src/public-tree.ts', INVESTIGATION_REPORT_INPUT_UNREAD: 'apps/runner/src/investigation-close.ts',
-      INVESTIGATION_REPORT_END_GAME_UNREAD: 'apps/runner/src/investigation-close-sources.ts', NUMBER_EVICTED: 'apps/runner/src/investigation-close-sources.ts'
+      INVESTIGATION_REPORT_END_GAME_UNREAD: 'apps/runner/src/investigation-close-sources.ts', NUMBER_EVICTED: 'apps/runner/src/investigation-close-sources.ts',
+      END_GAME_PARTS_NOT_KEPT: 'packages/db/src/end-game-parts.ts', END_GAME_PART_TOO_LARGE: 'packages/db/src/end-game-parts.ts',
+      END_GAME_CHECK_FAILED: 'packages/story/src/end-game.ts', END_GAME_WRITE_FAILED: 'packages/story/src/end-game.ts',
+      END_GAME_NOT_RECORDED: 'apps/runner/src/end-game.ts', 'api.publication.result_not_recorded': 'apps/api/src/publications.ts',
+      'api.publication.result_unread': 'apps/api/src/publications.ts', 'api.publication.end_game_not_published': 'apps/api/src/publications.ts',
+      'api.dig.root_result_unread': 'apps/api/src/index.ts', 'api.private_copy.end_game_unread': 'apps/api/src/private-copy.ts',
+      PUBLIC_PAGE_END_GAME_UNREAD: 'apps/api/src/public-tree.ts', PUBLIC_RESULT_NOT_PURGED: 'apps/api/src/public-flag.ts',
+      'serve.end_game_unread': 'packages/serve/src/branches.ts', 'api.ask_clarify.none': 'apps/api/src/ask-clarify.ts',
+      'api.ask_clarify.answered': 'apps/api/src/ask-clarify.ts', 'api.dig_brief.none': 'apps/api/src/dig-brief.ts',
+      'api.dig_brief.answered': 'apps/api/src/dig-brief.ts'
     };
     expect([...rows].sort()).toEqual(Object.keys(written).sort());
     for (const [code, file] of Object.entries(written)) expect(read(file), code).toContain(`"${code}"`);
