@@ -179,6 +179,8 @@ describe("a reload with a public debate's dig box open", () => {
     expect(box()?.querySelector("[data-dig-brief-goal]")?.textContent).toBe(GOAL);
     expect(view().value).toBe("Towns differ.");
     expect(asked()).toBe(1);
+    // Written once, for the person, who saw it: one call on the quota, none on the site.
+    expect([server.briefCharged(), server.briefSitePaid()]).toEqual([1, 0]);
     await click(box()!.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await wait(DIG_UNDO_MS + 400);
     expect(lane.submit).toHaveBeenCalledTimes(1);

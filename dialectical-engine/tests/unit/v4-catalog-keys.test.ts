@@ -1496,7 +1496,7 @@ describe("why a dig cannot start, what a stop keeps, and what is said before Sta
 
 /**
  * Repairs before the upload, Task 31 (24 Dec 2026): the ask page says what happened. The owner's rows 65, 66, 67 and 70, approved as written
- * and taken from the list by script; every other language shows the English until it is translated.
+ * and taken from the list by script; every other language says them in its own words.
  */
 const ASK_PAGE_SAYS_WHAT_HAPPENED: Readonly<Record<"en" | "ro", Readonly<Record<string, string>>>> = Object.freeze({
   "en": {
@@ -1514,13 +1514,21 @@ const ASK_PAGE_SAYS_WHAT_HAPPENED: Readonly<Record<"en" | "ro", Readonly<Record<
 });
 
 describe("the ask page says what happened (Task 31)", () => {
-  it("in the owner's words, in English and Romanian, and in English in the other 33 languages", () => {
+  it("in the owner's words in English and Romanian, and in their own words in the other 33 languages", () => {
     const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
     expect(languages).toHaveLength(35);
     for (const language of languages) {
       const messages = JSON.parse(readFileSync(join(ui, "messages", language, "v4.json"), "utf8")) as Record<string, string>;
-      const lines = ASK_PAGE_SAYS_WHAT_HAPPENED[language === "ro" ? "ro" : "en"];
-      expect(Object.fromEntries(Object.keys(lines).map((key) => [key, messages[key]])), language).toEqual(lines);
+      const { en, ro } = ASK_PAGE_SAYS_WHAT_HAPPENED;
+      if (language === "en" || language === "ro") {
+        const lines = language === "en" ? en : ro;
+        expect(Object.fromEntries(Object.keys(lines).map((key) => [key, messages[key]])), language).toEqual(lines);
+        continue;
+      }
+      for (const key of Object.keys(en)) {
+        expect(messages[key]?.trim(), `${language} ${key}`).toBeTruthy();
+        expect(messages[key], `${language} ${key}`).not.toBe(en[key]);
+      }
     }
   });
 });
