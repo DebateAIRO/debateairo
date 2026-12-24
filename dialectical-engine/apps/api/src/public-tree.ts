@@ -16,7 +16,7 @@ import {
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
-import { isFromUnshown, isOnOwnPage, locatorSourcesOf } from "@debateai/serve";
+import { isFromShown, isOnOwnPage, locatorSourcesOf } from "@debateai/serve";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
 import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
@@ -1465,8 +1465,8 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       // A dig's own rewrite was checked before it was allowed; what the climb and the main answer wrote since has not been.
       // The record names the dig's run; the sweeps' turn is this update's own, so a failing update of a dig holds back no later one of it.
       // 0250: a dig allowed with nothing new to check has its texts above it copied with no check, each recorded as such first; never a version
-      // with an end game, whose structure and notebook no check has read, nor a text written on words the page did not show (`isFromUnshown`).
-      const unchecked = piece === null && !isFromUnshown(opened) && !(owed.kind === "PATH" && owed.step === 0) && nothingNew.has(owed.dig_run_id.toLowerCase())
+      // with an end game, whose structure and notebook no check has read, nor a text that does not say the page showed all it was written on (`isFromShown`).
+      const unchecked = piece === null && isFromShown(opened) && !(owed.kind === "PATH" && owed.step === 0) && nothingNew.has(owed.dig_run_id.toLowerCase())
         && await deps.digChecks!.recordPageUnchecked(owed.source_id, owed.dig_run_id, owed.kind) !== "NOT_NOTHING_NEW";
       if (!(owed.kind === "PATH" && owed.step === 0) && !unchecked) {
         const snapshot = owed.kind === "PATH" ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)

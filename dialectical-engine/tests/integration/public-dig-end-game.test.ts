@@ -1510,6 +1510,23 @@ describe("a dig with nothing new to check, written on words the page does not sh
     expect(await callsOf(mine.run, "CONTRIBUTION_CHECK")).toBeGreaterThan(0);
   }, 300_000);
 
+  it("the text one level above it of the release before, written on a waiting one: the page's check reads it before it is copied", async () => {
+    const { debate, under } = await dugOnce();
+    await waitingAbove(debate, under);
+    const { run } = await visitorStarts(debate, quiet(under));
+    const by = world({ title: "Mine", line: ON_IT, result: { line: "A colder oven gives a thinner crust." }, meanwhile: async (contract) => { signs.none = contract === LEVEL_WRITE || contract === LEVEL_CHECK; } });
+    await signedOrNot(true, async () => {
+      await settled(run, by);
+      await advancePublicDig(by.composed.publicTree, run);
+    });
+    expect(await verdicts(run)).toEqual(["NOTHING_NEW"]);
+    const asked = await swept();
+    expect(asked.filter((one) => one.runId === run && one.text.includes(`"position_ref":"${debate.position}"`)).map((one) => one.text.includes(ON_IT))).toEqual([true]);
+    const shown = JSON.stringify(await page(debate));
+    for (const text of [UNREAD, ON_IT]) expect(shown).not.toContain(text);
+    expect(await uncheckedOf(run)).toEqual([]);
+  }, 300_000);
+
   it("the answer after it, written on a waiting version: the page's check reads it before it is copied", async () => {
     const debate = await published({ game: null });
     await dug(debate, { title: "Theirs", line: "What their own dig found.", ordinary: UNREAD });
