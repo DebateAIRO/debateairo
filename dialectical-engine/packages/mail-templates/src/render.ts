@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { SELLER_COMPANY, type SellerCompany } from "@debateai/billing-core";
 import type { PriceCurrency } from "@debateai/billing-core";
 import { escapeMailHtml, renderMailFrame, type FrameBlock, type FrameWords } from "./frame.js";
+import { noticeBlocksOf } from "./notice.js";
 import { MAIL_LOCALES, mailDirectionOf, mailLocaleOf, type MailLocale } from "./locales.js";
 import {
   MAIL_TEMPLATES,
@@ -249,6 +250,9 @@ function formatParam(
     case "block":
       if (value.length === 0 || value.length > 65_536 || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(value)) throw invalid(name);
       return { kind: "block", value };
+    case "notice":
+      // Read where it is drawn: its blocks are no words a sentence could print, so a sentence naming it fails as CATALOGUE_INVALID.
+      return null;
     case "flag":
       if (value !== "true" && value !== "false") throw invalid(name);
       // Left out of the values on purpose: a catalogue sentence that printed {flag} fails as CATALOGUE_INVALID.
@@ -413,6 +417,13 @@ export function renderMail(
       const block = values.get(paragraph.block);
       if (block === undefined) throw new MailTemplateError("MAIL_TEMPLATE_PARAM_MISSING", paragraph.block);
       return [{ kind: "pre", value: block.value }];
+    }
+    if ("notice" in paragraph) {
+      try {
+        return noticeBlocksOf(params[paragraph.notice] ?? "", { linkOf: mailLinkOf, fallback: plain("mail.common.buttonFallback") });
+      } catch {
+        throw invalid(paragraph.notice);
+      }
     }
     if ("button" in paragraph) {
       const url = addressOf(paragraph.button);
