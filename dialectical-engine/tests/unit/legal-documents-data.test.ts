@@ -265,7 +265,8 @@ describe("legal documents — generated data", () => {
       }
       const keepsNothing = all.filter((sentence) => /support (?:chat|assistant)|help chat/i.test(sentence)
         && /keeps? nothing|keep none|do not retain|store nothing|not kept by us/i.test(sentence));
-      expect(keepsNothing).toEqual([]);
+      // Of us the texts never say it; of the AI providers they say it once, and of some of them only.
+      expect(keepsNothing).toEqual(["An AI provider may keep what we send it, from the support chat or from a debate, for the period our Register states for it: some keep nothing;"]);
     });
 
     // TEXT-SF-S03-p4 (V-118; S05-L4, S05-L15): the Policy gives one ceiling for how long an AI provider keeps a text.
