@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ContractHttpError, type PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
-import { V4DebateHead, V4PublicHeadActs } from "@/components/v4/V4DebateHead";
+import { V4DebateHead, V4DebateUnderAnswer, V4PublicHeadActs } from "@/components/v4/V4DebateHead";
 import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4PublicFlag";
 import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4PublicOwnerHead, V4PublicOwnerNotes } from "@/components/v4/V4PublicOwner";
@@ -39,11 +39,12 @@ import { PublicPageNote } from "./PublicPageNote";
  *   - Kept from the old page, in the reader's language: the site's AI notice (its strip, with the AI transparency link: published debates are labelled
  *     for readers), and, at the foot, that published debates may be indexed and when the evidence dates from (PublicAnswerDisclosure without its
  *     engine lines).
- * The site's one top bar (the layout's); the page's head (V4DebateHead, the same head the owner's own address draws) holds the question, the
- * byline under a globe, the totals line, the report button, "Copy link" and "Report a problem"; then the answer and the map; for a reader who is
+ * The site's one top bar (the layout's); the page's head (V4DebateHead, the same head the owner's own address draws) holds the question and the
+ * byline under a globe; then the answer; then, in one block (V4DebateUnderAnswer, the owner's own address's too), the totals line, the report
+ * button, "Copy link" and "Report a problem"; then the map; for a reader who is
  * not signed in the page's one call, "Ask your own question", with the threads behind it; and the standing notice on the blue tint (we tell).
- * One page for everyone, with a few more controls for its owner: once the owner's own read (usePublicOwner) says this page is theirs, the head adds
- * their Public mark with "Copy link" and what the question used, and above the map what their digs did since their last visit and the line while a
+ * One page for everyone, with a few more controls for its owner: once the owner's own read (usePublicOwner) says this page is theirs, that block adds
+ * their Public mark, and above the map what their digs did since their last visit and the line while a
  * dig is at work. Nobody else sees any of these, and the public read itself carries nothing about who is reading.
  * The props of the old workspace's catalogues stay, so the server page and its callers need no change; they are no longer read.
  * The byline's upvote count (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): a tag after the byline, shown, never
@@ -141,7 +142,7 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
   const lane = useMemo<V4PublicLaneConfig>(() => ({ ...baseLane, privateCopyOffered: offered, onPrivateDigStarted: () => setCopyRound((at) => at + 1), readAgain }),
     [baseLane, offered, readAgain]);
   const ownRunId = ownRead.runId;
-  // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
+  // One lane for the report button under the answer and the body's presses (PublicDebateOverview's own provider then adds nothing).
   // The debate went from the page: nothing of it stays on screen; the lane stays, so the site's note keeps the reason and the typed words.
   if (gone !== null) {
     return (
@@ -152,6 +153,24 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
       </V4PublicLaneProvider>
     );
   }
+  // What comes right after the answer: the block the owner's own address draws there too, then the one quiet line to the reader's private copy.
+  const underAnswer = (
+    <>
+      <V4DebateUnderAnswer
+        owner={ownRunId === null ? null : <V4PublicOwnerHead runId={ownRunId} catalog={v4Catalog} />}
+        // What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before.
+        totals={<V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />}
+        report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} keptOffReports={ownRead.keptOffReports} lateReports={ownRead.lateReports} />}
+        acts={<V4PublicHeadActs publicRef={debate.public_ref} catalog={v4Catalog} />}
+      />
+      {hasCopy ? (
+        <p className="sm t2 row g8" data-private-copy-line="">
+          <span>{t(v4Catalog, "v4.privateCopy.publicLine")}</span>
+          <Link className="link" href={privateCopyHref(debate.public_ref)} data-private-copy-open="">{t(v4Catalog, "v4.privateCopy.openCopy")}</Link>
+        </p>
+      ) : null}
+    </>
+  );
   return (
     <V4PublicLaneProvider debate={debate} lane={lane}>
       <ReadPageAgainContext.Provider value={readAgain}>
@@ -171,22 +190,11 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
               changedAfterReview={debate.changed_after_review === true}
               // Only AIs from one company took part (the public read's `one_company`, worked out by the API at each read).
               {...(debate.one_company === true ? { oneCompany: "DONE" as const } : {})}
-              owner={ownRunId === null ? null : <V4PublicOwnerHead runId={ownRunId} catalog={v4Catalog} />}
-              // What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before.
-              totals={<V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />}
-              report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} keptOffReports={ownRead.keptOffReports} lateReports={ownRead.lateReports} />}
-              acts={<V4PublicHeadActs publicRef={debate.public_ref} catalog={v4Catalog} />}
               catalog={v4Catalog}
               publicCatalog={publicCatalog}
               homeCatalog={homeCatalog}
               locale={locale}
             />
-            {hasCopy ? (
-              <p className="sm t2 row g8" data-private-copy-line="">
-                <span>{t(v4Catalog, "v4.privateCopy.publicLine")}</span>
-                <Link className="link" href={privateCopyHref(debate.public_ref)} data-private-copy-open="">{t(v4Catalog, "v4.privateCopy.openCopy")}</Link>
-              </p>
-            ) : null}
             <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} />
           </div>
           <PublicDebateOverview
@@ -197,7 +205,7 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
             locale={locale}
             lane={lane}
             {...(plansHref === undefined ? {} : { plansHref })}
-            {...(ownRunId === null ? {} : { beforeMap: <V4PublicOwnerNotes runId={ownRunId} debate={debate} catalog={v4Catalog} locale={locale} /> })}
+            beforeMap={<>{underAnswer}{ownRunId === null ? null : <V4PublicOwnerNotes runId={ownRunId} debate={debate} catalog={v4Catalog} locale={locale} />}</>}
             onDetails={() => undefined}
             onRead={() => undefined}
           />

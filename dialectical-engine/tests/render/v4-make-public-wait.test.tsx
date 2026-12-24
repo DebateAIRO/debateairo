@@ -94,10 +94,10 @@ afterEach(async () => {
 });
 
 const flat = (node: Node | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
-const opener = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-head] [data-make-public-open]");
-const stopper = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-head] [data-make-public-stop]");
+const opener = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-under-answer] [data-make-public-open]");
+const stopper = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-under-answer] [data-make-public-stop]");
 const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-make-public-dialog]");
-const place = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-debate-head] [data-mark-place]");
+const place = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-debate-under-answer] [data-mark-place]");
 const said = (): string => flat(page().querySelector("[data-make-public-said]"));
 const named = (name: string, within: ParentNode = document): HTMLButtonElement =>
   [...within.querySelectorAll<HTMLButtonElement>("button")].find((button) => flat(button) === name)!;

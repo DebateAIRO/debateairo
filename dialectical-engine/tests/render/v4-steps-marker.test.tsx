@@ -107,7 +107,7 @@ describe("read-f25: the map's rail shows all four steps, a dig's page too", () =
     harness.answer = seededAnswer(runId, { dig: digPart(crypto.randomUUID(), 2) });
     await mountMap(1600, runId);
     expect(page().querySelector("nav.a4Steps")).toBeNull();
-    expect(page().querySelector("[data-debate-head] [data-debate-report]")).not.toBeNull();
+    expect(page().querySelector("[data-debate-under-answer] [data-debate-report]")).not.toBeNull();
   });
 
   it("a finished debate on a laptop draws no steps line either", async () => {

@@ -242,9 +242,9 @@ describe("on the map", () => {
     await settle();
     expect(visibility.read).toHaveBeenCalledWith(runId);
     const mark = page().querySelector(".v4PublicMark")!;
-    // The head's one "Copy link" is at its end side; the mark says the state and leads to the public page.
+    // The page's one "Copy link" is at the end side of the block under the answer; the mark says the state and leads to the public page.
     expect(mark.textContent?.trim()).toBe("Public See its page");
-    expect(page().querySelectorAll("[data-debate-head] [data-public-copy-link]")).toHaveLength(1);
+    expect(page().querySelectorAll("[data-debate-under-answer] [data-public-copy-link]")).toHaveLength(1);
     await openPath(PATHS.renew);
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
     expect(panel().querySelector("[data-public-will-be]")!.textContent).toBe("This will be public.");

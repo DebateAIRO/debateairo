@@ -7,7 +7,7 @@ import { AiNotice } from "@/components/AiNotice";
 import { PublicDebateOverview } from "@/components/PublicDebateOverview";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import { Says, Tile } from "@/components/ui/kit";
-import { V4DebateHead } from "@/components/v4/V4DebateHead";
+import { V4DebateHead, V4DebateUnderAnswer } from "@/components/v4/V4DebateHead";
 import type { V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4PrivateCopyDelete } from "@/components/v4/V4PrivateCopyDelete";
 import { signInHrefs, usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
@@ -22,9 +22,9 @@ import { NEVER_DRAWN, type ReadPageUnseen } from "@/lib/v4/pageRedraw";
 
 /*
  * A person's private copy of a public debate: the same view as the public debate, with their private digs' changes in place and their digs
- * where digs show, marked once at the top, "Private copy · only you see this", with its one Delete beside the mark. Every dig started on it
- * is private. While the public debate is under review the copy is closed: it
- * says so and shows nothing of the copy, and offers no Delete. Once the public debate was taken down it says so, shows no text, and keeps Delete.
+ * where digs show, marked once at the top, "Private copy · only you see this", in the place of the public debate's byline: nothing at the top
+ * says that this page is public. Its one Delete and its other lines come right after the answer. Every dig started on it is private.
+ * While the public debate is under review the copy is closed: it says so and shows nothing of the copy, and offers no Delete. Once the public debate was taken down it says so, shows no text, and keeps Delete.
  *
  * Both reads are the person's own, made here in the browser with their session: what they keep private on the debate (its state, each
  * dig's state and place, the digs that could not join it, the debate the Delete's confirmation names), and the copy read as a debate. While
@@ -175,9 +175,10 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     : read.page_state === "UNDER_REVIEW" || read.copy?.state === "UNDER_REVIEW" || debate?.kind === "UNDER_REVIEW" ? "v4.privateCopy.underReview"
       : null;
   // During a team review the copy shows its one sentence and no Delete; Delete is offered again once the review ends or the debate is
-  // taken down for good.
+  // taken down for good. On the open copy the mark and what a review did stand in the head, and the rest comes right after the answer.
+  const open = closed === null && debate?.kind === "READ";
   const mark = (
-    <CopyMark page={read} publicRef={publicRef} catalog={v4Catalog} locale={locale} client={client} onDeleted={setDeleted}
+    <CopyMark page={read} underAnswer={open} publicRef={publicRef} catalog={v4Catalog} locale={locale} client={client} onDeleted={setDeleted}
       deletable={closed !== "v4.privateCopy.underReview"} retriedHidden={retriedHidden}
       onRefused={(answer) => { if (answer === "NOT_FOUND") setFocusNone(true); again(); }} />
   );
@@ -200,7 +201,6 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
     );
   }
   const shown = debate.read.debate;
-  const author = shown.author_name_gone === true ? t(v4Catalog, "v4.public.aContributor") : shown.author_pseudonym;
   return (
     <PrivateCopyProvider value={lane}>
       <div className="main wide" data-private-copy-page="" id="page-content" tabIndex={-1}>
@@ -211,11 +211,11 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
               question={shown.question}
               lang={storyLocale}
               titleRef={title}
-              byline={{ kind: "PUBLISHED", author, at: shown.published_at }}
+              byline={{ kind: "PRIVATE_COPY" }}
               changedAfterReview={shown.changed_after_review === true}
               // Only AIs from one company took part (the public read's `one_company`, as on the public page).
               {...(shown.one_company === true ? { oneCompany: "DONE" as const } : {})}
-              owner={mark}
+              owner={<CopyReviewNotes page={read} catalog={v4Catalog} />}
               catalog={v4Catalog}
               publicCatalog={publicCatalog}
               homeCatalog={homeCatalog}
@@ -224,7 +224,7 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
             <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} />
           </div>
           <PublicDebateOverview debate={shown} catalog={publicCatalog} storyCatalog={storyCatalog} storyLocale={storyLocale} locale={locale}
-            lane={laneConfig} onDetails={() => undefined} onRead={() => undefined} />
+            lane={laneConfig} beforeMap={<V4DebateUnderAnswer owner={mark} />} onDetails={() => undefined} onRead={() => undefined} />
         </div>
       </div>
     </PrivateCopyProvider>
@@ -232,15 +232,31 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
 }
 
 /**
- * The one mark of the copy, at the top: "Private copy · only you see this" with its Delete beside it; under it, on the open copy, when the
+ * What a team review did to the open copy, in two quiet lines: that the public debate changed after the person's digs were made
+ * (`changed_by_review`), then how many of their digs are hidden with what they changed (`hidden_by_review`).
+ */
+function CopyReviewNotes({ page, catalog }: Readonly<{ page: PrivateCopyPage; catalog: MessageCatalog }>) {
+  if (page.page_state !== "OPEN") return null;
+  return (
+    <>
+      {page.changed_by_review === true
+        ? <p className="sm t2" data-private-copy-changed-by-review="">{t(catalog, "v4.privateCopy.changedByReview")}</p> : null}
+      {(page.hidden_by_review ?? 0) > 0 ? (
+        <p className="sm t2" data-private-copy-hidden-by-review="">{t(catalog, "v4.privateCopy.hiddenByReview", { count: page.hidden_by_review! })}</p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The copy's own lines: its one mark, "Private copy · only you see this", with its Delete beside it; under it, on the open copy, when the
  * public debate it was made from was read and the way back to that debate; one plain line while a dig on it is still being written, one
  * counting the digs that did not finish (each says so where it was dug), and one for the digs that could not join it, which its Delete
- * removes too. On the open copy, what a team review did to it, in two quiet lines: that the public debate changed after the person's digs
- * were made (`changed_by_review`), then how many of their digs are hidden with what they changed (`hidden_by_review`); and, after a Try
- * again that found its dig hidden by a review, that sentence, since the dig itself is no longer drawn.
+ * removes too; what a team review did to it; and, after a Try again that found its dig hidden by a review, that sentence, since the dig
+ * itself is no longer drawn. `underAnswer`: right after the open copy's answer, where the mark and the review's lines are the head's.
  */
-function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefused, deletable, retriedHidden }: Readonly<{
-  page: PrivateCopyPage; publicRef: string; catalog: MessageCatalog; locale: string; client: Client; onDeleted: (state: "DELETED" | "DELETING") => void;
+function CopyMark({ page, underAnswer, publicRef, catalog, locale, client, onDeleted, onRefused, deletable, retriedHidden }: Readonly<{
+  page: PrivateCopyPage; underAnswer: boolean; publicRef: string; catalog: MessageCatalog; locale: string; client: Client; onDeleted: (state: "DELETED" | "DELETING") => void;
   /** False while the public debate is under a team review: no Delete is drawn. */
   deletable: boolean;
   /** A Try again on this page answered that its dig is hidden by a review. */
@@ -254,7 +270,7 @@ function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefus
   return (
     <div className="stack g8" data-private-copy-mark-row="">
       <div className="row g12">
-        <p className="row g8 sm b" data-private-copy-mark=""><Tile icon="lock" size="sm" /><span>{t(catalog, "v4.privateCopy.mark")}</span></p>
+        {underAnswer ? null : <p className="row g8 sm b" data-private-copy-mark=""><Tile icon="lock" size="sm" /><span>{t(catalog, "v4.privateCopy.mark")}</span></p>}
         {deletable ? (
           <V4PrivateCopyDelete publicRef={publicRef} deleteTarget={page.delete_target} digRunning={running} catalog={catalog} client={client} onDeleted={onDeleted}
             onRefused={onRefused} />
@@ -269,11 +285,7 @@ function CopyMark({ page, publicRef, catalog, locale, client, onDeleted, onRefus
         </p>
       )}
       {running && page.page_state === "OPEN" ? <p className="sm t2" data-private-copy-running="">{t(catalog, "v4.privateCopy.running")}</p> : null}
-      {page.page_state === "OPEN" && page.changed_by_review === true
-        ? <p className="sm t2" data-private-copy-changed-by-review="">{t(catalog, "v4.privateCopy.changedByReview")}</p> : null}
-      {page.page_state === "OPEN" && (page.hidden_by_review ?? 0) > 0 ? (
-        <p className="sm t2" data-private-copy-hidden-by-review="">{t(catalog, "v4.privateCopy.hiddenByReview", { count: page.hidden_by_review! })}</p>
-      ) : null}
+      {underAnswer ? null : <CopyReviewNotes page={page} catalog={catalog} />}
       {retriedHidden ? <p className="sm t2" role="status" data-private-copy-retried-hidden="">{t(catalog, "v4.privateCopy.retried.HIDDEN_BY_REVIEW")}</p> : null}
       {unfinished === 0 ? null : <p className="sm t2" data-private-copy-unfinished="">{t(catalog, "v4.privateCopy.unfinished", { count: unfinished })}</p>}
       {page.strays.length === 0 ? null : (
