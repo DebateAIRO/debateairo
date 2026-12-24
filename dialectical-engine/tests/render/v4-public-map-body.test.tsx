@@ -170,6 +170,24 @@ describe("a path a dig added, signed in", () => {
   });
 });
 
+describe("a page with an objection taken out before it was published", () => {
+  it("draws the others at their own numbers and nothing in its place, and a dig on the last goes to the last", async () => {
+    vi.useFakeTimers();
+    const debate = homework();
+    await mount({ ...debate, open_now: undefined, dug_cards: undefined, contributions: [], answer: { ...debate.answer, residual_objections: ["The first one stands.", "", "The last one stands too."] } });
+    const rows = [...host!.querySelectorAll<HTMLElement>("[data-row^='open:o:']")];
+    expect(rows.map((row) => row.getAttribute("data-row")!.split("@")[0])).toEqual(["open:o:0", "open:o:2"]);
+    expect(rows[1]!.textContent).toContain("The last one stands too.");
+    expect([...host!.querySelectorAll("li:not([aria-hidden])")].filter((item) => item.textContent!.trim() === "")).toEqual([]);
+    await click(rows[1]!.matches("button") ? rows[1]! : rows[1]!.querySelector<HTMLElement>("button")!);
+    expect(panel().textContent).toContain("The last one stands too.");
+    await click(panel().querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
+    await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    await undoRunsOut();
+    expect(lane.submit.mock.calls[0]![3]).toEqual({ public_ref: PUBLIC_REF_HOMEWORK, places: ["o:2"], mode: "quick" });
+  });
+});
+
 describe("the narrower point a dig left open", () => {
   it("is dug at its own place: its box asks the point's brief and digs the point by the server's place, which lands on its path", async () => {
     vi.useFakeTimers();
