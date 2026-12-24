@@ -200,7 +200,7 @@ describe("main.ts wires the route, the times, the calls at once and the sweeps' 
   });
 
   it("every check of a debate or a dig asks before each call whether it was deleted; the check of a report, which names no debate, does not", () => {
-    expect(main).toContain("const debateMayBeSent = async (runId: string): Promise<boolean> => !await runIsLeaving(pool, runId) && await privateContentStays(pool, runId);");
+    expect(main).toContain("const debateMayBeSent = async (runId: string): Promise<boolean> => await privateContentStays(pool, runId) && !await runIsLeaving(pool, runId);");
     const check = (name: string) => expression(name, "\n});");
     for (const name of ["publicationContentCheck", "sweepPublicationContentCheck"]) expect(check(name)).toContain("\n  mayStillSend: debateMayBeSent,\n");
     expect(check("publicReportContentCheck")).not.toContain("mayStillSend");

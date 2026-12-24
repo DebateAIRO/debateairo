@@ -498,14 +498,14 @@ describe("who may call what", () => {
   const CALLER: Readonly<Record<string, string>> = {
     press: "debateai_erasure_runtime", advance: "debateai_erasure_runtime", due: "debateai_erasure_runtime", is_leaving: "debateai_runtime",
     publish_may_go_on: "debateai_runtime", read_own: "debateai_billing_runtime", leaving_of: "debateai_billing_runtime", ask_question: "debateai_billing_runtime",
-    keep_question: "debateai_billing_runtime", leaving_questions: "debateai_billing_runtime", overdue: "debateai_rls_all_accounts",
+    keep_question: "debateai_billing_runtime", leaving_questions: "debateai_billing_runtime", overdue: "debateai_rls_all_accounts", retire: "debateai_rls_all_accounts",
     take_questions: "debateai_rls_all_accounts", live_list_marks: "debateai_rls_all_accounts", live_debate_marks: "debateai_rls_all_accounts"
   };
   it("each function only its own login, no table anyone, and the eight helpers nobody", async () => {
     const rows = (await world.database.pool.query<{ name: string; callers: string[] }>(`SELECT p.proname AS name,
         ARRAY(SELECT pg_get_userbyid(a.grantee) FROM aclexplode(p.proacl) AS a WHERE a.grantee<>p.proowner AND a.grantee<>0 ORDER BY 1)::text[] AS callers
       FROM pg_proc p WHERE p.pronamespace='debate_deletion'::regnamespace ORDER BY 1`)).rows;
-    expect(rows).toHaveLength(22);
+    expect(rows).toHaveLength(23);
     for (const row of rows) expect(row.callers, row.name).toEqual(CALLER[row.name] === undefined ? [] : [CALLER[row.name]]);
     await expect(world.pools.runtime.query("SELECT * FROM debate_deletion.request")).rejects.toThrow(/permission denied/u);
   }, 60_000);

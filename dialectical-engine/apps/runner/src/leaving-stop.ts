@@ -24,7 +24,12 @@ export function withLeavingStopSearch(seam: WebSearchCostSeam, runId: string, po
     ...seam,
     assertSearchAllowed: async (options?: Parameters<WebSearchCostSeam["assertSearchAllowed"]>[0]) => {
       const admission = await seam.assertSearchAllowed(options);
-      await assertNotLeaving(pool, runId, "DEBATE");
+      try { await assertNotLeaving(pool, runId, "DEBATE"); }
+      catch (error) {
+        // Admitted and never sent: it no longer counts as a search on its way.
+        seam.releaseInFlight();
+        throw error;
+      }
       return admission;
     }
   });

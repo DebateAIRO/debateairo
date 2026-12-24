@@ -100,7 +100,7 @@ async function confirmation(action: "PUBLISH" | "DELETE_PRIVATE_DEBATE", runId: 
 }
 
 /** The site's own question before every call (apps/api/src/main.ts). */
-const mayBeSent = async (runId: string): Promise<boolean> => !await runIsLeaving(pools.runtime, runId) && await privateContentStays(pools.runtime, runId);
+const mayBeSent = async (runId: string): Promise<boolean> => await privateContentStays(pools.runtime, runId) && !await runIsLeaving(pools.runtime, runId);
 
 /**
  * The site for one debate: the real publish and delete routes, publication check, waits and deletion, on the request login. `keepsDeletes`: a

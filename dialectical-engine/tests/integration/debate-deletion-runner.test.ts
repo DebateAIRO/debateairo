@@ -88,12 +88,15 @@ describe("nothing is bought after the press", () => {
 
   it("no web search is sent, and work beside the debate finds it gone", async () => {
     const run = await world.debate("Should the harbour have a bridge?", ana);
-    const seam = withLeavingStopSearch({ assertSearchAllowed: async () => undefined, recordSearch: async () => undefined, releaseInFlight: () => undefined } as unknown as WebSearchCostSeam,
+    let released = 0;
+    const seam = withLeavingStopSearch({ assertSearchAllowed: async () => undefined, recordSearch: async () => undefined, releaseInFlight: () => { released += 1; } } as unknown as WebSearchCostSeam,
       run, world.database.pool);
     await expect(seam.assertSearchAllowed()).resolves.toBeUndefined();
     await expect(assertNotLeaving(world.database.pool, run, "BESIDE")).resolves.toBeUndefined();
     expect(await world.press(ana, run)).toBe("KEPT");
+    expect(released).toBe(0);
     await expect(seam.assertSearchAllowed()).rejects.toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    expect(released).toBe(1);
     await expect(assertNotLeaving(world.database.pool, run, "BESIDE")).rejects.toMatchObject({ code: "PRIVATE_CONTENT_ERASED" });
   }, 120_000);
 });

@@ -2030,8 +2030,9 @@ const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(pre
 const publicationBackupJudges = boot.runSync("publication-check-backups", () => contentCheckRoute.kind === "GATE"
   ? previewPublicationBackupJudges({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
   : []);
-// The checks' own question before every call: a debate or dig its person has asked to delete, or that is gone, goes to no AI any more.
-const debateMayBeSent = async (runId: string): Promise<boolean> => !await runIsLeaving(pool, runId) && await privateContentStays(pool, runId);
+// The checks' own question before every call: a debate or dig its person has asked to delete, or that is gone, goes to no AI any more. The
+// Delete is read last: one kept while the first answer was on its way is seen too.
+const debateMayBeSent = async (runId: string): Promise<boolean> => await privateContentStays(pool, runId) && !await runIsLeaving(pool, runId);
 // An owner's Publish: D.
 const publicationContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
