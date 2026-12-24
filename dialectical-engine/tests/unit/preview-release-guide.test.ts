@@ -4237,21 +4237,26 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(told).not.toMatch(/serves again: nothing stored is lost|seven hours at most; nothing is lost/u);
     // Step 3 looks for them before WB2, with one line that only reads (tests/integration/private-copy-way-out-0262.test.ts runs it).
     const step3 = wayBackSection.slice(wayBackSection.indexOf('3. **WBCOUNT'), wayBackSection.indexOf('4. **WB2'));
-    expect(step3).toContain('`. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*) FROM held_copy.dig AS d ');
-    expect(flat(step3)).toContain('ask the owner before WB2');
+    expect(step3).toContain('`. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*)||');
+    expect(step3).toContain(' FROM held_copy.dig AS d ');
+    expect(flat(step3)).toContain('while people can use the site, ask the owner before WB2; when they cannot, go on, and tell the owner straight after.');
     expect(step3).toContain('grep \'^PRIVATE_COPY_OFFERED\' "$E/runner-$OLABEL.env"');
     // From a later stage: only to a release that holds both repairs.
     expect(told).toContain('A way back from the second stage of this work goes only to a release that holds both');
   });
 
-  it('going back starts with whether people can use the site, and with a paused debate the owner is asked', () => {
+  it('going back starts with whether people can use the site, and the owner\'s two answers decide when to ask', () => {
     const at = ['**First: can people use the site?**', '**After SB13, in this order.**'].map(words => wayBackSection.indexOf(words));
     expect(at.every(place => place > 0), JSON.stringify(at)).toBe(true);
     expect(at[0]).toBeLessThan(at[1]!);
     const first = flat(wayBackSection.slice(at[0], at[1]));
-    for (const sentence of ['**They cannot:**', 'Go back at once', 'In two cases ask the owner before WB2, in this case too: a paused debate is among them (below), or the look says to ask.', '**They can:**', 'the wait of step 3 stays', 'a paused debate can wait for weeks',
-      'Do not go back then without asking the owner.', '"Repair, end it only if needed"', 'repair the new version first, so that the debate goes on there.',
+    for (const sentence of ['"May the operator go back at once?": "Only if the site is unusable".', 'For a debate that is paused then: "Repair, end it only if needed".',
+      '**They cannot** (unusable — the operator\'s judgment; when in doubt, ask).', 'Go back at once', 'and without asking first', 'End no debate.',
+      'Tell the owner straight after WB2, by its id, of every paused debate and every private dig that they named, and what each loses.',
+      '**They can.** The wait of step 3 stays', 'ask the owner before going back whenever a paused debate is among them, or the look of step 3 names a private dig.',
+      'a paused debate can wait for weeks', 'repair the new version first, so that the debate goes on there.',
       'No step of this guide ends a paused debate: ask.']) expect(first, sentence).toContain(sentence);
+    expect(first).not.toMatch(/ask the owner before WB2|Do not go back then without asking/u);
     // The seven hours are said of a running debate only.
     const count = flat(wayBackSection.slice(wayBackSection.indexOf('**WBCOUNT: before WB2'), wayBackSection.indexOf('# WBCOUNT: ')));
     expect(count).toContain('**A debate paused at its person\'s month limit is not running, and has no such end:** only its person\'s own Continue ends the pause; a new month alone does not');

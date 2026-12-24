@@ -8580,21 +8580,24 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
 
-**First: can people use the site?** The owner decided this on 24 December 2026.
+**First: can people use the site?** The owner's answers of 24 December 2026 decide. "May the operator go back at once?":
+"Only if the site is unusable". For a debate that is paused then: "Repair, end it only if needed".
 
-- **They cannot:** pages do not open, nobody can sign in, or no question starts. Go back at once: PWON, ASKS_CLOSE, then WB2,
-  without the wait of step 3 (WBCOUNT's "do not go back while one is running" is for the other case). Before WB2, run
-  WBCOUNT and the look of step 3 once all the same: while a debate that WBCOUNT counts is unfinished, the old release refuses
-  every new question, the team's too. In two cases ask the owner before WB2, in this case too: a paused debate is among
-  them (below), or the look says to ask.
-- **They can:** the wait of step 3 stays. Do not go back while a debate that WBCOUNT counts is running.
+- **They cannot** (unusable — the operator's judgment; when in doubt, ask). Go back at once: PWON, ASKS_CLOSE, then WB2,
+  without the wait of step 3 (WBCOUNT's "do not go back while one is running" is for the other case), and without asking
+  first. Before WB2, run WBCOUNT, the line of MAIN-SITE.md 5.12 that marks open work as `paused`, and the look of step 3
+  once each, and write down what they print. End no debate. Tell the owner straight after WB2, by its id, of every
+  paused debate and every private dig that they named, and what each loses. A paused debate is kept; but until each one
+  that WBCOUNT counts is continued and has ended, the old release refuses every new question, the team's too. A private
+  dig that the look names is lost for good.
+- **They can.** The wait of step 3 stays: do not go back while a debate that WBCOUNT counts is running. And ask the
+  owner before going back whenever a paused debate is among them, or the look of step 3 names a private dig.
 
 *When a paused debate is among them.* A debate paused at its person's month limit is counted too, and no waiting of ours
-ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer than seven
-hours, so what WBCOUNT still counts after that is paused, or ask.
-Do not go back then without asking the owner. The owner's answer of 24 December 2026, to ask against, is "Repair, end it
-only if needed": repair the new version first, so that the debate goes on there. No step of this guide ends a paused debate:
-ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
+ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer than
+seven hours, so what WBCOUNT still counts after that is paused, or ask. While people can use the site, repair the new
+version first, so that the debate goes on there. No step of this guide ends a paused debate: ask. (The Team page's "End:
+cannot be continued" is for a debate that failed.)
 
 **After SB13, in this order.** PWON, ASKS_CLOSE, ASKS_OPEN, PWOFF1 and PWOFF2 are steps of
 `deploy/preview-auth-dev/v1/MAIN-SITE.md` (parts 8.4, 6.3, 6.1 and 8); the others are below.
@@ -8623,9 +8626,10 @@ ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
    `. /root/preview-archive/rNN-names.sh; grep '^PRIVATE_COPY_OFFERED' "$E/runner-$OLABEL.env"`.
    It prints nothing, or a line that ends in `false`: the old release ends no private dig; go on. It prints a line that
    ends in `true`: run this too, which only reads:
-   `. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*) FROM held_copy.dig AS d JOIN held_copy.copy AS c ON c.copy_id = d.copy_id WHERE c.deleted_at IS NULL AND (held_copy.read_round(d.dig_run_id)->>'open')::boolean AND (core.run_has_end_game(c.root_run_id) OR EXISTS (SELECT 1 FROM identity.public_debate_result AS r WHERE r.publication_ref = c.publication_ref))"`.
-   It prints how many digs on somebody's private copy, of a debate with a result, wait, run, or stopped and may still go on.
-   0: go on. Any other number: ask the owner before WB2. An error: ask, and take it that there are some.
+   `. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*)||' '||coalesce(string_agg(d.dig_run_id::text, ',' ORDER BY d.dig_run_id), '-') FROM held_copy.dig AS d JOIN held_copy.copy AS c ON c.copy_id = d.copy_id WHERE c.deleted_at IS NULL AND (held_copy.read_round(d.dig_run_id)->>'open')::boolean AND (core.run_has_end_game(c.root_run_id) OR EXISTS (SELECT 1 FROM identity.public_debate_result AS r WHERE r.publication_ref = c.publication_ref))"`.
+   It prints how many digs on somebody's private copy, of a debate with a result, wait, run, or stopped and may still go
+   on, and their ids. `0 -`: go on. Any other number: while people can use the site, ask the owner before WB2; when they
+   cannot, go on, and tell the owner straight after. An error: take it that there are some.
 4. **WB2: the old release serves again.**
 5. **Open again,** as it was before step 1. First make the first line of MAIN-SITE.md's names file name the old release's
    names file. The steps below refuse until the new release has finished its debates and is `RETIRED`; the site stays

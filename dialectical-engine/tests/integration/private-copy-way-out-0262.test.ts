@@ -574,11 +574,15 @@ describe("0262: a dig's round ends with an outcome its owner reads, and may be r
     const looks = lines.filter((sql) => sql.includes("held_copy.dig"));
     expect(looks).toHaveLength(1);
     /** The guide's own line, in a transaction the database lets write nothing. */
+    let named: readonly string[] = [];
     const looked = async (sql: string): Promise<number> => {
       const reader = await database.pool.connect();
       try {
         await reader.query("BEGIN READ ONLY");
-        return Number((await reader.query<{ count: string }>(sql)).rows[0]!.count);
+        const [counted, ids] = (await reader.query<string[]>({ text: sql, rowMode: "array" })).rows[0]![0]!.split(" ");
+        named = ids === "-" ? [] : ids!.split(",");
+        expect(named).toHaveLength(Number(counted));
+        return Number(counted);
       } finally { await reader.query("ROLLBACK"); reader.release(); }
     };
     const [ana, bo] = [await account(), await account()];
@@ -594,6 +598,7 @@ describe("0262: a dig's round ends with an outcome its owner reads, and may be r
     const { run } = await reservedDig(bo, withResult);
     const second = await reservedDig(bo, published);
     expect(await looked(looks[0]!)).toBe(before + 2);
+    expect(named).toEqual(expect.arrayContaining([run, second.run]));
     // Ended: no more counted; opened again by its owner: counted again.
     await finished(run);
     expect(await store().recordEnd(run, "UNWRITTEN", "HELD_COPY_DIG_GAVE_UP")).toBe("RECORDED");
