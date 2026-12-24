@@ -17,6 +17,7 @@
 --   debate_deletion.read_own            how far one deletion is, for the person whose debate it is.
 --   debate_deletion.publish_may_go_on   asked inside the publishing transaction, under the debate's row lock.
 --   debate_deletion.overdue             how many deletions are taking longer than they should, for the alarm.
+--   debate_deletion.retire              takes the note of a deletion away, 30 days after the deletion was finished.
 --   debate_deletion.live_list_marks, .live_debate_marks   what an open page is told by (beside 0276's marks).
 --   debate_deletion.question_request    a question kept for later whose Delete was pressed: it goes a few seconds later, or is taken back.
 -- Ids, codes and times only: nothing a person or a model wrote.
@@ -55,8 +56,8 @@ GRANT USAGE ON SCHEMA debate_deletion TO debateai_erasure_runtime;
 GRANT USAGE ON SCHEMA debate_deletion TO debateai_rls_all_accounts;
 
 -- 1. What is kept ------------------------------------------------------------------------------------------------------------------------
--- The row stays when the deletion is finished, so that every page can say so; it leaves with the account. No key to core.run: a request
--- outlives what it deletes.
+-- The row stays for 30 days after the deletion is finished, so that every page can say so and a problem can be looked into, or until the
+-- account goes, if that is sooner. No key to core.run: a request outlives what it deletes.
 CREATE TABLE IF NOT EXISTS debate_deletion.request (
   run_id uuid PRIMARY KEY,
   owner_ref uuid NOT NULL REFERENCES identity."user"(owner_ref) ON DELETE CASCADE,
@@ -107,7 +108,8 @@ CREATE INDEX IF NOT EXISTS debate_deletion_question_owner ON debate_deletion.que
 SELECT core.install_truncate_guard('debate_deletion.question_request');
 
 -- 2. Is this run leaving -----------------------------------------------------------------------------------------------------------------
--- True for every run a request names, from the press on and for good. True as well for a run made from one of them that no pass has found
+-- True for every run a request names, from the press on, and for every run its person's Delete has marked, for good: when the request's own
+-- note is taken away, the erasure's record answers. True as well for a run made from one of them that no pass has found
 -- yet: a dig whose place under its debate was written a moment after the press, or a waiting run's new row; not when the debate turned out
 -- to be public, for then only what was already marked of it goes. A signed-in page may link any two of its own debates (0131), so a link
 -- counts only for a run that carries a dig's own mark.
@@ -115,6 +117,7 @@ CREATE OR REPLACE FUNCTION debate_deletion.is_leaving(p_run_id uuid) RETURNS boo
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT p_run_id IS NOT NULL AND (
     EXISTS (SELECT 1 FROM debate_deletion.member AS mine WHERE mine.run_id = p_run_id)
+    OR EXISTS (SELECT 1 FROM identity.private_erasure_audit_binding AS marked WHERE marked.run_id = p_run_id)
     OR EXISTS (SELECT 1 FROM (
         SELECT binding.carry_on_parent_run_id AS run_id FROM identity.run_execution_binding AS binding WHERE binding.run_id = p_run_id
         UNION ALL SELECT binding.readmitted_from_run_id FROM identity.run_execution_binding AS binding WHERE binding.run_id = p_run_id
@@ -620,6 +623,24 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   WHERE request.closed_at IS NULL AND request.finished_at IS NULL AND request.asked_at < pg_catalog.clock_timestamp() - pg_catalog.make_interval(secs => p_after)
 $$;
 
+-- The note of a deletion goes 30 days after the deletion was finished, with the runs it names; one that ended because the debate was public goes
+-- 30 days after that. A request that still has a run to erase keeps its note, however old. At most p_limit (1 to 1000) at a time; how many went.
+CREATE OR REPLACE FUNCTION debate_deletion.retire(p_limit integer) RETURNS integer
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_gone integer;
+BEGIN
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 1000 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='DEBATE_DELETION_LIMIT_INVALID'; END IF;
+  DELETE FROM debate_deletion.request AS request WHERE request.run_id IN (SELECT old.run_id FROM debate_deletion.request AS old
+    WHERE old.closed_at IS NOT NULL AND COALESCE(old.finished_at, old.closed_at) < pg_catalog.clock_timestamp() - interval '30 days'
+      AND NOT EXISTS (SELECT 1 FROM debate_deletion.member AS mine WHERE mine.request_run_id = old.run_id
+        AND NOT EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = mine.run_id))
+    ORDER BY old.closed_at, old.run_id LIMIT p_limit FOR UPDATE SKIP LOCKED);
+  GET DIAGNOSTICS v_gone = ROW_COUNT;
+  RETURN v_gone;
+END
+$$;
+
 -- 7. What the person and their pages read -----------------------------------------------------------------------------------------------------
 -- {state, asked_at}, or null: no such deletion of this account's. A deletion the release before began has no request: it reads by its own
 -- records. So does a dig that was already marked when its debate turned out to be public. The account is the request's own (0171).
@@ -762,6 +783,7 @@ GRANT EXECUTE ON FUNCTION debate_deletion.ask_question(uuid,uuid,integer) TO deb
 GRANT EXECUTE ON FUNCTION debate_deletion.keep_question(uuid,uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION debate_deletion.leaving_questions(uuid) TO debateai_billing_runtime;
 GRANT EXECUTE ON FUNCTION debate_deletion.overdue(integer) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION debate_deletion.retire(integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION debate_deletion.take_questions(integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION debate_deletion.live_list_marks(uuid[]) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION debate_deletion.live_debate_marks(uuid[],uuid[]) TO debateai_rls_all_accounts;
@@ -815,7 +837,7 @@ BEGIN
       ('read_own(uuid,uuid)', 'debateai_billing_runtime'), ('leaving_of(uuid)', 'debateai_billing_runtime'),
       ('ask_question(uuid,uuid,integer)', 'debateai_billing_runtime'), ('keep_question(uuid,uuid)', 'debateai_billing_runtime'),
       ('leaving_questions(uuid)', 'debateai_billing_runtime'),
-      ('overdue(integer)', 'debateai_rls_all_accounts'), ('take_questions(integer)', 'debateai_rls_all_accounts'),
+      ('overdue(integer)', 'debateai_rls_all_accounts'), ('retire(integer)', 'debateai_rls_all_accounts'), ('take_questions(integer)', 'debateai_rls_all_accounts'),
       ('live_list_marks(uuid[])', 'debateai_rls_all_accounts'), ('live_debate_marks(uuid[],uuid[])', 'debateai_rls_all_accounts'),
       ('find_members(uuid,uuid)', NULL), ('close_work(uuid)', NULL), ('stop_publishing(uuid)', NULL), ('mark_run(uuid,boolean)', NULL),
       ('write_down(uuid,uuid[],uuid,uuid,uuid,uuid,timestamptz)', NULL), ('keep_for_the_passes(uuid,uuid,uuid,uuid,text)', NULL),
@@ -832,7 +854,7 @@ BEGIN
       END IF;
     END LOOP;
   END LOOP;
-  IF (SELECT count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = 'debate_deletion'::regnamespace) <> 22 THEN
+  IF (SELECT count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = 'debate_deletion'::regnamespace) <> 23 THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0294_DRIFT';
   END IF;
 END

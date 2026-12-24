@@ -9,7 +9,8 @@ import type { PrivateRunErasureCoordinator } from "./account-erasure.js";
  *    question under the debate's row lock inside the publishing statement (`publishUnlessLeaving`);
  *  - inside the owner's own request: how far a deletion is, which of their debates and kept questions are leaving, and the press and
  *    Undo of a kept question (`PostgresOwnDeletionsRepository`);
- *  - on the system login outside any request: the kept questions whose moment has come, and the alarm's count (`PostgresDeletionPassRepository`).
+ *  - on the system login outside any request: the kept questions whose moment has come, the alarm's count, and the removal of a deletion's
+ *    note 30 days after it was finished (`PostgresDeletionPassRepository`).
  * Ids, codes and times only.
  */
 type Executor = Pick<Pool, "query"> | Pick<PoolClient, "query">;
@@ -92,10 +93,15 @@ export class PostgresDeletionPassRepository {
   async overdue(afterSeconds: number): Promise<number> {
     return (await this.pool.query<{ late: number }>("SELECT debate_deletion.overdue($1) AS late", [afterSeconds])).rows[0]!.late;
   }
+
+  /** Takes away the notes of deletions finished 30 days ago or more, at most `limit` of them; how many went. */
+  async retire(limit: number): Promise<number> {
+    return (await this.pool.query<{ gone: number }>("SELECT debate_deletion.retire($1) AS gone", [limit])).rows[0]!.gone;
+  }
 }
 
 /** `everyMs`: how often the site looks for one that is due, so a debate that only has to come free is gone seconds after. `overdueSeconds`: a deletion not finished by then is said in the journal, once each `overdueEveryMs`. */
-export const DEBATE_DELETION_DEFAULTS = Object.freeze({ lockMs: 2_000, pressTries: 4, batch: 50, everyMs: 2_000, overdueSeconds: 600, overdueEveryMs: 600_000 });
+export const DEBATE_DELETION_DEFAULTS = Object.freeze({ lockMs: 2_000, pressTries: 4, batch: 50, everyMs: 2_000, overdueSeconds: 600, overdueEveryMs: 600_000, retireBatch: 500 });
 
 /** A press, and the passes that carry each request to its end. A pass that fails leaves the request due again: nothing is ever given up. */
 export class DebateDeletionCoordinator {

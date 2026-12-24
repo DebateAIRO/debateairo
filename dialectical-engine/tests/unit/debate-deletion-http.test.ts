@@ -164,21 +164,27 @@ describe("a question kept for later", () => {
 describe("the site's own pass", () => {
   it("does each part on its own, removes the kept questions of accounts that are still there, and says once in ten minutes that one is late", async () => {
     const lines: string[] = [], removed: unknown[] = [];
+    const retire = vi.fn(async () => { throw new Error("busy"); });
     let now = 0;
     const pass = debateDeletionPass({
       coordinator: { sweep: vi.fn(async () => { throw new Error("down"); }) },
-      passes: { takeQuestions: async () => [{ savedQuestionId: "a", ownerRef: "left" }, { savedQuestionId: "b", ownerRef: "bad" }, { savedQuestionId: "c", ownerRef: "ana" }], overdue: async () => 2 },
+      passes: { takeQuestions: async () => [{ savedQuestionId: "a", ownerRef: "left" }, { savedQuestionId: "b", ownerRef: "bad" }, { savedQuestionId: "c", ownerRef: "ana" }], overdue: async () => 2, retire },
       accountOf: async (owner) => owner === "left" ? null : `user-${owner}`,
       removeQuestion: async (caller, id) => { if (caller.ownerRef === "bad") throw new Error("key store"); removed.push([caller, id]); },
       source: () => ({ ip: null, userAgent: null, requestId: null }) as never, log: (line) => { lines.push(line); }, clock: () => now
     });
     await pass();
     expect(removed).toEqual([[{ ownerRef: "ana", userId: "user-ana" }, "c"]]);
-    expect(lines).toEqual(["[DEBATE_DELETION_PENDING]", "[SAVED_QUESTION_DELETION_PENDING]", "[DEBATE_DELETION_NOT_FINISHED] count=2"]);
+    expect(lines).toEqual(["[DEBATE_DELETION_PENDING]", "[SAVED_QUESTION_DELETION_PENDING]", "[DEBATE_DELETION_NOTES_PENDING]", "[DEBATE_DELETION_NOT_FINISHED] count=2"]);
+    expect(retire.mock.calls).toEqual([[500]]);
+    now = 30_000;
+    await pass();
+    expect(retire).toHaveBeenCalledTimes(1);
     now = 120_000;
     await pass();
     now = 700_000;
     await pass();
     expect(lines.filter((line) => line.includes("NOT_FINISHED"))).toHaveLength(2);
+    expect(retire).toHaveBeenCalledTimes(3);
   });
 });

@@ -5680,7 +5680,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
     // Everything it makes is in its own schema, and it changes the shape of nothing that was there.
     const made = [...step.sql.matchAll(/^CREATE (?:TABLE IF NOT EXISTS|OR REPLACE FUNCTION) ([a-z_.0-9]+)/gmu)].map((match) => match[1]!);
-    expect(made).toHaveLength(25);
+    expect(made).toHaveLength(26);
     expect(made.filter((name) => !name.startsWith("debate_deletion."))).toEqual([]);
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     expect(statements).not.toMatch(/\bCREATE (?:TRIGGER|POLICY|VIEW)\b|\bbilling\.|\b(?:DROP|ALTER TABLE|ADD COLUMN)\b/u);

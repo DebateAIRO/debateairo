@@ -368,6 +368,41 @@ describe("the passes", () => {
     expect(await alarm.overdue(600)).toBe(late);
   }, 120_000);
 
+  it("the note of a deletion goes 30 days after it was finished, and never before its last run is erased; the debate stays gone", async () => {
+    const run = await world.debate("Deleted a month ago", ana), dig = await world.dig(run, "Its old dig", ana);
+    const busy = await world.debate("Not finished after a month", ana), young = await world.debate("Deleted 29 days ago", ana);
+    for (const one of [run, busy, young]) expect(await world.press(ana, one)).toBe("KEPT");
+    world.stuckKeys.add(busy);
+    for (const one of [run, busy, young]) await world.coordinator().pass(one, SOURCE);
+    const notes = new PostgresDeletionPassRepository(world.pools.system);
+    const kept = async () => (await world.database.pool.query<{ run_id: string }>("SELECT run_id FROM debate_deletion.request WHERE run_id=ANY($1::uuid[])", [[run, busy, young]])).rows.map((row) => row.run_id).sort();
+    const age = (one: string, days: number) => world.asSuperuser(
+      "UPDATE debate_deletion.request SET asked_at=asked_at-make_interval(days=>$2),finished_at=finished_at-make_interval(days=>$2),closed_at=now()-make_interval(days=>$2) WHERE run_id=$1 AND finished_at IS NOT NULL", [one, days]);
+    await age(young, 29);
+    await world.asSuperuser("UPDATE debate_deletion.request SET asked_at=asked_at-interval '40 days' WHERE run_id=$1", [busy]);
+    await notes.retire(500);
+    expect(await kept()).toEqual([run, busy, young].sort());
+    await age(run, 31);
+    expect(await notes.retire(500)).toBe(1);
+    expect(await kept()).toEqual([busy, young].sort());
+    expect((await world.database.pool.query("SELECT 1 FROM debate_deletion.member WHERE run_id=ANY($1::uuid[])", [[run, dig]])).rows).toEqual([]);
+    // What tells that they are gone does not hang on the note.
+    for (const one of [run, dig]) expect(await runIsLeaving(world.pools.runtime, one)).toBe(true);
+    expect(await world.press(ana, run)).toBe("ERASED");
+    // One that ended because its debate was public goes as well, but not while a run of it that was marked is still to be erased.
+    const went = await world.debate("Went public a month ago", ana), left = await world.debate("Its marked part", ana);
+    await world.asSuperuser("INSERT INTO debate_deletion.request (run_id,owner_ref,user_id,session_id,grant_id,asked_at,next_try_at,last_code,closed_at) SELECT $1,owner_ref,user_id,session_id,grant_id,now()-interval '31 days',now(),'WENT_PUBLIC',now()-interval '31 days' FROM debate_deletion.request WHERE run_id=$2", [went, young]);
+    await world.asSuperuser("INSERT INTO debate_deletion.member (run_id,request_run_id,own) VALUES ($1,$2,false)", [left, went]);
+    expect(await notes.retire(500)).toBe(0);
+    await world.asSuperuser("DELETE FROM debate_deletion.member WHERE run_id=$1", [left]);
+    expect(await notes.retire(500)).toBe(1);
+    await expect(notes.retire(0)).rejects.toThrow("DEBATE_DELETION_LIMIT_INVALID");
+    world.stuckKeys.delete(busy);
+    await world.makeDue(busy);
+    await world.coordinator().sweep(() => SOURCE);
+    expect(await world.stateOf(busy)).toBe("ERASED");
+  }, 120_000);
+
   it("a dig without its proof is erased with the debate, and that is written down", async () => {
     const run = await world.debate("A damaged dig", ana);
     const damaged = await world.dig(run, "The damaged dig", ana);

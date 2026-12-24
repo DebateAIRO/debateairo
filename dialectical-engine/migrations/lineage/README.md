@@ -5686,7 +5686,7 @@ From this step the press is kept first, in one transaction with the person's con
 - `0294_debate_deletion_request.sql`, `debate-deletion-request-forward0294.json`, `packages/db/src/migration-forward0294.ts`
   (`loadForward0294`, appended last to `STEPS`, `MIGRATION_FORWARD0294_` refusals): a schema of its own, `debate_deletion`, as 0247's
   `erasure_digs`: the release before counts what the erasure login may run in the schemas it knows when it starts. Three tables with ids,
-  codes and times only, no login's to touch, and twenty-two functions, `SECURITY DEFINER`, kept by the migration's owner.
+  codes and times only, no login's to touch, and twenty-three functions, `SECURITY DEFINER`, kept by the migration's owner.
   - `debate_deletion.request`, `debate_deletion.member`, `debate_deletion.question_request`: a debate its person asked to delete; the runs
     that go with it, its own and its digs; a kept question whose Delete was pressed.
   - `debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)`: uses the confirmation once, closes the work of every run, ends an open wait to
@@ -5694,13 +5694,15 @@ From this step the press is kept first, in one transaction with the person's con
     publish's locks in a publish's order: of a Delete and a start, a publish or a Continue pressed at the same moment, one wins. When one
     of those locks does not come in time it is kept all the same (`keep_for_the_passes`), and the passes do what needed the lock.
   - `debate_deletion.advance(uuid)`, `debate_deletion.due(integer)`: one pass over one request, and which are due.
-  - `debate_deletion.is_leaving(uuid)`: asked before anything is done for a debate. `debate_deletion.publish_may_go_on(uuid)`: the same
+  - `debate_deletion.is_leaving(uuid)`: asked before anything is done for a debate; true from the press on and for good. `debate_deletion.publish_may_go_on(uuid)`: the same
     question under the debate's row lock, inside the publishing transaction.
   - `debate_deletion.read_own(uuid,uuid)`, `debate_deletion.leaving_of(uuid)`, `debate_deletion.leaving_questions(uuid)`,
     `debate_deletion.ask_question(uuid,uuid,integer)`, `debate_deletion.keep_question(uuid,uuid)`: the person's own, inside their own request.
   - `debate_deletion.live_list_marks(uuid[])`, `debate_deletion.live_debate_marks(uuid[],uuid[])`, `debate_deletion.overdue(integer)`,
     `debate_deletion.take_questions(integer)`: across accounts, on the API's system login: what an open page is told by, the alarm's count,
     the kept questions whose moment has come.
+  - `debate_deletion.retire(integer)`: across accounts too: the note of a deletion goes 30 days after the deletion was finished. What tells of the
+    erasure itself (0040's records) stays as it was, and `is_leaving` and the person's own read answer from it then.
   - `debate_deletion.find_members(uuid,uuid)`, `debate_deletion.close_work(uuid)`, `debate_deletion.stop_publishing(uuid)`,
     `debate_deletion.mark_run(uuid,boolean)`, `debate_deletion.settle(uuid)`, `debate_deletion.state_of(timestamptz,timestamptz,text)`,
     `debate_deletion.write_down(uuid,uuid[],uuid,uuid,uuid,uuid,timestamptz)`, `debate_deletion.keep_for_the_passes(uuid,uuid,uuid,uuid,text)`: the

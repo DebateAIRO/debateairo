@@ -158,12 +158,12 @@ export function registerLeavingDoor(api: FastifyInstance, deletions: Pick<Debate
 }
 
 /**
- * One look: the deletions that are due, then the kept questions whose moment has come; one line when a deletion is late, at most once in
- * ten minutes. Each part on its own, so that one that fails never holds the other back.
+ * One look: the deletions that are due, then the kept questions whose moment has come; once a minute, the notes of deletions finished 30 days
+ * ago go, and one line is written when a deletion is late, at most once in ten minutes. Each part on its own, so that one that fails never holds the other back.
  */
 export function debateDeletionPass(deps: Readonly<{
   coordinator: Pick<DebateDeletionCoordinator, "sweep">;
-  passes: Pick<PostgresDeletionPassRepository, "takeQuestions" | "overdue">;
+  passes: Pick<PostgresDeletionPassRepository, "takeQuestions" | "overdue" | "retire">;
   removeQuestion(caller: Readonly<{ ownerRef: string; userId: string }>, savedQuestionId: string): Promise<void>;
   accountOf(ownerRef: string): Promise<string | null>;
   source(): AuthSourceContext;
@@ -185,6 +185,7 @@ export function debateDeletionPass(deps: Readonly<{
     } catch { deps.log("[SAVED_QUESTION_DELETION_PENDING]"); }
     if (now() - lookedAt < 60_000) return;
     lookedAt = now();
+    try { await deps.passes.retire(DEBATE_DELETION_DEFAULTS.retireBatch); } catch { deps.log("[DEBATE_DELETION_NOTES_PENDING]"); }
     try {
       const late = await deps.passes.overdue(DEBATE_DELETION_DEFAULTS.overdueSeconds);
       if (late > 0 && now() - saidAt >= DEBATE_DELETION_DEFAULTS.overdueEveryMs) {
