@@ -367,6 +367,8 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const panelRef = useRef<HTMLElement | null>(null);
   /** Where focus goes once the panel shows the new place: its heading (a keyboard press, or a phone's tap, which moves the reader down). */
   const focusPanel = useRef(false);
+  /** A place that is open already is opened again: drawn at once all the same, or the focus owed to it would be given at some later drawing. */
+  const [, setOpened] = useState(0);
   const makers = useDigMakers();
 
   // The address decides the open place: at first, and again on Back and Forward. `?view=map` (or a place named in it) brings the map into
@@ -404,6 +406,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
     // On a phone the panel stands under the list: the reader is taken to it. On a computer it is beside the map: a pointer stays where it is.
     focusPanel.current = keyboard || layout === "phone";
     setSelected(selection);
+    setOpened((times) => times + 1);
   }, [layout]);
 
   // "See it on the page" of a dig's card: the path it changed or added is opened in the panel, which glows once. A path the page does not

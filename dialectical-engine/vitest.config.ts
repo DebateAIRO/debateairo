@@ -18,6 +18,7 @@ export default defineConfig({
      * their own in tests/render/lazy-parts.test.tsx, which names them by path.
      */
     { find: /^@\/components\/LibraryComposerLazy$/, replacement: resolve(import.meta.dirname, "apps/ui/components/LibraryComposer.tsx") },
+    { find: /^@\/components\/OwnHomeLiveLazy$/, replacement: resolve(import.meta.dirname, "apps/ui/components/OwnHomeLive.tsx") },
     {
       find: /^@\/components\/v4\/V4PublicLaneSignedInLazy$/,
       replacement: resolve(import.meta.dirname, "apps/ui/components/v4/V4PublicLaneSignedIn.tsx")

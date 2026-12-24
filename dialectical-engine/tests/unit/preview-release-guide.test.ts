@@ -2163,6 +2163,11 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
   it('GATESBEFORE reads the three older gates before piece 1 and changes nothing; GATELIVE asks every gate the new api file names, through the release\'s own reader', async () => {
     const before = named('GATESBEFORE'), live = named('GATELIVE');
     expect(flat.indexOf('# GATESBEFORE: ')).toBeLessThan(flat.indexOf('**Piece 1, before SB3'));
+    // Piece 1's last step opens a gate: which gates are on is read and written down before its first step, and no guide sends the steps to a gate that is off.
+    expect(flat).toContain('**Before any step of piece 1: which gates are on.**');
+    expect(flat.indexOf('**Before any step of piece 1: which gates are on.**')).toBeLessThan(flat.indexOf('**Piece 1, before SB3'));
+    for (const file of ['deploy/preview-release/v1/README.md', 'deploy/preview-auth-dev/v1/MAIN-SITE.md', 'deploy/preview-gate/v3/README.md', 'deploy/preview-gate/v3/README-nanogpt.md'])
+      expect(read(file).replace(/\s+/g, ' '), file).not.toMatch(/(?:every|each|all) (?:other |the )?installed gates?/iu);
     // The brakes' block that opens the gates again never holds the line of the gate that was taken out of use; that line stands alone.
     const reopen = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').split('### 6.5 ')[1]!.split('(b) **Close the site')[0]!.split('```sh\n').slice(1).map(block => block.split('```')[0]!.trim().split('\n'))
       .filter(lines => lines.some(line => line.includes(' activate ')));
@@ -2500,7 +2505,7 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       'and the two gate files `packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes)',
       'that line, not the longer "gate and lifecycle files changed (A10)", decides piece 1',
       'None of them is a file the gates run. **On the upload that brings the OpenAI gate** ("The OpenAI gate: the upload that brings it") the line is not empty',
-      'So that upload has piece 1 (every installed gate takes the new gate files) and README-openai.md\'s install step 3a (the older units again); GATES4 prints five `this release` lines once the OpenAI gate is installed.'])
+      'So that upload has piece 1 (every gate that is on takes the new gate files) and README-openai.md\'s install step 3a (the older units again); GATES4 prints five `this release` lines once the OpenAI gate is installed.'])
       expect(a10, part).toContain(part);
     // A2's line, run by bash on made-up lists of changed files: what it prints is what decides piece 1.
     const line = named('A2').find(text => text.startsWith('echo "gate files changed (A10: piece 1 when any):'))!;
@@ -4770,7 +4775,7 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
     // SB3 takes the file, and the other places that read the gates and the files point here.
     expect(guide).toContain('# "$ART/line-up.json" when LINEUP1017 wrote it (a seated model moved to its newer build)');
     expect(guide.replace(/\s+/g, ' ')).toContain('this release\'s start check of the addresses: accepted 9; of the configuration: accepted`, then `GATEREADY_DONE` (8 and `accepted 8` on a server whose files do not hold DeepSeek\'s -1017 row yet');
-    expect(guide.replace(/\s+/g, ' ')).toContain('is deployed before the practice (SB2), on every installed gate at once');
+    expect(guide.replace(/\s+/g, ' ')).toContain('is deployed before the practice (SB2), on every gate that is on, at once; a gate that is off is left as it is');
   });
 
   it('the old build may not be seated by the new code, the swapped line-up may, and the new addresses pass the release\'s start check', () => {

@@ -23,6 +23,7 @@ import { severalCardsOf, V4SeveralCards } from "./V4SeveralCards";
 import { digFromWords, useDigMakers, useLaneActions, V4EditedByAuthor, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
 import { PublicSourceCard } from "./V4PublicSource";
 import { V4PublicFlag } from "./V4PublicFlag";
+import { usePublicSessionTurn } from "./V4PublicSession";
 import { dotParts } from "./V4Sources";
 import { V4PrivateCopyDigsHere } from "./V4PrivateCopyDigState";
 import { answerSureSentence, howSureSentence } from "./V4TrustBar";
@@ -549,6 +550,10 @@ export function V4PublicPanel(props: PublicPanelProps) {
   const resolved = resolve(props);
   // Kept here, above the open place's own body: the ticks stay while another place is read.
   const ticks = useCardTicks(debate.public_ref, useMemo(() => severalCardsOf(props.map.open).map(({ question }) => question.id), [props.map]));
+  // Ticked by somebody who is no longer on the page.
+  const turn = usePublicSessionTurn();
+  const { clear } = ticks;
+  useEffect(() => { if (turn > 0) clear(); }, [turn, clear]);
   const [digAt, setDigAt] = useState<V4Selection | null>(null);
   useEffect(() => {
     // Once: opened again later, the card's box starts closed as ever.

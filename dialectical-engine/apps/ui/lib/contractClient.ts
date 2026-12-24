@@ -389,9 +389,9 @@ export function isNotFound(failure: unknown): boolean {
   return failure instanceof ContractHttpError && failure.code === "NOT_FOUND";
 }
 
-/** readSession proves the browser's HttpOnly cookie names a real asker identity. */
-export async function validateSession(client: ContractClient = contractClient): Promise<void> {
-  await client.readSession();
+/** readSession proves the browser's HttpOnly cookie names a real asker identity. Answers whose it is. */
+export async function validateSession(client: ContractClient = contractClient): Promise<unknown> {
+  return client.readSession();
 }
 
 // The maker's script for this page: at once when the browser holds a session, else once the page has loaded.
