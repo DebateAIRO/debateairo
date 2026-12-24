@@ -17,7 +17,7 @@ const VERSION = "debate-deletion-request-forward0295-v1";
 const MANIFEST_PATH = "lineage/debate-deletion-request-forward0295.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0293_waiting_run_cancel.sql";
-/** The twenty-three functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The twenty-four functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
   "debate_deletion.advance(uuid)",
@@ -34,6 +34,7 @@ const FUNCTIONS: readonly string[] = [
   "debate_deletion.take_questions(integer)",
   "debate_deletion.live_list_marks(uuid[])",
   "debate_deletion.live_debate_marks(uuid[],uuid[])",
+  "debate_deletion.read_data_export(uuid,uuid)",
   "debate_deletion.find_members(uuid,uuid)",
   "debate_deletion.close_work(uuid)",
   "debate_deletion.stop_publishing(uuid)",

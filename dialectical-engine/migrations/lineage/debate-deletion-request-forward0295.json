@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0295_debate_deletion_request.sql",
-    "sha256": "d3108f3cd444b5709d59b22946603180bd77d7c9218c9c18d0d087e3b70884c0"
+    "sha256": "d396401117fe5f74811e1e1e82f0f5ef472711dce6667e0781dbe713e66582c4"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

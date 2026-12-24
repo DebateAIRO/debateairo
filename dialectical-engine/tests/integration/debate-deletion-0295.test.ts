@@ -536,18 +536,46 @@ describe("a question kept for later", () => {
   }, 120_000);
 });
 
+describe("the person's data export", () => {
+  it("lists each Delete the person asked for, how far it got and no more, behind the export's own lease", async () => {
+    const mira = await world.person("mira"), nils = await world.person("nils");
+    const done = await world.debate("Should the square be paved?", mira), busy = await world.debate("Should the square have trees?", mira);
+    expect(await world.press(mira, done)).toBe("KEPT");
+    expect(await world.coordinator().pass(done, SOURCE)).toBe("DONE");
+    const free = await world.holdContent(busy);
+    expect(await world.press(mira, busy)).toBe("KEPT");
+    const leased = async (who: Person) => {
+      const exportId = randomUUID(), lease = randomUUID();
+      await world.asSuperuser(`INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,attempts,lease_owner,lease_until)
+        VALUES ($1,$2,$3,'en','PREPARING',clock_timestamp(),1,$4,clock_timestamp()+interval '1 minute')`, [exportId, who.userId, who.sessionId, lease]);
+      return [exportId, lease] as const;
+    };
+    const read = async (exportId: string, lease: string) =>
+      (await world.pools.dataExport.query<{ list: Record<string, unknown>[] }>("SELECT debate_deletion.read_data_export($1,$2) AS list", [exportId, lease])).rows[0]!.list;
+    const mine = await leased(mira);
+    expect(await read(...mine)).toEqual([
+      { run_id: done, asked_at: expect.any(String), state: "DONE", finished_at: expect.any(String) },
+      { run_id: busy, asked_at: expect.any(String), state: "MARKING", finished_at: null }]);
+    expect(await read(...await leased(nils))).toEqual([]);
+    await expect(read(mine[0], randomUUID())).rejects.toThrow();
+    await expect(world.pools.runtime.query("SELECT debate_deletion.read_data_export($1,$2)", [...mine])).rejects.toThrow(/permission denied/u);
+    await free();
+  }, 120_000);
+});
+
 describe("who may call what", () => {
   const CALLER: Readonly<Record<string, string>> = {
     press: "debateai_erasure_runtime", advance: "debateai_erasure_runtime", due: "debateai_erasure_runtime", is_leaving: "debateai_runtime",
     publish_may_go_on: "debateai_runtime", read_own: "debateai_billing_runtime", leaving_of: "debateai_billing_runtime", ask_question: "debateai_billing_runtime",
     keep_question: "debateai_billing_runtime", leaving_questions: "debateai_billing_runtime", overdue: "debateai_rls_all_accounts", retire: "debateai_rls_all_accounts",
-    take_questions: "debateai_rls_all_accounts", live_list_marks: "debateai_rls_all_accounts", live_debate_marks: "debateai_rls_all_accounts"
+    take_questions: "debateai_rls_all_accounts", live_list_marks: "debateai_rls_all_accounts", live_debate_marks: "debateai_rls_all_accounts",
+    read_data_export: "debateai_data_export_worker"
   };
   it("each function only its own login, no table anyone, and the eight helpers nobody", async () => {
     const rows = (await world.database.pool.query<{ name: string; callers: string[] }>(`SELECT p.proname AS name,
         ARRAY(SELECT pg_get_userbyid(a.grantee) FROM aclexplode(p.proacl) AS a WHERE a.grantee<>p.proowner AND a.grantee<>0 ORDER BY 1)::text[] AS callers
       FROM pg_proc p WHERE p.pronamespace='debate_deletion'::regnamespace ORDER BY 1`)).rows;
-    expect(rows).toHaveLength(23);
+    expect(rows).toHaveLength(24);
     for (const row of rows) expect(row.callers, row.name).toEqual(CALLER[row.name] === undefined ? [] : [CALLER[row.name]]);
     await expect(world.pools.runtime.query("SELECT * FROM debate_deletion.request")).rejects.toThrow(/permission denied/u);
   }, 60_000);

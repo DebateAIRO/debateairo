@@ -185,6 +185,8 @@ const WORKER_FUNCTIONS = [
   "held_copy.read_data_export(uuid,uuid)",
   // How each round of a copy's dig ended, the owner's re-opens and the strays (0262): wired, into debates.json beside each dig (digs.ts).
   "held_copy.read_data_export_way_out(uuid,uuid)",
+  // The debates the person asked to delete (0295): wired, into account.json, which debate, when, and how far it got; no words.
+  "debate_deletion.read_data_export(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
   "identity.fail_data_export(uuid,uuid,text)",
   "identity.sweep_data_exports()",
@@ -201,7 +203,7 @@ async function roleWitness(pool: Pool) {
       -- could not even resolve its name, and a name that is not there is no right.
       SELECT procedure.oid, namespace.nspname||'.'||procedure.proname||'('||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')' AS signature
       FROM pg_catalog.pg_proc AS procedure JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-      WHERE namespace.nspname IN ('identity','held_copy'))
+      WHERE namespace.nspname IN ('identity','held_copy','debate_deletion'))
     SELECT current_user principal,
       pg_has_role(current_user,'debateai_authorization_runtime','MEMBER') authorization_member,
       pg_has_role(current_user,'debateai_data_export_worker','MEMBER') worker_member,
@@ -217,7 +219,7 @@ export async function assertDataExportDatabaseRoles(requestPool: Pool, workerPoo
     const [request, worker] = await Promise.all([roleWitness(requestPool), roleWitness(workerPool)]);
     if (request === undefined || worker === undefined || request.principal === worker.principal
       || !request.authorization_member || request.worker_member || request.request_count !== 4 || request.worker_count !== 0
-      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 38
+      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 39
       || request.privileged || worker.privileged) {
       throw new TypeError("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
     }
@@ -246,7 +248,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
 
   async readRaw(exportId: string, workerId: string): Promise<RawExportRows> {
     const row = (await this.pool.query<{ snapshot: RawExportRows; threat_reports: unknown; page_memory: Record<string, unknown> | null;
-      web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown; remembered_devices: unknown; improve_setting: unknown; publish_waits: unknown; help_chats: unknown; finished_mail_wishes: unknown; run_ends: unknown;
+      web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown; remembered_devices: unknown; improve_setting: unknown; publish_waits: unknown; help_chats: unknown; finished_mail_wishes: unknown; run_ends: unknown; delete_requests: unknown;
       dig_model: unknown; dig_picks: unknown; public_debates: unknown; public_tree: unknown; tree_updates: unknown; held_copies: unknown; held_copy_ends: unknown }>(
       "SELECT identity.read_data_export_snapshot_v2($1,$2) snapshot, identity.read_data_export_threat_reports($1,$2) threat_reports, "
         + "identity.read_data_export_page_memory($1,$2) page_memory, identity.read_data_export_web_evidence($1,$2) web_evidence, "
@@ -261,7 +263,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
         + "identity.read_data_export_dig_model($1,$2) dig_model, identity.read_data_export_dig_picks($1,$2) dig_picks, "
         + "identity.read_data_export_public_debates($1,$2) public_debates, identity.read_data_export_public_tree($1,$2) public_tree, "
         + "identity.read_data_export_tree_updates($1,$2) tree_updates, held_copy.read_data_export($1,$2) held_copies, "
-        + "held_copy.read_data_export_way_out($1,$2) held_copy_ends",
+        + "held_copy.read_data_export_way_out($1,$2) held_copy_ends, debate_deletion.read_data_export($1,$2) delete_requests",
       [exportId, workerId])).rows[0]!;
     // 0131's reader answers {page_reading_level, debate_visits, dig_links}; a missing member stays missing, so the
     // snapshot's exact-section check refuses the export rather than leaving the records out.
@@ -273,7 +275,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
       ...row.snapshot, threat_reports: row.threat_reports, ask_clarify_calls: row.ask_clarify_calls, pre_start_calls: row.pre_start_calls, public_flags: row.public_flags, moderation: row.moderation,
       saved_questions: row.saved_questions, public_debate_upvotes: row.public_debate_upvotes, dig_attempts: row.dig_attempts, report_mail_wishes: row.report_mail_wishes,
       new_passkeys: row.new_passkeys, remembered_devices: row.remembered_devices, improve_setting: row.improve_setting, publish_waits: row.publish_waits,
-      help_chats: row.help_chats, finished_mail_wishes: row.finished_mail_wishes, run_ends: row.run_ends,
+      help_chats: row.help_chats, finished_mail_wishes: row.finished_mail_wishes, run_ends: row.run_ends, delete_requests: row.delete_requests,
       // A dig's records: each reader's whole object, its members checked where the archive arranges them (digs.ts).
       dig_model: row.dig_model, dig_picks: row.dig_picks, public_debates: row.public_debates, public_tree: row.public_tree, tree_updates: row.tree_updates,
       held_copies: row.held_copies, held_copy_ends: row.held_copy_ends,

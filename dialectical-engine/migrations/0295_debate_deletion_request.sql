@@ -54,6 +54,7 @@ GRANT USAGE ON SCHEMA debate_deletion TO debateai_runtime;
 GRANT USAGE ON SCHEMA debate_deletion TO debateai_billing_runtime;
 GRANT USAGE ON SCHEMA debate_deletion TO debateai_erasure_runtime;
 GRANT USAGE ON SCHEMA debate_deletion TO debateai_rls_all_accounts;
+GRANT USAGE ON SCHEMA debate_deletion TO debateai_data_export_worker;
 
 -- 1. What is kept ------------------------------------------------------------------------------------------------------------------------
 -- The row stays for 30 days after the deletion is finished, so that every page can say so and a problem can be looked into, or until the
@@ -763,7 +764,25 @@ BEGIN
 END
 $$;
 
--- 9. Grants ------------------------------------------------------------------------------------------------------------------------------------
+-- 9. The person's data export (the export worker, behind 0128's lease gate) -----------------------------------------------------------------
+-- The leased export's account (0128's gate refuses a wrong worker or lease): each Delete it asked for whose note is still kept, oldest first,
+-- and an empty list when there is none. Which debate, when it was asked, how far it got and when it was finished; never the session, the
+-- confirmation, the tries or a code.
+CREATE OR REPLACE FUNCTION debate_deletion.read_data_export(p_export_id uuid, p_worker uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_user uuid;
+BEGIN
+  v_user := identity.data_export_lease_user(p_export_id, p_worker);
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', request.run_id, 'asked_at', request.asked_at,
+      'state', debate_deletion.state_of(request.marked_at, request.finished_at, request.last_code), 'finished_at', request.finished_at)
+      ORDER BY request.asked_at, request.run_id)
+    FROM debate_deletion.request AS request JOIN identity."user" AS account ON account.owner_ref = request.owner_ref
+    WHERE account.user_id = v_user), '[]'::jsonb);
+END
+$$;
+
+-- 10. Grants 
 -- Everything keeps the migration's owner, as 0247's does. The tables are nobody's to touch. The press and the passes are the erasure login's,
 -- as every deletion of a debate; what a person's own request reads is the request login's, checked against the request's own account; the
 -- marks, the alarm's count and the pass over kept questions are read across accounts, so only the cross-account marker's; whether a run is
@@ -787,8 +806,9 @@ GRANT EXECUTE ON FUNCTION debate_deletion.retire(integer) TO debateai_rls_all_ac
 GRANT EXECUTE ON FUNCTION debate_deletion.take_questions(integer) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION debate_deletion.live_list_marks(uuid[]) TO debateai_rls_all_accounts;
 GRANT EXECUTE ON FUNCTION debate_deletion.live_debate_marks(uuid[],uuid[]) TO debateai_rls_all_accounts;
+GRANT EXECUTE ON FUNCTION debate_deletion.read_data_export(uuid,uuid) TO debateai_data_export_worker;
 
--- 10. What this step promises, checked when it applies: definers with a pinned path, kept by the migration's owner; the tables are nobody's,
+-- 11. What this step promises, checked when it applies: definers with a pinned path, kept by the migration's owner; the tables are nobody's,
 -- and each function only the login's named above.
 DO $debate_deletion_contract$
 DECLARE
@@ -839,6 +859,7 @@ BEGIN
       ('leaving_questions(uuid)', 'debateai_billing_runtime'),
       ('overdue(integer)', 'debateai_rls_all_accounts'), ('retire(integer)', 'debateai_rls_all_accounts'), ('take_questions(integer)', 'debateai_rls_all_accounts'),
       ('live_list_marks(uuid[])', 'debateai_rls_all_accounts'), ('live_debate_marks(uuid[],uuid[])', 'debateai_rls_all_accounts'),
+      ('read_data_export(uuid,uuid)', 'debateai_data_export_worker'),
       ('find_members(uuid,uuid)', NULL), ('close_work(uuid)', NULL), ('stop_publishing(uuid)', NULL), ('mark_run(uuid,boolean)', NULL),
       ('write_down(uuid,uuid[],uuid,uuid,uuid,uuid,timestamptz)', NULL), ('keep_for_the_passes(uuid,uuid,uuid,uuid,text)', NULL),
       ('settle(uuid)', NULL), ('state_of(timestamptz,timestamptz,text)', NULL)) AS promised (name, caller) LOOP
@@ -854,7 +875,7 @@ BEGIN
       END IF;
     END LOOP;
   END LOOP;
-  IF (SELECT count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = 'debate_deletion'::regnamespace) <> 23 THEN
+  IF (SELECT count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = 'debate_deletion'::regnamespace) <> 24 THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0295_DRIFT';
   END IF;
 END

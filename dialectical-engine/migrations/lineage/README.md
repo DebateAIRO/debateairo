@@ -5786,7 +5786,7 @@ From this step the press is kept first, in one transaction with the person's con
 - `0295_debate_deletion_request.sql`, `debate-deletion-request-forward0295.json`, `packages/db/src/migration-forward0295.ts`
   (`loadForward0295`, appended last to `STEPS`, `MIGRATION_FORWARD0295_` refusals): a schema of its own, `debate_deletion`, as 0247's
   `erasure_digs`: the release before counts what the erasure login may run in the schemas it knows when it starts. Three tables with ids,
-  codes and times only, no login's to touch, and twenty-three functions, `SECURITY DEFINER`, kept by the migration's owner.
+  codes and times only, no login's to touch, and twenty-four functions, `SECURITY DEFINER`, kept by the migration's owner.
   - `debate_deletion.request`, `debate_deletion.member`, `debate_deletion.question_request`: a debate its person asked to delete; the runs
     that go with it, its own and its digs; a kept question whose Delete was pressed.
   - `debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)`: uses the confirmation once, closes the work of every run, ends an open wait to
@@ -5803,6 +5803,8 @@ From this step the press is kept first, in one transaction with the person's con
     the kept questions whose moment has come.
   - `debate_deletion.retire(integer)`: across accounts too: the note of a deletion goes 30 days after the deletion was finished. What tells of the
     erasure itself (0040's records) stays as it was, and `is_leaving` and the person's own read answer from it then.
+  - `debate_deletion.read_data_export(uuid,uuid)`: the person's data export, behind 0128's lease: each Delete whose note is still kept, which
+    debate, when, how far it got and when it was finished.
   - `debate_deletion.find_members(uuid,uuid)`, `debate_deletion.close_work(uuid)`, `debate_deletion.stop_publishing(uuid)`,
     `debate_deletion.mark_run(uuid,boolean)`, `debate_deletion.settle(uuid)`, `debate_deletion.state_of(timestamptz,timestamptz,text)`,
     `debate_deletion.write_down(uuid,uuid[],uuid,uuid,uuid,uuid,timestamptz)`, `debate_deletion.keep_for_the_passes(uuid,uuid,uuid,uuid,text)`: the
@@ -5818,7 +5820,7 @@ From this step the press is kept first, in one transaction with the person's con
   its digs go under 0126's record, as that check marks them itself. Until its debate is marked a dig is whole. A run whose attestation secret is already gone is marked too, and
   `member.proof_missing` says so.
 - Grants: the press and the passes to `debateai_erasure_runtime`; the two questions about leaving to `debateai_runtime`; the person's own to
-  `debateai_billing_runtime`; the rest to `debateai_rls_all_accounts`.
+  `debateai_billing_runtime`; the export's reader to `debateai_data_export_worker`; the rest to `debateai_rls_all_accounts`.
 - Its behaviour on real rows: `tests/integration/debate-deletion-0295.test.ts`.
 
 Its header declares `-- n1: expand` and `-- n1: keeps-verifier`: new objects only, in a schema the release before never names; no earlier

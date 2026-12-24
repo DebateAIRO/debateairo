@@ -2698,6 +2698,12 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION debate_deletion.take_questions(integer)",
     "EXECUTE ON FUNCTION debate_deletion.live_list_marks(uuid[])",
     "EXECUTE ON FUNCTION debate_deletion.live_debate_marks(uuid[],uuid[])"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.read_data_export(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4759,10 +4765,12 @@ it("discloses exactly 0295's grants and takes none back: no login gets a table, 
     "GRANT EXECUTE ON FUNCTION debate_deletion.overdue(integer) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION debate_deletion.press(uuid,uuid,uuid,uuid,text,integer) TO debateai_erasure_runtime;",
     "GRANT EXECUTE ON FUNCTION debate_deletion.publish_may_go_on(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.read_data_export(uuid,uuid) TO debateai_data_export_worker;",
     "GRANT EXECUTE ON FUNCTION debate_deletion.read_own(uuid,uuid) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION debate_deletion.retire(integer) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION debate_deletion.take_questions(integer) TO debateai_rls_all_accounts;",
     "GRANT USAGE ON SCHEMA debate_deletion TO debateai_billing_runtime;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_data_export_worker;",
     "GRANT USAGE ON SCHEMA debate_deletion TO debateai_erasure_runtime;",
     "GRANT USAGE ON SCHEMA debate_deletion TO debateai_rls_all_accounts;",
     "GRANT USAGE ON SCHEMA debate_deletion TO debateai_runtime;"].sort());
