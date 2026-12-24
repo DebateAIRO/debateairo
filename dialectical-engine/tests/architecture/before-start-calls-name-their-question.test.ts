@@ -94,8 +94,9 @@ it("every place that says which question or dig box a call is for is one of thes
     "apps/api/src/start-step/step.ts checked: entry.tryRef", "apps/api/src/start-step/step.ts listsFor: tryRef",
     "apps/api/src/start-step/step.ts listsFor: tryRef", "apps/api/src/start-step/step.ts listsFor: tryRef"
   ]);
-  // One card's merge, a reading's plan and lists, a combine and a fit, each by the check or menu it was asked with.
+  // A combine on somebody else's public debate, one card's merge, a reading's plan and lists, a combine and a fit, each by the check or menu it was asked with.
   expect(lines(callers)).toEqual([
+    "apps/api/src/start-step/step.ts combineThroughGate: tryRef",
     "apps/api/src/start-step/step.ts mergeAsked: startTryRefOfCheck(deps.key, input.ownerScope, input.check_ref)",
     "apps/api/src/start-step/step.ts listsFor: tryRef", "apps/api/src/start-step/step.ts combine: tryRef",
     "apps/api/src/start-step/step.ts fit: startTryRefOfCheck(deps.key, input.ownerScope, input.check_ref)"
@@ -106,7 +107,7 @@ it("every place that says which question or dig box a call is for is one of thes
     "apps/api/src/start-step/step.ts preparedFor: input.before_start_id === undefined ? newStartTryRef() : startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: input.before_start_id })",
     "apps/api/src/start-step/step.ts combine: asked.kind === \"MENU\" ? startTryRefOfCheck(deps.key, input.ownerScope, asked.check_ref)"
       + " : asked.before_start_id !== undefined ? startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: asked.before_start_id })"
-      + " : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: asked.parent_run_id })"
+      + " : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: digRunId! })"
   ]);
   // The clarifying questions, a dig's brief, the path lists: each records the entry its reader made.
   expect(lines(writers)).toEqual(["apps/api/src/main.ts : entry", "apps/api/src/main.ts : entry", "apps/api/src/main.ts : entry"]);

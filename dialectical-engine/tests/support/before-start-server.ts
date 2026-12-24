@@ -119,6 +119,8 @@ export async function beforeStartServer(options: Readonly<{
     /** The clarifying call's reservation, made on the person's request before the call. */
     reserve?: Parameters<typeof createAskClarify>[0]["reserve"];
   }>;
+  /** Somebody else's public debates, as the routes read them. A dig's points on one go through the gates as a press on it does. */
+  publicTree?: unknown;
   /** What the process before it left: the database, the folder of keys, the key it signed with and its person. */
   from?: Readonly<{ maria: TestHttpIdentity; store: FakeSavedQuestionStore; keys: MemorySavedQuestionKeyStore; key: ReturnType<typeof newStartStepKey> }>;
 }> = {}) {
@@ -175,7 +177,7 @@ export async function beforeStartServer(options: Readonly<{
             asked.push({ kind, line: JSON.stringify(request.spec.material) });
             await answered(kind);
             await gates.sent(provider, model, true);
-          });
+          }, undefined, undefined, input.goes);
         } catch {
           input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: "FAILED", ms: 1 });
           return { kind: "FAILED", code: "TEST_GATE_NOT_ASKED" };
@@ -257,7 +259,9 @@ export async function beforeStartServer(options: Readonly<{
   const api = buildApi({
     application: { readRunAnswer: async () => null, ...money?.application } as unknown as AskApplication,
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
-    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }) },
+    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }),
+      ...(options.publicTree === undefined ? {} : { readRoom: async () => ({ planId: null, newStarts: account.room ? "OPEN" : "BLOCKED_UNTIL_RESET" }) }) },
+    ...(options.publicTree === undefined ? {} : { publicTree: options.publicTree, publicDigGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)) }),
     questionCheck: { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
     activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)),
