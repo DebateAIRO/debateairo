@@ -574,7 +574,8 @@ describe("tick and link: who asks an AI, and what the bar says before the press"
 
   it("only one company's AIs can be reached: the joined path was written once, \"Start with one company\" sends the same paths again, and a changed list drops the notice", async () => {
     const notice = (): HTMLElement | null => host!.querySelector("[data-one-company-notice='ask']");
-    server.createDebate.mockRejectedValueOnce(ONE_COMPANY());
+    // The refusal comes over the network, so the joined words the page wrote just before it are on the page by then.
+    server.createDebate.mockImplementationOnce(async () => { await new Promise((done) => { setTimeout(done, 0); }); throw ONE_COMPANY(); });
     await toStepTwo();
     await toReady();
     await link("kp01", "kp02");
