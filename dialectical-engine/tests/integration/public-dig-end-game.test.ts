@@ -18,7 +18,7 @@ import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek, type CryptoEnvelope
 } from "../../packages/crypto/src/index.js";
 import {
-  PostgresDigAttemptRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository,
+  PostgresDigAttemptRunnerRepository, PostgresDigCheckRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository,
   PostgresPublicFlagRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository, PostgresPublicationRepository, PostgresStartPathsStore, 
   configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
 } from "@debateai/db";
@@ -879,6 +879,35 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(await lineOf(who, run)).toBe("KEPT_PRIVATE_BY_REVIEW");
     await act(debate, "REPUBLISH");
     expect(await lineOf(who, run)).toBe("KEPT_PRIVATE_BY_REVIEW");
+  }, 60_000);
+
+  it("a stored version that is not a valid one is never tried again by itself: the digger is told the dig could not be finished, and of the review when staff hide the page first", async () => {
+    const debate = await published();
+    const refusedDig = async () => {
+      const by = world({ title: "A changed butter", items: butterTo("170 g, says Jane Roe"), refuse: "items/0/item" });
+      const { run, who } = await visitorDig(debate, by, { marked: true });
+      expect((await asOwner(who, () => sendDigVersion({ pool: request, ownerRef: who.ownerRef, runId: run, hasRoom: async () => true }, { round: 2, texts: [] }))).kind).toBe("ACCEPTED");
+      return { run, who, by };
+    };
+    const newest = async (run: string) => (await rowsOf("SELECT failure_code FROM identity.path_update WHERE run_id=$1 ORDER BY recorded_at", [run])).at(-1);
+    // The refusal the version answers reads as one that offered nothing, so the version answers no offer.
+    const read = PostgresDigCheckRunnerRepository.prototype.readRounds;
+    const noOffer = vi.spyOn(PostgresDigCheckRunnerRepository.prototype, "readRounds")
+      .mockImplementation(async function (this: PostgresDigCheckRunnerRepository, run) { const rounds = await read.call(this, run); return { ...rounds, verdicts: rounds.verdicts.map((one) => ({ ...one, proposal: null })) }; });
+    try {
+      const one = await refusedDig();
+      await advancePublicDig(one.by.composed.publicTree, one.run);
+      expect(await newest(one.run)).toEqual({ failure_code: "DIG_ROUND_UNREAD" });
+      expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(one.run))!.outcome).toBe("UNAVAILABLE");
+      expect(await lineOf(one.who, one.run)).toBe("NOT_FINISHED");
+      // The row is written, and staff hide the page before the runner settles the dig.
+      const two = await refusedDig();
+      const unsettled = vi.spyOn(PostgresPublicDebateRunnerRepository.prototype, "settleCheck").mockRejectedValue(new Error("stopped"));
+      await advancePublicDig(two.by.composed.publicTree, two.run).finally(() => { unsettled.mockRestore(); });
+      expect(await newest(two.run)).toEqual({ failure_code: "DIG_ROUND_UNREAD" });
+      await act(debate, "HIDE");
+      expect(await lineOf(two.who, two.run)).toBe("KEPT_PRIVATE_BY_REVIEW");
+    } finally { noOffer.mockRestore(); }
   }, 60_000);
 
   /** How many levels above a dig still wait for the page's check. */
