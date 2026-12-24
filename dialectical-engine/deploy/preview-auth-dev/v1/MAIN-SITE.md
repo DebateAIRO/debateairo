@@ -152,7 +152,7 @@ sandbox test, mail, the name, your staff key there (5.7) and the window. The upl
 the step before Start on (part 2). On the upload that brings the OpenAI gate, 1.8b adds its steps to the preparation,
 and part 2 adds OPENAI_ENV after RETIRED_ENV (step 11b) and NANOGPT_OFF after the test debate (step 27a). The gate steps every upload keeps are LUNAROW, before the practice (1.8), and in part 2 (GATES4 before SB3,
 the tools' review at SB4, BEDROCK_ENV after DR1 and the proof and fence steps, then RETIRED_ENV, and GATEREADY,
-GATELIVE, AMAZONROWS and REMOVALSCHECK before your yes). RETIRED_ENV and REMOVALSCHECK are not gate steps: they come
+GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK before your yes). RETIRED_ENV and REMOVALSCHECK are not gate steps: they come
 with the upload that removes the retired steps' settings, and every upload after it keeps them (the release guide's
 "The retired steps' settings and the older grading").
 The Amazon gate is removed: the app has no route to it, and it is taken off the server after the upload that carries
@@ -1031,8 +1031,9 @@ and no new settings version may seat Luna through NanoGPT. So the version this u
 and every check of it asks the OpenAI gate: the gate, with your key and its probe, comes before the practice. The
 release guide's section "The OpenAI gate: the upload that brings it" has the steps' commands; in order:
 
-1. **GATESBEFORE, then piece 1** (server, a quiet hour, your yes): every installed gate on this release's gate code, as
-   part 2, step 3 says, but now, before the practice; then README-openai.md's install step 3a (the eight older units
+1. **GATESBEFORE, then piece 1** (server, a quiet hour, your yes): every gate that is on, on this release's gate code, as
+   part 2, step 3 says (GATESTAND first, its answer written down; a gate that is off is left exactly as it is), but now,
+   before the practice; then README-openai.md's install step 3a (the eight older units
    again, so that they hide the OpenAI gate's folder and GO). Expect step 3a's `active` lines and its eight `1` lines; a
    `0`: stop and ask.
 2. **ALERTLIVE** (server): this release's `alert.mjs` in the live tools folder, so that the OpenAI gate's e-mails go out
@@ -1056,8 +1057,8 @@ release guide's section "The OpenAI gate: the upload that brings it" has the ste
    the debate.
 6. **On the upload day:** piece 1 is done (part 2, step 3); SB3 with `LINEUP="$ART/line-up.json"` (step 5); OPENAI_ENV
    right after RETIRED_ENV (step 11b), expect `9 model addresses, OpenAI's row for Luna last, the OpenAI socket named`
-   twice, then `OPENAI_ENV_DONE`; then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK before your yes
-   (steps 14 to 16b), GATEREADY and GATELIVE reading the OpenAI gate as the fifth.
+   twice, then `OPENAI_ENV_DONE`; then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK before your yes
+   (steps 14 to 16c), GATEREADY and GATELIVE reading the OpenAI gate as the fifth.
 7. **Right after the switch and your test debate:** the release guide's "Taking the NanoGPT gate out of use"
    (NANOGPT_OFF, part 2 step 27a, then the key deleted at NanoGPT). The upload is drained, so no debate runs across the switch, and work of
    an older version taken up later goes on without NanoGPT's Luna (her seat sits out or her runner-up takes it). From then
@@ -1143,10 +1144,15 @@ files for that change, none of them a file the gates run; on this upload the Ope
 gate files (the two under `packages/providers/ops` among them), so the line is not empty and piece 1 applies. It ran
 before the practice, with README-openai.md's step 3a (1.8b): here GATESBEFORE and piece 1 are not run again.
 Before SB3, never later: from SB3 to the end of DR6 only the brakes may run (the order rules). These steps restart the
-gates and run `activate`. Have ready a quiet hour, and your yes for the gates' restarts. Then, in one root shell
+gates and run `activate`. Have ready a quiet hour, and your yes for the gates' restarts.
+
+First run GATESTAND and write its whole answer down (the release guide, "Before any step of piece 1: which gates are on").
+Only a gate that says `state active` takes the steps below. A gate that was switched off says `state halted (last halt:
+operator_stop)`: leave it exactly as it is, because the last step, `activate`, would switch it on again. A gate stopped
+halfway through these steps looks the same, so only your note tells them apart. Then, in one root shell
 (`sudo -i`), as the release guide's piece 1 says:
-- the DeepInfra, Perplexity and NanoGPT gates on this release's gate code: `deploy/preview-gate/v3/README.md`,
-  "Redeploy (2026-10-12)", steps 1 to 6, for each; the Anthropic gate too, except on the upload that switches the step
+- the DeepInfra, Perplexity and NanoGPT gates, each only when it is on, on this release's gate code: `deploy/preview-gate/v3/README.md`,
+  "Redeploy (2026-10-12)", steps 1 to 6, for each of them that is on; the Anthropic gate too, except on the upload that switches the step
   before Start on;
 - on that upload, the Anthropic gate: Redeploy steps 1 to 3, then `README-anthropic.md`'s "V4 start step (2026-11): four calls at once
   and this release's gate code": its step 2 in place of Redeploy step 4 (expect `["claude-haiku-5-5"]`, `4` and `1`),
@@ -1158,18 +1164,20 @@ gates and run `activate`. Have ready a quiet hour, and your yes for the gates' r
   gate README's Redeploy step 4 (the two hashes only) in place of the Anthropic guide's step 2, then that guide's step
   3.
 
-Each gate's `activate` (Redeploy step 6) must show, in its own output, `"provider": "<that gate>"`, `"state":
+The `activate` of every gate that is on (Redeploy step 6) must show, in its own output, `"provider": "<that gate>"`, `"state":
 "active"` and `"window_open": true`. A line with `"status": "refused"` means stop, whatever `status` shows afterwards.
 
 **If the window closes in the middle of piece 1:** open a new root shell and run GATES4 (step 4) first: it says which
-gate is not active, or not on this release's code. Set `G` and `GO` again from the release guide's table of piece 1,
+gate is not active, or not on this release's code. Finish only a gate you wrote down as `state active` before you began;
+without that note, ask. Set `G` and `GO` again from the release guide's table of piece 1,
 and `R` as piece 1 says, then finish that gate's steps. Never paste Redeploy step 1 again: it would copy the half-new
 state as if it were the old one. If you must go back instead ("To go back" in the gate guide), the right copy folder is
 that gate's `/root/preview-archive/redeploy-<time>-<gate folder>` whose time is just before the `halted_at` its
 `status` prints.
 
-**4. GATES4** (the release guide's Amazon section). Expect five lines `<gate>: gate code this release; state active`,
-then `GATES4_DONE`. Go on to SB3 only then. If the upload stops after this step, the running release keeps serving.
+**4. GATES4** (the release guide's Amazon section). Expect `<gate>: gate code this release; state active` for every gate
+that is on, `<gate>: skipped by its own switch (its boot drop-in is not in place)` for one that was switched off, then
+`GATES4_DONE`. Go on to SB3 only then. If the upload stops after this step, the running release keeps serving.
 Its settings activations are refused until this release is uploaded only when piece 1 put the gates on this release's
 gate code; on an upload without piece 1 they work as before, but this upload has one (the OpenAI gate comes in), so
 they are refused from piece 1 on (the release guide's "The way back" in that section). Between here and your yes, look at your mail now and then: a gate that could not start mails you after four
@@ -1364,7 +1372,7 @@ version the old release seals, so a larger number is expected (only the two row 
 configuredProviderSet and providerFamilyMap rows name Amazon's Luna` and `AMAZONROWS_DONE`. On `AMAZONROWS_NOT_DONE` (it names a version and a row key): no yes; ask.
 
 **16b. REMOVALSCHECK** (the release guide's "The retired steps' settings and the older grading", right after
-AMAZONROWS, last before your yes; read-only). It reads the key names of the new runner file against the new runner's
+AMAZONROWS; read-only). It reads the key names of the new runner file against the new runner's
 own list (never a value), and, in the database, that the settings version new debates use has its engine row in force
 and its length row, and that no debate of the older grading waits or runs. Expect `runner-<LABEL>.env: <n> keys; keys
 this release does not know: none; keys it requires that are missing: none; keys named twice: none; lines not of the form
@@ -1373,23 +1381,32 @@ the line that counts the older grading's debates (on 15 December: 6, none waitin
 failed and done counts are for the record only), then `REMOVALSCHECK_DONE`. On `REMOVALSCHECK_NOT_DONE`:
 `BAD (retired-lines)` means run RETIRED_ENV (step 11a), then REMOVALSCHECK again; anything else: no yes; ask.
 
+**16c. LINELOOK** (the release guide's "What Caddy writes about readers", right after REMOVALSCHECK, last before your
+yes; read-only). It reads that Caddy, the web server, still throws away everything it would write, so that nobody's
+address is kept beside the debate they read. Expect `Caddy's lines go to: default discard; servers with an access log:
+0`, then `since Caddy's last start: lines with a reader's address 0, with the edge secret 0`, then the counts for
+everything the journal still keeps, then `old lines: none` and `LINELOOK_DONE`. A line `OLD LINES, the owner decides`
+instead, with days, means older settings wrote readers' addresses once: it does not stop the upload, and what happens
+to those lines is your decision (that section lists the choices). On `LINELOOK_NOT_DONE`: no yes; ask.
+
 **What was tried before the downtime, and what was not.** Read this before your yes. Tried: the practice (on the
 Mac, with billing off: this code's ask and the runner's wiring on the live settings plus this code's next version, the
 new debate-shape row, and the step's calls before Start through the real DeepInfra and Anthropic gates); the Mac check
 (the tools folder, an install and a website build, every database step on an empty database, the production logins'
-roles); SB3's plan, which writes nothing; and PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK, which read
-the new files, the database's shape, the gates as the new API will, the sealed register rows, and the new runner file's
-keys against the new runner's own list. Not tried anywhere: this release's database steps on the real data
+roles); SB3's plan, which writes nothing; and PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK, which read
+the new files, the database's shape, the gates as the new API will, the sealed register rows, the new runner file's
+keys against the new runner's own list, and what Caddy writes. Not tried anywhere: this release's database steps on the real data
 (PRECHECK reads what they need, but a database function changed by hand would still surprise them); the new API's
 start stages (the stage table under step 23); the tools-folder swap (SWAP); the switch; and the pot check of the step
 before Start (does one widest debate fit each gate's daily pot), which runs only at STEPCHECK, after the upload. These meet the server for
 the first time inside the downtime. That is why every downtime step runs detached, and why the repair map exists.
 
-**17. Your yes before DR2.** Give it in the live chat, fresh, right before DR2, and only after `AMAZONROWS_DONE` and
-`REMOVALSCHECK_DONE`. Besides
+**17. Your yes before DR2.** Give it in the live chat, fresh, right before DR2, and only after `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE`
+and `LINELOOK_DONE`. Besides
 what the release guide's yes names (the downtime, the cold copy, the migrations, the publish with its delta hash, and
 the commit with its release key), it names:
-- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`;
+- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`;
+- when LINELOOK printed `OLD LINES`: that you have its numbers and days;
 - the `deltaSha256` you noted (step 6), and, on the upload that switches the step before Start on, that its
   `debateShapePolicy` change switches it on;
 - on the upload that switches the step before Start on, the Anthropic gate's calls at once after piece 1: four (or
@@ -1485,7 +1502,7 @@ and WB4 (its "The way back, side by side"). What the last column names is
 | DR6, the switch refused before it wrote | the switch's line | DR6AGAIN, then fix what it names, when that is a gate service that is not running | DR6 | anything else (a gate's `activate` is no brake) |
 | DR6, the switch `bad`, or its outcome unknown | WB4's first two lines (the release guide) | WB4 with the word `drained`, then DR6TAIL | STEPCHECK, then AFTERDR6 (step 24 on) | WB4 refuses |
 | rbD-A or rbD-B | its log | none | – | always: ask. Never run rbD-B a second time |
-| a second attempt with the same number, after a way back | – | AGAINSAME (before DR2, site up) | PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2 | free space is short; the old release is not the current one |
+| a second attempt with the same number, after a way back | – | AGAINSAME (before DR2, site up) | PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK, a new yes, DR2 | free space is short; the old release is not the current one |
 
 WB4 takes the word `drained` as its argument: save it as the step file and start it with `… /bin/bash
 /root/ms-step.sh drained` at the end of the start line.
@@ -1517,6 +1534,10 @@ INITIALISED 0, RESTORE_REVOKED 0` on every later upload: the new API finds the f
 initialises nothing, and AFTERDR6 asks for `1` only when H11 step 2 ran in this upload. Then `backup timer: active`,
 `old release: RETIRED`, `boot target: the new pair`, the runner's line, then `AFTERDR6_DONE`. On `AFTERDR6_NOT_DONE`:
 ask.
+
+**25a. LINELOOK, once more** (as step 16c). First open a public debate in a browser and close the tab, then wait ten
+seconds. Expect the same lines as before your yes, and `LINELOOK_DONE`. On `LINELOOK_NOT_DONE`: ask at once; the site
+stays up.
 
 **26. The test debate, through the step when it is on.** One debate serves both SB13b and, when the step is on, the
 proof of the step. A team member (or

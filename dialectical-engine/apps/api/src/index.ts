@@ -3020,6 +3020,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   const admissionView = async (): Promise<Omit<AdmissionView, "registerVersion"> & Readonly<{ registerVersion?: number }>> =>
     options.admissionView === undefined ? staticView : options.admissionView();
   /**
+   * Whether the outcome question ("What should the answer give you?") may be asked now: only under settings that write the thing a person asks
+   * for. Under any other the answer would be an ordinary one and nothing would tell the person so, so the question is not asked: the
+   * clarifying call is then the one from before that question, whatever the page asks for. Settings that cannot be read are such settings too.
+   */
+  const outcomeQuestionAsked = async (): Promise<boolean> => {
+    try {
+      return policyWritesEndGame((await admissionView()).debateShapePolicy);
+    } catch {
+      return false;
+    }
+  };
+  /**
    * Addition D24, final fix wave S13: GET /v1/public/ai-providers' one answer, parsed ONCE, here, when the API is built
    * (main.ts builds it at boot): a set the strict schema refuses (an empty name, more than 32 companies) refuses the
    * build loudly and content-free (PUBLIC_AI_PROVIDERS_INVALID), instead of a 500 on every page read.
@@ -5598,13 +5610,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // answered here, before the question check and before anything is charged or sealed: 400 INVALID or TOO_MANY, 409 STALE or NARROWED.
     // Task 36b (spec: "Digs work the same way"): the dig the hand-over reads, own or public, by one rule: its parent's run and its picks.
     // A public dig's parent is the run behind the page (admitPublicDig's, never one the page sends), and its picks are never passed off as
-    // an AI's here: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`. (The picks the
-    // dig keeps for its check after the dig carry the decision below, typedTextsOfPublicDig's.)
+    // an AI's here: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`, and the check before
+    // Start reads them so. (Who wrote them is said once that check has passed, from the decision below, `publicDigStartDecision`'s, which the
+    // picks kept for the check after the dig carry too.)
     // A dig under a place of the person's own private dig reads that dig's own suggestions, as a dig of their own debate does.
     const ownParentOfStart = digParent ?? (heldParent !== null ? ask.parent : undefined);
     const digOfStart = ownParentOfStart !== undefined ? { parentRunId: ownParentOfStart.parent_run_id, picks: ownParentOfStart.picks ?? [], places: ownParentOfStart.places, own: true }
       : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, places: publicAdmission.places, own: false };
     let start: StartHandOverAtAsk | null = null;
+    let startFrom: Parameters<typeof startHandOverOf>[0] | null = null;
     if (owner !== null && (ask.start_check !== undefined || ask.start_paths !== undefined || (digOfStart?.picks.length ?? 0) > 0)) {
       const view = await viewOnce();
       // Where the switch is off nothing runs, so no plan is read for a binding (null: a menu is STALE, the rest is today's ask).
@@ -5617,7 +5631,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         pickAuthors: Object.freeze(await Promise.all(digOfStart.picks.map(async (pick) => digPickAuthorOf(pick,
           pick.suggestion_id === null || !digOfStart.own ? null : await digSuggestionText(owner.ownerRef, digOfStart.parentRunId, pick.suggestion_id))))) });
       try {
-        start = startHandOverOf({ key: options.startStepKey, ownerRef: owner.ownerRef, ask, binding, view, dig, now: new Date() });
+        startFrom = { key: options.startStepKey, ownerRef: owner.ownerRef, ask, binding, view, dig, now: new Date() };
+        start = startHandOverOf(startFrom);
       } catch (error) {
         if (error instanceof TypedDomainError && START_PATHS_REFUSAL_STATUS.has(error.code)) {
           return refusedWith({ status: askRefusalStatus(error.code), body: { error: error.code, message: error.code } });
@@ -5665,7 +5680,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         // passes (the Start then goes on with the ask as sent); the person's pool, read just above, has no timer of its own.
         askedHere = tryRefOfId(owner.ownerRef, extras.beforeStartId) ?? newStartTryRef();
         const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line, madeFor: { tryRef: askedHere },
-          signal: new AbortController().signal, port: reader });
+          signal: new AbortController().signal, port: reader, withOutcome: await outcomeQuestionAsked() });
         if (answer === null || answer.source !== "AI") return null;
         const lines = PurposeLinesSchema.safeParse({ answers: assumedPurposeAnswersOf(answer), ...(answer.harm === true ? { harm: true } : {}) });
         return lines.success ? lines.data : null;
@@ -5782,6 +5797,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : oneViewRewrite !== undefined ? { ...withoutAlternative(outcome), alternative: oneViewRewrite } : withoutAlternative(outcome);
     const answer = fitted === null ? null : answerForOutcome(fitted, asker.edgeCountry, extras.readsTypedTexts === true ? typedTexts : []);
     if (answer !== null) return refusedWith(answer);
+    // The check has passed. On somebody else's public page, a pick Start found to be a suggestion that page offers now, by its id and word for
+    // word, is the AIs' and is handed on as theirs, as on the person's own debate; any other stays the person's. The same paths are read once
+    // more with those authors, so a path joined from such picks says the same.
+    if (start !== null && startFrom !== null && startFrom.dig !== null && digOfStart?.own === false && typed !== null) {
+      const { picks } = typed.decision;
+      const { dig } = startFrom;
+      start = startHandOverOf({ ...startFrom, dig: Object.freeze({ ...dig, pickAuthors: Object.freeze(dig.pickAuthors.map((author, at) =>
+        (picks[at]?.asOffered === true ? "AI_SUGGESTION" as const : author))) }) });
+    }
     // V4 start step, Task 36: `submit` gets the hand-over as its fourth argument, and three arguments without one; the ask keeps its
     // whole `question_line`, as the person sent it. Task 56: the carry-on's dig adds its `carryOn` to the server principal.
     const handOver: readonly [] | readonly [AskStartHandOver] = start === null ? []
@@ -5924,14 +5948,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!mayAsk) return reply.send(none);
     // A pool that cannot be read is treated as empty: nothing is spent that cannot be counted, and the person carries on.
     // A page that came back only hears what is still being written or was just written: it spends nothing, so no pool is read for it.
-    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question, body.data.with_outcome === true) ?? none));
+    // A page that shows the outcome question asks for it; an older page never does. It is asked only under settings that write what it offers
+    // (outcomeQuestionAsked); under any other the page shows the other questions alone.
+    const withOutcome = body.data.with_outcome === true && await outcomeQuestionAsked();
+    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question, withOutcome) ?? none));
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    // Intent first (plan 2026-12-21, Task 3): a page that shows the outcome question asks for it; an older page never does, and its read is today's.
     const reader = options.askClarify!;
     const madeFor = { tryRef: tryRefOfId(asker.ownerRef, body.data.before_start_id) };
-    const answer = AskClarifyResponseSchema.parse(body.data.with_outcome === true ? await reader.read(asker.ownerRef, question, pool.funding, madeFor, earlier, true)
+    const answer = AskClarifyResponseSchema.parse(withOutcome ? await reader.read(asker.ownerRef, question, pool.funding, madeFor, earlier, true)
       : await reader.read(asker.ownerRef, question, pool.funding, madeFor, earlier));
     // An answer given is kept with the question at once, whether or not the page is still there to save it.
     if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });

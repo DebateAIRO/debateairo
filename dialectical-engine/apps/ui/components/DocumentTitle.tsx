@@ -6,7 +6,9 @@ import { OTHER_ACCOUNT_ATTRIBUTE } from "@/lib/otherAccountSign";
 
 const PAGE_HEADING = "#main-content h1, #main-content [role='heading'][aria-level='1']";
 // An open dialog hides the page from screen readers, but the tab is still that page.
-const NOT_THE_PAGE_HEADING = `[hidden], [inert], [aria-hidden='true']:not([${HIDDEN_BY_DIALOG_ATTRIBUTE}])`;
+/** On a part of a page that may not be seen yet (a kept public debate, until it has been read again): the tab does not name it either. */
+export const UNSEEN_ATTRIBUTE = "data-unseen";
+const NOT_THE_PAGE_HEADING = `[hidden], [${UNSEEN_ATTRIBUTE}], [inert], [aria-hidden='true']:not([${HIDDEN_BY_DIALOG_ATTRIBUTE}])`;
 
 /** A page's state word for its tab (V4 wait-f4: "Looking into it", "Ready", "(1) changed"), already in the reader's language. */
 export const TAB_PREFIX_ATTRIBUTE = "data-tab-prefix";
@@ -69,10 +71,11 @@ export function DocumentTitle({ brand }: { brand: string }): null {
       if (pending === 0) pending = window.setTimeout(apply, 0);
     };
     apply();
-    const observer = new MutationObserver(schedule);
+    // What may not be seen is out of the title before anything else runs: a page that is put away runs no timer.
+    const observer = new MutationObserver((changes) => (changes.some((change) => change.attributeName === UNSEEN_ATTRIBUTE) ? apply() : schedule()));
     if (main !== null) {
       observer.observe(main, {
-        childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [TAB_PREFIX_ATTRIBUTE]
+        childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [TAB_PREFIX_ATTRIBUTE, UNSEEN_ATTRIBUTE]
       });
     }
     observer.observe(document.body, { attributes: true, attributeFilter: [OTHER_ACCOUNT_ATTRIBUTE] });

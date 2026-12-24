@@ -2,15 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import type { RunProjection } from "@debateai/contract";
+import { onConversationReset } from "@/components/support/sessionChange";
 import { announce } from "@/components/Toast";
 import { Beam, I } from "@/components/ui/kit";
-import { contractClient, isNotFound } from "@/lib/contractClient";
+import { contractClient, holdsNoSession, isNotFound } from "@/lib/contractClient";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords } from "@/lib/v4/ownWords";
 import { dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "@/lib/v4/runDock";
 import { clockText } from "@/lib/v4/stateWords";
+import { liveLine } from "@/lib/v4/liveLine";
+import { SESSION_ANSWER_LATE_MS } from "@/lib/v4/sessionDoubt";
+import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import { takenBack } from "@/lib/v4/takenBack";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { V4RunMeter } from "./V4RunMeter";
@@ -60,18 +65,43 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
   const [live, setLive] = useState<readonly Live[]>([]);
   const liveRef = useRef<readonly Live[]>([]);
   const [ended, setEnded] = useState<readonly Ended[]>([]);
+  const endedRef = useRef<readonly Ended[]>([]);
+  useEffect(() => { endedRef.current = ended; }, [ended]);
+  const dismiss = useCallback((runId: string): void => setEnded((shown) => shown.filter((each) => each.runId !== runId)), []);
   const [open, setOpen] = useState(false);
   // A tab shown again after the bar stopped reading (nothing ran) reads the list again, as a new page would.
   const [shownAgain, setShownAgain] = useState(0);
+  // Signed out while this page is open: nothing more is asked, until somebody signs in or a new page opens.
+  const [signedOut, setSignedOut] = useState(false);
   const restartKey = `${pathname ?? ""}#${String(shownAgain)}`;
   const listReadFor = useRef<string | null>(null);
+  const endedAlone = useRef<() => void>(() => undefined);
+  // Another session took the last one's place, and its reads are late or failed: the bar is not shown until they say what is theirs.
+  const [doubt, setDoubt] = useState(false);
+  /** What of the bar such reads have still to say; null: nothing. */
+  const unsure = useRef<{ list: boolean; ended: boolean } | null>(null);
+  const late = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sure = useCallback((what: "list" | "ended"): void => {
+    const asked = unsure.current;
+    if (asked === null) return;
+    asked[what] = false;
+    if (asked.list || asked.ended) return;
+    unsure.current = null;
+    clearTimeout(late.current);
+    setDoubt(false);
+  }, []);
+  const refused = (failure: unknown): never => {
+    endedAlone.current();
+    if (unsure.current !== null) setDoubt(true);
+    throw failure;
+  };
 
   const polling = useWaitPolling(async (stillWanted) => {
     const now = Date.now();
     const order = new Map(liveRef.current.map((each) => [each.runId, each.order] as const));
     // At each new page (and when the tab is shown again), the newest rows of the person's list say which debates are still open.
     if (listReadFor.current !== restartKey) {
-      const index = await contractClient.readAnswerIndex(INDEX_ROWS, 0);
+      const index = await contractClient.readAnswerIndex(INDEX_ROWS, 0).catch(refused);
       if (!stillWanted()) return "AGAIN";
       listReadFor.current = restartKey;
       for (const row of index.open_runs) {
@@ -84,7 +114,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
         return { runId, run: await contractClient.readRun(runId) };
       } catch (failure) {
         if (isNotFound(failure)) return { runId, run: null };
-        throw failure;
+        return refused(failure);
       }
     }));
     if (!stillWanted()) return "AGAIN";
@@ -113,6 +143,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     if (here !== undefined && !kept.includes(here)) kept.splice(0, 1, here);
     liveRef.current = kept.sort((a, b) => a.order - b.order);
     setLive(liveRef.current);
+    sure("list");
     if (over.length > 0) {
       setEnded((shown) => [...shown.filter((each) => !over.some((ending) => ending.runId === each.runId)), ...over]);
       // A screen reader hears it once, as the debate's own page says it.
@@ -121,7 +152,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
       }
     }
     return next.length > 0 ? "AGAIN" : "DONE";
-  }, { everyMs: DOCK_POLL_MS, restartKey, needsSession: true });
+  }, { everyMs: DOCK_POLL_MS, restartKey, needsSession: true, enabled: !signedOut });
 
   // Shown again with nothing running: read the list again (while a debate runs, the polling reads at once by itself).
   useEffect(() => {
@@ -132,17 +163,84 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
+  /** A finished debate that is no longer there for whoever holds the session now leaves the bar. */
+  const lookAtEnded = useCallback((): void => {
+    if (holdsNoSession()) return;
+    void Promise.all(endedRef.current.map(({ runId }) => contractClient.readRun(runId).then(() => true, (failure: unknown) => {
+      if (isNotFound(failure)) {
+        dismiss(runId);
+        return true;
+      }
+      endedAlone.current();
+      return false;
+    }))).then((said) => {
+      if (said.every(Boolean)) sure("ended");
+      else if (unsure.current !== null) setDoubt(true);
+    });
+  }, [dismiss, sure]);
+  // Signed out, or somebody else signed in, without a new page: the last person's debates leave the bar at once, and the list is read afresh
+  // for whoever holds the session now. So it is when the browser puts the page away, and when it takes it out again.
+  useEffect(() => {
+    const over = (): void => {
+      unsure.current = null;
+      clearTimeout(late.current);
+      setDoubt(false);
+      liveRef.current = [];
+      setLive([]);
+      setEnded([]);
+      setOpen(false);
+      setSignedOut(holdsNoSession());
+      setShownAgain((count) => count + 1);
+    };
+    const changed = (event: Event | null): void => {
+      if ((event instanceof CustomEvent && (event.detail as { ended?: unknown } | null)?.ended === true) || holdsNoSession()) return over();
+      // A session takes the last one's place. Most often it is the same person's, so what the bar says stays; what is not theirs goes.
+      setSignedOut(false);
+      setShownAgain((count) => count + 1);
+      if (liveRef.current.length > 0 || endedRef.current.length > 0) {
+        if (unsure.current === null) late.current = setTimeout(() => setDoubt(true), SESSION_ANSWER_LATE_MS);
+        unsure.current = { list: true, ended: true };
+      }
+      lookAtEnded();
+    };
+    // Another tab of this browser signed out, or in.
+    const stopHearing = onConversationReset((reason) => { if (reason === "session-change") changed(null); });
+    // A session that ended by itself: no tab says so, a refused line or read does.
+    endedAlone.current = () => {
+      if (holdsNoSession() && (liveRef.current.length > 0 || endedRef.current.length > 0)) over();
+    };
+    const stopWatching = liveLine().onOpenChange(() => queueMicrotask(() => endedAlone.current()));
+    window.addEventListener("debateai:staff-session-ended", changed);
+    window.addEventListener("debateai:session-changed", over);
+    const kept = (event: PageTransitionEvent): void => { if (event.persisted) flushSync(over); };
+    window.addEventListener("pagehide", kept);
+    window.addEventListener("pageshow", kept);
+    return () => {
+      clearTimeout(late.current);
+      stopHearing();
+      stopWatching();
+      endedAlone.current = () => undefined;
+      window.removeEventListener("debateai:staff-session-ended", changed);
+      window.removeEventListener("debateai:session-changed", over);
+      window.removeEventListener("pagehide", kept);
+      window.removeEventListener("pageshow", kept);
+    };
+  }, [lookAtEnded]);
+  // A debate that ended stays on the bar until it is pressed or closed: one deleted meanwhile, on any page, leaves it too.
+  const endedReadAt = ended.reduce((oldest, each) => Math.min(oldest, each.at ?? oldest), Number.POSITIVE_INFINITY);
+  useLiveChanges(ended.length === 0 || signedOut ? null : { list: true, readAt: Number.isFinite(endedReadAt) ? endedReadAt : 0 }, lookAtEnded);
+
   // A new page closes the opened bar.
   useEffect(() => {
     setOpen(false);
+    setSignedOut(false);
   }, [pathname]);
 
   const shownEnded = ended.filter((each) => each.runId !== own);
-  const dismiss = (runId: string): void => setEnded((shown) => shown.filter((each) => each.runId !== runId));
 
   // The bar's real height at rest, as the page's bottom room: the page's last line and the Help button sit above it.
   const dock = useRef<HTMLDivElement | null>(null);
-  const anything = live.length > 0 || shownEnded.length > 0;
+  const anything = !doubt && (live.length > 0 || shownEnded.length > 0);
   useEffect(() => {
     const element = dock.current;
     const root = document.documentElement;

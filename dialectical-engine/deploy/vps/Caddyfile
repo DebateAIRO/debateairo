@@ -34,6 +34,23 @@
 {
 	email {$DEBATEAI_ACME_EMAIL}
 	admin off
+
+	# There is no access log, but Caddy writes a line with the whole request in it each time an answer is cut short or no
+	# website answers, and an open page's live line is cut whenever its reader closes the tab. Left as it is, that line
+	# joins the reader's address with the debate, and shows the edge secret in clear. So from every line the reader's
+	# address and all headers are left out (among them the edge secret, X-Forwarded-For, the live line's token and the
+	# Referer), and in the request's path every id and every long token is written as "-", and so is the query. What stays
+	# is what a fault needs: when, which kind of page, which slot, after how long, the status and the error.
+	log default {
+		format filter {
+			request>uri regexp `[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}|[A-Za-z0-9_-]{40,}|\?.*` -
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>headers delete
+			wrap json
+		}
+	}
 }
 
 # The one proxy, imported by the public site and by the loopback check site below.

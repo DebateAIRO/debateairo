@@ -97,6 +97,8 @@ function digShareKey(entry: DigUndoEntry): string {
  */
 export function digNoteLabel(entry: DigUndoEntry, catalog: MessageCatalog, locale: string,
   several?: Readonly<{ more: number; percent: number | null }>): ReactNode {
+  // Its debate left the page: nothing of it is named.
+  if (entry.debateGone === true) return null;
   const { target, mode } = entry.dig;
   const more = several?.more ?? digTargetQuestions(target).length - 1;
   const percent = several === undefined ? entry.sharePercent : several.percent;
@@ -283,17 +285,22 @@ function useNarrow(): boolean {
  * dig-d3 A: the site-wide holder, in app/debates/layout.tsx. On a V4 page that does not draw the notes itself (the report,
  * the ask page, a page loading), the waiting digs keep their note and their Undo, bottom-left on a computer.
  */
-export function V4DigUndoHost(props: Readonly<{ catalog: MessageCatalog; locale: string }>) {
+export function V4DigUndoHost(props: Readonly<{ catalog: MessageCatalog; locale: string;
+  /** A line of the page's own, in the same place above the notes, so that the two never cover each other. */
+  above?: ReactNode }>) {
   const entries = useDigUndo();
   const claimed = useDigNotesClaimed();
   const narrow = useNarrow();
   // V4C-12 (keyboard audit 2026-11-12): the note is fixed at the window's foot; its real height is the window's room there.
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   useRoomVariable(host, "--v4-undo-room");
-  if (claimed || entries.length === 0) return null;
+  const above = props.above ?? null;
+  const notes = !claimed && entries.length > 0;
+  if (above === null && !notes) return null;
   return (
-    <div className="mp-sHost m4UndoHost" ref={setHost}>
-      <V4DigNotes entries={entries} catalog={props.catalog} locale={props.locale} narrow={narrow} />
+    <div className={`mp-sHost m4UndoHost${above === null ? "" : " stack g8"}`} ref={setHost}>
+      {above}
+      {notes ? <V4DigNotes entries={entries} catalog={props.catalog} locale={props.locale} narrow={narrow} /> : null}
     </div>
   );
 }

@@ -10,10 +10,12 @@ import { CouldNotLoadRetry } from "./CouldNotLoad";
 import { MadeByNewerRelease } from "./MadeByNewerRelease";
 import { PublicDebatePageClient } from "./PublicDebatePageClient";
 import { PublicPageNote } from "./PublicPageNote";
+import { UnderReviewNote } from "./UnderReviewNote";
 import { isLocale, LOCALE_COOKIE } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
+import { LIVE_TOKEN_HEADER } from "@/lib/v4/liveTokenHeader";
 import { privateCopyOnInWebsite } from "@/lib/v4/privateCopySwitch";
 
 export const dynamic = "force-dynamic";
@@ -43,8 +45,13 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
   ]);
   let debate;
   const timeout = AbortSignal.timeout(PUBLIC_READ_TIMEOUT_MS);
-  const timedFetch: typeof fetch = (input, init) =>
-    fetch(input, { ...init, signal: init?.signal === undefined || init.signal === null ? timeout : AbortSignal.any([init.signal, timeout]) });
+  // What the read stands for: the open page's live line starts from it, so a change made while the page travels is not missed.
+  let liveToken: string | null = null;
+  const timedFetch: typeof fetch = async (input, init) => {
+    const response = await fetch(input, { ...init, signal: init?.signal === undefined || init.signal === null ? timeout : AbortSignal.any([init.signal, timeout]) });
+    liveToken = response.headers.get(LIVE_TOKEN_HEADER);
+    return response;
+  };
   try {
     // DL3-F1: the public-read budget is per visitor; without the stamped address every
     // server-rendered read would count against one bucket shared by all visitors.
@@ -62,7 +69,7 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
     // Decision 33: hidden while it is reviewed. One plain line, nothing of the debate, and no search engine keeps it.
     // public-f8: both inside the normal header, with the ways on.
     if (failure instanceof ContractHttpError && failure.serverCode === "DEBATE_UNDER_REVIEW") {
-      return <PublicPageNote kind="under-review" v4Catalog={v4Catalog} line={t(v4Catalog, "v4.public.underReview")} signedIn={signedIn} />;
+      return <UnderReviewNote drawing={{ public_ref: id }} v4Catalog={v4Catalog} signedIn={signedIn} />;
     }
     if (failure instanceof ContractHttpError
       && (failure.serverCode === MADE_BY_NEWER_RELEASE || failure.code === "INVALID_RESPONSE")) {
@@ -86,6 +93,7 @@ export default async function PublicDebatePage({ params }: { params: Promise<{ i
   return (
     <PublicDebatePageClient
       debate={debate}
+      liveToken={liveToken}
       locale={locale}
       storyLocale={storyLocale}
       storyCatalog={storyCatalog}
