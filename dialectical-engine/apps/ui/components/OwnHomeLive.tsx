@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { ContractHttpError } from "@debateai/contract";
 import { contractClient, heldSessionCookie, holdsNoSession, validateSession } from "@/lib/contractClient";
 import { boundedRead } from "@/lib/v4/digPageChange";
@@ -54,10 +54,25 @@ export const DRAW_AGAIN_MS = 5_000;
 /** up to this. */
 export const DRAW_AGAIN_LONGEST_MS = 60_000;
 
+/** A new drawing the list asked for that is not in after this long is asked for again later. */
+const DRAWN_WITHIN_MS = 10_000;
+
+const LOOK_AGAIN_MS = 100;
+/**
+ * While a new drawing is on its way. Right after Back it happens that the server's page is in and React does not notice, so it is drawn only
+ * with the next change of anything on the page, seconds later. A change of nothing, a few times a second, makes it look.
+ */
+function useNoticed(onItsWay: boolean): void {
+  const [, look] = useState(0);
+  useEffect(() => {
+    if (!onItsWay) return undefined;
+    const timer = setInterval(() => look((times) => times + 1), LOOK_AGAIN_MS);
+    return () => clearInterval(timer);
+  }, [onItsWay]);
+}
+
 /** Asks for a new drawing for as long as one is needed. */
-function useDrawnAnew(needed: boolean, name: string, redrawing: boolean, redraw: () => void): void {
-  const busy = useRef(redrawing);
-  useEffect(() => { busy.current = redrawing; });
+function useDrawnAnew(needed: boolean, name: string, redraw: () => void): void {
   // Counted over the drawings: a server that keeps drawing what is not wanted is asked ever more rarely.
   const asked = useRef(0);
   useEffect(() => {
@@ -70,7 +85,7 @@ function useDrawnAnew(needed: boolean, name: string, redrawing: boolean, redraw:
       timer = setTimeout(ask, Math.min(DRAW_AGAIN_LONGEST_MS, DRAW_AGAIN_MS * 2 ** (asked.current - 1)));
     };
     const ask = (): void => {
-      if (!busy.current && document.visibilityState !== "hidden") redraw();
+      if (document.visibilityState !== "hidden") redraw();
       asked.current += 1;
       plan();
     };
@@ -83,8 +98,7 @@ function useDrawnAnew(needed: boolean, name: string, redrawing: boolean, redraw:
 export function OwnHomeSession({ drawing, loadingText, children }: Readonly<{ drawing: HomeDrawing; loadingText: string; children: ReactNode }>) {
   const { name, confirmed } = drawing;
   const { refresh } = useRouter();
-  const [redrawing, startRedraw] = useTransition();
-  const redraw = useCallback((): void => startRedraw(() => refresh()), [refresh]);
+  const redraw = useCallback((): void => startTransition(() => refresh()), [refresh]);
   const { away, times } = usePutAway();
   const [now, setNow] = useState(() => ({ name, sight: sightOf(drawing) }));
   /** The drawing, and the time the page was taken out, for which the list may be seen. */
@@ -110,7 +124,8 @@ export function OwnHomeSession({ drawing, loadingText, children }: Readonly<{ dr
   useBrowserLayoutEffect(() => rememberDrawn(name), [name]);
   // Signed in once more on the page they had left, or on one that said the session could not be confirmed: it is drawn as it is now.
   const needed = left || now.sight === "ANOTHERS" || (signedIn === true && (out || !confirmed));
-  useDrawnAnew(needed, name, redrawing, redraw);
+  useDrawnAnew(needed, name, redraw);
+  useNoticed(needed);
   const list = out && signedIn !== true ? "OUT" : away || doubt || needed ? "WAIT" : seen?.name === name && seen.times === times ? "THEIRS" : "LATER";
   const own = useMemo<OwnHome>(() => ({ list, shown: { name, times }, readSays: setSeen }), [list, name, times]);
   return (
@@ -142,6 +157,7 @@ export function OwnHomeList({ mark, signedOutText, loadingText, children }: Read
     drawn.current = null;
   }, [redrawing]);
   useEffect(() => () => drawn.current?.(), []);
+  useNoticed(redrawing);
   const [readAt, setReadAt] = useState(0);
   const readNews = async (): Promise<LiveRedraw> => {
     if (holdsNoSession()) return NEVER_DRAWN;
@@ -164,6 +180,7 @@ export function OwnHomeList({ mark, signedOutText, loadingText, children }: Read
       drawn.current?.();
       drawn.current = done;
       startRedraw(() => refresh());
+      setTimeout(done, DRAWN_WITHIN_MS);
     });
     return newest.current === shown.name ? NOT_DRAWN : { kind: "DRAWN" };
   };

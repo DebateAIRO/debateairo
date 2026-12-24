@@ -343,6 +343,21 @@ describe("who is signed in", () => {
     for (const text of texts()) expect(text).not.toContain("1 total");
   });
 
+  it("Back, and somebody else signs in while the last person's list is being read: that answer brings nothing of it back", async () => {
+    await elsewhere();
+    const hers = structuredClone(serverIndex);
+    let answer: () => void = () => undefined;
+    lane.readAnswerIndex.mockImplementation(() => new Promise((done) => { answer = () => done(hers); }));
+    await back();
+    await flush();
+    const answers = answer;
+    signIn("b", "bogdan");
+    await act(async () => answers());
+    await flush();
+    expect(listed()).toEqual([]);
+    expect(host.querySelector("b")!.textContent).toBe("");
+  });
+
   it("a drawing of the last person's that was on its way as somebody else signed in is not shown to them", async () => {
     const hers = handOver();
     signIn("b", "bogdan");
@@ -354,6 +369,7 @@ describe("who is signed in", () => {
     await act(async () => drawAgain());
     await flush();
     expect(host.textContent).toBe("Loading…");
+    expect(box()).toBeNull();
     lane.refresh.mockImplementation(() => drawAgain());
     await pass(DRAW_AGAIN_MS);
     await flush();
@@ -425,9 +441,11 @@ describe("who is signed in", () => {
     expect(asked).toHaveBeenCalledTimes(2);
     serverIndex = indexOf([row(70, MARKET)]);
     lane.session = async () => ({ asker_id: "bogdan" });
+    const texts = watched();
     await pass(SESSION_AGAIN_MS);
     await flush();
     expect(listed()).toEqual([MARKET]);
+    for (const text of texts()) expect(text).not.toContain(FERRY);
     expect(host.textContent).not.toContain(TYPED);
   });
 

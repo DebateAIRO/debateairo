@@ -522,6 +522,8 @@ describe("who is signed in", () => {
     await pass(SESSION_ANSWER_LATE_MS);
     nothingOfTheirs();
     signIn("a", "ana");
+    // Nobody has to say again who that is.
+    api.session = () => new Promise(() => undefined);
     await anotherTabSays();
     expect(cards()).toEqual([TRAM, FERRY]);
   });

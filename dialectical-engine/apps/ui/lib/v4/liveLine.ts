@@ -384,7 +384,6 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
     if (line === null) return;
     if (line.alive && Date.now() - line.startedAt >= LIVED_MS) failures = 0;
     const neverHeard = silently && !line.alive;
-    const worked = line.alive;
     close();
     if (end.kind === "SIGNED_OUT") return signedOut();
     if (end.kind === "OVER") {
@@ -405,7 +404,8 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
       planOpen(between(failures === 0 ? RETURN_FIRST_MS[0] : longest / 2, longest));
       failures += 1;
     }
-    planLook(worked ? between(...LOOK_FIRST_MS) : LOOK_EVERY_MS);
+    // Behind a line that never worked a look is ahead already, and keeps its time.
+    planLook(between(...LOOK_FIRST_MS));
   };
 
   const signedOut = (): void => {

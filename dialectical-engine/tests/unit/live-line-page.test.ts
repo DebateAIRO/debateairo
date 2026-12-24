@@ -531,6 +531,16 @@ describe("without a line: the slow look, and not a word", () => {
     expect(looks(server)).toHaveLength(6);
   });
 
+  it("a line that never worked: the first look comes after a minute, as the others", async () => {
+    server.mode = "DOWN";
+    const tab = openTab(server);
+    tab.listen(tab.read());
+    await pass(SETTLE_MS + LOOK_EVERY_MS - 1_000);
+    expect(looks(server)).toHaveLength(0);
+    await pass(2_000);
+    expect(looks(server)).toHaveLength(1);
+  });
+
   it("over the limit, a change made before the first look is told too; a longer wait the server asks for is kept", async () => {
     server.mode = "OVER";
     server.retryAfterSeconds = 3_600;
