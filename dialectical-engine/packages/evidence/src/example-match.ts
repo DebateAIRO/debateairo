@@ -14,7 +14,8 @@ import { findVerbatim } from "./verbatim.js";
  *   Only between two characters of a script written without spaces is a missing space no difference. An emphasis sign between two
  *   letters or digits (`1*80`) may be the text's own, so there it counts.
  * - A find holds whole words and whole amounts: it never begins or ends inside a word (`Salt 2 t` in `Salt 2 tbsp`), and never between two
- *   numbers side by side in one line and cell, for they may be one amount written with a space (`500 g` in `1 500 g`).
+ *   numbers side by side in one line and cell, for they may be one amount written with a space (`500 g` in `1 500 g`, `500` in `R1 500`).
+ *   It never holds one end of a range alone (`15 minutes` in `10 – 15 minutes`).
  * - What is handed back is always the page's own words at that place, never the AI's copy.
  */
 
@@ -203,17 +204,40 @@ function partsAWord(text: string, place: number): boolean {
 /** A token that ends as a number (`1`, `(1`, `1/2`; not `W350`). */
 const TOKEN_ENDS_AS_NUMBER = new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{Nd}.,/⁄٫٬])${NUMBER}(?:[.,/⁄٫٬]?${NUMBER})*$`, "u");
 
+/** Letters with one to three digits behind them, and three digits that open a token: `R1 500` and `CHF12 500` are prices (and `W350 500 g` reads alike). */
+const TOKEN_ENDS_GLUED = /\p{L}\p{M}*\p{Nd}{1,3}$/u;
+const STARTS_WITH_THOUSANDS = /^\p{Nd}{3}(?!\p{Nd})/u;
+
 /** What ends an amount between two numbers: a line break (so also the sign that opens the next line) or a table's bar. */
 const LINE_OR_CELL_END = /[|\n\r\u0085\u2028\u2029]/u;
 
 /**
- * Whether two neighbour tokens of the page may be the parts of one amount written with a space: `1 500`, `1 1/2`, `1 ½`, on one line and
- * in one cell. A find never stops between two such tokens, for the part it leaves out would make it another amount. A number on another
+ * Whether two neighbour tokens of the page may be the parts of one amount written with a space: `1 500`, `R1 500`, `1 1/2`, `1 ½`, on one
+ * line and in one cell. A find never stops between two such tokens, for the part it leaves out would make it another amount. A number on another
  * line or in another cell (`Serves 4` above a list, a numbered row) is no part of it; the cost is an amount the page breaks over two lines.
  */
 const maybeOneAmount = (pageText: string, before: Token | undefined, after: Token | undefined): boolean =>
-  before !== undefined && after !== undefined && TOKEN_ENDS_AS_NUMBER.test(before.text) && STARTS_WITH_NUMBER.test(after.text)
+  before !== undefined && after !== undefined && (TOKEN_ENDS_AS_NUMBER.test(before.text) && STARTS_WITH_NUMBER.test(after.text)
+    || TOKEN_ENDS_GLUED.test(before.text) && STARTS_WITH_THOUSANDS.test(after.text))
   && !LINE_OR_CELL_END.test(pageText.slice(before.end, after.start));
+
+/** A range's dash between its two numbers, with or without spaces, on one line and in one cell; the place looked at is before or after the dash. */
+const SAME_LINE = "[^\\S\\n\\r\\v\\f\\u0085\\u2028\\u2029]*";
+const RANGE_DASH = `${SAME_LINE}[−–—-]${SAME_LINE}`;
+const RANGE_BEFORE = new RegExp(`${NUMBER}${RANGE_DASH}$`, "u");
+const RANGE_AFTER = new RegExp(`^${RANGE_DASH}${NUMBER}`, "u");
+const NUMBER_JUST_BEFORE = new RegExp(`${NUMBER}${SAME_LINE}$`, "u");
+const NUMBER_JUST_AFTER = new RegExp(`^${SAME_LINE}${NUMBER}`, "u");
+/** How far on each side of a place a range is looked for. */
+const RANGE_CHARS = 32;
+
+/** Whether a place parts a range (`10 – 15`): one of its numbers would be left out of the find, and the other read as an amount of its own. */
+function partsARange(text: string, place: number): boolean {
+  const shown = (part: string): string => [...part].filter((character) => !EMPHASIS.test(character) && !UNSEEN.test(character)).join("");
+  const before = shown(text.slice(Math.max(0, place - RANGE_CHARS), place));
+  const after = shown(text.slice(place, place + RANGE_CHARS));
+  return RANGE_BEFORE.test(before) && NUMBER_JUST_AFTER.test(after) || NUMBER_JUST_BEFORE.test(before) && RANGE_AFTER.test(after);
+}
 
 /** The page's words at a place, if they may be used. */
 function used(text: string): ExampleFound {
@@ -229,7 +253,8 @@ export function examplePage(pageText: string): ExamplePage {
   const pageTokens = (): readonly Token[] => read ??= tokensOf(pageText);
   /** Whether the exact check's place holds whole words and whole amounts of the page. */
   const whole = (start: number, end: number): boolean => {
-    if (cutsANumber(pageText, start, end) || partsAWord(pageText, start) || partsAWord(pageText, end)) return false;
+    if (cutsANumber(pageText, start, end) || partsAWord(pageText, start) || partsAWord(pageText, end)
+      || partsARange(pageText, start) || partsARange(pageText, end)) return false;
     const page = pageTokens();
     // The tokens the place touches; a token it holds only a part of (`45` of `45.`) goes on without a space, so it is no amount's part.
     const touched = page.findIndex((token) => token.end > start);
@@ -246,8 +271,11 @@ export function examplePage(pageText: string): ExamplePage {
       const exact = findVerbatim(pageText, example);
       if (exact !== null && whole(exact.start, exact.end)) return used(exact.text);
       const page = pageTokens();
-      const first = runOf(page, sought, (from) =>
-        !maybeOneAmount(pageText, page[from - 1], page[from]) && !maybeOneAmount(pageText, page[from + sought.length - 1], page[from + sought.length]));
+      const first = runOf(page, sought, (from) => {
+        const last = from + sought.length - 1;
+        return !maybeOneAmount(pageText, page[from - 1], page[from]) && !maybeOneAmount(pageText, page[last], page[last + 1])
+          && !partsARange(pageText, page[from]!.start) && !partsARange(pageText, page[last]!.end);
+      });
       return first < 0 ? NOT_ON_PAGE : used(pageText.slice(page[first]!.start, page[first + sought.length - 1]!.end));
     }
   });

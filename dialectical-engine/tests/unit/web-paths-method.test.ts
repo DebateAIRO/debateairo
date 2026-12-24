@@ -499,6 +499,22 @@ describe("intent first, part 2, Task 3: a result debate's paths ask the result p
       }
     });
 
+    it("the wish reaches a page reader as one line: line breaks and runs of spaces become one space, and nothing else changes", async () => {
+      const wishOf = async (mode: Partial<WebStepPathsMode>) => {
+        const wishes = new Set(readersOf((await run(mode)).bodies).map((body) => fieldOf(body, "wanted")));
+        expect(wishes.size).toBe(1);
+        return [...wishes][0];
+      };
+      // A wish posted with line breaks, and a corrected page's question of several lines.
+      expect(await wishOf({ ...FIRST, wanted: "A plan of the second line:\r\n\r\n - every stop,\n - its   cost.\u2028And its date." }))
+        .toBe("A plan of the second line: - every stop, - its cost. And its date.");
+      expect(await wishOf({ ...DIG, wanted: `${LINE}\nAnd  the cost?` })).toBe(`${Q} In the north. And the cost?`);
+      // An ordinary line is sent as it is stored, its signs and its one hard space with it.
+      for (const wanted of [WANTED, "Un plan, 1\u00A0500 m, cu „stații” — și cost\tpe an."]) expect(await wishOf({ ...FIRST, wanted })).toBe(wanted);
+      const [one, lines] = [await run(FIRST), await run({ ...FIRST, wanted: WANTED.replaceAll(" ", "\n") })];
+      expect(canonical(lines.bodies)).toEqual(canonical(one.bodies));
+    });
+
     it("on Free, and with the web switched off, a run with a role reads no page: nobody is asked, nothing is searched, nothing is opened", async () => {
       for (const mode of [FIRST, DIG]) {
         for (const [overrides, status] of [[{ planId: "FREE" as const }, "NOT_ON_PLAN"], [{ webSwitchedOn: false }, "SWITCHED_OFF"]] as const) {

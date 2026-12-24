@@ -576,14 +576,17 @@ type StepReaders = Readonly<{ readAll: PromptContract; readTop: PromptContract; 
 const RESULT_READERS: StepReaders = Object.freeze({
   readAll: WEB_READ_ALL_RESULT_PROMPT_CONTRACT, readTop: WEB_READ_TOP_RESULT_PROMPT_CONTRACT });
 
+/** A wish as ONE line, as the page readers are told it ("a line saying what that is"): a line break or a run of spaces is one space, nothing else changes. */
+const onOneLine = (wish: string): string => wish.replace(/[\s\u0085]{2,}|[\n\r\v\f\u0085\u2028\u2029]/gu, " ");
+
 /**
  * Which page readers a path debate's step asks (the end game, stage 2, Task 27): a run with a role in the person's answer, a dig among them,
- * asks the readers that copy complete examples and sends them its wish as it is stored, the one thing they are told beside what every
+ * asks the readers that copy complete examples and sends them its wish as it is stored, on one line, the one thing they are told beside what every
  * reader reads. Without a role, or with a blank wish, a first debate that asked for a thing keeps its readers and every other run today's (null).
  */
 function stepReadersOf(paths: WebStepPathsMode, result: boolean): StepReaders | null {
   if (paths.role !== undefined && paths.wanted !== undefined && paths.wanted.trim() !== "") {
-    return Object.freeze({ readAll: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, readTop: WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, wanted: paths.wanted });
+    return Object.freeze({ readAll: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, readTop: WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, wanted: onOneLine(paths.wanted) });
   }
   return result ? RESULT_READERS : null;
 }

@@ -149,6 +149,51 @@ describe("an exact find never begins or ends inside a word, and an amount never 
   });
 });
 
+describe("a range and a price written with its currency's letters are one amount (Task 27a, minor 7)", () => {
+  it("a find never holds only one end of a range, whichever dash and spaces it is written with", () => {
+    for (const dash of ["–", "-", "—", "−", "**–**"]) {
+      for (const [open, close] of [[" ", " "], ["\u00A0", "\u202F"], [" ", ""], ["", " "]] as const) {
+        const range = `10${open}${dash}${close}15`;
+        for (const page of [`Bake ${range} minutes`, `| Bake | ${range} minutes |`]) {
+          for (const copy of ["15 minutes", "Bake 10", `${dash} 15 minutes`]) expect(findExample(page, copy), `${page} / ${copy}`).toEqual(NOT_ON_PAGE);
+          expect(kindOf(page, `Bake ${range} minutes`), page).toBe("FOUND");
+        }
+      }
+    }
+    // Fractions are ends of a range too.
+    expect(findExample("Use 1 – ½ cup milk", "½ cup milk")).toEqual(NOT_ON_PAGE);
+    expect(findExample("Use ½ – 1 cup milk", "Use ½")).toEqual(NOT_ON_PAGE);
+  });
+
+  it("a dash after words, on another line or in another cell makes no range", () => {
+    expect(kindOf("Dough – 500 g flour, 180 g butter", "500 g flour, 180 g butter")).toBe("FOUND");
+    expect(kindOf("Butter 180 g – 9 g salt", "Butter 180 g")).toBe("FOUND");
+    expect(kindOf("Serves 4\n- 500 g flour\n- 180 g butter", "500 g flour\n180 g butter")).toBe("FOUND");
+    expect(kindOf("Serves 4\n– 500 g flour", "500 g flour")).toBe("FOUND");
+    expect(kindOf("| 4 | - | 500 g flour |", "500 g flour")).toBe("FOUND");
+    expect(kindOf("Bake 10 – 15 minutes, or 15 minutes with a fan", "15 minutes with a fan")).toBe("FOUND");
+  });
+
+  it("the thousands of an amount glued to letters are never left behind, nor taken alone", () => {
+    for (const [page, copy] of [["Dress R1 500 or less", "500 or less"], ["CHF1 500", "500"], ["| Price | CHF12 500 |", "500"], ["RON1\u202F500.50 a night", "500.50 a night"],
+      ["Dress R1 500", "Dress R1"], ["| Price | CHF1 500 |", "Price CHF1"], ["Rent €1 500", "500"]] as const) {
+      expect(findExample(page, copy), `${page} / ${copy}`).toEqual(NOT_ON_PAGE);
+    }
+    expect(kindOf("Dress R1 500 or less", "Dress R1 500 or less")).toBe("FOUND");
+  });
+
+  it("letters and digits before something that is no group of thousands stay a name", () => {
+    expect(kindOf("Vitamin B12 50 mg", "50 mg")).toBe("FOUND");
+    expect(kindOf("Bus M4 1200 m", "1200 m")).toBe("FOUND");
+    expect(kindOf("Flour W3500 500 g", "500 g")).toBe("FOUND");
+    expect(kindOf("| W350 | 500 g |", "500 g")).toBe("FOUND");
+    expect(kindOf("Flour W350\n500 g", "500 g")).toBe("FOUND");
+    // The cost: a flour's strength before an amount of three digits reads as `R1 500` does.
+    expect(findExample("Flour W350 500 g", "500 g")).toEqual(NOT_ON_PAGE);
+    expect(kindOf("Flour W350 500 g", "Flour W350 500 g")).toBe("FOUND");
+  });
+});
+
 describe("spaces that carry no meaning in some scripts, and signs nobody sees", () => {
   it("a missing space is no difference only between two characters of Han, kana, Thai, Lao, Khmer or Myanmar", () => {
     expect(kindOf("黄油 180 克", "黄油180克")).toBe("NOT_READ");
