@@ -102,6 +102,7 @@ import {
 import { ranOnFree, researchedWaiting } from "@/lib/v4/web";
 import { V4MakePublic, type MadePublicBecause } from "@/components/v4/V4MakePublic";
 import { V4DeletePrivate } from "@/components/v4/V4DeletePrivate";
+import { afterCodesCard } from "@/lib/codesCardLater";
 import { DELETED_NEWS_KEY, allMapsDeletedHref, type DeletedNews } from "@/lib/v4/allMaps";
 import { contributionDeletable, digApartOf, publicDigHref, readDigListFacts, readPublicDigPage, type DigApart, type DigListFacts }
   from "@/lib/v4/digApart";
@@ -1385,9 +1386,8 @@ function V4Debate({
   // A private debate the owner deleted here: none of it is drawn again, and the page replaces itself with the person's list, so neither
   // memory nor Back brings the deleted debate back on screen.
   const [deletedHere, setDeletedHere] = useState<DeletedNews | null>(null);
-  useEffect(() => {
-    if (deletedHere !== null) leavePage(allMapsDeletedHref(deletedHere));
-  }, [deletedHere, leavePage]);
+  // The page leaves by itself, so a recovery-codes card owed from a sign-in made during the delete is shown first (lib/codesCardLater.ts).
+  useEffect(() => (deletedHere === null ? undefined : afterCodesCard(() => leavePage(allMapsDeletedHref(deletedHere)))), [deletedHere, leavePage]);
   // A dig refused because this map of a public debate is out of date reads what it shows of that debate again (`readMapAgain` below).
   const [publicRound, setPublicRound] = useState(0);
   const [stageRound, setStageRound] = useState(0);

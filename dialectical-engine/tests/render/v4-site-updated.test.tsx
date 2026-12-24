@@ -100,6 +100,7 @@ import { startKeptOf, type V4StartKept } from "../../apps/ui/lib/v4/startKept.js
 import { useAskClarify } from "../../apps/ui/lib/v4/useAskClarify.js";
 import { useStartPaths, type V4StartCardState } from "../../apps/ui/lib/v4/useStartPaths.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { joinedTitles, pathCount, pickBox, rowTexts } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -113,7 +114,7 @@ const BILLING = messages("billing");
 
 const Q = START_FIXTURE_QUESTION;
 const RELOAD_LINE = "Reloading this page reads your question again.";
-const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
+const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Untick paths or link some together until 5 are left.";
 const AI = { source: "AI", questions: [{ text: "Which region?", answers: ["The north.", "The south."] }] } as const satisfies AskClarifyResponse;
 
 /** Made-up shares of today for 1..7 paths. */
@@ -242,7 +243,6 @@ const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElemen
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 /** Nothing on the page may ask the person to reload it. */
 const asksForReload = (): boolean => /\breload/iu.test(host!.textContent ?? "");
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
@@ -267,10 +267,9 @@ async function toReady(): Promise<void> {
   await settle();
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
-  await click(remove!);
+/** Untick a path, or tick it again. */
+async function toggle(key: string): Promise<void> {
+  await click(pickBox(key));
 }
 
 describe("the room is read again while the page is open; the person is never asked to reload", () => {
@@ -304,7 +303,7 @@ describe("the room is read again while the page is open; the person is never ask
     server.roomAnswer = serving(32);
     await wait(SITE_VERSION_POLL_MS);
     expect(asksForReload()).toBe(false);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(1);
     expect(server.asked).toEqual([Q]);
@@ -329,10 +328,10 @@ describe("the room is read again while the page is open; the person is never ask
     await mount();
     await click(nextButton());
     await toReady();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
     await focusWindow();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(startButton().disabled).toBe(false);
     await press(startButton());
     expect((lane()!.startPaths as { paths: unknown[] }).paths).toHaveLength(5);
@@ -369,10 +368,9 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     await mount(kept);
     expect(onStepTwo()).toBe(true);
     expect(box().value).toBe(`${Q}\n\nWhich region? The north.`);
-    expect(rows()).toHaveLength(5);
-    const titles = rows().map((row) => row.textContent ?? "");
-    expect(titles.filter((text) => text.includes("Hard weeks and using less") && text.includes("combined by you"))).toHaveLength(1);
-    expect(titles.filter((text) => text.includes("Fish in the Danube") && text.includes("added by you"))).toHaveLength(1);
+    expect(pathCount()).toBe(5);
+    expect(joinedTitles()).toEqual(["Hard weeks and using less"]);
+    expect(rowTexts().filter((text) => text.includes("Fish in the Danube") && text.includes("added by you"))).toHaveLength(1);
     expect(buttonNamed("The north.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(buttonNamed("The south.", host!)!.getAttribute("aria-pressed")).toBe("false");
     expect(server.asked).toEqual([]);
@@ -410,12 +408,12 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
       start_step: { lists: "ON", widths: { options: [3, 5], default: 5 }, share_by_paths: [4, 6, 8, 10, 12] } }));
     const seven = pathPlanFromMenu(NUCLEAR_MENU, 7, false);
     await mount(keptOf(seven));
-    expect(rows()).toHaveLength(7);
+    expect(pathCount()).toBe(7);
     expect(textCount(NARROWED_5)).toBe(1);
     expect(startButton().disabled).toBe(true);
-    await removePath(7);
+    await toggle("kp07");
     expect(startButton().disabled).toBe(true);
-    await removePath(6);
+    await toggle("kp06");
     expect(textCount(NARROWED_5)).toBe(0);
     expect(startButton().disabled).toBe(false);
     expect(asksForReload()).toBe(false);
