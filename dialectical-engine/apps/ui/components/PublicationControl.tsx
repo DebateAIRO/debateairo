@@ -14,6 +14,8 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { AgreeBox, PublicationReviewPanel, TwoStep, splitAtDash, splitFirstSentence, warningParts } from "@/components/PublicationReviewPanel";
 import { useDialogSurface } from "@/components/dialogSurface";
 import { publishDebate } from "@/lib/publication/publishDebate";
+import { deleteEndingLine, type DeleteEndings } from "@/lib/v4/deleteEndings";
+import { deleteRun } from "@/lib/v4/deleteRun";
 import { Facts, Note, State, Tile, cx, type IconName, type TileKind } from "@/components/ui/kit";
 
 type Visibility = Readonly<{
@@ -25,7 +27,7 @@ type Visibility = Readonly<{
 
 export type PrivateDeletionStatus="PENDING"|"CLEANED";
 type PublicationControlClient=Pick<ContractClient,
-  "readRunVisibility"|"readPublicationReview"|"requestPublicationReview"|"publishRun"|"deletePrivateDebate"
+  "readRunVisibility"|"readPublicationReview"|"requestPublicationReview"|"publishRun"|"deletePrivateDebate"|"readDebateDeletion"
 > & SecurityConfirmationClient;
 
 /** "Private — only your account can read this debate." as the design draws it: a bold "Private:" and the rest. */
@@ -53,12 +55,6 @@ function DeleteDialog({ titleId, onClose, children }: { titleId: string; onClose
  * refusal) it is what the person is dealing with, so it takes the crest and the two lights. It closes the page as a
  * normal section: it is no longer pinned to the window's foot.
  */
-/**
- * The Delete's plain endings for a refusal the server states before anything is deleted (migration 0248): a dig that cannot be
- * deleted here, and a check of that rule that could not be read just now. Sentences in the reader's language, from the page's server.
- */
-export type DeleteEndings = Readonly<{ notDeletable: string; notChecked: string }>;
-
 export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,client=contractClient,catalog=publicEnglish,freePlanNotice=null,deleteEndings }: {
   readonly runId:string;
   readonly onPrivateDeletion?:(status:PrivateDeletionStatus)=>void;
@@ -88,6 +84,11 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
   const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
   const [deletePending, setDeletePending] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const cardRef = useRef<HTMLElement>(null);
   // Every control here swaps itself out (Publish… → its form → the public status, Delete… → its dialog, the security
   // check's Cancel): after the swap, focus moves to what `focusNext` names, else to the card's heading (the dialog's
@@ -190,6 +191,8 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
         setAction(null);
         setConfirming(null);
         setAcknowledged(false);
+      } else if (outcome.kind === "DELETED" && deleteEndings !== undefined) {
+        say(deleteEndings.cannotPublish, "tell");
       } else if (outcome.kind === "CHECK_UNAVAILABLE") {
         say(t(catalog, "public.publication.contentCheck.unavailable"), "bad");
       } else if (outcome.kind === "UNKNOWN" || outcome.kind === "PUBLISHING_UNAVAILABLE") {
@@ -214,37 +217,26 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
   async function deleteConfirmed(result:ConfirmedSecurityAction):Promise<void> {
     if(!deleteAcknowledged||visibility?.state!=='PRIVATE')return;
     setBusy(true);setMessage(null);setStatement(null);
-    try {
-      const grant=result.step_up_grant;
-      const { status } = await client.deletePrivateDebate(runId, grant.token);
+    // The site keeps the request and finishes it by itself; the page hands it over and asks what became of it (lib/v4/deleteRun.ts).
+    const end=await deleteRun({ client,runId,token:result.step_up_grant.token,confirmedAtMs:Date.now(),wanted:()=>mounted.current,
+      onTrouble:(trouble)=>{ if(deleteEndings!==undefined)say(trouble==="LOST"?deleteEndings.lost:deleteEndings.notKept,"tell"); } });
+    if(end==="STOPPED")return;
+    setBusy(false);
+    if (end === "DELETED" || end === "KEPT") {
+      const status = end === "DELETED" ? "CLEANED" as const : "PENDING" as const;
       setConfirming(null);
       setDeleteAcknowledged(false);
       setDeleteOpen(false);
-      // Deleted: the tombstone's heading; pending: the disabled "Deletion pending" falls back to the card's heading.
+      // Deleted: the tombstone's heading; being finished: the disabled "Deletion pending" falls back to the card's heading.
       focusNext.current = () => deleteToggle.current;
       setDeleted(status === "CLEANED");
       setDeletePending(status === "PENDING");
       onPrivateDeletion?.(status);
-      say(status === "CLEANED"
-        ? t(catalog, "public.publication.deletedCleaned")
-        : t(catalog, "public.publication.deletionPending"), "tell");
-    } catch (failure) {
-      focusNext.current = () => null; // the dialog's title, its refusal line just under it
-      if (failure instanceof ContractHttpError && failure.serverCode === "DEBATE_MUST_BE_PRIVATE") {
-        say(t(catalog, "public.publication.mustBePrivate"), "tell");
-      } else if (failure instanceof ContractHttpError && failure.serverCode === "LEGACY_CONTENT_RETAINED") {
-        say(t(catalog, "public.publication.legacyRetained"), "bad");
-      } else if (failure instanceof ContractHttpError && failure.serverCode === "DIG_NOT_DELETABLE" && deleteEndings !== undefined) {
-        // A dig goes with its debate; the server refused it before anything was deleted.
-        say(deleteEndings.notDeletable, "bad");
-      } else if (failure instanceof ContractHttpError && failure.serverCode === "DELETE_NOT_CHECKED" && deleteEndings !== undefined) {
-        say(deleteEndings.notChecked, "bad");
-      } else {
-        say(t(catalog, "public.publication.deletionUnauthorized"), "bad");
-      }
-    } finally {
-      setBusy(false);
+      say(end === "DELETED" ? t(catalog, "public.publication.deletedCleaned") : deleteEndingLine(end, deleteEndings, catalog), "tell");
+      return;
     }
+    focusNext.current = () => null; // the dialog's title, its refusal line just under it
+    say(deleteEndingLine(end, deleteEndings, catalog), end === "WENT_PUBLIC" ? "tell" : end === "RAN_OUT" ? "ask" : "bad");
   }
 
   function proofFailure(failure:unknown) {

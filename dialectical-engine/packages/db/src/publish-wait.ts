@@ -1,5 +1,8 @@
+// A Delete stops every publish, and is exported from here.
+export * from "./debate-deletion.js";
 import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
+import { publishUnlessLeaving } from "./debate-deletion.js";
 
 /**
  * Publishing waits for its checks (migration 0237), through its definers only. One repository on the API's runtime pool:
@@ -92,7 +95,7 @@ export class PostgresPublishWaitRepository {
   async publish(input: Readonly<{ runId: string; publicationRef: string; grantTokenHash: string; content: CryptoEnvelope; presentedAt: Date;
     expectedPseudonym: string }>): Promise<"PUBLISHED" | "CHANGED" | "NOT_WAITING" | "NO_INTENT"> {
     return (await this.pool.query<{ outcome: "PUBLISHED" | "CHANGED" | "NOT_WAITING" | "NO_INTENT" }>(
-      "SELECT core.publish_waiting_debate($1,$2,$3,$4::jsonb,$5,$6) AS outcome",
+      `SELECT ${publishUnlessLeaving("$1::uuid", "core.publish_waiting_debate($1,$2,$3,$4::jsonb,$5,$6)", "'NOT_WAITING'")} AS outcome`,
       [input.runId, input.publicationRef, input.grantTokenHash, JSON.stringify(input.content), input.presentedAt, input.expectedPseudonym])).rows[0]!.outcome;
   }
 }

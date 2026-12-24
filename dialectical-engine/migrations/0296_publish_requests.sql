@@ -50,7 +50,7 @@
 -- (debateai_data_export_worker): identity.read_data_export_publish_requests.
 --
 -- What must hold while a request is open, asked at every look, before every try and inside the publishing transaction
--- (identity.publish_request_stop_reason): the debate is still the same owner's and not erased; the account is active, not locked, not
+-- (identity.publish_request_stop_reason): the debate is still the same owner's, not erased and not being deleted (0295); the account is active, not locked, not
 -- closing; neither security number moved since the press, a backup email the person confirmed aside; no passkey of the account was
 -- removed since the press; the pen name is the one agreed to; it is no dig, no Free debate, and under encryption version 1. Signing out
 -- changes none of these, so it stops nothing. The answer and the copy's digest are compared by the API, which can read them.
@@ -156,11 +156,17 @@ $$;
 -- the account's security number: those confirmations are counted off, so confirming one stops nothing. A password reset raises that number
 -- and keeps the second factor; the recoveries that raise it replace the factor, so a factor in use at the press and revoked since tells them
 -- apart (a recovery begun and given up revokes only the factor it was adding).
--- WHERE A DELETION THE PERSON ASKED FOR IS ASKED ABOUT: the DELETED line. Whatever keeps such a request belongs beside the tombstone.
+-- The DELETED line also asks 0295 whether the debate is being deleted: its person's Delete is kept from the press on, before anything is erased.
+CREATE OR REPLACE FUNCTION core.publish_request_debate_leaving(p_run_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+  SELECT debate_deletion.is_leaving(p_run_id)
+$$;
+
 CREATE OR REPLACE FUNCTION identity.publish_request_stop_reason(p_run_id uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT CASE
-    WHEN EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = request.run_id) THEN 'DELETED'
+    WHEN EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = request.run_id)
+      OR core.publish_request_debate_leaving(request.run_id) THEN 'DELETED'
     WHEN EXISTS (SELECT 1 FROM identity.account_erasure_request AS closing WHERE closing.user_id = account.user_id AND closing.cancelled_at IS NULL)
       THEN 'ACCOUNT_CLOSING'
     WHEN account.state <> 'active' OR COALESCE(hold.held, false) THEN 'ACCOUNT_LOCKED'
@@ -618,7 +624,7 @@ $$;
 --                          answer was lost, sent again with the confirmation it spent, reads as what it did.
 --   CONFIRMATION_EXPIRED   the confirmation ran out, was spent, or is not this session's for this debate.
 --   CHANGED                the pen name is no longer the one the copy was made with.
---   NOT_ALLOWED            the debate is not the person's to publish.
+--   NOT_ALLOWED            the debate is not the person's to publish, or is being deleted (0295).
 CREATE OR REPLACE FUNCTION core.open_publish_request(p_run_id uuid, p_user_id uuid, p_owner_ref uuid, p_session_id uuid, p_grant_token_hash text,
   p_answer_id text, p_answer_version integer, p_public_copy_digest text, p_expected_pseudonym text) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -639,7 +645,7 @@ BEGIN
   SELECT run.content_encryption_version, run.plan_tier INTO v_run FROM core.run AS run WHERE run.run_id = p_run_id FOR UPDATE;
   IF NOT FOUND OR v_run.content_encryption_version IS DISTINCT FROM 1 OR v_run.plan_tier IS NOT DISTINCT FROM 'free'
     OR NOT core.run_private_content_is_live(p_run_id) OR identity.web_evidence_run_owner(p_run_id) IS DISTINCT FROM p_owner_ref
-    OR identity.run_is_dig(p_run_id) THEN RETURN 'NOT_ALLOWED'; END IF;
+    OR identity.run_is_dig(p_run_id) OR NOT debate_deletion.publish_may_go_on(p_run_id) THEN RETURN 'NOT_ALLOWED'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('identity:account:'||p_user_id::text,0));
   SELECT * INTO v_account FROM identity.lock_account_t9_internal(p_user_id, true);
   IF v_account.owner_ref IS DISTINCT FROM p_owner_ref
@@ -743,7 +749,8 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('identity:account:'||v_subject.user_id::text,0));
   SELECT * INTO v_account FROM identity.lock_account_t9_internal(v_subject.user_id, true);
   SELECT * INTO v_claim FROM identity.claim_publish_request_internal(p_run_id, p_claim_id);
-  IF NOT FOUND OR v_claim.stop_reason IS NOT NULL OR v_account.owner_ref IS DISTINCT FROM v_subject.owner_ref THEN RETURN 'NOT_TAKEN'; END IF;
+  IF NOT FOUND OR v_claim.stop_reason IS NOT NULL OR v_account.owner_ref IS DISTINCT FROM v_subject.owner_ref
+    OR NOT debate_deletion.publish_may_go_on(p_run_id) THEN RETURN 'NOT_TAKEN'; END IF;
   IF v_account.pseudonym IS DISTINCT FROM p_expected_pseudonym THEN RETURN 'CHANGED'; END IF;
   v_now := clock_timestamp();
   PERFORM 1 FROM serve.publication_key_provision_intent AS provision
@@ -774,8 +781,8 @@ END
 $$;
 
 -- 7. Owners, then the grants -------------------------------------------------------------------------------------------------
--- The tables and the identity functions take 0115's export owner, as 0237's do; the three core functions and the review's two keep the
--- migrator, who owns the tables they read and write. The step refuses to apply where the export owner could not read or call what its
+-- The tables and the identity functions take 0115's export owner, as 0237's do; the four core functions and the review's two keep the
+-- migrator, who owns the tables they read and write and 0295's functions. The step refuses to apply where the export owner could not read or call what its
 -- functions read and call.
 -- n1: reviewed gives only the two new tables and the new identity functions 0115's export owner, lets the migrator and that owner call the helpers they need, and checks what that owner may read and call; touches no earlier object
 DO $publish_request_owner$
@@ -807,7 +814,7 @@ BEGIN
     || 'identity.claim_publish_request_internal(uuid,uuid), identity.finish_publish_request_internal(uuid,uuid), '
     || 'identity.end_publish_request_internal(uuid,text,jsonb), identity.forget_publish_request_internal(uuid) TO %I', current_user);
   EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION serve.publish_request_review(uuid,text,integer,timestamptz), '
-    || 'serve.publish_request_approved_since(uuid,text,timestamptz) TO %I', v_owner);
+    || 'serve.publish_request_approved_since(uuid,text,timestamptz), core.publish_request_debate_leaving(uuid) TO %I', v_owner);
   FOREACH v_name IN ARRAY ARRAY['identity."user"', 'identity.consumer_passkey_credential', 'identity.account_erasure_request', 'identity.account_security_hold',
     'identity.consumer_recovery_gate', 'identity.mfa_factor', 'identity.backup_email_control', 'core.run', 'core.run_ownership_event', 'serve.private_run_erasure_tombstone'] LOOP
     IF NOT pg_catalog.has_table_privilege(v_owner, v_name, 'SELECT') THEN
@@ -822,6 +829,11 @@ BEGIN
   END LOOP;
   IF NOT pg_catalog.has_table_privilege(v_owner, 'identity.publish_wait', 'SELECT,UPDATE') THEN
     RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='PUBLISH_REQUEST_OWNER_UNABLE identity.publish_wait';
+  END IF;
+  -- 0295's Delete ends an open request with this function, as its own owner. Without the right every Delete would fail once a debate is deleted.
+  IF NOT pg_catalog.has_function_privilege((SELECT p.proowner FROM pg_catalog.pg_proc AS p WHERE p.oid = 'debate_deletion.stop_publishing(uuid)'::regprocedure),
+    'identity.end_publish_request_internal(uuid,text,jsonb)', 'EXECUTE') THEN
+    RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='PUBLISH_REQUEST_DELETE_UNABLE identity.end_publish_request_internal(uuid,text,jsonb)';
   END IF;
 END
 $publish_request_owner$;
@@ -840,7 +852,7 @@ REVOKE ALL ON FUNCTION identity.publish_request_name_digest(text), identity.publ
   identity.read_publish_requests_waiting(), identity.read_publish_request_list_marks(uuid[]), identity.read_publish_request_debate_marks(uuid[],uuid[]),
   identity.forget_publish_request_internal(uuid), erasure_publish_request.forget_erased_debate(uuid), identity.read_data_export_publish_requests(uuid,uuid),
   serve.publish_request_review(uuid,text,integer,timestamptz), serve.publish_request_approved_since(uuid,text,timestamptz),
-  core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text), core.prepare_requested_publication(uuid,uuid,uuid),
+  core.publish_request_debate_leaving(uuid), core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text), core.prepare_requested_publication(uuid,uuid,uuid),
   core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_rls_all_accounts,debateai_staff_security_owner;
 -- The press, the owner's page and list, and "Stop", on the API's request login inside the owner's own request.
@@ -926,6 +938,7 @@ BEGIN
     ('identity.read_data_export_publish_requests(uuid,uuid)', 'debateai_data_export_worker'),
     ('serve.publish_request_review(uuid,text,integer,timestamptz)', ''),
     ('serve.publish_request_approved_since(uuid,text,timestamptz)', ''),
+    ('core.publish_request_debate_leaving(uuid)', ''),
     ('identity.publish_request_name_digest(text)', ''),
     ('identity.publish_request_stop_reason(uuid)', ''),
     ('identity.publish_request_stage_shown(identity.publish_request)', ''),

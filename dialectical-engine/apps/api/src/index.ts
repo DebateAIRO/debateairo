@@ -444,6 +444,7 @@ import { startStepBindingOf, type StartCombineInput, type StartStepContext, type
 import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
+import { DEBATE_DELETED, registerLeavingDoor, withoutLeavingDebates, type DebateDeletionApplication } from "./debate-deletion.js";
 import { registerImproveSettingRoutes, type ImproveSettingApplication } from "./improve-setting.js";
 import type { SavedQuestionBinding, SavedQuestionFinished, SavedQuestionService } from "./saved-questions/service.js";
 import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
@@ -1666,6 +1667,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "PUT /v1/account/saved-questions/{id}", auth: "user", resource: "identity", action: "save-saved-question" },
   { route: "GET /v1/account/saved-questions/{id}", auth: "user", resource: "identity", action: "read-saved-question" },
   { route: "DELETE /v1/account/saved-questions/{id}", auth: "user", resource: "identity", action: "delete-saved-question" },
+  { route: "POST /v1/account/saved-questions/{id}/keep", auth: "user", resource: "identity", action: "keep-saved-question" },
   { route: "GET /v1/account/legal-status", auth: "user", resource: "identity", action: "read-legal-status" },
   { route: "GET /v1/account/moderation-statements", auth: "user", resource: "identity", action: "read-moderation-statements" },
   { route: "POST /v1/account/legal-accept", auth: "user", resource: "identity", action: "accept-legal" },
@@ -1685,6 +1687,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/account/email/change/confirm", auth: "public", origin: "trusted", resource: "identity", action: "confirm-email-change" },
   { route: "POST /v1/account/email/change/cancel", auth: "public", origin: "trusted", resource: "identity", action: "cancel-email-change-link" },
   { route: "DELETE /v1/debates/{id}", auth: "user", resource: "run-owner", action: "erase-private" },
+  { route: "GET /v1/debates/{id}/deletion", auth: "user", resource: "run-owner", action: "read-deletion" },
   { route: "GET /v1/public/debates", auth: "public", resource: "public-debate", action: "list" },
   { route: "GET /v1/public/debates/{id}", auth: "public", resource: "public-debate", action: "read" },
   // Addition D24 (owner 2026-10-22): the companies the declared provider targets reach, for the "AI providers" page.
@@ -2375,6 +2378,8 @@ export interface ApiOptions {
     readOneCompany?(runId: string): Promise<boolean>;
   }>;
   readonly accountErasure?: AccountErasureApplication;
+  /** A person's Delete, kept and finished by the site (0295, ./debate-deletion.ts). Absent: `accountErasure`'s Delete, all at once or not at all. */
+  readonly debateDeletion?: DebateDeletionApplication;
   readonly dataExport?: DataExportApplication;
   /** Paid plans L4: re-acceptance of the Terms and the Privacy Policy; the routes answer 503 without it. */
   readonly legal?: LegalAcceptanceApplication;
@@ -3018,7 +3023,10 @@ function sendAnswer(reply: FastifyReply, answer: RouteAnswer): FastifyReply {
   return reply.status(answer.status).send(answer.body);
 }
 
-export function buildApi(options: ApiOptions): FastifyInstance {
+export function buildApi(given: ApiOptions): FastifyInstance {
+  // Every read of a debate goes through these: one its person asked to delete is not there any more.
+  const options: ApiOptions = given.debateDeletion === undefined ? given
+    : { ...given, application: withoutLeavingDebates(given.application, given.debateDeletion) };
   const processNetworkPseudonym = createProcessNetworkPseudonym();
   // The page's framing sentences of a dig's question, read once here where digs on public debates are served; a catalogue that could not
   // be read is said in one line, by code only, and its lines are judged as typed.
@@ -3627,6 +3635,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!hidden) return;
     return reply.status(404).send({ error: route === "/v1/runs/:id/answer" ? "ANSWER_NOT_SERVED" : "RUN_NOT_FOUND" });
   });
+  if (options.debateDeletion !== undefined) registerLeavingDoor(api, options.debateDeletion);
   /**
    * L1-F6: unknown routes, and HEAD/OPTIONS on known ones (`exposeHeadRoutes`
    * stays false), returned Fastify's own {message,error,statusCode} envelope —
@@ -4687,13 +4696,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(404).send({ error:"NOT_FOUND" });
       }
       const input=parseRequest(PrivateDebateErasureRequestSchema,request.body);
-      if (options.accountErasure===undefined) {
+      const deletion=options.debateDeletion;
+      if (deletion===undefined && options.accountErasure===undefined) {
         return reply.status(503).send({ error:"ACCOUNT_ERASURE_UNAVAILABLE" });
       }
-      const outcome=await options.accountErasure.deletePrivateDebate({
-        runId,authenticated,grantToken:input.step_up_grant,
-        source:sourceFor(request)
-      });
+      const pressed={ runId,authenticated,grantToken:input.step_up_grant,source:sourceFor(request) };
+      const outcome=deletion===undefined ? await options.accountErasure!.deletePrivateDebate(pressed) : await deletion.press(pressed);
+      // Nothing was kept and the confirmation is still good: the page sends the same press again by itself.
+      if (outcome==="NOT_KEPT") return reply.status(503).send({ error:"DELETE_NOT_KEPT" });
       if (outcome==="NOT_FOUND") return reply.status(404).send({ error:"NOT_FOUND" });
       if (outcome==="PUBLISHED") {
         return reply.status(409).send({ error:"DEBATE_MUST_BE_PRIVATE" });
@@ -4715,6 +4725,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       );
     }
   );
+  // How far that Delete is, for the page that pressed it, one that lost the answer, and every other page of the person's.
+  api.get<{ Params:{ id:string } }>("/v1/debates/:id/deletion", routePolicy("GET /v1/debates/{id}/deletion"), async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+    const authenticated = request.authenticatedSession;
+    const deletion = options.debateDeletion === undefined || !parsedRunId.success || authenticated === undefined ? null
+      : await options.debateDeletion.read({ runId: parsedRunId.data, authenticated });
+    return deletion === null ? reply.status(404).send({ error: "NOT_FOUND" }) : reply.send(deletion);
+  });
 
   api.get<{ Querystring: { limit?: string; offset?: string; languages?: string } }>(
     "/v1/public/debates",
@@ -7384,6 +7403,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const kept = () => reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }));
     const notKept = (error: "CONFIRMATION_EXPIRED" | "ALREADY_PUBLIC") => reply.status(409).send(PublishNotKeptSchema.parse({ error, message: error }));
     const notFound = () => reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // A Delete pressed while this press was read: nothing is kept, and its person is told why.
+    const notThere = async () => options.debateDeletion !== undefined && await options.debateDeletion.isLeaving(runId)
+      ? reply.status(409).send({ error: DEBATE_DELETED, message: DEBATE_DELETED }) : notFound();
     const [visibility, granted] = [await publications.readOwnedVisibility({ runId, authenticated }),
       await publications.preflightGrant({ runId, authenticated, grantToken: press.grantToken, action: "PUBLISH" })];
     if (!granted) {
@@ -7414,16 +7436,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         && await access.removalNoticeExists(authenticated.ownerRef)) {
         return reply.status(410).send({ error: DEBATE_REMOVED_BY_CHECK, message: DEBATE_REMOVED_BY_CHECK });
       }
-      return notFound();
+      return notThere();
     }
     const copy = await publications.publicCopyOf?.({ runId, answer, authenticated, source: sourceFor(request), contentLease }) ?? null;
-    if (copy === null) return notFound();
+    if (copy === null) return notThere();
     const pressed = await requests.open({ runId, authenticated, grantToken: press.grantToken, answer, copy });
     switch (pressed) {
       case "ASKED": case "ALREADY": return kept();
       case "ALREADY_PUBLIC": return notKept("ALREADY_PUBLIC");
       case "CONFIRMATION_EXPIRED": return notKept("CONFIRMATION_EXPIRED");
-      case "CHANGED": case "NOT_ALLOWED": return notFound();
+      case "CHANGED": case "NOT_ALLOWED": return notThere();
       default: return exhaustive(pressed);
     }
   };
@@ -7516,6 +7538,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       }
       const pressedAnswer = answer;
+      // A Delete pressed while this goes on ends it here: no check is asked for it any more, and its person is told why.
+      const deletedMeanwhile = async (): Promise<boolean> => options.debateDeletion !== undefined && await options.debateDeletion.isLeaving(runId);
+      const sayDeleted = () => reply.status(409).send({ error: DEBATE_DELETED, message: DEBATE_DELETED });
       /**
        * A check could not run (no verdict): with waits wired, the press is kept as a wait while its grant is still live, and the debate goes
        * public by itself when its checks pass (202). Without them, or when the wait cannot be kept (the grant ran out meanwhile, the debate
@@ -7523,6 +7548,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
        * to `digest`, the copy built before the check that could not run (null: none, and the press cannot wait).
        */
       const checkUnavailable = async (digest: string | null) => {
+        if (await deletedMeanwhile()) return sayDeleted();
         const waiting = publishWaits === undefined || digest === null ? false
           : await publishWaits.open({ runId, authenticated, grantToken: input.step_up_grant, answer: pressedAnswer, publicCopyDigest: digest })
             .catch(() => false);
@@ -7553,6 +7579,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(410).send({ error: DEBATE_REMOVED_BY_CHECK, message: DEBATE_REMOVED_BY_CHECK });
       }
       if (synthesisDecision === "UNAVAILABLE") return checkUnavailable(pressedCopyDigest);
+      if (await deletedMeanwhile()) return sayDeleted();
       const published = await options.publications.publish({
         runId,
         answer,
@@ -7562,6 +7589,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         contentCheck: options.publicationContentCheck ?? UNCONFIGURED_PUBLICATION_CONTENT_CHECK,
         contentLease
       });
+      if ((published === null || published.state === "REFUSED") && await deletedMeanwhile()) return sayDeleted();
       if (published === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       // hate-speech S02 (SPEC-v2 R6, R9): a refusal is 409 with the closed-code
       // statement and nothing else; an unavailable check is the house 503 shape.

@@ -18,6 +18,7 @@ import {
   PUBLISH_REQUEST_LIVE_MARKS, type Pool, type PublishRequestPress
 } from "@debateai/db";
 import { assertAccountErasureDatabaseRole } from "../../packages/db/src/account-erasure.js";
+import { PostgresDebateDeletionRepository } from "../../packages/db/src/debate-deletion.js";
 import { PostgresAccountErasureApplication } from "../../apps/api/src/account-erasure.js";
 import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { PostgresPublicationApplication, type PublicEndGameReader } from "../../apps/api/src/publications.js";
@@ -1101,6 +1102,29 @@ describe("0296: beside the release before, the deletion, the pages and the login
     expect(await publicOf(deleted.runId)).toEqual({ snapshots: 0, events: [] });
     expect((await database.pool.query("SELECT 1 FROM serve.publication_check_record WHERE run_id=$1", [deleted.runId])).rows).toEqual([]);
     expect(await sweep(ALLOW, { only: deleted.runId })).toEqual({ outcomes: [], judgeCalls: 0 });
+  }, 240_000);
+
+  it("a debate its person asked to delete never goes public: the open request ends as deleted, a publish under way is refused, and a new press keeps nothing", async () => {
+    const [open, publishing] = [await askedRun("deleted-while-open"), await askedRun("deleted-at-the-publish")];
+    const askDelete = async (run: Run) => new PostgresDebateDeletionRepository(logins.apiPools().erasure).press({ runId: run.runId, userId: owner.userId, ownerRef: owner.ownerRef,
+      sessionId: run.sessionId, grantTokenHash: hashToken("step-up-grant", await grantFor(run, "DELETE_PRIVATE_DEBATE")) }, 2_000);
+    const reopen = (run: Run) => seeded([[`UPDATE identity.publish_request SET stage='CHECKING', ended_at=NULL, ended_reason=NULL, next_try_at=clock_timestamp(),
+      claim_id=NULL, claimed_until=NULL WHERE run_id=$1`, [run.runId]]]);
+    for (const run of [open, publishing]) expect(await press(run)).toBe("ASKED");
+    expect(await askDelete(open)).toBe("KEPT");
+    expect(await rowOf(open.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
+    // Were a request ever open on such a debate, the site's own look ends it with the same reason.
+    await reopen(open);
+    await settle();
+    expect(await rowOf(open.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
+    const grant = await grantFor(open);
+    expect(await inAccountRequest(ownerToken, () => requestsOn(request).open({ ...askOf(open), grantToken: grant, answer: open.answer,
+      copy: { digest: "0".repeat(64), pseudonym: "anyone" } }))).toBe("NOT_ALLOWED");
+    expect(await grantConsumed(grant)).toBe(false);
+    // Deleted between the checks and the publish: the publish is not taken.
+    await sweep(ALLOW, { only: publishing.runId, beforePublish: async () => { expect(await askDelete(publishing)).toBe("KEPT"); } });
+    for (const run of [open, publishing]) expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+    expect(await rowOf(publishing.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
   }, 240_000);
 
   it("goes with the erased debate, and only then", async () => {

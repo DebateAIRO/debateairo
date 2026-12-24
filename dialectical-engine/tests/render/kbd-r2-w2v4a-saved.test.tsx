@@ -138,7 +138,8 @@ vi.mock("@/lib/api", async () => {
       createSavedQuestion: account.createSavedQuestion,
       saveSavedQuestion: account.saveSavedQuestion,
       readSavedQuestion: account.readSavedQuestion,
-      deleteSavedQuestion: account.deleteSavedQuestion
+      deleteSavedQuestion: account.deleteSavedQuestion,
+      keepSavedQuestion: account.keepSavedQuestion
     }
   };
 });

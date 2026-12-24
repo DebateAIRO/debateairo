@@ -257,9 +257,10 @@ export class RunWaitRepository {
     }));
   }
 
+  /** Asked by a start under the person's own lock. A run whose person has asked to delete it never starts, also while it is still in line. */
   async isWaiting(executor: Pick<PoolClient, "query">, runId: string): Promise<boolean> {
     const result = await executor.query<{ waiting: boolean }>(
-      "SELECT EXISTS (SELECT 1 FROM core.run_waiting_v WHERE run_id = $1) AS waiting", [runId]
+      "SELECT EXISTS (SELECT 1 FROM core.run_waiting_v WHERE run_id = $1) AND NOT debate_deletion.is_leaving($1) AS waiting", [runId]
     );
     return result.rows[0]?.waiting === true;
   }

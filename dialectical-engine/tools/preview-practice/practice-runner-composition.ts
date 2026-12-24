@@ -41,8 +41,7 @@
  */
 import type { Pool } from "pg";
 import {
-  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository,
-  privateContentStays
+  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository
 } from "@debateai/db";
 import { createTerminalActivationEvaluator, WorkItemRepository } from "@debateai/battery";
 import { TypedDomainError } from "@debateai/kernel";
@@ -103,6 +102,7 @@ import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
 import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import { mayStillBeAsked } from "../../apps/runner/src/leaving-stop.js";
 import { createClaimProbes } from "../../apps/runner/src/claim-probes.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
@@ -356,7 +356,7 @@ export async function composePracticeRunner(input: Readonly<{
     ...(input.sockets.openai === undefined ? {} : { openai_budget_socket: input.sockets.openai }) });
   const gateBook = createGateBook({ readGate: previewGateStateReader(forwarded) });
   const checksSpareGates = createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook,
-    stays: (runId) => privateContentStays(pool, runId),
+    stays: (runId) => mayStillBeAsked(pool, runId),
     ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
   const claimProbes = createClaimProbes({ book: gateBook, gates: personGatePortsOf(forwarded) });
   const targetGateways = new Map(providerTargets.map((target) =>

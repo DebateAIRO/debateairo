@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_publish_request", "erasure_reconcile", "evidence", "held_copy", "identity",
+            "audit_crypto_internal", "billing", "core", "debate_deletion", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_publish_request", "erasure_reconcile", "evidence", "held_copy", "identity",
             "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support", "support_chat"
           ]
         });
@@ -2730,6 +2730,49 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_data_export_worker",
   "source": "migrations/0296_publish_requests.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_publish_requests(uuid,uuid)"]
+},
+// 0295: a person's Delete kept until the site has finished it: the press and its passes on the erasure login, what a person's own request reads
+// or asks on the request login, the marks, the late count and the kept questions on the cross-account marker, and whether a debate is leaving.
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.is_leaving(uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.publish_may_go_on(uuid)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.read_own(uuid,uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.leaving_of(uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.ask_question(uuid,uuid,integer)",
+    "EXECUTE ON FUNCTION debate_deletion.keep_question(uuid,uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.leaving_questions(uuid)"]
+},
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
+    "EXECUTE ON FUNCTION debate_deletion.advance(uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.due(integer)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.overdue(integer)",
+    "EXECUTE ON FUNCTION debate_deletion.retire(integer)",
+    "EXECUTE ON FUNCTION debate_deletion.take_questions(integer)",
+    "EXECUTE ON FUNCTION debate_deletion.live_list_marks(uuid[])",
+    "EXECUTE ON FUNCTION debate_deletion.live_debate_marks(uuid[],uuid[])"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.read_data_export(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4815,6 +4858,39 @@ it("discloses exactly 0296's grants and takes none back: the press and the owner
     ["debateai_billing_runtime", 5], ["debateai_rls_all_accounts", 11], ["debateai_erasure_runtime", 2], ["debateai_data_export_worker", 1]]);
   expect(actual.some((statement) => /_internal\(|stop_reason|stage_shown|publish_request_review/u.test(statement))).toBe(false);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0295's grants and takes none back: no login gets a table, and the press and its passes are the erasure login's alone", async () => {
+  const SOURCE = "migrations/0295_debate_deletion_request.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION debate_deletion.advance(uuid) TO debateai_erasure_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.ask_question(uuid,uuid,integer) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.due(integer) TO debateai_erasure_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.is_leaving(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.keep_question(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.leaving_of(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.leaving_questions(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.live_debate_marks(uuid[],uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.live_list_marks(uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.overdue(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.press(uuid,uuid,uuid,uuid,text,integer) TO debateai_erasure_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.publish_may_go_on(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.read_data_export(uuid,uuid) TO debateai_data_export_worker;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.read_own(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.retire(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.take_questions(integer) TO debateai_rls_all_accounts;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_billing_runtime;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_data_export_worker;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_erasure_runtime;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_rls_all_accounts;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_runtime;"].sort());
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

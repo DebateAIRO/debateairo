@@ -127,6 +127,8 @@ import {
   InvestigationAcceptedSchema,
   NodeSchema,
   PrivateDebateErasureStatusSchema,
+  DebateDeletionSchema,
+  type DebateDeletion,
   PublicationTransitionSchema,
   PublishRunResponseSchema,
   PublishWaitCancelledSchema,
@@ -619,6 +621,8 @@ export interface ContractClient {
     | { status:"SCHEDULED"|"DUE"|"PROCESSING";execute_at:string;cancellation_ref:string }
   >;
   cancelAccountErasure(cancellationRef:string):Promise<{ status:"CANCELLED" }>;
+  /** How far the deletion of the person's own debate is; a debate nobody asked to delete answers 404. */
+  readDebateDeletion(runId: string): Promise<DebateDeletion>;
   deletePrivateDebate(runId:string,stepUpGrant:string):Promise<{
     status:"CLEANED"|"PENDING";
   }>;
@@ -729,6 +733,8 @@ export interface ContractClient {
   saveSavedQuestion(id: string, revision: number, doc: SavedQuestionDoc): Promise<SavedQuestionWritten>;
   readSavedQuestion(id: string): Promise<SavedQuestionRead>;
   deleteSavedQuestion(id: string): Promise<void>;
+  /** Undo of that Delete. It answers nothing (204), or 404 when the question is gone. */
+  keepSavedQuestion(id: string): Promise<void>;
   /** V4 account memory (N7): what this debate's map showed when the person last looked (both null before a first visit). */
   readLastVisit(runId: string): Promise<LastVisit>;
   recordLastVisit(runId: string, items: VisitItems): Promise<LastVisitRecorded>;
@@ -1177,6 +1183,7 @@ export function createContractClient(
           cancellation_ref:cancellationRef
         })) }
     ),
+    readDebateDeletion: (runId: string) => request(`/v1/debates/${encodeURIComponent(runId)}/deletion`, DebateDeletionSchema),
     deletePrivateDebate:(runId:string,stepUpGrant:string)=>request(
       `/v1/debates/${encodeURIComponent(runId)}`,PrivateDebateErasureStatusSchema,
       { method:"DELETE",body:JSON.stringify({ step_up_grant:stepUpGrant }) }
@@ -1335,6 +1342,8 @@ export function createContractClient(
         { method: "PUT", body: JSON.stringify({ revision, doc }) });
     },
     readSavedQuestion: (id: string) => request(`/v1/account/saved-questions/${encodeURIComponent(id)}`, SavedQuestionReadSchema),
+    keepSavedQuestion: (id: string) => requestNoContent(root.href, fetchImplementation, `/v1/account/saved-questions/${encodeURIComponent(id)}/keep`,
+      { method: "POST", body: "{}" }, auth),
     deleteSavedQuestion: (id: string) => requestNoContent(root.href, fetchImplementation, `/v1/account/saved-questions/${encodeURIComponent(id)}`,
       { method: "DELETE" }, auth),
     readLastVisit: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/last-visit`, LastVisitSchema),

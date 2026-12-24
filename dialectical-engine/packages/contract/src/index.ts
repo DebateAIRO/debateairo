@@ -1786,6 +1786,16 @@ export const PrivateDebateErasureRequestSchema = z.object({
 export const PrivateDebateErasureStatusSchema = z.object({
   status:z.enum(["CLEANED","PENDING"])
 }).strict();
+/**
+ * GET /v1/debates/{id}/deletion: how far a debate's own deletion is, for its owner. MARKING: part of it is still in use. MARKED: nobody can
+ * read any of it, and its keys are being destroyed. DONE: it is gone. WENT_PUBLIC: it was public by the time of its turn, so nothing was
+ * deleted. A debate nobody asked to delete, or somebody else's: 404.
+ */
+export const DebateDeletionSchema = z.object({
+  state: z.enum(["MARKING", "MARKED", "DONE", "WENT_PUBLIC"]),
+  asked_at: z.iso.datetime()
+}).strict();
+export type DebateDeletion = z.infer<typeof DebateDeletionSchema>;
 export const LegacyRunClaimRequestSchema = z.object({
   legacy_token:z.string().min(1).max(1024)
 }).strict();
@@ -2722,6 +2732,8 @@ export const contractInventory = Object.freeze({
     "PUT /v1/account/saved-questions/{id}",
     "GET /v1/account/saved-questions/{id}",
     "DELETE /v1/account/saved-questions/{id}",
+    // Undo of that Delete, while its few seconds run.
+    "POST /v1/account/saved-questions/{id}/keep",
     "GET /v1/account/legal-status",
     // 0157 (DSA Art 17; D1): the person's own statements of reasons.
     "GET /v1/account/moderation-statements",
@@ -2740,6 +2752,7 @@ export const contractInventory = Object.freeze({
     "POST /v1/account/email/change/confirm",
     "POST /v1/account/email/change/cancel",
     "DELETE /v1/debates/{id}",
+    "GET /v1/debates/{id}/deletion",
     "GET /v1/public/debates",
     "GET /v1/public/debates/{id}",
     // Addition D24: the companies the declared provider targets reach, for the "AI providers" page.
@@ -2873,7 +2886,7 @@ export const contractInventory = Object.freeze({
     PublishDebateRequestSchema,
     AccountErasureScheduleRequestSchema,AccountErasureStatusSchema,
     AccountErasureCancelRequestSchema,AccountErasureCancelledSchema,PrivateDebateErasureRequestSchema,
-    PrivateDebateErasureStatusSchema,LegacyRunClaimRequestSchema,LegacyRunClaimResultSchema,
+    PrivateDebateErasureStatusSchema,DebateDeletionSchema,LegacyRunClaimRequestSchema,LegacyRunClaimResultSchema,
     AccountPhoneProfileSchema,PhoneProfileRevealRequestSchema,PhoneProfileRevealSchema,PhoneProfileUpdateRequestSchema,
     RecoveryEmailSettingsSchema,RecoveryEmailRequestSchema,RecoveryEmailRemoveRequestSchema,
     AccountEmailSchema,EmailChangeRequestSchema,EmailChangePendingSchema,EmailChangeLinkRequestSchema,

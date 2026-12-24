@@ -149,6 +149,7 @@ function gatewayOver(queries: string[], seams: {
   const pool = {
     query: vi.fn(async (sql: string) => {
       queries.push(sql);
+      if (sql.includes("debate_deletion.is_leaving")) return { rows: [{ leaving: false }] };
       if (sql.includes("SELECT envelope_basis")) return { rows: [{ envelope_basis: fixtureStructuralCeiling(1) }] };
       if (sql.includes("SELECT count(*)::text")) return { rows: [{ count: "1" }] };
       throw new Error(`UNEXPECTED_QUERY:${sql}`);

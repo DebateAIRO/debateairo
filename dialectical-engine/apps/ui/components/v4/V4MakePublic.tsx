@@ -123,6 +123,7 @@ export function V4PublishRefusal({ statement, privateNow, catalog }: Readonly<{
 function failureLine(failure: Extract<Answer, { kind: "FAILURE" }>["failure"], lost: boolean, catalog: MessageCatalog, locale: string): string {
   if (failure.kind === "CHECK_UNAVAILABLE") return t(catalog, "v4.makePublic.unavailable");
   if (failure.kind === "DIG") return t(catalog, "v4.makePublic.dig");
+  if (failure.kind === "DELETED") return t(catalog, "v4.makePublic.deleted");
   if (failure.kind === "SIGNED_OUT") return t(catalog, "v4.publishRequest.signedOut");
   if (failure.kind === "LIMIT") {
     return failure.retryAfterMs === null ? t(catalog, "v4.makePublic.limit")
@@ -134,7 +135,7 @@ function failureLine(failure: Extract<Answer, { kind: "FAILURE" }>["failure"], l
 /** An answer after which "Make public" is not offered again in this visit: the check decided, the team must approve, or a dig. */
 function final(answer: Answer): boolean {
   return (answer.kind === "REFUSED" && answer.statement.outcome === "BLOCK") || answer.kind === "APPROVAL"
-    || (answer.kind === "FAILURE" && answer.failure.kind === "DIG");
+    || (answer.kind === "FAILURE" && (answer.failure.kind === "DIG" || answer.failure.kind === "DELETED"));
 }
 
 /** A debate the team must approve first: the older page's panel to ask for approval, read when it is needed. */
@@ -184,7 +185,8 @@ function ResultBody({ result, lost, runId, client, catalog, publicCatalog, onAsk
     <div className="stack g12" data-publish-failure={answer.failure.kind}>
       <Note kind="bad">{failureLine(answer.failure, lost, catalog, locale)}{answer.failure.kind === "SIGNED_OUT" ? <>
         {" "}<a className="link" href={`/login?next=${encodeURIComponent(safeReturnPath(window.location.pathname))}`}>{t(catalog, "v4.debate.signIn")}</a></> : null}</Note>
-      <PrivateNow privateNow={privateNow} catalog={catalog} />
+      {/* A deleted debate stands nowhere, so no line says that it is still private. */}
+      {answer.failure.kind === "DELETED" ? null : <PrivateNow privateNow={privateNow} catalog={catalog} />}
     </div>
   );
 }

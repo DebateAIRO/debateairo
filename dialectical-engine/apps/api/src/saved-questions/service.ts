@@ -114,7 +114,14 @@ export interface SavedQuestionService {
    * account behind an owner. One that cannot be removed now is tried again at the next pass. How many went.
    */
   removeStarted?(userOf: (ownerRef: string) => Promise<string | null>): Promise<number>;
-  /** Delete and the removal at Start: the key destroyed and read back absent, then the row. Another person's id destroys nothing. */
+  /**
+   * The person's Delete: kept now, carried out by the site a few seconds later (`remove`), so it happens also when the page is closed. From
+   * now on the question is in no list and is read by nobody. Without a place to keep the Delete the question is removed at once.
+   */
+  removeSoon(caller: SavedQuestionCaller, id: string): Promise<void>;
+  /** Undo of that Delete. False: the question is gone. */
+  keep(caller: SavedQuestionCaller, id: string): Promise<boolean>;
+  /** The removal itself, at Start and when a Delete's moment has come: the key destroyed and read back absent, then the row. Another person's id destroys nothing. */
   remove(caller: SavedQuestionCaller, id: string): Promise<void>;
 }
 
@@ -145,6 +152,15 @@ export const STOPPED_READING = Object.freeze({ quietMs: 180_000, againMs: 900_00
 /** How often the copy says again that its reading runs, with nothing new to keep. */
 const HEARD_AGAIN_MS = 60_000;
 
+/** `leaving`: the person's questions whose Delete was pressed. */
+export type SavedQuestionDeletions = Readonly<{
+  ask(ownerRef: string, id: string, afterMs: number): Promise<"ASKED" | "GONE">;
+  keep(ownerRef: string, id: string): Promise<"KEPT" | "GONE">;
+  leaving(ownerRef: string): Promise<readonly string[]>;
+}>;
+/** How long a pressed Delete can be taken back: the page's own Undo runs as long, and this leaves its request time to arrive. */
+export const SAVED_QUESTION_DELETE_DEFAULTS = Object.freeze({ undoMs: 7_000 });
+
 /** 0293's rows (packages/db RunWaitRepository): which kept question a waiting run was started from. */
 export type WaitingQuestionPort = Readonly<{
   holdQuestion(ownerRef: string, savedQuestionId: string, runId: string): Promise<"HELD" | "GONE">;
@@ -163,6 +179,8 @@ export type SavedQuestionServiceDeps = Readonly<{
   key: StartStepKey | undefined;
   newId?: () => string;
   clock?: () => Date;
+  /** Where a pressed Delete is kept until the site carries it out. */
+  deletions?: SavedQuestionDeletions;
   /** One content-free log line: a code, and at most the question's id. */
   report(code: string, id?: string): void;
 }>;
@@ -396,6 +414,11 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         if (!landed) await mark(id, before).catch(() => { markFailed(id); });
       }
     });
+  }
+
+  /** Whether the person pressed Delete on this question. */
+  async function isLeaving(caller: SavedQuestionCaller, id: string): Promise<boolean> {
+    return deps.deletions !== undefined && (await deps.deletions.leaving(caller.ownerRef)).includes(id);
   }
 
   /** Steps 2 to 7 of a first or later save, in the spec's order; nothing is stored or made before they all pass. */
@@ -666,7 +689,8 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
           return null;
         };
         const row = await store.read(caller.ownerRef, id);
-        if (row === null || row.content === null) return nothing();
+        // Deleted, or about to be: no AI is asked for it any more. Undo leaves the reading to the person's own Next.
+        if (row === null || row.content === null || await isLeaving(caller, id)) return nothing();
         // Its debate waits or has started, and a late answer marked it again: nothing more is asked for it.
         if (waiting !== undefined && (await waiting.questionsAway(caller.ownerRef)).has(id)) return nothing();
         // Written once as they are, sealed, so that a copy is only ever opened when what comes of it can be kept.
@@ -765,11 +789,12 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     async list(caller: SavedQuestionCaller, gate: SavedQuestionGate): Promise<SavedQuestionList> {
       await bindingFor(gate);
       const questions: SavedQuestionList["questions"] = [];
+      const leaving = new Set(await deps.deletions?.leaving(caller.ownerRef) ?? []);
       const rows = await store.list(caller.ownerRef, SAVED_QUESTION_LIMITS.kept);
       const away = rows.length === 0 || waiting === undefined ? new Set<string>() : await waiting.questionsAway(caller.ownerRef);
       for (const row of rows) {
         // Its debate waits, or has just started: it is not one of the questions not started.
-        if (away.has(row.id)) continue;
+        if (away.has(row.id) || leaving.has(row.id)) continue;
         const key = await keyOf(caller, row.id);
         if (key === "GONE") {
           await removeKeyless(caller, row.id);
@@ -818,6 +843,8 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
 
     async save(caller: SavedQuestionCaller, id: string, body: unknown, gate: SavedQuestionGate): Promise<SavedQuestionWritten> {
       const { raw: sent, parsed: sentParsed, revision } = await admitted(body, gate, false);
+      // A copy still open in another window writes nothing into a question whose Delete was pressed.
+      if (await isLeaving(caller, id)) return refused("SAVED_QUESTION_GONE");
       const key = await keyOf(caller, id);
       if (key === "GONE") {
         await removeKeyless(caller, id);
@@ -843,7 +870,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     async read(caller: SavedQuestionCaller, id: string, gate: SavedQuestionGate): Promise<SavedQuestionRead | null> {
       const { key: stepKey, binding } = await bindingFor(gate);
       const row = await store.read(caller.ownerRef, id);
-      if (row === null || row.content === null) return null;
+      if (row === null || row.content === null || await isLeaving(caller, id)) return null;
       const key = await keyOf(caller, id);
       if (key === "GONE") {
         await removeKeyless(caller, id);
@@ -870,9 +897,16 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
       return Object.freeze({ id, revision: row.revision, saved_at: row.updatedAt.toISOString(), state, doc });
     },
 
-    async remove(caller: SavedQuestionCaller, id: string): Promise<void> {
-      await removeOne(caller, id);
-    }
+    async removeSoon(caller: SavedQuestionCaller, id: string): Promise<void> {
+      if (deps.deletions === undefined) return removeOne(caller, id);
+      await deps.deletions.ask(caller.ownerRef, id, SAVED_QUESTION_DELETE_DEFAULTS.undoMs);
+    },
+
+    async keep(caller: SavedQuestionCaller, id: string): Promise<boolean> {
+      return deps.deletions !== undefined && await deps.deletions.keep(caller.ownerRef, id) === "KEPT";
+    },
+
+    remove: removeOne
   });
 }
 

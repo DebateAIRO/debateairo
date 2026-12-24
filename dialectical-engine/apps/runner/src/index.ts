@@ -26,8 +26,7 @@ import {
   type RunFailureFacts,
   type RunFailureOutcome,
   type StartPathsStore,
-  type StoredStartPathSet,
-  privateContentStays
+  type StoredStartPathSet
 } from "@debateai/db";
 import {
   RUN_PATH_SET_REFUSALS,
@@ -375,6 +374,7 @@ import {
 } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
+import { assertNotLeaving, mayStillBeAsked } from "./leaving-stop.js";
 import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
 import { CHECK_NOT_SENT_LEDGER_REF, DEBATE_DELETED, checkNotDelivered, debateStillThere, type OwnCompanyChecks } from "./own-company-checks.js";
 import {
@@ -6788,10 +6788,10 @@ export class WalkingSkeletonRunner {
       if (attackedWriterRef !== null && request.callSiteKey.startsWith(END_GAME_ATTACK_PREFIX)) return { writerRef: attackedWriterRef, writerIsLast: false };
       return finalWriterRef !== null && /^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey)
         ? { writerRef: finalWriterRef, writerIsLast: true } : null;
-    }, () => privateContentStays(this.pool, run.runId));
+    }, () => mayStillBeAsked(this.pool, run.runId));
     /** One small call of the pickup, for a debate that is still there: once its person deleted it no AI is asked, and the pickup ends. */
     const askedAtPickup = async <T>(providerRef: string, ask: (stays: () => Promise<boolean>) => Promise<T>): Promise<T> => {
-      const stays = (): Promise<boolean> => privateContentStays(this.pool, run.runId);
+      const stays = (): Promise<boolean> => mayStillBeAsked(this.pool, run.runId);
       await debateStillThere(stays, providerRef);
       const seen = await ask(stays);
       // Deleted while this AI was asked: the next one is not. An answer that came stands when this cannot be read.
@@ -16653,7 +16653,10 @@ export function createPostgresProviderGateway(
         inFlightAttempts: releaseCall === undefined ? 0 : inFlight!.attempts(leasedRunId) - 1
       });
       let costEnvelope: InFlightReleasingSeam | undefined;
+      // A debate its person deleted buys nothing more: asked here, before anything is read or counted, and again before each send below.
+      const stays = () => assertNotLeaving(pool, leasedRunId, storyScope || authenticatedEvaluatorScope ? "BESIDE" : "DEBATE");
       try {
+      await stays();
       if (runCeilingBinds) {
         await budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight());
       }
@@ -16713,9 +16716,10 @@ export function createPostgresProviderGateway(
           // retry loop (B26c's hook, wired here), not only once per call; the refusal is the
           // run's own RUN_COST_ENVELOPE_EXHAUSTED and no ledger row is written for it. The
           // run id is the leased one the S06 seam bound above, not a re-read of the request.
-          ...(runCeilingBinds ? {
-            assertAttemptAllowed: () => budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight())
-          } : {}),
+          assertAttemptAllowed: async () => {
+            if (runCeilingBinds) await budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight());
+            await stays();
+          },
           ...(costEnvelope === undefined ? {} : { costEnvelope }),
           // 0254: a prompt the gateway's own checks refuse before it is sent is kept sealed with the debate (refused-prompt.ts).
           refusedPromptRecord: refusedPromptRecordOf(refused, incoming.packet)

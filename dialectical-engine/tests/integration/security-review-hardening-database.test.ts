@@ -2221,6 +2221,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0250: the owner's own dig's rounds of the one check, their version for a re-check, and a version of theirs that waited for room;
     // each answers only inside the owner's own signed-in request (0130's context).
     "dig_check.read_own_rounds(uuid,uuid)", "dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "dig_check.open_own_waiting(uuid,uuid)",
+    // 0295: how far the owner's own deletion is, which of their debates and kept questions are leaving, and a kept question's Delete and
+    // Undo; each answers only inside the owner's own signed-in request (0130's context).
+    "debate_deletion.read_own(uuid,uuid)", "debate_deletion.leaving_of(uuid)", "debate_deletion.leaving_questions(uuid)",
+    "debate_deletion.ask_question(uuid,uuid,integer)", "debate_deletion.keep_question(uuid,uuid)",
     // 0256: a person's private copy of a public debate: the dig joined, its picks, the owner's read of the copy and its one Delete (its
     // material's door with its revision is 0266's); each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)", "held_copy.record_picks(uuid,uuid,jsonb,boolean)",
@@ -2346,6 +2350,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.authenticate_session_t9_v3(text,timestamp with time zone,timestamp with time zone)",
     // 0276's read of the same row, gated as they are by the session tokens' hashes it is handed: which of them are good, with no write.
     "identity.read_live_sessions(text[])",
+    // 0295: whether a run is being deleted or gone, a yes or no with nothing of whose or when, asked by the API and the runner before any work;
+    // and the same question under the debate's row lock, asked inside a publishing transaction.
+    "debate_deletion.is_leaving(uuid)", "debate_deletion.publish_may_go_on(uuid)",
     "identity.begin_consumer_passkey_enrollment(jsonb,jsonb,jsonb)", "identity.begin_consumer_passkey_login(jsonb)",
     "identity.begin_consumer_security_step_up(jsonb)", "identity.begin_recovery_enrollment(jsonb,jsonb)",
     "identity.begin_secure_totp_enrollment(jsonb,jsonb)", "identity.begin_social_flow(jsonb)", "identity.begin_social_step_up_passkey(jsonb)",
@@ -4038,16 +4045,17 @@ describe("F2: no dig is published, by the owner's decision", () => {
     // and since 0248 the rule for the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it),
     // and since 0262 the private copy's Delete, which only reads it (it marks only runs that carry the mark, as 0247 would); since 0269
     // that reading is the run set both the person's Delete and the site's deletion of a closed copy read, which no login may run; since
-    // 0271 the site's deletion also reads the mark to say why a run it could not take was left behind.
+    // 0271 the site's deletion also reads the mark to say why a run it could not take was left behind; since 0295 the kept Delete reads it
+    // twice, as 0247 does: to take only marked runs with their debate, and to say that a marked run of a leaving debate is leaving.
     expect((await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosrc ~ 'identity\\.dig_run\\M' ORDER BY 1`)).rows.map(({ fn }) => fn))
-      .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
-        "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
+      .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "debate_deletion.find_members(uuid,uuid)", "debate_deletion.is_leaving(uuid)",
+        "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)", "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
         "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)",
         "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
     // Neither Delete writes the mark: no write names it.
-    for (const signature of ["erasure_held_copy.copy_erasure_runs(uuid,uuid)", "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",
-      "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"]) {
+    for (const signature of ["debate_deletion.find_members(uuid,uuid)", "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
+      "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)", "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"]) {
       const copyDelete = (await database.pool.query<{ src: string }>("SELECT prosrc AS src FROM pg_proc WHERE oid=$1::regprocedure", [signature])).rows[0]!.src;
       expect(copyDelete, signature).not.toMatch(/\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE)\s+identity\.dig_run\b/u);
     }

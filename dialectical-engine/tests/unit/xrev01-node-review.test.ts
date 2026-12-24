@@ -92,6 +92,7 @@ describe("XREV-01 cross-maker node review", () => {
   it("stops a review loudly when the ratified model-call envelope is exhausted", async () => {
     const pool = {
       query: vi.fn(async (sql: string) => {
+        if (sql.includes("debate_deletion.is_leaving")) return { rows: [{ leaving: false }] };
         if (sql.includes("SELECT envelope_basis")) {
           return { rows: [{ envelope_basis: fixtureStructuralCeiling(8, 2, 1) }] };
         }

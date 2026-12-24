@@ -41,6 +41,7 @@ describe("what a publish press's answer means", () => {
     // The limit's answer carries when the next press may come; without it the time is not known, and none is made up.
     expect(publishFailureOf(http(429, "ADMISSION_RATE_LIMITED"))).toEqual({ kind: "LIMIT", retryAfterMs: null });
     expect(publishFailureOf(new ContractHttpError("HTTP_ERROR" as never, 429, "x", "ADMISSION_RATE_LIMITED", null, null, 7_200_000))).toEqual({ kind: "LIMIT", retryAfterMs: 7_200_000 });
+    expect(publishFailureOf(http(409, "DEBATE_DELETED"))).toEqual({ kind: "DELETED" });
     expect(publishFailureOf(http(404, "RUN_NOT_FOUND"))).toEqual({ kind: "UNAUTHORIZED" });
     expect(publishFailureOf(http(400, "BAD_REQUEST"))).toEqual({ kind: "UNAUTHORIZED" });
     expect(publishFailureOf(http(500, null))).toEqual({ kind: "UNKNOWN" });

@@ -34,6 +34,7 @@ const client = vi.hoisted(() => {
     readRunAnswer: read("answer", (runId: string) => api.answer(runId)),
     listSavedQuestions: read("saved", () => api.saved()),
     deleteSavedQuestion: read("delete", async () => undefined),
+    keepSavedQuestion: read("keep", async () => undefined),
     readPrivateCopies: read("copies", () => api.copies())
   };
 });
@@ -226,6 +227,23 @@ describe("a change made elsewhere", () => {
     answer({ questions: [keptQuestion(1, LIBRARY)] });
     await flush();
     expect(notStarted()).toEqual([]);
+  });
+
+  it("a Delete undone after a read had left the question out: it is back in its place, and the next read keeps it", async () => {
+    const metro = keptQuestion(2, "Should Bucharest build a second metro ring?");
+    serverSaved = [metro, keptQuestion(1, LIBRARY)];
+    await mount();
+    await act(async () => { host.querySelector<HTMLElement>(`[data-saved-id="${metro.id}"] [data-saved-delete]`)!.click(); });
+    serverSaved = [keptQuestion(1, LIBRARY)];
+    await changed();
+    expect(notStarted()).toEqual([LIBRARY]);
+    await act(async () => { host.querySelector<HTMLElement>(".v4Undo button")!.click(); });
+    await flush();
+    expect(notStarted()).toHaveLength(2);
+    serverSaved = [metro, keptQuestion(1, LIBRARY)];
+    await pass(TELL_GAP_MS);
+    await changed();
+    expect(notStarted()).toEqual([metro.question, LIBRARY]);
   });
 
   it("a private copy kept elsewhere joins the page", async () => {

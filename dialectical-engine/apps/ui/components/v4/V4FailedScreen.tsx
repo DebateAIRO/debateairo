@@ -62,8 +62,8 @@ import { branchIsTheirs, pathTitle, TitleText } from "./V4MapTree";
  * Migration 0261: once the team ended it (the read's `ended`; it can never go on), the owner's own sentence stands alone under the title, in
  * place of the reason and the team line: it cannot continue because of a problem on our side, we are working on it, and nothing was taken
  * from the quota (a dig's adds that the report can still be written). No tick, no line about what continuing pays, and no quota line (the
- * sentence says it); a question's way on is "Ask this again" again, as on a plain failed page, and, given `deleteDebate`, its person may
- * delete the debate there.
+ * sentence says it); a question's way on is "Ask this again" again, as on a plain failed page.
+ * Given `deleteDebate`, every question that stopped or was taken back can be deleted here, whether it may go on or not; a dig belongs to its debate.
  */
 
 /**
@@ -142,7 +142,7 @@ export function V4FailedScreen({
   onContinue?: () => void;
   /** Task 57g: what a press of it shows right under the button (the shared Undo note, then its outcome). Only with `onContinue`. */
   continueNote?: ReactNode;
-  /** Migration 0261: "Delete this debate" (the page's V4DeletePrivate), drawn only on a question the team ended. Never for a dig. */
+  /** "Delete this debate" (the page's V4DeletePrivate), under a question's ways on. Never for a dig. */
   deleteDebate?: ReactNode;
   /** The debate's paths, when only the writing of its answer failed (lib/v4/mapModel.ts v4FailedWritingPaths). Absent or null: none. */
   paths?: readonly V4Path[] | null;
@@ -150,7 +150,7 @@ export function V4FailedScreen({
   homeCatalog: MessageCatalog;
 }>) {
   if (takenBack(run.terminal_reason)) {
-    return <TakenBack run={run} askAgainHref={askAgainHref} askHref={askHref} dig={dig} here={takenBackHere ?? null} catalog={catalog} />;
+    return <TakenBack run={run} askAgainHref={askAgainHref} askHref={askHref} dig={dig} here={takenBackHere ?? null} deleteDebate={deleteDebate} catalog={catalog} />;
   }
   const continuing = onContinue !== undefined;
   // Task 57m: a question whose two continues failed again (the read's `keeps_failing`): no Continue, its own line, "Change the question".
@@ -258,7 +258,7 @@ export function V4FailedScreen({
               </span>
             </div>
             {continuing ? continueNote : null}
-            {questionEnded && deleteDebate !== undefined ? deleteDebate : null}
+            {dig === null && deleteDebate !== undefined ? deleteDebate : null}
           </div>
         </div>
       </section>
@@ -276,10 +276,11 @@ export function V4FailedScreen({
 /**
  * A debate or a dig its person took back while it waited: their own act, so no failure, no reason and no line about the quota. A question
  * that is kept waits under "Not started yet" on the ask page; "Ask this again" would read it a second time, so it is not offered then.
+ * The debate still holds a copy of its own of the question, the answers and the paths, so it can be deleted here; the kept question stays.
  */
-function TakenBack({ run, askAgainHref, askHref, dig, here, catalog }: Readonly<{
+function TakenBack({ run, askAgainHref, askHref, dig, here, deleteDebate, catalog }: Readonly<{
   run: RunProjection; askAgainHref: string; askHref: string; dig: Readonly<{ backHref: string | null }> | null;
-  here: Readonly<{ questionKept: boolean }> | null; catalog: MessageCatalog;
+  here: Readonly<{ questionKept: boolean }> | null; deleteDebate: ReactNode; catalog: MessageCatalog;
 }>) {
   const title = useRef<HTMLHeadingElement | null>(null);
   const pressedHere = here !== null;
@@ -304,6 +305,7 @@ function TakenBack({ run, askAgainHref, askHref, dig, here, catalog }: Readonly<
               ? <Link className="btn out m4Btn" href={askAgainHref}>{t(catalog, "v4.debate.askAgain")}</Link> : null}
             <Link className="link sm m4Link m4DebFailedNew" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>
           </div>
+          {dig === null ? deleteDebate : null}
         </div>
       </section>
     </div>

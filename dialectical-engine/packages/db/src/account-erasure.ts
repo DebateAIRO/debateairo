@@ -116,7 +116,13 @@ const ERASURE_RECONCILE_FUNCTION_SIGNATURES = Object.freeze([
   "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)",
   // 0296: an erased debate's request to be made public and the refusal codes it keeps, in its own schema, erasure_publish_request, which
   // the release before (counting those and erasure_held_copy) does not attest; this release counts and pins it.
-  FORGET_ERASED_DEBATE_PUBLISH_REQUEST
+  FORGET_ERASED_DEBATE_PUBLISH_REQUEST,
+  // 0295: a person's Delete kept as a request: the press, one pass over a request and the list of what is due, in their own schema,
+  // debate_deletion, which the release before (counting those and erasure_held_copy) does not attest. Other logins use that schema too,
+  // for functions of their own; this release counts and pins the erasure login's three.
+  "debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
+  "debate_deletion.advance(uuid)",
+  "debate_deletion.due(integer)"
 ] as const);
 const ERASURE_ATTESTED_FUNCTION_SIGNATURES = Object.freeze([
   ...ERASURE_FUNCTION_SIGNATURES, ...ERASURE_RECONCILE_FUNCTION_SIGNATURES
@@ -134,7 +140,13 @@ const ERASURE_SENSITIVE_HELPER_SIGNATURES = Object.freeze([
   "erasure_digs.private_erasure_dig_runs(uuid[],uuid)",
   "erasure_digs.private_erasure_lock_digs(uuid[],uuid[],uuid)",
   // 0248: the rule for a dig deleted alone, called only by 0248's entry point as its owner; no login may run it.
-  "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)"
+  "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
+  // 0295: what writes a run down as leaving, closes its work, stops its publication and marks it, called only by 0295's definers.
+  "debate_deletion.find_members(uuid,uuid)",
+  "debate_deletion.close_work(uuid)",
+  "debate_deletion.stop_publishing(uuid)",
+  "debate_deletion.mark_run(uuid,boolean)",
+  "debate_deletion.settle(uuid)"
 ] as const);
 
 export type AccountErasureStatus =
@@ -348,7 +360,7 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         ||replace(pg_catalog.oidvectortypes(procedure.proargtypes),', ',',')||')' AS signature
       FROM pg_catalog.pg_proc AS procedure
       JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-      WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request')
+      WHERE namespace.nspname IN ('erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion')
     ), helper AS (
       -- The sensitive helpers, found through the catalog: a login without USAGE on a helper's schema (0247's erasure_digs) could
       -- not resolve its signature as text. Each must be found, below, so a missing one is not read as no right.
@@ -378,14 +390,14 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         OR EXISTS (SELECT 1 FROM pg_catalog.pg_namespace AS namespace
           WHERE namespace.nspname=ANY(ARRAY[
             'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-            'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request'
+            'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion'
           ]) AND namespace.nspowner=role.oid)) AS owns_database_or_schema,
       EXISTS (
         SELECT 1 FROM pg_catalog.pg_class AS relation
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request'
+          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion'
         ]) AND relation.relkind IN ('r','p')
           AND has_table_privilege(current_user,relation.oid,
             'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')
@@ -395,13 +407,13 @@ async function readErasureRoleWitness(pool: Pool): Promise<ErasureRoleWitness> {
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace
         WHERE namespace.nspname=ANY(ARRAY[
           'identity','core','ledger','serve','scorecard','register','memory','evidence','evaluator',
-          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request'
+          'erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion'
         ]) AND relation.relkind='S'
           AND has_sequence_privilege(current_user,relation.oid,'USAGE,SELECT,UPDATE')
       ) AS any_sequence_privilege,
       (SELECT count(*)::text FROM pg_catalog.pg_proc AS procedure
         JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=procedure.pronamespace
-        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request'])
+        WHERE namespace.nspname=ANY(ARRAY['identity','core','serve','erasure_reconcile','erasure_digs','erasure_dig_rule','erasure_held_copy','erasure_publish_request','debate_deletion'])
           AND has_function_privilege(current_user,procedure.oid,'EXECUTE'))
         AS exact_function_count,
       EXISTS (
@@ -1285,6 +1297,12 @@ export class PrivateRunErasureCoordinator {
     // could not be finished now leaves the deletion pending, never "not found".
     if (outcome !== "CLEANED" && finished > 0) return "CONTENDED";
     return outcome;
+  }
+
+  /** Finishes one marked run: its publication keys and its own key destroyed, then its record written. For 0295's passes, which mark
+   *  the runs of a deletion one by one. */
+  complete(erasureId: string, source: AuthSourceContext): Promise<PrivateRunErasureOutcome> {
+    return this.completePrepared(erasureId, source);
   }
 
   private async completePrepared(

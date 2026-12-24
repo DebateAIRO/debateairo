@@ -126,6 +126,7 @@ apps/api/src/data-export/snapshot.ts
 apps/api/src/data-export/store.ts
 apps/api/src/data-export/types.ts
 apps/api/src/data-export/zip.ts
+apps/api/src/debate-deletion.ts
 apps/api/src/debate-shape-ask.ts
 apps/api/src/dig-admission.ts
 apps/api/src/dig-check.ts
@@ -517,6 +518,7 @@ apps/runner/src/investigation-digest.ts
 apps/runner/src/investigation-dossier.ts
 apps/runner/src/late-work-sources.ts
 apps/runner/src/late-work.ts
+apps/runner/src/leaving-stop.ts
 apps/runner/src/main.ts
 apps/runner/src/map-stage.ts
 apps/runner/src/migrate-cli.ts
@@ -941,6 +943,7 @@ apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
 apps/ui/components/v4/V4DebateHead.tsx
 apps/ui/components/v4/V4DeletePrivate.tsx
+apps/ui/components/v4/V4DeletionState.tsx
 apps/ui/components/v4/V4DigApart.tsx
 apps/ui/components/v4/V4DigBrief.tsx
 apps/ui/components/v4/V4DigCheck.tsx
@@ -1342,6 +1345,8 @@ apps/ui/lib/v4/clarifyPlace.ts
 apps/ui/lib/v4/clarifyWait.ts
 apps/ui/lib/v4/clock.ts
 apps/ui/lib/v4/debateLevel.ts
+apps/ui/lib/v4/deleteEndings.ts
+apps/ui/lib/v4/deleteRun.ts
 apps/ui/lib/v4/digApart.ts
 apps/ui/lib/v4/digBrief.ts
 apps/ui/lib/v4/digBriefPlace.ts
@@ -1637,6 +1642,7 @@ packages/db/src/consumer-recovery.ts
 packages/db/src/consumer-security-mail.ts
 packages/db/src/consumer-security.ts
 packages/db/src/data-export.ts
+packages/db/src/debate-deletion.ts
 packages/db/src/dig-attempts.ts
 packages/db/src/dig-check.ts
 packages/db/src/dig-model.ts
@@ -1856,6 +1862,7 @@ packages/db/src/release-state.ts
 packages/db/src/remembered-device.ts
 packages/db/src/ai-work-reading.ts
 packages/db/src/migration-forward0276.ts
+packages/db/src/migration-forward0295.ts
 packages/db/src/migration-forward0297.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts

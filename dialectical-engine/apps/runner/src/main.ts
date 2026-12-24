@@ -10,8 +10,7 @@ import {
 } from "@debateai/crypto";
 import {
   configureContentEncryption, createPool, PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository,
-  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository,
-  privateContentStays
+  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository
 } from "@debateai/db";
 import { createTeamAlarmRowWriter, startTeamAlarmRetirement } from "@debateai/db";
 import { MemoryRepository } from "@debateai/memory";
@@ -19,6 +18,7 @@ import { MonthPause, monthPaused } from "./month-pause.js";
 import { createChecksSpareGates } from "./checks-spare-gates.js";
 import { createClaimProbes } from "./claim-probes.js";
 import { createGateBook } from "./gate-book.js";
+import { mayStillBeAsked } from "./leaving-stop.js";
 import { createOwnCompanyChecks } from "./own-company-checks.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
@@ -368,7 +368,7 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
 // Preview only: ONE count of each gate for the whole process, and every check of every debate and of the work after it held to it.
 const gateBook = previewGate === undefined ? null : createGateBook({ readGate: previewGateStateReader(previewGate) });
 const checksSpareGates = previewGate === undefined || gateBook === null ? null
-  : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook, stays: (runId) => privateContentStays(pool, runId) });
+  : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook, stays: (runId) => mayStillBeAsked(pool, runId) });
 /** Whether this release is on its way out, as its last read said: the release in front then has the gates' last tries. */
 const releaseDrains = createReleaseDrainReading();
 /** Preview only: the small calls of every pickup, by the rule of a person's press and on the same count (claim-probes.ts). */

@@ -38,6 +38,7 @@ import {
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
 import type { AnswerMainAnswer, MainAnswerVersion } from "../../packages/contract/src/web.js";
+import { deleteMock, DELETE_MODES, type DeleteAnswer } from "./delete-mock.js";
 import { PUBLISH_OUTCOMES, publicationReviewOf, publishAnswer, publishPublishes, type PublishOutcome } from "./publish-mock.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
 import { COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue, countryRule } from "../../packages/register/src/country-policy.js";
@@ -352,6 +353,8 @@ let buyerMode: (typeof BUYER_MODES)[number] = choice("MOCK_BUYER", process.env.M
 /** "Make public" (publish-mock.ts): the answer the publish route gives, how long it holds it, and the debates published through it. */
 let publishOutcome: PublishOutcome = "PUBLISH";
 let publishDelaySeconds = 0;
+/** The Delete of a private debate (delete-mock.ts): how it goes, and the debates deleted since that was last set. */
+const deletions = deleteMock();
 const publishedRuns = new Map<string, string>();
 const reviewAsked = new Set<string>();
 /** A removal notice the end-of-debate check left by a press (REMOVED), taken once by POST /v1/account/removal-notice/take. */
@@ -1122,7 +1125,7 @@ function copyDigPart(runRef: string): Readonly<{ private_copy_of?: string }> {
 }
 
 function answerIndex(limit: number, offset: number, now = Date.now()) {
-  const all = [...runs.values()].sort((left, right) => right.seq - left.seq);
+  const all = [...runs.values()].filter((run) => !deletions.deleted(run.runRef)).sort((left, right) => right.seq - left.seq);
   const served = all.filter((run) => stateOf(run, now) === "SETTLED" && run.answer !== undefined);
   const open = all.filter((run) => stateOf(run, now) !== "SETTLED" && run.failedReason !== TAKEN_BACK);
   return {
@@ -2332,6 +2335,7 @@ function mockState() {
     public_state: publicState,
     publish: publishOutcome,
     publish_delay_seconds: publishDelaySeconds,
+    delete: deletions.mode(),
     public_dig_share: publicDigShareMode,
     public_dig_check: publicDigCheckMode,
     dig_stale: digStaleScene,
@@ -2505,6 +2509,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           reviewAsked.clear();
           removalNoticeWaiting = false;
         } else if (publishSetting !== null) publishOutcome = choice("publish", publishSetting, PUBLISH_OUTCOMES, publishOutcome);
+        const deleteSetting = url.searchParams.get("delete");
+        if (deleteSetting !== null) deletions.set(choice("delete", deleteSetting, DELETE_MODES, "DONE"));
         if (publishDelaySetting !== null) {
           const seconds = Number(publishDelaySetting);
           if (!Number.isInteger(seconds) || seconds < 0 || seconds > 600) throw new Error(`publishdelay=${publishDelaySetting}`);
@@ -2550,7 +2556,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow, codes or delete; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2561,7 +2567,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&mixed=&publish=&publishdelay=&delete=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2907,6 +2913,23 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       return node === undefined ? notFound(req, res, "NODE_NOT_FOUND", "No such point.") : sendDraftable(node, C.NodeSchema, stripNode, nodeDraft);
     }
   }
+
+  // ---- the Delete of a private debate (delete-mock.ts), and a deleted one's own routes: read by nobody ----
+  if (parts[1] === "debates" && ((parts.length === 3 && method === "DELETE") || (parts.length === 4 && parts[3] === "deletion" && isGet))) {
+    if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const target = parts[2]!;
+    const body = isGet ? null : await readJsonBody(req).catch(() => null) as { step_up_grant?: unknown } | null;
+    if (!runs.has(target)) return notFound(req, res, "NOT_FOUND", "No debate with this id.");
+    const answer: DeleteAnswer = isGet ? deletions.read(target)
+      : deletions.press(target, body?.step_up_grant, (token) => takeGrant(token, "DELETE_PRIVATE_DEBATE", target));
+    if (answer === "NO_ANSWER") {
+      logRequest(method, req.url ?? "", 0, "<- NO ANSWER (delete=)");
+      req.destroy();
+      return;
+    }
+    return sendJson(req, res, answer.status, answer.body, answer.status >= 400 ? undefined : isGet ? C.DebateDeletionSchema : C.PrivateDebateErasureStatusSchema);
+  }
+  if (parts[1] === "runs" && parts.length >= 3 && deletions.deleted(parts[2]!)) return notFound(req, res, "RUN_NOT_FOUND", "No run with this id.");
 
   // ---- runs: the one check on the person's own dig of a public debate (migration 0250, dig-check-seed.ts); a stranger has none (401) ----
   if (parts[1] === "runs" && parts.length === 4 && parts[3] === "dig-check" && (isGet || method === "POST")) {

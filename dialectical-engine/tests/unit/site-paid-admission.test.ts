@@ -126,6 +126,7 @@ describe("the runner's gateway: a call site's allowance for a call the site pays
   function ledgerPool(ownTries: number) {
     return {
       query: async (sql: string, values?: readonly unknown[]) => {
+        if (sql.includes("debate_deletion.is_leaving")) return { rows: [{ leaving: false }] };
         if (sql.includes("SELECT envelope_basis")) return { rows: [{ envelope_basis: fixtureStructuralCeiling(40) }] };
         if (sql.includes("SELECT count(*)::text") && sql.includes("NOT LIKE 'STORY:%'")) return { rows: [{ count: "0" }] };
         if (sql.includes("SELECT count(*)::text")) {

@@ -394,6 +394,16 @@ tests/integration/live-marks-0276.test.ts
 # Several cards of a public debate in one dig (0297): the cards a Start holds, who wins two presses in one instant, the join of all of them,
 # what frees them, what a page and its mark say of them, and who may call it. Through the API's own asks route: public-tree-flow.test.ts.
 tests/integration/linked-public-cards-0297.test.ts
+# A person's Delete kept until the site has finished it (0295): pressed in every state a debate can be in, against Start, Continue and a
+# publish at the same moment, a server that stops half way, a run that is still held, a key that cannot be destroyed; a kept question's
+# Delete and its Undo; who may call what.
+tests/integration/debate-deletion-0295.test.ts
+# What a kept Delete must never do: leave a dig half deleted when its debate goes by another road, keep an account from closing, refuse a
+# press because somebody holds the debate, or take a run that is not the person's own private one.
+tests/integration/debate-deletion-protections-0295.test.ts
+# The runner after a Delete: a call that was on its way ends and is counted, no try after it and no other call or web search is sent,
+# another debate of the same person goes on.
+tests/integration/debate-deletion-runner.test.ts
 # The line an open page keeps, over the API's own routes on a real socket: what each change says and to whom, the gap between a page's
 # read and its line, sleep, two API processes, the end of a sign-in, the limits, what a look costs, and the way through a proxy.
 tests/integration/live-line-http.test.ts

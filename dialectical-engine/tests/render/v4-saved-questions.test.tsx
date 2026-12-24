@@ -60,7 +60,7 @@ const net = vi.hoisted(() => {
       if (call.path === base && call.method === "POST") return json(201, { id: state.id, revision: 1 });
       const id = decodeURIComponent(call.path.slice(base.length + 1));
       if (call.method === "PUT") return json(200, { id, revision: (call.body?.revision ?? 0) + 1 });
-      if (call.method === "DELETE") return new Response(null, { status: 204 });
+      if (call.method === "DELETE" || (call.method === "POST" && call.path.endsWith("/keep"))) return new Response(null, { status: 204 });
       return json(404, { error: "SAVED_QUESTION_GONE", message: "SAVED_QUESTION_GONE" });
     }
   };
@@ -145,7 +145,8 @@ vi.mock("@/lib/api", async () => {
       createSavedQuestion: account.createSavedQuestion,
       saveSavedQuestion: account.saveSavedQuestion,
       readSavedQuestion: account.readSavedQuestion,
-      deleteSavedQuestion: account.deleteSavedQuestion
+      deleteSavedQuestion: account.deleteSavedQuestion,
+      keepSavedQuestion: account.keepSavedQuestion
     }
   };
 });
@@ -816,7 +817,8 @@ describe("'Not started yet' on step 1 (owner card 'Where shown'; answer S3 A)", 
 });
 
 describe("Delete (the shared Undo note and its window)", () => {
-  it("the line leaves at once with the shared note; no DELETE before the Undo window ends, one when it ends", async () => {
+  const keeps = () => net.calls.filter((call) => call.method === "POST" && call.path.endsWith("/keep"));
+  it("the line leaves at once with the shared note, and the site is told at once, once", async () => {
     vi.useFakeTimers();
     net.list = [B, C];
     await mount();
@@ -824,15 +826,14 @@ describe("Delete (the shared Undo note and its window)", () => {
     expect(listed()).toEqual([C.question]);
     expect(host!.querySelector(".v4Undo .v4UndoText")?.textContent).toContain(`Deleted “${B.question}”`);
     expect(buttonNamed("Undo", host!.querySelector(".v4Undo")!)).toBeDefined();
-    await wait(DIG_UNDO_MS - 1);
-    expect(deletes()).toEqual([]);
-    await wait(1);
+    expect(deletes()).toHaveLength(1);
+    await wait(DIG_UNDO_MS);
     expect(deletes()).toHaveLength(1);
     expect(deletes()[0]!.path).toBe(`${SAVED}/${B.id}`);
     expect(listed()).toEqual([C.question]);
   });
 
-  it("Undo partway through the window brings the line back, and no DELETE is ever sent", async () => {
+  it("Undo partway through the window brings the line back, and the site is asked to keep the question", async () => {
     vi.useFakeTimers();
     net.list = [B, C];
     await mount();
@@ -841,18 +842,23 @@ describe("Delete (the shared Undo note and its window)", () => {
     await click(buttonNamed("Undo", host!.querySelector(".v4Undo")!)!);
     expect(listed()).toEqual([B.question, C.question]);
     await wait(20_000);
-    expect(deletes()).toEqual([]);
+    expect(deletes()).toHaveLength(1);
+    expect(keeps().map((call) => call.path)).toEqual([`${SAVED}/${B.id}/keep`]);
+    expect(listed()).toEqual([B.question, C.question]);
   });
 
-  it("a DELETE answered 503 brings the line back", async () => {
+  it("a DELETE answered 503 is sent again by itself, the line staying gone", async () => {
     vi.useFakeTimers();
     net.list = [B, C];
-    net.answer = (call) => call.method === "DELETE" ? net.json(503, { error: "SAVED_QUESTIONS_UNAVAILABLE", message: "SAVED_QUESTIONS_UNAVAILABLE" }) : undefined;
+    let fails = 2;
+    net.answer = (call) => call.method === "DELETE" && (fails -= 1) >= 0 ? net.json(503, { error: "SAVED_QUESTIONS_UNAVAILABLE", message: "SAVED_QUESTIONS_UNAVAILABLE" }) : undefined;
     await mount();
     await click(buttonNamed("Delete", lineOf(B.question))!);
     await wait(DIG_UNDO_MS);
-    expect(deletes()).toHaveLength(1);
-    expect(listed()).toEqual([B.question, C.question]);
+    expect(deletes()).toHaveLength(3);
+    await wait(20_000);
+    expect(deletes()).toHaveLength(3);
+    expect(listed()).toEqual([C.question]);
   });
 });
 
