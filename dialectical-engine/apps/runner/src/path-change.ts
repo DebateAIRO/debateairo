@@ -1,5 +1,6 @@
 import { digResultOf, isDecisiveFate, type DigResult, type DigStillOpen, type PathSettles, type StoryFate } from "@debateai/contract";
-import { settledItemForm } from "./path-rewrite-material.js";
+import { itemForm, sameNameAndAmounts, textWordsOf } from "./end-game-checks.js";
+import { isPutBack, settledItemForm } from "./path-rewrite-material.js";
 
 /**
  * A path's text as the climb compares it: its line, its summary (none on a story's line), its fate, and what it settles item by item, when the
@@ -12,14 +13,6 @@ export type PathTextAfter = Readonly<{ line: string; summary: string; fate: Stor
 /** How much of a text's words must differ for a rewrite to count as a real change (a rewording of a word or two does not). */
 const PATH_TEXT_CHANGE_SHARE = 0.2;
 
-const WORD_SEGMENTER = new Intl.Segmenter("und", { granularity: "word" });
-function wordsOf(text: string): readonly string[] {
-  const words: string[] = [];
-  for (const segment of WORD_SEGMENTER.segment(text.normalize("NFKC").toLocaleLowerCase("und"))) {
-    if (segment.isWordLike === true) words.push(segment.segment);
-  }
-  return words;
-}
 /** The share of words that differ, 0 (the same words, whatever the order) to 1 (none in common). */
 function differingShare(left: readonly string[], right: readonly string[]): number {
   if (left.length === 0 && right.length === 0) return 0;
@@ -34,16 +27,30 @@ function differingShare(left: readonly string[], right: readonly string[]): numb
 }
 const figuresOf = (words: readonly string[]): ReadonlySet<string> => new Set(words.filter((word) => /\p{Nd}/u.test(word)));
 function textMoved(before: string, after: string): boolean {
-  const [was, now] = [wordsOf(before), wordsOf(after)];
+  const [was, now] = [textWordsOf(before), textWordsOf(after)];
   const [figuresWere, figuresNow] = [figuresOf(was), figuresOf(now)];
   if (figuresWere.size !== figuresNow.size || [...figuresWere].some((figure) => !figuresNow.has(figure))) return true;
   return differingShare(was, now) >= PATH_TEXT_CHANGE_SHARE;
 }
 
-/** Whether what a path settles changed: an item came, went, or differs in its text, its dispute or its other side. The order alone is no change. */
+type Settled = PathSettles["items"][number];
+/**
+ * Whether what a path settles changed: an item came, went, or differs in its text, its dispute or its other side. No change: the order; an item
+ * code put back as disputed (`isPutBack`), and beside as many of those as there are, a new item that rests on nothing, which may be the same one
+ * in other words; an item under the same name with the same amounts, written a little differently, that names no point it did not rest on.
+ */
 export function settlesChanged(before: PathSettles | null, after: PathSettles): boolean {
-  const formsOf = (settles: PathSettles | null): string => JSON.stringify((settles?.items ?? []).map(settledItemForm).sort());
-  return formsOf(before) !== formsOf(after);
+  const gone = [...before?.items ?? []];
+  const without = (items: readonly Settled[], same: (earlier: Settled, one: Settled) => boolean): readonly Settled[] => items.filter((one) => {
+    const at = gone.findIndex((earlier) => same(earlier, one));
+    if (at !== -1) gone.splice(at, 1);
+    return at === -1;
+  });
+  const other = without(after.items, (earlier, one) => settledItemForm(earlier) === settledItemForm(one));
+  const notPutBack = without(other, isPutBack);
+  const come = without(notPutBack, (earlier, one) => earlier.disputed === one.disputed && itemForm(earlier.other ?? "") === itemForm(one.other ?? "")
+    && sameNameAndAmounts(earlier.item, one.item) && one.rests_on.every((id) => earlier.rests_on.includes(id)));
+  return gone.length > 0 || come.some((one) => one.rests_on.length > 0) || come.length > other.length - notPutBack.length;
 }
 
 /**
@@ -67,7 +74,7 @@ export function levelReallyChanged(before: PathChangeText & Readonly<{ newPath?:
 }
 
 /** A text's distinct words, once each, in order: the same words said twice are no new words. */
-const distinctWords = (text: string): string => [...new Set(wordsOf(text))].join(" ");
+const distinctWords = (text: string): string => [...new Set(textWordsOf(text))].join(" ");
 
 /**
  * Whether a path a dig made from a card really changed: code's own measure (`textMoved`: a figure that appeared or went, or a fifth of the

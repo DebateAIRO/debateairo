@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { PathSettlesSchema, settledTextOf, settlesBytesOf } from "@debateai/contract";
 import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import {
   CONTENT_FOLLOW_UP_SENTENCES, ProviderCallFailedError, ProviderContentUnacceptedError, contentFollowUpReasonOf, promptContractFingerprintText, readPromptFrame,
@@ -16,7 +17,7 @@ import {
   PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_CHECKER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V3_PROMPT_CONTRACT, PATH_REWRITE_CHECKER_V4_PROMPT_CONTRACT,
   PATH_REWRITE_CLIMB_CHECKER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_CLIMB_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_CLIMB_WRITER_PROMPT_CONTRACT,
   PATH_REWRITE_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_KEPT_ITEMS_PARAGRAPH, PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT, PATH_SETTLES_FORM_MEMBERS, PATH_SETTLES_FORM_TEXT,
-  classifyPathRewriteCheckerContent, pathRewriteContractsOf, storyCheckNeverAsked, writePathRewrite, type StoryRoleMaker
+  classifyPathRewriteCheckerContent, pathRewriteContractsOf, pathSettlesOf, storyCheckNeverAsked, writePathRewrite, type StoryRoleMaker
 } from "@debateai/story";
 import {
   DIG_SUGGESTIONS_ASKS, ownPathSuggestionsSetIdOf, writeOwnPathSuggestions, type DigSuggestionsJob, type OwedSuggestions, type PathSuggestionsRefresh,
@@ -919,7 +920,9 @@ describe("the end game: a rewrite says what the path settles now, item by item, 
     expect(run.sentBack).toEqual([{ round: 1, before: 1, after: 0 }]);
     // The draft handed back to its writer looks like the form it fills in: the same members, in the form's order, none inside another.
     for (const version of ["v4", "v3"] as const) {
-      const { writer } = await rewritten([reply(version, { not_taken: [] }), reply(version)], { version, endGame: { direct: new Set(["P3"]) } });
+      // A climb's comes back to it only when its checker objects: no level above a dig is sent back.
+      const { writer } = await rewritten(version === "v4" ? [reply(version, { not_taken: [] }), reply(version)] : [reply(version)],
+        { version, ...(version === "v4" ? { endGame: { direct: new Set(["P3"]) } } : { checker: JSON.stringify({ satisfied: false, problem: "The line is too firm.", part: "line" }) }) });
       const members = [...pathRewriteContractsOf(version, true).writer.answerForm.matchAll(/^ {2}"(\w+)":/gmu)].map((match) => match[1]);
       expect(members.slice(0, 5)).toEqual(["line", "summary", "items", "not_taken", "nothing_settled"]);
       expect(Object.keys(JSON.parse(writer[1]!.packet.messages[2]!.content) as object)).toEqual(members);
@@ -1054,16 +1057,21 @@ describe("the end game: a rewrite says what the path settles now, item by item, 
     const itemsOf = (run: Awaited<ReturnType<typeof rewritten>>) => run.body!.items;
 
     it("dropped on the first reply, given again by the reply sent back: that one stands and nothing is put back", async () => {
-      for (const version of ["v4", "v3"] as const) {
-        const run = await rewritten([reply(version, { items: [BUTTER_200, SALT] }), reply(version, { items: HELD })], { version, ...holding() });
-        expect([run.writer.length, run.vendors.haiku.bodies.length, run.written.outcome.outcome]).toEqual([2, 2, "READY"]);
-        // The words it is told are the ones the owner approved for this writer; no sentence of its own.
-        expect(run.writer[1]!.packet.messages[3]!.content).toContain(PATH_REWRITE_KEPT_ITEMS_PARAGRAPH);
-        expect(run.writer[1]!.packet.messages[3]!.content).not.toContain("Left out:");
-        expect(itemsOf(run)).toEqual(HELD);
-        expect(run.sentBack).toEqual([{ round: 1, before: 1, after: 0, items: 1 }]);
-        expect(run.logged("PATH_REWRITE_ITEM_PUT_BACK")).toEqual([]);
-      }
+      const run = await rewritten([reply("v4", { items: [BUTTER_200, SALT] }), reply("v4", { items: HELD })], holding());
+      expect([run.writer.length, run.vendors.haiku.bodies.length, run.written.outcome.outcome]).toEqual([2, 2, "READY"]);
+      // The words it is told are the ones the owner approved for this writer; no sentence of its own.
+      expect(run.writer[1]!.packet.messages[3]!.content).toContain(PATH_REWRITE_KEPT_ITEMS_PARAGRAPH);
+      expect(run.writer[1]!.packet.messages[3]!.content).not.toContain("Left out:");
+      expect(itemsOf(run)).toEqual(HELD);
+      expect(run.sentBack).toEqual([{ round: 1, before: 1, after: 0, items: 1 }]);
+      expect(run.logged("PATH_REWRITE_ITEM_PUT_BACK")).toEqual([]);
+    });
+
+    it("a path above a dig is never asked twice: what its one reply left out is put back by code", async () => {
+      const run = await rewritten([reply("v3", { items: [BUTTER_200, SALT] })], { version: "v3", ...holding() });
+      expect([run.writer.length, run.vendors.haiku.bodies.length, run.written.outcome.outcome]).toEqual([1, 1, "READY"]);
+      expect([itemsOf(run), run.sentBack]).toEqual([HELD, []]);
+      expect(run.logged("PATH_REWRITE_ITEM_PUT_BACK")).toEqual([{ round: 1, path: "b1", item: 2 }]);
     });
 
     it("dropped on both: put back exactly as it was, in its place, before the check, and logged by its number alone", async () => {
@@ -1079,9 +1087,17 @@ describe("the end game: a rewrite says what the path settles now, item by item, 
     });
 
     it("moved to not_taken with its reason: accepted, no send-back, not put back", async () => {
-      for (const what of ["Yeast", "yeast: 7 g"]) {
+      for (const what of ["yeast: 7 g", "Yeast ..... 7 g", "Yeast: 7 g."]) {
         const run = await rewritten([reply("v4", { items: [BUTTER_200, SALT], not_taken: [refusing("P3", { what, why: "A sourdough needs none." })] })], holding());
         expect([run.writer.length, itemsOf(run), run.logged("PATH_REWRITE_ITEM_PUT_BACK")], what).toEqual([1, [BUTTER_200, SALT], []]);
+      }
+    });
+
+    it("a refusal of another amount of it, or of its bare name, is no reason for the item itself: sent back, then put back", async () => {
+      for (const what of ["Butter: 180 g", "Butter", "Butter: 200 ml", "Butter: 200 g and 5 eggs"]) {
+        const dropping = reply("v4", { items: [YEAST, SALT], not_taken: [refusing("P3", { what })] });
+        const run = await rewritten([dropping, dropping], holding());
+        expect([run.writer.length, itemsOf(run), run.logged("PATH_REWRITE_ITEM_PUT_BACK")], what).toEqual([2, HELD, [{ round: 1, path: "b1", item: 1 }]]);
       }
     });
 
@@ -1114,10 +1130,49 @@ describe("the end game: a rewrite says what the path settles now, item by item, 
       expect(revised.logged("PATH_REWRITE_ITEM_PUT_BACK")).toEqual([{ round: 2, path: "b1", item: 1 }, { round: 2, path: "b1", item: 2 }]);
     });
 
-    it("a path too full to hold both keeps its old text: the rewrite fails, nothing is cut", async () => {
-      const full = Array.from({ length: 15 }, (_, at) => ({ ...SALT, item: `${"x".repeat(380)}${String.fromCharCode(97 + at)}` }));
-      const run = await rewritten([reply("v4", { items: [{ ...SALT, item: "y".repeat(400), rests_on: [] }] })], holding(full));
-      expect(run.written.outcome).toMatchObject({ outcome: "FAILED" });
+    /** A path that cannot hold the reply's items and every one it left out: what the row keeps, and which of the earlier ones are not in it. */
+    const notPutBack = (run: Awaited<ReturnType<typeof rewritten>>) => run.logged("PATH_REWRITE_ITEMS_NOT_PUT_BACK");
+    const settlesOfRun = (run: Awaited<ReturnType<typeof rewritten>>) => pathSettlesOf(run.body as never, (ref) => IDS.get(ref));
+
+    it("more than 60 items together: the rewrite stands, what fits is put back in order, the rest is logged by number", async () => {
+      const step = (at: number, words: string) => ({ ...SALT, item: `Step ${String.fromCharCode(97 + (at % 26))}${String(Math.floor(at / 26))}: ${words}` });
+      const held = Array.from({ length: 31 }, (_, at) => step(at, "fold it in"));
+      const reworded = Array.from({ length: 31 }, (_, at) => ({ ...SALT, item: `Layer ${String.fromCharCode(97 + Math.floor(at / 26))}${String.fromCharCode(97 + (at % 26))} is worked by hand` }));
+      const dropping = reply("v4", { items: reworded });
+      const run = await rewritten([dropping, dropping], holding(held));
+      expect(run.written.outcome).toMatchObject({ outcome: "READY" });
+      expect(itemsOf(run)).toEqual([...held.slice(0, 29), ...reworded]);
+      expect(notPutBack(run)).toEqual([{ round: 1, path: "b1", items: "30, 31" }]);
+      expect(run.logged("PATH_REWRITE_ITEM_PUT_BACK")).toHaveLength(29);
+    });
+
+    it("more than 6,000 characters together: the same; a shorter one after a long one that does not fit still comes back", async () => {
+      const full = [...Array.from({ length: 15 }, (_, at) => ({ ...SALT, item: `${"x".repeat(380)}${String.fromCharCode(97 + at)}` })), { ...SALT, item: "Yeast: 7 g" }];
+      const given = { ...SALT, item: "y".repeat(400), rests_on: [] };
+      const dropping = reply("v4", { items: [given] });
+      const run = await rewritten([dropping, dropping], holding(full));
+      expect(run.written.outcome).toMatchObject({ outcome: "READY" });
+      expect(itemsOf(run)).toEqual([...full.slice(0, 14), full[15], given]);
+      expect(settledTextOf(settlesOfRun(run)).length).toBeLessThanOrEqual(6000);
+      expect(notPutBack(run)).toEqual([{ round: 1, path: "b1", items: "15" }]);
+    });
+
+    it("more than 180,000 bytes together: the same, measured as the part is stored", async () => {
+      // One item each on many points, and long reasons: the reply alone fits, not with every item it left out.
+      const why = "汉".repeat(598);
+      const ids = new Map([...IDS, ...Array.from({ length: 120 }, (_, at) => [`P${String(at + 10)}`, `${String(at).padStart(8, "0")}-0000-4000-8000-000000000000`] as const)]);
+      const refusals = [...ids.keys()].filter((ref) => Number(ref.slice(1)) >= 10).slice(0, 90).map((ref) => refusing(ref, { what: "汉".repeat(24), why }));
+      const held = Array.from({ length: 12 }, (_, at) => ({ ...SALT, item: `${"汉".repeat(389)}${String.fromCharCode(97 + at)}` }));
+      const endGame = { ...holding(held).endGame, refs: ids, notTaken: new Set(ids.keys()), direct: new Set<string>() };
+      const run = await rewritten([reply("v4", { items: [SALT], not_taken: refusals }), reply("v4", { items: [SALT], not_taken: refusals })], { endGame });
+      expect(run.written.outcome).toMatchObject({ outcome: "READY" });
+      const kept = pathSettlesOf(run.body as never, (ref) => ids.get(ref));
+      expect(settlesBytesOf(kept)).toBeLessThanOrEqual(180_000);
+      expect(kept.items.length).toBeGreaterThan(1);
+      expect(kept.items.length).toBeLessThan(13);
+      expect(notPutBack(run)).toHaveLength(1);
+      // A path whose nothing fits keeps the reply as it was given.
+      expect(PathSettlesSchema.safeParse(kept).success).toBe(true);
     });
   });
 });

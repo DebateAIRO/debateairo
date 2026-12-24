@@ -117,8 +117,9 @@ export function objectionsLeftOut(draft: PathSettlesDraft, direct: ReadonlySet<s
 
 type KeptItem = Pick<PathSettlesDraft["items"][number], "item" | "disputed" | "other">;
 /**
- * The items a path held before this rewrite, and where a reply has each of them, in their order: the place of the item it came back as (as it
- * was or changed), NOT_TAKEN where the reply gave the reason it went, null where it is in neither place. `path`: the path's id, for the log.
+ * The items a path held before this rewrite, each as code puts it back when a reply leaves it out (the runner says whether it is then marked
+ * disputed), and where a reply has each of them, in their order: the place of the item it came back as (as it was or changed), NOT_TAKEN where the
+ * reply gave the reason it went, null where it is in neither place. `path`: the path's id, for the log.
  */
 export type EarlierItems = Readonly<{ path: string; items: readonly KeptItem[];
   placesIn: (draft: PathSettlesDraft) => readonly (number | "NOT_TAKEN" | null)[] }>;
@@ -129,26 +130,39 @@ export function earlierItemsLeftOut(draft: PathSettlesDraft, earlier: EarlierIte
 }
 
 /**
- * The reply with every item it left out put back exactly as it was, right after the earlier item it followed: a path never loses an item
- * because an AI forgot it. A put back item rests on nothing here (what it rested on before is the runner's to give back). The same object when
- * nothing was left out; null when both do not fit together, which the caller must refuse.
+ * The reply with the items it left out put back, each right after the earlier item it followed: a path never loses an item because an AI forgot
+ * it. A put back item rests on nothing here (what it rested on before is the runner's to give back). They are put back in their order as long as
+ * the whole stays within the limits a path is stored under (`idOf`: each ref's id, which counts there); `noRoom`: the ones that did not fit, by
+ * their place. Never a refusal: a rewrite somebody paid for is not lost over it. The same object when nothing was put back.
  */
-export function withEarlierItemsPutBack<D extends PathSettlesDraft>(draft: D, earlier: EarlierItems): Readonly<{ draft: D; putBack: readonly number[] }> | null {
+export function withEarlierItemsPutBack<D extends PathSettlesDraft>(draft: D, earlier: EarlierItems, idOf: (ref: string) => string | undefined):
+  Readonly<{ draft: D; putBack: readonly number[]; noRoom: readonly number[] }> {
   const places = earlier.placesIn(draft);
-  const putBack = places.flatMap((place, at) => (place === null ? [at] : []));
-  if (putBack.length === 0) return { draft, putBack };
-  const after = new Map<number, KeptItem[]>();
-  let last = -1;
+  const wholeWith = (chosen: readonly number[]): D => {
+    const after = new Map<number, KeptItem[]>();
+    let last = -1;
+    places.forEach((place, at) => {
+      if (typeof place === "number") last = place;
+      else if (chosen.includes(at)) after.set(last, [...after.get(last) ?? [], earlier.items[at]!]);
+    });
+    const again = (at: number): PathSettlesDraft["items"] =>
+      (after.get(at) ?? []).map((one) => ({ item: one.item, rests_on: [], disputed: one.disputed, other: one.other }));
+    return Object.freeze({ ...draft, items: [...again(-1), ...draft.items.flatMap((one, at) => [one, ...again(at)])], nothing_settled: null });
+  };
+  const fits = (whole: D): boolean => {
+    const stored = pathSettlesOf(whole, idOf);
+    return stored.items.length <= L.settlesItemsMax && settledTextOf(stored).length <= L.settledMaxChars && settlesBytesOf(stored) <= L.settlesMaxBytes;
+  };
+  let kept: Readonly<{ draft: D; putBack: readonly number[] }> = { draft, putBack: [] };
+  const noRoom: number[] = [];
   places.forEach((place, at) => {
-    if (typeof place === "number") last = place;
-    else if (place === null) after.set(last, [...after.get(last) ?? [], earlier.items[at]!]);
+    if (place !== null) return;
+    const putBack = [...kept.putBack, at];
+    const whole = wholeWith(putBack);
+    if (fits(whole)) kept = { draft: whole, putBack };
+    else noRoom.push(at);
   });
-  const again = (at: number): PathSettlesDraft["items"] =>
-    (after.get(at) ?? []).map((one) => ({ item: one.item, rests_on: [], disputed: one.disputed, other: one.other }));
-  const items = [...again(-1), ...draft.items.flatMap((one, at) => [one, ...again(at)])];
-  const whole: D = Object.freeze({ ...draft, items, nothing_settled: null });
-  const fits = items.length <= L.settlesItemsMax && settledTextOf(pathSettlesOf(whole, () => undefined)).length <= L.settledMaxChars;
-  return fits ? { draft: whole, putBack } : null;
+  return Object.freeze({ ...kept, noRoom });
 }
 
 /** The members as they are stored: each point by its id (`idOf`, each once in an item), and the path a refusal belongs to as `path_id`. */

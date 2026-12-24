@@ -4,7 +4,7 @@
 // reads from the database run in tests/integration/path-rewrite-database.test.ts. A dig without the mark keeps today's bytes, pinned here as
 // they were before Task 26b. Every debate, item and point here is made up.
 import { describe, expect, it } from "vitest";
-import { PathSettlesSchema, settledTextOf, settlesBytesOf, type NotebookEntry, type PathSettles } from "@debateai/contract";
+import { PathSettlesSchema, settledItemsOf, settledTextOf, settlesBytesOf, type NotebookEntry, type PathSettles } from "@debateai/contract";
 import type { PathLineEntry, WebSealed } from "@debateai/db";
 import { PATH_RESULT_LIMITS, TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "@debateai/providers";
@@ -12,6 +12,8 @@ import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { PATH_REWRITE_CLIMB_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT, type PathRewriteDraft } from "@debateai/story";
 import { advanceTree, pathReallyChanged, type TreeUpdatePorts } from "../../apps/runner/src/path-climb.js";
 import { childStatementOf, storedPathTextOf } from "../../apps/runner/src/path-climb-sources.js";
+import enWords from "../../apps/ui/messages/en/v4.json" with { type: "json" };
+import { earlierItemsIn } from "../../apps/runner/src/end-game-checks.js";
 import { settlesChanged } from "../../apps/runner/src/path-change.js";
 import {
   buildPathRewriteMaterial, itemsBeforeOf, settlesOfRewrite, type ItemsBefore, type PathRewriteMaterialInput, type PathRewriteParentPath, type PathRewritePoint
@@ -164,7 +166,15 @@ describe("a marked dig rewrites its path as items", () => {
   it("an item no reply gives back stands in the row as it was; the log says which, by the path and its number", async () => {
     const run = await digOn(pathWorld(), { write: (packet) => inTheSameWords(packet, (items) => items.slice(0, 1).map((one) => ({ ...one, rests_on: [] }))) });
     expect(run.vendors.haiku.bodies).toHaveLength(2);
-    expect(run.content!.settles!.items).toEqual(BEFORE.items);
+    // Its words, its amount and what it rested on are as they were; code marks it disputed, since the dig's own AI left it out twice without a
+    // reason. One that was disputed already keeps its other side.
+    const [butter, salt, yeast] = BEFORE.items;
+    expect(run.content!.settles!.items).toEqual([butter, { ...salt!, disputed: true, other: null }, yeast]);
+    expect(PathSettlesSchema.safeParse(run.content!.settles).success).toBe(true);
+    // What the card is given for it: under the approved "Still open", alone, for the other side gave no version (Rulings 91 and 111).
+    expect(settledItemsOf(run.content!.settles!)[1]).toEqual({ text: "Salt: 8 g", open: true, other: null });
+    expect(enWords["v4.digResult.stillOpen"]).toBe("Still open");
+    // Code's mark is no finding of the dig.
     expect(run.logged.filter((one) => one.event === "PATH_REWRITE_ITEM_PUT_BACK").map((one) => one.detail)).toEqual([2, 3].map((at) => ({ runId: DIG_A, round: 1, path: "b1", item: at })));
     expect(run.content!.result).toBe("UNMOVED");
   });
@@ -177,6 +187,47 @@ describe("a marked dig rewrites its path as items", () => {
     const again = await digOn(pathWorld(), { write: () => { throw new Error("bought again"); }, wrap: (gateway) => replayingGateway(book, gateway) });
     expect([again.vendors.haiku.bodies.length, again.vendors.glm.bodies.length]).toEqual([0, 0]);
     expect(again.content).toEqual(first.content);
+  });
+});
+
+/* ----------------------------------------------------------------- the same item, in other words */
+
+describe("which item of a reply an earlier one is", () => {
+  const POINT = "P3";
+  const placesOf = (earlier: readonly string[], items: readonly (string | Readonly<{ item: string; rests_on: readonly string[] }>)[], refusals: readonly string[] = []) =>
+    earlierItemsIn(earlier.map((one) => ({ item: one })), { items: items.map((one) => (typeof one === "string" ? item(one) : item(one.item, { rests_on: one.rests_on }))),
+      not_taken: refusals.map((what) => ({ point: "P4", what, why: "No.", path: null })), nothing_settled: null }, new Set([POINT, "P4"]));
+  const dug = (text: string) => ({ item: text, rests_on: [POINT] });
+
+  it("a full stop at the end, a curly apostrophe, a long dash or another comma make no other item", () => {
+    for (const [before, now] of [["Bake it slowly", "Bake it slowly."], ["Let it rise, covered, on the baker's peel", "Let it rise، covered، on the baker’s peel."],
+      ["Rise 10-12 hours", "Rise 10–12 hours…"], ["Butter: 180 g", "Butter: 180 g;"], ["Butter: 180 g", "Butter: 180g"]] as const) {
+      expect(placesOf([before], [now]), now).toEqual([0]);
+    }
+    // What tells two items apart still does: a sign inside a text, a figure, a name.
+    for (const now of ["Bake it, slowly", "Bake them slowly", "Unsalted butter: 180 g"]) expect(placesOf(["Bake it slowly"], [now]), now).toEqual([null]);
+  });
+
+  it("one item missing and one new one on a point of the dig that holds most of its words: that item, changed", () => {
+    expect(placesOf(["Bake 30 minutes at 230 °C", "Salt: 8 g"], ["Salt: 8 g", dug("Bake 45 minutes at 200 °C, then let it rest")])).toEqual([1, 0]);
+    expect(placesOf(["Butter: 180 g"], [dug("Unsalted butter: 180 g")])).toEqual([0]);
+    // It is no guess where more than one is missing or new, where the new one rests on no point of the dig, or where little is shared.
+    expect(placesOf(["Bake 30 minutes at 230 °C", "Cool it on a rack"], [dug("Bake 45 minutes at 200 °C, then let it rest")])).toEqual([null, null]);
+    expect(placesOf(["Bake 30 minutes at 230 °C"], [dug("Bake 45 minutes at 200 °C, then let it rest"), dug("Leave it to cool")])).toEqual([null]);
+    expect(placesOf(["Bake 30 minutes at 230 °C"], ["Bake 45 minutes at 200 °C, then let it rest"])).toEqual([null]);
+    expect(placesOf(["Butter: 180 g"], ["Unsalted butter: 180 g"])).toEqual([null]);
+  });
+
+  it("a new item that is about something else never hides a lost one", () => {
+    for (const [before, now] of [["Butter: 180 g", "Sugar: 90 g"], ["Butter: 180 g", "Peanut butter: 50 g"], ["Butter: 180 g", "Use oil instead of butter: 150 ml"],
+      ["Bake 30 minutes at 230 °C", "Leave the dough at 4 °C for a night"], ["Preheat the oven to 230 °C", "Heat the milk to 40 °C"], ["30 minutes", "Rest 30 minutes"]] as const) {
+      expect(placesOf([before], [dug(now)]), `${before} / ${now}`).toEqual([null]);
+    }
+  });
+
+  it("a refusal answers for an item only by its whole text, or by its name with the same amounts", () => {
+    expect(placesOf(["Butter: 180 g", "Bake it slowly"], ["Salt: 8 g"], ["1. Butter .... 180 g", "Bake it slowly."])).toEqual(["NOT_TAKEN", "NOT_TAKEN"]);
+    for (const what of ["Butter", "Butter: 200 g", "Butter: 180 ml", "Using 180 g of butter", "Bake it"]) expect(placesOf(["Butter: 180 g", "Bake it slowly"], [], [what]), what).toEqual([null, null]);
   });
 });
 
@@ -277,7 +328,7 @@ describe("what a rewrite in items is checked against, and what is kept of it", (
     const moved = (after: readonly Item[]) => pathReallyChanged({ ...words, settles: BEFORE }, { ...words, settles: settlesOf(after) });
     expect(moved(items.map((one) => (one.item.startsWith("Butter") ? { ...one, item: "Butter: 200 g" } : one)))).toBe(true);
     expect(moved([...items].reverse())).toBe(false);
-    expect(moved(items.map((one) => (one.item.startsWith("Salt") ? { ...one, disputed: true } : one)))).toBe(true);
+    expect(moved(items.map((one) => (one.item.startsWith("Salt") ? { ...one, disputed: true, rests_on: [...one.rests_on, "new"] } : one)))).toBe(true);
     expect(moved(items.map((one) => (one.item.startsWith("Yeast") ? { ...one, other: "6 g" } : one)))).toBe(true);
     expect([moved(items.slice(1)), moved([...items, item("Sugar: 90 g")]), moved(items.map((one) => ({ ...one, item: one.item.toUpperCase(), rests_on: ["z"] })))]).toEqual([true, true, false]);
     // Two of one text are two.
@@ -285,6 +336,22 @@ describe("what a rewrite in items is checked against, and what is kept of it", (
     expect([pathReallyChanged(words, { ...words, settles: BEFORE }), pathReallyChanged({ ...words, settles: BEFORE }, words)]).toEqual([false, false]);
     expect(storedPathTextOf({ text: words, settles: BEFORE })).toEqual({ ...words, settles: BEFORE });
     for (const content of [{ text: words }, { text: words, settles: { items: "?" } }]) expect(storedPathTextOf(content)).toEqual(words);
+  });
+
+  it("said again in other words it is no change: neither the signs it ends on, nor an item put back beside the same item in other words", () => {
+    const step = item("Bake 30 minutes at 230 °C", { rests_on: ["old-1"] });
+    const before = settlesOf([step, item("Butter: 180 g")]);
+    const moved = (after: readonly Item[]) => settlesChanged(before, settlesOf(after));
+    expect(moved([{ ...step, item: "Bake 30 minutes at 230 °C." }, item("Butter: 180g")])).toBe(false);
+    const putBack = { ...step, disputed: true };
+    expect(moved([putBack, item("Butter: 180 g")])).toBe(false);
+    expect(moved([putBack, item("Half an hour in a hot oven"), item("Butter: 180 g")])).toBe(false);
+    // On a point it is a finding, and so is one more new item than were put back, and a mark that a point stands for.
+    expect(moved([putBack, item("Half an hour in a hot oven", { rests_on: ["new-1"] }), item("Butter: 180 g")])).toBe(true);
+    expect(moved([putBack, item("Half an hour in a hot oven"), item("Sugar: 90 g"), item("Butter: 180 g")])).toBe(true);
+    expect(moved([{ ...putBack, rests_on: ["old-1", "new-1"] }, item("Butter: 180 g")])).toBe(true);
+    expect(moved([{ ...step, item: "Bake 45 minutes at 200 °C", rests_on: ["new-1"] }, item("Butter: 180 g")])).toBe(true);
+    expect(moved([step, item("Butter: 180 g", { disputed: true, other: "200 g" })])).toBe(true);
   });
 
   it("the statement of a path for the level above: its line and summary, then its items one to a line; without items, as today", () => {
@@ -383,14 +450,26 @@ describe("and every path above it", () => {
     expect(run.logged.filter((one) => one.event === "PATH_CLIMB_LOOP_FAILED")).toEqual([]);
   });
 
-  it("nothing changed: the climb stops at once; an item a level drops is put back there too", async () => {
+  it("nothing changed: the climb stops at once; an item a level drops is put back there as it was, and no level is asked twice", async () => {
     expect((await climbed((packet) => inTheSameWords(packet))).writer).toHaveLength(1);
     const run = await climbed((packet, call) => (contractIdOf(packet).includes("climb") ? inTheSameWords(packet, (items) => items.slice(0, 1).map((one) => ({ ...one, item: "Butter: 170 g",
       rests_on: [digPathsOf(packet)[0]!.points[0]!.ref] }))) : amountOnly(packet, call)));
     for (const content of run.contents) expect(content!.settles!.items.map((one) => one.item)).toEqual(["Butter: 170 g", "Salt: 8 g", "Yeast: 7 g"]);
-    // Each level's first write is sent back once.
-    expect(run.writer).toHaveLength(1 + 3 * 2);
+    // The dig's own path and three levels above it: one writer call each. What a level drops stands there as it did, disputed or not.
+    expect(run.writer).toHaveLength(1 + 3);
     expect(run.logged.filter((one) => one.event === "PATH_REWRITE_ITEM_PUT_BACK")).toHaveLength(6);
+    expect(run.logged.filter((one) => one.event === "PATH_REWRITE_SENT_BACK")).toEqual([]);
+    for (const content of run.contents.slice(1)) expect(content!.settles!.items.slice(1)).toEqual(BEFORE.items.slice(1));
+  });
+
+  it("an item a level drops that rested on the debate below, which just changed, comes back disputed; on any other point, as it was", async () => {
+    // The salt rests on a point of the debate three down: the level right above it (two down) reads that debate's paths; the ones above do not.
+    const below = `${DEBATE(3).slice(0, 8)}-aaaa-4000-8000-000000000000`;
+    const itemsPerPath = settlesOf([item("Butter: 180 g"), item("Salt: 8 g", { rests_on: [below] })]);
+    const run = await climbed((packet, call) => (contractIdOf(packet).includes("climb") ? inTheSameWords(packet, (items) => items.slice(0, 1).map((one) => ({ ...one, item: "Butter: 170 g",
+      rests_on: [digPathsOf(packet)[0]!.points[0]!.ref] }))) : amountOnly(packet, call)), { itemsPerPath });
+    expect(run.contents.map((content) => { const salt = content!.settles!.items[1]!; return [salt.item, salt.disputed, salt.other, salt.rests_on]; }))
+      .toEqual([["Salt: 8 g", false, null, [below]], ["Salt: 8 g", true, null, [below]], ["Salt: 8 g", false, null, [below]], ["Salt: 8 g", false, null, [below]]]);
   });
 
   it("what it costs beside today: the calls and the bytes of a dig's rewrite and of three levels", async () => {

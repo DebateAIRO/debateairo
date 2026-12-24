@@ -5,7 +5,7 @@ import {
   ordinaryRefWordsOf, pathRewriteContractsOf, pathSettlesOf, pathSettlesOfDraft, withoutStoryNodeIds, type PathRewriteCallMaterial, type PathRewriteDraft,
   type PathRewritePickMark, type PathRewriteRunCall, type PathRewriteVersion, type StoryNodeEnrichment, type StoryWriteInput
 } from "@debateai/story";
-import { earlierItemsIn, nameForm } from "./end-game-checks.js";
+import { earlierItemsIn, itemForm } from "./end-game-checks.js";
 
 /**
  * THE PATH REWRITE'S MATERIAL (dig-model revision 2026-10-30, task W3-5), built by code from what the runner and the store
@@ -356,12 +356,17 @@ function endGameIndexOf(input: PathRewriteMaterialInput, refs: Refs, kept: Reado
   const refsOfPoints = (points: readonly PathRewritePoint[]) => new Set(points.map((point) => refs.pointRef.get(point.id)!));
   const notTaken = new Set([...refsOfPoints(digPoints)].filter((ref) => kept.has(ref)));
   const items = before.kind === "ITEMS" ? before.settles.items : [];
+  const digIds = new Set(digPoints.map((point) => point.id));
+  // An item the reply leaves out without a reason is put back, never as settled where the dig's own findings may be why it went: disputed, the
+  // other side having given no version. A level above a dig says so only of an item that rests on the debate below, which has just changed.
+  const backAs = (one: PathSettles["items"][number]) => (!one.disputed && (input.version === "v4" || one.rests_on.some((id) => digIds.has(id)))
+    ? { ...one, disputed: true, other: null } : one);
   return Object.freeze({
     refs: new Map([...refs.pointRef].flatMap(([id, ref]) => (kept.has(ref) ? [[ref, id] as const] : []))),
     notTaken,
     otherPaths: new Set(otherPaths.map((path) => path.id)),
     direct: input.version === "v4" ? refsOfPoints(digPoints.filter((point) => point.onId === null && point.side === "against")) : new Set<string>(),
-    earlier: items.length === 0 ? null : Object.freeze({ path: input.parent.positionRef, items,
+    earlier: items.length === 0 ? null : Object.freeze({ path: input.parent.positionRef, items: Object.freeze(items.map(backAs)),
       placesIn: (draft: Parameters<typeof earlierItemsIn>[1]) => earlierItemsIn(items, draft, notTaken) })
   });
 }
@@ -403,13 +408,19 @@ export function buildPathRewriteMaterial(input: PathRewriteMaterialInput, option
 /* ----------------------------------------------------------------- the rewrite's items, as they are kept */
 
 type Settled = PathSettles["items"][number];
-/** An item as two versions of it are compared: its text and its other side as names are, and whether it is disputed. */
-export const settledItemForm = (one: Settled): string => JSON.stringify([nameForm(one.item), one.disputed, nameForm(one.other ?? "")]);
+/** An item as two versions of it are compared: its text and its other side (`itemForm`), and whether it is disputed. */
+export const settledItemForm = (one: Settled): string => JSON.stringify([itemForm(one.item), one.disputed, itemForm(one.other ?? "")]);
+/**
+ * Whether `one` is `earlier` as code puts it back when a reply leaves it out: the same item, now disputed without the other side's version, and on
+ * no point it did not rest on. That is no finding of the dig (path-change.ts), and it keeps its points (`settlesOfRewrite`).
+ */
+export const isPutBack = (earlier: Settled, one: Settled): boolean => !earlier.disputed && one.disputed && one.other === null
+  && itemForm(one.item) === itemForm(earlier.item) && one.rests_on.every((id) => earlier.rests_on.includes(id));
 
 /**
  * What a rewrite in items leaves the path with: the reply's items and refusals by their points' ids, and what the AI was not asked to repeat.
  *  - An item kept as it was (its text, its dispute and its other side) keeps the points it rested on that the material did not show, all of them
- *    when the reply names none; never a point the reply itself refuses.
+ *    when the reply names none; never a point the reply itself refuses. So does an item code put back as disputed.
  *  - The path's earlier refusals stay, before the dig's own, less every point an item now rests on or the reply refuses anew.
  *  - That list has an end: where both together pass `settlesNotTakenMax` or `settlesMaxBytes`, the oldest go, counted in the log, never one of
  *    the reply's. Each stands in the notebook as an entry of its own.
@@ -425,7 +436,8 @@ export function settlesOfRewrite(draft: PathRewriteDraft, refs: ReadonlyMap<stri
   const refused = new Set(reply.not_taken.map((one) => one.point));
   const old = [...before.settles.items];
   const items = reply.items.map((one) => {
-    const at = old.findIndex((earlier) => settledItemForm(earlier) === settledItemForm(one));
+    const same = old.findIndex((earlier) => settledItemForm(earlier) === settledItemForm(one));
+    const at = same === -1 && one.rests_on.length === 0 ? old.findIndex((earlier) => isPutBack(earlier, one)) : same;
     if (at === -1) return one;
     const back = old.splice(at, 1)[0]!.rests_on.filter((id) => !refused.has(id) && (one.rests_on.length === 0 || !shown.has(id)));
     return { ...one, rests_on: [...new Set([...one.rests_on, ...back])] };

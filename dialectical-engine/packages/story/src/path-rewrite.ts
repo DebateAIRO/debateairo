@@ -870,8 +870,9 @@ export type PathRewriteRunCall = Readonly<{
    * the refs the material kept, each with its point's id (`refs`: the path's and the dig's; `notTaken`: the dig's alone, which a refusal may
    * name) and the other paths' ids. `direct`: on the dig's own rewrite, the refs of the dig's points that stand directly on a dig path against
    * it, each to be named by an item or in not_taken, or the first write is sent back once; empty on a climb. `earlier`: the items the path held
-   * before (null when it held none), each of which comes back or gets its reason: a first write that leaves one out is sent back too, on a climb
-   * as well, and what is still left out is put back by code. `endsCopy`: the errors that end this copy of the run, which go on when met there.
+   * before (null when it held none), each of which comes back or gets its reason: on the dig's own rewrite a first write that leaves one out is
+   * sent back too, and what is still left out is put back by code. A climb's writer (v3) is never asked twice: there code puts it back at once.
+   * `endsCopy`: the errors that end this copy of the run, which go on when met there.
    * Absent: today's contracts and reply, byte for byte.
    */
   endGame?: PathSettlesIndex & Readonly<{ notTaken: ReadonlySet<string>; direct: ReadonlySet<string>; earlier: EarlierItems | null;
@@ -994,17 +995,14 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
     const items = endGame.earlier === null ? 0 : earlierItemsLeftOut(settles, endGame.earlier).length;
     return { objections, items, all: objections.length + items };
   };
-  /** The draft with every earlier item still left out put back as it was; a draft that cannot hold both is a refused reply. */
+  /** The draft with every earlier item still left out put back, as many as it can hold; the log says which were, and which had no room. */
   const keepingItems = (draft: PathRewriteDraft, round: number): PathRewriteDraft => {
     const settles = pathSettlesOfDraft(draft);
     if (settles === null || endGame === undefined || endGame.earlier === null) return draft;
     const { earlier } = endGame;
-    const kept = withEarlierItemsPutBack(settles, earlier);
-    if (kept === null) {
-      call.log("PATH_REWRITE_ITEMS_NOT_PUT_BACK", { round, path: earlier.path, items: earlierItemsLeftOut(settles, earlier).length });
-      throw new TypedDomainError("PATH_REWRITE_CONTENT_INVALID", "The path's items and the ones left out do not fit together");
-    }
+    const kept = withEarlierItemsPutBack(settles, earlier, (ref) => endGame.refs.get(ref));
     for (const at of kept.putBack) call.log("PATH_REWRITE_ITEM_PUT_BACK", { round, path: earlier.path, item: at + 1 });
+    if (kept.noRoom.length > 0) call.log("PATH_REWRITE_ITEMS_NOT_PUT_BACK", { round, path: earlier.path, items: kept.noRoom.map((at) => at + 1).join(", ") });
     return kept.putBack.length === 0 ? draft : Object.freeze({ ...draft, ...kept.draft });
   };
   const cut = endGame === undefined ? 0 : [...endGame.direct].filter((ref) => !endGame.notTaken.has(ref)).length;
@@ -1037,10 +1035,11 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
           const body = keepingItems(one.body, round);
           return body === one.body ? one : { ...one, body };
         };
-        // A first write in items that leaves out an objection of the dig or an earlier item is sent back once, to the maker who wrote it, at the
-        // same key, told in the approved words. A checker's revision is not: what it leaves out is put back at once.
+        // A dig's own first write in items that leaves out an objection of the dig or an earlier item is sent back once, to the maker who wrote
+        // it, at the same key, told in the approved words. A checker's revision is not, nor a climb's rewrite: the price shown before a dig
+        // counts one possible send-back for the whole dig, on the path it was dug from. What they leave out is put back at once.
         const leftOut = leftOutOf(first.body);
-        if (revision !== null || leftOut.all === 0) return whole(first);
+        if (revision !== null || version !== "v4" || leftOut.all === 0) return whole(first);
         const problems = [...(leftOut.objections.length === 0 ? [] : [rewriteObjectionLeftOutProblem(leftOut.objections)]),
           ...(leftOut.items === 0 ? [] : [PATH_REWRITE_KEPT_ITEMS_PARAGRAPH])].join("\n\n");
         let after: number | null = null;
