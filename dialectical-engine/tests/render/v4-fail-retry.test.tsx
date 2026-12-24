@@ -137,13 +137,13 @@ describe("a debate that did not finish (wait-f11, map-f30)", () => {
   // The harness hands the run read straight to the page, so `quota_used` here skips the contract's parse. Today's contract
   // (RunProjectionSchema, strict) refuses a run read that carries it, so the two lines show on a real page only once the
   // contract carries the field; the stand-in keeps it to its draft view until then (tools/v4-mock-api/README.md).
-  it("question 20 A: when the server says some was used, the question says 'The part that ran used some of your quota.'", async () => {
+  it("question 20 A: when the server says some was used, the question says 'This debate used some of your quota.'", async () => {
     const runId = crypto.randomUUID();
     harness.run = failedRun(runId, { quota_used: "SOME" }, STOPPED);
     await mountMap(1600, runId);
     expect(text()).toContain(HOME["runFailure.STOPPED"]);
     expect(text()).toContain(CATALOG["v4.debate.failedSomeTaken"]);
-    expect(CATALOG["v4.debate.failedSomeTaken"]).toBe("The part that ran used some of your quota.");
+    expect(CATALOG["v4.debate.failedSomeTaken"]).toBe("This debate used some of your quota.");
     expect(text()).not.toContain(CATALOG["v4.debate.failedNothingTaken"]);
     await unmountMap();
     // A waived run never says it used some: its own sentence says it used none, and nothing contradicts it.

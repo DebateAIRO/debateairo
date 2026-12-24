@@ -192,7 +192,7 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     const page = await mount();
     await click(nextButton());
     expect(server.checks).toHaveLength(1);
-    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain" });
+    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain", before_start_id: expect.any(String) });
     await emitCheck(CHECK, DONE);
     expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(0);
@@ -235,6 +235,7 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     expect(server.lists).toHaveLength(1);
     const input = server.lists[0]!.input;
     expect(StartListsRequestSchema.safeParse(input).success).toBe(true);
+    // The check names the question the lists are for, so the request carries no id of its own.
     expect(input).toEqual({ question_line: Q, check: "chk.sig", site_language: "en", reading_level: "plain",
       box_line: `${Q}\n\nWhich region? The north.`, said: { answers: [NORTH, ASSUMED_PLAN] } });
     expect(input.box_line).toContain("Which region? The north.");
@@ -280,7 +281,7 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     await emitCheck({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
     await click(buttonNamed(NEW_DEBATE["newDebate.languageCheck.use"]!)!);
     expect(server.checks).toHaveLength(2);
-    expect(server.checks[1]!.input).toEqual({ question_line: REWRITE, site_language: "en", reading_level: "plain",
+    expect(server.checks[1]!.input).toEqual({ question_line: REWRITE, site_language: "en", reading_level: "plain", before_start_id: server.checks[0]!.input.before_start_id,
       question_language_choice: { check_ref: "offer.sig", choice: "USE_REWRITE", original_question_line: Q } });
     expect(server.lists).toHaveLength(0);
     expect(showButton()).toBeUndefined();
@@ -476,7 +477,7 @@ describe("review of Task 7", () => {
     await click(host!.querySelector<HTMLButtonElement>(".a4AskBack")!);
     await click(nextButton());
     expect(server.checks).toHaveLength(1);
-    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain" });
+    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain", before_start_id: expect.any(String) });
   });
 
   it("'Just answer it' while the questions are still coming: nothing is asked until they come, then the lists go with their assumed answer", async () => {

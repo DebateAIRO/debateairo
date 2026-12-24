@@ -409,6 +409,20 @@ async function recordRunFailureOn(client: PoolClient, runId: string, workItemId:
   }
 }
 
+/** 0292's record of a set-aside debate's finish, after its DONE on the same transaction (`WorkItemRepository.settle`). */
+async function recordSetAsideFinishOn(client: PoolClient, workItemId: string): Promise<void> {
+  await client.query("SAVEPOINT set_aside_finish_row");
+  try {
+    await client.query("SELECT ledger.record_set_aside_finish($1::uuid)", [workItemId]);
+    await client.query("RELEASE SAVEPOINT set_aside_finish_row");
+  } catch (error) {
+    await client.query("ROLLBACK TO SAVEPOINT set_aside_finish_row");
+    const code = typeof error === "object" && error !== null ? (error as { readonly code?: unknown }).code : undefined;
+    console.warn(JSON.stringify({ kind: "DEBATEAI_SET_ASIDE_FINISH", event: "NOT_RECORDED", workItemId,
+      code: typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code) ? code : "UNKNOWN" }));
+  }
+}
+
 /**
  * What a park for the one retry did: PARKED (this copy's claim kept until the delay, the retry recorded), RETRIED (the work item had its
  * one retry already: nothing written), NOT_HELD (not this copy's claim of this release's open item: nothing written).
@@ -910,6 +924,9 @@ export class WorkItemRepository {
    * finishing after the backstop set its debate aside FAILED (RUN_SET_ASIDE, with the waiver) never writes DONE over
    * it, and never settles another worker's claim. One told no worker id (test fixtures) settles a READY or CLAIMED
    * item, and never a FAILED one either. True when this call wrote it.
+   * 0292: of a debate that had been set aside and continued, the time of this finish is recorded with it, in one transaction: what the
+   * set-aside gave back counts again from then. A record that cannot be written never costs the person the finished debate: the calls stay
+   * given back, and one line says so.
    */
   async settle(input: { readonly workItemId: string; readonly attemptId: string; readonly artifactRef: string }): Promise<boolean> {
     return withWriteTransaction(this.pool, async (client) => {
@@ -922,7 +939,9 @@ export class WorkItemRepository {
            AND ($4::text IS NULL OR (state = 'CLAIMED' AND claimed_by = $4::text))`,
         [input.workItemId, input.attemptId, input.artifactRef, this.#fence.workerId]
       );
-      return result.rowCount === 1;
+      if (result.rowCount !== 1) return false;
+      await recordSetAsideFinishOn(client, input.workItemId);
+      return true;
     });
   }
 

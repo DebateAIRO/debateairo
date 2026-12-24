@@ -944,7 +944,7 @@ describe("the contract", () => {
 
   it("57e's `again_of` is gone from the ask: an ask that sends it is refused like any unknown member", () => {
     expect(Object.keys(AskRequestSchema.shape)).not.toContain("again_of");
-    expect(Object.keys(AskRequestSchema.shape).slice(-3)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts"]);
+    expect(Object.keys(AskRequestSchema.shape).slice(-4)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts", "before_start_id"]);
   });
 
   it("the typed client's continueRun answers both refusals as data; anything else stays an error", async () => {

@@ -306,7 +306,7 @@ describe("a person's own presses with a vendor out of reach", () => {
     const check = await next(at, events);
     if (check === null) return events;
     events.length = 0;
-    await server.askClarify.read(personOf().ownerRef, lineOf(at), null).catch(() => undefined);
+    await server.askClarify.read(personOf().ownerRef, lineOf(at), null, { tryRef: null }).catch(() => undefined);
     await paths(at, check, "Up to 2030", events);
     return events;
   }
@@ -434,7 +434,7 @@ describe("a person's own presses with a vendor out of reach", () => {
         // With one vendor out the check is the other one's; with both out nobody has read the question.
         expect(check !== null || out.length === 2, String(at)).toBe(true);
         if (check !== null) {
-          await server.askClarify.read(personOf().ownerRef, lineOf(at), null).catch(() => undefined);
+          await server.askClarify.read(personOf().ownerRef, lineOf(at), null, { tryRef: null }).catch(() => undefined);
           for (const answer of ["Up to 2030", "Up to 2050"]) {
             await paths(at, check, answer, events);
             vi.setSystemTime(Date.now() + 5_000);
@@ -443,7 +443,7 @@ describe("a person's own presses with a vendor out of reach", () => {
         const answering = out.length === 2 ? 0 : out[0] === "deepinfra" ? 1 : 4;
         expect(await start()).toBe(answering);
         expect(await start()).toBe(answering);
-        await clarifyForAsk({ owner: { ownerRef: personOf().ownerRef, funding: null }, questionLine: `And ${lineOf(at)}`, signal: new AbortController().signal, port: server.askClarify });
+        await clarifyForAsk({ owner: { ownerRef: personOf().ownerRef, funding: null }, questionLine: `And ${lineOf(at)}`, madeFor: { tryRef: null }, signal: new AbortController().signal, port: server.askClarify, withOutcome: true });
         expect(await start()).toBe(answering);
         await note();
         vi.setSystemTime(Date.now() + MINUTE);

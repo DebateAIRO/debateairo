@@ -3342,7 +3342,7 @@ echo "api-$LABEL.env and runner-$LABEL.env: sockets-only (the line-up lives in t
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# T+1 only, after SB10, before SB11: both halves of the new release dry-boot its own site version (no AI call).
+# T+1, and an upload with ENDGAME='on': after SB10, before SB11: both halves of the new release dry-boot its own site version (no AI call).
 V=$(cat "$S/new-register-version")
 RC=0; OUT=$(lc settings-version.mjs check "$LABEL" "$V" 2>&1) || RC=$?
 printf '%s\n' "$OUT" > "$S/settings-check-site-$V.json"
@@ -5195,9 +5195,25 @@ written yes for that upload, given after every point below is done.** An upload 
 carries this work too. So until that yes, no upload is made from a commit that holds it. A commit holds it when its
 `migrations` folder has `0280_path_result.sql`.
 
+**On an upload with results on (`ENDGAME='on'`), no point of the list may stay open:** (b) and the pages of the new answer in
+(c) are due before it, as every other point is. The owner's yes for that upload says in words that results come on with it.
+What the operator types and reads there, beside the ordinary steps:
+1. **SB3** with `ENDGAME='on'`. It prints `watched row debateShapePolicy (changed): members added [endGameAttackers],
+   removed [], changed []` (SB3's text says which other members may stand among the added ones).
+2. **ENDGAMEPOLICY**, after SB3 and before SB4. It prints `results: on under the upload's version from the switch (SB13 or
+   DR6; testers per plan Free 0, Plus 2, Pro 3, Max 3, Premium 3), this release's start values; from the proposal)`. With
+   any other `results:` line: stop, SB3b, then SB3 again.
+3. **The check of the upload's own version,** after SB10 and before SB11: the block of SITECHECK in "The first upload with
+   this change (T+1)". A debate with a result costs more, and this is the only step before the switch that asks whether
+   one debate at the widest choice still fits each spending gate's daily pot. It must say `verdict PASS`. With
+   `GATE_POT_BELOW_ONE_DEBATE` or `GATE_POT_UNANSWERED`: stop, nothing of the new release has started: ask.
+4. **SB13b's test debate asks for a thing** (a recipe, a plan). The site asks "What should the answer give you?" before
+   Start, and the finished debate shows that thing as its answer.
+
 **An upload that leaves results off (`ENDGAME=''`)** still brings the code, the two database steps and the new ask screen, so
 it needs that yes as well. Only two things in the list are about results alone: point (b), and in point (c) the pages of the
-new answer itself. The owner may leave these two open for such an upload, by name, in the same yes. They are then due before
+new answer itself. The owner may leave these two open for such an upload, and only for such an upload, by name, in the
+same yes. They are then due before
 results are switched on: SV1 with `ENDGAME='on'` does not run without the owner's written yes, given after them.
 Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one
 company's AIs, a private copy), (d), (e), (f), (g) and (h). The lines in (f) came with other work, and people meet them with
@@ -5237,6 +5253,7 @@ The points, each to be done first:
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
+  - what a failed debate took of the quota: `v4.debate.failedSomeTaken`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
@@ -8553,7 +8570,9 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
    right on the new release instead, wait for that person to continue, or go back knowing that the site refuses every new
    question until then. And read WBCOUNT's list of failed debates: nobody presses Continue on one of them while the old
    release serves.
-4. **WB2: the old release serves again.** Right after `WB2_DONE`, someone of the team asks one question, to see that the site
+4. **WB2: the old release serves again.** A gate that is switched off stays off: do not run its `activate` for this. WB2 asks
+   the old release whether it needs that gate, and refuses, with nothing changed, when it does ("A gate with a switch of its
+   own" says what each reason means). Right after `WB2_DONE`, someone of the team asks one question, to see that the site
    takes it. If the site answers "A model this debate needs cannot be reached right now. Please try again in a minute.", run
    WBCOUNT again: it says how many debates cause it, and which of them are paused.
 5. **Open again,** as it was before step 1. First make the first line of MAIN-SITE.md's names file name the old release's

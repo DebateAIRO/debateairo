@@ -163,7 +163,7 @@ describe("POST /v1/asks/clarify: the page asks for the outcome question", () => 
     const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
       clock: () => new Date("2026-12-21T10:00:00.000Z"), report: () => undefined,
       sealed: [ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT] });
-    await port.read(OWNER, QUESTION, null, null, true);
+    await port.read(OWNER, QUESTION, null, { tryRef: null }, null, true);
     expect(sent).toEqual([expect.objectContaining({ max_tokens: 2_000 })]);
   });
 
@@ -224,7 +224,7 @@ describe("the port: `withOutcome`", () => {
   it("frames an earlier wording under version 5 too", async () => {
     const { port, packets } = gateway([JSON.stringify(V5_REPLY)]);
     const earlier = { questions: [{ text: WHERE.text, answers: [...WHERE.answers] }], answers: [{ question: WHERE.text, answer: "Bay Town" }] };
-    await port.read(OWNER, QUESTION, null, earlier, true);
+    await port.read(OWNER, QUESTION, null, { tryRef: null }, earlier, true);
     const frame = readPromptFrame(packets[0]!);
     expect(frame.contractId).toBe(ASK_CLARIFY_V5_CONTRACT_ID);
     expect(frame.fields.map((field) => field.name)).toEqual(["question", "earlier"]);
@@ -233,7 +233,7 @@ describe("the port: `withOutcome`", () => {
   it("an outcome question alone is a reading; harm is carried with it", async () => {
     const { port, packets } = gateway([JSON.stringify({ outcome: V5_REPLY.outcome, harm: true }), JSON.stringify({ outcome: V5_REPLY.outcome, harm: true })]);
     // No purpose question: asked again once, and the second reply, no better, stands.
-    expect(await port.read(OWNER, QUESTION, null, null, true)).toEqual({ source: "AI", questions: [], outcome: { ...OUTCOME, assumed: 2 }, harm: true });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null }, null, true)).toEqual({ source: "AI", questions: [], outcome: { ...OUTCOME, assumed: 2 }, harm: true });
     expect(packets).toHaveLength(2);
   });
 
@@ -254,8 +254,8 @@ describe("the port: `withOutcome`", () => {
         beforeSend: async () => null })!;
       const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined,
         record: async (entry) => { entries.push(entry); }, clock: () => new Date("2026-12-21T10:00:00.000Z"), report: () => undefined });
-      expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
-      expect(await port.read(OWNER, QUESTION, null, null, true)).toEqual({ source: "NONE" });
+      expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
+      expect(await port.read(OWNER, QUESTION, null, { tryRef: null }, null, true)).toEqual({ source: "NONE" });
       expect(sent).toEqual([expect.objectContaining({ max_tokens: 2_000 }), expect.objectContaining({ max_tokens: 2_800 })]);
       expect(entries.map((entry) => entry.outputTokens)).toEqual([2_000, 2_800]);
     } finally {
@@ -269,8 +269,8 @@ describe("the port: `withOutcome`", () => {
       fetch: (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); throw new Error("refused"); }) as typeof fetch })!;
     const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
       clock: () => new Date("2026-12-21T10:00:00.000Z"), report: () => undefined });
-    await port.read(OWNER, QUESTION, null);
-    await port.read(OWNER, QUESTION, null, null, true);
+    await port.read(OWNER, QUESTION, null, { tryRef: null });
+    await port.read(OWNER, QUESTION, null, { tryRef: null }, null, true);
     expect(sent).toEqual([expect.objectContaining({ max_tokens: 2_000 }), expect.objectContaining({ max_tokens: 2_800 })]);
   });
 });

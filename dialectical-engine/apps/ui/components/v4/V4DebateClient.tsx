@@ -3058,6 +3058,7 @@ function V4Debate({
                 {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateBox })}
                 // The dig brief before a dig of one point; Free never searches the web, so its brief may say a point needs facts.
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
+                {...(servedRunId === null ? {} : { digsKeptOf: servedRunId })}
                 {...(digBriefWide === undefined ? {} : { digBriefWide })}
                 searchesWeb={planTier !== "free"}
                 openBrief={openBrief}

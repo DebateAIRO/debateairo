@@ -282,6 +282,7 @@ apps/api/src/staff/webauthn-codec.ts
 apps/api/src/staff/webauthn-verifier.ts
 apps/api/src/staff/webauthn.ts
 apps/api/src/start-paths-at-ask.ts
+apps/api/src/start-step/before-start.ts
 apps/api/src/start-step/charge.ts
 apps/api/src/start-step/gates.ts
 apps/api/src/start-step/keeping.ts
@@ -1313,6 +1314,7 @@ apps/ui/lib/v4/answerTeasers.ts
 apps/ui/lib/v4/askConfig.ts
 apps/ui/lib/v4/askHistory.ts
 apps/ui/lib/v4/askText.ts
+apps/ui/lib/v4/beforeStartId.ts
 apps/ui/lib/v4/callCounts.ts
 apps/ui/lib/v4/carryOn.ts
 apps/ui/lib/v4/changes.ts
@@ -1473,6 +1475,7 @@ packages/billing-core/src/withdrawal-deadline.ts
 packages/budget/src/ai-calls.ts
 packages/budget/src/ai-cost.ts
 packages/budget/src/ai-problems.ts
+packages/budget/src/before-start-rule.ts
 packages/budget/src/cost-envelope.ts
 packages/budget/src/cost-readout.ts
 packages/budget/src/estimate.ts
@@ -1488,6 +1491,7 @@ packages/budget/src/web-estimate.ts
 packages/contract/src/account-memory.ts
 packages/contract/src/ask-question-size.ts
 packages/contract/src/auth-shared.ts
+packages/contract/src/before-start.ts
 packages/contract/src/billing-address.ts
 packages/contract/src/branches.ts
 packages/contract/src/call-counts.ts
@@ -1772,6 +1776,7 @@ packages/db/src/migration-forward0279.ts
 packages/db/src/migration-forward0280.ts
 packages/db/src/migration-forward0281.ts
 packages/db/src/migration-forward0282.ts
+packages/db/src/migration-forward0292.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts

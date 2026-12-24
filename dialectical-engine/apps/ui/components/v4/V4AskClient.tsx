@@ -42,6 +42,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
+import { questionIdOf } from "@/lib/v4/beforeStartId";
 import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
 import {
   answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, GOAL_ANSWERS_MAX,
@@ -893,7 +894,7 @@ function V4AskForm({
   // None had come when the person left: they are waited for while the server still has them, and otherwise the page shows none.
   const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? (clarifyGoOn !== null ? undefined : NO_CLARIFY) : undefined;
   const clarify = useAskClarify({ active: step === "read" && clarifyLine !== null, question: clarifyLine ?? "", mayCall: consented, earlier,
-    joinOnly: clarifyGoOn === "JOIN",
+    joinOnly: clarifyGoOn === "JOIN", beforeStartId: questionIdOf(tried),
     ...(clarifySeed === undefined ? {} : { seed: clarifySeed }) });
   // Task 76f: the clarifying reply as the account keeps it. Questions that could not be had (nobody asked, or the call failed or was refused)
   // are kept as not come yet: a late reply still goes into the copy, and the next opening asks once more while no path was asked for. A copy
@@ -1026,7 +1027,7 @@ function V4AskForm({
     // Task 8 review, round 2: signed in again, a write-again's signed-out line goes.
     signedIn: session === "IN",
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
-    ...(restored === null ? {} : { kept: restored })
+    ...(restored === null ? {} : { kept: restored }), beforeStartId: questionIdOf(tried)
   });
   const plan = start.plan;
   // The path being linked, for the list and for the bar under it, while the list shows; and the joined words Start found empty.
@@ -1506,6 +1507,9 @@ function V4AskForm({
       if (start.phase !== "OFF" && start.phase !== "IDLE" && (sending.press !== "quick" || sending.basis === readLine)) {
         handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), readingRan: true };
       }
+      // Which question it is: what was asked for it before Start is given to the debate. Step 1's press of other words starts another one.
+      const question = sending.press !== "quick" || sending.basis === readLine ? questionIdOf(triedRef.current) : undefined;
+      if (question !== undefined) handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), beforeStartId: question };
       const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver);
       if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
     } catch {

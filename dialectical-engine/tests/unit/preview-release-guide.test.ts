@@ -4177,6 +4177,12 @@ describe('the end game in the guide: the way back, what people and the team see'
     for (const sentence of ['Only two things in the list are about results alone: point (b), and in point (c) the pages of the new answer itself.',
       'Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g) and (h).',
       'Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with results off as well.']) expect(told, sentence).toContain(sentence);
+    // An upload with results on leaves nothing open, and the check it adds is the one that asks the gates' daily pots before the switch.
+    for (const sentence of ['**On an upload with results on (`ENDGAME=\'on\'`), no point of the list may stay open:** (b) and the pages of the new answer in (c) are due before it, as every other point is.',
+      'The owner may leave these two open for such an upload, and only for such an upload, by name, in the same yes.',
+      'It must say `verdict PASS`.']) expect(told, sentence).toContain(sentence);
+    expect(guide).toContain("# T+1, and an upload with ENDGAME='on': after SB10, before SB11:");
+    expect(read('apps/api/src/settings-check.ts')).toContain('BELOW: "GATE_POT_BELOW_ONE_DEBATE"');
     // (h) The three files are there, and no list GitHub runs names one of them.
     const chain = [...stopPoint('h').matchAll(/`(tests\/integration\/[a-z-]+\.test\.ts)`/gu)].map(match => match[1]!);
     expect(chain).toEqual(['migration-database-ahead', 'forward-chain-replay-verifiers', 'migration-per-step'].map(name => `tests/integration/${name}.test.ts`));
