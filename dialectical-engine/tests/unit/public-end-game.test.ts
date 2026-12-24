@@ -1004,7 +1004,7 @@ describe("the public read merges the pieces in, and serves the page without them
   it("a dig on a page whose later copies do not read as a page, nothing changed by staff: it starts from the first copy's plain text; nothing for a debate that never had an end game; while they only fail for a moment, nothing", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const readOf = async (had: boolean, readUpdates: () => Promise<readonly PublicPageUpdateRead[]> = unfit) => (await readHarness(rows(HEALTHY), () => ({
-      readOverlay: async () => ({ changed: false, corrections: [] }), runHasEndGame: async () => had, readUpdates }), null, HEALTH)).readPublicPageForDig(PUBLICATION);
+      readOverlay: async () => ({ changed: false, corrections: [] }), runHasEndGame: async () => had, runKeepsEndGame: async () => had, readUpdates }), null, HEALTH)).readPublicPageForDig(PUBLICATION);
     expect(await readOf(true, notAnswered)).toBeNull();
     const read = await readOf(true);
     expect(read?.debate).toMatchObject({ public_ref: PUBLICATION, advice_line: true });
@@ -1014,6 +1014,26 @@ describe("the public read merges the pieces in, and serves the page without them
     expect(read?.endGameBase).toMatchObject({ end_game: { harm: true, corrected: { answer: linesOf(answer!), details: details.flatMap(linesOf) } }, notebook: { rests_on: [], written: null } });
     expect(JSON.stringify(read?.endGameBase)).not.toContain("asked_for");
     expect(await readOf(false)).toMatchObject({ debate: { public_ref: PUBLICATION }, endGameBase: null });
+  });
+
+  it("a dig's base asks whether the debate keeps an end game, never its receipt; where that cannot be read, or nobody can be asked, the flag decides as before", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const readUpdates: readonly (() => Promise<readonly PublicPageUpdateRead[]>)[] = [async () => [], unfit];
+    // On the ordinary way, and on the way out after the page's later copies did not read as a page.
+    for (const read of readUpdates) {
+      const readerOf = async (extra: Partial<PublicPageReader>) => readHarness(rows({ advice: publicAdvicePieceOf(true) }), () => ({
+        readOverlay: async () => ({ changed: false, corrections: [] }), runHasEndGame: async () => true, readUpdates: read, ...extra }), null, HEALTH);
+      const runKeepsEndGame = vi.fn(async () => false);
+      const ordinary = await readerOf({ runKeepsEndGame });
+      expect(await ordinary.readPublicPageForDig(PUBLICATION)).toMatchObject({ debate: { public_ref: PUBLICATION, advice_line: true }, endGameBase: null });
+      expect(runKeepsEndGame.mock.calls).toEqual([[RUN]]);
+      // Only a dig's read asks it.
+      expect(await ordinary.readPublicDebate(PUBLICATION)).toMatchObject({ advice_line: true });
+      expect(runKeepsEndGame).toHaveBeenCalledTimes(1);
+      for (const extra of [{ runKeepsEndGame: async () => true }, { runKeepsEndGame: async (): Promise<never> => { throw new Error("connection reset"); } }, {}]) {
+        expect((await (await readerOf(extra)).readPublicPageForDig(PUBLICATION))?.endGameBase).toMatchObject({ end_game: { harm: true, corrected: expect.any(Object) as unknown } });
+      }
+    }
   });
 
   it("a dig's own read of a page that cannot be read for the moment: nothing, never a throw; the same page is read a moment later", async () => {

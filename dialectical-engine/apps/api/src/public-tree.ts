@@ -251,8 +251,9 @@ type MergedPublicPageInput = Readonly<{
   /** Whether the page's first debate had an end game: only where `pieces` holds no readable "advice", it decides the advice line. */
   hadEndGame?: boolean;
   /**
-   * Only for the read a dig starts from: work out `endGameBase` too. `hadEndGame`: whether the first debate is known to have had an end game,
-   * where no piece says so; a read of it that failed is false here (the runner then refuses to write over an answer it cannot read).
+   * Only for the read a dig starts from: work out `endGameBase` too. `hadEndGame`: whether the first debate keeps an end game, where its first
+   * piece does not say so. The advice flag alone says only that it asked for a thing, which may have got an ordinary answer. Nothing known is
+   * false here (the runner then refuses to write over an answer it cannot read).
    */
   forDig?: Readonly<{ hadEndGame: boolean }>;
 }>;
@@ -479,7 +480,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     ...answerMembers });
   return { severalCompanyDigShown, debate, ...(input.forDig === undefined ? {} : { endGameBase: endGameBaseOf(debate, { shown: shownAnswer, piece: pieceOfVersion(shownAnswer.piece),
     advice: advice.success ? advice.data.harm === 1 : null, changed: opened.length > 0 || input.overlay?.changed === true,
-    hadEndGame: advice.success || firstPiece.success || input.forDig.hadEndGame }) }) };
+    hadEndGame: firstPiece.success || input.forDig.hadEndGame }) }) };
 }
 
 /**

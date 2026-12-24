@@ -1627,7 +1627,8 @@ const publicationKeyCustody = publicationCipher === undefined || !publicationCus
         // Migration 0281: the pieces beside the page's copies, its end game and its advice flag (debateai_runtime's, as readReports).
         readResult: (publicationRef) => new PostgresPublicPageRepository(pool).readResult(publicationRef),
         recordResult: (publicationRef, ownerRef, first, advice) => new PostgresPublicPageRepository(pool).recordResult(publicationRef, ownerRef, first, advice),
-        runHasEndGame: publicEndGames.runHasEndGame
+        runHasEndGame: publicEndGames.runHasEndGame,
+        runKeepsEndGame: (runId) => new PostgresPublicPageRepository(pool).runKeepsEndGame(runId)
       },
       // NV-07: a detected restore holds public reads until the owner releases the hold.
       () => restoreFence?.publicReadsHeld() ?? false,

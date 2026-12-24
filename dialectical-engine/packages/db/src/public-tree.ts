@@ -372,6 +372,14 @@ export class PostgresPublicPageRepository {
   }
 
   /**
+   * Whether a part of an end game is kept with the debate, its receipt left out: what a dig on its page writes the whole answer again by, and
+   * what the dig's price and the runner ask too (0280). A debate that asked for a thing and got an ordinary answer keeps none.
+   */
+  async runKeepsEndGame(runId: string): Promise<boolean> {
+    return (await this.pool.query<{ has: boolean }>("SELECT core.run_has_end_game($1) AS has", [runId])).rows[0]?.has === true;
+  }
+
+  /**
    * 0206: the outcome of each report the public page shows (`readReports`' rows), so a report read from its copy keeps its reservation line.
    * Migration 0260's reader: the same rows, each also saying whether its story and its answer were served not checked.
    */

@@ -625,6 +625,11 @@ export type PublicPageReader = Readonly<{
   recordResult?(publicationRef: string, ownerRef: string, first: CryptoEnvelope | null, advice: CryptoEnvelope): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND">;
   /** Whether the page's first debate asked for a thing, asked only when the page has no readable advice flag. Absent: it did not. */
   runHasEndGame?(runId: string): Promise<boolean>;
+  /**
+   * Whether the page's first debate keeps a part of an end game, its receipt left out: what a dig on the page writes the whole answer again by,
+   * as the runner asks it (0280). Asked for a dig alone. Absent, or a read that fails: the page's advice flag decides, as before.
+   */
+  runKeepsEndGame?(runId: string): Promise<boolean>;
 }>;
 
 /**
@@ -1206,8 +1211,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
    * (`mergedPublicPage`). When they cannot be read for the moment, the debate cannot either: the snapshot alone would take from an open page
    * what it shows, and from a dig or a report the part it is made from. Only a row of the list (`listRow`), or a page whose copies were read
    * and do not open or fit, is then the snapshot alone, with the advice line of a debate that asked for a thing; a row of the list carries no
-   * such line, and whether its debate did is never asked. `forDig`: with what a dig on the page starts from, which a debate not known to have
-   * asked for a thing never has.
+   * such line, and whether its debate did is never asked. `forDig`: with what a dig on the page starts from, which a debate that keeps no end
+   * game never has, also one that asked for a thing and got an ordinary answer.
    */
   async #withPage(snapshot: PublicDebate, publicationRef: string, runId: string, view: PublicPageView | null,
     { listRow, forDig }: Readonly<{ listRow: boolean; forDig: boolean }>): Promise<PublicPageRead | null> {
@@ -1223,12 +1228,20 @@ export class PostgresPublicationApplication implements PublicationApplication {
     }
     if (overlay === null) return null;
     const reviewed = overlay.changed || overlay.corrections.length > 0;
+    // What a dig starts from follows what the debate keeps; where that cannot be read, or nobody can be asked, whether it `asked` for a thing.
+    let kept: Promise<boolean | null> | undefined;
+    const digBase = async (asked: boolean): Promise<Readonly<{ forDig?: Readonly<{ hadEndGame: boolean }> }>> => {
+      const read = this.publicPage?.runKeepsEndGame;
+      if (!forDig) return {};
+      kept ??= read === undefined ? Promise.resolve(null) : this.#runRead<boolean | null>(() => read.call(this.publicPage, runId), null);
+      return { forDig: { hadEndGame: (await kept) ?? asked } };
+    };
     // Whether the page's first debate asked for a thing: its own row, in the frame of the run's other facts; only a debate with paths can.
     // Where that cannot be read either, the line is shown (Ruling 37 leans to showing).
     const hadEndGame = async (): Promise<Readonly<{ hadEndGame: boolean; forDig?: Readonly<{ hadEndGame: boolean }> }>> => {
       const read = this.publicPage?.runHasEndGame;
       const had = !listRow && read !== undefined && snapshot.branches !== undefined ? await this.#runRead<boolean | null>(() => read.call(this.publicPage, runId), null) : false;
-      return { hadEndGame: had ?? true, ...(forDig ? { forDig: { hadEndGame: had === true } } : {}) };
+      return { hadEndGame: had ?? true, ...await digBase(had === true) };
     };
     let prepared: Awaited<ReturnType<PublicationCipher["open"]>> | undefined;
     let copiesRead = false;
@@ -1245,7 +1258,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       copiesRead = true;
       const opener = prepared;
       const pieces = this.#openedPieces(publicationRef, sealedPieces, (envelope) => opener.decrypt(envelope));
-      const answer = { pieces, ...(!PublicAdvicePieceSchema.safeParse(pieces.get("advice")).success ? await hadEndGame() : forDig ? { forDig: { hadEndGame: true } } : {}) };
+      const answer = { pieces, ...(!PublicAdvicePieceSchema.safeParse(pieces.get("advice")).success ? await hadEndGame() : await digBase(true)) };
       if (view !== null) {
         // The page as it was at the moment: its changes up to then and the reports recorded by then, with the rows given on top.
         const at = Date.parse(view.asOf.at);

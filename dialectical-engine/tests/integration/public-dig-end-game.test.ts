@@ -174,7 +174,8 @@ function application(): PostgresPublicationApplication {
     isHeld: (ref) => new PostgresPublicReviewRepository(api).isHeld(ref),
     readResult: (ref) => new PostgresPublicPageRepository(api).readResult(ref),
     recordResult: (ref, ownerRef, first, advice) => new PostgresPublicPageRepository(api).recordResult(ref, ownerRef, first, advice),
-    runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId)
+    runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId),
+    runKeepsEndGame: (runId) => new PostgresPublicPageRepository(api).runKeepsEndGame(runId)
   }, undefined, { readEndGame: (runId, version) => new PostgresPathResultsRepository(api).readEndGame(runId, version), runHasEndGame: (runId) => new PostgresPublicPageRepository(api).runHasEndGame(runId) });
 }
 const page = async (debate: Debate): Promise<PublicDebate> => (await application().readPublicDebate(debate.ref))!;
@@ -583,6 +584,32 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect((await versionsOf(debate)).map((row) => row.outcome)).toEqual(["READY"]);
     expect(await partsOf(debate.root)).toEqual([]);
     expect(await page(debate)).not.toHaveProperty("end_game");
+  }, 300_000);
+});
+
+describe("a debate that asked for a thing and got an ordinary answer (repair 3)", () => {
+  it("the page of a debate whose thing could not be written: a visitor's dig writes the ordinary update and no part, and the owner's next private dig brings a new answer", async () => {
+    const debate = await published({ game: null });
+    // Its receipt says it writes a thing, and its page carries the advice line; no part of one was ever stored.
+    await seeded([["UPDATE core.run SET envelope_basis = coalesce(envelope_basis,'{}'::jsonb) || '{\"shape\":{\"end_game_attackers\":2}}'::jsonb WHERE run_id=$1", [debate.root]]]);
+    const advice = await application().withReviewKey(debate.ref, debate.root, (cipher) => cipher.encrypt(publicAdvicePieceOf(true)));
+    expect(await new PostgresPublicPageRepository(api).recordResult(debate.ref, debate.author.ownerRef, null, advice)).toBe("RECORDED");
+    expect(await new PostgresPublicPageRepository(api).runHasEndGame(debate.root)).toBe(true);
+    expect(await new PostgresPublicPageRepository(api).runKeepsEndGame(debate.root)).toBe(false);
+    const by = world({ title: "Not this", ordinary: "The visitor's newer answer." });
+    const visitor = await visitorDig(debate, by);
+    expect(visitor.material).not.toHaveProperty("end_game_base");
+    expect(by.answerCalls()).not.toContain(WRITE);
+    expect(await partsOf(debate.root)).toEqual([]);
+    const shown = await page(debate);
+    expect(shown).toMatchObject({ advice_line: true, main_answer_update: { segments: [{ text: "The visitor's newer answer." }] } });
+    expect(shown).not.toHaveProperty("end_game");
+    const mine = await ownDig(debate, world({ title: "Not this", ordinary: "The owner's newer answer." }));
+    expect(await versionsOf(debate)).toEqual([expect.objectContaining({ trigger_run_id: visitor.run, outcome: "READY" }), expect.objectContaining({ trigger_run_id: mine, outcome: "READY" })]);
+    expect(await partsOf(debate.root)).toEqual([]);
+    const own = await asOwner(debate.author, () => new ServeRepository(request).readRunAnswerProjection(debate.root, { ownerRef: debate.author.ownerRef, legacyAskerId: null }));
+    expect(own!.main_answer).toMatchObject({ current: { segments: [{ text: "The owner's newer answer." }] } });
+    expect(JSON.stringify(await page(debate))).not.toContain("The owner's newer answer.");
   }, 300_000);
 });
 
