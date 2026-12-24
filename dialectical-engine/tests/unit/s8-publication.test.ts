@@ -1558,6 +1558,8 @@ describe("S8 publication crypto and projection", () => {
         const answer = answerOf(oneCompany ? [[A, A], [A, B], [null, B], [A, null]] : POINTS);
         for (const { page, row } of await readsOf(answer, { ...facts, readRunOneCompany: async () => oneCompany })) {
           expect(page.one_company).toBe(oneCompany ? true : undefined);
+          // A page that says one company ran its debate leaves by its own way out of the read: it names nobody either.
+          for (const read of [page, row]) expect(JSON.stringify(read), String(oneCompany)).not.toMatch(NAMES);
           page.answer.nodes!.forEach((node, at) => {
             for (const one of [false, true]) {
               expect(checkedBySameCompany(node, one), `${String(at)} ${String(one)}`).toBe(checkedBySameCompany(answer.nodes[at]!, one));
