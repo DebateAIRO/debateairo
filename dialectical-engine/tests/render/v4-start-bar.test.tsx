@@ -569,6 +569,9 @@ describe("on a phone: a drawer", () => {
     // It is 48px high there, so it ends above the bar's third line; the first two keep its room, and nothing of the list is under it.
     expect(help).toMatch(/\.appShell:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\.supportWidget\.sw-dock \.sw-launch\{height:48px;padding:0 3px\}/u);
     expect(CSS).toContain(".ap-phone:not([data-open]) :is(.ap-startLink,.ap-phoneShort:first-child > .ap-phoneLine,.ap-phoneShort:first-child > p.a4StartBarGet){min-height:46px;padding-inline-end:56px}");
+    // The bar a path is linked in, above a running debate's own.
+    const dock = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/96-run-dock.css"), "utf8");
+    expect(dock).toContain(".supportWidget.sw-dock{bottom:calc(var(--run-dock-room,0px) + var(--v4-start-bar-room,0px) - 58px)}");
     // Where the bar is not pinned, the button keeps to the margin beside the list, at the least size a finger can press.
     const beside = ".appShell:has(.pk):is(:has(.ap-phone[data-aside]),:has(.consentBar),:has(> .runDock)) .supportWidget";
     expect(help).toContain(`${beside}.sw-dock{left:6px;right:6px}`);

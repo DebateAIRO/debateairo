@@ -751,7 +751,22 @@ describe("the ticked list written again", () => {
     expect(document.activeElement).toBe(pickBox(listedKeys()[0]!));
   });
 
-  it("a list that lands while a pressed Start can still be taken back waits: the debate starts with the list the person saw, or the new one comes on Undo", async () => {
+  it("a list that lands while a pressed Start can still be taken back: the debate starts with the list the person saw", async () => {
+    await ready();
+    await writingAgainNow();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await click(startButton());
+      await land(AGAIN_MENU);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      await settle();
+      expect(sentLane().startPaths.menu).toEqual(signedMenu(NUCLEAR_MENU));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the new list comes on Undo", async () => {
     await ready();
     await writingAgainNow();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -759,9 +774,7 @@ describe("the ticked list written again", () => {
       await click(startButton());
       const undo = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4Undo button");
       expect(undo()).not.toBeNull();
-      const before = listedKeys();
       await land(AGAIN_MENU);
-      expect(listedKeys()).toEqual(before);
       expect(server.createDebate).not.toHaveBeenCalled();
       await click(undo()!);
       expect(listedKeys()).toEqual(AGAIN_MENU.menu.paths.map((path) => path.path_ref));

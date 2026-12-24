@@ -893,8 +893,21 @@ describe("own paths carried into a list written again, read at Start", () => {
       expect(apart.paths.filter((path) => path.wording === "PERSON").map((path) => path.question)).toEqual([WORKERS, RIVER]);
     });
 
+    const POWER = "Who keeps the lights on in a hot summer?";
+    /** The person's own two with the AI's words, a third path linked since, and the words kept without a change. */
+    const keptWith = (third: (plan: PathPlan) => string, from: PathPlan = ownPair()): PathPlan => {
+      const words = written(from);
+      const more = act(words, { type: "LINK", key: linkOf(words), withKey: third(words) });
+      expect(linkIn(more).words).toMatchObject({ changed: expect.anything() });
+      const kept = act(more, { type: "KEEP_JOINED_WORDS", key: linkOf(more) });
+      expect(linkIn(kept)).toMatchObject({ from: { length: 3 }, words: { state: "WRITTEN", ...AIS, asAiWrote: true, changed: null } });
+      return kept;
+    };
+
     it("the AI's words the person kept without a change stay the AI's; those they changed are theirs", () => {
-      const kept = act(written(ownPair()), { type: "KEEP_JOINED_WORDS", key: linkOf(ownPair()) });
+      const three = act(act(start(), { type: "UNTICK", key: start().paths[2]!.key }), { type: "UNTICK", key: start().paths[3]!.key });
+      const own = [WORKERS, RIVER, POWER].reduce((plan, text) => act(plan, { type: "ADD_OWN_PATH", text, max: 7 }), three);
+      const kept = keptWith((plan) => keyOf(plan, POWER), act(own, { type: "LINK", key: keyOf(own, WORKERS), withKey: keyOf(own, RIVER) }));
       expect(linkIn(carriedFrom(kept)).words).toMatchObject({ state: "WRITTEN", asAiWrote: true });
       const changed = act(kept, { type: "SET_JOINED_WORDS", key: linkOf(kept), ...MINE });
       expect(linkIn(carriedFrom(changed)).words).toMatchObject({ state: "WRITTEN", by: "PERSON", ...MINE, asAiWrote: false, hasAiWords: true });
@@ -910,8 +923,7 @@ describe("own paths carried into a list written again, read at Start", () => {
       const three = act(ownPair(), { type: "LINK", key: ownPair().paths[0]!.key, withKey: linkOf(ownPair()) });
       expect(linkIn(three)).toMatchObject({ from: { length: 3 } });
       const words = written(three);
-      const kept = act(words, { type: "KEEP_JOINED_WORDS", key: linkOf(words) });
-      for (const old of [three, words, kept]) {
+      for (const old of [three, words, keptWith((plan) => plan.paths[0]!.key)]) {
         const { plan: next, leftOut } = pathPlanWithOwnFrom(start(), old);
         expect(leftOut).toBe(0);
         expect([...next.paths, ...next.more].some((path) => path.question === AIS.question || path.title === AIS.title)).toBe(false);
@@ -921,8 +933,7 @@ describe("own paths carried into a list written again, read at Start", () => {
     });
 
     it("the AI's words kept for two of the old list's paths come as nothing", () => {
-      const pair = written(linkedPair());
-      expect(carriedFrom(act(pair, { type: "KEEP_JOINED_WORDS", key: linkOf(pair) }))).toEqual(start());
+      expect(carriedFrom(keptWith((plan) => plan.paths.at(-1)!.key, linkedPair()))).toEqual(start());
     });
 
     it("the same own text also alone on an old kept list is the one left out, not the link; and it is sent once", () => {
@@ -931,6 +942,15 @@ describe("own paths carried into a list written again, read at Start", () => {
       const { plan, leftOut } = pathPlanWithOwnFrom(start(), { ...old, paths: [{ ...twin, key: "p90" }, ...old.paths] });
       expect(leftOut).toBe(1);
       expect(linkIn(plan).words).toMatchObject({ by: "AI", ...AIS });
+      expect(ownTexts(pathPlanToStartPaths(plan)).filter((text) => text === RIVER)).toHaveLength(1);
+    });
+
+    it("the same own text in two links of an old kept list is carried once", () => {
+      const old = written(ownPair());
+      const link = old.paths.find((path) => path.key === linkOf(old))!;
+      const { plan, leftOut } = pathPlanWithOwnFrom(start(), { ...old, paths: [...old.paths, { ...link, key: "p91" }] });
+      expect(leftOut).toBe(1);
+      expect(pathPlanRows(plan).filter((row) => row.kind === "LINKED")).toHaveLength(1);
       expect(ownTexts(pathPlanToStartPaths(plan)).filter((text) => text === RIVER)).toHaveLength(1);
     });
 

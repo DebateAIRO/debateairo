@@ -832,7 +832,7 @@ describe("a new version of the site while step 2 is open", () => {
     await click(pickAct("write"));
     expect(server.combines).toHaveLength(1);
     await updated();
-    await wait(9_000);
+    for (let seconds = 0; seconds < 9; seconds += 1) await wait(1_000);
     expect(web.loads()).toBe(0);
     await act(async () => { server.combines[0]!.answer({ source: "AI", title: "Cost and time", question: "What do the plants cost, and by when?", combine_ref: "cmb.sig" }); });
     for (let seconds = 0; seconds < 6; seconds += 1) await wait(1_000);
