@@ -1182,4 +1182,21 @@ describe("the sentences, as approved", () => {
     expect(dig.line()).toBe(over);
     expect(dig.send().textContent).toBe(send);
   });
+
+  it.each([
+    ["en", "That did not work. Please try again.", "You were signed out. Everything on this page stays as it is."],
+    ["ro", "Nu a funcționat. Vă rugăm să încercați din nou.", "Ați fost deconectat. Tot ce este pe această pagină rămâne așa cum este."]
+  ] as const)("a check that did not work, and a sign-in that ended before its 30 days (%s)", async (locale, failed, out) => {
+    const dig = await showDig(ENDS - HOUR, locale);
+    device.authenticate = vi.fn(async () => { throw new DOMException("x", "NotAllowedError"); });
+    await press("[data-sign-in-keep]");
+    expect(reminder()!.querySelector("[role=alert]")!.textContent).toBe(failed);
+    // Signed out in another tab.
+    held!.over = true;
+    hold(null);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(dig.line()).toBe(out);
+    expect(dig.field().value).toBe(TYPED);
+  });
 });
