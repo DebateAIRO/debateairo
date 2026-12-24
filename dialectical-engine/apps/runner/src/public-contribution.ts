@@ -571,6 +571,23 @@ async function waitOrGiveUp(settings: PublicTreeRunnerSettings, digRunId: string
   return "GIVEN_UP";
 }
 
+/**
+ * From when a round's wait counts: the last moment its version was opened, its own row was written, or a row before its turn was written or its dig
+ * settled. Null while one before it still holds the path: a version that only stands in line is never given up.
+ */
+async function waitsSince(settings: PublicTreeRunnerSettings, contribution: PublicContributionRead, digRunId: string, openedAt: string | null): Promise<string | null> {
+  const tree = new PostgresPublicTreeRunnerRepository(settings.pool);
+  const contributions = new PostgresPublicDebateRunnerRepository(settings.pool);
+  const line = (await tree.readLine(contribution.parent_run_id)) ?? [];
+  const own = ownTurnOf(line, digRunId);
+  if (own === null || own.entry_id === null) return openedAt;
+  if ((await tree.readTurn(own.entry_id))?.state === "WAITING") return null;
+  const before = line.slice(0, line.indexOf(own)).filter((entry) => entry.position_ref === own.position_ref);
+  const settled = await Promise.all([...new Set(before.map((entry) => entry.run_id))].map(async (run) => (await contributions.readContribution(run))?.checked_at ?? null));
+  return [openedAt, own.recorded_at, ...before.map((entry) => entry.recorded_at), ...settled]
+    .reduce((last, at) => (at !== null && (last === null || Date.parse(at) > Date.parse(last)) ? at : last), null);
+}
+
 /** Its rewrite and its check, from wherever it stands. Throws only when the store itself fails: the sweep's. */
 async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead, lease: StepLease): Promise<void> {
   const contributions = new PostgresPublicDebateRunnerRepository(settings.pool);
@@ -612,7 +629,7 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     const openedAt = rounds.submissions.find((submission) => submission.round === round)?.opened_at ?? null;
     if (version === "LATER") {
       // Its turn is taken, so every later dig on the path waits behind it: the wait has the check's own end.
-      const wait = await waitOrGiveUp(settings, digRunId, openedAt, null, "PUBLIC_TREE_SOURCE_UNREAD");
+      const wait = await waitOrGiveUp(settings, digRunId, await waitsSince(settings, contribution, digRunId, openedAt), null, "PUBLIC_TREE_SOURCE_UNREAD");
       if (wait !== "GIVEN_UP") settings.log("PUBLIC_DIG_VERSION_DELAYED", { runId: digRunId, round, retryInMs: wait });
       return;
     }
