@@ -176,7 +176,8 @@ export function GatesPanel({ client, catalog = staffEnglish, locale = "en" }: { 
           </div>
           {halted && row.reason !== null ? <div className="stack g8" data-gate-halt={row.reason}>
             <div className="stack g4"><p className="b">{t(catalog, `${K}.why`)}</p><p data-gate-why>{haltWhy(catalog, row.reason)}</p></div>
-            <div className="stack g4"><p className="b">{t(catalog, `${K}.checkFirst`)}</p><p data-gate-check>{haltCheck(catalog, row.reason)}</p></div>
+            <div className="stack g4"><p className="b">{t(catalog, `${K}.checkFirst`)}</p><p data-gate-check>{row.next_try_at === undefined ? haltCheck(catalog, row.reason)
+              : t(catalog, `${K}.triesItself`, { time: when(row.next_try_at) })}</p></div>
             {entry === null || (entry.model === null && entry.http_status === null && entry.invalid_reason === null) ? null
               : <dl className="sf-facts" data-gate-entry>
                 {entry.model === null ? null : <div><dt>{t(catalog, `${K}.entry.model`)}</dt><dd className="sf-id">{entry.model}</dd></div>}

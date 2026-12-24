@@ -1487,7 +1487,7 @@ const staffHttp = staffAccess === undefined || staffAlerts === undefined ? undef
     openTurns: (conversationId: string, wrappedKey: string, turns: Parameters<typeof openHelpChatTurns>[3]) => openHelpChatTurns(supportKeys, conversationId, wrappedKey, turns) },
   // The Owner's spending gates, on the preview only: each gate's socket in the gate settings, and 0209's door (the key proof
   // used and the audit row written before a gate is asked to re-open) on the API's billing role, as the recovery permits' door.
-  ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate), repository: new PostgresGateReopenRepository(pool) } }),
+  ...(previewGate === undefined ? {} : { gates: { ports: gateStatePortsOf(previewGate, { details: true }), repository: new PostgresGateReopenRepository(pool) } }),
   // The key touch unlocks the team tools (0245), only where the server names root's request service: the member's note and read on
   // the API's billing role, as 0242's doors, and the socket that wakes root, which reads the note from the database itself.
   ...(environment.STAFF_TOOLS_UNLOCK_SOCKET_PATH === undefined ? {} : { toolsUnlock: { repository: new PostgresToolsUnlockRepository(pool),
