@@ -662,6 +662,22 @@ describe("runEndGame", () => {
     expect(backup.endGame).not.toHaveProperty("unchecked");
   });
 
+  it("an answer whose writer did not get every argument, or every page's text, says so once in what is stored; examples nobody used do not count", async () => {
+    const storedOf = async (over: Partial<EndGameRunInput>) => {
+      const { store, written } = storeOf();
+      const entries = (await materialOf(over))!.notebook.entries;
+      const whole = { ...ANSWER, parts: [{ heading: null, lines: entries.filter((entry) => entry.kind === "SETTLED").map((entry) => line(entry.text, { rests_on: [entry.ref] })) }],
+        entries: entries.map((entry) => ({ entry: entry.ref, used: true, why: null })) };
+      const copy = copyOf({ over, store, script: says((key) => (key.startsWith("COMPOSER:") ? whole : undefined)) });
+      await copy.run();
+      return [(JSON.parse(copy.logged.find((entry) => entry.includes('"END_GAME_MATERIAL"'))!) as { cuts: string[] }).cuts, written[0]!.endGame.shortened];
+    };
+    expect(await storedOf({ paths: [heavyPath(1, 12, 7_000), heavyPath(2, 12, 7_000)] })).toEqual([["POINTS_SIX"], true]);
+    expect(await storedOf({ ...LARGE, paths: PATHS })).toEqual([["PAGE_TEXTS", "UNUSED_EXAMPLES"], true]);
+    expect(await storedOf({ packs: debateWebPacks([pack("b2", [[page("uncited"), [example("Uncited", 190_000)]]])]) })).toEqual([["UNUSED_EXAMPLES"], undefined]);
+    expect(await storedOf({})).toEqual([[], undefined]);
+  });
+
   it("makes exactly the most calls the price counts: three on Free, six with two attackers, seven with three", async () => {
     const finding = says((key) => (key.startsWith("ENDGAME:") ? ATTACK : key === "POST_COMPOSE_R9:EVALUATOR:1" ? { gaps: [GAP] } : undefined));
     for (const [plan, calls] of [["free", 3], ["plus", 6], ["pro", 7]] as const) {

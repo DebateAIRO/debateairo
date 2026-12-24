@@ -9,7 +9,7 @@ import {
   type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
 import {
-  buildsOnOf, codeFindingsOf, endGameAsReadBack, endGameExamplesOf, endGameMaterialWithin, materialField, said, standingOf, type EndGameMaterialBuilt
+  buildsOnOf, codeFindingsOf, endGameAsReadBack, endGameExamplesOf, endGameMaterialWithin, materialField, said, shortenedBy, standingOf, type EndGameMaterialBuilt
 } from "./end-game.js";
 import { finishEndGame, type EndGameStanding } from "./end-game-checks.js";
 import { endsThisCopy } from "./engine-judging.js";
@@ -355,7 +355,7 @@ export async function writeEndGameAfterDig(input: EndGameAfterDigInput): Promise
   const pointRef = dossierRefsOf(tree, digsInTreeOrder(tree)).pointRef;
   const restsOnSource = (ref: string): boolean => sourced.has(ref) || (built.nodesOfRef.get(ref) ?? []).some((id) => sourced.has(pointRef.get(lower(id)) ?? ""));
   return Object.freeze({
-    kind: "WRITTEN", endGame: endGameAsReadBack(finished.endGame),
+    kind: "WRITTEN", endGame: endGameAsReadBack({ ...finished.endGame, ...shortenedBy(built.cuts) }),
     notebook: { ...kept, written: { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs],
       checked: written.checked } },
     update,

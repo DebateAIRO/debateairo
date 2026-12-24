@@ -222,6 +222,10 @@ export type AnswerSourceRef = Readonly<{ title: string | null; site: string; lin
 
 /** What was left out to stay under the size line, in this order. No entry of the notebook is ever among it. */
 export type EndGameCut = "POINTS_SIX" | "NO_POINTS" | "PAGE_TEXTS" | "UNUSED_EXAMPLES";
+/** The cuts that kept an argument or a page's words from the answer's writer. An example nobody used is said on its own entry instead (`withExamplesNotRead`). */
+const SHORTENING: ReadonlySet<EndGameCut> = new Set(["POINTS_SIX", "NO_POINTS", "PAGE_TEXTS"]);
+/** The answer's own mark that its writer did not get every argument and page quote (the contract's `shortened`); no member when it did. */
+export const shortenedBy = (cuts: readonly EndGameCut[]): Pick<EndGame, "shortened"> => (cuts.some((cut) => SHORTENING.has(cut)) ? { shortened: true } : {});
 export type EndGameMaterialBuilt = Readonly<{
   material: EndGameMaterial;
   notebook: Notebook;
@@ -713,7 +717,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
   const finished = finish(draft, standingOf(written.standing), await buildsOnOf([...restsOn, ...draft.entries.filter((entry) => entry.used).map((entry) => entry.entry)],
     built, input.pageLinkOf));
   const writing = { artifact_ref: written.writerArtifactRef, attempt: written.attempt, check_refs: [...written.checkerArtifactRefs], checked: written.checked };
-  const endGame = endGameAsReadBack(written.checked ? finished.endGame : { ...finished.endGame, unchecked: true });
+  const endGame = endGameAsReadBack({ ...finished.endGame, ...(written.checked ? {} : { unchecked: true as const }), ...shortenedBy(built.cuts) });
   const answer = servedOf(input, endGame, finished.notebook, writing);
   try {
     const recorded = await input.store.recordEndGame({ runId: input.runId, version: "first", endGame,

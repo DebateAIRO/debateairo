@@ -557,6 +557,17 @@ describe("the version a dig stores", () => {
     expect(tree.sealed[0]!.segments).toEqual(endGamePlainTexts(EndGameSchema.parse(JSON.parse(JSON.stringify(tree.parts[0]!.endGame)))));
   });
 
+  it("says so when its writer did not get every argument; a version whose writer got them all does not, whatever the answer before said", async () => {
+    const crowded = PATHS.map((path) => ({ ...path, points: Array.from({ length: 14 }, (_, at) => ({ ...path.points[0]!, id: `${path.ref}-${String(at)}`, text: `Point ${String(at)} of ${path.ref}. ${"words ".repeat(1_500)}` })) }));
+    const short = treeOf({ paths: crowded });
+    await short.run();
+    expect(short.logged.find((held) => held.includes('"END_GAME_MATERIAL"'))).toContain("POINTS_SIX");
+    expect(short.parts[0]!.endGame.shortened).toBe(true);
+    const whole = treeOf({ basis: basisOf({ endGame: { ...BEFORE, shortened: true } }) });
+    await whole.run();
+    expect(whole.parts[0]!.endGame).not.toHaveProperty("shortened");
+  });
+
   it("an amount an earlier answer argued stays argued; one it had as not argued does not", async () => {
     const amountsOf = async (text: string, basis = basisOf()) => {
       const tree = treeOf({ script: says((key) => (key.includes("CHECK") ? undefined : lineSaying(text))), basis });
