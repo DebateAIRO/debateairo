@@ -215,7 +215,6 @@ export {
   RunWaitRepository,
   type WaitReason,
   type WaitingRun,
-  type WaitingRunCancel,
   type WaitingRunCursor,
   type WaitingRunRef
 } from "./run-wait.js";
