@@ -4194,9 +4194,16 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(begin).toBeGreaterThan(sideBySide.indexOf('**The database-ahead pieces (D5).**'));
     const step = flat(sideBySide.slice(begin, sideBySide.indexOf('**The order, and the way back from each point.**')));
     for (const sentence of ['`identity.read_public_point_state`', 'No table and no stored row changes.', 'It goes first, with the other migrations (SB8, or DR4 in a drained upload)',
+      'No part of the product asks it yet.', 'because the new release does not start while one of its own steps is missing',
       'The way back: the step stays applied, and nothing is run to take it out.', 'asks step 0202\'s function, which stays',
       'Once a server has run 0302, it refuses every later release that brings a step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`)',
       '0302 is a working number: on the day its branch joins `dev`, the step takes the next free number there']) expect(step, sentence).toContain(sentence);
+    expect(step).not.toMatch(/the API asks it|the new release calls it/u);
+    // Asked by one method of the repository, which nothing in the product calls.
+    expect(read('packages/db/src/public-tree.ts').match(/read_public_point_state/gu)).toHaveLength(1);
+    for (const folder of ['apps/api/src', 'apps/runner/src']) for (const name of readdirSync(join(ROOT, folder), { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.ts'))) {
+      expect(read(`${folder}/${name}`), `${folder}/${name} asks for an open point's state now: correct "Step 0302"`).not.toMatch(/\.readCardState\(|read_public_point_state/u);
+    }
     // True to the code: one function and no table; the refusal is the chain's own; 0202's function is not replaced.
     const sql = read('migrations/0302_public_open_point_dig.sql');
     expect(sql).toContain('CREATE OR REPLACE FUNCTION identity.read_public_point_state(');
@@ -4211,8 +4218,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(() => appliedForwardSteps({ forwardChain: [...chain.slice(0, at), arrived, ...chain.slice(at)] }, run)).toThrow('MIGRATION_FORWARD_CHAIN_ORDER');
   });
 
-  it('names every point to finish before that yes, (a) to (j), each true to the code', () => {
-    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']);
+  it('names every point to finish before that yes, (a) to (k), each true to the code', () => {
+    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k']);
     const points: Record<string, readonly string[]> = {
       a: ['Check that the commit\'s privacy page says when a question is sent.', 'The owner approved the new words on 24 December 2026', 'version 1.0 and its date stay', 'do not upload that commit: ask'],
       b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.',
@@ -4231,7 +4238,10 @@ describe('the end game in the guide: the way back, what people and the team see'
         '"First: can people use the site?"', 'Not built yet:'],
       h: ['whole on the head that is uploaded', 'because GitHub does not run them'],
       i: ['Upload the repairs of 24 December whole, never one of their branches alone.'],
-      j: ['before any upload that sends it, the privacy policy, the Terms and the providers page must say that they get "a line saying what that is"', 'in English in 33 of the languages']
+      j: ['before any upload that sends it, the privacy policy, the Terms and the providers page must say that they get "a line saying what that is"', 'in English in 33 of the languages'],
+      k: ['Stage 2 of the end game goes up only when each line below is true.', 'This is the FIRST PART of stage 2', '*Its seal goes up in the same upload.*',
+        '*The release that serves before it is a stage 1 that holds both repairs of point (i):*', '*The estimate of the daily pots and the settings check count the reading of complete examples.* Not built yet.',
+        '*A person is told when a complete example was lost.* Built in part.', 'under "Set aside, and why", as not read in full', 'Not built yet: nothing says so when the same page still has another example that was kept, or when the example was lost in a dig.', '*The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*']
     };
     for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
     // What (b) promises of the owner's yes stands in the two lists the operator asks it from.
@@ -4264,7 +4274,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     // Both faults hold with results off too (a debate of one company's AIs starts then as well), so an upload with results off waits for them.
     const told = flat(stopList);
     for (const sentence of ['Only two things in the list are about results alone: point (b), and in point (c) the pages of the new answer itself.',
-      'Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g), (h), (i) and (j).',
+      'Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g), (h), (i), (j) and (k).',
       'Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with results off as well.']) expect(told, sentence).toContain(sentence);
     // An upload with results on leaves two points open at most, and only on a site nobody but the team uses; the check it adds is the one that asks the gates' daily pots before the switch.
     for (const sentence of ['**On an upload with results on (`ENDGAME=\'on\'`), every point of the list is done first,** the pages of the new answer in (c) included.',
@@ -4298,6 +4308,18 @@ describe('the end game in the guide: the way back, what people and the team see'
     for (const file of ['apps/ui/legal/en/privacy-policy.md', 'apps/ui/legal/en/terms-of-service.md', 'apps/ui/messages/en/legal.json']) expect(read(file), file).toContain('a line saying what that is');
     expect(stopPoint('j')).toContain('`tests/unit/page-reader-legal-words.test.ts`');
     expect(existsSync(join(ROOT, 'tests/unit/page-reader-legal-words.test.ts'))).toBe(true);
+    // (k) How a commit is told to hold stage 2, and what each "not built yet" rests on: the day one of these turns red, that line leaves the guide.
+    expect(stopPoint('k')).toContain('`0302_public_open_point_dig.sql`');
+    expect(existsSync(join(ROOT, 'migrations/0302_public_open_point_dig.sql'))).toBe(true);
+    expect(stopPoint('k')).toContain('`tests/unit/engine-contract-hash.test.ts`');
+    expect(existsSync(join(ROOT, 'tests/unit/engine-contract-hash.test.ts'))).toBe(true);
+    for (const file of ['apps/api/src/preview-budget-estimate.ts', 'apps/api/src/settings-check.ts']) expect(read(file), `${file} counts the examples now: correct point (k)`).not.toMatch(/own_?examples/iu);
+    expect(read('apps/runner/src/public-contribution.ts'), 'every public dig is checked now: correct point (k)').toContain('if (!rewriteInItems && nothingNewCameIn(');
+    for (const sentence of ['What this first part does not do yet:', 'a point that nobody answered is not argued before the answer is written', 'two paths that settled the same thing differently are not found',
+      'the last check does not go through what the debate found entry by entry', 'is asked what each open point would change, but the page does not show it']) expect(flat(stopPoint('k')), sentence).toContain(sentence);
+    expect(JSON.parse(read('apps/ui/messages/en/v4.json'))).toMatchObject({ 'v4.endGame.setAside': 'Set aside, and why', 'v4.endGame.notReadInFull': 'not read in full' });
+    expect(read('apps/runner/src/end-game.ts'), 'the leftovers are argued now: correct point (k)').not.toContain('argueLeftover');
+    expect(read('apps/runner/src/end-game-checks.ts'), 'what it would change is kept now: correct point (k)').toContain('({ text, mark, would_change: null })');
     // The ledger is named by its folder's name alone: no path of one computer.
     expect(stopList).not.toMatch(/\/Users\/|\/home\/|~\//u);
   });
@@ -4309,7 +4331,7 @@ describe('the end game in the guide: the way back, what people and the team see'
       + 'and, asked whether that means no trial at all or none before the upload: "no trial before the upload". '
       + 'Does the first answer also cover switching the new results on at the next upload: "Yes, switch on". That is for the next upload, and for no later one. '
       + 'None of it replaces the yes that is asked before each upload as always (SB6, or the one before DR2), and the stop below is the careful reading of the first answer. '
-      + 'Every point (a) to (i) stands and is the operator\'s to do, except (b) before the upload: only the owner orders that trial, and has not ordered it before the upload, '
+      + 'Every point (a) to (k) stands and is the operator\'s to do, except (b) before the upload: only the owner orders that trial, and has not ordered it before the upload, '
       + 'so the yes before the upload says by name that results go up without a trial before it. '
       + 'What is done after the upload is in the stop\'s own exceptions.';
     const paragraph = stopList.split('\n\n').map(flat).find(part => part.startsWith('**The stop below stands.**'));
@@ -4439,6 +4461,32 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(flat(step3)).toContain('wait for that person to continue while the new release still serves, or go back knowing');
     // From a later stage: only to a release that holds both repairs.
     expect(told).toContain('A way back from the second stage of this work goes only to a release that holds both');
+  });
+
+  it('says what a way back from stage 2 to stage 1 does, and what comes before it', async () => {
+    const begin = wayBackSection.indexOf('**A way back from stage 2 to stage 1.**');
+    expect(begin).toBeGreaterThan(wayBackSection.indexOf('**From a later stage.**'));
+    const told = flat(wayBackSection.slice(begin, wayBackSection.indexOf('**The settings each way back activates')));
+    for (const sentence of ['*A public page that stage 2 made shows its answer as plain paragraphs.*', 'All of it is back when stage 2 serves again, unless somebody dug there meanwhile',
+      '*What a dig changes on such a page meanwhile, stays.*', 'That answer still stands when stage 2 is back.',
+      '*A corrected version of a dig may not be sendable.*', 'shows no proposal and takes no corrected version until stage 2 serves again',
+      '*An unfinished debate that began under stage 2 is argued again after its openings* if stage 1 goes on with it.', 'The site pays for what is asked again, not the person.',
+      '*A person\'s own debates and private copies.*', 'can be lost for good (`HELD_COPY_MATERIAL_MALFORMED`)', '*A dig on a public page that waits at the moment of going back* may wait until stage 2 serves again',
+      '**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under stage 2, and continue none of them while stage 1 serves',
+      'WBCOUNT counts the debates', 'WBCOUNT does not count digs']) expect(told, sentence).toContain(sentence);
+    // The two older promises beside it say that they are not the whole truth here, and so does the look for private digs.
+    expect(flat(wayBackSection).split('"A way back from stage 2 to stage 1"')).toHaveLength(4);
+    // What makes them true: each member below is one that stage 1's strict forms do not know.
+    expect(read('packages/contract/src/public-notebook.ts')).toContain('settled_items: z.record(PathIdSchema, SettledItemsSchema).optional()');
+    expect(read('packages/contract/src/web.ts')).toContain('export const DIG_CHECK_POINTER = /^(?:line|summary|settled|items\\/');
+    expect(read('packages/contract/src/end-game.ts')).toContain('shortened: z.literal(true).optional()');
+    expect(read('packages/contract/src/public-material.ts')).toContain('page_items: z.record(');
+    expect(read('packages/contract/src/notebook.ts')).toContain('other: wholeText.max(NOTEBOOK_LIMITS.otherMaxChars).optional()');
+    expect(read('apps/runner/src/run-words.ts')).toContain('export function runWordsOf(');
+    // WBCOUNT counts every debate with a result, by the name of its cost record, and a dig has none of that name.
+    const shape = await import('../../packages/register/src/debate-shape-v2.js');
+    expect(shape.FORMULAS_NEW_TO_THIS_RELEASE).toContain(shape.DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION);
+    expect(read('apps/api/src/index.ts')).toContain('...(start.shape.result === true && !digRun ? { result: true as const } : {})');
   });
 
   it('going back starts with whether people can use the site, and with a paused debate the owner is asked in every case', () => {

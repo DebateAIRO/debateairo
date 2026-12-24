@@ -6,8 +6,9 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0302, one dig per open point of a public page (expand; migrations/lineage/README.md "One dig per open point of a public page (0302)"):
  * one definer granted to the API's billing role only, as 0202's: identity.read_public_point_state (FREE, DIGGING or DUG for a card under the
- * main question, as 0202's function, and for an open point of the answer). 0202's function stays as it is, for the release before. No table,
- * column or table right is added. It keeps 0130's verifier and amends no earlier step.
+ * main question, as 0202's function, and for an open point of the answer). No route of the product asks it yet: the one method that does,
+ * PostgresPublicTreeRepository.readCardState, has no caller. 0202's function stays as it is, for the release before. No table, column or
+ * table right is added. It keeps 0130's verifier and amends no earlier step.
  */
 const NAME = "0302_public_open_point_dig.sql";
 const VERSION = "public-open-point-dig-forward0302-v1";

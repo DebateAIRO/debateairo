@@ -5234,7 +5234,7 @@ yes: "Yes, as it is". May this work go live without its second stage: "Yes, alon
 real AIs ordered: "No trial"; and, asked whether that means no trial at all or none before the upload: "no trial before
 the upload". Does the first answer also cover switching the new results on at the next upload: "Yes, switch on". That is
 for the next upload, and for no later one. None of it replaces the yes that is asked before each upload as always (SB6,
-or the one before DR2), and the stop below is the careful reading of the first answer. Every point (a) to (i) stands and
+or the one before DR2), and the stop below is the careful reading of the first answer. Every point (a) to (k) stands and
 is the operator's to do, except (b) before the upload: only the owner orders that trial, and has not ordered it before
 the upload, so the yes before the upload says by name that results go up without a trial before it. What is done after
 the upload is in the stop's own exceptions.
@@ -5270,9 +5270,9 @@ new answer itself. The owner may leave these two open for such an upload, and on
 same yes. They are then due before results are switched on: SV1 with `ENDGAME='on'` does not run without the owner's written
 yes, given after them.
 Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one
-company's AIs, a private copy), (d), (e), (f), (g), (h), (i) and (j). The lines in (f) came with other work, and people meet them with
-results off too. Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with
-results off as well.
+company's AIs, a private copy), (d), (e), (f), (g), (h), (i), (j) and (k). The lines in (f) came with other work, and
+people meet them with results off too. Both faults named in (g) hold for a debate argued by the AIs of one company, and
+such a debate starts with results off as well.
 
 The points, each to be done first but for the exceptions above:
 
@@ -5391,6 +5391,29 @@ The points, each to be done first but for the exceptions above:
   thing, this work sends those AIs one line more. So before any upload that sends it, the privacy policy, the Terms and the
   providers page must say that they get "a line saying what that is". They say it since 24 December 2026, in English in 33 of
   the languages. `tests/unit/page-reader-legal-words.test.ts` holds the words: run it on the commit that is uploaded.
+- **(k) Stage 2 of the end game goes up only when each line below is true.** A commit holds stage 2 when its
+  `migrations` folder has `0302_public_open_point_dig.sql` (or that step under a later number). A commit without it:
+  nothing to do here.
+  - *Its seal goes up in the same upload.* Stage 2 changes what the AIs are asked, so it has a seal of its own.
+    `tests/unit/engine-contract-hash.test.ts` holds it: run it on the commit that is uploaded. Red: do not upload, ask.
+  - *The release that serves before it is a stage 1 that holds both repairs of point (i):* an answer recorded before
+    never stands for other points, and what is asked anew is charged once. It is the release that a way back goes to.
+  - *The estimate of the daily pots and the settings check count the reading of complete examples.* Not built yet. When
+    a debate asks for a thing, the AIs also read complete examples of it on web pages, and that costs money. Today both
+    leave it out, so a debate can cost more than was set aside for it, and a check that passes says too much.
+  - *A person is told when a complete example was lost.* Built in part. For example, Ana asks for a bread recipe, and a
+    page with a whole recipe was found but could not be kept. Her page then names that page under "Set aside, and why", as
+    not read in full. Not built yet: nothing says so when the same page still has another example that was kept, or when
+    the example was lost in a dig.
+  - *The button "Dig into this" beside an open point waits for the rule that every dig on a public debate is checked.*
+    Today some digs in which the person typed nothing and no page was read go onto the public page without that check. A
+    commit that shows the button without the rule: do not upload it, ask.
+
+  This is the FIRST PART of stage 2, and the owner's yes for the upload says so. What this first part does not do yet:
+  - a point that nobody answered is not argued before the answer is written;
+  - two paths that settled the same thing differently are not found;
+  - the last check does not go through what the debate found entry by entry;
+  - the AI that writes the answer is asked what each open point would change, but the page does not show it.
 
 **One setting that waits: `askClarifyPolicy`,** how long the clarifying call may run (start value 120,000 ms) and after how
 long the person may go on without it (start value 15,000 ms). The brief before a dig may run as long as that call, and at
@@ -6691,10 +6714,11 @@ the new label and revision listing each step's bytes); SB8 checks the same befor
 release's prestart verifies with `--database-ahead` and its proof names the file.
 
 **Step 0302, the state of an open point.** `migrations/0302_public_open_point_dig.sql` adds one function,
-`identity.read_public_point_state`: the API asks it whether an open point of a public debate is free, being dug or
-already dug. No table and no stored row changes. It goes first, with the other migrations (SB8, or DR4 in a drained
-upload), because the new release calls it and does not start while the step is pending. The way back: the step stays
-applied, and nothing is run to take it out. The release before never calls it: it asks step 0202's function, which stays.
+`identity.read_public_point_state`. It says whether an open point of a public debate is free, being dug or already dug.
+No part of the product asks it yet. No table and no stored row changes. It goes first, with the other migrations (SB8, or
+DR4 in a drained upload), because the new release does not start while one of its own steps is missing. The way back: the
+step stays applied, and nothing is run to take it out. The release before does not know it. An older release that asks
+whether one card is free asks step 0202's function, which stays.
 **A server takes step numbers only upwards.** Once a server has run 0302, it refuses every later release that brings a
 step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`): that upload stops, and nothing is damaged. 0302
 is a working number: on the day its branch joins `dev`, the step takes the next free number there (on 24 December 2026,
@@ -8820,8 +8844,9 @@ old release refuses every new question.
    It prints nothing, or a line that ends in `false`: the old release ends no private dig; go on. It prints a line that
    ends in `true`: run
    `. /root/preview-archive/rNN-names.sh; ls "$OCAPI/dialectical-engine/migrations/0280_path_result.sql"`.
-   It prints the file's name: the old release can read what such a dig starts from, and nothing is lost; go on. It says
-   that there is no such file: run this too, which only reads:
+   It prints the file's name: the old release can read what such a dig starts from, and nothing is lost; go on. (Going
+   back from stage 2, some can be lost all the same: "A way back from stage 2 to stage 1", below.) It says that there is
+   no such file: run this too, which only reads:
    `. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*)||' '||coalesce(string_agg(d.dig_run_id::text, ',' ORDER BY d.dig_run_id), '-') FROM held_copy.dig AS d JOIN held_copy.copy AS c ON c.copy_id = d.copy_id WHERE c.deleted_at IS NULL AND (held_copy.read_round(d.dig_run_id)->>'open')::boolean AND (core.run_has_end_game(c.root_run_id) OR EXISTS (SELECT 1 FROM identity.public_debate_result AS r WHERE r.publication_ref = c.publication_ref))"`.
    It prints how many digs on somebody's private copy, of a debate with a result, wait, run, or stopped and may still go
    on, and their ids. `0 -`: go on. Any other number: while people can use the site, ask the owner before WB2; when they
@@ -8894,7 +8919,8 @@ file, `runner-<old label>.env`, and on whether it holds the line that switches t
   such a dig starts from, and ends it as `HELD_COPY_MATERIAL_MALFORMED`. Nothing is written, and it cannot be tried
   again. Step 3 looks for them.
 - *It holds the line, with `true`, and its commit has that file.* So it is on every way back to a release that served
-  when 5.12 was done. That release reads such a dig: nothing is lost, and there is nothing to ask.
+  when 5.12 was done. That release reads such a dig: nothing is lost, and there is nothing to ask. A dig begun under
+  stage 2 is another case: "A way back from stage 2 to stage 1", below.
 
 A dig on the public page itself only waits, and the new release finishes it. One more thing does not come back by itself
 when the new release serves again:
@@ -8903,10 +8929,45 @@ when the new release serves again:
   answer again, also when the new release is back.
 
 A failed or paused debate that is continued there can lose its last tries: point (g) of "Before the first upload with
-results". The rest is back when the new release serves again: nothing else that is stored is lost.
+results". The rest is back when the new release serves again: nothing else that is stored is lost. That is so for a way
+back to a release from before results; what stage 2 adds to it is in "A way back from stage 2 to stage 1", below.
 
 **From a later stage.** A way back from the second stage of this work goes only to a release that holds both of these: an
 answer recorded before never stands for other points, and what is asked anew is charged once (point (i) there).
+
+**A way back from stage 2 to stage 1.** Stage 1 is the release with results from before step 0302. It refuses a stored
+piece that holds something only stage 2 writes. Nothing is deleted, but people meet this while stage 1 serves:
+- *A public page that stage 2 made shows its answer as plain paragraphs.* Ana's finished recipe loses its parts, its
+  open points and what each path settled. The text stays, and so does the advice line. It happens where stage 2 stored
+  what the paths settled as a list, or an answer that says the debate was too long to be read whole. All of it is back
+  when stage 2 serves again, unless somebody dug there meanwhile (next line).
+- *What a dig changes on such a page meanwhile, stays.* Bogdan digs on Ana's page while stage 1 serves. The answer is
+  written again from the plain paragraphs, without what the paths settled and what was open. That answer still stands
+  when stage 2 is back.
+- *A corrected version of a dig may not be sendable.* The check refused Carmen's dig because of one item of a list.
+  Stage 1 does not know such items, so it shows no proposal and takes no corrected version until stage 2 serves again.
+  If the check also named another text, stage 1 shows that one alone, and Carmen can send a version that leaves the item
+  as it is.
+- *An unfinished debate that began under stage 2 is argued again after its openings* if stage 1 goes on with it. That is
+  so for a debate that asked for a thing. Its first arguments are used again; the replies, reviews and grades are asked
+  anew, because the two stages ask for them in other words. It takes longer. The site pays for what is asked again, not
+  the person. A dig in such a debate is argued again from its start.
+- *A person's own debates and private copies.* Stage 1 cannot read an answer that says the debate was too long to be
+  read whole, nor notes that hold a point the AIs did not agree on. The first shows as plain paragraphs. A new dig there
+  builds on older notes; with none it can read, it fails and the answer stays as it was. A dig on a private copy that
+  waits or runs at the moment of going back can be lost for good (`HELD_COPY_MATERIAL_MALFORMED`), when the old
+  release's runner file switches copies on.
+- *A dig on a public page that waits at the moment of going back* may wait until stage 2 serves again: stage 1 cannot
+  read what it starts from when somebody dug on that debate before. Nothing of it is lost.
+
+**So, before a way back from stage 2:** let the running debates and digs end, count the unfinished ones that began under
+stage 2, and continue none of them while stage 1 serves, neither their person nor the team. When people cannot use the
+site, "First: can people use the site?" still comes first: then do not wait, but still continue none of them.
+- WBCOUNT counts the debates: those running, and by their ids those paused and those failed. It cannot tell which stage
+  a debate began under, so treat all of them as stage 2's. Its reason is another one here: stage 1 can read the cost
+  record of these debates, so it does not refuse new questions because of them. For one company's debates it is the
+  same.
+- WBCOUNT does not count digs. If you do not know whether a dig is running, ask before you go back.
 
 **The settings each way back activates (side-by-side spec §11, §13).** Nothing to do by hand, and no gate is asked:
 putting back a known state must work while a gate is down. WB2's rollback keeps the active version when the old release
