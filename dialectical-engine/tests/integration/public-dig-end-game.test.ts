@@ -18,7 +18,7 @@ import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek, type CryptoEnvelope
 } from "../../packages/crypto/src/index.js";
 import {
-  PostgresDigAttemptRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository,
+  PostgresDigAttemptRunnerRepository, PostgresDigCheckRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository,
   PostgresPublicFlagRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository, PostgresPublicationRepository, PostgresStartPathsStore, 
   PUBLIC_DIG_INPUT_CARRIER, PostgresPublicTreeRunnerRepository, configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
 } from "@debateai/db";
@@ -198,8 +198,8 @@ function application(): PostgresPublicationApplication {
 const page = async (debate: Debate): Promise<PublicDebate> => (await application().readPublicDebate(debate.ref))!;
 const allowEverything: PublicationContentCheck = { check: async () => ({ outcome: "ALLOW" }) };
 /** The page's own sweep, as main.ts composes it. */
-const pageSweep = () => sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api),
-  contentCheck: allowEverything, reportContentCheck: allowEverything,
+const pageSweep = (contentCheck: PublicationContentCheck = allowEverything, more: Partial<Pick<Parameters<typeof sweepPublicPage>[0], "digChecks">> = {}) => sweepPublicPage({ ...more, pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api),
+  contentCheck, reportContentCheck: allowEverything,
   pageCounts: async ({ publicationRef, digRunId }) => {
     const publication = await application().readPublicationRun(publicationRef);
     return publication === null ? null : readPageCounts(api, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
@@ -231,7 +231,9 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
  * `title`: of the answers this world writes. `line`: what each rewritten path says. `checkEndGame` false: the answer's checker gives nothing usable;
  * `checkOwn` false: nor does the checker of a dig's own rewrite; `checkLevel` false: nor that of the level above a dig.
  */
-type Script = { title: string; line?: string; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
+type Script = { title: string; line?: string;
+  /** The one check refuses the dig's own rewrite. */
+  refuseOwn?: boolean; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
   /** The text of an ordinary update. */
   ordinary?: string;
   /** Written under another release's words and seal: every call of the answer. */
@@ -244,7 +246,13 @@ function world(script: Script) {
   const answerTo = (packet: PromptPacket): string => {
     const contract = contractOf(packet);
     if (contract === "public.dig-check.v1") {
-      return JSON.stringify({ call: /[0-9a-f]{32}/u.exec(readPromptFrame(packet).fence)?.[0] ?? "", verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
+      const call = /[0-9a-f]{32}/u.exec(readPromptFrame(packet).fence)?.[0] ?? "";
+      const read = JSON.parse(fieldsOf(packet).get("would_be_public") ?? "{}") as { texts?: Array<{ pointer: string }> };
+      if (script.refuseOwn === true && read.texts?.some((one) => one.pointer === "line") === true) {
+        return JSON.stringify({ call, verdict: "NOT_ALLOWED", reason: "CONTENT", problem_texts: ["line"], possibly_illegal: false,
+          proposal: { texts: [{ pointer: "line", text: "Partly: what the dough does." }], remove_texts: [], drop_sources: [] } });
+      }
+      return JSON.stringify({ call, verdict: "ALLOWED", reason: null, problem_texts: [], proposal: null, possibly_illegal: false });
     }
     if (contract === CHECK) return script.checkEndGame === false ? "not json" : JSON.stringify({ gaps: [] });
     if (contract === WRITE) return endGameReply(fieldsOf(packet).get("notebook")!, script.title);
@@ -308,7 +316,7 @@ async function sweeps(by: World): Promise<void> {
   await pageSweep();
 }
 
-type Place = Readonly<{ card?: string; linked?: Readonly<{ place: string; text: string }>; free?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
+type Place = Readonly<{ card?: string; linked?: Readonly<{ place: string; text: string }>; free?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; nothingTyped?: boolean; under?: Readonly<{ run: string; position: string }> }>;
 /** A visitor's dig on the page, as the asks route starts one, then settled with everything after it: on the debate's path, on a card, or under another dig. */
 async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const dig = await visitorStarts(debate, place, digger);
@@ -330,7 +338,7 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
     readPageMark: (ref: string) => marks.readPageMark(ref), pause: async () => undefined } : {};
   const said: string[] = [];
   expect(await joinPublicDigAtStart({ ownerRef: who.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
-    ...admitted, readPublicPageForDig: async (ref) => {
+    ...admitted, ...(place.nothingTyped === true ? { startDecision: { picks: [], nothingTyped: true } } : {}), readPublicPageForDig: async (ref) => {
       if (place.pageUnread === true) throw new Error("not read");
       const read = await application().readPublicPageForDig(ref);
       return read === null || place.copyOfTheReleaseBefore !== true ? read : { ...read, endGameBase: null };
@@ -1330,6 +1338,148 @@ async function toldOfOwnPage<T>(work: () => Promise<T>): Promise<Readonly<{ read
     logged.mockRestore();
   }
 }
+
+describe("a dig with nothing new to check, written on words the page does not show", () => {
+  /** What the AI wrote one level above a visitor's dig, or in the answer after it: the page's check has not read it. */
+  const UNREAD = "Partly: nobody has read what stands here about the cellar.";
+  /** What the quiet dig's AI wrote on top of it. */
+  const ON_IT = "Partly: a rewording of what nobody has read about the cellar.";
+  const digChecks = () => new PostgresDigCheckRunnerRepository(api);
+  type Dug = Readonly<{ run: string; by: World }>;
+  /** A dig with everything the runner writes after it; the page's sweep has not run. */
+  const dug = async (debate: Debate, script: Script, place: Place = {}): Promise<Dug> => {
+    const { run } = await visitorStarts(debate, place);
+    const by = world(script);
+    await settled(run, by);
+    await advancePublicDig(by.composed.publicTree, run);
+    expect((await versionBy(debate, run)).outcome).toBe("READY");
+    return { run, by };
+  };
+  const quiet = (place: Place = {}): Place => ({ ...place, nothingTyped: true });
+  const verdicts = async (run: string): Promise<string[]> => (await rowsOf<{ verdict: string }>("SELECT verdict FROM dig_check.verdict WHERE dig_run_id=$1 ORDER BY round", [run])).map((row) => row.verdict);
+  const uncheckedOf = async (run: string): Promise<string[]> => (await rowsOf<{ kind: string }>("SELECT kind FROM dig_check.page_unchecked WHERE dig_run_id=$1 ORDER BY kind", [run])).map((row) => row.kind);
+  const climbedOf = (run: string) => rowsOf<{ update_id: string; parent_run_id: string; changed: boolean }>(`SELECT turn.update_id, turn.parent_run_id, path_update.changed FROM identity.path_update_turn AS turn
+    JOIN identity.path_update AS path_update ON path_update.update_id = turn.update_id WHERE turn.run_id=$1 AND turn.climb_step > 0`, [run]);
+  /** The page's sweep, its check refusing both texts, and what it was asked about each dig. */
+  const swept = async (refuses: readonly string[] = [UNREAD, ON_IT]): Promise<readonly Readonly<{ runId: string; text: string }>[]> => {
+    const asked: Array<Readonly<{ runId: string; text: string }>> = [];
+    await pageSweep({ check: async ({ runId, snapshot }) => {
+      const text = JSON.stringify(snapshot);
+      asked.push({ runId, text });
+      return refuses.some((one) => text.includes(one)) ? { outcome: "BLOCK" } as Awaited<ReturnType<PublicationContentCheck["check"]>> : { outcome: "ALLOW" };
+    } }, { digChecks: digChecks() });
+    return asked;
+  };
+  /** A debate with a dig on its path, and the place of a dig under that one. */
+  const dugOnce = async (game?: null): Promise<Readonly<{ debate: Debate; under: Place }>> => {
+    const debate = await published(game === undefined ? {} : { game });
+    const above = await visitorDig(debate, world({ title: "The dig above", line: "What the dig above found.", ordinary: "The answer after the dig above." }));
+    return { debate, under: { under: { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref } } };
+  };
+  /** A visitor's dig below, whose text on the debate's own path waits for the page's check; its own was checked. */
+  const waitingAbove = async (debate: Debate, under: Place): Promise<Dug> => {
+    const theirs = await dug(debate, { title: "Theirs", line: UNREAD, result: { line: "What their own dig found." }, ordinary: "The answer after theirs." }, under);
+    expect(await climbedOf(theirs.run)).toEqual([{ update_id: expect.any(String), parent_run_id: debate.root, changed: true }]);
+    return theirs;
+  };
+  const refuse = async (debate: Debate, updateId: string, kind: "PATH" | "MAIN_ANSWER"): Promise<void> => {
+    expect(await new PostgresPublicPageRepository(api).recordSkip(updateId, debate.ref, kind, "REFUSED")).toBe("RECORDED");
+  };
+
+  it("its own text, started from a waiting one: the one check reads it, on the digger's own run", async () => {
+    const { debate, under } = await dugOnce();
+    const theirs = await waitingAbove(debate, under);
+    const before = await callsOf(theirs.run, "CONTRIBUTION_CHECK");
+    const mine = await dug(debate, { title: "Mine", line: ON_IT }, quiet());
+    expect(JSON.stringify(mine.by.sent)).toContain(UNREAD);
+    expect(await verdicts(mine.run)).toEqual(["ALLOWED"]);
+    expect(await callsOf(mine.run, "CONTRIBUTION_CHECK")).toBeGreaterThan(0);
+    expect([await callsOf(theirs.run, "CONTRIBUTION_CHECK"), await callsOf(debate.root, "CONTRIBUTION_CHECK")]).toEqual([before, 0]);
+  }, 300_000);
+
+  it("refused by that check, nothing of it is ever on the page", async () => {
+    const { debate, under } = await dugOnce();
+    await waitingAbove(debate, under);
+    const { run } = await visitorStarts(debate, quiet());
+    const by = world({ title: "Mine", line: ON_IT, refuseOwn: true });
+    await settled(run, by);
+    await advancePublicDig(by.composed.publicTree, run);
+    expect(await verdicts(run)).toEqual(["REFUSED"]);
+    await swept();
+    await swept();
+    const shown = JSON.stringify(await page(debate));
+    for (const text of [UNREAD, ON_IT]) expect(shown).not.toContain(text);
+  }, 300_000);
+
+  it("the text one level above it, written on a waiting one: the page's check reads it before it is copied", async () => {
+    const { debate, under } = await dugOnce();
+    await waitingAbove(debate, under);
+    // Its own text starts from their own, which was checked: nothing new came in.
+    const mine = await dug(debate, { title: "Mine", line: ON_IT, result: { line: "A colder oven gives a thinner crust." } }, quiet(under));
+    expect(JSON.stringify(mine.by.sent)).toContain(UNREAD);
+    expect(await verdicts(mine.run)).toEqual(["NOTHING_NEW"]);
+    expect(await climbedOf(mine.run)).toEqual([{ update_id: expect.any(String), parent_run_id: debate.root, changed: true }]);
+    const asked = await swept();
+    expect(asked.some((one) => one.runId === mine.run && one.text.includes(ON_IT))).toBe(true);
+    const shown = JSON.stringify(await page(debate));
+    for (const text of [UNREAD, ON_IT]) expect(shown).not.toContain(text);
+    expect(await uncheckedOf(mine.run)).toEqual([]);
+    expect(await callsOf(mine.run, "CONTRIBUTION_CHECK")).toBe(0);
+  }, 300_000);
+
+  it("the answer after it, written on a waiting version: the page's check reads it before it is copied", async () => {
+    const debate = await published({ game: null });
+    await dug(debate, { title: "Theirs", line: "What their own dig found.", ordinary: UNREAD });
+    const mine = await dug(debate, { title: "Mine", line: "A colder oven gives a thinner crust.", ordinary: ON_IT }, quiet());
+    expect(JSON.stringify(mine.by.sent)).toContain(UNREAD);
+    expect(await verdicts(mine.run)).toEqual(["NOTHING_NEW"]);
+    const asked = await swept();
+    expect(asked.filter((one) => one.runId === mine.run).map((one) => one.text.includes(ON_IT))).toEqual([true]);
+    const shown = await page(debate);
+    expect(shown).not.toHaveProperty("main_answer_update");
+    for (const text of [UNREAD, ON_IT]) expect(JSON.stringify(shown)).not.toContain(text);
+    expect(await uncheckedOf(mine.run)).toEqual([]);
+  }, 300_000);
+
+  it("the answer after it, written on a path's waiting text: the same", async () => {
+    const { debate, under } = await dugOnce(null);
+    const theirs = await waitingAbove(debate, under);
+    await refuse(debate, (await versionBy(debate, theirs.run)).update_id, "MAIN_ANSWER");
+    // A card beside that path: its own text starts from the card.
+    const mine = await dug(debate, { title: "Mine", line: "What the card came to.", ordinary: ON_IT }, quiet({ card: "w" }));
+    expect(JSON.stringify(mine.by.sent)).toContain(UNREAD);
+    expect(await verdicts(mine.run)).toEqual(["NOTHING_NEW"]);
+    expect((await swept()).some((one) => one.runId === mine.run && one.text.includes(ON_IT))).toBe(true);
+    expect(JSON.stringify(await page(debate))).not.toContain(ON_IT);
+    expect(await uncheckedOf(mine.run)).toEqual([]);
+  }, 300_000);
+
+  it.each(["shown", "refused before it began", "shown while it was being written"] as const)(
+    "written only on what the page shows, it has no check and no charge, as before: the text above %s", async (what) => {
+      const { debate, under } = await dugOnce(null);
+      const theirs = await waitingAbove(debate, under);
+      if (what === "refused before it began") {
+        await refuse(debate, (await climbedOf(theirs.run))[0]!.update_id, "PATH");
+        await refuse(debate, (await versionBy(debate, theirs.run)).update_id, "MAIN_ANSWER");
+      }
+      if (what !== "shown while it was being written") await swept([]);
+      const { run } = await visitorStarts(debate, quiet());
+      let once = false;
+      const by = world({ title: "Mine", line: "A colder oven gives a thinner crust.", ordinary: "The answer after mine.", meanwhile: async (contract) => {
+        if (what !== "shown while it was being written" || once || contract !== OWN_CHECK) return;
+        once = true;
+        await swept([]);
+      } });
+      await settled(run, by);
+      await advancePublicDig(by.composed.publicTree, run);
+      expect(JSON.stringify(by.sent).includes(UNREAD)).toBe(what !== "refused before it began");
+      expect(await verdicts(run)).toEqual(["NOTHING_NEW"]);
+      expect([await callsOf(run, "CONTRIBUTION_CHECK"), by.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").length]).toEqual([0, 0]);
+      expect((await swept([])).filter((one) => one.runId === run)).toEqual([]);
+      expect(await uncheckedOf(run)).toEqual(["MAIN_ANSWER"]);
+      expect((await page(debate)).main_answer_update?.segments[0]?.text).toBe("The answer after mine.");
+    }, 300_000);
+});
 
 describe("the author's own page once it holds a private dig of theirs", () => {
   /** The author's answer as their page reads it: on the API's request login, inside a request of theirs. */

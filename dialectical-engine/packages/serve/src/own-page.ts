@@ -129,3 +129,13 @@ export function isVersionOnOwnPage(version: OwnPageVersion, since: string | null
   if (version.paidByAuthor && !version.restsOnUnshown) return isOnOwnPage({ publicSide: true, at: version.writtenAt }, since);
   return version.pageTookAt !== null && isOnOwnPage({ publicSide: true, at: version.pageTookAt }, since);
 }
+
+/**
+ * A public dig's row (a path's text or a version of the answer) keeps this mark under its seal when its words were written on words the page did not
+ * show at that moment: another dig's text of a level above, or another dig's version, that still waited for the page's check. The page may refuse
+ * those later, so what was written on them is never copied without a check. A row the page's line no longer names could not be told from a clean one
+ * afterwards; that is why the row itself says it. Read member by member: a release that does not know it reads the row as before.
+ */
+export const withUnshownMark = <T extends object>(content: T): T & Readonly<{ from_unshown: true }> => Object.freeze({ ...content, from_unshown: true as const });
+export const isFromUnshown = (content: unknown): boolean =>
+  typeof content === "object" && content !== null && (content as Readonly<{ from_unshown?: unknown }>).from_unshown === true;

@@ -66,6 +66,47 @@ export function pageListsOf(pool: Pool, runId: string, log?: Log): PageLists {
   });
 }
 
+/** When the public page took a text; null: it does not show it now. */
+export type PageTakes = Readonly<{
+  /** Of what a dig wrote, the entries `is` picks: of several of one name the last, so the answer is never too early. */
+  takenAt: (contribution: PublicContributionRead, is: (update: PublicPageUpdateRead) => boolean) => Promise<string | null>;
+  /** The same for one row of a line's paths, a public dig's (`contribution`). */
+  pathTakenAt: (lineRunId: string, entry: PathLineEntry, contribution: PublicContributionRead) => Promise<string | null>;
+}>;
+
+/** THE ONE RULE of the runner for "the page shows it": what the author's own page has, and what a public dig's words may rest on with no check. */
+export function pageTakesOf(pool: Pool, runId: string, lists: PageLists, log?: Log): PageTakes {
+  const refused = new Map<string, Promise<ReadonlySet<string> | null>>();
+  const takenAt: PageTakes["takenAt"] = async (contribution, is) =>
+    (await lists.shown(contribution.publication_ref)).filter((one) => one.contributed_at === contribution.contributed_at && is(one))
+      .reduce<string | null>((last, { recorded_at: at }) => last === null || Date.parse(at) > Date.parse(last) ? at : last, null);
+  /** The rows of a line the page refused, in lower case; null when that cannot be read. */
+  const refusedOn = (lineRunId: string): Promise<ReadonlySet<string> | null> => {
+    const held = refused.get(lower(lineRunId)) ?? new PostgresPublicTreeRunnerRepository(pool).readLine(lineRunId)
+      .then((line) => new Set((line ?? []).flatMap((entry) => entry.hidden && entry.entry_id !== null ? [lower(entry.entry_id)] : [])),
+        (error: unknown) => pageListUnread(log, runId, "REFUSED", error));
+    refused.set(lower(lineRunId), held);
+    return held;
+  };
+  return Object.freeze({
+    takenAt,
+    /**
+     * The page names a path's text by its dig and its path alone, and two digs' paths may share a name (b1), so the row itself must also be none the
+     * page refused (0147 marks it on the public line) and none that still waits.
+     */
+    pathTakenAt: async (lineRunId, entry, contribution) => {
+      // The page's entry of that name is another row's: the dig's own path can share it.
+      if (isUncheckedLevel(entry)) return null;
+      const at = await takenAt(contribution, (one) => one.kind === "PATH" && one.position_ref === entry.position_ref);
+      if (at === null || entry.entry_id === null) return null;
+      const off = await refusedOn(lineRunId);
+      if (off === null || off.has(lower(entry.entry_id))) return null;
+      const waiting = await lists.waiting();
+      return waiting.whole && !waiting.ids.has(lower(entry.entry_id)) ? at : null;
+    }
+  });
+}
+
 export type OwnPageRows = Readonly<{
   /** Of the rows of `lineRunId`'s paths (0138's line, whole and in its order), those on the author's own page. */
   lineOf: (lineRunId: string, entries: readonly PathLineEntry[]) => Promise<readonly PathLineEntry[]>;
@@ -76,7 +117,7 @@ export type OwnPageRows = Readonly<{
 /** One reading of the page around `runId`, any debate of the author's (the first one, or a dig of theirs). Made anew for each reading: nothing is kept after it. */
 export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows {
   const contributions = new PostgresPublicDebateRunnerRepository(pool);
-  const lists = pageListsOf(pool, runId, log);
+  const { takenAt, pathTakenAt } = pageTakesOf(pool, runId, pageListsOf(pool, runId, log), log);
   const once = <T>(read: (id: string) => Promise<T>) => {
     const kept = new Map<string, Promise<T>>();
     return (id: string): Promise<T> => {
@@ -92,28 +133,6 @@ export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows
   const isAuthors = async (digRunId: string): Promise<boolean> => {
     const author = await ownerOf(runId);
     return author !== null && await ownerOf(digRunId) === author;
-  };
-  /** When the page took what a dig wrote: of several of one name the last, so the answer is never too early. Null: it shows none. */
-  const takenAt = async (contribution: PublicContributionRead, is: (update: PublicPageUpdateRead) => boolean): Promise<string | null> =>
-    (await lists.shown(contribution.publication_ref)).filter((one) => one.contributed_at === contribution.contributed_at && is(one))
-      .reduce<string | null>((last, { recorded_at: at }) => last === null || Date.parse(at) > Date.parse(last) ? at : last, null);
-  /** The rows of a line the page refused, in lower case; null when that cannot be read. */
-  const refusedOn = once((lineRunId) => new PostgresPublicTreeRunnerRepository(pool).readLine(lineRunId)
-    .then((line) => new Set((line ?? []).flatMap((entry) => entry.hidden && entry.entry_id !== null ? [lower(entry.entry_id)] : [])),
-      (error: unknown) => pageListUnread(log, runId, "REFUSED", error)));
-  /**
-   * When the page took a path's text. The page names it by its dig and its path alone, and two digs' paths may share a name (b1), so the row itself
-   * must also be none the page refused (0147 marks it on the public line) and none that still waits.
-   */
-  const pathTakenAt = async (lineRunId: string, entry: PathLineEntry, contribution: PublicContributionRead): Promise<string | null> => {
-    // The page's entry of that name is another row's: the dig's own path can share it.
-    if (isUncheckedLevel(entry)) return null;
-    const at = await takenAt(contribution, (one) => one.kind === "PATH" && one.position_ref === entry.position_ref);
-    if (at === null || entry.entry_id === null) return null;
-    const refused = await refusedOn(lineRunId);
-    if (refused === null || refused.has(lower(entry.entry_id))) return null;
-    const waiting = await lists.waiting();
-    return waiting.whole && !waiting.ids.has(lower(entry.entry_id)) ? at : null;
   };
   return Object.freeze({
     lineOf: async (lineRunId, entries) => {
@@ -178,6 +197,23 @@ export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows
  */
 export const ownPageLineOf = (pool: Pool, runId: string, entries: readonly PathLineEntry[], log?: Log): Promise<readonly PathLineEntry[]> =>
   ownPageRowsOf(pool, runId, log).lineOf(runId, entries);
+
+/**
+ * Whether a public dig's own text, marked as written on words the page did not show (`isFromUnshown`), may still rest on some: true while the line of
+ * `lineRunId`, the debate it was dug on, holds any text of a level above that an allowed dig wrote and the page does not show now. The mark does not say
+ * which text it was, so every one of them counts, on whatever path; false only once the page has them all. A page that cannot be read shows none.
+ */
+export async function mayRestOnUnshown(pool: Pool, runId: string, lineRunId: string, log?: Log): Promise<boolean> {
+  const contributions = new PostgresPublicDebateRunnerRepository(pool);
+  const { pathTakenAt } = pageTakesOf(pool, runId, pageListsOf(pool, runId, log), log);
+  const line = await new PostgresPublicTreeRunnerRepository(pool).readLine(lineRunId);
+  for (const entry of line ?? []) {
+    if (entry.source !== "PATH_UPDATE" || (entry.climb_step ?? 0) < 1 || !finished(entry.state) || isUncheckedLevel(entry)) continue;
+    const wrote = await contributions.readContribution(entry.run_id);
+    if (wrote?.outcome === "ALLOWED" && await pathTakenAt(lineRunId, entry, wrote) === null) return true;
+  }
+  return line === null;
+}
 
 /**
  * The rows of a line that staff closed (0150: whatever a public dig wrote before the last review step on its page). They are listed as hidden and
