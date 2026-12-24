@@ -635,6 +635,9 @@ function V4AskForm({
   // read failed too, its one line. ask-f8: which step-2 press a declined consent stopped. Answer Q13: "Cancelled." shows.
   const [checkingPlan, setCheckingPlan] = useState<StartPress | null>(null);
   const [planUnknown, setPlanUnknown] = useState(false);
+  // A press on this step was dropped: the person changed something while their plan was read for it.
+  const [changedAtCheck, setChangedAtCheck] = useState<typeof step | null>(null);
+  const changedLine = useRef<HTMLParagraphElement>(null);
   const [declinedAtStart, setDeclinedAtStart] = useState<"PERSON" | "AIS" | null>(null);
   const [undone, setUndone] = useState(false);
   const undoneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1360,6 +1363,7 @@ function V4AskForm({
     setOneCompany(null);
     setRefusalWaits(false);
     setPlanUnknown(false);
+    setChangedAtCheck(null);
     setDeclinedAtStart(null);
     setUndone(false);
     noticeHeld.current = false;
@@ -1367,8 +1371,14 @@ function V4AskForm({
 
   // What a press is made of, as it was at the press and as it is now (planAtPress).
   const madeOf = [step, question, boxWords, goal, mode, carryOn] as const;
-  const madeOfNow = useRef<Readonly<{ parts: readonly unknown[]; plan: PathPlan | null }>>({ parts: madeOf, plan });
-  madeOfNow.current = { parts: madeOf, plan };
+  // What the site itself may bring meanwhile (the questions' reply, another list of paths): a press dropped then is not the person's change.
+  const brought = [clarify.reply, start.menu?.menu.menu_id] as const;
+  const madeOfNow = useRef<Readonly<{ parts: readonly unknown[]; plan: PathPlan | null; brought: readonly unknown[] }>>({ parts: madeOf, plan, brought });
+  madeOfNow.current = { parts: madeOf, plan, brought };
+  useEffect(() => {
+    // The keyboard goes to the line, never out of a text box the person is typing in (the line is announced there).
+    if (changedAtCheck !== null && !textFocused && !boxFocused) changedLine.current?.focus();
+  }, [changedAtCheck]);
   // A press stopped for the notice that the debate is public: the keyboard goes to the notice, once it is drawn and the button is back.
   useEffect(() => {
     if (!noticeHeld.current || !ask.freePublicNotice || pendingShown || checkingPlan !== null) return;
@@ -1389,7 +1399,10 @@ function V4AskForm({
     const fresh = await ask.refreshRoom().catch(() => null);
     setCheckingPlan(null);
     const now = madeOfNow.current;
-    if (madeOf.some((part, at) => part !== now.parts[at]) || (press === "start" && plan !== null && chosenPathsOf(plan) !== chosenPathsOf(now.plan))) return null;
+    if (madeOf.some((part, at) => part !== now.parts[at]) || (press === "start" && plan !== null && chosenPathsOf(plan) !== chosenPathsOf(now.plan))) {
+      if (now.parts[0] === step && brought.every((part, at) => part === now.brought[at])) setChangedAtCheck(step);
+      return null;
+    }
     if (fresh === null) {
       setPlanUnknown(true);
       return null;
@@ -2570,7 +2583,9 @@ function V4AskForm({
   // after Undo the shared note's confirmation (answer Q13), which goes after a few seconds.
   const planUnknownLine = planUnknown
     ? <p className="err a4AskRefusal a4AskPlanUnknown" role="alert"><I.warn /><span>{t(catalog, "v4.ask.planUnknown")}</span></p>
-    : null;
+    : changedAtCheck === step
+      ? <p ref={changedLine} className="err a4AskRefusal a4AskChanged" role="alert" tabIndex={-1}><I.warn /><span>{t(catalog, "v4.ask.changedWhileChecking")}</span></p>
+      : null;
   const declinedAtStartLine = declinedAtStart === null ? null : (
     <p className="sm t2 a4AskDeclined" role="status">
       {t(catalog, "v4.ask.consentDeclined")}{" "}

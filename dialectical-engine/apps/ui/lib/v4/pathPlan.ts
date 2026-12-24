@@ -264,7 +264,12 @@ export function pathPlanFromMenu(menu: StartMenu, width: number, freePlan: boole
  * Intent first (Task 8 review): a plan written again with the person's own paths, and how many of them came over as nothing because
  * every own word in them was already carried (a true duplicate: the same words are sent once). Room never leaves one out.
  */
-export type PathPlanCarried = Readonly<{ plan: PathPlan; leftOut: number }>;
+export type PathPlanCarried = Readonly<{
+  plan: PathPlan;
+  leftOut: number;
+  /** What was left out is one of exactly two paths of the person's own words, on their own, that said the same: the other is kept. Absent: not so. */
+  ownTwice?: true;
+}>;
 
 /**
  * Intent first (plan 2026-12-21, Task 8 review, rounds 1 to 3; the controller's ruling "what the person typed is kept, but never by
@@ -340,7 +345,11 @@ export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCar
   };
   const fromList = old.paths.flatMap(carried);
   const fromMore = old.more.flatMap(carried);
-  if (fromList.length === 0 && fromMore.length === 0) return { plan: fresh, leftOut };
+  const alone = [...old.paths, ...old.more].map(adopted)
+    .filter((path) => path.linked === undefined && isOwnOnly(path) && path.viewpoints.length === 1 && same(path.question) === same(path.viewpoints[0]!.question))
+    .map((path) => same(path.question));
+  const ownTwice = leftOut === 1 && alone.length - new Set(alone).size === 1 ? { ownTwice: true as const } : {};
+  if (fromList.length === 0 && fromMore.length === 0) return { plan: fresh, leftOut, ...ownTwice };
   const onList = fromList.slice(0, fresh.width);
   const asked = new Set(onList.flatMap((path) => [path, ...(path.linked?.from ?? [])]).map((path) => same(path.question)));
   const menuFirst = fresh.paths.filter((path) => !asked.has(same(path.question)));
@@ -351,7 +360,7 @@ export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCar
     more: [...fromList.slice(fresh.width), ...fromMore, ...[...menuFirst.slice(room), ...menuAsked].map(intoMore), ...fresh.more],
     nextKey: keys.value
   };
-  return { plan, leftOut };
+  return { plan, leftOut, ...ownTwice };
 }
 
 /**
