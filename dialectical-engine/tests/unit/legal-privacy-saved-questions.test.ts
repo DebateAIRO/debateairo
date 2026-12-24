@@ -34,31 +34,31 @@ const TAB_SENTENCE = "Your question's words are also kept in this browser tab un
 
 /** English: section 2's row. */
 const SAVED_ROW =
-  "| **Questions not started yet** | When you press Next, agree that the AIs may read your question and our check of it passes, your account keeps the question and everything you do with it before you start, updated as you go: the paths the AIs suggested, the clarifying questions and your answers to them, the paths you combine, split, rewrite, add or remove, how many paths you want looked into, Quick look or Thorough, and whether the AIs may carry on to the report. It is stored encrypted under keys specific to your account and to that question. The ask page lists them under \"Not started yet\": you can pick one up where you left it, which asks no AI and uses none of your allowance, or delete it. We keep up to 20; while 20 are kept, a new one is not kept until you delete one. When something you write there reads like the words of a person in crisis, that change is not kept | You, and the AIs that read your question when you press Next and when you ask for the paths |";
+  "| **Questions not started yet** | When you press Next, agree that the AIs may read your question and our check of it passes, your account keeps the question and everything you do with it before you start, updated as you go: the paths the AIs suggested, the clarifying questions and your answers to them, the paths you combine, split, rewrite, add or remove, how many paths you want looked into, Quick look or Thorough, and whether the AIs may carry on to the report. It is stored encrypted under keys specific to your account and to that question. The ask page lists them under \"Not started yet\": you can pick one up where you left it, which asks no AI and uses none of your allowance, or delete it. We keep up to 20; while 20 are kept, a new one is not kept until you delete one. When something you write there reads like the words of a person in crisis, that change is not kept | You, and the AIs that read your question when you press Next, when you ask for the paths, and when you join paths or add one of your own |";
 
 /** English: section 7's row. */
 const SAVED_RETENTION_ROW =
   "| Questions not started yet | No time limit: until you press Start, delete it on the ask page or close your account | At Start the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
 
 /**
- * The five places that say what reads a question before it starts, as the owner approved them in English and Romanian on
- * 24 December 2026: four on Next and the paths, and in section 5 what the check that decides whether a debate may start
- * is sent. The other 33 languages show the approved English in these five places until they are translated: a true
- * English line rather than an untrue translated one. Everything around them stays in the page's language.
+ * What the page says about who reads a question before it starts, as the owner approved it in English and Romanian on
+ * 24 December 2026: on Next and the paths (the last two also name joining paths and adding one of your own), and in
+ * section 5 what the check that decides whether a debate may start is sent. The other 33 languages show the approved
+ * English in these places until they are translated: a true English line rather than an untrue translated one. Everything around them stays in the page's language.
  */
 type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate" | "whatTheCheckReads", string>>;
 const APPROVED_EN: ApprovedPlaces = {
   firstTwoSentences: "When you press Next, one AI reads your question to ask what you mean. When you ask for the paths, several AIs, usually from several companies, read your question and your answers to suggest what to look into, even if you never start.",
   tenMinutes: "and our server also holds the AIs' reading in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.",
-  whoReads: "You, and the AIs that read your question when you press Next and when you ask for the paths",
-  callsBeforeADebate: "(when you press Next, when you ask for the paths, and when you have a report written on a public debate)",
+  whoReads: "You, and the AIs that read your question when you press Next, when you ask for the paths, and when you join paths or add one of your own",
+  callsBeforeADebate: "(when you press Next, when you ask for the paths, when you join paths or add one of your own, and when you have a report written on a public debate)",
   whatTheCheckReads: "we send only the question and your answers, with nothing that identifies you or your account."
 };
 const APPROVED_RO: ApprovedPlaces = {
   firstTwoSentences: "Când apăsați „Mai departe”, o IA vă citește întrebarea ca să vă întrebe la ce vă referiți. Când cereți căile, mai multe IA, de obicei de la mai multe companii, vă citesc întrebarea și răspunsurile pentru a sugera ce merită cercetat, chiar dacă nu porniți niciodată dezbaterea.",
   tenMinutes: "iar serverul nostru păstrează și citirea făcută de IA în memorie timp de 10 minute, astfel încât, dacă cereți din nou cu aceleași cuvinte și aceleași răspunsuri, nu mai este întrebată nicio IA.",
-  whoReads: "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe” și când cereți căile",
-  callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile și când cereți scrierea unui raport despre o dezbatere publică)",
+  whoReads: "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe”, când cereți căile și când combinați căi sau adăugați propria cale",
+  callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile, când combinați căi sau adăugați propria cale și când cereți scrierea unui raport despre o dezbatere publică)",
   whatTheCheckReads: "trimitem numai întrebarea și răspunsurile dumneavoastră, fără nimic care să vă identifice pe dumneavoastră sau contul dumneavoastră."
 };
 const approvedPlaces = (code: string): ApprovedPlaces => (code === "ro" ? APPROVED_RO : APPROVED_EN);
@@ -218,7 +218,7 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(Object.keys(SITE_UPDATE_CLAUSE).sort()).toEqual(LOCALES.map(({ code }) => code).sort());
   });
 
-  it.each(LOCALES.map(({ code }) => [code]))("%s: one AI reads the question on Next, several when the paths are asked for: the five approved places", (code) => {
+  it.each(LOCALES.map(({ code }) => [code]))("%s: one AI reads the question on Next, several when the paths are asked for, and one when paths are joined or added: the approved places", (code) => {
     const approved = approvedPlaces(code);
     const lines = legalLines("PRIVACY", code);
     const paragraph = nextParagraph(lines, code);
@@ -237,6 +237,16 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
         for (const part of around(lineOf(lines, code), approved)) expect(inEnglish.has(part), `${code}: ${part}`).toBe(false);
       }
     }
+  });
+
+  it("no page leaves out any more that an AI also reads the question when paths are joined or one of your own is added", () => {
+    const before = [
+      "You, and the AIs that read your question when you press Next and when you ask for the paths",
+      "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe” și când cereți căile",
+      "(when you press Next, when you ask for the paths, and when you have a report written on a public debate)",
+      "(când apăsați „Mai departe”, când cereți căile și când cereți scrierea unui raport despre o dezbatere publică)"
+    ];
+    for (const { code } of LOCALES) for (const words of before) expect(legalText("PRIVACY", code), code).not.toContain(words);
   });
 
   it("no page says any more that the check before a debate starts is sent the question alone", () => {
