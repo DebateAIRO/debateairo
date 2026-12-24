@@ -9,8 +9,8 @@ const reviewed = (debate: PublicDebate): PublicDebate => ({ ...debate, changed_a
 const seeded = (): PublicDebate => PublicDebateSchema.parse(structuredClone(seedPublicDebates().find((debate) => debate.public_ref === PUBLIC_REF)!));
 type Contribution = NonNullable<PublicDebate["contributions"]>[number];
 type Report = NonNullable<PublicDebate["reports"]>[number];
-const dig = (digit: string, line: string): Contribution => ({ position_ref: "p-fares", contributor: "blue-heron", contributed_on: "2026-12-20", line, summary: "What it found.", fate: "SURVIVED",
-  what_changed: [], update_ref: `00000000-0000-4000-8000-00000000000${digit}`, own_rewrite: true, on_ref: null }) as Contribution;
+const dig = (digit: string, line: string): Contribution => ({ position_ref: "p-fares", contributor: "blue-heron", contributed_on: "2026-12-20", line, summary: "What it found.", fate: "HELD_UP",
+  what_changed: [], update_ref: `00000000-0000-4000-8000-00000000000${digit}`, own_rewrite: true, on_ref: null });
 const answer = (at: string, text: string): Pick<PublicDebate, "main_answer_update"> => ({ main_answer_update: { updated_at: at, segments: [{ text }] } });
 const report = (version: number, title: string): Report => ({ report_version: version, written_at: "2026-12-20T10:00:00.000Z", writer: null, answer: { title }, story: null, sources: [], shortened: false }) as unknown as Report;
 
