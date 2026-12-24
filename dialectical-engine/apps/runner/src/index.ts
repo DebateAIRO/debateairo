@@ -364,11 +364,13 @@ import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { publicDigWish } from "./public-dig-wish.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
 import { answerLegOf, answerRoleOfRun, gapWantedOf, judgesWantedOf, type JudgesWanted, type RunAnswerRole } from "./result-debate.js";
+import { runWordsOf, type RunWords } from "./run-words.js";
+import { engineContractHash } from "./engine-contracts.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
   callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveRedoneCalls,
-  waiveTurnCalls,
+  waiveOlderEndGame, waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
@@ -8583,11 +8585,16 @@ export class WalkingSkeletonRunner {
     let resultDebate = false;
     /**
      * The end game, stage 2, Task 20: the run's role in the person's answer and what they want of it (`answerRoleOfRun`); null on every other
-     * run. FIRST is a result debate; DIG is a dig in a debate that has an answer, never a result debate itself. Either picks the wording
-     * of each path's opening and of every leg under it (`answerLegOf`).
+     * run. FIRST is a result debate; DIG is a dig in a debate that has an answer, never a result debate itself. The paths' web step reads it
+     * here; what argues, judges and looks for gaps reads `runWords`.
      */
     let answerRole: RunAnswerRole | null = null;
-    /** Task 22: what every judge of this run reads beside the question (`judgesWantedOf`), settled with the role; nothing on every other run. */
+    /**
+     * Task 23b: the words this debate began with (`runWordsOf`): its own record's, else this copy's role's. They pick the wording of each path's
+     * opening, of every leg under it (`answerLegOf`), of its judges and of its gap round, so a copy that goes on asks nothing again.
+     */
+    let runWords: RunWords = Object.freeze({ arguing: "PLAIN", wanted: null, from: "COPY" });
+    /** Task 22: what every judge of this run reads beside the question (`judgesWantedOf`), settled with the run's words; nothing on every other run. */
     let judgesWanted: JudgesWanted = {};
     let pathsSetStored: StoredStartPathSet | null = null;
     /** V4 start step, Task 54: the gap round kept (paid plans), read for the story's "also raised"; null without one. */
@@ -8617,9 +8624,16 @@ export class WalkingSkeletonRunner {
         startedAt: claimedAtMs, now: Date.now,
         log: (event, detail) => { console.warn(JSON.stringify({ ...detail, kind: "DEBATEAI_ANSWER_ROLE", event, runId: run.runId })); } });
       resultDebate = answerRole?.role === "FIRST";
-      judgesWanted = judgesWantedOf(answerRole, lengthGuidance !== null);
+      runWords = runWordsOf({ own: answerRole, recorded: replayBook.recordedWords });
+      const ownWords = runWordsOf({ own: answerRole, recorded: [] });
+      if (runWords.arguing !== ownWords.arguing || runWords.wanted !== ownWords.wanted) {
+        // The record decided otherwise than this copy would have: the two words, and whether only the judges' wish is the record's. No one's text.
+        console.warn(JSON.stringify({ kind: "DEBATEAI_ANSWER_ROLE", event: "ARGUING_WORDS_KEPT", runId: run.runId, kept: runWords.arguing,
+          own: ownWords.arguing }));
+      }
+      judgesWanted = judgesWantedOf(runWords, lengthGuidance !== null);
       // Task 23: what the gap round reads beside the question; a first debate's alone, never a dig's.
-      const gapWanted = gapWantedOf(answerRole);
+      const gapWanted = gapWantedOf(runWords, answerRole);
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */
@@ -8717,7 +8731,8 @@ export class WalkingSkeletonRunner {
           cap: webPlan.cap,
           paths: plannerPaths.map((path) => Object.freeze({ pathNo: path.pathNo, pathRef: path.pathId, chosen: pathChosenText(path) })),
           alreadyInvestigated: "", reuse: null, purposeLines: lines,
-          // Task 20: whose answer the run argues for, a dig's role too; absent on every other run.
+          // Task 20: whose answer the page readers read for, a dig's role too; absent on every other run. This copy's own role, never the
+          // words the debate began with (`runWords`): those are for what argues, judges and looks for gaps.
           ...(answerRole === null ? {} : { role: answerRole.role, wanted: answerRole.wanted }),
           // Intent first, part 2: a result debate's planner and page readers (asked only for a START path step, web-step.ts).
           result: resultDebate
@@ -8995,8 +9010,8 @@ export class WalkingSkeletonRunner {
       const path = pathsRunPaths?.[rootIndex];
       if (path !== undefined) {
         // Intent first, part 2: the opening of a run that works for an answer, a dig's too (the end game, stage 2), settles the path's
-        // question for what the person wants (wording C).
-        return legWithWebSources({ kind: "path-root", ...pathRootLegMaterial(path), readingLevel, ...(answerRole !== null ? { result: true as const } : {}) },
+        // question for what the person wants (wording C), in stage 1's words as in stage 2's.
+        return legWithWebSources({ kind: "path-root", ...pathRootLegMaterial(path), readingLevel, ...(runWords.arguing !== "PLAIN" ? { result: true as const } : {}) },
           webPacks, { own: path.pathId });
       }
       const position = shapePositions?.[rootIndex];
@@ -10946,8 +10961,9 @@ export class WalkingSkeletonRunner {
         // The end game, stage 2 (Task 21): in a run that works for an answer, every leg of a path tests that answer, in the words of what it
         // stands on; a leg on the opening, a scrutiny round's too, tests the answer itself as a point does. A reply or a defence also reads
         // the path's opening as it was first given: this copy's own node, saved before any later round starts, so a resumed copy, whose
-        // opening is replayed, sends the same words. Every other run: today's leg.
-        const answerLeg = answerRole === null || shapeLeg === null || shapePlan === null ? undefined : answerLegOf({ role: answerRole.role, pathsRun: pathsRunPaths !== null,
+        // opening is replayed, sends the same words. A first debate that began in stage 1's words (Task 23b) marks a planned point alone, as
+        // stage 1 did, and every other leg is today's. Every other run: today's leg.
+        const answerLeg = runWords.arguing !== "ANSWER" || shapeLeg === null || shapePlan === null ? undefined : answerLegOf({ role: answerRole?.role ?? "DIG", pathsRun: pathsRunPaths !== null,
           kind: leg.parentIndex < rootCount ? "POINT" : shapeLeg.kind, parentAgainst: speaksAgainstAnswer(shapePlan, scrutinyLegs, leg.parentIndex) });
         const pathAnswer = answerLeg === "REPLY" || answerLeg === "THROUGH" ? authoredNodes.get(leg.rootIndex)?.statement : undefined;
         const call = {
@@ -10957,6 +10973,7 @@ export class WalkingSkeletonRunner {
           // W4-1: a defender or critic reads the pack of the path its chain is under; none, today's leg to the byte.
           leg: legWithWebSources({ kind: leg.polarity === "support" ? "support" as const : "attack" as const, positionUnderDebate: parentStatement,
             ...(shapeLeg?.consideration != null ? { consideration: shapeLeg.consideration } : {}),
+            ...(runWords.arguing === "STAGE_ONE" && pathsRunPaths !== null && shapeLeg?.kind === "POINT" ? { result: true as const } : {}),
             ...(answerLeg === undefined ? {} : { answer: answerLeg, pathAnswer }) },
           webPacks, { own: webPathOfRoot(leg.rootIndex) }),
           callSiteKey: shapeLeg?.callSiteKey ?? `JUDGE:${role}:root${leg.rootIndex}:r${leg.round}:p${leg.parentIndex}`,
@@ -13221,17 +13238,22 @@ export class WalkingSkeletonRunner {
             // An end game already stored is the debate's answer all the same: `runEndGame` reads it first and asks nobody.
             ordinary = ordinaryAnswerOnRecord(calls.mainAnswerBook) && await pathsStops.store.readEndGame(run.runId, "first") === null;
             if (ordinary) throw new TypedDomainError(END_GAME_WRITE_FAILED, "The debate's ordinary answer is already on record");
-            const answeredBy = endGameAnsweredBy(calls.mainAnswerBook);
-            const turn = endGameTurnOf(answeredBy, began.turn);
             endGame = await runEndGame({ runId: run.runId, free: pathsFree, answerWords: mainAnswerWords, question: pathsQuestion, paths,
               seats: pathsFinalSeats, gateway: calls.mainAnswerGateway, writerBackups: calls.mainAnswerWriterBackups,
               checkerBackups: calls.mainAnswerCheckerBackups, tokenCount: pathsTokenCount, log: pathsLog, brief: endGameBrief,
               askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
               pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
               rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
-              attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany,
-                modelOf: (providerRef) => pathsFinalMembers.find((member) => member.providerRef === providerRef)?.model ?? providerRef }),
-              turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
+              turnNow: began.turn,
+              // Only what an earlier copy got answered beside this very notebook steers the writing (Task 23b).
+              steer: (notebookHash) => {
+                const answeredBy = endGameAnsweredBy(calls.mainAnswerBook, { contractHash: engineContractHash(), notebookHash });
+                const turn = endGameTurnOf(answeredBy, began.turn);
+                return { turn, answeredBy, attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy,
+                  oneCompany, modelOf: (providerRef) => pathsFinalMembers.find((member) => member.providerRef === providerRef)?.model ?? providerRef }) };
+              },
+              waiveTurn: waiveMainAnswerCall, waiveOlder: (request, siteKeys) => waiveOlderEndGame(calls.mainAnswerBook, request, siteKeys, waiveCalls),
+              store: pathsStops.store, endsCopy });
             pathsStops.throwIfStopped();
           } catch (error) {
             const code = error instanceof TypedDomainError ? error.code : null;

@@ -20,6 +20,9 @@ import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
   copiedReplyOf,
   createReplayBook,
+  notebookHashOf,
+  recordedCallWordsOf,
+  recordedWordsOf,
   recordedCalls,
   replayOf,
   replayHolds, replayingGateway,
@@ -549,5 +552,47 @@ describe("a call the structure-repair call answered, on replay", () => {
     expect(copiedReplyOf(JSON.stringify(packet.messages))).toBe(WRAPPED_QUALITY);
     expect(copiedReplyOf("not a prompt")).toBeNull();
     expect(copiedReplyOf(null)).toBeNull();
+  });
+});
+
+/* The end game, stage 2, Task 23b: what the record tells of a debate's words (tests/unit/run-words.test.ts says what is made of it). */
+describe("the words a debate's calls were asked in", () => {
+  const promptOf = (contractId: string, material: readonly { name: string; content: string }[] = []) =>
+    JSON.stringify(buildFramedPrompt({ contract: { contractId, instruction: "Read the material.", answerForm: "Return JSON." }, material }).packet.messages);
+  let at = 0;
+  const attempt = (callSiteKey: string, contractId: string | null, over: Partial<RecordedAttempt> = {}): RecordedAttempt => {
+    at += 1;
+    return { callSiteKey, actorRef: "a", outcome: "OK", ledgerEntryRef: `ledger-${String(at)}`, rawArtifactRef: `artifact-${String(at)}`, thinkingLevel: null, promptFingerprint: "fp",
+      contractId, artifact: { rawText: openAiReply("{}"), provider: "openai-compatible-http", modelId: "m", maker: "m", modelVersion: null, thinkingTokens: null, attempt: 1 }, ...over };
+  };
+
+  it("every answered call that argues, judges or looks for gaps, in ledger order; the wish is read once, on the oldest judging call", () => {
+    const asked: string[] = [];
+    const words = recordedWordsOf(recordedCalls([attempt("MAP:gap-paths:1", "map.gap-paths.v1"), attempt("JUDGE", "judge.path-root.result.unknown.v1"), attempt("WEB:read1:0:0", "web.read-all.v1"),
+      attempt("JUDGE:defender:root0:r1:p2", null), attempt("PANEL:JUDGE:b", "judge.panel.answer.v1"), attempt("JUDGE:review:n1", "judge.review.answer.v1"),
+      attempt("COMPOSER:SYNTHESIZER:INITIAL:1", "end-game.write.v1"), attempt("JUDGE:critic:root0:r1:p3", "judge.attack.answer.unknown.length.v1", { outcome: "TIMED_OUT", artifact: null })]),
+    (call) => { asked.push(call.callSiteKey); return "A recipe."; });
+    expect(words).toEqual([{ callSiteKey: "MAP:gap-paths:1", contractId: "map.gap-paths.v1", wanted: null }, { callSiteKey: "JUDGE", contractId: "judge.path-root.result.unknown.v1", wanted: null },
+      { callSiteKey: "PANEL:JUDGE:b", contractId: "judge.panel.answer.v1", wanted: "A recipe." }, { callSiteKey: "JUDGE:review:n1", contractId: "judge.review.answer.v1", wanted: null }]);
+    expect(asked).toEqual(["PANEL:JUDGE:b"]);
+    const book = createReplayBook({ calls: [], earlierNodes: [], recordedWords: words });
+    expect(book.recordedWords).toEqual(words);
+    book.close();
+    expect(book.recordedWords).toEqual([]);
+  });
+
+  it("a recorded prompt gives its instruction, and an end game's its notebook's hash; any other call gives nothing", () => {
+    const material = [{ name: "notebook", content: "N1: butter" }];
+    const read = recordedCallWordsOf("COMPOSER:SYNTHESIZER:INITIAL:1", promptOf("end-game.write.v1", material));
+    // The frame's random marks are not in it: two calls beside one notebook agree.
+    expect(read).toEqual(recordedCallWordsOf("ENDGAME:ATTACK:1", promptOf("end-game.write.v1", [...material, { name: "answer", content: "Bake it." }])));
+    expect(read).toEqual({ contractId: "end-game.write.v1", notebookHash: expect.stringMatching(/^[0-9a-f]{64}$/u) as string });
+    expect(recordedCallWordsOf("COMPOSER:SYNTHESIZER:INITIAL:1", promptOf("end-game.write.v1", [{ name: "notebook", content: "N1: sugar" }])).notebookHash).not.toBe(read.notebookHash);
+    expect(recordedCallWordsOf("COMPOSER:SYNTHESIZER:INITIAL:1", promptOf("end-game.write.v1"))).toEqual({ contractId: "end-game.write.v1", notebookHash: null });
+    expect(recordedCallWordsOf("COMPOSER:SYNTHESIZER:INITIAL:1", promptOf("report.answer.v6", material))).toEqual({ contractId: "report.answer.v6" });
+    expect(recordedCallWordsOf("JUDGE:review:n1", promptOf("judge.review.answer.v1"))).toEqual({ contractId: "judge.review.answer.v1" });
+    expect(recordedCallWordsOf("WEB:read1:0:0", promptOf("web.read-all.v1"))).toEqual({});
+    for (const unread of [null, "not json", "[]"]) expect(recordedCallWordsOf("JUDGE", unread)).toEqual({ contractId: null });
+    expect(notebookHashOf([])).toBeNull();
   });
 });

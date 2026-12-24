@@ -1786,7 +1786,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect((await answerCharges(debate.runId)).filter((charge) => charge.person).map((charge) => charge.key)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1"]);
     // The book tells the ordinary answer's calls by the contract their prompts name.
     const book = await withRunContentLease(database.pool, [debate.runId], () => readReplayBook(database.pool, debate.runId, PATHS_MAIN_ANSWER_SUBJECT));
-    expect([ordinaryAnswerOnRecord(book), endGameAnsweredBy(book)(() => true)]).toEqual([true, []]);
+    expect([ordinaryAnswerOnRecord(book), endGameAnsweredBy(book, { contractHash: engineContractHash(), notebookHash: null })(() => true)]).toEqual([true, []]);
   }, 1_800_000);
 
   it("a fault of our own on every turn: the last one still ends in the ordinary answer, told by its class alone and paid as that answer; a stop of the copy and an erased debate still end it", async () => {
@@ -1870,7 +1870,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     const theirs = (await storedEndGame(other.runId))!;
     const notebook = { ...(await storedNotebook(other.runId))!, written: null };
     const book = await withRunContentLease(database.pool, [other.runId], () => readReplayBook(database.pool, other.runId, PATHS_MAIN_ANSWER_SUBJECT));
-    expect([ordinaryAnswerOnRecord(book), endGameAnsweredBy(book)((key) => key === "COMPOSER:SYNTHESIZER:INITIAL:1").length]).toEqual([false, 1]);
+    expect([ordinaryAnswerOnRecord(book), endGameAnsweredBy(book, { contractHash: engineContractHash(), notebookHash: null })((key) => key === "COMPOSER:SYNTHESIZER:INITIAL:1").length]).toEqual([false, 1]);
     // This copy finds the debate too wide; the other copy's end game is stored while its ordinary answer is checked.
     const options: PathsDebateOptions = { label: "end-game-meanwhile", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES };
     const { debate } = await admittedPathsRun(harness, database.pool, options);

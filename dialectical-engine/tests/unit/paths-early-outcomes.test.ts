@@ -360,7 +360,7 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
     expect(source).toMatch(/const pathsOutcomeStore: PathOutcomesJob\["store"\] & Pick<PathResultsStore, "readEndGame" \| "readNotebook" \| "recordEndGame"> = Object\.freeze\(\{[\s\S]*?recordPathOutcome: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordPathOutcome\(input\)/u);
     // The end game is stored through the same port, by the same rule.
     expect(source).toMatch(/recordEndGame: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordEndGame\(input\)/u);
-    expect(source).toContain("turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });");
+    expect(source).toMatch(/waiveTurn: waiveMainAnswerCall, waiveOlder: \(request, siteKeys\) => waiveOlderEndGame\(calls\.mainAnswerBook, request, siteKeys, waiveCalls\),\s+store: pathsStops\.store, endsCopy \}\);/u);
     expect(source.match(/settings\.pathResults!\.recordEndGame\(/gu)).toHaveLength(1);
     expect(source).toContain("const pathsGateway: ProviderGateway = pathsStops.gateway;");
     expect(source).toContain("seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store,");

@@ -199,7 +199,7 @@ const optionsOf = (label: string, runNo: number, over: Partial<PathsDebateOption
   askContract: FIRST_ASK, ...over });
 const WANTS_A_THING = Object.freeze({ purposeLines: RESULT_LINES, endGameAttackers: 2 });
 
-/** One copy of the runner on an admitted debate, with every call it sends (a call it reads back from an earlier copy's record too). */
+/** One copy of the runner on an admitted debate, with every call it sends (a call it reads back from an earlier copy's record is none). */
 async function copyOf(debate: AdmittedRun, options: PathsDebateOptions) {
   const sent: ProviderCallRequest[] = [];
   const { gates, composed } = await composedPathsRunner(harness, debate, { ...options,

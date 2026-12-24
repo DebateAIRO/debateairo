@@ -53,18 +53,23 @@ describe("answerLegOf: what an arguing leg stands on, in a path debate that work
 });
 
 describe("judgesWantedOf: what the judges of a run read beside the question", () => {
-  it("under either role, the wish as it is; only on a debate that guides its lengths, since an unlengthed call that names it is refused", () => {
-    for (const role of ["FIRST", "DIG"] as const) {
-      expect(judgesWantedOf({ role, wanted: "A full recipe." }, true)).toEqual({ wanted: "A full recipe." });
-      expect(judgesWantedOf({ role, wanted: "A full recipe." }, false)).toEqual({});
+  it("the wish of the run's words as it is; only on a debate that guides its lengths, since an unlengthed call that names it is refused; no wish is no field", () => {
+    expect(judgesWantedOf({ wanted: "A full recipe." }, true)).toEqual({ wanted: "A full recipe." });
+    for (const none of [judgesWantedOf({ wanted: "A full recipe." }, false), judgesWantedOf({ wanted: null }, true), judgesWantedOf({ wanted: null }, false)]) {
+      expect(none).toEqual({});
+      expect(none).not.toHaveProperty("wanted");
     }
-    expect(judgesWantedOf(null, true)).toEqual({});
-    expect(judgesWantedOf(null, false)).toEqual({});
   });
 
-  it("the runner settles it once, where the role is read, and hands that one value to the review, the single panel and the grouped panel", () => {
+  it("the runner settles it once, from the words the debate began with, read once right after the role, and hands that one value to the review, the single panel and the grouped panel", () => {
+    // The one reading that counts the record; the other names what this copy alone would have said, for the log.
+    expect(RUNNER.split("runWords = runWordsOf({ own: answerRole, recorded: replayBook.recordedWords });")).toHaveLength(2);
+    expect(RUNNER.split("runWordsOf(")).toHaveLength(3);
+    expect(RUNNER.split(/\brunWords = /u)).toHaveLength(2);
+    expect(RUNNER.indexOf("runWords = runWordsOf(")).toBeGreaterThan(RUNNER.indexOf("answerRole = await answerRoleOfRun({"));
+    expect(RUNNER.indexOf("judgesWanted = judgesWantedOf(")).toBeGreaterThan(RUNNER.indexOf("runWords = runWordsOf("));
     expect(RUNNER.split("judgesWantedOf(")).toHaveLength(2);
-    expect(RUNNER).toContain("judgesWanted = judgesWantedOf(answerRole, lengthGuidance !== null);");
+    expect(RUNNER).toContain("judgesWanted = judgesWantedOf(runWords, lengthGuidance !== null);");
     expect(RUNNER.indexOf("judgesWanted = judgesWantedOf(")).toBeGreaterThan(RUNNER.indexOf("answerRole = await answerRoleOfRun({"));
     expect(RUNNER.split("...judgesWanted,")).toHaveLength(4);
     expect(sliceOf("member.judge.assess({", "statement:")).toContain("...judgesWanted,");
@@ -77,14 +82,18 @@ describe("judgesWantedOf: what the judges of a run read beside the question", ()
 
 describe("gapWantedOf: what the round that looks for missing paths reads beside the question", () => {
   it("a first debate's wish as it is; a dig that works for an answer never gives its own, and neither does a run without a role", () => {
-    expect(gapWantedOf({ role: "FIRST", wanted: "A full recipe." })).toEqual({ wanted: "A full recipe." });
-    expect(gapWantedOf({ role: "DIG", wanted: "A full recipe." })).toEqual({});
-    expect(gapWantedOf(null)).toEqual({});
+    expect(gapWantedOf({ arguing: "ANSWER" }, { role: "FIRST", wanted: "A full recipe." })).toEqual({ wanted: "A full recipe." });
+    expect(gapWantedOf({ arguing: "ANSWER" }, { role: "DIG", wanted: "A full recipe." })).toEqual({});
+    expect(gapWantedOf({ arguing: "ANSWER" }, null)).toEqual({});
+  });
+
+  it("nothing in a first debate that began in other words: its gap round was asked in today's", () => {
+    for (const arguing of ["STAGE_ONE", "PLAIN"] as const) expect(gapWantedOf({ arguing }, { role: "FIRST", wanted: "A full recipe." })).toEqual({});
   });
 
   it("the runner settles it once, where the role is read, and hands it to its one gap round", () => {
     expect(RUNNER.split("gapWantedOf(")).toHaveLength(2);
-    expect(RUNNER).toContain("const gapWanted = gapWantedOf(answerRole);");
+    expect(RUNNER).toContain("const gapWanted = gapWantedOf(runWords, answerRole);");
     expect(RUNNER.indexOf("const gapWanted = gapWantedOf(")).toBeGreaterThan(RUNNER.indexOf("answerRole = await answerRoleOfRun({"));
     expect(RUNNER.split("...gapWanted,")).toHaveLength(2);
     expect(sliceOf("asked = await mapRunPathGapRounds({", "caller: gapCaller });")).toContain("...gapWanted,");
@@ -118,22 +127,23 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
     expect(mode).toContain("...(answerRole === null ? {} : { role: answerRole.role, wanted: answerRole.wanted }),");
   });
 
-  it("each path's opening is marked under any role, a dig's too; a leg of no path is never", () => {
+  it("each path's opening is marked in a run that argues for an answer, in stage 1's words too; a leg of no path is never", () => {
     const root = sliceOf("const rootLegOf = (rootIndex: number): JudgeLeg => {", "const position = shapePositions?.[rootIndex];");
-    expect(root).toContain("return legWithWebSources({ kind: \"path-root\", ...pathRootLegMaterial(path), readingLevel, ...(answerRole !== null ? { result: true as const } : {}) },");
-    expect(root.split("answerRole")).toHaveLength(2);
+    expect(root).toContain("return legWithWebSources({ kind: \"path-root\", ...pathRootLegMaterial(path), readingLevel, ...(runWords.arguing !== \"PLAIN\" ? { result: true as const } : {}) },");
+    expect(root).not.toContain("answerRole");
     expect(root).not.toContain("resultDebate");
   });
 
-  it("an arguing leg is marked by answerLegOf over the run's role, its paths, the leg's kind and its parent's side; the path's first answer goes with a reply and a defence", () => {
+  it("an arguing leg is marked by answerLegOf over the run's words and role, its paths, the leg's kind and its parent's side; the path's first answer goes with a reply and a defence", () => {
     const argue = sliceOf("const argueLeg = async (", "callSiteKey: shapeLeg?.callSiteKey");
-    expect(argue).toContain("const answerLeg = answerRole === null || shapeLeg === null || shapePlan === null ? undefined : answerLegOf({ role: answerRole.role, pathsRun: pathsRunPaths !== null,");
+    expect(argue).toContain("const answerLeg = runWords.arguing !== \"ANSWER\" || shapeLeg === null || shapePlan === null ? undefined : answerLegOf({ role: answerRole?.role ?? \"DIG\", pathsRun: pathsRunPaths !== null,");
     expect(argue).toContain("parentAgainst: speaksAgainstAnswer(shapePlan, scrutinyLegs, leg.parentIndex) });");
     expect(argue).toContain("const pathAnswer = answerLeg === \"REPLY\" || answerLeg === \"THROUGH\" ? authoredNodes.get(leg.rootIndex)?.statement : undefined;");
     expect(argue).toContain("...(shapeLeg?.consideration != null ? { consideration: shapeLeg.consideration } : {}),");
     expect(argue).toContain("...(answerLeg === undefined ? {} : { answer: answerLeg, pathAnswer }) },");
-    // `result` stays on the opening alone.
-    expect(argue).not.toContain("result:");
+    // `result` stays on the opening alone, but for a first debate that began in stage 1's words: a planned point of a path, as stage 1 marked it.
+    expect(argue.split("result:")).toHaveLength(2);
+    expect(argue).toContain("...(runWords.arguing === \"STAGE_ONE\" && pathsRunPaths !== null && shapeLeg?.kind === \"POINT\" ? { result: true as const } : {}),");
     // The cross-replies go to their own leg before this one is built: they never read the mark.
     expect(argue.indexOf("if (shapeLeg?.kind === \"CROSS\") return argueShapeCross(shapeLeg, stage);")).toBeLessThan(argue.indexOf("answerLegOf("));
     expect(RUNNER.split("answerLegOf(")).toHaveLength(2);

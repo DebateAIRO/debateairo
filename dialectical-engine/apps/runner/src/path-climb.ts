@@ -24,7 +24,7 @@ import {
   type PathRewriteInFlight, type PathRewriteRoles, type StepLease
 } from "./path-rewrite.js";
 import type { OwedSuggestions } from "./dig-suggestions-step.js";
-import { replayingGateway, type ReplayBook } from "./run-replay.js";
+import { replayingGateway, waiveOlderUpdate, type ReplayBook } from "./run-replay.js";
 import { finalStepSeatsOf } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath } from "./end-game-after-dig.js";
@@ -1050,9 +1050,12 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     const { writer, checker } = seats;
     if (writer === null || checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);
     const { subject, book } = await tryOf(ports, runId, mainAnswerSubjectOf(updateId), update.lease, before);
-    const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
+    const send = async (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
-      return update.lease(() => gateway.call(request));
+      const answered = await update.lease(() => gateway.call(request));
+      // An end game written again under another release: what its older writing, check and repair cost is the site's, once one is answered.
+      if (book !== null) await waiveOlderUpdate(book, request, ports.waiveCalls);
+      return answered;
     };
     // The added path as the material holds it now (its answer so far), measured against the card's words for the result word.
     const addedPath = told ?? read.input.first.paths.find((path) => path.ref === update.positionRef);

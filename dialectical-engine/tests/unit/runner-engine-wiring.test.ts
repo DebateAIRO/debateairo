@@ -129,8 +129,8 @@ describe("the runner reads the engine from the receipt only", () => {
     // The case writer, the defenders and critics, and the cross-replies (own path, then the rival's); V4 start step, Task 53: a path
     // debate's root writer, under its own path.
     expect(RUNNER.split("legWithWebSources(")).toHaveLength(5);
-    // The opening of a run that works for an answer, a dig's too, carries the result mark (tests/unit/result-debate-switch.test.ts); the leg is the same.
-    expect(RUNNER).toContain(["return legWithWebSources({ kind: \"path-root\", ...pathRootLegMaterial(path), readingLevel, ...(answerRole !== null ? { result: true as const } : {}) },",
+    // The opening of a run that argues for an answer, a dig's too, carries the result mark (tests/unit/result-debate-switch.test.ts); the leg is the same.
+    expect(RUNNER).toContain(["return legWithWebSources({ kind: \"path-root\", ...pathRootLegMaterial(path), readingLevel, ...(runWords.arguing !== \"PLAIN\" ? { result: true as const } : {}) },",
       "          webPacks, { own: path.pathId });"].join("\n"));
     expect(RUNNER).toContain("{ own: webPathOfRoot(shapeLeg.rootIndex), rival: webPathOfRoot(target) }");
     // The locator check rides every authoring call; the reviewer, judges, writer and storyteller read the cited extract.

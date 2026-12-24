@@ -414,6 +414,8 @@ tests/integration/v2-paths-run.test.ts
 tests/integration/v2-paths-dig-run.test.ts
 # What each arguing AI of such a debate is asked, round by round, each judge, and the round that looks for missing paths, on the same stand-ins: about 50 s alone on the Mac.
 tests/integration/answer-legs-run.test.ts
+# A path debate that stopped and goes on in another copy: the words it began with, what is asked and charged again, and stage 1's bytes. Same stand-ins.
+tests/integration/continued-debate-words.test.ts
 tests/integration/one-company-result-door.test.ts
 tests/integration/one-company-run.test.ts
 tests/integration/one-company-later-continue.test.ts

@@ -740,6 +740,7 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
       .map((request) => materialOf(request).contractId))].sort();
     const argues = (id: string) => /^judge\.(?:path-root|support|attack|reply)\./u.test(id);
     expect(arguing(dig).filter((id) => !argues(id))).toEqual(arguing(plain).filter((id) => !argues(id)));
+    expect(arguing(dig).filter(argues)).not.toEqual([]);
     expect(arguing(dig).filter((id) => argues(id) && !/^judge\.(?:path-root\.result|(?:support|attack)\.answer)\./u.test(id))).toEqual([]);
     expect(arguing(plain).filter((id) => argues(id) && /\.(?:result|answer)\./u.test(id))).toEqual([]);
 

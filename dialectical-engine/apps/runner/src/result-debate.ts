@@ -1,6 +1,7 @@
 import { purposeLinesAskForResult, resultBriefOf, type PublicMaterial, type PurposeLines, type StartPathsSource } from "@debateai/contract";
 import type { AnswerLeg } from "@debateai/judgement";
 import { exhaustive } from "@debateai/kernel";
+import type { RunWords } from "./run-words.js";
 import type { ShapeLegKind } from "./shape-plan.js";
 
 /**
@@ -93,8 +94,8 @@ const PUBLIC_PAGE_PAUSE_MS = 3_000;
  * WHICH ROLE A RUN HAS IN THE PERSON'S ANSWER, read once per run from what is stored, or null: a run that argues, judges and reads as before.
  * FIRST is exactly `resultDebateOf`. DIG is a dig whose stored ask holds the mark. What is wanted: of a dig on no page, the brief of its own
  * stored lines (its parent's, copied), and nothing is looked for or waited for; of a dig that goes on a public page (`dig_on_page`), the wish of
- * that page alone. Its own lines never count there (Ruling 137): the author's may hold the sentence staff took off the page, and a visitor's were
- * read by no check. A dig stored without that word (before it was written) has no role: which of the two it is cannot be told, and every copy of
+ * that page alone. Its own lines never count there (Ruling 137): the author's may hold the sentence staff took off the page. A dig stored without
+ * that word (before it was written) has no role: which of the two it is cannot be told, and every copy of
  * it answers alike.
  *
  * That page joins the run a moment after the run starts, so a dig waits for it in place (Ruling 123), until `DIG_PAGE_WAIT_MS` after
@@ -167,16 +168,17 @@ export function answerLegOf(input: Readonly<{ role: AnswerRole | null; pathsRun:
 }
 
 /**
- * The end game, stage 2, Task 22 (plan Rulings 45 and 46) — WHAT THE JUDGES OF A RUN READ BESIDE THE QUESTION, pure: in a run with a role,
- * FIRST or DIG, what the person asked for, as they put it, so that a point is judged by what it is worth to that answer. Its presence is what
+ * The end game, stage 2, Task 22 (plan Rulings 45 and 46) — WHAT THE JUDGES OF A RUN READ BESIDE THE QUESTION, pure: in a run that argues for
+ * an answer, what the person asked for, as they put it, so that a point is judged by what it is worth to that answer. Its presence is what
  * picks the wording of the three judging calls (packages/judgement `answer-judge-prompts.ts`), so THIS IS THE ONE PLACE where a run's judges get
  * one wording or the other; the runner settles it once, before any judge is asked, and every review, single panel call and grouped panel call
- * takes that one value. The same stored ask and lines give it again on a resumed copy, which so finds every recorded judge again. Nothing
- * without a role, and nothing on a run whose receipt guides no lengths (`lengthed`): the wording that names the answer always states a length.
+ * takes that one value. It comes from the run's words (./run-words.ts `runWordsOf`): what the debate's first recorded judge was told, so a copy
+ * that goes on with it, under this release or another, finds every recorded judge again. Nothing without a wish, never an empty one, and nothing
+ * on a run whose receipt guides no lengths (`lengthed`): the wording that names the answer always states a length.
  */
 export type JudgesWanted = Readonly<{ wanted?: string }>;
-export function judgesWantedOf(role: RunAnswerRole | null, lengthed: boolean): JudgesWanted {
-  return role === null || !lengthed ? {} : Object.freeze({ wanted: role.wanted });
+export function judgesWantedOf(words: Pick<RunWords, "wanted">, lengthed: boolean): JudgesWanted {
+  return words.wanted === null || !lengthed ? {} : Object.freeze({ wanted: words.wanted });
 }
 
 /**
@@ -184,9 +186,10 @@ export function judgesWantedOf(role: RunAnswerRole | null, lengthed: boolean): J
  * in a first debate that asks for a thing, what the person asked for, so that it names what the answer still needs. Its presence is what picks
  * that round's instruction (packages/map `pathGapSpec`; a blank one counts as none), so THIS IS THE ONE PLACE where a run's gap round gets one
  * instruction or the other; the runner settles it once, before the round is asked. Nothing in a dig, whatever it works for: beside the whole
- * wish, everything but the point it digs into would look missing. Nothing without a role.
+ * wish, everything but the point it digs into would look missing. Nothing without a role. And nothing in a first debate that began in other words
+ * (./run-words.ts): its gap round was asked in today's.
  */
 export type GapWanted = Readonly<{ wanted?: string }>;
-export function gapWantedOf(role: RunAnswerRole | null): GapWanted {
-  return role?.role === "FIRST" ? Object.freeze({ wanted: role.wanted }) : {};
+export function gapWantedOf(words: Pick<RunWords, "arguing">, role: RunAnswerRole | null): GapWanted {
+  return words.arguing === "ANSWER" && role?.role === "FIRST" ? Object.freeze({ wanted: role.wanted }) : {};
 }
