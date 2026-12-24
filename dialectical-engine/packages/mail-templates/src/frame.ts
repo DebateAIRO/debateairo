@@ -32,7 +32,19 @@ export type FrameBlock =
   /** Label and value rows: a receipt, or the facts of a decision. */
   | Readonly<{ kind: "facts"; rows: ReadonlyArray<Readonly<{ label: string } & FrameWords>> }>
   /** Preformatted lines, for commands the owner copies. */
-  | Readonly<{ kind: "pre"; value: string }>;
+  | Readonly<{ kind: "pre"; value: string }>
+  /** The title of a part of a longer mail. */
+  | Readonly<{ kind: "heading"; title: string }>
+  /** A count at a few moments, as columns with the number above each; null where nothing was counted. */
+  | Readonly<{ kind: "columns"; points: ReadonlyArray<Readonly<{ label: string; value: number | null }>> }>
+  /** How each company answers: a line of words, then a bar for each stretch of time with the numbers beside it. */
+  | Readonly<{ kind: "answers"; rows: ReadonlyArray<FrameAnswers> }>
+  /** What happened, each with its time, and a closing line. */
+  | Readonly<{ kind: "moments"; rows: ReadonlyArray<Readonly<{ at: string; words: string }>>; after: string | null }>;
+
+export type FrameAnswers = Readonly<{
+  name: string; state: string; calls: ReadonlyArray<Readonly<{ label: string; answered: number; notAnswered: number }>>; note: string | null;
+}>;
 
 export type FrameInput = Readonly<{
   /** The catalogue code of the mail's language, for `lang`. */
@@ -61,6 +73,11 @@ const CARD = "#FFFFFF";
 const LINE = "#E3E7EF";
 const LINE_STRONG = "#D3D9E4";
 const ACCENT = "#FF8A2A";
+/** The two colours of a bar. The numbers stand beside every bar, so nothing is told by colour alone. */
+const ANSWERED = "#2350D8";
+const NOT_ANSWERED = "#E8701A";
+const COLUMN_HEIGHT = 72;
+const ANSWERS_LEGEND = "Blue: calls answered. Orange: calls not answered.";
 const SANS = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const SERIF = "Georgia,'Times New Roman',serif";
 const TABLE = 'role="presentation" cellpadding="0" cellspacing="0" border="0"';
@@ -78,6 +95,40 @@ function codeHtml(value: string): string {
   return /^\d{6}$/.test(value)
     ? `<span>${safe.slice(0, 3)}</span><span style="padding-left:0.4em">${safe.slice(3)}</span>`
     : safe;
+}
+
+/** Bars are table cells with a background: no picture to block, and nothing to run. */
+function columnsHtml(points: ReadonlyArray<Readonly<{ label: string; value: number | null }>>): string {
+  const top = Math.max(1, ...points.map((point) => point.value ?? 0));
+  const bar = (value: number): string => {
+    const height = Math.max(1, Math.round(value / top * COLUMN_HEIGHT));
+    return `<table ${TABLE} width="100%"><tr><td height="${height}" bgcolor="${ANSWERED}" style="height:${height}px;font-size:1px;line-height:1px">&nbsp;</td></tr></table>`;
+  };
+  return `<table ${TABLE} width="100%" style="table-layout:fixed;margin:0 0 6px"><tr>`
+    + points.map(({ value }) => `<td valign="bottom" align="center" height="96" style="padding:0 2px;font-size:13px;color:${INK}">${value === null ? "?" : `${value}${value > 0 ? bar(value) : ""}`}</td>`).join("")
+    + "</tr><tr>"
+    + points.map((point) => `<td align="center" style="border-top:1px solid ${LINE_STRONG};padding-top:5px;font-size:11px;color:${SOFT}">${escapeMailHtml(point.label)}</td>`).join("")
+    + "</tr></table>";
+}
+
+const answeredWords = (answered: number, notAnswered: number): string => answered + notAnswered === 0 ? "no calls" : `${answered} of ${answered + notAnswered}`;
+
+function answersHtml(rows: ReadonlyArray<FrameAnswers>, side: "left" | "right"): string {
+  const part = (width: number, colour: string): string =>
+    width === 0 ? "" : `<td width="${width}%" height="10" bgcolor="${colour}" style="font-size:1px;line-height:10px">&nbsp;</td>`;
+  const stretch = ({ label, answered, notAnswered }: FrameAnswers["calls"][number]): string => {
+    const all = answered + notAnswered;
+    // A few calls that failed among many still show: the bar is full only when every call was answered, and empty only when none was.
+    const width = all === 0 ? 0 : answered === all ? 100 : answered === 0 ? 0 : Math.min(99, Math.max(1, Math.round(answered / all * 100)));
+    return `<tr><td width="84" style="padding:3px 6px 3px 0;font-size:13px;color:${SOFT}">${escapeMailHtml(label)}</td><td style="padding:3px 0">`
+      + (all === 0 ? "&nbsp;" : `<table ${TABLE} width="100%"><tr>${part(width, ANSWERED)}${part(100 - width, NOT_ANSWERED)}</tr></table>`)
+      + `</td><td width="76" align="right" style="padding:3px 0 3px 6px;font-size:13px">${answeredWords(answered, notAnswered)}</td></tr>`;
+  };
+  return `<table ${TABLE} width="100%" style="border:1px solid ${LINE};border-radius:10px;margin:0 0 8px">`
+    + rows.map((row, index) => `<tr><td style="${index === 0 ? "" : `border-top:1px solid ${LINE};`}padding:12px 14px;text-align:${side}"><strong>${escapeMailHtml(row.name)}</strong>: ${escapeMailHtml(row.state)}`
+      + `<table ${TABLE} width="100%" style="table-layout:fixed;margin:6px 0 4px">${row.calls.map(stretch).join("")}</table>`
+      + (row.note === null ? "" : `<span style="font-size:14px;color:${SOFT}">${escapeMailHtml(row.note)}</span>`) + "</td></tr>").join("")
+    + `</table><p style="margin:0 0 6px;font-size:13px;color:${SOFT}">${ANSWERS_LEGEND}</p>`;
 }
 
 function blockHtml(block: FrameBlock, side: "left" | "right"): string {
@@ -123,6 +174,17 @@ function blockHtml(block: FrameBlock, side: "left" | "right"): string {
     }
     case "pre":
       return `<pre style="white-space:pre-wrap;font-family:monospace">${escapeMailHtml(block.value)}</pre>`;
+    case "heading":
+      return `<p style="margin:26px 0 10px;font-size:17px;font-weight:bold">${escapeMailHtml(block.title)}</p>`;
+    case "columns":
+      return columnsHtml(block.points);
+    case "answers":
+      return answersHtml(block.rows, side);
+    case "moments":
+      return `<p style="margin:0 0 16px;font-size:15px">${[
+        ...block.rows.map((row) => `<strong>${escapeMailHtml(row.at)}</strong>&nbsp; ${escapeMailHtml(row.words)}`),
+        ...(block.after === null ? [] : [escapeMailHtml(block.after)])
+      ].join("<br>")}</p>`;
     default:
       return exhaustive(block);
   }
@@ -151,6 +213,16 @@ function blockText(block: FrameBlock): string | null {
       return block.rows.map((row) => `${row.label}${/[:：]$/u.test(row.label) ? "" : ":"} ${row.text}`).join("\n");
     case "pre":
       return block.value;
+    case "heading":
+      return block.title;
+    case "columns":
+      return block.points.map((point) => `${point.label}: ${point.value ?? "not counted"}`).join("\n");
+    case "answers":
+      return block.rows.map((row) => [`${row.name}: ${row.state}`,
+        ...row.calls.map((calls) => `  ${calls.label}: ${calls.answered + calls.notAnswered === 0 ? "no calls" : `${answeredWords(calls.answered, calls.notAnswered)} calls answered`}`),
+        ...(row.note === null ? [] : [`  ${row.note}`])].join("\n")).join("\n");
+    case "moments":
+      return [...block.rows.map((row) => `${row.at}  ${row.words}`), ...(block.after === null ? [] : [block.after])].join("\n");
     default:
       return exhaustive(block);
   }

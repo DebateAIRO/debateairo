@@ -22,9 +22,10 @@ import {
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
+import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
-  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startRefVersionOf, startTryRefOfCheck,
+  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck,
   verifyStartCombine, verifyStartMenu
 } from "../../apps/api/src/start-step/signing.js";
 import {
@@ -128,6 +129,8 @@ function harness(options: Readonly<{
 }> = {}) {
   const key = newStartStepKey();
   const requests: { callSiteKey: string; aiRef: string; material: Material }[] = [];
+  /** Whether each caller the step made sends a call once only. */
+  const once: (boolean | undefined)[] = [];
   const entries: PreStartChargeEntry[] = [];
   const reports: Readonly<Record<string, string | number>>[] = [];
   const versions: number[] = [];
@@ -144,7 +147,7 @@ function harness(options: Readonly<{
     ...options.replies };
   const transport: StartTransport = Object.freeze({
     targetOf,
-    callerFor: (input) => Object.freeze({
+    callerFor: (input) => (once.push(input.once), Object.freeze({
       async call<T>(request: MapCallRequest<T>): Promise<MapCallOutcome<T>> {
         const started = Date.now();
         requests.push({ callSiteKey: request.callSiteKey, aiRef: request.seat.aiRef, material: request.spec.material });
@@ -153,6 +156,7 @@ function harness(options: Readonly<{
         const target = targetOf(model)!;
         const seam = input.seamFor(kind, target);
         await seam.assertCallAllowed(PROJECTION);
+        input.goes?.left();
         await new Promise((resolve) => { setTimeout(resolve, options.times?.[kind] ?? 1_000); });
         await seam.recordCall({ providerRef: target.providerRef, usage: USAGE, projection: PROJECTION });
         const reply = replies[kind](request.spec.material);
@@ -161,7 +165,7 @@ function harness(options: Readonly<{
         input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: outcome.kind, ms: Date.now() - started });
         return outcome;
       }
-    })
+    }))
   });
   const settingsOf = options.settingsOf ?? (() => Object.freeze({ debateShapePolicy: POLICY_ON, previewConfig: CONFIG,
     questionLanguage: Object.freeze({ decide: async () => lockOf() }) }));
@@ -185,7 +189,7 @@ function harness(options: Readonly<{
     planKey: "plus", settingsVersion: 30, ...over });
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey === callSite).length;
   const timing = (step: string) => reports.filter((line) => line.event === "api.start_step.timing" && line.step === step);
-  return { step, key, requests, entries, reports, versions, checkRef, list, mergeInput, combineInput, fitInput, count, timing };
+  return { step, key, requests, once, entries, reports, versions, checkRef, list, mergeInput, combineInput, fitInput, count, timing };
 }
 
 const MEMBERS: StartCombineInput["members"] = [
@@ -521,6 +525,101 @@ describe("the combine: one question for points put together", () => {
     if (answer.source !== "AI") throw new Error("no combined question");
     expect(() => { verifyStartCombine(h.key, { ownerScope: SCOPE, context: { kind: "DIG", parentRunId: PARENT_RUN }, membersHash: startMembersHash(picks),
       title: answer.title, question: answer.question, ref: answer.combine_ref }); }).not.toThrow();
+  });
+
+  describe("a dig on somebody else's public debate", () => {
+    const PICKS = [{ viewpoint_id: null, pick_no: 1, title: null, question: "Would the winter timetable change it?" },
+      { viewpoint_id: null, pick_no: 2, title: null, question: "Would the crews' hours change it?" }];
+    const PUBLIC_CONTEXT = { kind: "PUBLIC_DIG" as const, public_ref: "1a2b3c4d-5e6f-4a70-8b81-c2d3e4f50617", places: ["path:b2"] };
+    /** The real gate rules over a gate whose answer is `state`; `reads`: how often it was asked. */
+    const gated = (state: Partial<{ state: string; windowOpen: boolean; count: number }> | "SILENT" = {}) => {
+      const reads: number[] = [];
+      const gates = createStartGates({ anthropic: { state: async () => {
+        reads.push(Date.now());
+        if (state === "SILENT") throw new Error("the gate does not answer");
+        return { provider: "anthropic", state: state.state ?? "active", windowOpen: state.windowOpen ?? true, counts: { unsent_streak: state.count ?? 0 } } as never;
+      } } });
+      return { reads, gates };
+    };
+    const inputOf = (h: ReturnType<typeof harness>, gates: ReturnType<typeof createStartGates>, over: Partial<StartCombineInput> = {}) => h.combineInput({
+      context: PUBLIC_CONTEXT, members: PICKS, digParent: { questionLine: PARENT, language: EN }, publicDig: { parentRunId: PARENT_RUN, gates: gates.pass() }, ...over });
+
+    it("one call, sent once, its gate asked first; charged to the presser, under the try of their dig of that debate; signed for that debate", async () => {
+      const h = harness();
+      const { gates, reads } = gated();
+      const answer = await after(h.step.combine(inputOf(h, gates), live()));
+      expect(h.count(START_CALL_SITES.combine)).toBe(1);
+      expect(h.once).toEqual([true]);
+      expect(reads).toHaveLength(1);
+      expect(textOf(h.requests[0]!.material, "main_question")).toBe(PARENT);
+      expect(h.entries).toEqual([expect.objectContaining({ kind: "COMBINE", ownerRef: OWNER,
+        tryRef: startDigTryRefOf(h.key, { ownerScope: SCOPE, parentRunId: PARENT_RUN }) })]);
+      if (answer.source !== "AI") throw new Error("no combined question");
+      const verify = (parentRunId: string) => { verifyStartCombine(h.key, { ownerScope: SCOPE, context: startPublicDigContextOf(h.key, { ownerScope: SCOPE, parentRunId }),
+        membersHash: startMembersHash(PICKS), title: answer.title, question: answer.question, ref: answer.combine_ref }); };
+      expect(() => { verify(PARENT_RUN); }).not.toThrow();
+      expect(() => { verify("7a2b3c4d-5e6f-4a70-8b81-c2d3e4f50617"); }).toThrow();
+      // The same press again: the same answer, no call and no charge.
+      expect(await after(h.step.combine(inputOf(h, gates), live()), 0)).toEqual(answer);
+      expect(h.count(START_CALL_SITES.combine)).toBe(1);
+    });
+
+    it.each([["stopped", { state: "halted" }], ["with its window shut", { windowOpen: false }], ["that has counted a call that never arrived", { count: 1 }],
+      ["one short of stopping", { count: 4 }], ["that does not answer", "SILENT" as const]] as const)(
+      "a gate %s: no call, nothing charged, none TRANSPORT, and the next press asks again", async (_name, state) => {
+        const h = harness();
+        const { gates, reads } = gated(state);
+        expect(await after(h.step.combine(inputOf(h, gates), live()))).toEqual({ source: "NONE", reason: "TRANSPORT" });
+        expect(await after(h.step.combine(inputOf(h, gates), live()))).toEqual({ source: "NONE", reason: "TRANSPORT" });
+        expect(reads).toHaveLength(2);
+        expect([h.requests, h.entries]).toEqual([[], []]);
+      });
+
+    it("two people's presses go one after the other; one whose time passed while it waited its turn is never sent", async () => {
+      const h = harness({ times: { COMBINE: START_STEP_TIMING.combineDeadlineMs + 5_000 } });
+      const { gates } = gated();
+      const first = h.step.combine(inputOf(h, gates), live());
+      const second = h.step.combine(inputOf(h, gates, { members: [PICKS[0]!, { ...PICKS[1]!, question: "Would the fares change it?" }] }), live());
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.requests).toHaveLength(1);
+      expect(await after(first)).toEqual({ source: "NONE", reason: "DEADLINE" });
+      expect(await after(second)).toEqual({ source: "NONE", reason: "DEADLINE" });
+      expect(h.requests).toHaveLength(1);
+    });
+
+    it("one call that hangs keeps the others only until its own deadline: from then on they are told at once, and it is neither cut nor joined by another", async () => {
+      const h = harness({ times: { COMBINE: 10 * START_STEP_TIMING.combineDeadlineMs } });
+      const { gates } = gated();
+      const other = (question: string) => h.step.combine(inputOf(h, gates, { members: [PICKS[0]!, { ...PICKS[1]!, question }] }), live());
+      const hung = h.step.combine(inputOf(h, gates), live());
+      await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs / 3);
+      const waited = other("Would the fares change it?");
+      await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs * 2 / 3 + 10);
+      expect(await hung).toEqual({ source: "NONE", reason: "DEADLINE" });
+      // The one who waited has time left, and does not sit it out.
+      expect(await Promise.race([waited, Promise.resolve("STILL WAITS")])).toEqual({ source: "NONE", reason: "TRANSPORT" });
+      const later = other("Would the tides change it?");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await Promise.race([later, Promise.resolve("STILL WAITS")])).toEqual({ source: "NONE", reason: "TRANSPORT" });
+      expect(h.requests).toHaveLength(1);
+      // Its answer comes after all, and is charged; the next press is sent again.
+      await vi.advanceTimersByTimeAsync(10 * START_STEP_TIMING.combineDeadlineMs);
+      expect(h.entries).toHaveLength(1);
+      const next = other("Would the storms change it?");
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(h.requests).toHaveLength(2);
+      await after(next);
+    });
+
+    it("without the debate or the gates the route read, nothing is asked", async () => {
+      const h = harness();
+      const { gates } = gated();
+      const { publicDig: _public, ...bare } = inputOf(h, gates);
+      void _public;
+      expect(await after(h.step.combine(bare, live()))).toEqual({ source: "NONE", reason: "NOT_ASKED" });
+      expect(await after(h.step.combine(inputOf(h, gates, { digParent: null }), live()))).toEqual({ source: "NONE", reason: "NOT_ASKED" });
+      expect(h.requests).toEqual([]);
+    });
   });
 
   it("past combineDeadlineMs none DEADLINE, not kept; no usable reply none UNREADABLE; no Haiku none TRANSPORT and no call", async () => {

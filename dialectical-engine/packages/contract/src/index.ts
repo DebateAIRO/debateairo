@@ -12,6 +12,7 @@ export * from "./failed-tasks.js";
 import { FinishedMailRequestSchema, FinishedMailResponseSchema } from "./failed-tasks.js";
 // The door to a failed task's content and the team alarms (0258), on the Team page.
 export * from "./failed-task-door.js";
+export * from "./right-now.js";
 import { z } from "zod";
 import { QuestionLanguageChoiceSchema, QuestionLanguageOfferSchema, SiteLanguageSchema, type QuestionLanguageOffer } from "./question-language.js";
 export * from "./question-language.js";
@@ -70,6 +71,7 @@ export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 export * from "./dig-result.js";
+export * from "./open-question-pick.js";
 // Stage 1 "one answer": the thing the person asked for, as the answer, and the notebook it is written from.
 import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 export * from "./end-game.js";
