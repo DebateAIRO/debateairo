@@ -499,6 +499,9 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
         expect(gameCard()?.textContent).toContain(GAME.title);
         expect(plainLines.length > 0).toBe(width === 1600);
         expect(gameCard()?.querySelector("[data-one-company-trust]")).toBeNull();
+        // An ordinary debate's card: its four shades, and nothing grey.
+        if (width === 1600) expect(shadesIn(gameCard()!)).toEqual(["sh-sure", "sh-case", "sh-argued", "sh-fell"]);
+        expect(gameCard()!.querySelector(".sh-same")).toBeNull();
         await unmountMap();
         one.company = true;
         await mountMap(width, runId, "n-nuclear");
@@ -554,8 +557,9 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
       points: [{ text: "A made-up SURE point.", trust: "SURE", side: "for", sources: [] }] }]
   }) as InvestigationReportVersion;
 
-  /** The same version, its points checked by the writer's own company alone. */
-  const checkedInHouse = sameCompanyBody("TWO_MODELS", version, () => undefined) as InvestigationReportVersion;
+  /** The same version, its points checked by the writer's own company alone, its path still stored as "Sure": the page itself must withhold it. */
+  const inHouse = sameCompanyBody("TWO_MODELS", version, () => undefined) as InvestigationReportVersion;
+  const checkedInHouse = { ...inHouse, paths: inHouse.paths!.map((path) => ({ ...path, trust: "SURE" as const })) } as InvestigationReportVersion;
 
   it("the report page from the run read: the version's thing is shown, and no \"Sure\"", async () => {
     vi.useFakeTimers();
@@ -593,10 +597,14 @@ describe("a one-company debate that asked for a thing: it is shown, and the page
   });
 
   it("the public page: the card holds the same lines as without the fact, says one company wrote it, and no \"Sure\"", () => {
+    // One company's page whose paths and answer are still stored as "Sure": the page itself must withhold it.
+    const inHouse = oneCompanyPublic();
+    const stored = { ...inHouse, end_game: GAME, branches: { ...inHouse.branches!, main_trust: "SURE",
+      paths: inHouse.branches!.paths.map((path) => ({ ...path, outcome: { ...path.outcome, trust: "SURE" } })) } } as PublicDebate;
     const body = (oneCompany: boolean): HTMLElement => {
       const host = document.createElement("div");
       host.innerHTML = renderToStaticMarkup(
-        <PublicDebateOverview debate={oneCompany ? { ...oneCompanyPublic(), end_game: GAME } : publicReadsDebate({ end_game: GAME })} catalog={PUBLIC}
+        <PublicDebateOverview debate={oneCompany ? stored : publicReadsDebate({ end_game: GAME })} catalog={PUBLIC}
           storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
       );
       return host;
