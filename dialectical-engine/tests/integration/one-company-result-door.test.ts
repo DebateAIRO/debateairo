@@ -6,9 +6,16 @@
 //     the plan's attackers (end game, stage 1, Task 5: that company's own AIs); the money needed is read and only that company's gate is asked for room;
 //  2. its answer is written, checked, attacked (on the paid line-up, once: the company has one AI here) and repaired by that company's AI alone;
 //  3. one company, the ask wants a judgement: dev's own receipt and debate, with nothing of a result;
-//  4. several companies, the ask wants a thing: the plan's attackers, never from the writer's company.
+//  4. several companies, the ask wants a thing: the plan's attackers, never from the writer's company;
+//  5. settings with the end game off, as a version published with no word has them: a wish for a thing gets today's receipt and debate, no
+//     gate is asked for any call of the end game and nothing of one is stored or served; a debate keeps the side it started on when the
+//     settings are switched on, or off again, before it is argued.
 // CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every question is made up.
 import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
@@ -17,8 +24,10 @@ import { PostgresPathResultsRepository, PostgresStartPathsStore, migrate, readRo
 import type { PreviewGateRemaining } from "@debateai/providers";
 import {
   DEBATE_SHAPE_V2_FORMULA_VERSION, DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, END_GAME_ATTACKERS_START, computeStructuralCeilingBasis,
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, withEndGamePolicy
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, endGamePolicyFor, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues,
+  type DebateShapePolicy
 } from "@debateai/register";
+import { ServeRepository } from "@debateai/serve";
 import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import {
@@ -75,8 +84,13 @@ function budgetGate(enabled: readonly string[], reads: string[]): PreviewBudgetG
   }) as PreviewBudgetGateSettings;
 }
 
+/** The settings before the end game, the same published with the word `on`, and those published with `off` after that. */
+const BEFORE: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+const ON = endGamePolicyFor(BEFORE, "on");
+const OFF_AGAIN = endGamePolicyFor(ON, "off");
+
 /** One ask through the door with `refs` answering the probes: the admitted run, its stored receipt and which gates were read for room. */
-async function askThroughTheDoor(tier: Tier, refs: readonly string[], lines: PurposeLines, sign: boolean): Promise<Readonly<{
+async function askThroughTheDoor(tier: Tier, refs: readonly string[], lines: PurposeLines, sign: boolean, policy: DebateShapePolicy = ON): Promise<Readonly<{
   debate: AdmittedRun; receipt: Readonly<Record<string, unknown>>; reads: readonly string[] }>> {
   const reads: string[] = [];
   const settings: RunCreationSettings = {
@@ -89,7 +103,7 @@ async function askThroughTheDoor(tier: Tier, refs: readonly string[], lines: Pur
         engine, ...(web === null ? {} : { web }), ...(oneCompany === true ? { oneCompany } : {}) }),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef }),
-    debateShapePolicy: withEndGamePolicy({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }),
+    debateShapePolicy: policy,
     lengthGuidancePolicy: lengthGuidancePolicyStartValues(), engineVersionPolicy: engineVersionPolicyStartValues(),
     roleRotation: { readCounts: () => readRoleRotationCounts(database.pool) },
     startPaths: new PostgresStartPathsStore(database.pool), purposeLines: postgresPurposeLines(database.pool)
@@ -186,5 +200,99 @@ describe.each(["free", "premium"] as const)("the door and a debate that hands ov
     expect(attackers).not.toContain(writer);
     // Free: write, check, repair. Paid, three attackers: seven calls.
     expect(done.gates.requests.filter((request) => request.kind.startsWith("END_GAME_"))).toHaveLength(tier === "free" ? 3 : 7);
+  }, 900_000);
+});
+
+/** What a debate's gates were asked for, counted by kind. */
+const countsOf = (requests: readonly GateRecord[]): Readonly<Record<string, number>> =>
+  requests.reduce<Record<string, number>>((counts, request) => ({ ...counts, [request.kind]: (counts[request.kind] ?? 0) + 1 }), {});
+const endGameKinds = (requests: readonly GateRecord[]) => Object.keys(countsOf(requests)).filter((kind) => kind.startsWith("END_GAME_"));
+const storedParts = async (runId: string): Promise<number> =>
+  (await database.pool.query<{ n: number }>("SELECT count(*)::integer AS n FROM core.path_result_part WHERE run_id=$1", [runId])).rows[0]!.n;
+const servedOf = async (answerId: string) =>
+  (await new ServeRepository(database.pool).readAnswerProjection(answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null }))!;
+
+/** The release guide's step WBCOUNT, its script as written, its paths and its database call replaced: the answers are this database's own. */
+async function countBeforeAWayBack(): Promise<readonly string[]> {
+  const root = resolve(import.meta.dirname, "../..");
+  const guide = readFileSync(join(root, "deploy/preview-release/v1/README.md"), "utf8");
+  const block = guide.split("```sh\n").slice(1).map((part) => part.slice(0, part.indexOf("\n```"))).find((part) => part.includes("\n# WBCOUNT: "))!;
+  const script = block.split("\n").filter((line) => !line.startsWith(". /root/")).join("\n").replace(/^NODE=.*$/mu, 'NODE="$NODE_BIN"');
+  const ask = (answers: readonly string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "wbcount-"));
+    try {
+      symlinkSync(root, join(dir, "dialectical-engine"));
+      // Each question is kept by its number, and answered with the answer of that number.
+      const out = spawnSync("bash", ["-c", `CAPI="$D"; OCAPI="$D"\npsqlq() { local n; n=$(find "$D" -name 'q*' | wc -l | tr -d ' '); printf '%s' "$1" > "$D/q$n"; printf '%s\\n' "$ANSWERS" | sed -n "$((n + 1))p"; }\n${script}`],
+        { encoding: "utf8", env: { ...process.env, D: dir, NODE_BIN: process.execPath, ANSWERS: answers.join("\n") } });
+      return { lines: out.stdout.trim().split("\n"), queries: readdirSync(dir).filter((name) => /^q\d$/u.test(name)).sort().map((name) => readFileSync(join(dir, name), "utf8")) };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const { queries } = ask(["0", "0 0 -", "0 -"]);
+  expect(queries).toHaveLength(3);
+  const answers: string[] = [];
+  for (const query of queries) answers.push(String(Object.values((await database.pool.query<Record<string, unknown>>(query)).rows[0]!)[0]));
+  return ask(answers).lines;
+}
+
+describe("settings with the end game off", () => {
+  it("the guide's count before a way back: a debate of one company's AIs is counted running, then paused apart by its id, then named among the failed; one of several companies never", async () => {
+    // What earlier cases left behind is counted out by its difference.
+    const read = async () => {
+      const lines = await countBeforeAWayBack();
+      const after = (start: string): string => lines.find((line) => line.startsWith(start))?.slice(start.length) ?? "";
+      return { running: Number(after("debates that the release before may not read and are still running: ")),
+        paused: after("debates that the release before may not read and are paused at their person's month limit: "), failed: after("note: "), last: lines.at(-1)! };
+    };
+    const before = await read();
+    await askThroughTheDoor("free", LINE_UP.free, JUDGEMENT, true, BEFORE);
+    expect(await read()).toEqual(before);
+    const { runId } = (await askThroughTheDoor("free", [DS_REF], JUDGEMENT, true, BEFORE)).debate;
+    const running = await read();
+    expect([running.running, running.paused]).toEqual([before.running + 1, "0"]);
+    expect(running.last).toMatch(/^WBCOUNT_NOT_DONE: \d+ debate\(s\) that the release before may not read are still running/u);
+    expect((await database.pool.query<{ o: string }>("SELECT identity.record_run_pause($1,'MONTH_WALL',clock_timestamp()+interval '1 day',3,1,4000) AS o", [runId])).rows[0]!.o)
+      .toBe("RECORDED");
+    const paused = await read();
+    expect([paused.running, paused.paused]).toEqual([before.running, `1 (${runId})`]);
+    expect((await database.pool.query<{ o: string }>("SELECT identity.resume_paused_run($1,$2) AS o", [owner!.ownerRef, runId])).rows[0]!.o).toBe("RECORDED");
+    expect(await read()).toEqual(running);
+    await database.pool.query("UPDATE core.work_item SET state='FAILED', terminal_reason='TEST:WBCOUNT' WHERE run_id=$1", [runId]);
+    const failed = await read();
+    expect([failed.running, failed.paused]).toEqual([before.running, "0"]);
+    expect(failed.failed).toContain(runId);
+  }, 900_000);
+
+  it.each(["free", "premium"] as const)("a wish for a thing on the %s line-up: the receipt, the calls and the answer are those of a debate that asks for a judgement", async (tier) => {
+    const [thing, judgement] = [await askThroughTheDoor(tier, LINE_UP[tier], THING, true, BEFORE), await askThroughTheDoor(tier, LINE_UP[tier], JUDGEMENT, true, BEFORE)];
+    // The receipt is what the debate is priced and charged by: the same one, member for member.
+    expect(thing.receipt).toEqual(judgement.receipt);
+    expect(thing.receipt).toMatchObject({ formula_version: DEBATE_SHAPE_V2_FORMULA_VERSION });
+    expect(JSON.stringify(thing.receipt)).not.toMatch(/end_game|attack_sites/u);
+    const done = await run(tier, thing.debate, endGameScript()), plain = await run(tier, judgement.debate, endGameScript());
+    expect(endGameKinds(done.gates.requests)).toEqual([]);
+    // The answer's own steps: one writer and one check, as a judgement's; no attacker, no repair, no second reading.
+    expect(answerKeys(done.calls)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK"]);
+    expect(Object.keys(countsOf(done.gates.requests)).sort()).toEqual(Object.keys(countsOf(plain.gates.requests)).sort());
+    expect(await storedParts(thing.debate.runId)).toBe(0);
+    const answer = await servedOf(done.result.answerId);
+    expect(answer).not.toHaveProperty("end_game");
+    expect(answer).not.toHaveProperty("advice_line");
+  }, 900_000);
+
+  it("a debate keeps the side it started on: asked under off and argued after `on`, it is an ordinary one; asked under on and argued after `off`, it writes the thing", async () => {
+    const under = { off: await askThroughTheDoor("premium", LINE_UP.premium, THING, true, BEFORE), on: await askThroughTheDoor("premium", LINE_UP.premium, THING, true, ON) };
+    // The switch each of them lives through: a newer ask is on the other side already.
+    const after = { on: await askThroughTheDoor("premium", LINE_UP.premium, THING, true, ON), off: await askThroughTheDoor("premium", LINE_UP.premium, THING, true, OFF_AGAIN) };
+    expect([under.off, after.on, under.on, after.off].map((one) => one.receipt.formula_version)).toEqual([DEBATE_SHAPE_V2_FORMULA_VERSION,
+      DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, DEBATE_SHAPE_V2_FORMULA_VERSION]);
+    expect(after.off.receipt).toEqual(under.off.receipt);
+    const ordinary = await run("premium", under.off.debate, endGameScript());
+    expect(endGameKinds(ordinary.gates.requests)).toEqual([]);
+    expect(await storedParts(under.off.debate.runId)).toBe(0);
+    const written = await run("premium", under.on.debate, endGameScript());
+    expect(countsOf(written.gates.requests)).toMatchObject({ END_GAME_WRITE: 1, END_GAME_ATTACK: ATTACKERS.premium });
+    expect(await storedEndGame(under.on.debate.runId)).not.toBeNull();
+    expect(await servedOf(written.result.answerId)).toHaveProperty("end_game");
   }, 900_000);
 });

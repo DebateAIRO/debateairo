@@ -39,7 +39,7 @@ async function fixture() {
   return { bootstrap, v2, v12 };
 }
 /** The kit as it is: the base exactly as given. */
-const composeAsIs = (source: readonly Row[], base: Row[], version = '12') => composePreviewSnapshotV3({ sourceRows: source as any, baseRows: base as any, baseRegisterVersion: version, baseSnapshotSha256: computeRegisterSnapshotSha256(base as any) });
+const composeAsIs = (source: readonly Row[], base: Row[], version = '12', endGame?: unknown) => composePreviewSnapshotV3({ sourceRows: source as any, baseRows: base as any, baseRegisterVersion: version, baseSnapshotSha256: computeRegisterSnapshotSha256(base as any), ...(endGame === undefined ? {} : { endGame: endGame as any }) });
 /**
  * The engine row in force and the length row it needs, the code's start values. The older grading is retired, so the kit
  * refuses to compose a version without the engine row in force (v2's rule engine-row-required); every live version from
@@ -53,7 +53,7 @@ const ENGINE_BASE_ROWS: Row[] = [
 const ENGINE_BASE_KEYS = ENGINE_BASE_ROWS.map(row => row.rowKey);
 const withEngine = (base: Row[]) => sorted([...base, ...ENGINE_BASE_ROWS.filter(row => !base.some(own => own.rowKey === row.rowKey))]);
 /** Composes over the base with the engine row in force (and its length row) added where the base has none. */
-const compose = (source: readonly Row[], base: Row[], version = '12') => composeAsIs(source, withEngine(base), version);
+const compose = (source: readonly Row[], base: Row[], version = '12', endGame?: unknown) => composeAsIs(source, withEngine(base), version, endGame);
 
 describe('publish kit v3: the hosted source', () => {
   it('is v2\'s source with the two hosted rows added and only the five owner rows changed', async () => {
@@ -303,11 +303,25 @@ describe('publish kit v3: the optional debateShapePolicy row and the sealed map 
       expect(carried.delta).toEqual([]);
     }
   });
+  // The end game's one word, as kit v2's: none leaves the row as the base has it; on and off are one changed row each, and off gives back
+  // the version from before the end game, byte for byte.
+  it('no word leaves the end game as the base has it; on adds it, off takes it out again', async () => {
+    const f = await fixture();
+    const before = [...compose(await v3(policy), f.v12).rows] as Row[];
+    expect(compose(await v3(), before, '13').delta).toEqual([]);
+    const on = compose(await v3(), before, '13', 'on');
+    expect(on.changedKeys).toEqual([DEBATE_SHAPE_POLICY_ROW_KEY]);
+    expect(JSON.parse(shapeRow(on.rows as readonly Row[])!.valueJsonText)).toEqual(JSON.parse(JSON.stringify({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START })));
+    expect(compose(await v3(), [...on.rows] as Row[], '14').delta).toEqual([]);
+    const off = compose(await v3(), [...on.rows] as Row[], '14', 'off');
+    expect(off.changedKeys).toEqual([DEBATE_SHAPE_POLICY_ROW_KEY]);
+    expect(off.snapshotSha256).toBe(computeRegisterSnapshotSha256(before as any));
+  });
   it('passes the policy through to kit v2: the same row as v2 builds; off = the start values disabled; null or nothing = no row', async () => {
     const given = await v3(policy);
     expect(shapeRow(given)).toEqual(shapeRow(await v2(policy)));
-    // Final review B-I1 (completion round): a policy the operator gives is published with the result policy.
-    expect(JSON.parse(shapeRow(given)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START })));
+    // The policy goes in exactly as given: nothing adds the end game to it.
+    expect(JSON.parse(shapeRow(given)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify(policy)));
     expect(JSON.parse(shapeRow(await v3('off'))!.valueJsonText)).toEqual({ ...JSON.parse(JSON.stringify(policy)), enabled: false });
     const absent = await v3();
     expect(shapeRow(absent)).toBeUndefined();
