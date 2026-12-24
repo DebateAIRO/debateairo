@@ -5188,6 +5188,7 @@ The points, each to be done first:
     `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
     `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
   - choosing and linking paths: `v4.pick.*`;
+  - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;
