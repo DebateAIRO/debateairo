@@ -158,7 +158,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
       { kind: "p", lead: "支持聊天会发送什么。", text: "支持聊天会发送什么。 支持助手同样是一个 AI 模型。当您向它发送消息时，我们会将您的消息连同它作答所依据的帮助文章一起发送给一家外部模型提供商 Anthropic，以便其 AI 模型作答。在发送前和保存前，过滤器会遮盖它所识别出的密码、一次性验证码和密钥；它无法识别出每一个。我们会将对话加密保存 12 个月，以便在您需要帮助时由我们的团队阅读（见我们的《隐私政策》），而 Anthropic 可能会在我们《AI 提供商名录》（见下文）所述期间内保留您写下的内容。我们不会附上您的电子邮箱地址、账户标识符或付款详情，但模型会收到您在聊天中输入的其他任何内容，因此请不要在其中写下任何您不希望它或我们的团队读到的内容。" },
       { kind: "p", lead: "通过 Anthropic 使用的辩论模型和我们的检测。", text: "通过 Anthropic 使用的辩论模型和我们的检测。 Anthropic（Anthropic Ireland, Limited，爱尔兰）已列入《AI 提供商名录》，它提供部分撰写和评判辩论的 AI 模型，这些模型在搜索网络的辩论中还可以阅读搜索找到的网页。它还运行本节所述的各项检测：辩论开始前对问题的检测、对已结束辩论的综合结论的检测、文本公开前对其的检测，以及对公开辩论报告的检测。辩论开始前，它的某个模型可能会建议一些能让您的问题更清晰的问题，以及值得深入了解的要点。依其条款，Anthropic 不会用这些文本训练模型。它会在 30 天内删除这些文本，仅在《AI 提供商名录》列明的情形下才可保留更长时间。Anthropic 绝不会收到您的电子邮箱地址、账户标识符、会话记录或付款详情。" },
       { kind: "p", lead: "通过 DeepInfra 使用辩论模型。", text: "通过 DeepInfra 使用辩论模型。 DeepInfra（Deep Infra Inc.，美国）提供撰写和评判辩论的大部分 AI 模型，并已列入《AI 提供商名录》。DeepInfra 在其位于美国的自有服务器上运行这些模型，并依其条款不保存这些文本，也不会用其训练模型。DeepInfra 绝不会收到您的电子邮箱地址、账户标识符、会话记录或付款详情。" },
-      { kind: "p", lead: "通过 OpenAI 使用的一个辩论模型。", text: "通过 OpenAI 使用的一个辩论模型。 OpenAI 面向欧洲客户由 OpenAI Ireland Limited 运营，提供撰写和评判辩论的 AI 模型之一。在搜索网络的辩论中，该模型还可以阅读搜索所找到的网页：此时它会接收您的问题、正在审查的答案以及这些网页的文本。当通常运行上文所述某项检测的 AI 未作答复时，该模型还可以运行该项检测。依其条款，OpenAI 不会用这些文本训练模型。它会为检测滥用而将这些文本保留最长 30 天，仅在法律要求时才会保留更久。与所有 AI 提供商一样，OpenAI 绝不会收到您的电子邮箱地址、账户或会话标识符、IP 地址或付款详情。" },
+      { kind: "p", lead: "通过 OpenAI 使用的一个辩论模型。", text: "通过 OpenAI 使用的一个辩论模型。 OpenAI 面向欧洲客户由 OpenAI Ireland Limited 运营，提供撰写和评判辩论的 AI 模型之一。 In debates that search the web it can also read the pages a search found: it then receives your question, the answer being examined, the text of those pages and, if the debate was asked for a particular thing, a line saying what that is. 当通常运行上文所述某项检测的 AI 未作答复时，该模型还可以运行该项检测。依其条款，OpenAI 不会用这些文本训练模型。它会为检测滥用而将这些文本保留最长 30 天，仅在法律要求时才会保留更久。与所有 AI 提供商一样，OpenAI 绝不会收到您的电子邮箱地址、账户或会话标识符、IP 地址或付款详情。" },
       { kind: "p", lead: "通过 Perplexity 进行网络搜索。", text: "通过 Perplexity 进行网络搜索。 为给辩论寻找证据，模型可能会通过 Perplexity（Perplexity AI, Inc.，美国）搜索网络，该提供商已列入《AI 提供商名录》。Perplexity 收到的是模型根据辩论撰写的简短搜索词，类似于您在搜索引擎中输入的几个词；其中可能包含您问题中的词语。Perplexity 绝不会收到您的电子邮箱地址、账户标识符、会话记录或付款详情。Perplexity 的条款允许其保留这些搜索词及搜索结果，并将其用于自身业务，例如改进其搜索。" },
       { kind: "p", lead: "使用哪些提供商及其所在地。", text: "使用哪些提供商及其所在地。 我们载于 dezbatere.ro/providers 的《AI 提供商名录》构成本条款的一部分。其中列明我们可能使用的每个提供商，包括：其法律实体及所在国家；其接收的数据及接收原因；处理地点；保留条款；我们使用的端点是否启用零数据保留；根据我们与其签订的合同，其是否可以将输入用于训练；我们所依据的传输机制；以及我们上次核验各条目的日期。提供商可能位于您的国家及欧洲经济区以外。《隐私政策》说明相关保障措施。" },
       { kind: "p", lead: "三种不同情况。", text: "三种不同情况。 “不用于训练模型”、“因安全、防止滥用或法律原因而在有限期限内保留”以及“零数据保留 — 处理后不持久存储”是三种不同情况。如果提供商在有限期限内保留提示词，《名录》会说明期限及原因。如果启用了零数据保留，《名录》会说明该情况及其适用功能。若内容事实上被保留，我们不会声称其未被保留。" },
@@ -383,7 +383,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "87bd6869d89fadbd8cafaa8cdb5081d81c33160171d565c6ae41176cf7079ff7",
+  sha256: "c53e2197416f48202dececdac718d0454a6ebb76a996a0bc622fd2d5ac0c8860",
   eyebrow: "服务条款 · v1.0 · 生效日期 2026 年 12 月 16 日",
   title: "您同意的内容",
   lede: "以通俗语言说明您与 DMS Merchandise Shop S.R.L. 之间的合同。共十九节及附件 A — 请滚动至末尾。",
