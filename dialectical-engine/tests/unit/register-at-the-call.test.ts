@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { PERPLEXITY_SEARCH_BOUNDS, PERPLEXITY_SEARCH_TYPE, PERPLEXITY_SEARCH_URL, PREVIEW_PROVIDER_REF_MODELS, createPreviewGuardedFetch, modelKeptFromText, observeProviderTarget, parseProviderDiscoveryTargets,
-  previewModelRowForRef, previewProbeControls, previewTargetJsonRow } from "@debateai/providers";
+  previewModelRowForRef, previewProbeControls, previewTargetJsonRow, providerCompaniesOfTargets } from "@debateai/providers";
 
 /** The web search's company, taken off the list for one test. */
 const list = vi.hoisted(() => ({ withoutSearch: false }));
@@ -42,6 +42,8 @@ describe("a call leaves only for a company the Provider Register lists", () => {
       expect(observed.state, ref).toBe("ABSENT");
       expect(reached, ref).toEqual(modelKeptFromText(row.model) ? [] : [`${row.provider}:${row.model}`]);
       expect(observed.failureCode === "PROVIDER_PROBE_NOT_ON_REGISTER", ref).toBe(modelKeptFromText(row.model));
+      // The providers page names the company exactly when the call was let through.
+      expect(providerCompaniesOfTargets([target]), ref).toEqual(reached.length === 0 ? [] : [row.provider]);
       if (reached.length === 0) refused.push(row.model);
     }
     expect([...refused].sort()).toEqual(["Qwen/Qwen3.8-Flash", "openai/gpt-6-luna"]);

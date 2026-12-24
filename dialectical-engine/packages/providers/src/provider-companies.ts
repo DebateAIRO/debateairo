@@ -7,13 +7,13 @@
  * connections' hosts (`PREVIEW_DEEPINFRA_BASE_URL`, `PREVIEW_ANTHROPIC_BASE_URL`, `PREVIEW_NANOGPT_BASE_URL`, `OPENAI_BASE_URL`) map to
  * the company keys the website's reviewed catalogue knows (`apps/ui/lib/legal/pages.ts`).
  * A loopback or private host (local mode only; hosted refuses them, `assertHostedProviderTargets`) sends nothing to an
- * outside company and is left out, and so is a reviewed target of a company that is not on the Register
- * (`REGISTER_COMPANIES`), which is never asked. Any other public host is `host:<hostname>` (ruling R20): the page still shows it, as an unchecked
+ * outside company and is left out, and so is a target at a company this table knows when no text may go there (`textMayGoTo`).
+ * Any other public host is `host:<hostname>` (ruling R20): the page still shows it, as an unchecked
  * row headed by its host name, so a company that receives text is never hidden. No model id, no URL path, no price
  * leaves this function.
  */
 import { isRefusedHostedProviderHost, type ProviderDiscoveryTarget } from "./index.js";
-import { previewModelRow, previewModelRowForEndpoint } from "./preview-models.js";
+import { previewModelRow } from "./preview-models.js";
 import { PreviewModelNotServed } from "./preview-test.js";
 import { companyOnRegister, previewRowMayBeAsked } from "./register-companies.js";
 
@@ -80,24 +80,23 @@ export function createRegisterOnlyFetch(next: typeof fetch): typeof fetch {
 }
 
 /**
- * Addition D24 item 2: the sorted, unique company keys the targets reach — `anthropic`, `deepinfra`, `nanogpt`, `openai`, or
+ * Addition D24 item 2: the sorted, unique company keys the targets reach — `anthropic`, `deepinfra`, `openai`, or
  * `host:<hostname>` for a public host the table does not know; a loopback or private host is omitted (it
  * names no outside company). The API computes it once at boot from its declared targets (`apps/api/src/main.ts`) and
  * answers it on `GET /v1/public/ai-providers`. Never throws for a parsed target (`parseProviderDiscoveryTargets` admits
  * only an absolute http(s) URL).
  *
- * A target that is exactly a reviewed row of a company that is not on the Register (NanoGPT's GPT-6 Luna) does not count: no
- * text goes there, since every call to it is refused (`previewRowMayBeAsked`). A partner-served row (`partnerServed`), refused
- * too, still counts: its company serves the site's other models.
+ * At a company the table knows, a target counts exactly when a call to it is allowed (`textMayGoTo`): a company that is not on the
+ * Register never counts, whatever the model, and a model its company passes on brings no company to the page.
  */
 export function providerCompaniesOfTargets(targets: readonly ProviderDiscoveryTarget[]): readonly string[] {
   const companies = new Set<string>();
   for (const target of targets) {
     const host = companyHostOf(target.baseUrl);
     if (isRefusedHostedProviderHost(host)) continue;
-    const reviewed = previewModelRowForEndpoint(target.baseUrl, target.model);
-    if (reviewed !== undefined && !companyOnRegister(reviewed.provider)) continue;
-    companies.add(Object.hasOwn(PROVIDER_COMPANY_HOSTS, host) ? PROVIDER_COMPANY_HOSTS[host]! : `${PROVIDER_COMPANY_HOST_PREFIX}${host}`);
+    const company = reviewedCompanyAt(target.baseUrl);
+    if (company !== undefined && !textMayGoTo(target.baseUrl, target.model)) continue;
+    companies.add(company ?? `${PROVIDER_COMPANY_HOST_PREFIX}${host}`);
   }
   return Object.freeze([...companies].sort());
 }
