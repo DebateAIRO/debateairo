@@ -129,6 +129,13 @@ describe("the cost read-out names a step from what the ledger records about a ca
     expect(callSiteFamily(key)).toBe(family);
   });
 
+  // The end game, stage 1: an attacker's call is one step, whichever its seat and turn. Its words and short name wait for the owner's
+  // approval (no debate makes the call before the runner's step does), so the case below does not name it yet.
+  it.each(["ENDGAME:ATTACK:1", "ENDGAME:ATTACK:9"])("reads the family of '%s' as ENDGAME:ATTACK", (key) => {
+    expect(callSiteFamily(key)).toBe("ENDGAME:ATTACK");
+    expect(costStepCode({ spendSource: "RUN", callSiteKey: key, providerRef: "provider:a" })).toBe("ENDGAME:ATTACK");
+  });
+
   it("has words for every step the engine's call sites produce today, and for every source of a charge", () => {
     for (const { key } of SITES) {
       const code = costStepCode({ spendSource: "RUN", callSiteKey: key, providerRef: "provider:a" });

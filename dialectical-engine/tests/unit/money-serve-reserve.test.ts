@@ -16,6 +16,8 @@ import type { ProviderCallRequest, ProviderCostEnvelopeSeam } from "@debateai/pr
 import {
   COST_ENVELOPE_POLICY_DEPLOYMENT_REGISTER_ROW,
   computeStructuralCeilingBasis,
+  debateShapePolicyStartValues,
+  resolveDebateShapeV2,
   costEnvelopeCeilings,
   costEnvelopePolicyFromValue
 } from "@debateai/register";
@@ -401,14 +403,22 @@ async function outcomeOf(promise: Promise<unknown>): Promise<string> {
 }
 
 /** A basis minted by the shipped formula: panel 2, one level of expansion, the sealed serve leg. */
+const MINT_TERMS = Object.freeze({
+  panelSize: 2, depth: 1, maxDepth: 5,
+  judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1,
+  maxRecompose: 1, maxCooldownHoldsPerRun: 2, branchingFactor: 2,
+  compositionSegmentCap: 3, fixedOrgansPerComposition: 5,
+  reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3
+});
 function mintedBasis() {
-  return computeStructuralCeilingBasis({
-    panelSize: 2, depth: 1, maxDepth: 5,
-    judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1,
-    maxRecompose: 1, maxCooldownHoldsPerRun: 2, branchingFactor: 2,
-    compositionSegmentCap: 3, fixedOrgansPerComposition: 5,
-    reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3
-  });
+  return computeStructuralCeilingBasis(MINT_TERMS);
+}
+/** A Plus path debate of four companies; with `attackers`, one that writes an end game. */
+function mintedPathBasis(attackers?: number) {
+  const shape = resolveDebateShapeV2(debateShapePolicyStartValues(), "plus",
+    { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 5, pathsSource: "MENU" }, 4);
+  return computeStructuralCeilingBasis({ ...MINT_TERMS, panelSize: 4,
+    shapeV2: attackers === undefined ? shape : { ...shape, endGameAttackers: attackers } });
 }
 
 describe("M1 the runner's gateway hands the money seam the call's phase", () => {
@@ -447,6 +457,26 @@ describe("M1 the attempt ceiling holds the answer's calls back from the body", (
     const basis = parseCostEnvelopeBasis(mintedBasis());
     expect(attemptCeilingForPhase(basis, "BODY")).toBe(basis.maxModelAttempts - 18);
     expect(attemptCeilingForPhase(basis, "SERVE")).toBe(basis.maxModelAttempts);
+  });
+
+  // The end game, stage 1 (Task 5): the attackers of an end game are paid from the answer's reserve, so what the arguing may spend is the
+  // same with them as without.
+  it("holds the attackers' attempts in the answer's reserve: the body's ceiling does not move", () => {
+    const plain = parseCostEnvelopeBasis(mintedPathBasis());
+    expect(plain.serveReserveAttempts).toBe(18);
+    for (const attackers of [0, 1, 2, 3]) {
+      const minted = mintedPathBasis(attackers);
+      const basis = parseCostEnvelopeBasis(minted);
+      expect(minted.serve_leg).toMatchObject({ attack_sites: attackers });
+      expect(basis.serveReserveAttempts).toBe(18 + attackers * 3);
+      expect(attemptCeilingForPhase(basis, "BODY")).toBe(attemptCeilingForPhase(plain, "BODY"));
+      expect(attemptCeilingForPhase(basis, "SERVE")).toBe(plain.maxModelAttempts + attackers * 3);
+      // A reserve that leaves the attackers out is refused.
+      if (attackers > 0) {
+        expect(() => parseCostEnvelopeBasis({ ...minted, serve_reserve_attempts: 18 }))
+          .toThrowError(expect.objectContaining({ code: "RUN_COST_ENVELOPE_UNRESOLVED" }));
+      }
+    }
   });
 
   it("refuses a basis whose reserve disagrees with the serve leg it discloses, or exceeds its ceiling", () => {

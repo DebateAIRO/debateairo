@@ -478,6 +478,10 @@ apps/runner/src/dev-ui-process-cli.ts
 apps/runner/src/dev-ui-process.ts
 apps/runner/src/dig-retry.ts
 apps/runner/src/dig-suggestions-step.ts
+apps/runner/src/end-game-after-dig.ts
+apps/runner/src/end-game-checks.ts
+apps/runner/src/end-game-seats.ts
+apps/runner/src/end-game.ts
 apps/runner/src/engine-boot.ts
 apps/runner/src/engine-contracts.ts
 apps/runner/src/engine-investigations.ts
@@ -500,6 +504,7 @@ apps/runner/src/main.ts
 apps/runner/src/map-stage.ts
 apps/runner/src/migrate-cli.ts
 apps/runner/src/month-pause.ts
+apps/runner/src/notebook.ts
 apps/runner/src/ordered-recorder.ts
 apps/runner/src/own-error-skip.ts
 apps/runner/src/owner-bootstrap-cli.ts
@@ -533,9 +538,12 @@ apps/runner/src/production-database-url.ts
 apps/runner/src/provider-topology.ts
 apps/runner/src/public-contribution.ts
 apps/runner/src/public-dig-sources.ts
+apps/runner/src/public-end-game.ts
 apps/runner/src/public-tree-sources.ts
 apps/runner/src/recorded-codes.ts
 apps/runner/src/refused-prompt.ts
+apps/runner/src/result-amounts.ts
+apps/runner/src/result-debate.ts
 apps/runner/src/rotate-kek-cli.ts
 apps/runner/src/rotate-kek.ts
 apps/runner/src/run-debate-members.ts
@@ -907,6 +915,7 @@ apps/ui/components/v4/V4DigSuggest.tsx
 apps/ui/components/v4/V4DigTray.tsx
 apps/ui/components/v4/V4DigUndo.tsx
 apps/ui/components/v4/V4DigsNote.tsx
+apps/ui/components/v4/V4EndGame.tsx
 apps/ui/components/v4/V4FailedScreen.tsx
 apps/ui/components/v4/V4FinishedMailTick.tsx
 apps/ui/components/v4/V4Header.tsx
@@ -1284,6 +1293,7 @@ apps/ui/lib/v4/digResult.ts
 apps/ui/lib/v4/digRetry.ts
 apps/ui/lib/v4/digUndo.ts
 apps/ui/lib/v4/digsBelow.ts
+apps/ui/lib/v4/endGameModel.ts
 apps/ui/lib/v4/failedRun.ts
 apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts
@@ -1484,6 +1494,7 @@ packages/contract/src/crisis.ts
 packages/contract/src/dig-brief.ts
 packages/contract/src/dig-result.ts
 packages/contract/src/disclosure.ts
+packages/contract/src/end-game.ts
 packages/contract/src/failed-task-door.ts
 packages/contract/src/failed-tasks.ts
 packages/contract/src/generate.ts
@@ -1496,9 +1507,12 @@ packages/contract/src/live-line.ts
 packages/contract/src/locale.ts
 packages/contract/src/map-view.ts
 packages/contract/src/mfa-recovery.ts
+packages/contract/src/notebook.ts
 packages/contract/src/password-reset.ts
 packages/contract/src/path-outcome.ts
 packages/contract/src/plan-tiers.ts
+packages/contract/src/public-material.ts
+packages/contract/src/public-notebook.ts
 packages/contract/src/publication-review-snapshot.ts
 packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
@@ -1545,6 +1559,7 @@ packages/db/src/dig-picks.ts
 packages/db/src/email-change.ts
 packages/db/src/email-mfa-recovery.ts
 packages/db/src/email-sign-in-code.ts
+packages/db/src/end-game-parts.ts
 packages/db/src/erasure-page-memory.ts
 packages/db/src/failed-task-door.ts
 packages/db/src/failed-tasks.ts
@@ -1709,6 +1724,8 @@ packages/db/src/migration-forward0275.ts
 packages/db/src/migration-forward0277.ts
 packages/db/src/migration-forward0278.ts
 packages/db/src/migration-forward0279.ts
+packages/db/src/migration-forward0280.ts
+packages/db/src/migration-forward0281.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1811,7 +1828,9 @@ packages/judgement/src/prompts.ts
 packages/judgement/src/public-contribution-prompt.ts
 packages/judgement/src/public-dig-check-prompt.ts
 packages/judgement/src/public-report-check-prompt.ts
+packages/judgement/src/result-leg-prompts.ts
 packages/judgement/src/s04.ts
+packages/judgement/src/web-prompts-result.ts
 packages/judgement/src/web-prompts.ts
 packages/kernel/src/age-gate.ts
 packages/kernel/src/argument-language.ts
@@ -1871,6 +1890,7 @@ packages/map/src/roles.ts
 packages/map/src/salvage.ts
 packages/map/src/specs.ts
 packages/map/src/start-menu.ts
+packages/map/src/start-prompts-result.ts
 packages/map/src/start-prompts.ts
 packages/map/src/start-replies.ts
 packages/map/src/start-step.ts
@@ -2020,6 +2040,8 @@ packages/story/src/blocks.ts
 packages/story/src/charts.ts
 packages/story/src/contracts.ts
 packages/story/src/dig-result-text.ts
+packages/story/src/end-game-prompts.ts
+packages/story/src/end-game.ts
 packages/story/src/enrichment.ts
 packages/story/src/forms.ts
 packages/story/src/index.ts
@@ -2029,6 +2051,7 @@ packages/story/src/loop.ts
 packages/story/src/material.ts
 packages/story/src/pack.ts
 packages/story/src/path-final.ts
+packages/story/src/path-outcome-result.ts
 packages/story/src/path-outcome.ts
 packages/story/src/path-rewrite.ts
 packages/story/src/plain-words.ts

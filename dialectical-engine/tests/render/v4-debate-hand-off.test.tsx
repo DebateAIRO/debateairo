@@ -6,8 +6,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  RunProjectionSchema, warmCrisisCheck, type AnswerBranch, type RunProjection, type StartListsEvent, type StartListsRequest,
-  type StartMergeRequest, type StartMergeResponse
+  RunProjectionSchema, warmCrisisCheck, type AnswerBranch, type RunProjection, type StartCheckEvent, type StartCheckRequest,
+  type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse
 } from "../../packages/contract/src/index.js";
 
 /*
@@ -25,6 +25,7 @@ const gate = vi.hoisted(() => ({ checking: true, finish: null as null | (() => v
 /** The map page's debate reads: while `hold`, each read waits here until the test answers it. */
 const reads = vi.hoisted(() => ({ hold: true, waiting: [] as ((value: unknown) => void)[] }));
 const server = vi.hoisted(() => ({
+  checks: [] as { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void }[],
   lists: [] as { input: StartListsRequest; onEvent: (event: StartListsEvent) => void }[],
   merges: [] as { input: StartMergeRequest; answer: (response: StartMergeResponse) => void }[],
   createDebate: null as null | ((...args: unknown[]) => Promise<unknown>)
@@ -65,6 +66,11 @@ vi.mock("@/lib/api", async (original) => {
       start_step: { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] }
     }),
     clarifyAsk: async () => ({ source: "AI", questions: [{ text: "Which region?", answers: ["The north.", "The south."] }] }),
+    // Intent first (Task 7): Next posts the question check; the lists wait for "Show me the paths".
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent });
+    }),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       abortable(signal, reject);
       server.lists.push({ input, onEvent });
@@ -352,6 +358,7 @@ describe("the ask page hands the question and its paths over at STARTED (wait-f1
     which.page = "ask";
     const runId = "11111111-1111-4111-8111-111111111111";
     used.push(runId);
+    server.checks = [];
     server.lists = [];
     server.merges = [];
     server.createDebate = async () => ({ id: runId });
@@ -370,6 +377,15 @@ describe("the ask page hands the question and its paths over at STARTED (wait-f1
     expect(askHost.querySelector(".a4AskReadTitle")).not.toBeNull();
     const north = [...askHost.querySelectorAll("button")].find((button) => button.textContent?.trim() === "The north.")!;
     await press(north);
+    // Intent first (Task 7): the check passes, then "Show me the paths" asks the lists.
+    await act(async () => {
+      const onCheck = server.checks.at(-1)!.onEvent;
+      onCheck({ event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } });
+      onCheck({ event: "end", data: { reason: "DONE" } });
+    });
+    await flush();
+    const show = [...askHost.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Show me the paths")!;
+    await press(show);
     await act(async () => {
       const onEvent = server.lists.at(-1)!.onEvent;
       onEvent({ event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } });

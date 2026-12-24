@@ -16,7 +16,7 @@ import { createInitialBatteryRows, WorkItemRepository } from "@debateai/battery"
 import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER } from "@debateai/budget";
 import {
   PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, insertRunRoleRotation,
-  type DiscoveredPanelMember, type PathProgressStore, type Pool
+  type DiscoveredPanelMember, type PathProgressStore, type PathResultsStore, type Pool
 } from "@debateai/db";
 import {
   assertPreviewProviderTargets,
@@ -434,6 +434,8 @@ export function previewDebateHarness(input: Readonly<{
       webSearch?: WebStepRunnerSettings;
       /** V4 start step, Task 53: a path debate's progress store; absent, 0161's on the runner's pool, as main.ts composes it. */
       pathProgress?: PathProgressStore;
+      /** Intent first, part 3a: a path debate's answers-so-far and result store; absent, the runner's pool's, as main.ts composes it. */
+      pathResults?: PathResultsStore;
       /**
        * V4 start step, Task 53 (Review Focus 2): each gate's read-only `/remaining`, as main.ts passes `previewGateRemaining` to the
        * call policy, so a final writer may get the FINAL_WRITER tier; absent, none (a final writer asks at the row's own bound).
@@ -445,6 +447,8 @@ export function previewDebateHarness(input: Readonly<{
        * settled run gets its story).
        */
       pathRewrite?: boolean;
+      /** What the path rewrite and the tree's updates log; absent, nothing is kept. */
+      treeLog?: (event: string, detail: Record<string, unknown>) => void;
       /**
        * V4 start step, Task 54d: the story writer's charts and tables call (one call after every accepted story), switched on as
        * main.ts and the practice runner switch it on; absent, off, as this harness has always composed its story writer.
@@ -610,7 +614,7 @@ export function previewDebateHarness(input: Readonly<{
     const fixture = fixtureSettings();
     // V4 start step, Task 55, as main.ts: the path rewrite over the configured members, on the runner's own pool.
     const pathRewrite = options.pathRewrite !== true ? undefined : composePathRewrite({ pool: own, targets: TARGETS,
-      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: () => undefined });
+      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined) });
     if (options.pathRewrite === true && pathRewrite === undefined) throw new Error("test: the targets hold no Haiku or no GLM for the path rewrite");
     const runner = new WalkingSkeletonRunner(own, topology.primary.provider, {
       ...fixture,
@@ -655,7 +659,7 @@ export function previewDebateHarness(input: Readonly<{
       // V4 start step, Task 53, as main.ts: the run → final-writer terms map, and a path debate's stores on the runner's pool.
       runFinalWriterTerms,
       startPaths: new PostgresStartPathsStore(own),
-      pathResults: new PostgresPathResultsRepository(own),
+      pathResults: options.pathResults ?? new PostgresPathResultsRepository(own),
       pathProgress: options.pathProgress ?? new PostgresPathProgressRepository(own),
       ...(options.webSearch === undefined ? {} : { webSearch: options.webSearch }),
       ...(pathRewrite === undefined ? {} : { pathRewrite: pathRewrite.settings }),
@@ -665,7 +669,7 @@ export function previewDebateHarness(input: Readonly<{
         wait: async (cooldownMs) => { holdWaits.push(cooldownMs); }
       }
     });
-    return { runner, topology, probeSleeps, callSleeps, holdWaits, holdRecords, callScheduler, lanes, laneDebateIds, laneEvents };
+    return { runner, treeSweep: pathRewrite?.treeSweep ?? null, topology, probeSleeps, callSleeps, holdWaits, holdRecords, callScheduler, lanes, laneDebateIds, laneEvents };
   }
 
   const panelMember = (providerRef: string, asOf: string): DiscoveredPanelMember => Object.freeze({
@@ -863,6 +867,6 @@ export function previewDebateHarness(input: Readonly<{
   }
 
   return {
-    startGates, fixtureSettings, previewRunner, admittedRun, modelCalls, completedRun, disclosureOf, bodyFactsOf, servedAnswer
+    startGates, fixtureSettings, previewRunner, panelMember, admittedRun, modelCalls, completedRun, disclosureOf, bodyFactsOf, servedAnswer
   };
 }

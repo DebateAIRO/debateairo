@@ -373,7 +373,7 @@ describe("the lists run", () => {
     expect(script.requests.map((request) => request.callSiteKey)).toEqual(["START:angles"]);
   });
 
-  it("angles planned elsewhere (at Next) are used as given", async () => {
+  it("angles planned elsewhere (by the lists call, before the writers) are used as given", async () => {
     const script = scripted({ a: 1_000, b: 1_000 });
     const planned = Promise.resolve({ angles: G(2), fallback: false, calls: [] });
     const run = mapRunStartLists({ ...BASE, seats: FOUR.slice(0, 2), caller: script.caller, signal: new AbortController().signal, cut: "STREAM",
@@ -401,5 +401,34 @@ describe("the lists run", () => {
         expect(materialOf(list, "reader")).toBe(readerField("plain").content);
       }
     }
+  });
+
+  // Intent first, part 2, Task 1: a result debate's list writers are asked with start.list.result.v1 (wording B); without the flag, today's.
+  it("a result debate: every list writer is asked with start.list.result.v1 and today's material; without the flag, today's packet", async () => {
+    const packets = async (result: boolean | undefined) => {
+      const script = scripted({ a: 1_000, b: 1_000 });
+      const run = mapRunStartLists({ ...BASE, readingLevel: "plain", ...(result === undefined ? {} : { result }), seats: FOUR.slice(0, 2),
+        caller: script.caller, signal: new AbortController().signal, cut: "STREAM", onSeatDone: () => {}, onList: () => {}, onCut: () => {} });
+      await vi.advanceTimersByTimeAsync(1_000);
+      const done = await run;
+      return { done, requests: script.requests.map((request) => ({ callSiteKey: request.callSiteKey, contract: request.spec.contract,
+        material: request.spec.material })) };
+    };
+    const today = await packets(undefined);
+    const lists = today.requests.filter((request) => request.callSiteKey.startsWith("START:list:"));
+    expect(lists.map((request) => request.contract.contractId)).toEqual(["start.list.v1", "start.list.v1"]);
+    expect((await packets(false)).requests).toEqual(today.requests);
+    const result = await packets(true);
+    expect(result.requests.map((request) => request.callSiteKey)).toEqual(today.requests.map((request) => request.callSiteKey));
+    for (const [at, request] of result.requests.entries()) {
+      const was = today.requests[at]!;
+      expect(request.material, request.callSiteKey).toEqual(was.material);
+      if (!request.callSiteKey.startsWith("START:list:")) { expect(request.contract, request.callSiteKey).toEqual(was.contract); continue; }
+      expect(request.contract.contractId).toBe("start.list.result.v1");
+      expect(request.contract.instruction.startsWith("The person has said what they want the answer to give them.")).toBe(true);
+      expect(request.contract.answerForm).toBe(was.contract.answerForm);
+      expect(request.contract.instruction).toContain(`\n\n${READER_SENTENCE_WRITING}\n\n`);
+    }
+    expect(result.done.lists.map((list) => list.list_no)).toEqual([1, 2]);
   });
 });
