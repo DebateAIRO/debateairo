@@ -130,7 +130,7 @@ export const START_PAGE_WAITS = Object.freeze({
 export type StartCardPhase =
   "OFF" | "IDLE" | "CHECKING" | "LANGUAGE_CHOICE" | "CHECKED" | "READING" | "MERGING" | "READY" | "NONE" | "REFUSED" | "STALE";
 /** Why the list is missing, as one line (choose-f11, choose-f3). */
-export type StartNoneLine = "PASSING" | "NOT_OFFERED" | "QUOTA" | "OFFLINE" | "SIGNED_OUT" | "TOO_SLOW";
+export type StartNoneLine = "PASSING" | "NOT_OFFERED" | "QUOTA" | "OFFLINE" | "SIGNED_OUT" | "TOO_SLOW" | "BUSY";
 
 export type V4StartCardState = Readonly<{
   phase: StartCardPhase;
@@ -1079,7 +1079,9 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       } else if (event.event === "none") {
         const current = readingRef.current;
         if (current === null || !WAITING.has(current.phase) || current.merging) return;
-        endNone(run, event.data.reason, noneLineOf(event.data.reason));
+        // At Next the question itself was not checked, and Start asks the same check: the AIs are busy, and the line may not promise that
+        // Start works. Once the paths were asked for, that check has passed, and the line is that of any passing fault.
+        endNone(run, event.data.reason, event.data.reason === "CHECK_UNAVAILABLE" && !current.listsAsked ? "BUSY" : noneLineOf(event.data.reason));
       } else if (event.event === "end") {
         if (event.data.reason === "LANGUAGE_CHOICE" || event.data.reason === "REFUSED") return;
         settleEnd(run, event.data.reason === "DRAINING" ? "DRAINING" : "NO_LISTS");
@@ -1482,7 +1484,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
 
   // Effects read primitives only. A new read line stops the old reading; the line is read once, when active with the step on.
   // read-f1: a stale reading is read again when the page makes the hook inactive and then active with the same line (Back,
-  // then Next): the only way the same line is read again.
+  // then Next), and so is one whose check at Next found the AIs busy: the only ways the same line is read again. Once its paths
+  // were asked for, the question's own check has passed: it stays, and "Show me the paths" asks again with it.
   const away = useRef(false);
   useEffect(() => {
     if (readingRef.current !== null && readingRef.current.line !== questionLine) {
@@ -1503,7 +1506,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       }
       return;
     }
-    if (back && readingRef.current?.phase === "STALE") stop();
+    if (back && (readingRef.current?.phase === "STALE" || (readingRef.current?.phase === "NONE" && readingRef.current.noneLine === "BUSY"))) stop();
     const going = runRef.current?.goOn ?? null;
     if (going !== null) {
       goOn(runRef.current!, going);
