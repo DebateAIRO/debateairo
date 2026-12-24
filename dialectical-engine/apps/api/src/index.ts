@@ -62,7 +62,7 @@ import {
 } from "./private-copy.js";
 import { clarifyForAsk, type AskClarifyListener, type AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
-import { briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
+import { briefSourceOfOwnersPublicDig, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
 import type { ReportForMail } from "./report-mail.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
@@ -6034,6 +6034,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    *  - the dig's own admission, exactly as POST /v1/asks would answer this dig (a debate not the person's or not public: 404; too deep: 409;
    *    a card on a public page someone is digging or has dug: 409 PUBLIC_DIG_CARD_DIGGING or PUBLIC_DIG_CARD_DUG; a dig on the private copy:
    *    Start's refusals of a dig kept private, `copyBriefOf`): no brief for a dig that would be refused;
+   *  - a dig that joins a public page, the author's own too, is prepared from what that page shows and from nothing private; a page that cannot
+   *    be read answers NONE;
    *  - then the clarifying call's own rules, each answered NONE: never on crisis words in the person's own words that would reach the AI (the
    *    main question, a path they wrote), never before the sensitive-data consent, never off the preview's team, never from a blocked country,
    *    never on an empty pool; and NONE for a point the debate does not show. NONE is never a refusal: the page offers the point's own words
@@ -6104,15 +6106,29 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       digsRunId = "admission" in refused ? refused.admission.parentRunId : asked.parent_run_id;
       publicationRef = "admission" in refused ? refused.admission.publicationRef : null;
       const ownership = ownershipFor(request);
-      const answer = await readOwnerRunAnswer(options, asked.parent_run_id, request.session, ownership);
-      if (answer === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-      const story = options.stories === undefined ? null
-        : await options.stories.readStory({ answerId: answer.answer_id, answerVersion: answer.answer_version, ownership }).catch(() => null);
-      // A point is read as the debate's own trust rule reads it: one company's debate never calls a point "Sure" (`trustOfPoint`).
-      source = await ownBriefSourceOf(options.application, asked.parent_run_id, answer, story?.body ?? null);
-      // The debate's language, as the dig's combined question reads it; a run read that fails leaves it to the question's own words.
-      const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => null);
-      language = run?.argument_language?.name ?? null;
+      if (tree !== null) {
+        // The dig joins the public page, so the AI reads what the page shows and never the person's own answer: that may hold what a private
+        // dig found, or words the team took out. A page that cannot be read gives no preparation, and the own answer never stands in for it.
+        const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => undefined);
+        if (run === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+        const debate = await options.publicTree!.readPublicDebate(tree.publication_ref).catch(() => null);
+        if (debate === null) return reply.send(none);
+        // A path left out before Start is on the author's own map only (`publicDigRefusal`): its question alone is read from their answer.
+        const left = !place.startsWith("more-") ? undefined
+          : (await readOwnerRunAnswer(options, asked.parent_run_id, request.session, ownership).catch(() => null))?.branches?.more.find((item) => item.more_id === place);
+        source = briefSourceOfOwnersPublicDig(debate, tree.dig_update_id, left === undefined ? null : { id: left.more_id, question: left.question }, new Date());
+        language = languageNameOf(debate.language) ?? run?.argument_language?.name ?? null;
+      } else {
+        const answer = await readOwnerRunAnswer(options, asked.parent_run_id, request.session, ownership);
+        if (answer === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+        const story = options.stories === undefined ? null
+          : await options.stories.readStory({ answerId: answer.answer_id, answerVersion: answer.answer_version, ownership }).catch(() => null);
+        // A point is read as the debate's own trust rule reads it: one company's debate never calls a point "Sure" (`trustOfPoint`).
+        source = await ownBriefSourceOf(options.application, asked.parent_run_id, answer, story?.body ?? null);
+        // The debate's language, as the dig's combined question reads it; a run read that fails leaves it to the question's own words.
+        const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => null);
+        language = run?.argument_language?.name ?? null;
+      }
     } else {
       const publicParent: PublicDigParent = Object.freeze({ public_ref: asked.public_ref, ...(asked.dig_ref === undefined ? {} : { dig_ref: asked.dig_ref }),
         places: [place], mode: "quick" });

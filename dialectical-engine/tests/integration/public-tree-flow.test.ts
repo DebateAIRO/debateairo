@@ -26,6 +26,7 @@ import { ModerationStatementReconciler, PublicFlagAnswerReconciler } from "../..
 import { createPostgresProviderGateway } from "@debateai/runner";
 import { createPreviewGuardedFetch, previewModelRow, readPromptFrame, type PreviewBudgetExecution, type PromptPacket, type ProviderGateway } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
+import { framedDigBrief, type DigBriefMaterial } from "@debateai/judgement";
 import { StoryRepository, type StoryWriteInput } from "@debateai/story";
 import { PostgresAskApplication, buildApi, contributionStateOf, type ApiOptions } from "../../apps/api/src/index.js";
 import { testReleaseKey } from "../support/releaseKey.js";
@@ -1457,8 +1458,8 @@ function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ roo
  * The asks route for one signed-in person, over this file's database: their own answer read as the site reads it, their story, and both
  * kinds of dig joined and kept by the product's own code. Only the run a press starts is the fixture's, and the check before Start is `check`.
  */
-/** `brief`: the site also writes briefs, always this one, and takes one path per candidate at Start. */
-function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[]) => Promise<unknown> = async () => ({ outcome: "PASS" }), brief?: DigBrief) {
+/** `brief`: the site also writes briefs, always this one, and takes one path per candidate at Start; `reads` is told what the AI would read for it. */
+function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[]) => Promise<unknown> = async () => ({ outcome: "PASS" }), brief?: DigBrief, reads: (material: DigBriefMaterial) => void = () => undefined) {
   const base = testHttpIdentity(randomUUID());
   const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
     session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
@@ -1470,7 +1471,7 @@ function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[])
       ownership.ownerRef === who.ownerRef ? outsideRequestScope(() => ownersAnswer(who, runId)) : Promise.resolve(null)
   } as unknown as ApiOptions["application"],
     sessions: { ...testSessionApplication([identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, startStepKey: key,
-    ...(brief === undefined ? {} : { digBrief: { read: async () => ({ source: "AI" as const, brief }) }, admissionView: async () => ({ registerVersion: 31, modelScorecardInForce: false,
+    ...(brief === undefined ? {} : { digBrief: { read: async (_owner: string, material: DigBriefMaterial) => { reads(material); return { source: "AI" as const, brief }; } }, admissionView: async () => ({ registerVersion: 31, modelScorecardInForce: false,
       debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } }) as never }),
     questionCheck: { check } as never, stories: new RepositoryAnswerStoryApplication(new StoryRepository(api)),
     digModel: { readDigLevel: (ownerRef: string, runId: string) => new PostgresDigModelRepository(api).readDigLevel(ownerRef, runId), readPause: async () => null, resume: async () => "NOT_OWNED" } as never,
@@ -4055,6 +4056,41 @@ async function delegate(): Promise<Actor> {
     const asked = await own.press({ parent: { parent_run_id: debate.root, places: [`path:${debate.position}`], mode: "quick" } },
       { question_line: `${goal}\n\n“${QUESTION}”\n${words.note_for_debaters}`, dig_brief_ref: briefed });
     expect([asked.statusCode, asked.json().error, judged.length], asked.body).toEqual([422, "QUESTION_NOT_STARTED", 1]);
+    await own.close();
+  }, 60_000);
+
+  it("the owner's dig from a published debate is prepared from the public page: no word of a private dig, of a private version of the answer or of a text the team took out reaches the AI", async () => {
+    const words = { goal_question: "Is it so?", candidates: ["Yes", "No"], done_when: "When it is clear.", already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh both.",
+      note_per_candidate: "Argue for your path's candidate." } satisfies DigBrief;
+    const [ana, dan] = [await account(), await account()];
+    const TAKEN_OUT = "PRIVATE-TAKEN-OUT: Ileana Popescu of 5 Quay Street could change it.";
+    const debate = await publishedDebate(ana, { change: TAKEN_OUT, ownObjections: ["PRIVATE-OBJECTION: my own boat is slow."], objections: ["Winter storms close the harbour."],
+      whilePrivate: async (root, position) => {
+        await ownDig(ana, root, position, vendors({ writeWith: "PRIVATE-REWRITE", digResult: { settled: "PRIVATE-SETTLED: the recipe uses 180 g.",
+          still_open: { text: "PRIVATE-OPEN-POINT: which flour?", would_settle: "PRIVATE-WOULD-SETTLE: ask her." } } }));
+      } });
+    const PUBLIC_OPEN = { text: "Whether the summer peak lasts into September.", would_settle: "September counts." };
+    const world = vendors({ digResult: { line: "The pier cuts the queues in summer.", settled: "Winter crossings fall by half.", still_open: PUBLIC_OPEN } });
+    await dig(dan, debate, world);
+    await settleAll(world);
+    await act(owner, debate, "HIDE");
+    await act(owner, debate, "CORRECT", { kind: "SNAPSHOT", id: debate.ref, pointer: "/story_short/change/text", text: "A count could change it." });
+    await act(owner, debate, "REPUBLISH");
+    // Her own answer holds what her private dig found.
+    const mine = JSON.stringify(await ownersAnswer(ana, debate.root));
+    for (const mark of ["PRIVATE-REWRITE", "PRIVATE-OBJECTION"]) expect(mine).toContain(mark);
+
+    const read: DigBriefMaterial[] = [];
+    const own = askSite(ana, undefined, words, (material) => { read.push(material); });
+    for (const [place, says] of [[`path:${debate.position}`, "The pier cuts the queues in summer."], ["w", "A count could change it."], ["o:0", "Winter storms close the harbour."],
+      [`open:${debate.position}`, PUBLIC_OPEN.text]] as const) {
+      read.length = 0;
+      await own.briefOf({ parent_run_id: debate.root, place });
+      expect(read, place).toHaveLength(1);
+      const packet = JSON.stringify(framedDigBrief(read[0]!).messages);
+      expect(packet, place).not.toContain("PRIVATE-");
+      expect(packet, place).toContain(says);
+    }
     await own.close();
   }, 60_000);
 
