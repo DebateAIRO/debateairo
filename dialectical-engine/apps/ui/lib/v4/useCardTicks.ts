@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { contractClient } from "@/lib/contractClient";
-import { useSignInTrip } from "@/lib/signInTrip";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { publicDigParentKey } from "./publicDig";
 import { useDigUndo } from "./digUndo";
 import { runningNow, severalFit } from "./severalDigs";

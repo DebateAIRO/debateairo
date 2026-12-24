@@ -5,7 +5,7 @@ import type { StartPaths } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInWasDeclinedSince } from "@/lib/signInAgain";
-import { useSignInTrip } from "@/lib/signInTrip";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { recordDig } from "./accountMemory.js";
 import { crisisWordsOf, digLanguageOf, digQuestion, digTargetQuestions, ownWords } from "./askText.js";
 import {

@@ -5,7 +5,7 @@ import type { ContractClient, PublicationPartKind, PublicationRefusalStatement, 
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
 import { askSignInAgain, throughSignIn } from "@/lib/signInAgain";
-import { useSignInTrip } from "@/lib/signInTrip";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { publishDebate, type PublishFailure, type PublishVisibility } from "@/lib/publication/publishDebate";

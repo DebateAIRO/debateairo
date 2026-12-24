@@ -7,7 +7,7 @@ import { useHideOutside } from "@/components/dialogSurface";
 import { contractClient, validateSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { throughSignIn } from "@/lib/signInAgain";
-import { useSignInTrip } from "@/lib/signInTrip";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";

@@ -8,7 +8,8 @@ import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { askSignInAgain } from "@/lib/signInAgain";
-import { signInTripNotSent, useSignInTrip } from "@/lib/signInTrip";
+import { signInTripNotSent } from "@/lib/signInTrip";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import {
   choicesFor, digCheckWhyKey, draftProblems, draftsForRead, firstDrafts, holdsOwnWords, nextRound, pressBasisPoints, readDigCheck, sendDigCheckVersion,

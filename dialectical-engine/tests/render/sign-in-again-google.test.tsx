@@ -13,9 +13,8 @@ import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractCli
 import { endSession } from "../../apps/ui/lib/endSession.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { closeSignInAgain, goBackToPageLeft, leaveToSignIn, throughSignIn, type SignInPurpose } from "../../apps/ui/lib/signInAgain.js";
-import {
-  GOES_BY_ITSELF_MS, resetSignInTrip, signInTripBack, signInTripIsOff, useSignInTrip, watchSignInTrip, type SignInTripPart, type SignInTripRequest
-} from "../../apps/ui/lib/signInTrip.js";
+import { GOES_BY_ITSELF_MS, resetSignInTrip, signInTripBack, signInTripIsOff, watchSignInTrip, type SignInTripPart, type SignInTripRequest } from "../../apps/ui/lib/signInTrip.js";
+import { useSignInTrip } from "../../apps/ui/lib/useSignInTrip.js";
 import { keepWordsInTab, resetTabKept, TAB_KEPT_ITEM, tabKeptReady } from "../../apps/ui/lib/v4/tabKept.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
 import { input, mount, unmount } from "./task11-harness.js";

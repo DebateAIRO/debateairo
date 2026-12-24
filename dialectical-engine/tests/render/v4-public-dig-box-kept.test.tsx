@@ -18,7 +18,7 @@ await vi.hoisted(async () => {
   const dom = new JSDOM("<!DOCTYPE html><html><body></body></html>", { url: "http://localhost:3000/debate/1", pretendToBeVisual: true });
   populateGlobal(globalThis, dom.window, { bindFunctions: true });
 });
-const lane = vi.hoisted(() => ({ who: "maria" as string | null, digBrief: null as null | ((...args: unknown[]) => Promise<unknown>), submit: null as null | ((...args: unknown[]) => Promise<unknown>) }));
+const lane = vi.hoisted(() => ({ who: "maria" as string | null, room: null as Record<string, unknown> | null, digBrief: null as null | ((...args: unknown[]) => Promise<unknown>), submit: null as null | ((...args: unknown[]) => Promise<unknown>) }));
 const GOAL = "Which change to fares is realistic in small towns?";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined, refresh: () => undefined }) }));
 vi.mock("@/lib/api", async (original) => ({
@@ -37,7 +37,7 @@ vi.mock("@/lib/api", async (original) => ({
   }
 }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
-  useV4Ask: () => ({ planTier: "premium", room: null, submit: (...args: unknown[]) => lane.submit!(...args), submitting: false, dialogs: null,
+  useV4Ask: () => ({ planTier: "premium", room: lane.room, submit: (...args: unknown[]) => lane.submit!(...args), submitting: false, dialogs: null,
     ensureConsent: async () => true, offerCrisisHelp: () => false })
 }));
 
@@ -113,6 +113,7 @@ beforeEach(async () => {
   freshTab();
   refs.length = 0;
   lane.who = "maria";
+  lane.room = null;
   server = await beforeStartServer({ digs: { publicDebate: DEBATE, brief: { goal_question: GOAL, candidates: ["Fares fall", "Fares stay"], done_when: "Each has a likelihood.",
     already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh both." } } });
   const api: ContractClient = createContractClient("http://server.test/", server.fetchInside(server.maria));
@@ -138,6 +139,8 @@ afterEach(async () => {
 describe("the tab goes to Google for the sign-in and comes back", () => {
   it("the box is there with the person's view, and the dig is pressed again as it was: sent once, no brief asked for again", async () => {
     window.history.replaceState(null, "", `/public/debate/${DEBATE.public_ref}`);
+    // What is left of their month: the dig is pressed again once the page has read it.
+    lane.room = { room: "FITS", plan_id: "PLUS", dig_share_percent: 11 };
     await mount();
     await openBox();
     await write("Towns differ.");
@@ -150,7 +153,7 @@ describe("the tab goes to Google for the sign-in and comes back", () => {
     const again = vi.fn(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
     lane.submit = again;
     const trip = await toGoogleAndBack({ purpose: "DIG",
-      leave: async () => { await leave(); resetDigKept(); resetTabKept(); resetDigUndo(); resetPublicDigs(); }, load: mount });
+      leave: async () => { await leave(); resetDigKept(); resetTabKept(); resetDigUndo(); resetPublicDigs(); }, load: async () => { resetTabKept(); await mount(); } });
     expect([trip.left, trip.after]).toEqual([true, null]);
     expect(trip.aside).toContain("Towns differ.");
     await wait(400);
@@ -158,6 +161,9 @@ describe("the tab goes to Google for the sign-in and comes back", () => {
     await wait(DIG_UNDO_MS + 400);
     expect(again.mock.calls).toEqual([first.mock.calls[0]]);
     expect(asked()).toBe(1);
+    // The box closes with the dig it sent: no Start of the same words is left on the page, and nothing of them in the tab.
+    expect(box()).toBeNull();
+    await wait(400);
     expect(tab()).not.toContain("Towns differ.");
   });
 });

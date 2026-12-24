@@ -7,7 +7,7 @@ import { levelHref, parseReadingLevel } from "../../apps/ui/lib/v4/storage.js";
 import { TAB_KEPT_ITEM } from "../../apps/ui/lib/v4/tabKept.js";
 
 /*
- * V4 initial, fix wave 1 (Decision A): V4 stores nothing in the browser but one item of the tab's own storage (lib/v4/tabKept.ts). The reading level lives in the page address
+ * V4 initial, fix wave 1 (Decision A): V4 stores nothing in the browser but one item of the tab's own storage (lib/v4/tabItem.ts). The reading level lives in the page address
  * (`?level=`), is checked when read, and every V4 link carries it.
  */
 
@@ -88,7 +88,7 @@ describe("no browser storage (Decision A, S01-R17)", () => {
       .filter((name) => /\.(ts|tsx|js|mjs)$/u.test(name))
       .map((name) => resolve(root, name)));
     expect(files.length).toBeGreaterThan(50);
-    const keeper = resolve(here, "../../apps/ui/lib/v4/tabKept.ts");
+    const keeper = resolve(here, "../../apps/ui/lib/v4/tabItem.ts");
     expect(files).toContain(keeper);
     for (const file of files.filter((one) => one !== keeper)) {
       expect(readFileSync(file, "utf8"), file).not.toMatch(/\.setItem\(|localStorage|sessionStorage|indexedDB|document\.cookie/);
@@ -97,7 +97,7 @@ describe("no browser storage (Decision A, S01-R17)", () => {
     const source = readFileSync(keeper, "utf8");
     expect(TAB_KEPT_ITEM).toBe("debateai.v4.kept");
     expect(source).not.toMatch(/localStorage|indexedDB|document\.cookie/);
-    expect(source.match(/\.setItem\([^)]*/g)).toEqual([".setItem(TAB_KEPT_ITEM, text"]);
+    expect(source.match(/\.setItem\([^)]*/g)).toEqual([".setItem(TAB_KEPT_ITEM, trip === undefined ? text! : JSON.stringify({ ...(text === null ? { v: 1 } : JSON.parse(text"]);
     expect(source.match(/window\.sessionStorage/g)).toHaveLength(1);
   });
 });

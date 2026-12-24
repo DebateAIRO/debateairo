@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import { ContractHttpError, type ContractClient, type Session } from "@debateai/contract";
 import { contractClient } from "./contractClient.js";
 import { pageIsForSigningIn } from "./pageAccount.js";
@@ -21,8 +20,8 @@ import { keptOnTrip, putTripPart, tripPart } from "./v4/tabItem.js";
  *    page's address stays, for a late way back. A tab that shows Google's page can clear nothing itself: a page of this site does it as it opens, and
  *    the browser when the tab closes.
  *
- * A part of a page that has something to send, or words of its own, says so with `useSignInTrip`; without a part that can send what was pressed,
- * the trip is not offered.
+ * A part of a page that has something to send, or words of its own, says so with `useSignInTrip` (lib/useSignInTrip.ts, apart because pages
+ * drawn on the server read this file); without a part that can send what was pressed, the trip is not offered.
  */
 
 /** How long after the person's press a request that waited for a sign-in still goes by itself. Later, the person presses again. */
@@ -63,7 +62,7 @@ const REQUESTS = {
  */
 export type SignInTripPart = Readonly<{ for: SignInPurpose | null; data: unknown; to?: string }>;
 /** STAYS: something here is about to be sent that this page could not put back, so the page must not be left. */
-type Carry = () => SignInTripPart | "STAYS" | null;
+export type Carry = () => SignInTripPart | "STAYS" | null;
 type KeptPart = Readonly<{ key: string; for: SignInPurpose | null; data: unknown }>;
 type Note = Readonly<{
   v: 1; account: string; path: string; leftAtMs: number; pressedAtMs: number;
@@ -297,42 +296,12 @@ export function signInTripArrives(readSession: ReadSession = () => contractClien
   return arriving;
 }
 
-function takePart(key: string): Readonly<{ data: unknown; goes: boolean; scroll: number }> | null {
+/** One part of the page as it was, given out once (lib/useSignInTrip.ts). `goes`: what was pressed there is still to go by itself. */
+export function takeSignInTripPart(key: string): Readonly<{ data: unknown; goes: boolean; scroll: number }> | null {
   const part = waiting.find((one) => one.key === key);
   if (part === undefined || arrived === null) return null;
   waiting = waiting.filter((one) => one !== part);
   return { data: part.data, goes: part.for !== null && arrived.over !== true && goesByItself(arrived.pressedAtMs), scroll: arrived.scroll };
-}
-
-/**
- * A part of a page that can be put back after the trip. `carry` says what it holds now, `putBack` gives it back once, when `ready` and only to the
- * same account; `goes`: what was pressed is to be pressed again by itself.
- */
-export function useSignInTrip(key: string, { carry, ready, putBack }: Readonly<{ carry: Carry; ready: boolean; putBack: (data: unknown, goes: boolean) => void }>): void {
-  const latest = useRef({ carry, putBack });
-  latest.current = { carry, putBack };
-  const [came, setCame] = useState(false);
-  useEffect(() => {
-    return carryOnSignInTrip(key, () => latest.current.carry());
-  }, [key]);
-  useEffect(() => {
-    let here = true;
-    void signInTripArrives().then((back) => { if (here && back) setCame(true); });
-    return () => { here = false; };
-  }, [key]);
-  const give = useCallback((): void => {
-    const part = takePart(key);
-    if (part === null) return;
-    try {
-      latest.current.putBack(part.data, part.goes);
-    } catch {
-      // Written by a page of another version: the person presses again.
-      sayPressAgain();
-      return;
-    }
-    requestAnimationFrame(() => { if (part.scroll > 0 && window.scrollY === 0) window.scrollTo(0, part.scroll); });
-  }, [key]);
-  useEffect(() => { if (came && ready) give(); }, [came, ready, give]);
 }
 
 /** Test hook: the page is gone (a reload, a new page); what the tab's storage holds stays. */

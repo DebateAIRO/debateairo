@@ -9,7 +9,8 @@ import {
 import { placeAboutLine } from "@/components/v4/digAbout";
 import { t } from "@/lib/i18n/translate";
 import { signInWasDeclinedSince } from "@/lib/signInAgain";
-import { signInTripNotSent, useSignInTrip } from "@/lib/signInTrip";
+import { signInTripNotSent } from "@/lib/signInTrip";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
