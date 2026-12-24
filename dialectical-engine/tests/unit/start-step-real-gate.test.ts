@@ -342,9 +342,12 @@ describe("a person's own presses with a vendor out of reach", () => {
           expect(missed[gate]).toBeLessThanOrEqual(atMost);
           if (!out.includes(gate as never)) expect(most[gate]).toBe(0);
         }
-        // Back: at a count of four a gate gets no call of a press until somebody else's was answered.
+        // Back: a gate at a count of four takes nobody's call until its own was answered.
         server.outOfReach.clear();
-        for (const gate of out) expect(await gates.ordinary(gate)).toBe("ANSWERED");
+        for (const gate of out) {
+          if (most[gate] === 4) expect(await gates.own(gate)).toBe("answered");
+          expect(await gates.ordinary(gate)).toBe("ANSWERED");
+        }
         vi.setSystemTime(Date.now() + 5 * MINUTE);
         const before = [server.asked("ANGLES"), server.asked("LIST")];
         const events = await press(100);
@@ -457,9 +460,11 @@ describe("a person's own presses with a vendor out of reach", () => {
     }, 120_000);
   }
 
-  it("the same five Starts without the guard stop the gate: what they are measured against", async () => {
+  it("the same five Starts without the guard bring the gate to the count at which only its own call decides: what they are measured against", async () => {
     const look = lookOver(vendorFetch(["deepinfra"]));
     for (let at = 0; at < 5; at += 1) { await look(); vi.setSystemTime(Date.now() + MINUTE); }
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 4 });
+    expect(await gates.own("deepinfra", false)).toBe("not_reached");
     expect(await gates.figures("deepinfra")).toMatchObject({ state: "halted", count: 5 });
   }, 60_000);
 
@@ -560,7 +565,7 @@ describe("a person's own presses with a vendor out of reach", () => {
     for (const gate of both) expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: 0 });
   }, 300_000);
 
-  it("a gate at four with its vendor back: no press calls it, however long, until one call of anybody's is answered", async () => {
+  it("a gate at four with its vendor back: no press calls it, however long, until the gate's own call is answered", async () => {
     for (const gate of both) for (let call = 0; call < 4; call += 1) await gates.ordinary(gate, false);
     for (let hour = 0; hour < 12; hour += 1) {
       vi.setSystemTime(Date.now() + 60 * MINUTE);
@@ -568,7 +573,7 @@ describe("a person's own presses with a vendor out of reach", () => {
     }
     expect([server.asked(), server.unanswered()]).toEqual([0, 0]);
     for (const gate of both) expect(await gates.figures(gate)).toEqual({ ...ACTIVE, count: 4 });
-    for (const gate of both) expect(await gates.ordinary(gate)).toBe("ANSWERED");
+    for (const gate of both) expect(await gates.own(gate)).toBe("answered");
     vi.setSystemTime(Date.now() + 5 * MINUTE);
     await press(100);
     expect([server.asked("ANGLES"), server.asked("LIST")]).toEqual([1, 5]);
