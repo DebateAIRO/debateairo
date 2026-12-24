@@ -166,13 +166,13 @@ export function useDigCards(input: DigCardsInput): DigCards {
     const arm = (): ReturnType<typeof setTimeout> => setTimeout(() => call.abort(), START_PAGE_WAITS.combineMs);
     let wait = arm();
     const stopped = new Promise<null>((resolve) => { call.signal.addEventListener("abort", () => resolve(null), { once: true }); });
-    const context = { kind: "DIG" as const, parent_run_id: parentRunId };
+    const askedFor = { kind: "DIG" as const, parent_run_id: parentRunId };
     const request = {
       reading_level: live.current.readingLevel,
       members: path.viewpoints.map((viewpoint) => ({ viewpoint_id: null, pick_no: numbers.get(viewpoint.key)!, title: null, question: viewpoint.question }))
     };
     // The dig of this place says the same id when it starts, so the server knows the call was made for it.
-    const shapes: readonly StartCombineRequest[] = [{ context: saying(context, digBoxId(digPicksKey(parentRunId, place))), ...request }, { context, ...request }];
+    const shapes: readonly StartCombineRequest[] = [{ context: saying(askedFor, digBoxId(digPicksKey(parentRunId, place))), ...request }, { context: askedFor, ...request }];
     // A sign-in that has ended is asked for over the page, and the same call then goes once more.
     const answered = sentByPress(() => asServersKnowIt<StartCombineRequest, StartCombineResponse>(shapes, (shape) => contractClient.startPathCombine(shape, call.signal)), { stop: () => clearTimeout(wait), again: () => { wait = arm(); } },
       forDig ? "DIG" : undefined).then((one): Written | null => one.source === "AI" ? { title: one.title, question: one.question, combineRef: one.combine_ref } : null)
