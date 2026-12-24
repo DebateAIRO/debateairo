@@ -11,7 +11,7 @@ import { isSingleDeliverableRecipient, type TemplatedMailChannel } from "./mail-
 import type { ContinuedRunWake, RunHandoverPort } from "./month-pause.js";
 import { gatedInterval, type ReleaseGate } from "./release-loops.js";
 import {
-  failedRunReopenable, RUN_SETUP_FAULTS, runSetupKindOf, setAsideMoves, stopIsOurs, stopIsSetAside, stopToldToSupport, type RunContinueFacts
+  failedRunReopenable, RUN_SETUP_FAULTS, runSetupKindOf, setAsideMoves, stopIsOurs, stopIsSetAside, stopToldToSupport, type RunContinueFacts, type RunSetupCode
 } from "./run-continue.js";
 
 /**

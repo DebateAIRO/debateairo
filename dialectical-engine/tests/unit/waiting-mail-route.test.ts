@@ -18,7 +18,7 @@ function harness(run: RunProjection, input: Readonly<{ ticked?: boolean | Error;
   const calls: string[] = [];
   const application = { readRun: async () => run, readRunQuotaUsed: async () => null, readRunOwnership: async () => ({ ownerRef: OWNER, legacyAskerId: null }) } as unknown as AskApplication;
   const api = buildApi({ application, sessions: testSessionApplication([IDENTITY]), allowedOrigin: TEST_APP_ORIGIN,
-    failedRunContinue: { store: { readFailedRun: async () => null } },
+    failedRunContinue: { store: { readContinue: async () => null } },
     finishedMail: {
       read: async () => { calls.push("read"); if (input.ticked instanceof Error) throw input.ticked; return input.ticked === true; },
       wish: async ({ on }: { on: boolean }) => { calls.push(`wish:${on}`); return on ? "NOT_FAILED" : "OFF"; },
@@ -32,7 +32,7 @@ function harness(run: RunProjection, input: Readonly<{ ticked?: boolean | Error;
     return response.json() as Record<string, unknown>;
   };
   const tick = (on: boolean) => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/finished-mail`,
-    headers: { ...testSessionHeaders(IDENTITY), "content-type": "application/json" }, payload: { on } });
+    headers: { ...testSessionHeaders(IDENTITY, true), "content-type": "application/json" }, payload: { on } });
   return { api, calls, read, tick };
 }
 

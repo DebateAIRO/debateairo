@@ -20,6 +20,8 @@ let other: StoryEncryptedOwner;
 let api: Pool;
 let system: Pool;
 let personal: Pool;
+/** The other person's own content keys: one pool seals for one test person. */
+let others: Pool;
 let wishes: PostgresFinishedMailWishRepository;
 const dek = generateDek();
 
@@ -34,7 +36,7 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
 }
 /** A debate (or a dig) of the person's own that waits for AIs. */
 async function waiting(who = owner, digRun = false): Promise<string> {
-  const run = await createEncryptedStoryRun(database.pool, who, "Would winter ridership fill the pier?", undefined, digRun ? { digRun: true } : {});
+  const run = await createEncryptedStoryRun(who === owner ? database.pool : others, who, "Would winter ridership fill the pier?", undefined, digRun ? { digRun: true } : {});
   await seeded([["INSERT INTO core.run_wait (run_id, waiting_since) VALUES ($1, clock_timestamp())", [run]],
     ["INSERT INTO core.run_ais_wait (run_id, waits_for, evaluated_at) VALUES ($1,'BUSY',clock_timestamp())", [run]]]);
   return run;
@@ -59,7 +61,8 @@ beforeAll(async () => {
   // Replay-safe: the step applied a second time changes nothing.
   await migrate(database.pool);
   owner = await provisionStoryEncryptedOwner(database.pool);
-  other = await provisionStoryEncryptedOwner(database.pool);
+  others = createPool(database.connectionString);
+  other = await provisionStoryEncryptedOwner(others);
   logins = await provisionRlsLogins(database);
   api = createPool(logins.url("DATABASE_URL"));
   system = createPool(logins.url("API_SYSTEM_DATABASE_URL"));
@@ -69,7 +72,7 @@ beforeAll(async () => {
     JSON.stringify(encrypt(dek, Buffer.from(ADDRESS), ["identity", "user.email_ciphertext", owner.userId, "run:none", owner.userId, `user-dek:${owner.userId}`, "1"]))]);
 }, 600_000);
 afterAll(async () => {
-  for (const pool of [api, system, personal]) await pool?.end().catch(() => undefined);
+  for (const pool of [api, system, personal, others]) await pool?.end().catch(() => undefined);
   await logins?.end();
   await database?.stop();
   for (const who of [owner, other]) if (who !== undefined) await releaseStoryEncryptedOwner(who);

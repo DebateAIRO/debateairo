@@ -524,7 +524,7 @@ describe("0261: the email that it cannot be continued", () => {
       + "fixing it, and nothing has been taken from your quota. You can ask the question again from its page; that starts a new debate.");
     expect(mail.text).toContain("Open it on the site");
     expect(mail.text).toContain(`https://dezbatere.ro/debates/${RUN}`);
-    expect(mail.text).toContain("You get this email because you ticked “Email me when it has finished” on the debate's page.");
+    expect(mail.text).toContain("Primiți acest e-mail pentru că ați bifat „Trimiteți-mi un e-mail când s-a terminat” pe pagină.");
     const dig = renderTemplatedMail("RUN_ENDED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true }));
     expect(dig.subject).toBe("Your dig can't be continued");
     expect(dig.text).toContain("Unfortunately, the dig you asked us about cannot continue due to a problem on our side, but don't worry, we're working on "
