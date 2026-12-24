@@ -2228,6 +2228,11 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // (a subscriber's total, what to subtract from a team member's, SOME or NONE for one debate); each asks identity.request_owner_matches first.
     "identity.link_before_start_calls(uuid,text,uuid)", "identity.read_before_start_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_before_start_given_back(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v2(uuid,uuid)",
+    // 0292: the same four by the rules after it, and the person's debates that finished after a set-aside, whose calls count again; each asks
+    // identity.request_owner_matches first.
+    "identity.link_before_start_calls_v2(uuid,text,uuid)", "identity.read_before_start_spent_v2(uuid,timestamp with time zone,timestamp with time zone)",
+    "identity.read_before_start_given_back_v2(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v3(uuid,uuid)",
+    "ledger.read_set_aside_finishes(uuid,timestamp with time zone,timestamp with time zone)",
     // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
     // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
     "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
