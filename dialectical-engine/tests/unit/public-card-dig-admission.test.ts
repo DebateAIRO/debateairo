@@ -63,10 +63,10 @@ describe("a dig on a card under a public debate's main question", () => {
     expect(await admitPublicDig({ parent: parentAt(["o:1"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
   });
 
-  it("one card only: mixed places, a pick on another place, a dig under a contribution and a place of no kind are refused", async () => {
+  it("one card only, where cards may not be linked: mixed places, a pick on another place; and wherever, a dig under a contribution and a place of no kind are refused", async () => {
     const { ports, asked } = portsOf(PAGE);
-    expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
-    expect(await admitPublicDig({ parent: parentAt(["w"], [view("o:0")]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, { ...ports, linkedCards: false })).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["w"], [view("o:0")]), free: false }, { ...ports, linkedCards: false })).toEqual({ kind: "NEEDS_A_PATH" });
     expect(await admitPublicDig({ parent: parentAt(["w"], [], { dig_ref: "f2000000-0000-4000-8000-000000000001" }), free: false }, {
       ...ports, readPublicDebate: async () => ({ ...PAGE, contributions: [] }) })).toEqual({ kind: "NEEDS_A_PATH" });
     expect(await admitPublicDig({ parent: parentAt(["q:1"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
@@ -150,11 +150,11 @@ describe("a dig on a card under a public debate's main question", () => {
       expect(await of(["w", "o:0", "o:1", "o:2"], true)).toEqual({ kind: "MALFORMED", reason: "FREE_PICKS_OVER" });
     });
 
-    it("are refused as before while the site does not offer linking, and no card's state is read", async () => {
+    it("are refused as before where the site does not offer linking, and no card's state is read; the site's own switch offers it", async () => {
       const { ports, asked } = portsOf(PAGE);
-      expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
       expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, { ...ports, linkedCards: false })).toEqual({ kind: "NEEDS_A_PATH" });
       expect(asked).toEqual([]);
+      expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, ports)).toMatchObject({ kind: "ADMIT", card: { place: "w", linked: [{ place: "o:0" }] } });
     });
 
     it("go into the dig's copy all together, in their order", () => {

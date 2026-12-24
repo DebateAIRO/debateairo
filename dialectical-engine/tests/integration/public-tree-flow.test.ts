@@ -44,7 +44,7 @@ import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
 import { PUBLIC_PAGE_SWEEP_DEFAULTS, admitPublicDig, backedOffContentCheck, checksInTurn, freeSweepCursor, publicPageSweepMemory, textPiecesOf, joinPublicDigAtStart, ownDigRewriteOf, ownDigStandingOf, pressPublicReport, publicMaterialOf, publicReportCarrierMaker, publicReportCheckRecorder, sweepFreePublications, sweepPublicPage, type PublicDigAdmission, type PublicDigStartDecision } from "../../apps/api/src/public-tree.js";
 import { RepositoryAnswerStoryApplication } from "../../apps/api/src/stories.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
-import { newStartStepKey, signDigBriefWords } from "../../apps/api/src/start-step/signing.js";
+import { newStartStepKey, signDigBriefWords, signStartCombine, startMembersHash, startPickTextsHash, startPublicDigContextOf } from "../../apps/api/src/start-step/signing.js";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
 import { digBriefLinesOf, digBriefSlotLinesOf, pageSuggestionsByIdOf, publicDigStartDecision } from "../../apps/api/src/question-check/typed-texts.js";
@@ -1472,11 +1472,15 @@ function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[])
   const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
     session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
   const key = newStartStepKey();
+  // What each accepted Start handed on: its paths, with who wrote each.
+  const handOvers: unknown[] = [];
   const http = buildApi({ application: {
     // Under the id its cards are held for, as the server makes a run.
-    submit: async (_ask: unknown, _session: unknown, _principal: unknown, _handOver?: unknown, admitted?: Readonly<{ runId?: string }>) => ({
-      run_ref: await outsideRequestScope(() => createEncryptedStoryRun(database.pool, who, "What would change the answer?", undefined,
-        admitted?.runId === undefined ? {} : { digRun: true, runId: admitted.runId })), status: "QUEUED" }),
+    submit: async (_ask: unknown, _session: unknown, _principal: unknown, handOver?: unknown, admitted?: Readonly<{ runId?: string }>) => {
+      handOvers.push(handOver);
+      return { run_ref: await outsideRequestScope(() => createEncryptedStoryRun(database.pool, who, "What would change the answer?", undefined,
+        admitted?.runId === undefined ? {} : { digRun: true, runId: admitted.runId })), status: "QUEUED" };
+    },
     withContentLease: <T>(_id: string, use: () => Promise<T>) => use(),
     readRunAnswer: (runId: string, _session: unknown, ownership: Readonly<{ ownerRef: string | null }>) =>
       ownership.ownerRef === who.ownerRef ? outsideRequestScope(() => ownersAnswer(who, runId)) : Promise.resolve(null)
@@ -1506,7 +1510,7 @@ function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[])
     expect(answered.json().public_dig_not_joined).toBeUndefined();
     return answered.json().run_ref as string;
   };
-  return { press, ask, briefOf, key, close: () => http.close() };
+  return { press, ask, briefOf, key, handOvers, close: () => http.close() };
 }
 /** The copy of the page sealed for a dig, as the runner opens it. */
 async function copyOf(run: string): Promise<Readonly<{ card?: Readonly<{ place: string; text: string; linked?: readonly Readonly<{ place: string; text: string }>[] }> }>> {
@@ -1746,7 +1750,7 @@ describe("a dig on a card under the main question, through the asks route", () =
       expect((await copyOf(run)).card).toEqual({ place: "w", text: CHANGE_TEXT, linked: [{ place: "o:0", text: OBJECTION }] });
       // Both reads say it, to a page that reads the cards, with nobody's name; a page of a release before them is told nothing it would refuse.
       expect(await heldOn(route, debate.ref)).toEqual(["w", "o:0"]);
-      expect((await owners.read(ana, debate.root, "?reads_cards=1")).json()).toEqual({ public_ref: debate.ref, added_paths: [], held_cards: ["w", "o:0"] });
+      expect((await owners.read(ana, debate.root, "?reads_cards=1")).json()).toEqual({ public_ref: debate.ref, added_paths: [], held_cards: ["w", "o:0"], cards_link: true });
       expect((await pageRead(route, debate.ref)).body).not.toContain(pseudonymOf(eve));
       const before = (await pageRead(route, debate.ref, "")).json();
       expect(Object.keys(before).filter((name) => ["held_cards", "cards_link"].includes(name))).toEqual([]);
@@ -1803,10 +1807,10 @@ describe("a dig on a card under the main question, through the asks route", () =
       await route.close();
     });
 
-    it("one card pressed twice in the same instant, linking switched off as today: one has it, the other is refused before anything starts", async () => {
+    it("one card pressed twice in the same instant, linked cards or not: one has it, the other is refused before anything starts", async () => {
       const [ana, dan, eve] = [await account(), await account(), await account()];
       const debate = await publishedDebate(ana);
-      const { route, ask, started } = routeFor([ana, dan, eve], debate, ana, undefined, undefined, undefined, { beforeHold: together(2) });
+      const { route, ask, started } = routeFor([ana, dan, eve], debate, ana, undefined, undefined, undefined, { linked: false, beforeHold: together(2) });
       const answers = await Promise.all([ask(eve, askCards(debate.ref, ["w"])), ask(dan, askCards(debate.ref, ["w"]))]);
       expect(answers.map((answer) => answer.statusCode).sort()).toEqual([202, 409]);
       expect(answers.find((answer) => answer.statusCode === 409)!.json()).toEqual({ error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" });
@@ -1916,10 +1920,23 @@ describe("a dig on a card under the main question, through the asks route", () =
       await route.close();
     });
 
-    it("the site's switch as it is: two cards are refused as before, before anything starts, and no page is told they can be linked", async () => {
+    it("the site's switch as it is: a stranger links two cards of somebody's public debate into one dig, and a page that reads the cards is told it may", async () => {
       const [ana, eve] = [await account(), await account()];
       const debate = await publishedDebate(ana, { objections: OBJECTIONS });
       const { route, ask, started } = routeFor([ana, eve], debate, ana);
+      expect((await pageRead(route, debate.ref)).json()).toMatchObject({ held_cards: [], cards_link: true });
+      expect((await pageRead(route, debate.ref, "")).json()).not.toHaveProperty("cards_link");
+      const answer = await ask(eve, askCards(debate.ref, ["w", "o:0"]));
+      expect(answer.statusCode, answer.body).toBe(202);
+      expect(started).toEqual([answer.json().run_ref]);
+      expect(await heldOn(route, debate.ref)).toEqual(["w", "o:0"]);
+      await route.close();
+    });
+
+    it("the switch off: two cards are refused as before, before anything starts, and no page is told they can be linked", async () => {
+      const [ana, eve] = [await account(), await account()];
+      const debate = await publishedDebate(ana, { objections: OBJECTIONS });
+      const { route, ask, started } = routeFor([ana, eve], debate, ana, undefined, undefined, undefined, { linked: false });
       const answer = await ask(eve, askCards(debate.ref, ["w", "o:0"]));
       expect([answer.statusCode, answer.json().error]).toEqual([400, "PUBLIC_DIG_NEEDS_A_PATH"]);
       expect(started).toEqual([]);
@@ -7536,6 +7553,36 @@ describe("an open question sent as a pick, through the asks route", () => {
     expect([await authorsOf(kept), typed.splice(0), await nothingTypedOf(kept)]).toEqual([["AI_SUGGESTION", "AI_SUGGESTION"], [], false]);
     const changed = await linked([picks[0]!, oneOff(picks[1]!)]);
     expect([await authorsOf(changed), typed.splice(0), await nothingTypedOf(changed)]).toEqual([["AI_SUGGESTION", "PERSON_EDITED"], ["pick:1"], false]);
+    await close();
+  });
+
+  it("two linked cards of a stranger's debate under the words an AI wrote for them, a card before them unticked since: the path is the AIs', with no word of the person's; a word changed, and it is theirs and judged", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const typed: string[] = [];
+    const { ask, key, handOvers, close } = askSite(dan, async (_line, asked) => {
+      typed.push(...((asked as Readonly<{ typed?: Readonly<{ typed: readonly Readonly<{ id: string }>[] }> }> | undefined)?.typed?.typed ?? []).map((one) => one.id));
+      return { outcome: "PASS" };
+    }, brief);
+    const words = { title: "Steel and winters", question: "Would one steel mill and five full winters change the answer together?" };
+    const picks = [pickOf("w", CHANGE_TEXT), pickOf("o:1", OBJECTIONS[1])];
+    const linked = async (question: string): Promise<string> => {
+      const debate = await publishedDebate(ana, { objections: OBJECTIONS });
+      // Written while another card was ticked before them, so the two were numbers 2 and 3.
+      const members = picks.map((pick, at) => ({ viewpoint_id: null, pick_no: at + 2, title: null, question: pick.text }));
+      const ownerScope = `owner:${dan.ownerRef}`;
+      const combine_ref = signStartCombine(key, { ownerScope, context: startPublicDigContextOf(key, { ownerScope, parentRunId: debate.root }),
+        membersHash: startMembersHash(members), pickTextsHash: startPickTextsHash(members), ...words });
+      return ask({ public_parent: { public_ref: debate.ref, places: ["w", "o:1"], mode: "quick", picks } }, { start_paths: { source: "DIG_PICKS", width: 1, chosen_by: "PERSON",
+        paths: [{ ...words, question, members: [{ pick_no: 1 }, { pick_no: 2 }], combine_ref }] } });
+    };
+    const kept = await linked(words.question);
+    expect(await authorsOf(kept)).toEqual(["AI_SUGGESTION", "AI_SUGGESTION"]);
+    expect(handOvers.splice(0)).toEqual([expect.objectContaining({ verified: expect.objectContaining({ width: 1, ownWords: [],
+      paths: [expect.objectContaining({ ...words, author: "AI_COMBINED", ownWords: [] })] }) })]);
+    expect(typed.splice(0)).not.toContain("path:0");
+    await linked(`${words.question} Really?`);
+    expect(handOvers.splice(0)).toEqual([expect.objectContaining({ verified: expect.objectContaining({ paths: [expect.objectContaining({ author: "PERSON_EDITED" })] }) })]);
+    expect(typed.splice(0)).toContain("path:0");
     await close();
   });
 });

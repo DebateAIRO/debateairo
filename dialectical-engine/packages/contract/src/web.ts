@@ -188,10 +188,11 @@ export const READS_CARDS_QUERY = "reads_cards" as const;
 export const LINKED_PUBLIC_CARDS_MAX = START_STEP_LIMITS.ownWordsAndPicksPerPathMax;
 /**
  * THE ONE SWITCH of linked cards. False: a dig that names several cards under the main question of a public debate is refused as one was
- * before they could be linked, and no page is told that they can be. It goes to true only once no release from before linked cards serves
- * beside this one: such a release does not see the second card of a running linked dig, and would let someone dig it.
+ * before they could be linked, and no page is told that they can be. A release from before linked cards does not see the second card of a
+ * running linked dig: in the minutes it still serves beside this one, a page of it lets someone dig that card too, which adds a second path
+ * and loses nothing. Such a release cannot finish a linked dig, so while one runs, this release is not taken back for one of those.
  */
-export const LINKED_PUBLIC_CARDS_OFFERED: boolean = false;
+export const LINKED_PUBLIC_CARDS_OFFERED: boolean = true;
 export const PublicCardPlaceSchema = z.string().max(160).refine((place) => publicAddedPathRefOf(place) !== null, { message: "a card under the main question" });
 const JoinedCardsSchema = z.array(PublicCardPlaceSchema).min(2).max(LINKED_PUBLIC_CARDS_MAX);
 export const PublicCardsFields = {

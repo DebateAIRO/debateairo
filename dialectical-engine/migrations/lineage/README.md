@@ -5711,8 +5711,9 @@ trigger, function or grant changes. No billing relation or function, so its mani
 and ACL), which every later `migrate()` compares.
 
 The database step goes first. The release before asks 0202's `identity.read_public_card_state`, which knows a dig by its first card alone: while
-it still serves, somebody could dig one of the other cards of a linked dig, a second path and nothing lost. So linking is offered only once
-that release is gone (`LINKED_PUBLIC_CARDS_OFFERED` in `packages/contract/src/web.ts`). A later step that changes when a card is taken restates
+it still serves, somebody could dig one of the other cards of a linked dig, a second path and nothing lost. That release cannot read a linked
+dig's copy either, so it cannot finish one: while a linked dig runs, or waits at its month's wall, this release is not taken back for it. The one
+switch is `LINKED_PUBLIC_CARDS_OFFERED` in `packages/contract/src/web.ts`. A later step that changes when a card is taken restates
 0202's function and `identity.public_cards_taken` together.
 
 Its `previous` is 0282, so its `previous.manifestSha256` is the SHA-256 of `right-now-counts-forward0282.json`. Until the step is applied anywhere
