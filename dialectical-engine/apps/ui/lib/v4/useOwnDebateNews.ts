@@ -7,7 +7,7 @@ import { contractClient, holdsNoSession } from "../contractClient.js";
 import { boundedRead } from "./digPageChange.js";
 import type { DigTypedWords } from "./digUndo.js";
 import { useLiveReading, type LiveRedraw } from "./liveReading.js";
-import { DIALOGS, goneByRead, NEVER_DRAWN, NOT_DRAWN, notDrawn, OWN_MAP_READ_GONE, useHeldDraw, useReadOrder, type PageRedraw, type ReadPageAgain }
+import { dialogOpen, goneByRead, NEVER_DRAWN, NOT_DRAWN, notDrawn, OWN_MAP_READ_GONE, useHeldDraw, useReadOrder, type PageRedraw, type ReadPageAgain }
   from "./pageRedraw.js";
 import { keepReadingPlace } from "./readingPlace.js";
 import { same } from "./same.js";
@@ -58,21 +58,18 @@ export function useOwnDebateNews(page: OwnDebatePage, handedOver: boolean,
   useWordsInBox(() => (page.runId === null ? [] : page.typed().map((text) => ({ of: "VIEW" as const, text }))));
   const [readAt] = useState(() => (handedOver ? pageAskedFor() : Date.now()));
   const { drawOrHold, letGo } = useHeldDraw();
-  const rest = useHeldDraw();
+  const rest = useHeldDraw(dialogOpen);
   const order = useReadOrder();
   const show = useCallback((draw: () => void): void => {
     const lost = wordsLostTo(() => flushSync(draw));
     if (lost.length > 0) flushSync(() => latest.current.wordsLost(lost));
   }, []);
-  /** An open dialog belongs to the debate as it was when it opened: what would change it is read once it is closed. */
+  /** What would change an open dialog is read once it is closed; something being written stays through it. */
   const besideDialogs = (read: () => void): void => {
-    const now = (): PageRedraw => {
+    rest.drawOrHold(() => {
       read();
       return { kind: "DRAWN", openPlaces: [] };
-    };
-    rest.letGo();
-    if (document.querySelector(DIALOGS) === null) now();
-    else rest.drawOrHold(now, null);
+    }, null);
   };
 
   const take = (next: Answer): PageRedraw => {

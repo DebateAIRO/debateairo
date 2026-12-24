@@ -89,9 +89,10 @@ const notThere = (): never => { throw new ContractHttpError("NOT_FOUND", 404, "x
 function changedAnswer(): Answer {
   return JSON.parse(JSON.stringify(seededAnswer(RUN)).replaceAll(JSON.stringify(oldWords).slice(1, -1), NEW_WORDS)) as Answer;
 }
-async function mount(width: 375 | 1600 = 1600): Promise<void> {
+/** `handedOver`: the page's server read the debate and handed it over with the page. */
+async function mount(handedOver = false): Promise<void> {
   loadedAt(`/debates/${RUN}`);
-  await mountMap(width, RUN);
+  await mountMap(1600, RUN, null, "background", handedOver ? { kind: "SERVED", runId: RUN, answer: harness.answer!, story: harness.story } : null);
   await flush();
   await pass(SETTLE_MS);
   await flush();
@@ -297,8 +298,9 @@ describe("Make public and Delete made elsewhere", () => {
     expect(mark()).toBe("WAITING_FOR_CHECKS");
   });
 
-  it("an open Make public dialog keeps what it says until it is closed", async () => {
+  it.each([["", false], [", also beside a view being written", true]])("an open Make public dialog keeps what it says until it is closed%s", async (_beside, writing) => {
     await mount();
+    if (writing) await writeAView();
     await click(page().querySelector<HTMLElement>("[data-make-public-open]")!);
     const dialog = (): HTMLElement | null => document.querySelector("[data-make-public-dialog]");
     expect(dialog()?.getAttribute("data-make-public-step")).toBe("WARN");
@@ -378,6 +380,21 @@ describe("whose page it is", () => {
     expect(text()).not.toContain(oldWords);
     expect(kept()).toContain(VIEW);
     expect(api.loads).toBe(0);
+  });
+
+  it("the debate that the page's server had read is not drawn again after a sign-out: it is read afresh", async () => {
+    await mount(true);
+    expect(harness.loadV4Reads).toBe(0);
+    expect(text()).toContain(oldWords);
+    signOutElsewhere();
+    await anotherTabSays();
+    harness.answer = changedAnswer();
+    api.answer = async () => { throw new ContractHttpError("BUSY", 503, "x", null); };
+    signIn("b", "ana");
+    await anotherTabSays();
+    expect(harness.loadV4Reads).toBe(1);
+    expect(text()).toContain(NEW_WORDS);
+    expect(text()).not.toContain(oldWords);
   });
 
   it("another person signed in: the page is loaded anew, and nothing of the last person's is on it meanwhile", async () => {

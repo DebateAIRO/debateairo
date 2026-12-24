@@ -104,7 +104,7 @@ function goneBy(change: DigPageChange): DebateGone | null {
 /** What a person has open to dig: a dig box, its brief, or a list with cards ticked in it. */
 const BOXES = "[data-public-dig], [data-dig-brief], [data-several-ticked]";
 /** A dialog is something begun; the map of an own debate, which a phone opens as one, is only read. */
-export const DIALOGS = '[aria-modal="true"]:not(.m4DebSheet)';
+const DIALOGS = '[aria-modal="true"]:not(.m4DebSheet)';
 export const FIELDS = "textarea, input:not([type]), input[type=text], input[type=search], input[type=email]";
 
 /** What holds the selected text, or null when none is selected. */
@@ -125,8 +125,11 @@ export function writingOutside(own: Element | null): boolean {
     && (field.value.trim() !== "" || field === document.activeElement));
 }
 
-/** Draws at once, or holds the drawing until nobody is writing. A newer version takes the place of the one held. */
-export function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Element | null) => PageRedraw; letGo: () => void }> {
+/** Whether a dialog is open; it belongs to the debate as it was when it opened. */
+export const dialogOpen = (): boolean => document.querySelector(DIALOGS) !== null;
+
+/** Draws at once, or holds the drawing until nobody is writing (`busy`). A newer version takes the place of the one held. `busy`: one function, always the same. */
+export function useHeldDraw(busy: (own: Element | null) => boolean = writingOutside): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Element | null) => PageRedraw; letGo: () => void }> {
   const held = useRef<Readonly<{ stop: () => void; showNow: () => void }> | null>(null);
   const letGo = useCallback((): void => {
     held.current?.stop();
@@ -135,14 +138,14 @@ export function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, o
   useEffect(() => letGo, [letGo]);
   const drawOrHold = useCallback((draw: () => PageRedraw, own: Element | null): PageRedraw => {
     letGo();
-    if (!writingOutside(own)) return draw();
+    if (!busy(own)) return draw();
     let timer: ReturnType<typeof setTimeout> | null = null;
     // The refused box counts from here on: it has said its reason already, and its words would go with the page it stands on.
     const look = (): void => {
       if (timer !== null) return;
       timer = setTimeout(() => {
         timer = null;
-        if (held.current === entry && !writingOutside(null)) entry.showNow();
+        if (held.current === entry && !busy(null)) entry.showNow();
       }, 0);
     };
     const closed = new MutationObserver(look);
@@ -162,7 +165,7 @@ export function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, o
     document.addEventListener("focusout", look);
     document.addEventListener("selectionchange", look);
     return { kind: "HELD", showNow: () => held.current?.showNow() };
-  }, [letGo]);
+  }, [busy, letGo]);
   return { drawOrHold, letGo };
 }
 
