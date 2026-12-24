@@ -28,7 +28,7 @@ const SUMMARY: Readonly<Record<WordForWord, string>> = {
 };
 const TRAINING: Readonly<Record<WordForWord, string>> = {
   en: "The terms of our AI providers do not allow them to use your content to train or improve their models either. We have checked this in the terms each of them publishes for its customers; the Provider Register shows the result for each provider, and when we checked. Web search is different; the paragraph on it below says how.",
-  ro: "Nici condițiile furnizorilor noștri de IA nu le permit acestora să utilizeze conținutul dumneavoastră pentru antrenarea sau îmbunătățirea modelelor lor. Am verificat acest lucru în condițiile pe care fiecare dintre ele le publică pentru clienții săi; Registrul furnizorilor de IA arată rezultatul pentru fiecare furnizor și când am verificat. Căutarea pe web este diferită; paragraful dedicat acesteia de mai jos arată în ce fel."
+  ro: "Nici condițiile furnizorilor noștri de IA nu le permit acestora să utilizeze conținutul dumneavoastră pentru antrenarea sau îmbunătățirea modelelor lor. Am verificat acest lucru în condițiile pe care fiecare dintre ei le publică pentru clienții săi; Registrul furnizorilor de IA arată rezultatul pentru fiecare furnizor și când am verificat. Căutarea pe web este diferită; paragraful dedicat acesteia de mai jos arată în ce fel."
 };
 const REGISTER: Readonly<Record<WordForWord, string>> = {
   en: "It says once, for all our AI providers, what they receive and why, because any of them may do any of the AI jobs. It lists each provider we may use: its legal entity and country; where it processes;",
