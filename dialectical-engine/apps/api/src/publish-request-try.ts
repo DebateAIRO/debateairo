@@ -1,11 +1,12 @@
 import type { Answer } from "@debateai/contract";
 import type { PostgresPublishRequestRepository, PublishRequestTry } from "@debateai/db";
-import type { PublicationContentCheck, PublicationJudgePort } from "./publication-check/check.js";
+import { PublicationJudgeFailure, type PublicationContentCheck, type PublicationJudgePort } from "./publication-check/check.js";
 import { ownCheckCalls } from "./publication-check/own-calls.js";
 import type { FreeEndCheck, PostgresPublicationApplication } from "./publications.js";
 import type { PublishTryHands, RequestedPublishOutcome } from "./publish-request.js";
 import type { StartGates } from "./start-step/gates.js";
 import type { SynthesisCheckDeps } from "./synthesis-check/check.js";
+import { SynthesisCheckFailure } from "./synthesis-check/transport.js";
 import { createSynthesisPublishGate, type SynthesisPublishDecision } from "./synthesis-check/publish-gate.js";
 
 type EndGate = Parameters<typeof createSynthesisPublishGate>[0];
@@ -28,10 +29,33 @@ export type PublishRequestTryDeps = Readonly<{
   readAnswer(request: PublishRequestTry): Promise<Answer | null>;
 }>;
 
+type Port = Readonly<{ providerRef: string; modelId: string }> & { complete(input: never): Promise<unknown> };
+/** The port, telling `replied` each time its AI replied, whether or not the reply can be used: such a call was paid. */
+function heard<P extends Port>(port: P, replied: () => void): P {
+  return Object.freeze({
+    providerRef: port.providerRef, modelId: port.modelId,
+    async complete(input: Parameters<P["complete"]>[0]) {
+      try {
+        const reply = await port.complete(input);
+        replied();
+        return reply;
+      } catch (error) {
+        if ((error instanceof PublicationJudgeFailure || error instanceof SynthesisCheckFailure) && error.answered) replied();
+        throw error;
+      }
+    }
+  }) as unknown as P;
+}
+
 export function createPublishRequestTry(deps: PublishRequestTryDeps): (request: PublishRequestTry, hands: PublishTryHands) => Promise<RequestedPublishOutcome> {
   return async (request, hands) => {
     const calls = deps.gates === null ? null : ownCheckCalls(deps.gates, hands.stillMine);
-    const judge = deps.judge(), endPort = deps.endGate.check.port(), endBackups = deps.endGate.check.backups ?? [];
+    // Whether an AI replied in the check that is running, and whether a part more passed: a paid try that brought nothing is counted.
+    let replied = false, passedMore = false;
+    const listen = <P extends Port>(port: P): P => heard(port, () => { replied = true; });
+    const checkJudge = deps.judge(), endCheckPort = deps.endGate.check.port();
+    const judge = checkJudge === null ? null : listen(checkJudge), endPort = endCheckPort === null ? null : listen(endCheckPort);
+    const backupJudges = deps.backupJudges.map(listen), endBackups = (deps.endGate.check.backups ?? []).map(listen);
     const [guardedJudge] = judge === null ? [null] : calls === null ? [judge] : calls.publication([judge]);
     const [guardedEnd] = endPort === null ? [null] : calls === null ? [endPort] : calls.synthesis([endPort]);
     /** False: every one of these AIs' gates is shut or has counted, so the check is not begun at all. */
@@ -48,14 +72,17 @@ export function createPublishRequestTry(deps: PublishRequestTryDeps): (request: 
       ownCheckInTurn: async (_runId, check): Promise<SynthesisPublishDecision | null> =>
         await mayAsk([...(endPort === null ? [] : [endPort]), ...endBackups]) ? check() : null
     });
-    const contentCheck = deps.contentCheck({ judge: () => guardedJudge ?? null, backups: calls === null ? deps.backupJudges : calls.publication(deps.backupJudges),
-      allowedBefore: hands.allowedBefore, allowed: hands.allowed });
-    return deps.publications.publishRequestedDebate({
+    const contentCheck = deps.contentCheck({ judge: () => guardedJudge ?? null, backups: calls === null ? backupJudges : calls.publication(backupJudges),
+      allowedBefore: hands.allowedBefore, allowed: (key) => { passedMore = true; hands.allowed(key); } });
+    const outcome = await deps.publications.publishRequestedDebate({
       runId: request.runId, answerId: request.answerId, answerVersion: request.answerVersion, publicCopyDigest: request.publicCopyDigest,
       owner: { userId: request.userId, ownerRef: request.ownerRef }, source: { ip: "", userAgent: "", requestId: "publish-request-sweep" },
       passedCopyKey: request.passedCopyDigest, keepPassed: hands.keepPassed,
-      contentCheck: { check: async (asked) => judge === null || await mayAsk([judge, ...deps.backupJudges]) ? contentCheck.check(asked)
-        : { outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED" } },
+      contentCheck: { check: async (asked) => {
+        // The end-of-debate check had its answer, or this one would not have begun: only this check's own replies count from here.
+        replied = false;
+        return judge === null || await mayAsk([judge, ...backupJudges]) ? contentCheck.check(asked) : { outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED" };
+      } },
       endCheck: { stateOf: deps.stateOf, decide: (target) => endGate.decide(target), markedVersion: () => marked },
       store: {
         prepare: (publicationRef) => deps.requests.prepare(request.runId, request.claimId, publicationRef),
@@ -63,5 +90,6 @@ export function createPublishRequestTry(deps: PublishRequestTryDeps): (request: 
       },
       lease: { run: (use) => deps.withContentLease(request.runId, use), readAnswer: () => deps.readAnswer(request) }
     });
+    return outcome.kind === "WAITING_FOR_AIS" && replied && !passedMore ? Object.freeze({ kind: "NO_USABLE_ANSWER" as const }) : outcome;
   };
 }

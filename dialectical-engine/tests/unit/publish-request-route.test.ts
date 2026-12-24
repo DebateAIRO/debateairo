@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { buildApi, CSRF_COOKIE_NAME, SESSION_COOKIE_NAME, type AskApplication } from "@debateai/api";
-import { PublishRequestStateSchema, RunVisibilitySchema, type PublishRequestState, type PublishWait } from "@debateai/contract";
+import { AnswerIndexSchema, PublishRequestStateSchema, RunVisibilitySchema, type PublishRequestState, type PublishWait } from "@debateai/contract";
 import type { PublishRequestPress } from "@debateai/db";
 import { ADMISSION_POLICY_DEPLOYMENT_REGISTER_ROW, admissionPolicyFromValue } from "@debateai/register";
 import { AdmissionLimiter } from "../../apps/api/src/admission.js";
@@ -28,32 +28,38 @@ const KEPT = { state: "WAITING_FOR_CHECKS" };
 
 function site(input: Readonly<{
   /** The owner's own visibility read; null: not theirs. */
-  visibility?: Record<string, unknown> | null; granted?: boolean; copy?: null; press?: PublishRequestPress; answer?: null; state?: PublishRequestState; wait?: PublishWait | null;
+  visibility?: Record<string, unknown> | null; granted?: boolean; copy?: null | "UNREAD"; press?: PublishRequestPress; answer?: null; state?: PublishRequestState; wait?: PublishWait | null;
   admission?: AdmissionLimiter;
+  /** What the owner's list is told of this debate by this release's store and by the one before. */
+  marks?: readonly ["WAITING" | "NOT_PUBLISHED" | null, "WAITING" | "NOT_PUBLISHED" | null];
 }> = {}) {
+  const listed = (mark: "WAITING" | "NOT_PUBLISHED" | null | undefined) => async () => new Map(mark ? [[RUN_ID, mark]] : []);
   const did: string[] = [];
   const publications = {
     readOwnedVisibility: async () => input.visibility === undefined ? { state: "PRIVATE", public_ref: null, may_publish: true } : input.visibility,
     preflightGrant: async () => input.granted ?? true, isDig: async () => false,
     auditPreflightDenial: async () => { did.push("audited"); return true; },
-    publicCopyOf: async () => input.copy === null ? null : { digest: "d".repeat(64), pseudonym: "Quiet Otter" },
+    publicCopyOf: async () => { if (input.copy === "UNREAD") throw new Error("PUBLICATION_COPY_UNREAD"); return input.copy === null ? null : { digest: "d".repeat(64), pseudonym: "Quiet Otter" }; },
     publish: async () => { throw new Error("the press ran its checks inside its own request"); }
   } as unknown as PublicationApplication;
   const publishRequests: PublishRequests = {
     open: async ({ copy, grantToken }) => { did.push(`opened ${copy.pseudonym} ${grantToken === GRANT}`); return input.press ?? "ASKED"; },
     readOwn: async () => input.state ?? { state: "NONE" }, markSeen: async () => { did.push("seen"); },
-    readOwnList: async () => new Map(), cancel: async () => { did.push("cancelled"); return input.state === undefined ? "NOT_OPEN" : "STOPPED"; }
+    readOwnList: listed(input.marks?.[0]), cancel: async () => { did.push("cancelled"); return input.state === undefined ? "NOT_OPEN" : "STOPPED"; }
   };
-  const publishWaits = { readOwn: async () => input.wait ?? null, markSeen: async () => undefined, readOwnList: async () => new Map(),
+  const publishWaits = { readOwn: async () => input.wait ?? null, markSeen: async () => undefined, readOwnList: listed(input.marks?.[1]),
     cancel: async () => { did.push("wait cancelled"); return input.wait ? "CANCELLED" : "NOT_WAITING"; } } as unknown as PublishWaits;
   const application = { withContentLease: async (_run: string, use: () => Promise<unknown>) => use(),
+    readAnswerIndex: async () => ({ items: [{ answer_id: "88888888-8888-4888-8888-888888888888", run_ref: RUN_ID, answer_version: 1, question_line: "Can it run?",
+      verdict_state: null, abstention: null, serve_state: "COMPOSED", staleness_state: "FRESH", builds_on_previous: false, created_at_sequence: 5 }], open_runs: [], limit: 20, offset: 0, total: 1 }),
     readRunAnswer: async () => input.answer === null ? null : buildFairShapedAnswer({ run_ref: RUN_ID }) } as unknown as AskApplication;
   const sessions = { authenticate: async (token: string) => token === SESSION_TOKEN ? authenticated : null, verifyCsrf: (_session: unknown, token: string) => token === CSRF_TOKEN } as unknown as SessionApplication;
   const api = buildApi({ application, sessions, publications, publishRequests, publishWaits, allowedOrigin: ORIGIN, ...(input.admission === undefined ? {} : { admission: input.admission }) });
   const press = () => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/publish`, headers, payload: { step_up_grant: GRANT, warning_acknowledged: true } });
   const read = (what: "publish-request" | "visibility") => api.inject({ method: "GET", url: `/v1/runs/${RUN_ID}/${what}`, headers });
   const stop = () => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/publish-wait/cancel`, headers, payload: {} });
-  return { api, press, read, stop, did };
+  const list = async () => AnswerIndexSchema.parse((await api.inject({ method: "GET", url: "/v1/answers?limit=20&offset=0", headers })).json()).items[0]!.publish_wait;
+  return { api, press, read, stop, list, did };
 }
 
 describe("pressing Make public", () => {
@@ -87,6 +93,11 @@ describe("pressing Make public", () => {
     expect(world.did).toEqual(did);
   });
 
+  it("with a copy that cannot be read just then: nothing is kept and nothing is said to be over, so the page may send it again", async () => {
+    const world = site({ copy: "UNREAD" });
+    expect([(await world.press()).statusCode >= 500, world.did]).toEqual([true, []]);
+  });
+
   it("counts only the presses it takes on, and says when the next one may come", async () => {
     const admission = new AdmissionLimiter(admissionPolicyFromValue(ADMISSION_POLICY_DEPLOYMENT_REGISTER_ROW.value, ADMISSION_POLICY_DEPLOYMENT_REGISTER_ROW.sourceRef));
     const waiting = site({ admission, state: { state: "CHECKING" } });
@@ -116,12 +127,22 @@ describe("where it stands", () => {
     expect(await visibility({ state: { state: "CHECKING" } })).toEqual({ state: "WAITING" });
     expect(await visibility({ state: { state: "ENDED", reason: "ACCOUNT_CLOSING" }, wait: { state: "NOT_CHECKED" } })).toBeUndefined();
     expect(await visibility({ wait: { state: "NOT_CHECKED" } })).toEqual({ state: "NOT_CHECKED" });
+    expect(await visibility({ state: { state: "ENDED", reason: "NOT_CHECKED" } })).toEqual({ state: "NOT_CHECKED" });
+    // One the release before opened after ours ended is what happens now.
+    expect(await visibility({ state: { state: "ENDED", reason: "ANSWER_CHANGED" }, wait: { state: "WAITING" } })).toEqual({ state: "WAITING" });
   });
 
-  it("is stopped by the one button, whichever release kept it", async () => {
-    const ours = site({ state: { state: "CHECKING" } });
-    expect([(await ours.stop()).json(), ours.did]).toEqual([{ state: "CANCELLED" }, ["cancelled"]]);
-    const theirs = site({ wait: { state: "WAITING" } });
-    expect([(await theirs.stop()).json(), theirs.did]).toEqual([{ state: "CANCELLED" }, ["cancelled", "wait cancelled"]]);
+  it("on the owner's list, one that is open wins over one that ended, whichever release kept them", async () => {
+    for (const [marks, mark] of [[["NOT_PUBLISHED", "WAITING"], "WAITING"], [["WAITING", "NOT_PUBLISHED"], "WAITING"], [["NOT_PUBLISHED", null], "NOT_PUBLISHED"],
+      [[null, "NOT_PUBLISHED"], "NOT_PUBLISHED"], [[null, null], undefined]] as const) expect(await site({ marks }).list()).toBe(mark);
+  });
+
+  it("is stopped by the one button, whichever release kept it, and both when both did", async () => {
+    const both = ["cancelled", "wait cancelled"];
+    for (const [kept, state] of [[{ state: { state: "CHECKING" } }, "CANCELLED"], [{ wait: { state: "WAITING" } }, "CANCELLED"],
+      [{ state: { state: "CHECKING" }, wait: { state: "WAITING" } }, "CANCELLED"], [{}, "NOT_WAITING"]] as const) {
+      const world = site(kept);
+      expect([(await world.stop()).json(), world.did]).toEqual([{ state }, both]);
+    }
   });
 });

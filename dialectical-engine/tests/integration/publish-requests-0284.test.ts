@@ -7,8 +7,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Pool as PgPool } from "pg";
+import { buildApi, CSRF_COOKIE_NAME, SESSION_COOKIE_NAME, type AskApplication } from "@debateai/api";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import type { Answer } from "@debateai/contract";
+import { RunVisibilitySchema, type Answer } from "@debateai/contract";
+import { readRunTotals } from "@debateai/serve";
 import { MemoryPublicationKeyStore, PublicationCipher, hashToken, loadKek, type AuditContextHasher } from "../../packages/crypto/src/index.js";
 import {
   migrate, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository,
@@ -19,6 +21,7 @@ import { PostgresLiveMarksRepository } from "../../apps/api/src/live/marks.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
 import { createPublishRequestSweep, publishRequestsOf } from "../../apps/api/src/publish-request.js";
+import { publishWaitsOf } from "../../apps/api/src/publish-wait.js";
 import { createPublishRequestTry, type PublishRequestTryDeps } from "../../apps/api/src/publish-request-try.js";
 import type { AuthenticatedSession } from "../../apps/api/src/sessions.js";
 import { createPartJudgeStub, type JudgeStubStep } from "../support/hs-s02-judge-stub.js";
@@ -37,6 +40,10 @@ const ALLOW: Readonly<Record<string, JudgeStubStep>> = {};
 const BLOCK: Readonly<Record<string, JudgeStubStep>> = { question: JSON.stringify({ verdict: "BLOCK", rules: [1], parts: ["question"], possibly_illegal: false }) };
 /** A gate that would refuse the same call again at once: no second send. */
 const DOWN = new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED", true);
+/** An AI that replies, and is paid, and will not read the text. */
+const DECLINED = new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED", true, true, false, false, true);
+/** A reply that is no answer in the check's form. */
+const USELESS = "I cannot help with that.";
 /** The fixture answer publishes a question, a summary, claims and review reasons: four parts, one call each. */
 const PARTS = 4;
 
@@ -178,13 +185,18 @@ type SweepInput = Readonly<{
   gates?: PublishRequestTryDeps["gates"];
   /** What this pass may try; by default whatever is due. */
   only?: string;
+  application?: PostgresPublicationApplication;
+  /** Runs as the first AI call of the pass is answered. */
+  whileRead?: () => void;
 }>;
 /** One pass over the due requests, by the shipped sweep. */
 async function sweep(steps: Readonly<Record<string, JudgeStubStep>>, input: SweepInput = {}) {
-  const judge = createPartJudgeStub(steps);
+  const stub = createPartJudgeStub(steps);
+  const judge = { ...stub, complete: async (asked: Parameters<typeof stub.complete>[0]) => { const answer = await stub.complete(asked); input.whileRead?.(); return answer; } };
   const outcomes: string[] = [];
+  const alarms: unknown[] = [];
   const requests = new PostgresPublishRequestRepository(request);
-  const publications = applicationOn(request);
+  const publications = input.application ?? applicationOn(request);
   const publishOne = createPublishRequestTry({
     publications, gates: input.gates ?? null, judge: () => judge, backupJudges: [],
     requests: { prepare: (...asked) => requests.prepare(...asked), publish: async (publishing) => { await input.beforePublish?.(); return requests.publish(publishing); } },
@@ -205,6 +217,7 @@ async function sweep(steps: Readonly<Record<string, JudgeStubStep>>, input: Swee
     readAnswer: async (asked) => input.answers?.has(asked.runId) === true ? input.answers.get(asked.runId)! : runs.get(asked.runId)?.answer ?? null
   });
   const swept = createPublishRequestSweep({
+    tellTeam: (alarm, facts) => { alarms.push([alarm, facts]); },
     requests: {
       settle: (limit) => requests.settle(limit), keepChecks: (...kept) => requests.keepChecks(...kept), holdTry: (...held) => requests.holdTry(...held),
       readDue: async (limit) => (await requests.readDue(limit)).filter((runId) => input.only === undefined || runId === input.only),
@@ -215,7 +228,7 @@ async function sweep(steps: Readonly<Record<string, JudgeStubStep>>, input: Swee
   });
   swept.wake();
   await swept.idle();
-  return { outcomes, judgeCalls: judge.calls.length };
+  return { outcomes, judgeCalls: stub.calls.length, ...(alarms.length === 0 ? {} : { alarms }) };
 }
 const settle = () => new PostgresPublishRequestRepository(request).settle(100);
 const review = (run: Run, ordinal: 1 | 2, outcome: "APPROVE" | "REFUSE" | null, since = "0 seconds") => {
@@ -488,6 +501,224 @@ describe("0284: a debate the end-of-debate check marked", () => {
     await settle();
     expect(await told(run)).toEqual({ state: "ENDED", reason: "TEAM_REFUSED" });
     expect(await told(again)).toEqual({ state: "NEEDS_TEAM" });
+  }, 180_000);
+});
+
+describe("0284: what the person agreed to, and nothing that moves by itself", () => {
+  /** A debate argued by paths: only such a debate's copy carries its counts of AI calls. */
+  const byPaths = async (label: string): Promise<Run> => {
+    const run = await askedRun(label);
+    const path = { path_id: "b1", order: 1, title: "At dawn", question: "At dawn?", author: "AI_SUGGESTION", viewpoints: [], state: "ARGUED", root_node_id: null,
+      outcome: { state: "READY", text: { line: "It can.", summary: "It can.", fate: "PARTLY_HELD" }, what_changed: [], trust: "STILL_ARGUED" } };
+    const argued: Run = { ...run, answer: { ...run.answer, branches: { source: "MENU", width: 1, paths: [path], also_raised: [], main_trust: "STILL_ARGUED" } } as unknown as Answer };
+    runs.set(run.runId, argued);
+    return argued;
+  };
+  const aiCall = (runId: string, key: string) => seeded([[`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome,
+      actor_ref, input_hash, contract_hash, raw_artifact_ref, started_at, finished_at, model_role)
+    VALUES (ledger.allocate_sequence(),$1,$2,'MODEL_CALL',$3,'subject','UNASSIGNED','OK','provider:a','input','contract',NULL,clock_timestamp(),clock_timestamp(),NULL)`,
+  [runId, randomUUID(), key]]]);
+
+  it("a private dig made while it waits, and its AI calls, change nothing: it goes public, with the counts of that moment", async () => {
+    const run = await byPaths("private-dig");
+    await aiCall(run.runId, "JUDGE");
+    expect(await press(run)).toBe("ASKED");
+    expect((await sweep({ reviews: DOWN })).outcomes).toEqual(["WAITING_FOR_AIS"]);
+    const before = await readRunTotals(database.pool, run.runId);
+    const dig = await createEncryptedStoryRun(database.pool, owner, `publish-request private dig ${randomUUID()}`, undefined, { planTier: "premium", digRun: true });
+    const investigation = randomUUID();
+    await seeded([
+      ["INSERT INTO identity.investigation (investigation_id,owner_ref,root_run_id,state) VALUES ($1,$2,$3,'open')", [investigation, owner.ownerRef, run.runId]],
+      ["INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref) VALUES ($1,$2,$3)", [run.runId, investigation, owner.ownerRef]],
+      ["INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref,parent_run_id,places,mode) VALUES ($1,$2,$3,$4,'{b1}','quick')",
+        [dig, investigation, owner.ownerRef, run.runId]]
+    ]);
+    for (const key of ["WEB:plan:1", "JUDGE", "PANEL:root"]) await aiCall(dig, key);
+    const now = await readRunTotals(database.pool, run.runId);
+    expect([before.digs, now.digs, now.calls - before.calls]).toEqual([0, 1, 3]);
+    await due(run.runId);
+    expect((await sweep(ALLOW)).outcomes).toEqual(["PUBLISHED"]);
+    const state = await told(run);
+    const page = await applicationOn(request).readPublicDebate(state.state === "PUBLIC" ? state.public_ref : "");
+    expect(page!.calls!.totals).toMatchObject({ calls: now.calls, digs: 1 });
+  }, 240_000);
+
+  it("one character changed in any text of it ends it, before any AI is asked", async () => {
+    const run = await byPaths("one-character");
+    const { answer } = run;
+    const branches = answer.branches!;
+    const changed: readonly (readonly [string, Answer])[] = [
+      ["a point", { ...answer, nodes: answer.nodes.map((node, at) => at === 0 ? { ...node, claim: `${node.claim}.` } : node) }],
+      ["the summary", { ...answer, composed_text: answer.composed_text.map((segment, at) => at === 0 ? { ...segment, text: `${segment.text} ` } : segment) }],
+      ["an objection", { ...answer, residual_objections: [...answer.residual_objections, "x"] }],
+      ["a path", { ...answer, branches: { ...branches, paths: branches.paths.map((path) => ({ ...path, title: `${path.title}.` })) } }]
+    ];
+    for (const [what, now] of changed) {
+      expect([what, await press(run)]).toEqual([what, "ASKED"]);
+      expect([what, await sweep(ALLOW, { answers: new Map([[run.runId, now]]) })]).toEqual([what, { outcomes: ["ENDED ANSWER_CHANGED"], judgeCalls: 0 }]);
+    }
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+  }, 240_000);
+
+  it("a part that cannot be read for a moment is no change: the press reads again, and a try comes back later", async () => {
+    const run = await askedRun("unread");
+    let failing = 0;
+    const story = { headline: "Yes, at dawn.", summary: "It can run.", confidence: "Fairly sure.", paths: [{ position_ref: "p1", fate: "HELD_UP", line: "It stands.", node_refs: [] }],
+      change: { text: "A storm.", node_refs: [] }, reviewer_note: null, double_checked: true };
+    const application = new PostgresPublicationApplication(new PostgresPublicationRepository(request, HASHER), CIPHER, undefined, undefined, {
+      readStoryShort: async () => { if (failing > 0) { failing -= 1; throw new Error("connection reset"); } return story as never; } });
+    const copyOf = (on: PostgresPublicationApplication) => inAccountRequest(ownerToken, () => on.publicCopyOf({ ...askOf(run), answer: run.answer, source: SOURCE }));
+    const copy = (await copyOf(application))!;
+    expect(copy.digest).not.toBe((await copyOf(applicationOn(request)))!.digest);
+    failing = 1;
+    expect(await copyOf(application)).toEqual(copy);
+    failing = 2;
+    await expect(copyOf(application)).rejects.toThrow("PUBLICATION_COPY_UNREAD");
+    const grant = await grantFor(run);
+    expect(await inAccountRequest(ownerToken, () => requestsOn(request).open({ ...askOf(run), grantToken: grant, answer: run.answer, copy }))).toBe("ASKED");
+    failing = 1;
+    expect(await sweep(ALLOW, { application })).toEqual({ outcomes: ["LATER"], judgeCalls: 0 });
+    expect(await told(run)).toEqual({ state: "CHECKING" });
+    await due(run.runId);
+    expect((await sweep(ALLOW, { application })).outcomes).toEqual(["PUBLISHED"]);
+  }, 180_000);
+});
+
+describe("0284: a check that never comes to an end", () => {
+  it("an AI that replies and never usably is asked eight times and no more: it ends as not checked, the team is told once, and nothing is public", async () => {
+    const run = await askedRun("useless");
+    await press(run);
+    // Three parts pass in the first try, so it is no useless one.
+    expect(await sweep({ question: USELESS })).toEqual({ outcomes: ["WAITING_FOR_AIS"], judgeCalls: PARTS + 1 });
+    for (let tries = 1; tries <= 7; tries += 1) {
+      await due(run.runId);
+      expect(await sweep({ question: tries % 2 === 0 ? DECLINED : USELESS })).toEqual({ outcomes: ["NO_USABLE_ANSWER"], judgeCalls: tries % 2 === 0 ? 1 : 2 });
+      expect(await told(run)).toEqual({ state: "CHECKING" });
+      // An evening without AIs between two of them counts for nothing.
+      await due(run.runId);
+      expect((await sweep({ question: DOWN })).outcomes).toEqual(["WAITING_FOR_AIS"]);
+    }
+    await due(run.runId);
+    expect(await sweep({ question: USELESS })).toEqual({ outcomes: ["NO_USABLE_ANSWER"], judgeCalls: 2, alarms: [["PUBLISH_REQUEST_NOT_CHECKED", { runId: run.runId, tries: 8 }]] });
+    expect(await told(run)).toEqual({ state: "ENDED", reason: "NOT_CHECKED" });
+    expect(await marksOf([run])).toEqual(new Map([[run.runId, "NOT_PUBLISHED"]]));
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+    // A new press is a new request, with its own count.
+    expect(await press(run)).toBe("ASKED");
+    expect((await sweep(ALLOW)).outcomes).toEqual(["PUBLISHED"]);
+  }, 300_000);
+
+  it("our own failure that lasts is told as ours and to the team, not as busy AIs, and it goes on by itself once mended", async () => {
+    const run = await askedRun("our-fault");
+    await press(run);
+    const requests = new PostgresPublishRequestRepository(request);
+    const alarms: unknown[] = [];
+    let broken = true;
+    const swept = createPublishRequestSweep({ requests, tellTeam: (...told) => { alarms.push(told); }, publishOne: async () => {
+      if (broken) throw new Error("the answer cannot be read");
+      return { kind: "WAITING_FOR_AIS" };
+    } });
+    const pass = async () => { await due(run.runId); swept.wake(); await swept.idle(); };
+    for (let tries = 0; tries < 2; tries += 1) { await pass(); expect(await told(run)).toEqual({ state: "CHECKING" }); }
+    for (let tries = 0; tries < 3; tries += 1) { await pass(); expect(await told(run)).toEqual({ state: "WAITING_FOR_SITE" }); }
+    expect(alarms).toEqual([["PUBLISH_REQUEST_STUCK", { runId: run.runId, tries: 3 }]]);
+    expect(await requests.readWaiting()).toMatchObject({ items: 0 });
+    broken = false;
+    await pass();
+    expect(await told(run)).toMatchObject({ state: "WAITING_FOR_AIS" });
+  }, 180_000);
+});
+
+describe("0284: what the debate must still be when the AIs have read it", () => {
+  it("no result from the end-of-debate check: it waits, private, and the other check is not begun", async () => {
+    const run = await askedRun("no-end-check");
+    await press(run);
+    expect(await sweep(ALLOW, { end: "NONE" })).toEqual({ outcomes: ["WAITING_FOR_AIS"], judgeCalls: 0 });
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+  }, 180_000);
+
+  it("another answer, a hold or a removal that came while the AIs read it: nothing goes public", async () => {
+    for (const [what, outcome] of [["answer", "ENDED ANSWER_CHANGED"], ["held", "LATER"], ["removed", "ENDED REMOVED"]] as const) {
+      const run = await askedRun(`meanwhile-${what}`);
+      await press(run);
+      let now = false;
+      const answers = new Map<string, Answer | null>([[run.runId, run.answer]]);
+      const swept = await sweep(ALLOW, { answers, get held() { return what === "held" && now; }, get removed() { return what === "removed" && now; },
+        whileRead: () => { now = true; if (what === "answer") answers.set(run.runId, { ...run.answer, answer_version: run.answer.answer_version + 1 }); } });
+      expect([what, swept]).toEqual([what, { outcomes: [outcome], judgeCalls: PARTS }]);
+      expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+      await inAccountRequest(ownerToken, () => requestsOn(request).cancel(askOf(run)));
+    }
+  }, 240_000);
+
+  it("a copy that passed under other rules is asked about again, and a refusal then stands", async () => {
+    const run = await askedRun("other-rules");
+    await press(run);
+    expect((await sweep(ALLOW, { end: "FLAGGED" })).outcomes).toEqual(["NEEDS_TEAM"]);
+    await database.pool.query("UPDATE identity.publish_request SET passed_copy_digest=$2 WHERE run_id=$1", [run.runId, "a".repeat(64)]);
+    await review(run, 1, "APPROVE");
+    expect((await sweep(BLOCK, { end: "FLAGGED", approved: () => true })).outcomes).toEqual(["ENDED REFUSED"]);
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+  }, 180_000);
+});
+
+describe("0284: a request here and a wait of the release before, both open", () => {
+  const ORIGIN = "https://app.debateai.test", CSRF = "c".repeat(43);
+  /** The owner's own requests through the routes, over the shipped stores. */
+  const site = (run: Run) => {
+    const application = { withContentLease: async (_run: string, use: () => Promise<unknown>) => use(), readRunAnswer: async () => run.answer } as unknown as AskApplication;
+    const api = buildApi({ application, sessions: { authenticate: async () => sessionOf(run.sessionId), verifyCsrf: () => true } as never, publications: applicationOn(request),
+      publishRequests: requestsOn(request), publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(request)), allowedOrigin: ORIGIN });
+    const headers = { cookie: `${SESSION_COOKIE_NAME}=${ownerToken}; ${CSRF_COOKIE_NAME}=${CSRF}`, origin: ORIGIN, "x-csrf-token": CSRF };
+    const call = (method: "GET" | "POST", what: string) => inAccountRequest(ownerToken, () => api.inject({ method, url: `/v1/runs/${run.runId}/${what}`, headers, ...(method === "POST" ? { payload: {} } : {}) }));
+    return { stop: async () => (await call("POST", "publish-wait/cancel")).json(), visibility: async () => RunVisibilitySchema.parse((await call("GET", "visibility")).json()).publish_wait };
+  };
+  /** The press as the release before keeps it: it knows nothing of a request here. */
+  const pressBefore = async (run: Run) => {
+    const grant = await grantFor(run);
+    const publicCopyDigest = (await inAccountRequest(ownerToken, () => applicationOn(request).publicCopyDigest({ ...askOf(run), answer: run.answer, source: SOURCE })))!;
+    return inAccountRequest(ownerToken, () => new PostgresPublishWaitRepository(request).open({ runId: run.runId, userId: owner.userId, ownerRef: owner.ownerRef,
+      sessionId: run.sessionId, grantTokenHash: hashToken("step-up-grant", grant), answerId: run.answer.answer_id, answerVersion: 1, publicCopyDigest }));
+  };
+  const waitOf = async (run: Run) => (await database.pool.query("SELECT outcome FROM identity.publish_wait WHERE run_id=$1", [run.runId])).rows[0]?.outcome as string | null | undefined;
+
+  it("Stop stops both", async () => {
+    const run = await askedRun("both-open");
+    expect(await press(run)).toBe("ASKED");
+    expect(await pressBefore(run)).toBe("WAITING");
+    expect(await site(run).stop()).toEqual({ state: "CANCELLED" });
+    expect([(await rowOf(run.runId))!.stage, await waitOf(run)]).toEqual(["STOPPED", "CANCELLED"]);
+    expect(await site(run).stop()).toEqual({ state: "NOT_WAITING" });
+  }, 180_000);
+
+  it("the request here gives way to the newer press there, so a Stop there stops everything", async () => {
+    const [stopped, open] = [await askedRun("stopped-there"), await askedRun("open-there")];
+    for (const run of [stopped, open]) { expect(await press(run)).toBe("ASKED"); expect(await pressBefore(run)).toBe("WAITING"); }
+    await inAccountRequest(ownerToken, () => new PostgresPublishWaitRepository(request).cancel(owner.ownerRef, stopped.runId));
+    expect(await sweep(ALLOW)).toEqual({ outcomes: [], judgeCalls: 0 });
+    for (const run of [stopped, open]) {
+      expect(await told(run)).toEqual({ state: "NONE" });
+      expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+    }
+    expect([await waitOf(stopped), await waitOf(open), await site(open).visibility()]).toEqual(["CANCELLED", null, { state: "WAITING" }]);
+    await site(open).stop();
+  }, 180_000);
+
+  it("a press there between this one's checks and its publish holds it back", async () => {
+    const run = await askedRun("pressed-meanwhile");
+    await press(run);
+    expect((await sweep(ALLOW, { beforePublish: async () => { await pressBefore(run); } })).outcomes).toEqual(["NOT_TAKEN"]);
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+    await site(run).stop();
+  }, 180_000);
+
+  it("an open wait is told beside a request that ended before it", async () => {
+    const run = await askedRun("ended-here");
+    await press(run);
+    expect((await sweep(BLOCK)).outcomes).toEqual(["ENDED REFUSED"]);
+    expect(await pressBefore(run)).toBe("WAITING");
+    expect(await site(run).visibility()).toEqual({ state: "WAITING" });
+    expect(await site(run).stop()).toEqual({ state: "CANCELLED" });
   }, 180_000);
 });
 

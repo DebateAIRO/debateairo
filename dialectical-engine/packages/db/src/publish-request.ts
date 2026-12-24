@@ -13,11 +13,11 @@ import type { CryptoEnvelope } from "@debateai/crypto";
  */
 type Executor = Pick<Pool, "query"> | PoolClient;
 
-/** How far a request is. PREPARING_VERSION, NEEDS_ANSWER and KEPT_PRIVATE belong to a cleaned version the person is asked about; nothing writes them yet. */
-export type PublishRequestStage = "CHECKING" | "WAITING_FOR_AIS" | "PREPARING_VERSION" | "NEEDS_ANSWER" | "NEEDS_TEAM" | "WITH_TEAM" | "PUBLIC"
+/** How far a request is. WAITING_FOR_SITE: the site itself keeps failing, and no AI is missing. PREPARING_VERSION, NEEDS_ANSWER and KEPT_PRIVATE belong to a cleaned version the person is asked about; nothing writes them yet. */
+export type PublishRequestStage = "CHECKING" | "WAITING_FOR_AIS" | "WAITING_FOR_SITE" | "PREPARING_VERSION" | "NEEDS_ANSWER" | "NEEDS_TEAM" | "WITH_TEAM" | "PUBLIC"
   | "KEPT_PRIVATE" | "STOPPED" | "ENDED";
 export type PublishRequestReason = "REFUSED" | "TEAM_REFUSED" | "ANSWER_CHANGED" | "PEN_NAME_CHANGED" | "PASSKEY_REMOVED" | "ACCOUNT_RECOVERED"
-  | "ACCOUNT_CLOSING" | "ACCOUNT_LOCKED" | "REMOVED" | "DELETED" | "NOT_ALLOWED";
+  | "ACCOUNT_CLOSING" | "ACCOUNT_LOCKED" | "REMOVED" | "DELETED" | "NOT_ALLOWED" | "NOT_CHECKED";
 /** The debate's latest request as its owner's page reads it. `next_try_at`: only while it waits for the AIs and nobody tries it now. */
 export type PublishRequestRead = Readonly<{
   stage: PublishRequestStage; asked_at: string; stage_since: string; next_try_at: string | null; reason: PublishRequestReason | null;
@@ -33,9 +33,11 @@ export type PublishRequestTry = Readonly<{
   passedCopyDigest: string | null; passedCalls: readonly string[];
   /** Which try in a row this is, from 1: the count begins again once a check answered. */
   tries: number;
+  /** The tries before this one in which an AI answered and nothing usable came of it; never set back while the request is open. */
+  uselessAnswers: number;
 }>;
-/** How a try ended, other than by publishing. */
-export type PublishRequestResult = Readonly<{ stage: "WAITING_FOR_AIS" }> | Readonly<{ stage: "NEEDS_TEAM"; reviewOrigin: number }>
+/** How a try ended, other than by publishing. CHECKING: an AI answered and nothing usable came of it, which is counted. */
+export type PublishRequestResult = Readonly<{ stage: "WAITING_FOR_AIS" | "WAITING_FOR_SITE" | "CHECKING" }> | Readonly<{ stage: "NEEDS_TEAM"; reviewOrigin: number }>
   | Readonly<{ stage: "ENDED"; reason: "REFUSED"; statement: unknown }>
   | Readonly<{ stage: "ENDED"; reason: Exclude<PublishRequestReason, "REFUSED"> }>;
 
@@ -87,12 +89,13 @@ export class PostgresPublishRequestRepository {
   /** Null: not due, over, or another server tries it. */
   async takeTry(runId: string, seconds: number): Promise<PublishRequestTry | null> {
     const taken = (await this.pool.query<{ taken: { outcome: "TAKEN" | "NOT_DUE" | "NOT_OPEN" | "ENDED"; claim_id: string; owner_ref: string; user_id: string;
-      answer_id: string; answer_version: number; public_copy_digest: string; passed_copy_digest: string | null; passed_calls: string[]; tries: number } }>(
+      answer_id: string; answer_version: number; public_copy_digest: string; passed_copy_digest: string | null; passed_calls: string[]; tries: number;
+      useless_answers: number } }>(
       "SELECT identity.take_publish_request_try($1,$2) AS taken", [runId, seconds])).rows[0]!.taken;
     return taken.outcome !== "TAKEN" ? null : Object.freeze({
       claimId: taken.claim_id, runId, ownerRef: taken.owner_ref, userId: taken.user_id, answerId: taken.answer_id, answerVersion: taken.answer_version,
       publicCopyDigest: taken.public_copy_digest, passedCopyDigest: taken.passed_copy_digest, passedCalls: Object.freeze([...taken.passed_calls]),
-      tries: taken.tries
+      tries: taken.tries, uselessAnswers: taken.useless_answers
     });
   }
 

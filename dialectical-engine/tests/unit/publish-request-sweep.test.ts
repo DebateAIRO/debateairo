@@ -9,7 +9,7 @@ import type { PublishRequestResult, PublishRequestTry } from "@debateai/db";
 import { createPublicationContentCheck, judgeParts, passedCopyKeyOf, PublicationJudgeFailure, type PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
 import { ownCheckCalls } from "../../apps/api/src/publication-check/own-calls.js";
 import {
-  createPublishRequestSweep, olderWaitOf, publishRequestStateOf, type PublishRequestSweepDeps, type PublishTryHands, type RequestedPublishOutcome
+  createPublishRequestSweep, olderWaitOf, PUBLISH_REQUEST_NOT_CHECKED, PUBLISH_REQUEST_STUCK, publishRequestStateOf, type PublishRequestSweepDeps, type PublishTryHands, type RequestedPublishOutcome
 } from "../../apps/api/src/publish-request.js";
 import { createPublishRequestTry, type PublishRequestTryDeps } from "../../apps/api/src/publish-request-try.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
@@ -128,20 +128,37 @@ describe("an answer once given is not asked for again", () => {
     expect([result.outcome, again.asked.length, records.length]).toEqual(["ALLOW", 0, 1]);
     expect(passedCopyKeyOf("a")).not.toBe(passedCopyKeyOf("b"));
   });
+
+  it("what passed under one version of the rules does not stand under another, the whole copy and each call", async () => {
+    const kept = new Set<string>();
+    await judgeParts({ judge: judge([]), deadlineMs: 60_000, allowed: (key) => kept.add(key) }, PARTS);
+    vi.resetModules();
+    vi.doMock("../../apps/api/src/publication-check/policy.js", async (original) =>
+      ({ ...await original<typeof import("../../apps/api/src/publication-check/policy.js")>(), PUBLICATION_CHECK_POLICY_VERSION: "other-rules" }));
+    try {
+      const later = await import("../../apps/api/src/publication-check/check.js");
+      const asked = judge([]);
+      await later.judgeParts({ judge: asked, deadlineMs: 60_000, allowedBefore: kept }, PARTS);
+      expect([asked.asked.length, later.passedCopyKeyOf("a") === passedCopyKeyOf("a")]).toEqual([PARTS.length, false]);
+    } finally {
+      vi.doUnmock("../../apps/api/src/publication-check/policy.js");
+      vi.resetModules();
+    }
+  });
 });
 
 const RUN = "11111111-1111-4111-8111-111111111111";
 const tryOf = (runId: string, tries = 1): PublishRequestTry => ({ claimId: `claim-${runId}`, runId, ownerRef: "o", userId: "u", answerId: "a", answerVersion: 1,
-  publicCopyDigest: "0".repeat(64), passedCopyDigest: null, passedCalls: [], tries });
+  publicCopyDigest: "0".repeat(64), passedCopyDigest: null, passedCalls: [], tries, uselessAnswers: 0 });
 
 /** A store of due requests: each is due until it is taken. */
-function store(due: string[], tries = 1) {
+function store(due: string[], tries = 1, uselessAnswers = 0) {
   const log: unknown[] = [];
   let live = true;
   const requests: PublishRequestSweepDeps["requests"] = {
     settle: async () => { log.push("settle"); return 0; },
     readDue: async () => [...due],
-    takeTry: async (runId) => { const at = due.indexOf(runId); if (at < 0) return null; due.splice(at, 1); return tryOf(runId, tries); },
+    takeTry: async (runId) => { const at = due.indexOf(runId); if (at < 0) return null; due.splice(at, 1); return { ...tryOf(runId, tries), uselessAnswers }; },
     holdTry: async (_runId, _claim, seconds) => { log.push(["hold", seconds]); return live; },
     keepChecks: async (_runId, _claim, kept) => { log.push(["keep", kept.passedCopyDigest, [...kept.passedCalls]]); return live; },
     record: async (_runId, _claim, result: PublishRequestResult) => { log.push(["record", result]); return "RECORDED"; }
@@ -169,15 +186,45 @@ describe("the sweep", () => {
     expect(s.log.filter((line) => Array.isArray(line))).toEqual(written === null ? [] : [["record", written]]);
   });
 
-  it("the site's own failure is not told as busy AIs until it has happened three times in a row; it lets go of its claim soon", async () => {
-    for (const tries of [1, 2]) {
+  it("the site's own failure is told as its own, and to the team once, from the third in a row; before that it lets go of its claim and says nothing", async () => {
+    // After an evening without AIs too: only the failures of its own count.
+    const s = store([], 12);
+    const told: unknown[] = [];
+    let failing = true;
+    const sweep = createPublishRequestSweep({ requests: s.requests, tellTeam: (...alarm) => { told.push(alarm); }, publishOne: async () => {
+      if (failing) throw new Error("no database");
+      return { kind: "WAITING_FOR_AIS" };
+    } });
+    const pass = async () => { s.log.length = 0; s.due.push(RUN); sweep.wake(); await sweep.idle(); return s.log.filter((line) => Array.isArray(line)); };
+    const [nothing, ours] = [[["hold", 30]], [["record", { stage: "WAITING_FOR_SITE" }]]];
+    expect([await pass(), await pass(), await pass(), await pass()]).toEqual([nothing, nothing, ours, ours]);
+    expect(told).toEqual([[PUBLISH_REQUEST_STUCK, { runId: RUN, tries: 12 }]]);
+    failing = false;
+    await pass();
+    failing = true;
+    expect(await pass()).toEqual(nothing);
+  });
+
+  it("the debate's own check that has still not answered at the third try is an AI that is missing", async () => {
+    for (const [tries, written] of [[2, ["hold", 30]], [3, ["record", { stage: "WAITING_FOR_AIS" }]]] as const) {
       const s = store([RUN], tries);
-      await run(s, async () => { throw new Error("no database"); });
-      expect(s.log.filter((line) => Array.isArray(line))).toEqual([["hold", 30]]);
+      await run(s, async () => ({ kind: "LATER", ours: false }));
+      expect(s.log.filter((line) => Array.isArray(line))).toEqual([written]);
     }
-    const third = store([RUN], 3);
-    await run(third, async () => { throw new Error("no database"); });
-    expect(third.log.at(-2)).toEqual(["record", { stage: "WAITING_FOR_AIS" }]);
+  });
+
+  it("counts a try whose AI answered to no use, and ends at the eighth, telling the team; a request stopped meanwhile tells nobody", async () => {
+    for (const [before, written, alarms] of [[0, { stage: "CHECKING" }, []], [6, { stage: "CHECKING" }, []],
+      [7, { stage: "ENDED", reason: "NOT_CHECKED" }, [[PUBLISH_REQUEST_NOT_CHECKED, { runId: RUN, tries: 8 }]]]] as const) {
+      const s = store([RUN], 30, before);
+      const told: unknown[] = [];
+      await run(s, async () => ({ kind: "NO_USABLE_ANSWER" }), { tellTeam: (...alarm) => { told.push(alarm); } });
+      expect([s.log.filter((line) => Array.isArray(line)), told]).toEqual([[["record", written]], alarms]);
+    }
+    const stopped = store([RUN], 30, 7);
+    const told: unknown[] = [];
+    await run({ ...stopped, requests: { ...stopped.requests, record: async () => "NOT_TAKEN" } }, async () => ({ kind: "NO_USABLE_ANSWER" }), { tellTeam: (...alarm) => { told.push(alarm); } });
+    expect(told).toEqual([]);
   });
 
   it("keeps each allowed answer as it comes, in order, and before the end is written", async () => {
@@ -267,6 +314,62 @@ describe("one try's two checks", () => {
   });
 });
 
+describe("an AI that replied, or did not", () => {
+  const refusal = (answered: boolean) => new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED", true, true, false, false, answered);
+  /** One try over a check that asks its AIs once each, and a publish path that only runs the two checks. */
+  async function tried(judge: PublicationJudgePort, end: SynthesisCheckPort, backups: readonly PublicationJudgePort[] = []) {
+    const attempt = createPublishRequestTry({
+      publications: { publishRequestedDebate: async (input) => {
+        const decided = await input.endCheck.decide({ runId: RUN, answer: { answer_id: "a", answer_version: 1 } as never,
+          contentLease: { run: (use) => use(), readAnswer: async () => null }, startedAt: new Date() });
+        if (decided !== "PROCEED") return { kind: "WAITING_FOR_AIS" };
+        const checked = await input.contentCheck.check({ runId: RUN, snapshot: {} as never });
+        return checked.outcome === "ALLOW" ? { kind: "PUBLISHED" } : { kind: "WAITING_FOR_AIS" };
+      } }, requests: {} as never, gates: null, judge: () => judge, backupJudges: backups,
+      contentCheck: ({ judge: first, backups: next, allowed }) => ({ check: async () =>
+        (await judgeParts({ judge: first(), backups: next, deadlineMs: 60_000, maxConcurrentCalls: 1, allowed }, PARTS)).result }),
+      endGate: { repository: { ownerRefOfRun: async () => "o", readInFlightAttempts: async () => [], startPublishAttempt: async () => ({ attemptId: "x" }),
+        insertResult: async ({ outcome }: { outcome: { verdict: string } }) => { stored = outcome; },
+        readRecords: async () => stored === undefined || stored.verdict === "UNAVAILABLE" ? [] : [{ final: true, synthesisOriginVersion: 1, answerVersion: 1, checkedAt: new Date(), outcome: stored }] } as never,
+      readAnswerVersions: async () => new Map([[1, "text"]]), approvalCovers: async () => false,
+      check: { port: () => end, deadlineMs: 60_000, recordSpend: async () => undefined, priceOf: () => ({ inputUsdPerM: 1, outputUsdPerM: 1 }), clock: () => new Date(), log: () => undefined },
+      deadlineMs: 60_000, clock: () => new Date(), sleep: async () => undefined },
+      stateOf: async () => "SHOW", withContentLease: (_run, use) => use(), readAnswer: async () => null
+    });
+    let stored: { verdict: string } | undefined;
+    return (await attempt(tryOf(RUN), { stillMine: () => true, allowedBefore: new Set(), allowed: () => undefined, keepPassed: async () => undefined })).kind;
+  }
+  const judging = (answer: (at: number) => string | Error): PublicationJudgePort => {
+    let at = 0;
+    return { providerRef: "anthropic", modelId: HAIKU, async complete({ packet }) {
+      const said = answer(at++);
+      if (said instanceof Error) throw said;
+      return { text: bindJudgeAnswer(said, packet) };
+    } };
+  };
+  const ending = (said: string | Error): SynthesisCheckPort => ({ providerRef: "anthropic", modelId: HAIKU, async complete({ packet }) {
+    if (said instanceof Error) throw said;
+    return { text: bindJudgeAnswer(said, packet) };
+  } });
+  const CLEAR = JSON.stringify({ verdict: "CLEAR", categories: [] });
+
+  it.each<readonly [string, PublicationJudgePort, SynthesisCheckPort, string]>([
+    ["replies that cannot be read", judging(() => "no"), ending(CLEAR), "NO_USABLE_ANSWER"],
+    ["an AI that declines", judging(() => refusal(true)), ending(CLEAR), "NO_USABLE_ANSWER"],
+    ["an end-of-debate check whose replies cannot be read", judging(() => ALLOW), ending("no"), "NO_USABLE_ANSWER"],
+    ["an end-of-debate check whose AI declines", judging(() => ALLOW), ending(new SynthesisCheckFailure("TRANSPORT_FAILED", true, true, true, false, false, true)), "NO_USABLE_ANSWER"],
+    ["no reply at all", judging(() => refusal(false)), ending(CLEAR), "WAITING_FOR_AIS"],
+    ["an end-of-debate check with no reply", judging(() => ALLOW), ending(new SynthesisCheckFailure("TRANSPORT_FAILED", true, true)), "WAITING_FOR_AIS"],
+    ["one part more that passed, beside a reply that cannot be read", judging((at) => at === 0 ? ALLOW : "no"), ending(CLEAR), "WAITING_FOR_AIS"],
+    ["answers", judging(() => ALLOW), ending(CLEAR), "PUBLISHED"]
+  ])("%s", async (_what, judge, end, kind) => { expect(await tried(judge, end)).toBe(kind); });
+
+  it("a backup's useless reply counts as the first AI's does", async () => {
+    expect(await tried(judging(() => new PublicationJudgeFailure("JUDGE_TRANSPORT_FAILED", true)), ending(CLEAR),
+      [{ ...judging(() => "no"), providerRef: "deepinfra", modelId: GLM }])).toBe("NO_USABLE_ANSWER");
+  });
+});
+
 describe("what the pages are told", () => {
   const read = { asked_at: "2026-12-23T10:00:00Z", stage_since: "2026-12-23T10:00:00Z", next_try_at: null, reason: null, statement: null, publication_ref: null };
   const statement = { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
@@ -274,6 +377,7 @@ describe("what the pages are told", () => {
     const rows = [
       [null, { state: "NONE" }, null], [{ stage: "CHECKING" }, { state: "CHECKING" }, "WAITING"],
       [{ stage: "WAITING_FOR_AIS", next_try_at: "2026-12-23T10:04:00+00:00" }, { state: "WAITING_FOR_AIS", next_try_at: "2026-12-23T10:04:00.000Z" }, "WAITING"],
+      [{ stage: "WAITING_FOR_SITE" }, { state: "WAITING_FOR_SITE" }, "WAITING"], [{ stage: "ENDED", reason: "NOT_CHECKED" }, { state: "ENDED", reason: "NOT_CHECKED" }, "NOT_CHECKED"],
       [{ stage: "NEEDS_TEAM" }, { state: "NEEDS_TEAM" }, "APPROVAL_REQUIRED"], [{ stage: "WITH_TEAM" }, { state: "WITH_TEAM" }, "WAITING"],
       [{ stage: "PUBLIC", publication_ref: RUN }, { state: "PUBLIC", public_ref: RUN }, null], [{ stage: "STOPPED" }, { state: "NONE" }, null],
       [{ stage: "ENDED", reason: "REFUSED", statement }, { state: "ENDED", reason: "REFUSED", statement }, "REFUSED"],

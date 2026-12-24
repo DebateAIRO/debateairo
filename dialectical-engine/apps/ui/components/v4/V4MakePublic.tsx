@@ -341,8 +341,8 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
 
   const none = asked === null || asked.state === "NONE";
   const isOpen = isOpenRequest(asked);
-  /** A wait of the release before, with no press kept since. */
-  const waiting = none && wait?.state === "WAITING";
+  /** A wait of the release before, with no press open since. */
+  const waiting = !isOpen && wait?.state === "WAITING";
 
   /** Shows where a kept press stands; an end that takes the debate elsewhere is handed to the page. */
   const show = (now: PublishRequestState): void => {
@@ -523,7 +523,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   // How the latest press ended without publishing, while no newer one says more; its reasons open as a press's answer would.
   const quiet = !checking && last === null;
   const ended = none && wait !== null && wait.state !== "WAITING" && quiet ? wait : null;
-  const endedRequest = asked?.state === "ENDED" && quiet ? asked : null;
+  const endedRequest = asked?.state === "ENDED" && quiet && !waiting ? asked : null;
   const refusedWith = ended?.state === "REFUSED" ? ended.statement : endedRequest?.statement;
   const endedAnswer: Answer | null = refusedWith !== undefined ? { kind: "REFUSED", statement: refusedWith }
     : ended?.state === "APPROVAL_REQUIRED" || endedRequest?.reason === "TEAM_REFUSED" ? { kind: "APPROVAL" } : null;

@@ -5527,7 +5527,8 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
   - the press and the owner's own reads (`debateai_billing_runtime`, inside the owner's request): `core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)`,
     `identity.read_own_publish_request(uuid,uuid)`, `identity.mark_publish_request_seen(uuid,uuid)`, `identity.read_own_publish_requests(uuid,uuid[])`,
     `identity.cancel_publish_request(uuid,uuid)`;
-  - the sweep (`debateai_rls_all_accounts`): `identity.settle_publish_requests(integer)` moves what needs no AI,
+  - the sweep (`debateai_rls_all_accounts`): `identity.settle_publish_requests(integer)` moves what needs no AI (the tries whose AI answers
+    could not be used are counted in the row, and the API ends the request at the eighth),
     `identity.read_publish_requests_due(integer)`, `identity.take_publish_request_try(uuid,integer)`, `identity.hold_publish_request_try(uuid,uuid,integer)`,
     `identity.keep_publish_request_checks(uuid,uuid,text,text[])`, `identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer)`,
     `core.prepare_requested_publication(uuid,uuid,uuid)`, `core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)`;
@@ -5548,8 +5549,8 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
 - The table and the `identity` functions take 0115's export owner, as 0237's do; the three `core` functions and the review's read keep the
   migrator.
 - Beside 0237: its table and functions stay, the waits open there are finished by their own sweep, and a debate with an open wait there takes
-  no request here. The release before never reads this table; a request it leaves unfinished waits for this release, and one whose debate
-  it published meanwhile is found public.
+  no request here. The release before never reads this table; a request it leaves unfinished waits for this release, one whose debate it
+  published meanwhile is found public, and one whose debate its owner pressed there meanwhile gives way to that newer press, open or over.
 - The stages `PREPARING_VERSION`, `NEEDS_ANSWER` and `KEPT_PRIVATE` are named in the table's check and written by no function of this step.
 - Its behaviour on real rows: `tests/integration/publish-requests-0284.test.ts`.
 

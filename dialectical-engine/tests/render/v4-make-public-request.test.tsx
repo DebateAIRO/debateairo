@@ -203,6 +203,8 @@ describe("where it stands, whenever the page is opened", () => {
       [{ state: "CHECKING" }, words("waiting"), words("checking")],
       [{ state: "WAITING_FOR_AIS", next_try_at: new Date(Date.now() + 230_000).toISOString() }, words("waiting"), words("busyFor").replace("{minutes}", "4")],
       [{ state: "WAITING_FOR_AIS", next_try_at: null }, words("waiting"), words("busy")],
+      // Our own failure has no sentence: the mark alone, and not a word of busy AIs.
+      [{ state: "WAITING_FOR_SITE" }, words("waiting"), ""],
       [{ state: "NEEDS_TEAM" }, words("waiting"), words("marked")],
       [{ state: "WITH_TEAM" }, words("withTeam"), words("withTeamLine")]
     ] as const) {
@@ -293,17 +295,26 @@ describe("how it ended", () => {
   it("each reason that has a sentence says it, and Make public is offered again; the others say nothing untrue", async () => {
     const spoken: string[] = [];
     for (const reason of PublishRequestEndReasonSchema.options) {
-      if (reason === "REFUSED" || reason === "REMOVED") continue;
+      if (reason === "REFUSED") continue;
       scene.kept = { state: "ENDED", reason };
       await mountMap(1600);
       const line = where();
       if (line !== "") spoken.push(reason);
-      expect(line).toBe(reason === "PEN_NAME_CHANGED" ? words(`ended.${reason}`).replace("{name}", "CobaltFalcon4821") : words(`ended.${reason}`) ?? "");
+      expect(line).toBe(reason === "PEN_NAME_CHANGED" ? words(`ended.${reason}`).replace("{name}", "CobaltFalcon4821")
+        : reason === "NOT_CHECKED" ? CATALOG["v4.makePublic.waitEnded.NOT_CHECKED"] : reason === "REMOVED" ? CATALOG["v4.makePublic.removed"] : words(`ended.${reason}`) ?? "");
       expect(line).not.toMatch(/undefined|v4\.|\{/u);
       expect(at("open"), reason).not.toBeNull();
       await unmountMap();
     }
-    expect(spoken).toEqual(["ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "DELETED"]);
+    expect(spoken).toEqual(["ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "REMOVED", "DELETED", "NOT_CHECKED"]);
+  });
+
+  it("a wait the release before opened after it ended is what the page shows, and it can be stopped", async () => {
+    scene.kept = { state: "ENDED", reason: "ANSWER_CHANGED" };
+    scene.visibility = { ...OFFERED, publish_wait: { state: "WAITING" } };
+    await mountMap(1600);
+    expect(flat(mark())).toContain(CATALOG["v4.makePublic.waiting"]);
+    expect([where(), at("open"), at("stop") !== null]).toEqual(["", null, true]);
   });
 
   it("a refusal keeps its reasons, however often the page is opened; the team's refusal opens the team's words", async () => {

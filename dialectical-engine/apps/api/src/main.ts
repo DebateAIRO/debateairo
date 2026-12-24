@@ -127,7 +127,7 @@ import { PostgresReportMailSweepRepository, PostgresReportMailWishRepository } f
 // by tools/orphan-audit; the module's state is process-global, so this instance routes the same pools).
 import { assertAccountContextLogins, attestEveryRoute, onOwnConnections } from "../../../packages/db/src/account-context.js";
 import { WorkItemRepository } from "@debateai/battery";
-import { setTeamAlarmSink, TypedDomainError, type StaffContext } from "@debateai/kernel";
+import { setTeamAlarmSink, teamAlarm, TypedDomainError, type StaffContext } from "@debateai/kernel";
 import { readDeploymentMakerCapability } from "@debateai/critique";
 import {
   assertBillingReady,
@@ -2986,7 +2986,7 @@ if (publications !== undefined) {
   const publishRequests = new PostgresPublishRequestRepository(pool);
   publishRequestSweep = createPublishRequestSweep({
     requests: publishRequests, current: () => releaseWatcher.ownIsCurrent(),
-    log: (event, detail) => { console.error(JSON.stringify({ event, ...detail })); },
+    log: (event, detail) => { console.error(JSON.stringify({ event, ...detail })); }, tellTeam: teamAlarm,
     publishOne: createPublishRequestTry({
       publications, requests: publishRequests, gates: startGates,
       judge: publicationJudgeSwitch.current, backupJudges: publicationBackupJudges,

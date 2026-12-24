@@ -18,7 +18,7 @@ export const LOOK_EVERY_MS = 15_000;
 const SEND_AGAIN_MS = [2_000, 4_000, 8_000] as const;
 
 export const isOpenRequest = (state: PublishRequestState | null): boolean =>
-  state !== null && ["CHECKING", "WAITING_FOR_AIS", "NEEDS_TEAM", "WITH_TEAM"].includes(state.state);
+  state !== null && ["CHECKING", "WAITING_FOR_AIS", "WAITING_FOR_SITE", "NEEDS_TEAM", "WITH_TEAM"].includes(state.state);
 
 /** `asked` null: this server keeps no requests, or did not answer; `reached` false: nothing answered at all. */
 export type RequestRead = Readonly<{ asked: PublishRequestState | null; reached: boolean }>;
@@ -92,8 +92,11 @@ export function useRequestLooks({ runId, active, since, look }: Readonly<{ runId
   useLiveChanges(active ? { runId, readAt } : null, () => again.current());
 }
 
-/** What an open request says beside its mark. The minutes are said only when they are known and are more than one. */
-export function openRequestWords(state: PublishRequestState, catalog: MessageCatalog, now: number): Readonly<{ mark: string; line: string }> | null {
+/**
+ * What an open request says beside its mark. The minutes are said only when they are known and are more than one. While the site itself
+ * fails there is no sentence for it, so the mark stands alone: the AIs are not busy, and nothing is being checked.
+ */
+export function openRequestWords(state: PublishRequestState, catalog: MessageCatalog, now: number): Readonly<{ mark: string; line: string | null }> | null {
   const mark = t(catalog, state.state === "WITH_TEAM" ? "v4.publishRequest.withTeam" : "v4.publishRequest.waiting");
   switch (state.state) {
     case "CHECKING": return { mark, line: t(catalog, "v4.publishRequest.checking") };
@@ -101,6 +104,7 @@ export function openRequestWords(state: PublishRequestState, catalog: MessageCat
       const minutes = state.next_try_at === null ? 0 : Math.ceil((Date.parse(state.next_try_at) - now) / 60_000);
       return { mark, line: minutes > 1 ? t(catalog, "v4.publishRequest.busyFor", { minutes: String(minutes) }) : t(catalog, "v4.publishRequest.busy") };
     }
+    case "WAITING_FOR_SITE": return { mark, line: null };
     case "NEEDS_TEAM": return { mark, line: t(catalog, "v4.publishRequest.marked") };
     case "WITH_TEAM": return { mark, line: t(catalog, "v4.publishRequest.withTeamLine") };
     default: return null;
@@ -111,8 +115,9 @@ const ENDED_WORDS = ["ANSWER_CHANGED", "PASSKEY_REMOVED", "ACCOUNT_RECOVERED", "
 /** Why the latest one ended without publishing, in the sentences there are; null where there is none, so nothing untrue is said. */
 export function endedRequestWords(state: PublishRequestState | null, catalog: MessageCatalog, penName: string | null): string | null {
   if (state?.state !== "ENDED") return null;
-  // The older wait's sentence for the same ending: one of the checks did not allow it.
-  if (state.reason === "REFUSED") return t(catalog, "v4.makePublic.waitEnded.REFUSED");
+  // The older wait's sentence for the same ending: one of the checks did not allow it, or none could be finished.
+  if (state.reason === "REFUSED" || state.reason === "NOT_CHECKED") return t(catalog, `v4.makePublic.waitEnded.${state.reason}`);
+  if (state.reason === "REMOVED") return t(catalog, "v4.makePublic.removed");
   if (state.reason === "PEN_NAME_CHANGED") return penName === null ? null : t(catalog, "v4.publishRequest.ended.PEN_NAME_CHANGED", { name: penName });
   return (ENDED_WORDS as readonly string[]).includes(state.reason) ? t(catalog, `v4.publishRequest.ended.${state.reason}`) : null;
 }

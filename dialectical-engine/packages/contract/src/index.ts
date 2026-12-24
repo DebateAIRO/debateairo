@@ -1806,23 +1806,24 @@ export type PublishWaitCancelled = z.infer<typeof PublishWaitCancelledSchema>;
 /**
  * Why a Make public that the site kept ended without the debate going public: a check refused it (with the statement), the team refused it,
  * what would go public is no longer what the person agreed to, the account's safety changed since the press (a passkey removed, a password
- * reset or the account recovered, closing, or locked), the end-of-debate check removed the debate, the person deleted it, or it is not one
- * that may be published any more.
+ * reset or the account recovered, closing, or locked), the end-of-debate check removed the debate, the person deleted it, it is not one
+ * that may be published any more, or the AIs that check it answered again and again and never with an answer that could be used (NOT_CHECKED).
  */
 export const PublishRequestEndReasonSchema = z.enum(["REFUSED", "TEAM_REFUSED", "ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED",
-  "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED", "REMOVED", "DELETED", "NOT_ALLOWED"]);
+  "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED", "REMOVED", "DELETED", "NOT_ALLOWED", "NOT_CHECKED"]);
 export type PublishRequestEndReason = z.infer<typeof PublishRequestEndReasonSchema>;
 /**
  * GET /v1/runs/{id}/publish-request, to the debate's owner alone: where their latest Make public stands. The press is kept by the site and
  * carried to its end by itself (migration 0284), so this is all a page needs to say it truly, whenever it is opened.
  * NONE: nothing was asked, or the person stopped it. CHECKING: the checks run or are about to. WAITING_FOR_AIS: no AI answered;
- * `next_try_at` is the next try, null while one is running. NEEDS_TEAM: a check marked it, so a person on the team must read it once the
+ * `next_try_at` is the next try, null while one is running. WAITING_FOR_SITE: the site itself keeps failing; it goes on trying. NEEDS_TEAM: a check marked it, so a person on the team must read it once the
  * owner asks (POST /v1/runs/{id}/publication-review). WITH_TEAM: they asked. PUBLIC and ENDED: it is over.
  */
 export const PublishRequestStateSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("NONE") }).strict(),
   z.object({ state: z.literal("CHECKING") }).strict(),
   z.object({ state: z.literal("WAITING_FOR_AIS"), next_try_at: z.iso.datetime({ offset: true }).nullable() }).strict(),
+  z.object({ state: z.literal("WAITING_FOR_SITE") }).strict(),
   z.object({ state: z.literal("NEEDS_TEAM") }).strict(),
   z.object({ state: z.literal("WITH_TEAM") }).strict(),
   z.object({ state: z.literal("PUBLIC"), public_ref: z.uuid() }).strict(),

@@ -16,9 +16,10 @@ export class PublicationJudgeFailure extends Error {
    * `slotsFull`: the gate's slots stayed full for its whole slot wait (gate-transport.ts gateSlotsFull): with a backup, the call
    * goes to the backup at once instead of to this AI a second time.
    * `notSent`: the call never left (own-calls.ts), so it is not counted as one that was made.
+   * `answered`: the AI did reply, and the call was paid, but the reply is no answer (it declined, was cut off or was empty).
    */
   constructor(override readonly cause: JudgeFailureCause, readonly refused = false, readonly noBackup = false, readonly slotsFull = false,
-    readonly notSent = false) {
+    readonly notSent = false, readonly answered = false) {
     super(cause);
     this.name = "PublicationJudgeFailure";
   }

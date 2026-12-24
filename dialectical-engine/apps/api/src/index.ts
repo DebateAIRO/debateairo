@@ -6585,7 +6585,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
     const [waitMarks, requestMarks] = await Promise.all([marksOf(options.publishWaits), marksOf(options.publishRequests)]);
     const waitPart = (runRef: string) => {
-      const mark = requestMarks.get(runRef.toLowerCase()) ?? waitMarks.get(runRef.toLowerCase());
+      const marks = [requestMarks.get(runRef.toLowerCase()), waitMarks.get(runRef.toLowerCase())];
+      // One that is still open is what happens now, whatever the other kind ended as.
+      const mark = marks.includes("WAITING") ? "WAITING" : marks[0] ?? marks[1];
       return mark === undefined ? {} : { publish_wait: mark };
     };
     // Migration 0265: a run that is a dig of the person's private copy names the public debate it belongs to, so the list never draws it as
@@ -6955,13 +6957,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // Migration 0284: a press the site keeps is the debate's latest, so a page that knows only the older wait is told of it in those words.
       const asked = !told || options.publishRequests === undefined ? null
         : await options.publishRequests.readOwn({ runId, authenticated }).catch(() => null);
-      if (asked !== null && asked.state !== "NONE") {
+      const wait = !told || options.publishWaits === undefined || (asked !== null && asked.state !== "NONE" && asked.state !== "ENDED") ? null
+        : await options.publishWaits.readOwn({ runId, authenticated }).catch(() => null);
+      // A wait still open beside a press that ended is what happens now: it is told, and can be stopped.
+      if (asked !== null && asked.state !== "NONE" && wait?.state !== "WAITING") {
         const older = olderWaitOf(asked);
         if (older !== null && asked.state === "ENDED") await options.publishRequests?.markSeen({ runId, authenticated }).catch(() => undefined);
         return reply.send(RunVisibilitySchema.parse(older === null ? visibility : { ...visibility, publish_wait: older }));
       }
-      const wait = !told || options.publishWaits === undefined ? null
-        : await options.publishWaits.readOwn({ runId, authenticated }).catch(() => null);
       // An ending told here is no longer news on the owner's list. A mark that fails to be written leaves the list's mark as it was.
       if (wait !== null && wait.state !== "WAITING") await options.publishWaits?.markSeen({ runId, authenticated }).catch(() => undefined);
       return reply.send(RunVisibilitySchema.parse(wait === null ? visibility : { ...visibility, publish_wait: wait }));
@@ -7234,8 +7237,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (runId === null || authenticated === undefined || options.publishWaits === undefined) {
         return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       }
-      const stopped = await options.publishRequests?.cancel({ runId, authenticated });
-      const cancelled = stopped === "STOPPED" ? "CANCELLED" : await options.publishWaits.cancel({ runId, authenticated });
+      // Both kinds, always: after a switch back to the release before, which keeps only waits, a debate may have one of each open.
+      const stopped = [await options.publishRequests?.cancel({ runId, authenticated }), await options.publishWaits.cancel({ runId, authenticated })];
+      const cancelled = stopped.includes("STOPPED") || stopped.includes("CANCELLED") ? "CANCELLED" : "NOT_WAITING";
       return reply.header("Cache-Control", "no-store").send(PublishWaitCancelledSchema.parse({ state: cancelled }));
     }
   );

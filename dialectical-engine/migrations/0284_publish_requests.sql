@@ -3,21 +3,23 @@
 -- Plain words. A person presses Make public on their own finished debate and confirms it. The site keeps the request and answers at
 -- once; it then runs the checks and publishes by itself, however long the AIs are busy, whether the page is open, the server was
 -- restarted or the person signed out. Nothing is public while it goes on. It ends only with a reason: the debate is public, a check
--- refused it, the team refused it, what would go public is no longer what the person agreed to, the account's safety changed since the
--- press (a passkey removed, a password reset, an account recovered, closing or locked), or the person stopped it.
+-- refused it, the team refused it, no AI gave an answer that could be used, what would go public is no longer what the person agreed to,
+-- the account's safety changed since the press (a passkey removed, a password reset, an account recovered, closing or locked), or the person stopped it.
 --
 -- What is kept, one row per debate, the latest request only (identity.publish_request): the debate and its owner; the session that
 -- pressed, as a record and because the publication's own rows name one; the answer version, the digest of the public copy and the digest
 -- of the pen name the person agreed to; the account's two security numbers at the press; how far the request is; its unanswered tries in
--- a row and when the next may start; who is trying it now; the paid check's answer, so it is never bought twice; and how it ended. Ids,
+-- a row, those whose answers could not be used, and when the next may start; who is trying it now; the paid check's answer, so it is never bought twice; and how it ended. Ids,
 -- codes, digests and times: no question, answer or report text, and no name.
 --
 -- identity.publish_wait (0237) stays as it is: the waits already open there are finished by their own sweep, and the release before,
--- which reads and writes only that table, goes on as it did. A debate with an open wait there takes no request here.
+-- which reads and writes only that table, goes on as it did. A debate with an open wait there takes no request here. That release knows no
+-- request, so a person may press there while one is open here: that press is the newer one, and this request gives way to it.
 --
 -- How far a request is (stage):
 --   CHECKING             the checks are to run now, or are running.
 --   WAITING_FOR_AIS      a check found no AI that answers; it is tried again by itself at next_try_at.
+--   WAITING_FOR_SITE     the site itself keeps failing and no AI is missing; it is tried again by itself at next_try_at.
 --   PREPARING_VERSION, NEEDS_ANSWER, KEPT_PRIVATE   kept for a cleaned version the person is asked about: no function here writes them yet.
 --   NEEDS_TEAM           a check marked the debate: a person on the team must read it, once its owner asks for that.
 --   WITH_TEAM            the owner asked; the team has not decided.
@@ -32,7 +34,7 @@
 --                                      public is over, and the team's decision moves the one that waits for it.
 --   identity.read_publish_requests_due, identity.take_publish_request_try, identity.hold_publish_request_try, identity.keep_publish_request_checks,
 --   identity.record_publish_request_try   one try: taken by one server at a time for a short while, prolonged while it works, and recorded.
---                                      There is no last try.
+--                                      While no AI answers there is no last try; the API ends one whose answers can never be used.
 --   core.prepare_requested_publication, core.publish_requested_debate   as 0237's two steps, asking the request in place of the session.
 --   identity.read_publish_requests_waiting   how many wait for the AIs, and since when: for the team's alarm.
 --   identity.read_publish_request_list_marks, identity.read_publish_request_debate_marks   what an open page is told of (0276's marks).
@@ -69,19 +71,21 @@ CREATE TABLE IF NOT EXISTS identity.publish_request (
   session_id uuid NOT NULL,
   answer_id text NOT NULL CONSTRAINT publish_request_answer_id_check CHECK (char_length(answer_id) BETWEEN 1 AND 200),
   answer_version integer NOT NULL CONSTRAINT publish_request_answer_version_check CHECK (answer_version >= 1),
-  -- SHA-256 of the public copy the person agreed to, as the API computes it (apps/api publications.ts publicCopyDigestOf).
+  -- SHA-256 of the public copy the person agreed to, as the API computes it (apps/api publications.ts agreedCopyDigestOf).
   public_copy_digest text NOT NULL CONSTRAINT publish_request_public_copy_digest_check CHECK (public_copy_digest ~ '^[0-9a-f]{64}$'),
   pen_name_digest text NOT NULL CONSTRAINT publish_request_pen_name_digest_check CHECK (pen_name_digest ~ '^[0-9a-f]{64}$'),
   -- The account's security numbers at the press (identity.account_security_hold, identity.consumer_recovery_gate; no row counts 0).
   security_epoch bigint NOT NULL,
   recovery_epoch bigint NOT NULL,
   asked_at timestamptz NOT NULL,
-  stage text NOT NULL CONSTRAINT publish_request_stage_check CHECK (stage IN ('CHECKING','WAITING_FOR_AIS','PREPARING_VERSION','NEEDS_ANSWER',
+  stage text NOT NULL CONSTRAINT publish_request_stage_check CHECK (stage IN ('CHECKING','WAITING_FOR_AIS','WAITING_FOR_SITE','PREPARING_VERSION','NEEDS_ANSWER',
     'NEEDS_TEAM','WITH_TEAM','PUBLIC','KEPT_PRIVATE','STOPPED','ENDED')),
   stage_since timestamptz NOT NULL,
   -- The tries in a row that found no AI that answers, and since when.
   tries integer NOT NULL DEFAULT 0 CONSTRAINT publish_request_tries_check CHECK (tries >= 0),
   waiting_since timestamptz,
+  -- The tries in which an AI answered, and was paid, and nothing usable came of it.
+  useless_answers integer NOT NULL DEFAULT 0 CONSTRAINT publish_request_useless_answers_check CHECK (useless_answers >= 0),
   next_try_at timestamptz,
   -- Who tries it now, and until when nobody else may.
   claim_id uuid,
@@ -92,7 +96,7 @@ CREATE TABLE IF NOT EXISTS identity.publish_request (
   -- The answer version whose text the end-of-debate check marked: what the team is asked about.
   review_origin_version integer CONSTRAINT publish_request_review_origin_check CHECK (review_origin_version >= 1),
   ended_reason text CONSTRAINT publish_request_ended_reason_check CHECK (ended_reason IN ('REFUSED','TEAM_REFUSED','ANSWER_CHANGED','PEN_NAME_CHANGED',
-    'PASSKEY_REMOVED','ACCOUNT_RECOVERED','ACCOUNT_CLOSING','ACCOUNT_LOCKED','REMOVED','DELETED','NOT_ALLOWED')),
+    'PASSKEY_REMOVED','ACCOUNT_RECOVERED','ACCOUNT_CLOSING','ACCOUNT_LOCKED','REMOVED','DELETED','NOT_ALLOWED','NOT_CHECKED')),
   -- The publication check's statement of reasons (codes and part names only).
   statement jsonb CONSTRAINT publish_request_statement_check
     CHECK (statement IS NULL OR (jsonb_typeof(statement) = 'object' AND octet_length(statement::text) <= 1024)),
@@ -106,7 +110,7 @@ CREATE TABLE IF NOT EXISTS identity.publish_request (
     AND (stage = 'ENDED') = (ended_reason IS NOT NULL)
     AND (stage = 'PUBLIC') = (publication_ref IS NOT NULL)
     AND (ended_reason IS NOT DISTINCT FROM 'REFUSED') = (statement IS NOT NULL)
-    AND (next_try_at IS NOT NULL) = (stage IN ('CHECKING','WAITING_FOR_AIS','PREPARING_VERSION'))
+    AND (next_try_at IS NOT NULL) = (stage IN ('CHECKING','WAITING_FOR_AIS','WAITING_FOR_SITE','PREPARING_VERSION'))
     AND (claim_id IS NULL) = (claimed_until IS NULL)
     AND (stage NOT IN ('NEEDS_TEAM','WITH_TEAM') OR review_origin_version IS NOT NULL)
     AND (stage <> 'WAITING_FOR_AIS' OR waiting_since IS NOT NULL))
@@ -233,7 +237,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 $$;
 
 -- The publish steps' look at the request, the row locked: the session that pressed, and why it may go on no longer (null: it may). A
--- request that may not ends here with its reason. No row: it is not open, or this try is not the one that holds it.
+-- request that may not ends here with its reason. No row: it is not open, this try is not the one that holds it, or the person pressed
+-- again since on the release before.
 CREATE OR REPLACE FUNCTION identity.claim_publish_request_internal(p_run_id uuid, p_claim_id uuid) RETURNS TABLE (session_id uuid, stop_reason text)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 #variable_conflict use_column
@@ -242,7 +247,8 @@ DECLARE
   v_reason text;
 BEGIN
   SELECT request.session_id INTO v_session FROM identity.publish_request AS request
-  WHERE request.run_id = p_run_id AND request.ended_at IS NULL AND request.claim_id = p_claim_id FOR UPDATE;
+  WHERE request.run_id = p_run_id AND request.ended_at IS NULL AND request.claim_id = p_claim_id
+    AND NOT EXISTS (SELECT 1 FROM identity.publish_wait AS wait WHERE wait.run_id = request.run_id AND wait.asked_at > request.asked_at) FOR UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
   v_reason := identity.publish_request_stop_reason(p_run_id);
   IF v_reason IS NOT NULL THEN PERFORM identity.end_publish_request_internal(p_run_id, v_reason, NULL); END IF;
@@ -313,7 +319,8 @@ $$;
 
 -- 4. The sweep (the cross-account marker: the API's system login outside any request) --------------------------------------
 -- What needs no AI, for every open request, whatever it waits for, at most p_limit (1..1000) moved: public already (published by the
--- release before, or by a try whose answer was lost) is over; conditions that no longer hold end it with their reason; the team's
+-- release before, or by a try whose answer was lost) is over; one the person pressed after on the release before (0237's wait, open or
+-- over) gives way to that press; conditions that no longer hold end it with their reason; the team's
 -- decision ends it, or lets it go on at once, and the owner's ask is shown as being with the team. How many it moved.
 CREATE OR REPLACE FUNCTION identity.settle_publish_requests(p_limit integer) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -334,6 +341,13 @@ BEGIN
     v_ref := core.current_publication_of_run(v_run);
     IF v_ref IS NOT NULL THEN
       PERFORM identity.finish_publish_request_internal(v_run, v_ref);
+      v_moved := v_moved + 1;
+      CONTINUE;
+    END IF;
+    UPDATE identity.publish_request AS request SET stage = 'STOPPED', stage_since = v_now, ended_at = v_now, next_try_at = NULL, claim_id = NULL,
+      claimed_until = NULL
+    WHERE request.run_id = v_run AND EXISTS (SELECT 1 FROM identity.publish_wait AS wait WHERE wait.run_id = v_run AND wait.asked_at > request.asked_at);
+    IF FOUND THEN
       v_moved := v_moved + 1;
       CONTINUE;
     END IF;
@@ -408,7 +422,7 @@ BEGIN
   WHERE run_id = p_run_id;
   SELECT account.user_id INTO v_user FROM identity."user" AS account WHERE account.owner_ref = v_request.owner_ref;
   RETURN pg_catalog.jsonb_build_object('outcome', 'TAKEN', 'claim_id', v_claim, 'run_id', p_run_id, 'owner_ref', v_request.owner_ref, 'user_id', v_user,
-    'tries', v_request.tries + 1,
+    'tries', v_request.tries + 1, 'useless_answers', v_request.useless_answers,
     'answer_id', v_request.answer_id, 'answer_version', v_request.answer_version, 'public_copy_digest', v_request.public_copy_digest,
     'passed_copy_digest', v_request.passed_copy_digest, 'passed_calls', pg_catalog.to_jsonb(v_request.passed_calls));
 END
@@ -443,7 +457,9 @@ END
 $$;
 
 -- How a try ended, other than by publishing:
---   WAITING_FOR_AIS   no AI answered, or the site itself failed: the next try after its pause;
+--   WAITING_FOR_AIS   no AI answered: the next try after its pause;
+--   WAITING_FOR_SITE  the site itself failed, again: the next try after its pause;
+--   CHECKING          an AI answered and nothing usable came of it: counted, and the next try after its pause;
 --   NEEDS_TEAM        marked, with the answer version the team is asked about (p_review_origin); the tries start afresh;
 --   ENDED             with its reason, and for REFUSED the check's statement.
 -- RECORDED, or NOT_TAKEN when the request is no longer this try's (the person stopped it, or it ended, meanwhile).
@@ -453,7 +469,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_now timestamptz := clock_timestamp();
 BEGIN
-  IF p_run_id IS NULL OR p_claim_id IS NULL OR p_stage IS NULL OR p_stage NOT IN ('WAITING_FOR_AIS','NEEDS_TEAM','ENDED')
+  IF p_run_id IS NULL OR p_claim_id IS NULL OR p_stage IS NULL OR p_stage NOT IN ('WAITING_FOR_AIS','WAITING_FOR_SITE','CHECKING','NEEDS_TEAM','ENDED')
     OR (p_stage = 'ENDED') <> (p_reason IS NOT NULL) OR (p_reason IS NOT DISTINCT FROM 'REFUSED') <> (p_statement IS NOT NULL)
     OR (p_stage = 'NEEDS_TEAM') <> (p_review_origin IS NOT NULL) THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='PUBLISH_REQUEST_INVALID';
@@ -466,8 +482,9 @@ BEGIN
     UPDATE identity.publish_request SET stage = 'NEEDS_TEAM', stage_since = v_now, review_origin_version = p_review_origin, tries = 0, waiting_since = NULL,
       next_try_at = NULL, claim_id = NULL, claimed_until = NULL WHERE run_id = p_run_id;
   ELSE
-    UPDATE identity.publish_request SET stage = 'WAITING_FOR_AIS', stage_since = CASE WHEN stage = 'WAITING_FOR_AIS' THEN stage_since ELSE v_now END,
-      waiting_since = COALESCE(waiting_since, v_now), next_try_at = v_now + identity.publish_request_pause(tries), claim_id = NULL, claimed_until = NULL
+    UPDATE identity.publish_request SET stage = p_stage, stage_since = CASE WHEN stage = p_stage THEN stage_since ELSE v_now END,
+      waiting_since = CASE WHEN p_stage = 'WAITING_FOR_AIS' THEN COALESCE(waiting_since, v_now) END,
+      useless_answers = useless_answers + CASE WHEN p_stage = 'CHECKING' THEN 1 ELSE 0 END, next_try_at = v_now + identity.publish_request_pause(tries), claim_id = NULL, claimed_until = NULL
     WHERE run_id = p_run_id;
   END IF;
   RETURN 'RECORDED';

@@ -1,7 +1,8 @@
 import { PublicationRefusalStatementSchema, type Answer, type PublicationRefusalStatement, type PublishRequestState, type PublishWait } from "@debateai/contract";
 import { hashToken } from "@debateai/crypto";
 import type { PostgresPublishRequestRepository, PublishRequestListMark, PublishRequestPress, PublishRequestRead, PublishRequestResult, PublishRequestTry } from "@debateai/db";
-import { exhaustive } from "@debateai/kernel";
+import { exhaustive, type TeamAlarmFact } from "@debateai/kernel";
+import { PUBLISH_WAIT_DEFAULTS } from "./publish-wait.js";
 import type { AuthenticatedSession } from "./sessions.js";
 
 /*
@@ -11,9 +12,11 @@ import type { AuthenticatedSession } from "./sessions.js";
  * publishes, or records why not. A closed page, a sign-out, a restart and an evening without AIs change nothing but the time it takes.
  *
  * - One server tries a request at a time, by a claim it keeps alive while it works. A server that goes down leaves a claim that runs out.
- * - No try is the last one. What an AI already answered is kept as soon as it is known, so a later try asks only what is still open and
- *   nothing is bought twice.
+ * - While no AI answers, no try is the last one. What an AI already answered is kept as soon as it is known, so a later try asks only what
+ *   is still open and nothing is bought twice.
  * - A refusal by a check is an answer and ends the request with its reason. Only "no AI answered" waits.
+ * - An AI that answers and never usably is paid each time, so those tries are counted (in the row, whatever happens between them) and the
+ *   last one ends the request, with the team told. A failure of the site's own is never told as busy AIs; the team is told of it too.
  * - The conditions that need no AI (the account's safety, the debate still there, the team's decision) are asked in the database, at every
  *   pass, for every open request, whatever it waits for.
  */
@@ -65,6 +68,7 @@ export function publishRequestStateOf(read: PublishRequestRead | null): PublishR
     case "CHECKING": case "PREPARING_VERSION": return Object.freeze({ state: "CHECKING" as const });
     case "WAITING_FOR_AIS": return Object.freeze({ state: "WAITING_FOR_AIS" as const,
       next_try_at: read.next_try_at === null ? null : new Date(read.next_try_at).toISOString() });
+    case "WAITING_FOR_SITE": return Object.freeze({ state: "WAITING_FOR_SITE" as const });
     case "NEEDS_TEAM": return Object.freeze({ state: "NEEDS_TEAM" as const });
     case "WITH_TEAM": return Object.freeze({ state: "WITH_TEAM" as const });
     case "PUBLIC": return read.publication_ref === null ? none : Object.freeze({ state: "PUBLIC" as const, public_ref: read.publication_ref });
@@ -87,10 +91,11 @@ export function publishRequestStateOf(read: PublishRequestRead | null): PublishR
  */
 export function olderWaitOf(request: PublishRequestState): PublishWait | null {
   switch (request.state) {
-    case "CHECKING": case "WAITING_FOR_AIS": case "WITH_TEAM": return Object.freeze({ state: "WAITING" as const });
+    case "CHECKING": case "WAITING_FOR_AIS": case "WAITING_FOR_SITE": case "WITH_TEAM": return Object.freeze({ state: "WAITING" as const });
     case "NEEDS_TEAM": return Object.freeze({ state: "APPROVAL_REQUIRED" as const });
     case "ENDED": return request.statement !== undefined ? Object.freeze({ state: "REFUSED" as const, statement: request.statement })
-      : request.reason === "ANSWER_CHANGED" || request.reason === "PEN_NAME_CHANGED" ? Object.freeze({ state: "CHANGED" as const }) : null;
+      : request.reason === "ANSWER_CHANGED" || request.reason === "PEN_NAME_CHANGED" ? Object.freeze({ state: "CHANGED" as const })
+      : request.reason === "NOT_CHECKED" ? Object.freeze({ state: "NOT_CHECKED" as const }) : null;
     case "NONE": case "PUBLIC": return null;
     default: return exhaustive(request);
   }
@@ -101,8 +106,13 @@ export type RequestedPublishOutcome =
   | Readonly<{ kind: "PUBLISHED" }>
   /** No AI answered a check: it waits, and the page says so. */
   | Readonly<{ kind: "WAITING_FOR_AIS" }>
-  /** Nothing is known to be wrong with the AIs: tried again soon, and the page goes on saying what it said. */
-  | Readonly<{ kind: "LATER" }>
+  /** An AI answered, and was paid, and no part more of the check came of it. */
+  | Readonly<{ kind: "NO_USABLE_ANSWER" }>
+  /**
+   * Nothing is known to be wrong with the AIs: tried again soon, and the page goes on saying what it said. `ours`: the site itself failed;
+   * else the debate's own check still runs.
+   */
+  | Readonly<{ kind: "LATER"; ours: boolean }>
   /** The end-of-debate check marked it: a person on the team must read it, once its owner asks for that. */
   | Readonly<{ kind: "NEEDS_TEAM"; reviewOrigin: number }>
   | Readonly<{ kind: "ENDED"; reason: "REFUSED"; statement: PublicationRefusalStatement }>
@@ -120,9 +130,15 @@ export const PUBLISH_REQUEST_DEFAULTS = Object.freeze({
   claimSeconds: 120, holdEveryMs: 30_000,
   /** A try that ended with nothing to say lets go of its claim after this. */
   letGoSeconds: 30,
-  /** The site's own failures in a row after which the page and the team's alarm say that it waits. */
-  ownFailuresTold: 3
+  /** The site's own failures in a row after which the page no longer says that the debate is being checked, and the team is told. */
+  ownFailuresTold: 3,
+  /** The tries in which an AI answered and nothing usable came of it, after which the request ends: as many as the older wait makes. */
+  uselessAnswersMost: PUBLISH_WAIT_DEFAULTS.maxTries
 });
+
+/** The team's alarms: a request that ended because no AI's answer could be used, and one the site itself keeps failing. */
+export const PUBLISH_REQUEST_NOT_CHECKED = "PUBLISH_REQUEST_NOT_CHECKED" as const;
+export const PUBLISH_REQUEST_STUCK = "PUBLISH_REQUEST_STUCK" as const;
 
 /** What a try works with beside its request: whether it is still its own, and the check answers it may keep. */
 export type PublishTryHands = Readonly<{
@@ -140,6 +156,8 @@ export type PublishRequestSweepDeps = Readonly<{
   /** Whether this server may start work now (the release that serves the site). Absent: always. */
   current?: () => boolean;
   log?: (event: string, detail: Readonly<Record<string, unknown>>) => void;
+  /** Where the team hears of what does not mend by itself (packages/kernel teamAlarm). Codes and ids only. */
+  tellTeam?: (alarm: string, facts: Readonly<Record<string, TeamAlarmFact>>) => void;
   defaults?: Partial<typeof PUBLISH_REQUEST_DEFAULTS>;
 }>;
 
@@ -153,8 +171,11 @@ export type PublishRequestSweep = Readonly<{
 export function createPublishRequestSweep(deps: PublishRequestSweepDeps): PublishRequestSweep {
   const limits = { ...PUBLISH_REQUEST_DEFAULTS, ...deps.defaults };
   const log = (event: string, detail: Readonly<Record<string, unknown>>): void => { try { deps.log?.(event, detail); } catch { /* A failing log sink costs nothing. */ } };
+  const tellTeam = (alarm: string, facts: Readonly<Record<string, TeamAlarmFact>>): void => { try { deps.tellTeam?.(alarm, facts); } catch { /* A failing alarm ends no request. */ } };
   const codeOf = (error: unknown): string => error instanceof Error ? error.name : "UNTYPED";
   const trying = new Map<string, Promise<void>>();
+  /** The site's own failures in a row, by request; a restart counts them afresh. */
+  const ownFailures = new Map<string, number>();
   let looking: Promise<void> | null = null;
   let again = false;
 
@@ -186,16 +207,26 @@ export function createPublishRequestSweep(deps: PublishRequestSweepDeps): Publis
       }));
     } catch (error) {
       log("PUBLISH_REQUEST_NOT_FINISHED", { runId, code: codeOf(error) });
-      outcome = Object.freeze({ kind: "LATER" as const });
+      outcome = Object.freeze({ kind: "LATER" as const, ours: true });
     } finally {
       clearInterval(holding);
     }
     await writing;
-    if (outcome.kind === "LATER" && taken.tries >= limits.ownFailuresTold) outcome = Object.freeze({ kind: "WAITING_FOR_AIS" as const });
+    const failed = outcome.kind === "LATER" && outcome.ours ? (ownFailures.get(runId) ?? 0) + 1 : 0;
+    if (failed === 0) ownFailures.delete(runId); else ownFailures.set(runId, failed);
+    const result = recordOf(outcome, { ...taken, ownFailures: failed }, limits);
     log("PUBLISH_REQUEST_TRIED", { runId, outcome: outcome.kind, tries: taken.tries, ...(outcome.kind === "ENDED" ? { reason: outcome.reason } : {}) });
-    if (outcome.kind === "LATER") await deps.requests.holdTry(runId, taken.claimId, limits.letGoSeconds);
-    const result = recordOf(outcome);
-    if (result !== null) await deps.requests.record(runId, taken.claimId, result);
+    if (result === null) {
+      if (outcome.kind === "LATER") await deps.requests.holdTry(runId, taken.claimId, limits.letGoSeconds);
+      return true;
+    }
+    const recorded = await deps.requests.record(runId, taken.claimId, result);
+    if (recorded === "RECORDED" && result.stage === "ENDED" && result.reason === "NOT_CHECKED") {
+      tellTeam(PUBLISH_REQUEST_NOT_CHECKED, { runId, tries: taken.uselessAnswers + 1 });
+    }
+    if (recorded === "RECORDED" && result.stage === "WAITING_FOR_SITE" && failed === limits.ownFailuresTold) {
+      tellTeam(PUBLISH_REQUEST_STUCK, { runId, tries: taken.tries });
+    }
     return true;
   }
 
@@ -241,14 +272,20 @@ export function createPublishRequestSweep(deps: PublishRequestSweepDeps): Publis
 }
 
 /** What a try writes at its end; null: nothing, because it published, was not its own any more, or is tried again soon with nothing to say. */
-function recordOf(outcome: RequestedPublishOutcome): PublishRequestResult | null {
+function recordOf(outcome: RequestedPublishOutcome, tried: Readonly<{ tries: number; uselessAnswers: number; ownFailures: number }>,
+  limits: Pick<typeof PUBLISH_REQUEST_DEFAULTS, "ownFailuresTold" | "uselessAnswersMost">): PublishRequestResult | null {
   switch (outcome.kind) {
     case "WAITING_FOR_AIS": return Object.freeze({ stage: "WAITING_FOR_AIS" as const });
+    case "NO_USABLE_ANSWER": return tried.uselessAnswers + 1 >= limits.uselessAnswersMost ? Object.freeze({ stage: "ENDED" as const, reason: "NOT_CHECKED" as const })
+      : Object.freeze({ stage: "CHECKING" as const });
+    case "LATER": return outcome.ours ? (tried.ownFailures >= limits.ownFailuresTold ? Object.freeze({ stage: "WAITING_FOR_SITE" as const }) : null)
+      // The debate's own check has not answered in all this time: its AIs are what is missing.
+      : tried.tries >= limits.ownFailuresTold ? Object.freeze({ stage: "WAITING_FOR_AIS" as const }) : null;
     case "NEEDS_TEAM": return Object.freeze({ stage: "NEEDS_TEAM" as const, reviewOrigin: outcome.reviewOrigin });
     case "ENDED": return outcome.reason === "REFUSED"
       ? Object.freeze({ stage: "ENDED" as const, reason: outcome.reason, statement: outcome.statement })
       : Object.freeze({ stage: "ENDED" as const, reason: outcome.reason });
-    case "PUBLISHED": case "LATER": case "NOT_TAKEN": return null;
+    case "PUBLISHED": case "NOT_TAKEN": return null;
     default: return exhaustive(outcome);
   }
 }
