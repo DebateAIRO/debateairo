@@ -150,6 +150,7 @@ function harness(options: Readonly<{
           return outcome;
         };
         await seam.assertCallAllowed(PROJECTION);
+        input.goes?.left();
         const away = options.down?.(request.callSiteKey) === true;
         if (away && options.downMs !== undefined) await new Promise((resolve) => { setTimeout(resolve, options.downMs); });
         if (away) return ended({ kind: "FAILED", code: "TEST_OUT_OF_REACH" });
@@ -159,7 +160,8 @@ function harness(options: Readonly<{
         if (ms > bound) return ended({ kind: "FAILED", code: "TEST_CALL_BOUND" });
         await seam.recordCall({ providerRef: target.providerRef, usage: USAGE, projection: PROJECTION });
         if (options.useless?.(request.callSiteKey) === true) return ended({ kind: "FAILED", code: "TEST_UNPARSED" });
-        const reply = kind === "ANGLES" ? ANGLES_REPLY : kind === "MERGE" && options.mergeMs !== undefined ? mergeReply(request as MapCallRequest<unknown>) : listReply(request as MapCallRequest<unknown>);
+        const reply = kind === "ANGLES" ? ANGLES_REPLY : kind === "COMBINE" ? JSON.stringify({ title: "Winter", question: "Would the winters decide it?" })
+          : kind === "MERGE" && options.mergeMs !== undefined ? mergeReply(request as MapCallRequest<unknown>) : listReply(request as MapCallRequest<unknown>);
         if (request.spec.classify(reply, STOP).parseStatus !== "PARSED") return ended({ kind: "FAILED", code: "TEST_UNPARSED" });
         return ended({ kind: "OK", value: request.spec.read(reply, STOP) });
       }
@@ -600,6 +602,43 @@ describe("the step port: the check at Next, then the lists posted with it", () =
     expect(startStepRouteOf({ previewGate: undefined, writerPresent: false })).toBe("NONE");
     expect(harness({ route: "NONE" }).step.route).toBe("NONE");
     expect(harness().step.route).toBe("PREVIEW");
+  });
+});
+
+describe("the points of a dig on somebody else's debate put together while people ask for paths", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("the joined path holds its gate once, for its one call; the paths asked for, and written again with another answer, hold none and wait for none", async () => {
+    const h = harness({ mergeMs: 1_000, times: { [HAIKU]: 9_000 } });
+    const pass = gatesOf();
+    const held: string[] = [];
+    let open = 0;
+    let most = 0;
+    const gates: typeof pass = { ...pass, call: async (model, asked) => {
+      held.push(model);
+      return pass.call(model, { ...asked, send: async (left) => { most = Math.max(most, open += 1); return asked.send(left).finally(() => { open -= 1; }); } });
+    } };
+    const check = refOfCheck(await h.checked(INPUT));
+    const joined = h.step.combine({ context: { kind: "PUBLIC_DIG", public_ref: "1a2b3c4d-5e6f-4a70-8b81-c2d3e4f50617", places: ["path:b2"] }, reading_level: "plain",
+      members: ["Would the winters change it?", "Would the crews' hours change it?"].map((question, at) => ({ viewpoint_id: null, pick_no: at + 1, title: null, question })),
+      ownerRef: OWNER, ownerScope: `owner:${OWNER}`, funding: GRANT, planKey: "plus", settingsVersion: 30, digParent: { questionLine: "Does the ferry pay?", language: EN },
+      publicDig: { parentRunId: "5f0c2a7e-91d4-4b3a-8e6f-2c1d0b9a8f7e", gates } }, new AbortController().signal);
+    const shown = h.read(inputOf({ check }));
+    const again = h.read(inputOf({ check, box_line: `${Q} Up to 2050.`, said: { answers: [{ question: "Until when?", answer: "Up to 2050" }] } }));
+    await vi.advanceTimersByTimeAsync(8_000);
+    // The joined path is still being written, and every other AI has given its list to both.
+    expect([held.length, open]).toEqual([1, 1]);
+    for (const reading of [shown, again]) expect(reading.events.some((event) => event.event === "list")).toBe(true);
+    await vi.advanceTimersByTimeAsync(120_000);
+    await Promise.all([shown.done, again.done]);
+    expect((await joined).source).toBe("AI");
+    for (const reading of [shown, again]) expect(reading.events.at(-1)).toMatchObject({ event: "end", data: { reason: "DONE" } });
+    expect(h.count(START_CALL_SITES.combine)).toBe(1);
+    expect(h.count("START:list:")).toBeGreaterThan(2);
+    expect([held, most, open]).toEqual([[HAIKU], 1, 0]);
+    // Only the joined path's call is one its gate was asked for, sent once whatever comes back.
+    expect(h.requests.filter((request) => request.once === true).map((request) => request.callSiteKey)).toEqual([START_CALL_SITES.combine]);
   });
 });
 
