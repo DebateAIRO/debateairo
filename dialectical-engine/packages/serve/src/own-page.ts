@@ -50,7 +50,9 @@ export function isPaidByAuthor(paidByOwnerRef: string | null | undefined, author
 /**
  * Whether a version of the answer is on the author's own page. A visitor's is there only while the page shows it, and only when the page took it
  * before the author's page stood still: one let through later never changes that page, whenever it was written. One the author paid for is
- * theirs, so the page's check and a hold take nothing from it on their own page; it is cut by when it was written, as their paths' texts are.
+ * theirs, so what the page's check says of it (refused, waiting) takes nothing from their own page; it is cut by when it was written, as their
+ * paths' texts are. A version a review of the team closed has no text in any reader (0150's `public_review_row_closed`), the author's neither: that
+ * is the database's, not decided here, and the version before it stands.
  */
 export function isVersionOnOwnPage(version: OwnPageVersion, since: string | null): boolean {
   if (!version.publicSide) return true;

@@ -34,8 +34,8 @@ const STANDING_SQL = `SELECT lower(run.run_id::text) AS run_id,
   FROM core.run AS run WHERE run.run_id = ANY($1::uuid[]) AND COALESCE(core.run_is_owned_by(run.run_id,$2::uuid,NULL),false)`;
 
 /**
- * Of these digs, those whose version of the answer the page shows. Which contribution a version belongs to is told by the digs' own entry on the
- * page (`read_public_tree_of_run`): the reader of a contribution by its run is not the ordinary login's (0171), and the page gives every entry of
+ * Of these digs, those whose version of the answer the page shows, and when the page took it. Which contribution a version belongs to is told by
+ * the digs' own entry on the page (`read_public_tree_of_run`): the reader of a contribution by its run is not the ordinary login's (0171), and the page gives every entry of
  * one dig the same `contributed_at`. In one statement, so the two halves are of one moment.
  */
 const LET_THROUGH_SQL = `WITH asked AS (
@@ -43,12 +43,13 @@ const LET_THROUGH_SQL = `WITH asked AS (
       FROM (SELECT given.run_id, identity.read_public_tree_of_run(given.run_id) AS tree FROM unnest($1::uuid[]) AS given(run_id)) AS dig
      WHERE dig.tree->>'dig_update_id' IS NOT NULL),
   shown AS (
-    SELECT page.ref, entry->>'kind' AS kind, entry->>'update_id' AS entry, entry->>'contributed_at' AS contributed_at
+    SELECT page.ref, entry->>'kind' AS kind, entry->>'update_id' AS entry, entry->>'contributed_at' AS contributed_at, entry->>'recorded_at' AS recorded_at
       FROM (SELECT DISTINCT asked.ref FROM asked) AS page
         CROSS JOIN LATERAL jsonb_array_elements(identity.read_public_debate_updates(page.ref::uuid)) AS entry)
-  SELECT asked.run_id FROM asked
-   WHERE EXISTS (SELECT 1 FROM shown AS path JOIN shown AS answer ON answer.ref = path.ref AND answer.contributed_at = path.contributed_at
-     WHERE path.ref = asked.ref AND path.kind = 'PATH' AND path.entry = asked.entry AND answer.kind = 'MAIN_ANSWER')`;
+  SELECT asked.run_id, to_jsonb(max(answer.recorded_at::timestamptz)) AS took_at
+    FROM asked JOIN shown AS path ON path.ref = asked.ref AND path.kind = 'PATH' AND path.entry = asked.entry
+      JOIN shown AS answer ON answer.ref = path.ref AND answer.kind = 'MAIN_ANSWER' AND answer.contributed_at = path.contributed_at
+   GROUP BY asked.run_id`;
 
 export class PostgresOwnPageReader {
   constructor(private readonly pool: Pool) {}
@@ -82,12 +83,13 @@ export class PostgresOwnPageReader {
   }
 
   /**
-   * Of these public digs, in lower case, those whose version of the answer the page's own check let through: the page shows it now. Every other
-   * was refused, was never checked, waits for its check, or is on a page that is not on show. Rejects when it cannot be read.
+   * Of these public digs, in lower case, those whose version of the answer the page's own check let through, each with when the page took it
+   * (`pageTookAt` of ./own-page.ts): the page shows it now. Every other was refused, was never checked, waits for its check, or is on a page that
+   * is not on show. Rejects when it cannot be read.
    */
-  async letThrough(digRunIds: readonly string[]): Promise<ReadonlySet<string>> {
-    if (digRunIds.length === 0) return new Set();
-    return new Set((await this.pool.query<{ run_id: string }>(LET_THROUGH_SQL, [digRunIds])).rows.map((row) => row.run_id));
+  async letThrough(digRunIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    if (digRunIds.length === 0) return new Map();
+    return new Map((await this.pool.query<{ run_id: string; took_at: string }>(LET_THROUGH_SQL, [digRunIds])).rows.map((row) => [row.run_id, row.took_at]));
   }
 
   /** Of these runs, the person's own, in lower case. */
