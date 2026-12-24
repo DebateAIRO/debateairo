@@ -1,6 +1,6 @@
 import { type SynthesisCheckFailureCode, type SynthesisCheckOutcome } from "../../../../packages/contract/src/synthesis-check.js";
 import { buildFramedPrompt } from "../../../../packages/providers/src/prompt-frame.js";
-import { isJudgeIdentifier } from "../publication-check/check.js";
+import { answeredInTime, isJudgeIdentifier } from "../publication-check/check.js";
 import { judgeCallValue } from "../publication-check/verdict.js";
 import { synthesisCheckContract } from "./policy.js";
 import { type SynthesisCheckPort, SynthesisCheckFailure } from "./transport.js";
@@ -54,6 +54,8 @@ export type SynthesisCheckDeps = Readonly<{
   backups?: readonly SynthesisCheckPort[];
   deadlineMs: number;
   dayPot?: { ceilingMicros: number; spentMicros(day: string): number | Promise<number> };
+  /** Whether this debate may still be sent to an AI, asked before every send: not once its person has asked to delete it. */
+  mayStillSend?: (runId: string) => Promise<boolean>;
   recordSpend(entry: SpendEntry): Promise<void>;
   priceOf(model: string): { inputUsdPerM: string | number; outputUsdPerM: string | number } | null;
   clock(): Date;
@@ -170,19 +172,21 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
      */
     const dayPotRefuses = async (): Promise<boolean> => {
       const pot = deps.dayPot;
-      if (pot === undefined) return false;
-      if (signal.aborted) return true;
-      let onAbort = () => {};
-      const timeUp = new Promise<boolean>(resolve => {
-        onAbort = () => resolve(true);
-        signal.addEventListener("abort", onAbort, { once: true });
-      });
-      const read = (async () => await pot.spentMicros(chargedOn) >= pot.ceilingMicros)().catch(() => true);
-      try { return await Promise.race([read, timeUp]); }
-      finally { signal.removeEventListener("abort", onAbort); }
+      return pot !== undefined && !await answeredInTime(signal, async () => await pot.spentMicros(chargedOn) < pot.ceilingMicros);
     };
-    /** Whether one more send may go out at all: time left and room in the day pot. */
-    const mayStillSend = async (): Promise<boolean> => !signal.aborted && !(await dayPotRefuses()) && !signal.aborted;
+    /** The debate is being deleted: nothing more of it is sent, and nothing is recorded as spent for what was not. Said once. */
+    let stopped = false;
+    const debateStays = async (): Promise<boolean> => {
+      if (stopped) return false;
+      const stays = deps.mayStillSend === undefined || await answeredInTime(signal, () => deps.mayStillSend!(input.runId));
+      if (!stays && !signal.aborted) {
+        stopped = true;
+        log("SYNTHESIS_CHECK_STOPPED", "DEADLINE");
+      }
+      return stays;
+    };
+    /** Whether one more send may go out at all: time left, room in the day pot, and a debate its person has not deleted. */
+    const mayStillSend = async (): Promise<boolean> => !signal.aborted && !(await dayPotRefuses()) && await debateStays() && !signal.aborted;
 
     const firstAi: Priced = { port, price };
     // The backups in their order, each with its own model's price; null for one this site cannot price, which is never sent to.
@@ -190,6 +194,7 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
       const backupPrice = isJudgeIdentifier(backup.providerRef) && isJudgeIdentifier(backup.modelId) ? deps.priceOf(backup.modelId) : null;
       return backupPrice === null ? null : { port: backup, price: backupPrice };
     });
+    if (!await debateStays()) return unavailable("DEADLINE");
     let last = await send(firstAi);
     // One AI call that ends badly must not stop the person's task: a failure a second send may cure is sent once more to the same
     // AI, with the same packet, inside the same deadline, when the day pot still has room. Otherwise the first send's end stands.

@@ -266,7 +266,7 @@ import {
 import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
 import { RepositoryAnswerDisclosureApplication } from "./disclosures.js";
-import { DEBATE_DELETION_DEFAULTS, DebateDeletionCoordinator, PostgresDebateDeletionRepository, PostgresDeletionPassRepository, PostgresOwnDeletionsRepository } from "@debateai/db";
+import { DEBATE_DELETION_DEFAULTS, DebateDeletionCoordinator, PostgresDebateDeletionRepository, PostgresDeletionPassRepository, PostgresOwnDeletionsRepository, runIsLeaving } from "@debateai/db";
 import { PostgresDebateDeletionApplication, debateDeletionPass, withoutLeavingDebates } from "./debate-deletion.js";
 import { MapChoiceRepository } from "@debateai/map";
 import { RepositoryAnswerMapViewApplication, runOwnerCheckFrom } from "./map-views.js";
@@ -1987,6 +1987,8 @@ const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(pre
 const publicationBackupJudges = boot.runSync("publication-check-backups", () => contentCheckRoute.kind === "GATE"
   ? previewPublicationBackupJudges({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
   : []);
+// The checks' own question before every call: a debate or dig its person has asked to delete goes to no AI any more.
+const debateMayBeSent = async (runId: string): Promise<boolean> => !await runIsLeaving(pool, runId);
 // An owner's Publish: D.
 const publicationContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
@@ -1996,6 +1998,7 @@ const publicationContentCheck = createPublicationContentCheck({
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: publicationCheckPolicy.deadlineMs,
+  mayStillSend: debateMayBeSent,
   ...contentCheckCallsAtOnce(contentCheckRoute, "PUBLISH")
 });
 // The same check in the sweeps (a finished Free debate, a contribution): it runs in the background.
@@ -2007,6 +2010,7 @@ const sweepPublicationContentCheck = createPublicationContentCheck({
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: backgroundCheckDeadlineMs,
+  mayStillSend: debateMayBeSent,
   ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
 });
 // The same judge on a report on a public debate; its record names the report (0149). The sweep runs it.
@@ -2080,6 +2084,7 @@ const synthesisCheckDeps: SynthesisCheckDeps = {
     ceilingMicros: siteAdmission.costEnvelope.guardPolicy.dailyCeilingMicros,
     spentMicros: (day: string) => new PostgresModelSpendStore(pool).readDaySpentMicros(day)
   } }),
+  mayStillSend: debateMayBeSent,
   // 0171: a charge's INSERT is the cross-account marker's alone, so the check's record, inside the request that asked for it, runs on its
   // site (X33), the system login.
   recordSpend: (entry) =>

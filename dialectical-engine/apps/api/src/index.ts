@@ -7131,7 +7131,8 @@ export function buildApi(given: ApiOptions): FastifyInstance {
         contentCheck: options.publicationContentCheck ?? UNCONFIGURED_PUBLICATION_CONTENT_CHECK,
         contentLease
       });
-      if (published === null) return await deletedMeanwhile() ? sayDeleted() : reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      if ((published === null || published.state === "REFUSED") && await deletedMeanwhile()) return sayDeleted();
+      if (published === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       // hate-speech S02 (SPEC-v2 R6, R9): a refusal is 409 with the closed-code
       // statement and nothing else; an unavailable check is the house 503 shape.
       if (published.state === "REFUSED") {

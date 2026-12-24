@@ -628,6 +628,18 @@ describe("hate-speech S02 publish path", () => {
       expect(counts).toEqual({ prepareKeyProvision: 0, publish: 0, abandonKeyProvision: 0, cipherCreate: 0 });
     });
 
+    it("deleted by its person while the publication check runs, which refuses it → 409 DEBATE_DELETED, not the refusal of a debate that is gone", async () => {
+      let deleted = false;
+      const { check } = contentCheck(createPartJudgeStub(BLOCK_TERMS));
+      const { api, publish } = routeApi({
+        publicationContentCheck: { check: async (asked) => { deleted = true; return check.check(asked); } },
+        debateDeletion: { isLeaving: async () => deleted, isAnswerLeaving: async () => deleted, leavingRuns: async () => [], read: async () => null, press: async () => "PENDING" }
+      });
+      const response = await publish();
+      await api.close();
+      expect([response.statusCode, response.json<{ error: string }>().error]).toEqual([409, "DEBATE_DELETED"]);
+    });
+
     it("BLOCK with possibly_illegal → 409 EXACT, ground TERMS_AND_POSSIBLY_ILLEGAL, parts in §2 order", async () => {
       const answer = servedAnswer();
       const { response, counts, publicRefs } = await attempt(createPartJudgeStub(BLOCK_ILLEGAL), answer);
@@ -943,7 +955,7 @@ describe("hate-speech S02 publish path", () => {
     function checkComposition(): string {
       return checkCompositions()[0]!;
     }
-    it("the sweeps' and the report's checks share the publish check's one judge switch: only the recorder, the usage row's subject kind, the time and the calls at once differ", () => {
+    it("the sweeps' and the report's checks share the publish check's one judge switch: only the recorder, the usage row's subject kind, the time, the calls at once and the question about a deleted debate differ", () => {
       const [publish, sweep, report] = checkCompositions() as [string, string, string];
       for (const composition of [publish, sweep, report]) {
         expect(composition).toContain("judge: publicationJudgeSwitch.current");
@@ -961,7 +973,10 @@ describe("hate-speech S02 publish path", () => {
       const shared = (composition: string) => timeless(composition).replace(/recorder:[^\n]*\n/u, "").replace(/subjectKind: "[A-Z_]+"/u, 'subjectKind: "?"');
       // The sweeps' check records exactly where an owner's Publish records; the report's records name the report.
       expect(timeless(sweep)).toBe(timeless(publish));
-      expect(shared(report)).toBe(shared(publish));
+      // A report's check names the report, not a debate a person could have deleted: the only one that does not ask.
+      const asks = "  mayStillSend: debateMayBeSent,\n";
+      expect(publish).toContain(asks);
+      expect(shared(report)).toBe(shared(publish).replace(asks, ""));
     });
     it("main.ts wires D from the register's publicationCheckPolicy row into the checks and the judge transport, and nothing else", () => {
       const composition = checkComposition();

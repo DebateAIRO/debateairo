@@ -998,12 +998,13 @@ describe("the backup AIs: only the calls still without a verdict, one wave each,
     } };
     return { judge, sent, state };
   };
-  const checker = async (judge: PublicationJudgePort, backups: readonly PublicationJudgePort[], options: Readonly<{ deadlineMs?: number; secondSend?: boolean }> = {}) => {
+  const checker = async (judge: PublicationJudgePort, backups: readonly PublicationJudgePort[], options: Readonly<{ deadlineMs?: number; secondSend?: boolean; mayStillSend?: (run: string) => Promise<boolean> }> = {}) => {
     const c = await import("../../apps/api/src/publication-check/check.js");
     const rows: PublicationCheckRecord[] = [], reports: { event: string; code: string }[] = [], usage: unknown[] = [];
     const check = c.createPublicationContentCheck({ judge: () => judge, backups, clock: () => now, deadlineMs: options.deadlineMs ?? D,
       recorder: { async record(row) { rows.push(row); } }, report: line => { reports.push({ ...line }); }, recordUsage: async row => { usage.push(row); },
-      ...(options.secondSend === undefined ? {} : { secondSend: options.secondSend }) });
+      ...(options.secondSend === undefined ? {} : { secondSend: options.secondSend }),
+      ...(options.mayStillSend === undefined ? {} : { mayStillSend: options.mayStillSend }) });
     return { run: () => check.check({ runId, snapshot: twoParts }), rows, reports, usage };
   };
   const NOT_JSON = "I cannot help";
@@ -1183,6 +1184,43 @@ describe("the backup AIs: only the calls still without a verdict, one wave each,
     const { run } = await checker(first.judge, [deepseek.judge], { secondSend: false });
     expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_ANSWER_NOT_JSON" });
     expect([first.sent.length, deepseek.sent.length]).toEqual([2, 0]);
+  });
+
+  /** The debate is deleted the moment this many calls were sent, whichever AI they went to. */
+  const deletedAfter = (sends: number, ...ais: readonly Readonly<{ sent: readonly unknown[] }>[]) =>
+    async (run: string) => { expect(run).toBe(runId); return ais.reduce((sum, one) => sum + one.sent.length, 0) < sends; };
+
+  it("a debate deleted before the first call, between two sends, before a backup or between two backups: no call after that, and only what was sent is counted", async () => {
+    const failing = { question: [NOT_JSON, NOT_JSON], summary: [NOT_JSON, NOT_JSON] };
+    for (const [sends, expected, cause] of [[0, [0, 0, 0], "JUDGE_DEADLINE"], [2, [2, 0, 0], "JUDGE_ANSWER_NOT_JSON"], [4, [4, 0, 0], "JUDGE_ANSWER_NOT_JSON"],
+      [6, [4, 2, 0], "JUDGE_ANSWER_NOT_JSON"], [99, [4, 2, 2], null]] as const) {
+      const first = await ai("anthropic", "claude-haiku-5-5", failing), deepseek = await ai("deepinfra", DEEPSEEK, failing), luna = await ai("nanogpt", LUNA);
+      const { run, rows, reports, usage } = await checker(first.judge, [deepseek.judge, luna.judge], { mayStillSend: deletedAfter(sends, first, deepseek, luna) });
+      expect(await run(), String(sends)).toEqual(cause === null ? { outcome: "ALLOW" } : { outcome: "UNAVAILABLE", cause });
+      expect([first.sent.length, deepseek.sent.length, luna.sent.length], String(sends)).toEqual(expected);
+      expect(rows).toMatchObject([{ judge_call_count: expected[0] + expected[1] + expected[2] }]);
+      expect(usage).toMatchObject(sends === 0 ? [] : [{ judge_call_count: expected[0] + expected[1] + expected[2] }]);
+      expect(reports.filter(line => line.event === "api.publication_check.stopped")).toHaveLength(cause === null ? 0 : 1);
+    }
+  });
+
+  it("a debate deleted while a wave of more calls than may be in flight goes out: the calls still in the line are not sent", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const first = await ai("anthropic", "claude-haiku-5-5", {}, 5);
+    const judged = await c.judgeParts({ judge: first.judge, deadlineMs: D, maxMaterialCodePoints: 1, maxConcurrentCalls: 2, mayStillSend: async () => first.sent.length < 2 },
+      [{ kind: "ARGUMENTS", text: "abcdef" }]);
+    expect(first.sent.map(s => s.name)).toEqual(["a", "b"]);
+    expect(judged).toMatchObject({ result: { outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" }, judgeCallCount: 2 });
+  });
+
+  it("whether the debate is deleted cannot be read, or is not answered in time: nothing is sent on it", async () => {
+    const first = await ai("anthropic", "claude-haiku-5-5");
+    const unread = await checker(first.judge, [], { mayStillSend: async () => { throw new Error("the database is away"); } });
+    expect(await unread.run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
+    const open = await checker(first.judge, [], { deadlineMs: 30, mayStillSend: () => new Promise<boolean>(() => {}) });
+    expect(await open.run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
+    expect(open.reports.filter(line => line.event === "api.publication_check.stopped")).toEqual([]);
+    expect(first.sent).toEqual([]);
   });
 
   it("the joined identifiers keep the record's grammar (migrations/0082), and one AI keeps its own identifiers", async () => {
