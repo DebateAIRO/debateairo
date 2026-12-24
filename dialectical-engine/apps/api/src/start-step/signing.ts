@@ -1,6 +1,6 @@
 import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import {
-  START_PATHS_INVALID, START_PATHS_STALE, startListNosOfMenu, type SignedStartList, type SignedStartMenu,
+  START_PATHS_INVALID, START_PATHS_STALE, startListNosOfMenu, type PurposeAnswer, type SignedStartList, type SignedStartMenu,
   type StartCombineMember, type StartList, type StartMenu, type StartMergeRequest
 } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
@@ -18,6 +18,7 @@ import type { QuestionLanguageLock } from "../question-language/decider.js";
  * plan and the settings version, and a hash of what it signs (`h`). It never carries words: the page reads it and holds
  * the words beside it. The check also carries the language lock, less its original line, and a hash of that original
  * (`r`, null when there was no rewrite), and (Task 57d) its reading's try (`y`, last; none in a check signed without one).
+ * Intent first (Task 6): a list and a menu also carry the hash of the box material the lists were written from (`b`).
  * A combined question binds its context (the menu or the dig), its members' hash and its own title and question, and no
  * question, plan or version.
  *
@@ -54,7 +55,11 @@ export type StartCombineContext = Readonly<{ kind: "MENU"; menuId: string } | { 
 
 type Kind = "CHECK" | "LIST" | "MENU" | "COMBINE";
 type LockWithoutOriginal = Omit<QuestionLanguageLock, "originalQuestionLine">;
-type BoundPayload = Readonly<{ v: 1; t: "CHECK" | "LIST" | "MENU"; o: string; q: string; p: string; s: number; h: string }>;
+/**
+ * `b` (intent first, plan 2026-12-21, Task 6): on a list and a menu, the hash of the box material the lists were written from
+ * (startBoxHashOf); absent on a check, and on every list and menu signed before it existed.
+ */
+type BoundPayload = Readonly<{ v: 1; t: "CHECK" | "LIST" | "MENU"; o: string; q: string; p: string; s: number; h: string; b?: string }>;
 /**
  * `j`: how the question check judged the line at Next. PUBLIC_TEXT when it was judged as text that will be public (with the subjects
  * kept for public text); absent when it was judged as every other line, as every check signed before it existed.
@@ -167,6 +172,7 @@ function payloadOf(key: StartStepKey, ref: unknown): Payload | null {
   if (value.t === "BRIEF_WORDS") return isText(value.c) && Array.isArray(value.w) && value.w.every(isText) && isWhole(value.a) ? value as Payload : null;
   if (value.t !== "CHECK" && value.t !== "LIST" && value.t !== "MENU") return null;
   if (!isText(value.q) || !isText(value.p) || !isWhole(value.s)) return null;
+  if (!(value.b === undefined || (value.t !== "CHECK" && isText(value.b)))) return null;
   if (value.t === "CHECK" && (!isRecord(value.l) || !(value.r === null || isText(value.r)) || !(value.y === undefined || isTry(value.y))
     || !(value.j === undefined || value.j === "PUBLIC_TEXT"))) return null;
   return value as Payload;
@@ -222,8 +228,26 @@ export function verifyStartCheck(key: StartStepKey, b: StartRefCheck & Readonly<
   return Object.freeze({ ...payload.l, originalQuestionLine: original === undefined || original === null ? null : original.trim() });
 }
 
-export function signStartList(key: StartStepKey, b: StartRefBinding & Readonly<{ list: StartList }>): string {
-  return seal(key, bound("LIST", b, contentHash(b.list)));
+/**
+ * Intent first (plan 2026-12-21, Task 6): THE BOX MATERIAL's hash (`b`), the same hash as startQuestionHashOf's (sha256 of UTF-8, hex): the
+ * box line, trimmed, and each answer's `question`, `answer`, `assumed`, `result` and `brief`, in order. The lists written from it and the
+ * menu merged from them carry it, so one merge only joins lists written for the same answers.
+ */
+export function startBoxHashOf(boxLine: string, answers: readonly PurposeAnswer[]): string {
+  return sha(startCanonicalJson({ box_line: boxLine.trim(), answers: answers.map((answer) => [answer.question, answer.answer, answer.assumed === true,
+    answer.result === true, answer.brief ?? null]) }));
+}
+/** A list's or a menu's `b`, when it has one. */
+const boxMember = (boxHash: string | null | undefined): Readonly<{ b?: string }> => boxHash === null || boxHash === undefined ? {} : { b: boxHash };
+/** The `b` a list or menu reference this key signed carries; null for one that carries none (or any other string). */
+export function startBoxHashOfRef(key: StartStepKey, ref: string): string | null {
+  const payload = payloadOf(key, ref);
+  return payload === null || (payload.t !== "LIST" && payload.t !== "MENU") ? null : (payload as BoundPayload).b ?? null;
+}
+
+/** `boxHash` (Task 6): the box material's hash the list was written from (startBoxHashOf); none for a list of no box material. */
+export function signStartList(key: StartStepKey, b: StartRefBinding & Readonly<{ list: StartList; boxHash?: string | null }>): string {
+  return seal(key, { ...bound("LIST", b, contentHash(b.list)), ...boxMember(b.boxHash) });
 }
 
 export function verifyStartList(key: StartStepKey, b: StartRefCheck & Readonly<{ signed: SignedStartList }>): StartList {
@@ -231,8 +255,9 @@ export function verifyStartList(key: StartStepKey, b: StartRefCheck & Readonly<{
   return b.signed.list;
 }
 
-export function signStartMenu(key: StartStepKey, b: StartRefBinding & Readonly<{ menu: StartMenu }>): string {
-  return seal(key, bound("MENU", b, contentHash(b.menu)));
+/** `boxHash` (Task 6): the `b` of the lists the menu was merged from. */
+export function signStartMenu(key: StartStepKey, b: StartRefBinding & Readonly<{ menu: StartMenu; boxHash?: string | null }>): string {
+  return seal(key, { ...bound("MENU", b, contentHash(b.menu)), ...boxMember(b.boxHash) });
 }
 
 export function verifyStartMenu(key: StartStepKey, b: StartRefCheck & Readonly<{ signed: SignedStartMenu }>): StartMenu {
@@ -335,11 +360,13 @@ export function verifyStartCombine(key: StartStepKey, b: Readonly<{
  * call sends the line read at Next, so the question is compared; the settings version is not compared with the active
  * one (answer Q8), but every list and the prior menu must carry the check's (one reading), else START_PATHS_STALE.
  * `readingVersion` is the check's version, which the merge signs its menu with. A list number sent twice, or a late list
- * the prior menu already holds, is START_PATHS_INVALID.
+ * the prior menu already holds, is START_PATHS_INVALID. Intent first (Task 6): every list and the prior menu carry one `b` (one box
+ * material: the same answers), else START_PATHS_STALE; `boxHash` is that `b` (null for lists of no box material), which the merge signs its
+ * menu with.
  */
 export function verifyStartMergeRequest(key: StartStepKey, input: Readonly<{
   ownerScope: string; questionLine: string; planKey: DebateShapePlanKey; request: StartMergeRequest;
-}>): Readonly<{ lock: QuestionLanguageLock; lists: readonly StartList[]; prior: StartMenu | null; readingVersion: number }> {
+}>): Readonly<{ lock: QuestionLanguageLock; lists: readonly StartList[]; prior: StartMenu | null; readingVersion: number; boxHash: string | null }> {
   const check: StartRefCheck = { ownerScope: input.ownerScope, questionLine: input.questionLine, planKey: input.planKey, settingsVersion: null };
   const lock = verifyStartCheck(key, { ...check, ref: input.request.check_ref, originalQuestionLine: undefined });
   const lists = input.request.lists.map((signed) => verifyStartList(key, { ...check, signed }));
@@ -347,13 +374,30 @@ export function verifyStartMergeRequest(key: StartStepKey, input: Readonly<{
   const readingVersion = startRefVersionOf(key, input.request.check_ref) ?? refuse(START_PATHS_INVALID);
   const refs = [...input.request.lists.map((signed) => signed.ref), ...(input.request.prior_menu === undefined ? [] : [input.request.prior_menu.ref])];
   if (refs.some((ref) => startRefVersionOf(key, ref) !== readingVersion)) refuse(START_PATHS_STALE);
+  const boxHash = startBoxHashOfRef(key, refs[0]!);
+  if (refs.some((ref) => startBoxHashOfRef(key, ref) !== boxHash)) refuse(START_PATHS_STALE);
   const numbers = lists.map((list) => list.list_no);
   if (new Set(numbers).size !== numbers.length) refuse(START_PATHS_INVALID);
   if (prior !== null) {
     const held = new Set(startListNosOfMenu(prior));
     if (numbers.some((no) => held.has(no))) refuse(START_PATHS_INVALID);
   }
-  return Object.freeze({ lock, lists: Object.freeze(lists), prior, readingVersion });
+  return Object.freeze({ lock, lists: Object.freeze(lists), prior, readingVersion, boxHash });
+}
+
+/**
+ * Intent first (plan 2026-12-21, Task 6): the check a lists post carries, verified as a merge's is (the line read at Next compared, the
+ * version not, no original), for this person and plan: its lock, the try it carries, and the settings version it was signed under (the
+ * lists are signed with it, so they merge with the check). A check that names no try (signed before tries existed) cannot charge the
+ * lists to the reading's try: START_PATHS_STALE, so the page checks again.
+ */
+export function verifyStartListsCheck(key: StartStepKey, input: Readonly<{ ownerScope: string; questionLine: string; planKey: DebateShapePlanKey;
+  ref: string }>): Readonly<{ lock: QuestionLanguageLock; tryRef: string; readingVersion: number }> {
+  const lock = verifyStartCheck(key, { ownerScope: input.ownerScope, questionLine: input.questionLine, planKey: input.planKey, settingsVersion: null,
+    ref: input.ref, originalQuestionLine: undefined });
+  const tryRef = startTryRefOfCheck(key, input.ownerScope, input.ref) ?? refuse(START_PATHS_STALE);
+  const readingVersion = startRefVersionOf(key, input.ref) ?? refuse(START_PATHS_INVALID);
+  return Object.freeze({ lock, tryRef, readingVersion });
 }
 
 /**

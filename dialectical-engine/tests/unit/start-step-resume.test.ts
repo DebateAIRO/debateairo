@@ -13,6 +13,8 @@ const BINDING = { ownerScope: "scope", planKey: "premium", settingsVersion: 30 }
 const MINUTE = 60_000;
 const HAIKU = "claude-haiku-5-5";
 const GLM = "zai-org/GLM-5.3-Flash";
+/** The words and the answers "Show me the paths" was pressed with, as the kept copy holds them. */
+const ASKED_FOR = { line: "Should the town build a second pier?\n\nUp to 2030.", answers: [{ question: "Until when?", answer: "Up to 2030" }] };
 
 function world(over: Partial<StartResumeDeps> = {}, due: readonly StoppedReading[] = [{ id: "q1", ownerRef: "ana", tries: 0 }], how: (line: string) => StartResumed = () => "DONE") {
   const asked: string[] = [];
@@ -23,58 +25,44 @@ function world(over: Partial<StartResumeDeps> = {}, due: readonly StoppedReading
   const counts: Record<string, number> = { anthropic: 0, deepinfra: 0 };
   const port = (provider: string) => ({ state: async () => ({ provider, state: "active", windowOpen: true, counts: { unsent_streak: counts[provider] } }) as never });
   const keepers: unknown[] = [];
-  const clarified: string[] = [];
+  const askedWith: unknown[] = [];
   const ended: string[] = [];
   const reported: unknown[] = [];
   const deps: StartResumeDeps = {
     userOf: async (ownerRef) => { asked.push("account"); return `user-${ownerRef}`; },
     savedQuestions: {
       stopped: async (_now, look) => { looks.push(look); return { due: state.due, waiting: state.due.length > 0 }; },
-      takeUp: async (_caller, _binding, id) => { asked.push(`open ${id}`); return { readLine: `line of ${id}`, readingLevel: "plain", choice: null, clarifyMissing: id === "q1", beforeStartId: null, checkRef: `check of ${id}` }; },
+      takeUp: async (_caller, _binding, id) => { asked.push(`open ${id}`); return { readLine: `line of ${id}`, readingLevel: "plain", choice: null, checkRef: `check of ${id}`, askedFor: ASKED_FOR }; },
       takenUp: async ({ id }, as) => { ended.push(`${id} ${as}`); }
     },
     mayAsk: async () => { asked.push("consent"); return true; }, bindingOf: async () => { asked.push("plan"); return BINDING; },
     readPersonPool: async () => { asked.push("allowance"); return { empty: false, funding: null }; }, textGoesPublic: () => false,
     step: { asks: async () => { asked.push("gates"); return [HAIKU, GLM]; }, resume: async (input, _keeper, gates) => {
       resumed.push(`${input.ownerRef}: ${input.question_line}`);
+      askedWith.push({ check: input.check, box_line: input.box_line, said: input.said });
       const end = how(input.question_line);
       await gates.call(GLM, { queue: true, wanted: () => true, send: async () => ({ value: null, answered: end !== "UNREACHED" }) });
       return end;
     } },
     gates: createStartGates({ anthropic: port("anthropic"), deepinfra: port("deepinfra") }, async () => undefined),
     oneAtATime: async (pass) => pass(() => true),
-    clarify: async (_ownerRef, line) => { clarified.push(line); return { source: "NONE" }; },
     keeping: { finish: async () => undefined, keeperFor: (...given) => { keepers.push(given.at(-1)); return {} as never; } },
     clock: () => new Date(state.now), report: (line) => { reported.push(line); }, ...over
   };
-  return { pass: createStartResume(deps), state, counts, keepers, asked, looks, resumed, clarified, ended, reported };
+  return { pass: createStartResume(deps), state, counts, keepers, asked, looks, resumed, askedWith, ended, reported };
 }
 const readings = (count: number): readonly StoppedReading[] => Array.from({ length: count }, (_, at) => ({ id: `q${String(at)}`, ownerRef: "ana", tries: 0 }));
 
 describe("the passes over the readings that stopped before their end", () => {
-  it("each is taken up as its own person, with the clarifying questions only where they are missing", async () => {
+  it("each is taken up as its own person, with the check, the words and the answers its paths were asked with; no question is asked", async () => {
     const w = world({}, [{ id: "q1", ownerRef: "ana", tries: 0 }, { id: "q2", ownerRef: "ana", tries: 2 }, { id: "q3", ownerRef: "bo", tries: 0 }]);
     expect(await w.pass()).toBe(3);
     expect([...w.resumed].sort()).toEqual(["ana: line of q1", "ana: line of q2", "bo: line of q3"]);
     // Each is told which one kept question it is of.
     expect([...w.keepers].sort()).toEqual(["q1", "q2", "q3"]);
-    expect(w.clarified).toEqual(["line of q1"]);
+    expect(w.askedWith).toEqual(["q1", "q3", "q2"].map((id) => ({ check: `check of ${id}`, box_line: ASKED_FOR.line, said: { answers: ASKED_FOR.answers } })));
     expect([...w.ended].sort()).toEqual(["q1 OVER", "q2 OVER", "q3 OVER"]);
     expect(w.reported).toEqual([{ event: "api.start_step.resumed", readings: 3 }]);
-  });
-
-  it("the small calls it makes are of the question the copy says: its own id for the lists, and its id and its check for the questions", async () => {
-    const lists: unknown[] = [];
-    const questions: unknown[] = [];
-    for (const beforeStartId of ["77777777-7777-4777-8777-777777777777", null]) {
-      const w = world({ clarify: async (_ownerRef, _line, _funding, made) => { questions.push(made); return { source: "NONE" }; },
-        step: { asks: async () => [HAIKU], resume: async (input: { before_start_id?: string }) => { lists.push(input.before_start_id); return "DONE"; } } as never,
-        savedQuestions: { stopped: async () => ({ due: [{ id: "q1", ownerRef: "ana", tries: 0 }], waiting: true }), takenUp: async () => undefined,
-          takeUp: async () => ({ readLine: "line", readingLevel: "plain", choice: null, clarifyMissing: true, beforeStartId, checkRef: "check" }) } as never });
-      await w.pass();
-    }
-    expect(lists).toEqual(["77777777-7777-4777-8777-777777777777", undefined]);
-    expect(questions).toEqual([{ beforeStartId: "77777777-7777-4777-8777-777777777777", checkRef: "check" }, { beforeStartId: null, checkRef: "check" }]);
   });
 
   it("another server makes the pass: nothing is asked and nothing opened here; with no reading that stopped, the turn is not even asked for", async () => {
@@ -109,7 +97,7 @@ describe("the passes over the readings that stopped before their end", () => {
       const w = world(over);
       expect(await w.pass(), why).toBe(0);
       expect(w.asked.filter((one) => one.startsWith("open")), why).toEqual([]);
-      expect([w.resumed, w.clarified, w.ended], why).toEqual([[], [], []]);
+      expect([w.resumed, w.ended], why).toEqual([[], []]);
     }
   });
 
@@ -127,7 +115,6 @@ describe("the passes over the readings that stopped before their end", () => {
     const w = world({}, readings(6), () => reachable ? "DONE" : "UNREACHED");
     expect(await w.pass()).toBe(1);
     expect(w.ended).toEqual(["q0 AGAIN"]);
-    expect(w.clarified).toEqual([]);
     reachable = true;
     for (let minute = 1; minute < STOPPED_READING.againMs / MINUTE; minute += 1) {
       w.state.now += MINUTE;
@@ -142,8 +129,6 @@ describe("the passes over the readings that stopped before their end", () => {
     const w = world({}, readings(3), (line) => line.endsWith("q0") ? "NOT_NOW" : line.endsWith("q1") ? "LEFT" : "DONE");
     expect(await w.pass()).toBe(3);
     expect([...w.ended].sort()).toEqual(["q0 AGAIN", "q1 OVER", "q2 OVER"]);
-    // Only a reading that came to its end is asked its clarifying questions too.
-    expect(w.clarified).toEqual([]);
   });
 
   it("one after another, and none is begun once the pass has run for a minute: the next pass goes on with them", async () => {
@@ -169,20 +154,10 @@ describe("the passes over the readings that stopped before their end", () => {
     }
   });
 
-  it("held in the middle: no try is used, and the others of the pass go on; its questions are asked only while their gate lets them", async () => {
+  it("held in the middle: no try is used, and the others of the pass go on", async () => {
     const w = world({}, readings(3), (line) => line.endsWith("q0") ? "HELD" : "DONE");
     expect(await w.pass()).toBe(3);
     expect(w.ended).toEqual(["q0 HELD", "q1 OVER", "q2 OVER"]);
-    expect(w.clarified).toEqual(["line of q1"]);
-    const shut = world({}, [{ id: "q1", ownerRef: "ana", tries: 0 }], () => { shut.counts.anthropic = 1; return "DONE"; });
-    expect(await shut.pass()).toBe(1);
-    expect([shut.clarified, shut.ended]).toEqual([[], ["q1 OVER"]]);
-  });
-
-  it("the clarifying questions that could not be reached end the pass too: the gate's own count says so", async () => {
-    const w = world({ clarify: async () => { w.counts.anthropic = 1; return { source: "NONE" }; } }, [{ id: "q1", ownerRef: "ana", tries: 0 }, { id: "q2", ownerRef: "ana", tries: 0 }]);
-    expect(await w.pass()).toBe(1);
-    expect(w.resumed).toEqual(["ana: line of q1"]);
   });
 
   it("nothing can be written: nothing is asked, and the passes wait longer and longer; another question that can be is not held for it", async () => {
@@ -191,7 +166,7 @@ describe("the passes over the readings that stopped before their end", () => {
     const saved = { stopped: async () => ({ due: readings(2), waiting: true }), takenUp: async () => undefined, takeUp: async (_caller: unknown, _binding: unknown, id: string) => {
       tried += 1;
       if (unwritable.includes(id)) throw new SavedQuestionUnwritableError();
-      return { readLine: `line of ${id}`, readingLevel: "plain" as const, choice: null, clarifyMissing: false, beforeStartId: null, checkRef: `check of ${id}` };
+      return { readLine: `line of ${id}`, readingLevel: "plain" as const, choice: null, checkRef: `check of ${id}`, askedFor: ASKED_FOR };
     } };
     const w = world({ savedQuestions: saved });
     const at: number[] = [];

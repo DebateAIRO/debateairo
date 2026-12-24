@@ -72,7 +72,9 @@ describe("auth front-door parity", () => {
   // below are unchanged.
   it("pins the supported auth state machines and excludes invented affordances", async () => {
     const [login, signUp, verify, enroll, englishAuth] = await Promise.all([
-      read("apps/ui/components/LoginFlow.tsx"),
+      // The sign-in page and the steps it is put together from.
+      Promise.all(["LoginFlow.tsx", "auth/signInSteps.ts", "auth/SignInStepParts.tsx", "auth/PasskeyHereOffer.tsx"]
+        .map((file) => read(`apps/ui/components/${file}`))).then((sources) => sources.join("\n")),
       read("apps/ui/components/SignUpFlow.tsx"),
       read("apps/ui/app/verify-email/page.tsx"),
       read("apps/ui/app/enroll-mfa/page.tsx"),

@@ -1,15 +1,15 @@
 // tests/unit/start-step-api-lists.test.ts
 // V4 start step, Task 28 (spec 2026-11-03 §4.1; items ask-f7, ask-f9, read-f13; owner answers Q2 and Q8 of 4 Nov): THE STEP PORT AT NEXT.
-// At Next the question check, the language decision and the angle planner run together; the lists start once the check passes and the
-// language is settled, and stream (progress, list, cut, late_list) to one end. The same words from the same person, within ten minutes,
-// get the same reading back with no call and no charge (joined while it still runs), a reload included; a reading that answered nothing
-// is not kept. Fake timers, a scripted transport whose replies are TEXT read by each call's own spec, the real per-person charge seam
+// Intent first (plan 2026-12-21, Tasks 5 and 6): at Next the check call runs the question check and the language decision; the lists are
+// posted with the signed check, start the angle planner, and stream (the check, progress, list, cut, late_list) to one end. The same
+// post from the same person, within ten minutes, gets the same reading back with no call and no charge (joined while it still runs), a
+// reload included; a reading that answered nothing is not kept. Fake timers, a scripted transport whose replies are TEXT read by each call's own spec, the real per-person charge seam
 // over a recording writer, a scripted question check and language port. Prices and data are made up.
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PreStartChargeEntry } from "@debateai/budget";
-import { startListNosOfMenu, type StartListsEvent, type StartMenu } from "@debateai/contract";
+import { startListNosOfMenu, type StartCheckEvent, type StartListsEvent, type StartMenu } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import { START_CALL_SITES, START_STEP_TIMING, type MapCallOutcome, type MapCallRequest } from "@debateai/map";
 import {
@@ -24,10 +24,12 @@ import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
-  newStartStepKey, startCheckJudgedAsPublicText, type StartStepKey, startTryRefOfCheck, verifyStartCheck, verifyStartList
+  newStartStepKey, newStartTryRef, signStartCheck, startBoxHashOf, startBoxHashOfRef, startCheckJudgedAsPublicText, startTryRefOfCheck, verifyStartCheck, verifyStartList,
+  type StartStepKey
 } from "../../apps/api/src/start-step/signing.js";
 import {
-  START_LISTS_REUSE, createStartStep, startStepRouteOf, type StartListsInput, type StartKeeper, type StartListsKept, type StartListsSoFar, type StartStepSettings
+  START_LISTS_REUSE, createStartStep, startStepRouteOf, type StartCheckInput, type StartListsInput, type StartKeeper, type StartListsKept, type StartListsSoFar,
+  type StartStepSettings
 } from "../../apps/api/src/start-step/step.js";
 import { START_STEP_CALL_BOUNDS, preStartKindOfCallSite, type StartTransport } from "../../apps/api/src/start-step/transport.js";
 
@@ -192,18 +194,51 @@ function harness(options: Readonly<{
     settingsFor: async (version) => { versions.push(version); return settings(); },
     questionCheck: options.questionCheck === false ? undefined : questionCheck, transport: options.transport === false ? null : transport, charges,
     report: (line) => { reports.push(line); options.report?.(line); } });
-  const read = (input: StartListsInput, signal: AbortSignal = new AbortController().signal, keeper?: StartKeeper) => {
+  /** The check at Next alone, to its end (no timer runs in it). */
+  const checked = async (input: StartCheckInput): Promise<StartCheckEvent[]> => {
+    const events: StartCheckEvent[] = [];
+    await step.check(input, (event) => { events.push(event); }, new AbortController().signal);
+    return events;
+  };
+  /**
+   * Task 6: the lists as the page asks them, the check at Next first, then the lists posted with its answer (or with the `check` given),
+   * the box holding the question alone and nothing said unless given. A question the account keeps a reading of is asked again under
+   * that reading's check, as the page posts it.
+   */
+  const checkOfCopy = async (keeper: StartKeeper | undefined): Promise<string | undefined> =>
+    (await keeper?.kept({ tryRef: "", boxHash: "" }).catch(() => null))?.checkRef;
+  const read = (input: Ask, signal: AbortSignal = new AbortController().signal, keeper?: StartKeeper) => {
     const events: StartListsEvent[] = [];
-    const done = step.lists(input, (event) => { events.push(event); }, signal, keeper);
+    const done = (async () => {
+      const check = input.check ?? await checkOfCopy(keeper) ?? refOfCheck(await checked(input));
+      await step.lists({ ...input, check, box_line: input.box_line ?? input.question_line, said: input.said ?? { answers: [] } },
+        (event) => { events.push(event); }, signal, keeper);
+    })();
     return { events, done };
   };
+  /** The server going on by itself: with the check, the line and the answers the lists were asked with, which the account's copy holds. */
+  const resume = async (input: Ask, keeper: StartKeeper, gates: Parameters<typeof step.resume>[2]) => step.resume({ ...input,
+    check: input.check ?? await checkOfCopy(keeper) ?? signedCheck(key, input.question_line), box_line: input.box_line ?? input.question_line,
+    said: input.said ?? { answers: [] } }, keeper, gates);
   const count = (callSite: string): number => requests.filter((request) => request.callSiteKey.startsWith(callSite)).length;
-  return { step, key, beside, requests, entries, reports, checks, checkArgs, decided, versions, read, count };
+  return { step, key, beside, requests, entries, reports, checks, checkArgs, decided, versions, checked, read, resume, count };
 }
 
-const INPUT: StartListsInput = Object.freeze({ question_line: Q, site_language: "en", reading_level: "plain", ownerRef: OWNER,
+/** What a test asks: the check's members, and the lists' own where a test gives them. */
+type Ask = StartCheckInput & Partial<Pick<StartListsInput, "check" | "box_line" | "said" | "join_only">>;
+const INPUT: StartCheckInput = Object.freeze({ question_line: Q, site_language: "en", reading_level: "plain", ownerRef: OWNER,
   ownerScope: `owner:${OWNER}`, funding: GRANT, planKey: "plus", settingsVersion: 30, country: "RO", textGoesPublic: false });
-const inputOf = (over: Partial<StartListsInput> = {}): StartListsInput => Object.freeze({ ...INPUT, ...over });
+const inputOf = (over: Partial<Ask> = {}): Ask => Object.freeze({ ...INPUT, ...over });
+const refOfCheck = (events: readonly StartCheckEvent[]): string => {
+  const found = events.find((event) => event.event === "check");
+  if (found?.event !== "check") throw new Error(`the check answered ${JSON.stringify(events)}`);
+  return found.data.check_ref;
+};
+/** A check signed as the check call signs one (a new random try), for a lists post whose step asks no check. */
+const signedCheck = (key: StartStepKey, line: string = Q): string => signStartCheck(key, { ownerScope: INPUT.ownerScope, questionLine: line,
+  planKey: "plus", settingsVersion: 30, lock: lockOf(), originalQuestionLine: null, tryRef: newStartTryRef() });
+/** Task 6: the lists' members for a lists post made straight on the port. */
+const listsOf = (check: string): StartListsInput => Object.freeze({ ...INPUT, check, box_line: Q, said: { answers: [] } });
 /** The order case: Plus's four seats in the speed order answer at 15 s, 20 s, 40 s and 200 s. */
 const ORDER_TIMES = Object.freeze({ [HAIKU]: 15_000, [DEEPSEEK]: 20_000, [QWEN]: 40_000, [GLM]: 200_000 });
 /** The same, and every one of them in its call's own time. */
@@ -213,20 +248,26 @@ const endOf = (events: readonly StartListsEvent[]) => events.at(-1);
 const timingLines = (h: Harness) => h.reports.filter((line) => line.event === "api.start_step.timing");
 const listRefs = (events: readonly StartListsEvent[]): string[] => events.flatMap((event) =>
   event.event === "list" || event.event === "late_list" ? [event.data.list.ref] : []);
-const checkOf = (events: readonly StartListsEvent[]) => {
+const checkOf = (events: readonly (StartCheckEvent | StartListsEvent)[]) => {
   const found = events.find((event) => event.event === "check");
   if (found?.event !== "check") throw new Error("no check event");
   return found.data;
 };
+/** The check at Next to its end. */
+async function checkToEnd(h: Harness, input: StartCheckInput): Promise<StartCheckEvent[]> {
+  const events = h.checked(input);
+  await vi.advanceTimersByTimeAsync(0);
+  return events;
+}
 /** Reads to its end: every scripted call ends within 200 s (the slowest is cut at the lists' bound). */
-async function readToEnd(h: Harness, input: StartListsInput, ms = 200_000): Promise<StartListsEvent[]> {
+async function readToEnd(h: Harness, input: Ask, ms = 200_000): Promise<StartListsEvent[]> {
   const reading = h.read(input);
   await vi.advanceTimersByTimeAsync(ms);
   await reading.done;
   return reading.events;
 }
 
-describe("the step port at Next: the lists stream", () => {
+describe("the step port: the check at Next, then the lists posted with it", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
   afterEach(() => { vi.useRealTimers(); });
 
@@ -247,8 +288,9 @@ describe("the step port at Next: the lists stream", () => {
     for (const one of signed) {
       expect(verifyStartList(h.key, { ownerScope: INPUT.ownerScope, questionLine: Q, planKey: "plus", settingsVersion: 30, signed: one })).toEqual(one.list);
     }
-    // The settings of the version the binding names; the lists written by Plus's seats in the speed order.
-    expect(h.versions).toEqual([30]);
+    // The settings of the version the binding names (read by the check, then by the lists); the lists written by Plus's seats in the
+    // speed order.
+    expect(h.versions).toEqual([30, 30]);
     expect(h.requests.map((request) => [request.callSiteKey, request.aiRef])).toEqual([["START:angles", HAIKU], ["START:list:1", HAIKU],
       ["START:list:2", DEEPSEEK], ["START:list:3", QWEN], ["START:list:4", GLM]]);
   });
@@ -256,12 +298,12 @@ describe("the step port at Next: the lists stream", () => {
   it("a refused question: exactly refused 422 and end REFUSED, and no list is asked", async () => {
     const outcome: QuestionCheckOutcome = { outcome: "REFUSE", kind: "made-up-subject", screen: "REFUSE", emergencyNumber: false };
     const h = harness({ outcome: () => outcome });
-    const events = await readToEnd(h, INPUT);
+    const events = await checkToEnd(h, INPUT);
     expect(events).toEqual([{ event: "refused", data: { status: 422, body: answerForOutcome(outcome, "RO")!.body } },
       { event: "end", data: { reason: "REFUSED" } }]);
     expect(h.count("START:list:")).toBe(0);
     const crisis = harness({ outcome: () => ({ outcome: "CRISIS" }) });
-    expect(await readToEnd(crisis, INPUT)).toEqual([{ event: "refused", data: { status: 422,
+    expect(await checkToEnd(crisis, INPUT)).toEqual([{ event: "refused", data: { status: 422,
       body: answerForOutcome({ outcome: "CRISIS" }, "RO")!.body } }, { event: "end", data: { reason: "REFUSED" } }]);
     expect(crisis.count("START:list:")).toBe(0);
   });
@@ -274,7 +316,7 @@ describe("the step port at Next: the lists stream", () => {
     expect(paid.checkArgs).toEqual([[Q]]);
     const personal: QuestionCheckOutcome = { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false };
     const free = harness({ outcome: () => personal });
-    const events = await readToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }));
+    const events = await checkToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }));
     expect(free.checkArgs).toEqual([[Q, { textGoesPublic: true }]]);
     expect(events).toEqual([{ event: "refused", data: { status: 422, body: answerForOutcome(personal, "RO")!.body } },
       { event: "end", data: { reason: "REFUSED" } }]);
@@ -285,51 +327,51 @@ describe("the step port at Next: the lists stream", () => {
     const offered: QuestionCheckOutcome = { outcome: "REFUSE", kind: "PERSONAL_DETAILS", screen: "REFUSE", emergencyNumber: false,
       alternative: "A wording without the details?" };
     const one = harness({ outcome: () => offered });
-    expect((await readToEnd(one, inputOf({ planKey: "free", textGoesPublic: true })))[0]).toEqual({ event: "refused",
+    expect((await checkToEnd(one, inputOf({ planKey: "free", textGoesPublic: true })))[0]).toEqual({ event: "refused",
       data: { status: 422, body: answerForOutcome(offered, "RO")!.body } });
     expect(answerForOutcome(offered, "RO")!.body.alternative).toBe("A wording without the details?");
     const two = harness({ outcome: () => offered });
-    const [first] = await readToEnd(two, inputOf({ planKey: "free", textGoesPublic: true, question_line: `${Q}\n\nA second part.` }));
+    const [first] = await checkToEnd(two, inputOf({ planKey: "free", textGoesPublic: true, question_line: `${Q}\n\nA second part.` }));
     expect(first).toEqual({ event: "refused", data: { status: 422, body: answerForOutcome(withoutAlternative(offered), "RO")!.body } });
     expect((first!.data as { body: Record<string, unknown> }).body.alternative).toBeUndefined();
   });
 
   it("the signed check says how the line was judged: as public text for a question that will be public, else as every other line", async () => {
     const plain = harness();
-    expect(startCheckJudgedAsPublicText(plain.key, checkOf(await readToEnd(plain, INPUT)).check_ref)).toBe(false);
+    expect(startCheckJudgedAsPublicText(plain.key, checkOf(await checkToEnd(plain, INPUT)).check_ref)).toBe(false);
     const free = harness();
-    expect(startCheckJudgedAsPublicText(free.key, checkOf(await readToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }))).check_ref))
+    expect(startCheckJudgedAsPublicText(free.key, checkOf(await checkToEnd(free, inputOf({ planKey: "free", textGoesPublic: true }))).check_ref))
       .toBe(true);
   });
 
   it("the same words judged one way are never reused for the other: each way is asked once, with its own arguments", async () => {
     const h = harness();
-    await readToEnd(h, INPUT, 2_000);
-    await readToEnd(h, inputOf({ textGoesPublic: true }), 2_000);
-    await readToEnd(h, inputOf({ textGoesPublic: true }), 2_000);
+    await checkToEnd(h, INPUT);
+    await checkToEnd(h, inputOf({ textGoesPublic: true }));
+    await checkToEnd(h, inputOf({ textGoesPublic: true }));
     expect(h.checkArgs).toEqual([[Q], [Q, { textGoesPublic: true }]]);
   });
 
 
   it("a check that cannot answer is none CHECK_UNAVAILABLE; no question check at all asks nothing", async () => {
     const down = harness({ outcome: () => ({ outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" }) });
-    expect(await readToEnd(down, INPUT)).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
+    expect(await checkToEnd(down, INPUT)).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
     expect(down.count("START:list:")).toBe(0);
     const absent = harness({ questionCheck: false });
-    expect(await readToEnd(absent, INPUT)).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
+    expect(await checkToEnd(absent, INPUT)).toEqual([{ event: "none", data: { reason: "CHECK_UNAVAILABLE" } }, { event: "end", data: { reason: "NONE" } }]);
     expect(absent.requests).toEqual([]);
-    // Try again really tries again: the check that could not answer is asked again; the planner already asked is kept.
+    // Try again really tries again: the check that could not answer is asked again; the check starts no planner (Task 6).
     let answers = 0;
     const flaky = harness({ outcome: () => (answers++ === 0 ? { outcome: "UNAVAILABLE", code: "QUESTION_CHECK_TRANSPORT_FAILED" } : { outcome: "PASS" }) });
-    expect(kinds(await readToEnd(flaky, INPUT, 2_000))).toEqual(["none", "end"]);
-    expect(endOf(await readToEnd(flaky, INPUT, 2_000))).toEqual({ event: "end", data: { reason: "DONE" } });
+    expect(kinds(await checkToEnd(flaky, INPUT))).toEqual(["none", "end"]);
+    expect(endOf(await checkToEnd(flaky, INPUT))).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(flaky.checks).toEqual([Q, Q]);
-    expect(flaky.count(START_CALL_SITES.angles)).toBe(1);
+    expect(flaky.count(START_CALL_SITES.angles)).toBe(0);
   });
 
   it("an offer, then the re-post with the rewrite: one planner call, one check of each line, and the check ref verifies with the rewritten line", async () => {
     const h = harness();
-    const offered = await readToEnd(h, inputOf({ question_line: MIXED }));
+    const offered = await checkToEnd(h, inputOf({ question_line: MIXED }));
     expect(offered).toEqual([{ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } }]);
     expect(h.count("START:list:")).toBe(0);
     const chosen = await readToEnd(h, inputOf({ question_line: REWRITE,
@@ -357,7 +399,7 @@ describe("the step port at Next: the lists stream", () => {
     expect(plain.entries.length).toBeGreaterThan(1);
     expect(plain.entries.map((entry) => entry.tryRef)).toEqual(plain.entries.map(() => made));
     const h = harness();
-    await readToEnd(h, inputOf({ question_line: MIXED }));
+    await checkToEnd(h, inputOf({ question_line: MIXED }));
     const chosen = await readToEnd(h, inputOf({ question_line: REWRITE,
       question_language_choice: { check_ref: OFFER_REF, choice: "USE_REWRITE", original_question_line: MIXED } }));
     const rewritten = startTryRefOfCheck(h.key, INPUT.ownerScope, checkOf(chosen).check_ref);
@@ -367,9 +409,9 @@ describe("the step port at Next: the lists stream", () => {
   });
 
   // Task 57d (the owner's 6 Nov answer, card "Privacy": "Random id"): nothing made from the question's words is a try. Within the ten
-  // minutes the same words share the planner, so a reading at another level is the same reading and keeps its try; past them the same
-  // words from the same person, under the same key, are a new reading with a new random try, and each charge names its own reading's.
-  it("two readings of the same words by the same person get two random tries; a reading kept for the ten minutes keeps its try", async () => {
+  // minutes the same words share the check, so a reading at another level keeps its try and its planner (Task 6 fix round 1); past them
+  // the same words from the same person, under the same key, are a new check with a new random try, and each charge names its own.
+  it("two checks of the same words by the same person get two random tries; a reading within the check's ten minutes keeps its try", async () => {
     const h = harness();
     const first = await readToEnd(h, INPUT, 2_000);
     const one = startTryRefOfCheck(h.key, INPUT.ownerScope, checkOf(first).check_ref);
@@ -391,7 +433,7 @@ describe("the step port at Next: the lists stream", () => {
 
   it("a choice the language step refuses is none NOT_ASKED, and no list is asked", async () => {
     const h = harness();
-    const events = await readToEnd(h, inputOf({ question_line: REWRITE,
+    const events = await checkToEnd(h, inputOf({ question_line: REWRITE,
       question_language_choice: { check_ref: "bm90.b3Vycw", choice: "USE_REWRITE", original_question_line: MIXED } }));
     expect(events).toEqual([{ event: "none", data: { reason: "NOT_ASKED" } }, { event: "end", data: { reason: "NONE" } }]);
     expect(h.count("START:list:")).toBe(0);
@@ -404,8 +446,8 @@ describe("the step port at Next: the lists stream", () => {
     // line the lists are written on and the check ref is signed for must have passed the check here.
     const refuse: QuestionCheckOutcome = { outcome: "REFUSE", kind: "made-up-subject", screen: "REFUSE", emergencyNumber: false };
     const h = harness({ outcome: (line) => (line === REWRITE ? refuse : { outcome: "PASS" }) });
-    expect(endOf(await readToEnd(h, inputOf({ question_line: MIXED })))).toEqual({ event: "end", data: { reason: "LANGUAGE_CHOICE" } });
-    const chosen = await readToEnd(h, inputOf({ question_line: REWRITE,
+    expect(endOf(await checkToEnd(h, inputOf({ question_line: MIXED })))).toEqual({ event: "end", data: { reason: "LANGUAGE_CHOICE" } });
+    const chosen = await checkToEnd(h, inputOf({ question_line: REWRITE,
       question_language_choice: { check_ref: OFFER_REF, choice: "USE_REWRITE", original_question_line: MIXED } }));
     expect(chosen).toEqual([{ event: "refused", data: { status: 422, body: answerForOutcome(refuse, "RO")!.body } },
       { event: "end", data: { reason: "REFUSED" } }]);
@@ -424,8 +466,9 @@ describe("the step port at Next: the lists stream", () => {
     await vi.advanceTimersByTimeAsync(200_000);
     expect(h.count("START:list:")).toBe(0);
     expect(h.entries.map((entry) => entry.kind)).toEqual(["ANGLES"]);
-    // Not kept as a reading; the planner and the check already asked are kept for the same words.
-    const again = await readToEnd(h, INPUT, 2_000);
+    // Not kept as a reading; the check already asked is kept for the same words, and the planner's answer for the same try and text
+    // (Task 6 fix round 1): the reading asked afresh writes its lists on it.
+    const again = await readToEnd(h, INPUT, 10_000);
     expect(endOf(again)).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(h.count(START_CALL_SITES.angles)).toBe(1);
     expect(h.checks).toEqual([Q]);
@@ -474,7 +517,7 @@ describe("the step port at Next: the lists stream", () => {
   it("the switch off for the plan, route NONE, no transport, no settings line-up or no language port: none OFF and no call", async () => {
     for (const h of [harness({ policy: POLICY_OFF }), harness({ policy: null }), harness({ route: "NONE" }), harness({ transport: false }),
       harness({ lineUp: false }), harness({ language: false })]) {
-      expect(await readToEnd(h, INPUT)).toEqual([{ event: "none", data: { reason: "OFF" } }, { event: "end", data: { reason: "NONE" } }]);
+      expect(await readToEnd(h, inputOf({ check: signedCheck(h.key) }))).toEqual([{ event: "none", data: { reason: "OFF" } }, { event: "end", data: { reason: "NONE" } }]);
       expect(h.requests).toEqual([]);
       expect(h.checks).toEqual([]);
       expect(h.entries).toEqual([]);
@@ -488,22 +531,24 @@ describe("the step port at Next: the lists stream", () => {
     await seam.recordCall({ providerRef: targetOf(GLM)!.providerRef, usage: USAGE, projection: PROJECTION });
     expect(charges.recordDown()).toBe(true);
     const calls: string[] = [];
-    const step = createStartStep({ route: "PREVIEW", key: newStartStepKey(), charges, report: () => undefined, questionCheck: undefined,
+    const key = newStartStepKey();
+    const step = createStartStep({ route: "PREVIEW", key, charges, report: () => undefined, questionCheck: undefined,
       settingsFor: async () => ({ debateShapePolicy: POLICY_ON, previewConfig: CONFIG, questionLanguage: { decide: async () => lockOf() } }),
       transport: { targetOf, callerFor: () => ({ call: async (request) => { calls.push(request.callSiteKey); return { kind: "FAILED", code: "X" }; } }) } });
     const events: StartListsEvent[] = [];
-    await step.lists(INPUT, (event) => { events.push(event); }, new AbortController().signal);
+    await step.lists(listsOf(signedCheck(key)), (event) => { events.push(event); }, new AbortController().signal);
     expect(events).toEqual([{ event: "none", data: { reason: "RECORD_DOWN" } }, { event: "end", data: { reason: "NONE" } }]);
     expect(calls).toEqual([]);
   });
 
   it("no seat left (the line-up's models have no target): none NO_LISTS, no call", async () => {
-    const step = createStartStep({ route: "PREVIEW", key: newStartStepKey(), charges: createStartCharges({ record: async () => undefined, priceOf: () => PRICE,
+    const key = newStartStepKey();
+    const step = createStartStep({ route: "PREVIEW", key, charges: createStartCharges({ record: async () => undefined, priceOf: () => PRICE,
       clock: () => new Date(), report: () => undefined }), report: () => undefined, questionCheck: { check: async () => ({ outcome: "PASS" }) },
     settingsFor: async () => ({ debateShapePolicy: POLICY_ON, previewConfig: CONFIG, questionLanguage: { decide: async () => lockOf() } }),
     transport: { targetOf: () => null, callerFor: () => ({ call: async () => ({ kind: "FAILED", code: "X" }) }) } });
     const events: StartListsEvent[] = [];
-    await step.lists(INPUT, (event) => { events.push(event); }, new AbortController().signal);
+    await step.lists(listsOf(signedCheck(key)), (event) => { events.push(event); }, new AbortController().signal);
     expect(events).toEqual([{ event: "none", data: { reason: "NO_LISTS" } }, { event: "end", data: { reason: "NONE" } }]);
   });
 
@@ -527,7 +572,8 @@ describe("the step port at Next: the lists stream", () => {
     const h = harness({ times: ORDER_TIMES });
     await readToEnd(h, INPUT);
     const lines = timingLines(h);
-    expect(lines.map((line) => line.step)).toEqual(["STARTED", "CHECKED", "SEAT_IN", "SEAT_IN", "CUT", "SEAT_IN"]);
+    // The check's STARTED and CHECKED, then the lists' own STARTED and the rest.
+    expect(lines.map((line) => line.step)).toEqual(["STARTED", "CHECKED", "STARTED", "SEAT_IN", "SEAT_IN", "CUT", "SEAT_IN"]);
     for (const line of lines) {
       expect(Object.keys(line).sort()).toEqual(line.step === "SEAT_IN" ? ["event", "model", "ms", "step"] : ["event", "ms", "step"]);
     }
@@ -581,7 +627,7 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
     expect(h.entries).toHaveLength(charged);
     expect(timingLines(h).filter((line) => line.step === "REUSED")).toEqual([{ event: "api.start_step.timing", step: "REUSED", ms: 0 }]);
     // A fresh page load posts the same body: nothing tells the server it is a reload, so it is the stored stream again.
-    const reloaded = await readToEnd(h, JSON.parse(JSON.stringify(INPUT)) as StartListsInput, 0);
+    const reloaded = await readToEnd(h, JSON.parse(JSON.stringify(INPUT)) as StartCheckInput, 0);
     expect(reloaded).toEqual(first);
     expect(h.requests).toHaveLength(calls);
     expect(h.checks).toEqual([Q]);
@@ -623,7 +669,7 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
     expect(h.entries.map((entry) => entry.kind)).toEqual(["ANGLES", "LIST", "LIST", "LIST"]);
   });
 
-  it("another owner, other words, another reading level, another plan or another settings version: each its own run, charged", async () => {
+  it("another owner, other words, another reading level, other answers or another settings version: each its own run, charged", async () => {
     // Each seat answers in a second, so every reading here ends long within the ten minutes.
     const h = harness();
     await readToEnd(h, INPUT, 2_000);
@@ -634,6 +680,9 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
       ["another owner", inputOf({ ownerRef: OTHER_OWNER, ownerScope: `owner:${OTHER_OWNER}` })],
       ["other words", inputOf({ question_line: "Should the town close the old pier next winter?" })],
       ["another reading level", inputOf({ reading_level: "expert" })],
+      // Task 6: the box material is the reading's too.
+      ["other answers", inputOf({ box_line: `${Q} Where is the town? On an island.`,
+        said: { answers: [{ question: "Where is the town?", answer: "On an island" }] } })],
       ["another settings version (a site update: Next reads with the new one)", inputOf({ settingsVersion: 31 })]
     ] as const) {
       const events = await readToEnd(h, other, 2_000);
@@ -643,10 +692,13 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
       lists += 4;
       charged = h.entries.length;
     }
-    // The owner's planner and check are their own; the same words and owner share one planner and one check.
-    expect(h.count(START_CALL_SITES.angles)).toBe(3);
-    expect(h.checks).toEqual([Q, Q, "Should the town close the old pier next winter?"]);
-    expect(h.versions).toEqual([30, 30, 30, 30, 31]);
+    // Each reading plans its angles, but another reading level of the same try and text reuses the planner's answer (Task 6 fix round 1);
+    // the same words and owner share one check; the other answers are checked as the writers will read them.
+    expect(h.count(START_CALL_SITES.angles)).toBe(5);
+    expect(h.checks).toEqual([Q, Q, "Should the town close the old pier next winter?",
+      `${Q}\n\n${Q} Where is the town? On an island.\n\nWhere is the town? On an island.`]);
+    // Each read twice: by the check, then by the lists.
+    expect(h.versions).toEqual([30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 31, 31]);
   });
 
   it("the same words after the plan changes from Free to Premium: its own run on Premium's seats, charged", async () => {
@@ -658,7 +710,7 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
     expect(checkOf(premium).seats).toBe(5);
     expect(checkOf(premium).check_ref).not.toBe(checkOf(free).check_ref);
     expect(h.count("START:list:")).toBe(3 + 5);
-    expect(h.entries.slice(charged).map((entry) => entry.kind)).toEqual(["LIST", "LIST", "LIST", "LIST", "LIST"]);
+    expect(h.entries.slice(charged).map((entry) => entry.kind)).toEqual(["ANGLES", "LIST", "LIST", "LIST", "LIST", "LIST"]);
   });
 
   it("a reading that ended none NO_LISTS is not kept: the next post calls again", async () => {
@@ -671,10 +723,10 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
     expect(timingLines(h).filter((line) => line.step === "REUSED")).toEqual([]);
   });
 
-  it("an offer is kept and replayed; KEEP_MINE after it is its own reading, with no second planner call or check", async () => {
+  it("an offer is answered the same again; KEEP_MINE after it reads the lists, with one planner call and no second check", async () => {
     const h = harness();
-    const offered = await readToEnd(h, inputOf({ question_line: MIXED }));
-    expect(await readToEnd(h, inputOf({ question_line: MIXED }), 0)).toEqual(offered);
+    const offered = await checkToEnd(h, inputOf({ question_line: MIXED }));
+    expect(await checkToEnd(h, inputOf({ question_line: MIXED }))).toEqual(offered);
     const kept = await readToEnd(h, inputOf({ question_line: MIXED, question_language_choice: { check_ref: OFFER_REF, choice: "KEEP_MINE" } }));
     expect(kinds(kept)[0]).toBe("check");
     expect(endOf(kept)).toEqual({ event: "end", data: { reason: "DONE" } });
@@ -703,12 +755,15 @@ describe("one reading per words and person (ask-f9, owner answer Q2)", () => {
   it("past START_LISTS_REUSE.entries kept readings the oldest is read again; the newest is still the stored stream", { timeout: 120_000 }, async () => {
     const h = harness({ times: Object.fromEntries([HAIKU, GLM, QWEN, DEEPSEEK].map((model) => [model, 0])) });
     const words = (at: number): string => `Should the town build pier number ${String(at)} before next summer?`;
-    for (let at = 0; at <= START_LISTS_REUSE.entries; at += 1) await readToEnd(h, inputOf({ question_line: words(at) }), 1);
+    // Each line's check signed once, as the check call signs one (the lists ask no check; Task 6).
+    const checks = Array.from({ length: START_LISTS_REUSE.entries + 1 }, (_unused, at) => signedCheck(h.key, words(at)));
+    const ask = (at: number): Ask => inputOf({ question_line: words(at), check: checks[at]! });
+    for (let at = 0; at <= START_LISTS_REUSE.entries; at += 1) await readToEnd(h, ask(at), 1);
     const lists = h.count("START:list:");
     expect(lists).toBe(4 * (START_LISTS_REUSE.entries + 1));
-    await readToEnd(h, inputOf({ question_line: words(START_LISTS_REUSE.entries) }), 0);
+    await readToEnd(h, ask(START_LISTS_REUSE.entries), 0);
     expect(h.count("START:list:")).toBe(lists);
-    const oldest = await readToEnd(h, inputOf({ question_line: words(0) }), 1);
+    const oldest = await readToEnd(h, ask(0), 1);
     expect(endOf(oldest)).toEqual({ event: "end", data: { reason: "DONE" } });
     expect(h.count("START:list:")).toBe(lists + 4);
   });
@@ -723,7 +778,8 @@ function copyOf(there: StartListsKept | null | "FROM_CHECK" = "FROM_CHECK", allo
     kept: async () => state.copy,
     lists: (soFar) => {
       told.push(soFar);
-      if (!state.gone) state.copy = { checkRef: soFar.checkRef, menu: false, angles: soFar.angles.length === 0 ? null : soFar.angles, lists: soFar.lists, failed: soFar.failed, ended: soFar.ended, answers: [] };
+      if (!state.gone) state.copy = { checkRef: soFar.checkRef, menu: false, angles: soFar.angles.length === 0 ? null : soFar.angles, lists: soFar.lists, failed: soFar.failed, ended: soFar.ended,
+        boxHash: startBoxHashOf(soFar.askedFor.line, soFar.askedFor.answers), begun: true };
     },
     menu: (checkRef, menu) => {
       menus.push({ checkRef, menu });
@@ -759,9 +815,11 @@ describe("what the AIs of a reading give goes into the account's copy as it come
     for (const outcome of [refusal, { outcome: "CRISIS" }, { outcome: "UNAVAILABLE" }]) {
       const h = harness({ times: ORDER_TIMES, plannerMs: 5_000, outcome: () => outcome as QuestionCheckOutcome });
       const copy = copyOf();
-      const { done } = h.read(INPUT, undefined, copy.keeper);
+      // The words passed at Next; the lists' own check of the question with its answers does not.
+      const { done } = h.read(inputOf({ check: signedCheck(h.key), said: { answers: [{ question: "Until when?", answer: "Up to 2030" }] } }), undefined, copy.keeper);
       await vi.advanceTimersByTimeAsync(300_000);
       await done;
+      expect(h.checkArgs, outcome.outcome).toHaveLength(1);
       expect(copy.told, outcome.outcome).toEqual([]);
       expect(h.count("START:list:")).toBe(0);
     }
@@ -875,6 +933,24 @@ describe("a reading that stopped with its server goes on from the account's copy
   beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }); });
   afterEach(() => { vi.useRealTimers(); });
 
+  it("the paths asked for again with another answer, the page gone both times: each answer's lists are put together by themselves, under one check and one try", async () => {
+    const h = harness({ times: ALL_IN_TIME });
+    const check = refOfCheck(await h.checked(INPUT));
+    const asks = [inputOf({ check }), inputOf({ check, box_line: `${Q} Up to 2050.`, said: { answers: [{ question: "Until when?", answer: "Up to 2050" }] } })];
+    for (const [at, input] of asks.entries()) {
+      const copy = copyOf();
+      const page = new AbortController();
+      const { done } = h.read(input, page.signal, copy.keeper);
+      await vi.advanceTimersByTimeAsync(16_000);
+      page.abort();
+      await vi.advanceTimersByTimeAsync(100_000);
+      await done;
+      expect(h.count(START_CALL_SITES.merge), String(at)).toBe(at + 1);
+      expect(copy.menus.map((one) => [one.checkRef, startBoxHashOfRef(h.key, (one.menu as { ref: string }).ref)]))
+        .toEqual([[check, startBoxHashOf(input.box_line ?? Q, input.said?.answers ?? [])]]);
+    }
+  });
+
   it("only the lists that had not come are asked for, under the same try, and then the last step; with no copy nothing is", async () => {
     const h = harness({ times: ORDER_TIMES });
     const copy = copyOf();
@@ -885,7 +961,7 @@ describe("a reading that stopped with its server goes on from the account's copy
 
     const next = harness({ times: ALL_IN_TIME, key: h.key });
     const taken = copyOf(stopped);
-    const resumed = next.step.resume(INPUT, taken.keeper, gatesOf());
+    const resumed = next.resume(INPUT, taken.keeper, gatesOf());
     await vi.advanceTimersByTimeAsync(400_000);
     expect(await resumed).toBe("DONE");
     expect(next.checks).toEqual([]);
@@ -896,22 +972,22 @@ describe("a reading that stopped with its server goes on from the account's copy
     expect(new Set(next.entries.map((entry) => entry.tryRef))).toEqual(new Set(h.entries.map((entry) => entry.tryRef)));
 
     const without = harness({ times: ORDER_TIMES });
-    const nothing = without.step.resume(INPUT, copyOf(null).keeper, gatesOf());
+    const nothing = without.resume(INPUT, copyOf(null).keeper, gatesOf());
     await vi.advanceTimersByTimeAsync(400_000);
     expect(await nothing).toBe("LEFT");
     expect(without.requests).toHaveLength(0);
   });
 
   /** What the copy holds of a reading that stopped after `ms`, and the key it was signed with. */
-  const stoppedAt = async (ms: number, plannerMs = 0) => {
+  const stoppedAt = async (ms: number, plannerMs = 0, over: Partial<Ask> = {}) => {
     const h = harness({ times: ORDER_TIMES, plannerMs });
     const copy = copyOf();
-    void h.read(INPUT, undefined, copy.keeper).done;
+    void h.read(inputOf(over), undefined, copy.keeper).done;
     await vi.advanceTimersByTimeAsync(ms);
     return { key: h.key, copy: copy.state.copy! };
   };
   const resumeWith = async (h: Harness, copy: ReturnType<typeof copyOf>, gates = gatesOf()) => {
-    const resumed = h.step.resume(INPUT, copy.keeper, gates);
+    const resumed = h.resume(INPUT, copy.keeper, gates);
     await vi.advanceTimersByTimeAsync(400_000);
     return resumed;
   };
@@ -1072,7 +1148,7 @@ describe("a reading that stopped with its server goes on from the account's copy
       const { key, copy } = await plannedOnly();
       const kept = copyOf(copy);
       const h = harness({ key, times: slow(seconds), mergeMs: 70_000 });
-      const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+      const resumed = h.resume(PREMIUM, kept.keeper, gatesOf());
       // Four of them one after another at one vendor: not at its end while one is missing.
       await vi.advanceTimersByTimeAsync(3 * seconds * 1_000 + 1_000);
       expect(kept.state.copy, String(seconds)).toMatchObject({ ended: false, menu: false });
@@ -1094,7 +1170,7 @@ describe("a reading that stopped with its server goes on from the account's copy
     const kept = copyOf(copy);
     const h = harness({ key, times: slow(60), mergeMs: 1_000 });
     const pass = async (gates = gatesOf()) => {
-      const resumed = h.step.resume(PREMIUM, kept.keeper, gates);
+      const resumed = h.resume(PREMIUM, kept.keeper, gates);
       await vi.advanceTimersByTimeAsync(400_000);
       return resumed;
     };
@@ -1110,7 +1186,7 @@ describe("a reading that stopped with its server goes on from the account's copy
     const { key, copy } = await plannedOnly();
     const kept = copyOf(copy);
     const h = harness({ key, times: slow(60), useless: (site) => site === "START:list:2" });
-    const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+    const resumed = h.resume(PREMIUM, kept.keeper, gatesOf());
     await vi.advanceTimersByTimeAsync(61_000);
     expect(h.count("START:list:")).toBe(3);
     expect(kept.state.copy).toMatchObject({ ended: false, menu: false, failed: [2] });
@@ -1123,7 +1199,7 @@ describe("a reading that stopped with its server goes on from the account's copy
     const kept = copyOf(copy);
     // The last one, so nothing else is left to wait for.
     const h = harness({ key, times: slow(25), downMs: 10_000, down: (site) => site === "START:list:5" });
-    const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+    const resumed = h.resume(PREMIUM, kept.keeper, gatesOf());
     await vi.advanceTimersByTimeAsync(6_000);
     void h.read({ ...PREMIUM, join_only: true }, undefined, kept.keeper);
     await vi.advanceTimersByTimeAsync(400_000);
@@ -1148,7 +1224,7 @@ describe("a reading that stopped with its server goes on from the account's copy
         const { key, copy } = await plannedOnly();
         const kept = copyOf(copy);
         const h = harness({ key, times: slow(25), mergeMs: 1_000 });
-        const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+        const resumed = h.resume(PREMIUM, kept.keeper, gatesOf());
         await vi.advanceTimersByTimeAsync(at);
         const page = next(h, kept);
         await vi.advanceTimersByTimeAsync(0);
@@ -1172,7 +1248,7 @@ describe("a reading that stopped with its server goes on from the account's copy
         const { key, copy } = await plannedOnly();
         const kept = copyOf(copy);
         const h = harness({ key, times: slow(25), mergeMs: 1_000 });
-        const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf((provider) => provider === "deepinfra" && h.count("START:list:") >= 2 ? 1 : 0));
+        const resumed = h.resume(PREMIUM, kept.keeper, gatesOf((provider) => provider === "deepinfra" && h.count("START:list:") >= 2 ? 1 : 0));
         await vi.advanceTimersByTimeAsync(at);
         expect(await resumed).toBe("HELD");
         const page = next(h, kept);
@@ -1190,7 +1266,7 @@ describe("a reading that stopped with its server goes on from the account's copy
         const once = (site: string): boolean => site === "START:list:2" && first && !(first = false);
         const h = harness({ key, times: slow(25), downMs: 10_000, ...("down" in options ? { down: once } : { useless: once }) });
         const gates = gatesOf();
-        const resumed = h.step.resume(PREMIUM, kept.keeper, gates);
+        const resumed = h.resume(PREMIUM, kept.keeper, gates);
         await vi.advanceTimersByTimeAsync(1_000);
         expect(h.count("START:list:")).toBe(2);
         const page = next(h, kept);
@@ -1209,7 +1285,7 @@ describe("a reading that stopped with its server goes on from the account's copy
       expect(copy0.state.copy!.angles).toBeNull();
       const [kept, held] = [copyOf(copy0.state.copy), copyOf(copy0.state.copy)];
       const h = harness({ key: h0.key, plannerMs: 10_000, times: slow(25), mergeMs: 1_000 });
-      const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+      const resumed = h.resume(PREMIUM, kept.keeper, gatesOf());
       await vi.advanceTimersByTimeAsync(4_000);
       const page = next(h, kept);
       await vi.advanceTimersByTimeAsync(0);
@@ -1222,7 +1298,7 @@ describe("a reading that stopped with its server goes on from the account's copy
       const g = harness({ key: h0.key, plannerMs: 1_000, times: slow(25), mergeMs: 1_000 });
       const gates = gatesOf();
       void gates.call<null>(HAIKU, { queue: true, wanted: () => true, send: () => new Promise((done) => { setTimeout(() => { done({ value: null, answered: true }); }, 50_000); }) });
-      const waiting = g.step.resume(PREMIUM, held.keeper, gates);
+      const waiting = g.resume(PREMIUM, held.keeper, gates);
       await vi.advanceTimersByTimeAsync(4_000);
       expect(g.requests).toEqual([]);
       const own = next(g, held);
@@ -1238,7 +1314,7 @@ describe("a reading that stopped with its server goes on from the account's copy
       const { key, copy } = await plannedOnly();
       const kept = copyOf(copy);
       const h = harness({ key, times: slow(25), mergeMs: 1_000 });
-      const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+      const resumed = h.resume(PREMIUM, kept.keeper, gatesOf());
       await vi.advanceTimersByTimeAsync(26_000);
       const back = next(h, kept, { join_only: true });
       await vi.advanceTimersByTimeAsync(1_000);
@@ -1258,7 +1334,7 @@ describe("a reading that stopped with its server goes on from the account's copy
       const { key, copy } = await plannedOnly();
       const kept = copyOf(copy);
       const h = harness({ key, times: slow(1), mergeMs: 60_000 });
-      const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+      const resumed = h.resume(PREMIUM, kept.keeper, gatesOf());
       await vi.advanceTimersByTimeAsync(50_000);
       const page = next(h, kept);
       await vi.advanceTimersByTimeAsync(0);
@@ -1276,7 +1352,7 @@ describe("a reading that stopped with its server goes on from the account's copy
       const { key, copy } = await plannedOnly();
       const kept = copyOf(copy);
       const h = harness({ key, times: slow(250), mergeMs: 1_000 });
-      const resumed = h.step.resume(PREMIUM, kept.keeper, gatesOf());
+      const resumed = h.resume(PREMIUM, kept.keeper, gatesOf());
       await vi.advanceTimersByTimeAsync(800_000);
       const page = next(h, kept);
       await vi.advanceTimersByTimeAsync(0);
@@ -1293,11 +1369,11 @@ describe("a reading that stopped with its server goes on from the account's copy
     expect(await resumeWith(full, copyOf(copy, false))).toBe("NOT_NOW");
     expect(full.count(START_CALL_SITES.merge)).toBe(0);
     for (const [answer, how, merges] of [["I want to kill myself tonight", "LEFT", 0], ["Up to 2030", "DONE", 1]] as const) {
-      const h = harness({ times: ALL_IN_TIME, key });
-      const kept = copyOf({ ...copy, ended: true, answers: [{ question: "Until when?", answer }] });
-      const { keeper } = kept;
-      const said = { ...keeper, kept: async () => { const now = await keeper.kept(); return now === null ? null : { ...now, answers: [{ question: "Until when?", answer }] }; } };
-      const resumed = h.step.resume(INPUT, said, gatesOf());
+      // The answers the lists were asked with go with them ("Show me the paths").
+      const said = { answers: [{ question: "Until when?", answer }] };
+      const stopped = await stoppedAt(21_000, 0, { said });
+      const h = harness({ times: ALL_IN_TIME, key: stopped.key });
+      const resumed = h.resume(inputOf({ said }), copyOf({ ...stopped.copy, ended: true }).keeper, gatesOf());
       await vi.advanceTimersByTimeAsync(400_000);
       expect(await resumed, answer).toBe(how);
       expect(h.count(START_CALL_SITES.merge), answer).toBe(merges);
@@ -1322,7 +1398,7 @@ describe("with no AI to be reached while the server still runs", () => {
     expect(h.count(START_CALL_SITES.merge)).toBe(1);
     expect(copy.menus).toEqual([]);
     down = false;
-    const resumed = h.step.resume(INPUT, copy.keeper, gatesOf());
+    const resumed = h.resume(INPUT, copy.keeper, gatesOf());
     await vi.advanceTimersByTimeAsync(100_000);
     expect(await resumed).toBe("DONE");
     expect([h.count("START:list:"), h.count(START_CALL_SITES.merge)]).toEqual([4, 2]);
@@ -1355,10 +1431,18 @@ describe("the question's words in this process's memory", () => {
   it("go as soon as the lists have ended and are together, though the lists themselves are kept for the ten minutes; and never later than those", async () => {
     for (const together of [true, false]) {
       const h = harness({ times: { ...ORDER_TIMES, [GLM]: 50_000 } });
-      const read = async (): Promise<WeakRef<object>> => {
+      // The words are posted twice: at Next, for the check, and at "Show me the paths", for the lists. Neither post may stay.
+      const next = async (): Promise<Readonly<{ check: string; words: WeakRef<object> }>> => {
         const input = { ...INPUT };
+        return { check: refOfCheck(await h.checked(input)), words: new WeakRef(input) };
+      };
+      const { check, words: atNext } = await next();
+      await swept();
+      expect(atNext.deref(), String(together)).toBeUndefined();
+      const read = async (): Promise<WeakRef<object>> => {
+        const input = { ...listsOf(check) };
         const page = new AbortController();
-        const { done } = h.read(input, page.signal, together ? copyOf().keeper : undefined);
+        const done = h.step.lists(input, () => undefined, page.signal, together ? copyOf().keeper : undefined);
         await vi.advanceTimersByTimeAsync(together ? 16_000 : 200_000);
         page.abort();
         await vi.advanceTimersByTimeAsync(together ? 100_000 : 0);
@@ -1369,7 +1453,7 @@ describe("the question's words in this process's memory", () => {
       await swept();
       expect(words.deref() === undefined, String(together)).toBe(together);
       const lists = h.count("START:list:");
-      await readToEnd(h, INPUT, 1_000);
+      await readToEnd(h, inputOf({ check }), 1_000);
       expect(h.count("START:list:")).toBe(lists);
       await vi.advanceTimersByTimeAsync(700_000);
       await swept();

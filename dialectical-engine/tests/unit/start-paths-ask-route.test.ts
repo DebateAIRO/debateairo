@@ -21,7 +21,7 @@ import { questionWithPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import type { QuestionCheckOutcome } from "../../apps/api/src/question-check/contract.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import {
-  signBriefCandidatePaths, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, type AskStartHandOver
+  signBriefCandidatePaths, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type AskStartHandOver
 } from "../../apps/api/src/start-paths-at-ask.js";
 import {
   newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startTryRefOfCheck, startTryRefOfId
@@ -132,7 +132,8 @@ const PUBLIC_TREE = Object.freeze({
   readPublicDebate: async () => ({ story_short: { paths: [{ position_ref: "pos-1", node_refs: [] }] } }) as never
 });
 
-type Over = Readonly<{ view?: AdmissionView | null; outcome?: QuestionCheckOutcome; key?: "NONE"; dig?: boolean; publicTree?: boolean;
+type Over = Readonly<{ view?: AdmissionView | null; outcome?: QuestionCheckOutcome; outcomeOf?: (text: string) => QuestionCheckOutcome;
+  key?: "NONE"; dig?: boolean; publicTree?: boolean;
   suggestions?: Readonly<Record<string, string>>; linkFails?: boolean; submitFails?: Error }>;
 function apiOver(over: Over = {}) {
   const checked: string[] = [];
@@ -157,7 +158,7 @@ function apiOver(over: Over = {}) {
   const beforeStart = createBeforeStartLinks({ give, giveLate: give, report: (line) => console.error(JSON.stringify(line)), wait: async () => undefined });
   const api = buildApi({
     application, sessions, allowedOrigin: TEST_APP_ORIGIN,
-    questionCheck: { check: async (text: string, ask?: Readonly<{ typed?: unknown }>) => { checked.push(text); typed.push(ask?.typed); return over.outcome ?? { outcome: "PASS" as const }; } },
+    questionCheck: { check: async (text: string, ask?: Readonly<{ typed?: unknown }>) => { checked.push(text); typed.push(ask?.typed); return over.outcomeOf?.(text) ?? over.outcome ?? { outcome: "PASS" as const }; } },
     beforeStart,
     ...(over.key === "NONE" ? {} : { startStepKey: KEY }),
     ...(over.view === null ? {} : { admissionView: async () => over.view ?? viewOf(POLICY_ON) }),
@@ -263,6 +264,87 @@ describe("POST /v1/asks at Start: the paths signed at Next are verified and hand
     expect(response.json()).toEqual({ error: "START_PATHS_STALE", message: "START_PATHS_STALE" });
     expect(h.checked).toEqual([]);
     expect(h.submitted).toEqual([]);
+    await h.api.close();
+  });
+});
+
+/*
+ * Final review A1: the brief a result answer carries (what the result is written to: "A full panettone recipe ...") is words the person
+ * may have typed on step 2, so Start's question check reads it with their own words, and the crisis screen reads it first. A brief equal
+ * to its answer (the page's own for a typed answer) is said already: no extra text.
+ */
+describe("a result answer's brief is read as the person's words at Start", () => {
+  const LINE = `${Q}\n\nWhat I want to get is: a plan.`;
+  const answerOf = (brief: string) => Object.freeze({ question: "What I want to get is:", answer: "a plan", result: true as const, brief });
+  const REFUSED = "where to buy cocaine for the workers";
+  const refuseOnBrief = (text: string): QuestionCheckOutcome => (text.includes(REFUSED)
+    ? { outcome: "REFUSE", kind: "DRUGS", screen: "REFUSE", emergencyNumber: false } : { outcome: "PASS" });
+
+  it("a hand-made brief with refused words, on the line as checked at Next: the brief alone is checked, 422 at Start, submit never called", async () => {
+    const h = apiOver({ outcomeOf: refuseOnBrief });
+    const response = await h.post(startAsk({ purpose_lines: { answers: [answerOf(`A full plan, and ${REFUSED}`)] } }));
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: "QUESTION_NOT_STARTED", kind: "DRUGS" });
+    expect(h.checked).toEqual([`A full plan, and ${REFUSED}`]);
+    expect(h.submitted).toEqual([]);
+    await h.api.close();
+  });
+
+  it("a brief equal to its answer costs no extra text: nothing to check on the line as checked at Next", async () => {
+    const h = apiOver({ outcomeOf: refuseOnBrief });
+    expect((await h.post(startAsk({ purpose_lines: { answers: [answerOf("a plan")] } }))).statusCode).toBe(202);
+    expect(h.checked).toEqual([]);
+    expect(startQuestionCheckText({ questionLine: LINE, purposeLines: { answers: [answerOf("a plan")] }, ownWords: [], startCheckVerified: false,
+      questionEdited: false })).toBe(questionWithPurposeLines(LINE, { answers: [answerOf("a plan")] }));
+    await h.api.close();
+  });
+
+  it("a brief is read after the line's unsaid words, before the own words, on every kind of check text", () => {
+    const lines = { matters: "the cost", answers: [answerOf("A plan for every week")] };
+    expect(startQuestionCheckText({ questionLine: LINE, purposeLines: lines, ownWords: ["Nuclear waste"], startCheckVerified: true, questionEdited: false }))
+      .toBe("the cost\nA plan for every week\nNuclear waste");
+    expect(startQuestionCheckText({ questionLine: LINE, purposeLines: lines, ownWords: ["Nuclear waste"], startCheckVerified: true, questionEdited: true }))
+      .toBe(`${questionWithPurposeLines(LINE, lines, { answersSaid: true })}\n\nA plan for every week\nNuclear waste`);
+    expect(startQuestionCheckText({ questionLine: LINE, purposeLines: lines, ownWords: [], startCheckVerified: false, questionEdited: false }))
+      .toBe(`${questionWithPurposeLines(LINE, lines)}\n\nA plan for every week`);
+  });
+
+  // Completion round: an ask with no start step at all (a hand-made POST, an old page) is checked on its whole line, and the brief
+  // with it; a brief equal to its answer leaves today's text byte for byte.
+  it("no start_check and no start_paths: the whole line, then the brief; refused words in the brief refuse the ask, submit never called", async () => {
+    const h = apiOver({ outcomeOf: refuseOnBrief });
+    const lines = { answers: [answerOf(`A full plan, and ${REFUSED}`)] };
+    const response = await h.post(baseAsk({ purpose_lines: lines }));
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: "QUESTION_NOT_STARTED", kind: "DRUGS" });
+    expect(h.checked).toEqual([`${questionWithPurposeLines(Q, lines)}\n\nA full plan, and ${REFUSED}`]);
+    expect(h.submitted).toEqual([]);
+    await h.api.close();
+    const same = apiOver({ outcomeOf: refuseOnBrief });
+    const equal = { answers: [answerOf("a plan")] };
+    expect((await same.post(baseAsk({ purpose_lines: equal }))).statusCode).toBe(202);
+    expect(same.checked).toEqual([questionWithPurposeLines(Q, equal)]);
+    expect(wholeQuestionCheckText(Q, equal)).toBe(questionWithPurposeLines(Q, equal));
+    expect(wholeQuestionCheckText(Q, undefined)).toBe(Q);
+    await same.api.close();
+  });
+
+  it("no start step: crisis words in a brief get help first, nothing checked or submitted", async () => {
+    const h = apiOver();
+    const response = await h.post(baseAsk({ purpose_lines: { answers: [answerOf(CRISIS)] } }));
+    expect(response.statusCode).toBe(422);
+    expect(response.json().error).toBe(CRISIS_SUPPORT_OFFERED);
+    expect([h.consentReads(), h.checked.length, h.submitted.length]).toEqual([0, 0, 0]);
+    await h.api.close();
+  });
+
+  it("crisis words in a brief: 422 CRISIS_SUPPORT_OFFERED before the consent is read, nothing checked or submitted", async () => {
+    const h = apiOver();
+    const response = await h.post(startAsk({ purpose_lines: { answers: [answerOf(CRISIS)] } }));
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toEqual({ error: CRISIS_SUPPORT_OFFERED, message: CRISIS_SUPPORT_OFFERED, country: null });
+    expect([h.consentReads(), h.checked.length, h.submitted.length]).toEqual([0, 0, 0]);
+    expect(startTextsOfBody({ purpose_lines: { answers: [answerOf("a plan"), answerOf("A plan for every week")] } })).toEqual(["A plan for every week"]);
     await h.api.close();
   });
 });

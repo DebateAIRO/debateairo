@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { RunProjection } from "@debateai/contract";
-import { dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "../../apps/ui/lib/v4/runDock.js";
+import { answerStepWords, dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "../../apps/ui/lib/v4/runDock.js";
 
 const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
 const START = new Date(2026, 11, 14, 14, 31).getTime();
@@ -74,6 +74,27 @@ describe("the bar's words", () => {
       "3 of 3 paths ready · Writing your answer. Every path is done"]);
     const one = dockWordsOf(run([["LOOKING", "ARGUING"]]), EN, "en", now);
     expect(one.line).toBe("Looking into 1 path");
+  });
+
+  it("an answer that is the thing asked for: says it is being written, then that other AIs check it", () => {
+    const done: ReadonlyArray<readonly [Branch, Step]> = [["ARGUED", null], ["FAILED", null], ["ARGUED", null]];
+    const writing = dockWordsOf(run(done, { answer_step: "WRITING" }), EN, "en", now);
+    expect([writing.line, writing.count]).toEqual(["Writing what you asked for", "2 of 3 paths ready · Writing what you asked for"]);
+    const checking = dockWordsOf(run(done, { answer_step: "CHECKING" }), EN, "en", now);
+    expect([checking.line, checking.meterLabel]).toEqual(["Other AIs are checking it",
+      "2 of 3 paths ready · Other AIs are checking it. Every path is done"]);
+    // While it waits for its turn, the state's own words stand.
+    const waiting = run(done, { state: "WAITING", waits_for: "OWN_DEBATES", answer_step: "WRITING" } as Partial<RunProjection>);
+    expect(dockWordsOf(waiting, EN, "en", now).line).not.toMatch(/Writing/u);
+    expect(answerStepWords(waiting, EN)).toBeNull();
+    expect(answerStepWords(run(done), EN)).toBeNull();
+  });
+
+  it("the bar's words travel with every page: the layout hands it both lines", () => {
+    const layout = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/layout.tsx"), "utf8");
+    const keys = new RegExp(/const DOCK_KEYS = \/(.+)\/u;/u.exec(layout)![1]!, "u");
+    for (const key of ["v4.paths.writingAnswer", "v4.paths.writingEndGame", "v4.paths.checkingEndGame"]) expect(keys.test(key), key).toBe(true);
+    expect(keys.test("v4.paths.decides")).toBe(false);
   });
 
   it("says how many paths did not finish", () => {

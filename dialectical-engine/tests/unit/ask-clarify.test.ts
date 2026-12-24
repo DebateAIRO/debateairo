@@ -224,6 +224,30 @@ describe("what one person can spend", () => {
     expect(await ask("A question the next day?")).toBe("AI");
   });
 
+  it("the same question asked again after a failure: one call each time, nothing charged while no AI answered, and the limit bounds the repeats", async () => {
+    let sends = 0;
+    let down = true;
+    const entries: AskClarifyChargeEntry[] = [];
+    const reports: string[] = [];
+    const port = createAskClarify({ limits: { perHour: 3, perDay: 9 }, clock: () => new Date("2026-11-01T10:00:00.000Z"),
+      transportFor: (onUsage) => async () => {
+        sends += 1;
+        if (down) throw new Error("out of reach");
+        await onUsage({ inputTokens: 1, outputTokens: 1, projected: false });
+        return good;
+      },
+      reserve: async () => undefined, record: async (entry) => { entries.push(entry); }, report: (line) => reports.push(line.code) });
+    for (const calls of [1, 2, 3, 3, 3]) {
+      expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
+      expect(sends).toBe(calls);
+    }
+    expect(entries).toEqual([]);
+    expect(reports).toEqual(["TRANSPORT", "TRANSPORT", "TRANSPORT", "RATE_LIMITED", "RATE_LIMITED"]);
+    down = false;
+    expect((await port.read(OTHER_OWNER, QUESTION, null, { tryRef: null })).source).toBe("AI");
+    expect(entries).toHaveLength(1);
+  });
+
   it("local mode makes no call at all; the route table says none", async () => {
     expect(askClarifyTransportFor({ kind: "NONE", reason: "LOCAL_MODE" })).toBeNull();
     const route = await hostedQuestionLanguageRoute({ mode: "local", fastCheck: ASK_CLARIFY_MODEL_SETTINGS, readCredential: () => undefined,

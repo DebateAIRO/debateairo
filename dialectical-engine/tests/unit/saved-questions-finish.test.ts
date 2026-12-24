@@ -3,14 +3,17 @@
  * the right person's, the right reading's, the reading's half only; never a new copy. Every question and path is made up.
  */
 import { describe, expect, it } from "vitest";
-import type { AskClarifyResponse, SavedQuestionDoc } from "@debateai/contract";
+import { personHalfOf, savedClarifyOf, savedQuestionFromStore, type AskClarifyResponse, type SavedQuestionDoc } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, decrypt, encrypt, generateDek } from "../../packages/crypto/src/index.js";
-import { STOPPED_READING, SavedQuestionUnwritableError, createSavedQuestionService, savedQuestionAad, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
-import { newStartTryRef, signStartMenu } from "../../apps/api/src/start-step/signing.js";
+import { STOPPED_READING, SavedQuestionUnwritableError, createSavedQuestionService, savedQuestionAad, savedQuestionOpener, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
+import { newStartTryRef, signStartList, signStartMenu, startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
 import {
   FakeSavedQuestionStore, MemoryUserDekStore, SAVED_ACTIVE, SAVED_OTHER_Q, SAVED_Q, newSavedPerson, newStartStepKey, savedDocOf, savedScopeOf, savedSigner,
   type SavedPerson
 } from "../support/saved-questions.js";
+import {
+  SavedQuestionDocSchema as PreviousDocSchema, exportedQuestion as previousExport
+} from "../fixtures/way-back-835a6d892/saved-questions.js";
 import { NUCLEAR_MENU } from "../support/v4-start-menu.js";
 
 const KEY = newStartStepKey();
@@ -20,6 +23,9 @@ const CLARIFY: AskClarifyResponse = {
   source: "AI", questions: [{ text: "Until when?", answers: ["Until 2030", "Until 2050"], sentences: ["I mean until 2030.", "I mean until 2050."] }],
   purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write about it"] }
 };
+/** The same reply with the outcome question and the harm mark. */
+const WITH_OUTCOME = { ...CLARIFY, outcome: { text: "What should the answer give you?", answers: ["A complete plan", "A judgement"],
+  briefs: ["The plan names every step, in order.", null] }, harm: true } as AskClarifyResponse;
 
 async function world() {
   const store = new FakeSavedQuestionStore(() => new Date());
@@ -48,11 +54,13 @@ async function world() {
       },
       read: async (id: string) => (await service.read(who, id, gate))!,
       lists: (nos: readonly number[], tryRef = TRY): SavedQuestionFinished => ({ kind: "LISTS", readLine: SAVED_Q, readingLevel: "plain", checkRef: signs.check({ tryRef }),
-        lists: nos.map((no) => signs.late(no)), angles: [], failed: [], ended: true, noneReason: null })
+        askedFor: ASKED_FOR, lists: nos.map((no) => signs.late(no)), angles: [], failed: [], ended: true, noneReason: null })
     };
   };
   return { store, keys, opens, service, other, reported, person };
 }
+/** What the lists were asked for: the words and the answers of "Show me the paths". */
+const ASKED_FOR = { line: SAVED_Q, answers: [{ question: "Up to when?", answer: "Up to 2050" }] };
 const ANGLES = [{ angleId: "g1", kind: "OPPOSITE_CASE" as const, label: "The case against", focus: "Why it could be a mistake." }];
 const readingOf = (read: Readonly<{ doc: unknown }>): SavedQuestionDoc["reading"] => (read.doc as SavedQuestionDoc).reading;
 
@@ -196,20 +204,6 @@ describe("a reading that stopped before its end", () => {
     ({ ...one.lists(nos), angles: ANGLES, ended: false }) as SavedQuestionFinished;
   const dueOf = async (w: Awaited<ReturnType<typeof world>>, now: Date) => (await w.service.stopped(now, true)).due.map((one) => one.id);
 
-  it("says which question its small calls were made for: the page's own id of it, as the copy keeps it, and none when that is no id", async () => {
-    const w = await world();
-    const ana = await w.person();
-    const taken = async (kept: unknown) => {
-      const made = savedDocOf(ana.signs, { check: { tryRef: TRY }, menu: null, late: [] });
-      const { id } = await w.service.create(ana.who, { doc: { ...made, page: { ...made.page, try: kept } as never, reading: { ...made.reading, end: "LEFT_EARLY" } } }, ana.gate);
-      await w.service.finish(ana.who, ana.binding, half(ana), id);
-      const reading = await w.service.takeUp(ana.who, ana.binding, id, later(QUIET));
-      return reading?.beforeStartId;
-    };
-    expect(await taken({ id: "77777777-7777-4777-8777-777777777777", at: 5 })).toBe("77777777-7777-4777-8777-777777777777");
-    expect(await taken({ id: "a word", at: 5 })).toBeNull();
-  });
-
   it("is told by its mark alone, with no copy opened; it is taken up by one server at a time and never for another person", async () => {
     const w = await world();
     const ana = await w.person();
@@ -223,7 +217,7 @@ describe("a reading that stopped before its end", () => {
     expect(await w.service.stopped(later(QUIET), true)).toEqual({ due: [{ id, ownerRef: ana.who.ownerRef, tries: 0 }], waiting: true });
     expect(w.opens).toHaveLength(opened);
     const both = await Promise.all([w.service.takeUp(ana.who, ana.binding, id, later(QUIET)), w.service.takeUp(ana.who, ana.binding, id, later(QUIET))]);
-    expect(both.filter((one) => one !== null)).toEqual([{ readLine: SAVED_Q, readingLevel: "plain", choice: null, clarifyMissing: true, beforeStartId: null, checkRef: ana.signs.check({ tryRef: TRY }) }]);
+    expect(both.filter((one) => one !== null)).toEqual([{ readLine: SAVED_Q, readingLevel: "plain", choice: null, checkRef: ana.signs.check({ tryRef: TRY }), askedFor: ASKED_FOR }]);
     expect(await dueOf(w, later(3 * STOPPED_READING.againMs))).toEqual([]);
     // Heard of again after that, it is still taken: a server that stops in the middle of it is not followed by another.
     await w.service.finish(ana.who, ana.binding, half(ana, [1, 2]));
@@ -324,7 +318,7 @@ describe("a reading that stopped before its end", () => {
     const sealed = w.store.rows.get(id)!;
     const key = await w.keys.load(id, ana.who);
     const aad = savedQuestionAad("content", id, ana.who.ownerRef);
-    const doc = JSON.parse(Buffer.from(decrypt(key, sealed.content, aad)).toString("utf8")) as SavedQuestionDoc;
+    const doc = savedQuestionFromStore(JSON.parse(Buffer.from(decrypt(key, sealed.content, aad)).toString("utf8"))) as SavedQuestionDoc;
     expect(doc.reading.unfinished).toMatchObject({ lists_ended: false });
     const menu = { menu: NUCLEAR_MENU, ref: signStartMenu(KEY, { ownerScope: ana.binding.ownerScope, questionLine: SAVED_Q, planKey: "premium",
       settingsVersion: SAVED_ACTIVE, menu: NUCLEAR_MENU }) };
@@ -367,6 +361,32 @@ describe("a reading that stopped before its end", () => {
     expect(await w.service.finish(ana.who, ana.binding, half(ana), first)).toBe("NOTHING");
     expect(await w.service.keptReading(ana.who, ana.binding, { readLine: SAVED_Q, readingLevel: "plain" }, first)).toBeNull();
     expect(w.opens.slice(gone).filter((id) => id === second)).toEqual([]);
+  });
+
+  it("two copies of the same words: the reading goes on from the one of its own try and its own answers, whichever is newer", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const line = { readLine: SAVED_Q, readingLevel: "plain" };
+    const mine = { tryRef: TRY, boxHash: startBoxHashOf(ASKED_FOR.line, ASKED_FOR.answers) };
+    const id = await ana.keep();
+    // The planned angles alone, so each copy's answers are what it says it was asked for.
+    expect(await w.service.finish(ana.who, ana.binding, half(ana, []), id)).toBe("KEPT");
+    const held = await w.service.keptReading(ana.who, ana.binding, line, id);
+    expect(held).toMatchObject({ boxHash: mine.boxHash, begun: true });
+    // Newer ones: of another try; of the same try and other answers; of the same try, whose paths were not asked for yet.
+    const otherTry = await ana.keep({}, OTHER_TRY);
+    expect(await w.service.finish(ana.who, ana.binding, { ...half(ana, []), checkRef: ana.signs.check({ tryRef: OTHER_TRY }) } as SavedQuestionFinished, otherTry)).toBe("KEPT");
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine })).toEqual(held);
+    const otherAnswers = await ana.keep();
+    expect(await w.service.finish(ana.who, ana.binding, { ...half(ana, []), askedFor: { line: SAVED_Q, answers: [] } } as SavedQuestionFinished, otherAnswers)).toBe("KEPT");
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine })).toEqual(held);
+    await ana.keep();
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine })).toEqual(held);
+    // Its own gone: the one that does not say its answers is what is left, and neither of the others ever is.
+    await w.service.remove(ana.who, id);
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine })).toMatchObject({ boxHash: null, begun: false });
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine }, otherTry)).toBeNull();
+    expect(await w.service.keptReading(ana.who, ana.binding, { ...line, of: mine }, otherAnswers)).toBeNull();
   });
 
   it("held at a gate, it comes back without having used a try", async () => {
@@ -473,5 +493,235 @@ describe("the lists put together, and the clarifying questions", () => {
     expect(readingOf(await ana.read(id)).clarify).toMatchObject({ source: "AI" });
     expect(await w.service.finish(ana.who, ana.binding, finished)).toBe("NOTHING");
     expect((await ana.read(id)).revision).toBe(2);
+  });
+
+  // The way back: the release before reads the reading half strictly and does not know the outcome question or the harm mark.
+  it("a reply with the outcome question goes in as a page keeps it: what the release before can read, and the whole of it beside", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep();
+    const page = ((await ana.read(id)).doc as SavedQuestionDoc).page;
+    expect(await w.service.finish(ana.who, ana.binding, { kind: "CLARIFY", readLine: SAVED_Q, clarify: WITH_OUTCOME })).toBe("KEPT");
+    const read = await ana.read(id);
+    const doc = read.doc as SavedQuestionDoc;
+    expect(read.state).toBe("READY");
+    expect(doc.reading.clarify).toEqual(CLARIFY);
+    expect(doc.page.kept_clarify).toEqual(WITH_OUTCOME);
+    expect(PreviousDocSchema.safeParse(doc).success).toBe(true);
+    // The person's own half is as they left it.
+    expect(JSON.stringify(personHalfOf(doc.page))).toBe(JSON.stringify(page));
+    // A page that had not heard the reply saves its next change: the reply stays, whole.
+    await w.service.save(ana.who, id, { revision: 2, doc: { v: 1, reading: { ...doc.reading, clarify: null }, page: { ...page, width: 3 } } }, ana.gate);
+    const after = (await ana.read(id)).doc as SavedQuestionDoc;
+    expect(after.page).toMatchObject({ width: 3, kept_clarify: WITH_OUTCOME });
+    expect(after.reading.clarify).toEqual(CLARIFY);
+    // One that holds another reply keeps its own.
+    const others: AskClarifyResponse = { source: "AI", questions: [], purpose: CLARIFY.source === "AI" ? CLARIFY.purpose : undefined };
+    await w.service.save(ana.who, id, { revision: 3, doc: { v: 1, reading: { ...doc.reading, clarify: others }, page } }, ana.gate);
+    const last = (await ana.read(id)).doc as SavedQuestionDoc;
+    expect(last.reading.clarify).toEqual(others);
+    expect(last.page).not.toHaveProperty("kept_clarify");
+  });
+
+  // A page whose own call failed has "no questions" (one open since before an upload still saves that): it never stands for the AI's reply.
+  const NONE: AskClarifyResponse = { source: "NONE" };
+  /** An outcome question alone: a page keeps it whole beside a reading that says "no questions", all the release before can read of it. */
+  const OUTCOME_ALONE = { source: "AI", questions: [], outcome: (WITH_OUTCOME as { outcome: unknown }).outcome } as AskClarifyResponse;
+  for (const [name, reply] of [["the questions", CLARIFY], ["the questions with the outcome one", WITH_OUTCOME], ["the outcome question alone", OUTCOME_ALONE]] as const) {
+    const whole = savedClarifyOf(reply);
+    const holds = async (ana: Awaited<ReturnType<Awaited<ReturnType<typeof world>>["person"]>>, id: string): Promise<void> => {
+      const { doc } = await ana.read(id) as { doc: SavedQuestionDoc };
+      expect(doc.reading.clarify).toEqual(whole.clarify);
+      expect(doc.page.kept_clarify).toEqual(whole.kept_clarify);
+    };
+
+    it(`a page's "no questions" never takes the AI's reply from the copy, for the same paths or for others: ${name}`, async () => {
+      const w = await world();
+      const ana = await w.person();
+      const id = await ana.keep();
+      const { doc } = await ana.read(id) as { doc: SavedQuestionDoc };
+      await w.service.finish(ana.who, ana.binding, { kind: "CLARIFY", readLine: SAVED_Q, clarify: reply });
+      const failed = { ...doc, reading: { ...doc.reading, clarify: NONE } };
+      await w.service.save(ana.who, id, { revision: 2, doc: { ...failed, page: { ...doc.page, width: 3 } } }, ana.gate);
+      await holds(ana, id);
+      // The copy says what its paths were asked for, and the page then asks for them with other answers.
+      await w.service.finish(ana.who, ana.binding, { ...ana.lists([]), angles: ANGLES, ended: false } as SavedQuestionFinished);
+      const { revision } = await ana.read(id);
+      expect(readingOf(await ana.read(id)).asked_for).toEqual(ASKED_FOR);
+      await w.service.save(ana.who, id, { revision, doc: { ...failed, page: { ...doc.page, lists_asked: true, lists_for: { line: SAVED_Q, answers: [] } } } }, ana.gate);
+      await holds(ana, id);
+      expect(readingOf(await ana.read(id)).asked_for).toBeUndefined();
+    });
+
+    it(`the AI's reply goes in over a page's "no questions", whichever came first: ${name}`, async () => {
+      const w = await world();
+      const ana = await w.person();
+      const id = await ana.keep({ clarify: NONE });
+      const finished: SavedQuestionFinished = { kind: "CLARIFY", readLine: SAVED_Q, clarify: reply };
+      expect(await w.service.finish(ana.who, ana.binding, finished)).toBe("KEPT");
+      await holds(ana, id);
+      expect(await w.service.finish(ana.who, ana.binding, finished)).toBe("NOTHING");
+    });
+  }
+
+  it("a copy that says 'no questions' and has no reply beside it goes on saying it", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep({ clarify: NONE });
+    const { doc } = await ana.read(id) as { doc: SavedQuestionDoc };
+    await w.service.save(ana.who, id, { revision: 1, doc: { ...doc, page: { ...doc.page, width: 3 } } }, ana.gate);
+    expect(readingOf(await ana.read(id)).clarify).toEqual(NONE);
+  });
+});
+
+describe("the answers the paths are asked for", () => {
+  /** "Write the paths again" with another answer: the same check and try, other box material. */
+  const OTHERWISE = { line: SAVED_Q, answers: [{ question: "Up to when?", answer: "Up to 2030" }] };
+  const boxOf = (asked: typeof ASKED_FOR) => startBoxHashOf(asked.line, asked.answers);
+  const signedFor = (who: SavedPerson, asked: typeof ASKED_FOR) => {
+    const bound = { ownerScope: savedScopeOf(who), questionLine: SAVED_Q, planKey: "premium" as const, settingsVersion: SAVED_ACTIVE, boxHash: boxOf(asked) };
+    return {
+      late: (no: number) => { const { list } = savedSigner(KEY, who).late(no); return { list, ref: signStartList(KEY, { ...bound, list }) }; },
+      menu: () => ({ menu: NUCLEAR_MENU, ref: signStartMenu(KEY, { ...bound, menu: NUCLEAR_MENU }) })
+    };
+  };
+  type Ana = Awaited<ReturnType<Awaited<ReturnType<typeof world>>["person"]>>;
+  const listsFor = (ana: Ana, nos: readonly number[], asked: typeof ASKED_FOR): SavedQuestionFinished =>
+    ({ ...ana.lists([]), lists: nos.map((no) => signedFor(ana.who, asked).late(no)), askedFor: asked }) as SavedQuestionFinished;
+  const menuFor = (ana: Ana, asked: typeof ASKED_FOR): SavedQuestionFinished =>
+    ({ kind: "MENU", readLine: SAVED_Q, readingLevel: "plain", checkRef: ana.signs.check({ tryRef: TRY }), menu: signedFor(ana.who, asked).menu() });
+
+  it("lists and paths written for other answers never go into a copy that is for these", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep();
+    expect(await w.service.finish(ana.who, ana.binding, listsFor(ana, [1], ASKED_FOR))).toBe("KEPT");
+    expect(await w.service.finish(ana.who, ana.binding, listsFor(ana, [2], OTHERWISE))).toBe("NOTHING");
+    expect(await w.service.finish(ana.who, ana.binding, menuFor(ana, OTHERWISE))).toBe("NOTHING");
+    const read = readingOf(await ana.read(id));
+    expect(read.late_lists.map((one) => one.list.list_no)).toEqual([1]);
+    expect(read.menu).toBeNull();
+    expect(await w.service.finish(ana.who, ana.binding, menuFor(ana, ASKED_FOR))).toBe("KEPT");
+  });
+
+  it("two copies of the same words and try: what the AIs give goes into the one of its own answers, and into one that does not say only when there is none", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const says = await ana.keep();
+    const { doc } = await ana.read(says) as { doc: SavedQuestionDoc };
+    await w.service.save(ana.who, says, { revision: 1, doc: { ...doc, page: { ...doc.page, lists_asked: true, lists_for: ASKED_FOR } } }, ana.gate);
+    // The newer one was opened in another window, whose press the account has not heard of.
+    const newer = await ana.keep();
+    const held = async (id: string): Promise<readonly [number, boolean]> => {
+      const reading = readingOf(await ana.read(id));
+      return [reading.late_lists.length, reading.menu !== null];
+    };
+    expect(await w.service.finish(ana.who, ana.binding, listsFor(ana, [1, 2], ASKED_FOR))).toBe("KEPT");
+    expect([await held(says), await held(newer)]).toEqual([[2, false], [0, false]]);
+    expect(await w.service.finish(ana.who, ana.binding, menuFor(ana, ASKED_FOR))).toBe("KEPT");
+    expect([await held(says), await held(newer)]).toEqual([[expect.any(Number), true], [0, false]]);
+    // For answers neither says: the one that does not say.
+    expect(await w.service.finish(ana.who, ana.binding, listsFor(ana, [1], OTHERWISE))).toBe("KEPT");
+    expect(await held(newer)).toEqual([1, false]);
+    expect((await held(says))[1]).toBe(true);
+  });
+
+  it("the paths asked for again with other answers replace the old ones: a save never brings the old paths back over them, and keeps the clarifying questions", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep();
+    const page = (await ana.read(id)).doc as SavedQuestionDoc;
+    await w.service.finish(ana.who, ana.binding, { kind: "CLARIFY", readLine: SAVED_Q, clarify: CLARIFY });
+    await w.service.finish(ana.who, ana.binding, menuFor(ana, ASKED_FOR));
+    expect(readingOf(await ana.read(id)).menu).not.toBeNull();
+    // The page as it stands right after "Write the paths again": no menu and no list, and what it asked for.
+    const again = { ...page, page: { ...page.page, lists_asked: true, lists_for: OTHERWISE } };
+    await w.service.save(ana.who, id, { revision: 3, doc: again }, ana.gate);
+    const saved = readingOf(await ana.read(id));
+    expect(saved.menu).toBeNull();
+    expect(saved.late_lists).toEqual([]);
+    expect(saved.clarify).toMatchObject({ source: "AI" });
+    // The new answers' lists go in; what still comes in for the old ones does not.
+    expect(await w.service.finish(ana.who, ana.binding, menuFor(ana, ASKED_FOR))).toBe("NOTHING");
+    expect(await w.service.finish(ana.who, ana.binding, listsFor(ana, [1], OTHERWISE))).toBe("KEPT");
+  });
+
+  it("a page that went right after its press had not saved what it asked for: the copy says it, for the lists and then for the paths", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep();
+    await w.service.finish(ana.who, ana.binding, listsFor(ana, [1], ASKED_FOR));
+    expect(readingOf(await ana.read(id)).asked_for).toEqual(ASKED_FOR);
+    const { page } = (await ana.read(id)).doc as SavedQuestionDoc;
+    await w.service.finish(ana.who, ana.binding, menuFor(ana, ASKED_FOR));
+    const { revision, doc } = await ana.read(id) as { revision: number; doc: SavedQuestionDoc };
+    expect(doc.reading.unfinished).toBeUndefined();
+    expect(doc.reading.asked_for).toEqual(ASKED_FOR);
+    // The page's own half is the page's: an open page would take any change in it for another window's, and stop saving.
+    expect(doc.page).toEqual(page);
+    // A page never writes it, and once its own half says the same the copy says it no more.
+    await w.service.save(ana.who, id, { revision, doc: { ...doc, reading: { ...doc.reading, asked_for: OTHERWISE } } }, ana.gate);
+    expect(readingOf(await ana.read(id)).asked_for).toEqual(ASKED_FOR);
+    await w.service.save(ana.who, id, { revision: revision + 1, doc: { ...doc, page: { ...doc.page, lists_asked: true, lists_for: ASKED_FOR } } }, ana.gate);
+    expect(readingOf(await ana.read(id)).asked_for).toBeUndefined();
+    expect(readingOf(await ana.read(id)).menu).not.toBeNull();
+  });
+
+  it("a copy that does not say what its paths were asked for (the release before kept it) is not taken up: nothing is written from a guess", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const id = await ana.keep();
+    await w.service.finish(ana.who, ana.binding, { ...listsFor(ana, [1], ASKED_FOR), ended: false, angles: ANGLES } as SavedQuestionFinished);
+    // As that release leaves it: the same copy without the words and answers.
+    const sealed = w.store.rows.get(id)!;
+    const key = await w.keys.load(id, ana.who);
+    const aad = savedQuestionAad("content", id, ana.who.ownerRef);
+    const doc = savedQuestionFromStore(JSON.parse(Buffer.from(decrypt(key, sealed.content, aad)).toString("utf8"))) as SavedQuestionDoc;
+    const { asked_for: said, ...reading } = doc.reading;
+    expect(said).toEqual(ASKED_FOR);
+    w.store.rows.set(id, { ...sealed, content: encrypt(key, Buffer.from(JSON.stringify({ ...doc, reading }), "utf8"), aad) });
+    expect(await w.service.takeUp(ana.who, ana.binding, id, new Date(Date.now() + STOPPED_READING.quietMs + 5_000))).toBeNull();
+    expect(readingOf(await ana.read(id)).late_lists).toHaveLength(1);
+  });
+
+  // The way back: tests/unit/way-back-saved-questions.test.ts holds the same for what the page saves.
+  it("at every step the account stores a copy that the release before can open and export, and serves the page the same as ever", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const opener = savedQuestionOpener(w.keys);
+    const id = await ana.keep();
+    /** The stored text, through that release's own form and its data export. */
+    const before = async (step: string): Promise<SavedQuestionDoc> => {
+      const row = w.store.rows.get(id)!;
+      const text = (await opener(ana.who.userId, ana.who.ownerRef, id, "content", row.content))!;
+      const read = PreviousDocSchema.safeParse(JSON.parse(text));
+      expect(read.success, `${step}: ${JSON.stringify(read.error?.issues)}`).toBe(true);
+      expect(previousExport(text, { created_at: "a", updated_at: "b" }), step).toMatchObject({ read_question: SAVED_Q });
+      return JSON.parse(text) as SavedQuestionDoc;
+    };
+    await before("kept at Next");
+    await w.service.finish(ana.who, ana.binding, { kind: "CLARIFY", readLine: SAVED_Q, clarify: WITH_OUTCOME });
+    await before("the questions came");
+    await w.service.finish(ana.who, ana.binding, { ...listsFor(ana, [1], ASKED_FOR), ended: false, angles: ANGLES } as SavedQuestionFinished);
+    const stored = await before("the first list came");
+    expect(stored.reading).not.toHaveProperty("asked_for");
+    const served = await ana.read(id);
+    expect(served.state).toBe("READY");
+    expect(readingOf(served)).toMatchObject({ asked_for: ASKED_FOR, unfinished: { lists_ended: false } });
+    expect((served.doc as SavedQuestionDoc).page).not.toHaveProperty("kept_by_server");
+    // A server that stopped is followed by another, which writes the copy before it asks.
+    expect(await w.service.takeUp(ana.who, ana.binding, id, new Date(Date.now() + STOPPED_READING.quietMs + 5_000))).toMatchObject({ askedFor: ASKED_FOR });
+    await before("taken up");
+    // The page saves its own next change, and cannot write the server's part, in either place.
+    const { revision, doc } = await ana.read(id) as { revision: number; doc: SavedQuestionDoc };
+    await w.service.save(ana.who, id, { revision, doc: { ...doc, page: { ...doc.page, width: 3, kept_by_server: { asked_for: OTHERWISE } } } }, ana.gate);
+    await before("saved by the page");
+    expect(readingOf(await ana.read(id))).toMatchObject({ asked_for: ASKED_FOR, unfinished: { lists_ended: false } });
+    await w.service.finish(ana.who, ana.binding, menuFor(ana, ASKED_FOR));
+    await before("the paths came");
+    expect(readingOf(await ana.read(id))).toMatchObject({ asked_for: ASKED_FOR, menu: { menu: { revision: expect.any(Number) } } });
+    const made = await w.service.create(ana.who, { doc: { ...doc, page: { ...doc.page, kept_by_server: { asked_for: OTHERWISE } } } }, ana.gate);
+    expect(readingOf(await ana.read(made.id)).asked_for).toBeUndefined();
+    expect(w.reported).toEqual([]);
   });
 });

@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PublicDebateSchema, PrivateCopyDebateSchema, PrivateCopyListSchema, PrivateCopyPageSchema, type AskRequest, type PublicDebate } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, hashToken, loadKek } from "../../packages/crypto/src/index.js";
 import {
-  PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
+  PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
   PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, encryptAttestedContentForRun, migrate, type Pool
 } from "@debateai/db";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, type PlanId } from "@debateai/register";
@@ -30,6 +30,7 @@ import { PostgresLiveMarksRepository, PostgresLiveSessionReader } from "../../ap
 import { liveTokenKeyFrom } from "../../apps/api/src/live/token.js";
 import { privateCopyEraseOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
 import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "../support/httpSession.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { openLiveLine } from "../support/live-line-reader.js";
 import { watchMarks } from "../support/live-mark-watch.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
@@ -188,9 +189,10 @@ function site(who: Person, input: Readonly<{ offered?: boolean; pool?: Pool }> =
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
     publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request),
-      readPublicDebate: (ref) => reads.readPublicDebate(ref) },
+      readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicPageForDig: (ref) => reads.readPublicPageForDig(ref) },
     privateCopy: privateCopyPortsOf({ offered: input.offered ?? true, pool: input.pool ?? request, systemTarget: crossAccountPool(input.pool ?? request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),
+      readPublicPageForDig: (ref, view) => reads.readPublicPageForDig(ref, view),
       isUnderReview: (ref) => reads.isUnderReview(ref),
       erase: privateCopyEraseOf({ erasurePool, auditContext: {} as never, runKeys, publications: publicationCipher }) })
   });
@@ -270,8 +272,12 @@ describe("a private copy from Start to its one Delete", () => {
     expect(underFirst.json()).toMatchObject({ on_private_copy: { dig_count: 3 } });
     const [second, under] = [made[1]!, made[2]!];
     expect(await store().readDig(second)).toMatchObject({ parent_kind: "PUBLIC", parent_run_id: publicDig.dig_run_id });
-    // The runner's work, played here: the first dig's rewrite on the copy; each dig's own debate ended.
+    // The runner's work, played here: the first dig's rewrite on the copy, and its whole answer's two parts under its own run; each dig's own debate ended.
     await copyRewrite(first, debate.root, "b1", PRIVATE_LINE);
+    const [results, version] = [new PostgresPathResultsRepository(database.pool), randomUUID()];
+    expect(await results.recordEndGame({ runId: first, version, endGame: publicEndGame(),
+      notebook: { v: 1, rests_on: [], written: null, entries: [] } })).toBe("RECORDED");
+    expect(await results.readEndGame(first, version)).toEqual(publicEndGame());
     for (const run of [first, second, under]) await finished(run);
     expect(await store().recordEnd(first, "WRITTEN", null)).toBe("RECORDED");
     expect(await store().recordEnd(second, "UNWRITTEN", "HELD_COPY_DIG_GAVE_UP")).toBe("RECORDED");
@@ -346,6 +352,8 @@ describe("a private copy from Start to its one Delete", () => {
       expect(await count("serve.private_run_key_cleanup_intent", "run_id=$1", [run]), run).toBe(0);
       expect(await runKeys.exists(run), run).toBe(false);
     }
+    // Its answer's two parts open no more: their key is gone, and the reader answers nothing for an erased run.
+    expect([await results.readEndGame(first, version), await results.readNotebook(first, version)]).toEqual([null, null]);
     // Pressed again: nothing left of it; the owner's reads answer as for a debate they never kept anything private on.
     expect((await remove(debate.ref, await deletionGrant(bo, second))).json()).toEqual({ state: "NOT_FOUND", dig_count: 0 });
     expect((await get(`/v1/account/private-copies/${debate.ref}`)).statusCode).toBe(404);
@@ -408,7 +416,7 @@ describe("a private copy from Start to its one Delete", () => {
     const { retry, http } = site(bo);
     // Joined by its reservation as Start does, with Start stopped before the material was sealed.
     const ports = privateCopyPortsOf({ offered: true, pool: request, systemTarget: crossAccountPool(request, "X43"), readPublicDebate: async () => null,
-      readPublicDebateAsOf: async () => null, isUnderReview: async () => false });
+      readPublicDebateAsOf: async () => null, readPublicPageForDig: async () => null, isUnderReview: async () => false });
     const { inAccountRequest } = await import("../support/rls-logins.js");
     await inAccountRequest(bo.token, async () => {
       const reserved = await ports.copies.reserveDig({ ownerRef: bo.owner.ownerRef, publicationRef: debate.ref, parentRunId: debate.root, parentRef: null, positionRef: "b1",

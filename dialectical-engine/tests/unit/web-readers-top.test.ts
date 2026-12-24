@@ -12,7 +12,8 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { webPageTextRef } from "@debateai/db";
 import {
-  WEB_READ_TOP_V2_CONTRACT_ID, WEB_TOP_COUNT_BY_MODE, webReadTopV2MaterialFields, type WebMode
+  WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_V2_CONTRACT_ID, WEB_READ_TOP_V2_PROMPT_CONTRACT,
+  WEB_TOP_COUNT_BY_MODE, webReadTopV2MaterialFields, type WebMode
 } from "@debateai/judgement";
 import { previewModelRow, previewModelSeatable, previewThinkingStepOf, type ModelReplyFacts } from "@debateai/providers";
 import {
@@ -458,5 +459,37 @@ describe("a failed reader is read again once by the next seat of another company
     expect(webTopReaderCandidates([glm, openai, deepseek], [nanogpt.providerRef])).toEqual([deepseek, openai, glm]);
     expect([isWebTopReaderCallSiteKey("WEB:read-top:0:2"), isWebTopReaderCallSiteKey("WEB:read-top:1:3:seat:runnerUp"),
       isWebTopReaderCallSiteKey("WEB:read1:0")]).toEqual([true, true, false]);
+  });
+});
+
+describe("intent first, part 2, Task 3: a result debate's readers 2 and 3 (wording G)", () => {
+  const answer = replyOf([{ id: "p1", grade: 3, extracts: [] }, { id: "p2", grade: 0, extracts: [] }, { id: "p3", grade: 2, extracts: [] }]);
+  const replies = { "WEB:read-top:0:2": answer, "WEB:read-top:0:3": answer };
+  const runWith = (contract?: typeof WEB_READ_TOP_RESULT_PROMPT_CONTRACT) => {
+    const seen: WebTopReaderCallInput[] = [];
+    const result = runWebTopReaders({
+      pathIndex: 0, mode: "quick", question: "Should the city build a new tram line?", answer: "Yes, build the tram line.",
+      pages: QUICK_PAGES, readerOne: READER_ONE, readerOneMaker: "Anthropic", candidates: CANDIDATES, verbatim, call: scriptedCall(replies, seen),
+      ...(contract === undefined ? {} : { contract })
+    });
+    return { result, seen };
+  };
+
+  it("given the result contract, both readers ask web.read-top.result.v1 with today's material", async () => {
+    const today = runWith();
+    const result = runWith(WEB_READ_TOP_RESULT_PROMPT_CONTRACT);
+    await Promise.all([today.result, result.result]);
+    expect(result.seen.map((call) => call.contract)).toEqual([WEB_READ_TOP_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_RESULT_PROMPT_CONTRACT]);
+    expect(result.seen.map((call) => call.contract.contractId)).toEqual([WEB_READ_TOP_RESULT_CONTRACT_ID, WEB_READ_TOP_RESULT_CONTRACT_ID]);
+    expect(result.seen.map((call) => call.material)).toEqual(today.seen.map((call) => call.material));
+  });
+
+  it("absent: today's web.read-top.v2, the same contract as when it is named", async () => {
+    const absent = runWith();
+    const named = runWith(WEB_READ_TOP_V2_PROMPT_CONTRACT);
+    await Promise.all([absent.result, named.result]);
+    expect(absent.seen.map((call) => call.contract)).toEqual([WEB_READ_TOP_V2_PROMPT_CONTRACT, WEB_READ_TOP_V2_PROMPT_CONTRACT]);
+    expect(absent.seen.map((call) => [call.callSiteKey, call.contract, call.material]))
+      .toEqual(named.seen.map((call) => [call.callSiteKey, call.contract, call.material]));
   });
 });
