@@ -2,13 +2,14 @@
 
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ContractHttpError } from "@debateai/contract";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { closeSignInAgain, hostSignInAgain, readSignInAgain, signInAgainPageOpened } from "../../apps/ui/lib/signInAgain.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import {
-  AnswerSchema, ContractHttpError, type Answer, type AnswerBranch, type DigSuggestion, type PathOutcome, type StartCombineRequest, type StartCombineResponse,
+  AnswerSchema, type Answer, type AnswerBranch, type DigSuggestion, type PathOutcome, type StartCombineRequest, type StartCombineResponse,
   openQuestionPickOf
 } from "../../packages/contract/src/index.js";
 import {
@@ -317,6 +318,25 @@ describe("the cards of a path as the ticked list", () => {
     expect(harness.submit).toHaveBeenCalledTimes(2);
     expect(combines).toHaveLength(1);
     expect(sentOf(1).paths).toEqual(sentOf(0).paths);
+  });
+
+  it("a dig of another path pressed while this one waits for its joined words goes after it, each once", async () => {
+    await mountV2([LAND, COST]);
+    await tick(LAND_TEXT, COST_TEXT);
+    await link(LAND_TEXT, COST_TEXT);
+    await click(digButton());
+    await openOn(true, 0);
+    await click(digButton());
+    await click(buttonsNamed(CATALOG["v4.digBrief.start"]!, panel())[0]!);
+    await advance(DIG_UNDO_MS + 100);
+    // Nothing overtakes the dig that still waits for its words.
+    expect([combines.length, harness.submit.mock.calls.length]).toEqual([1, 0]);
+    await answerCombine(0);
+    await advance(10);
+    await settle();
+    expect(harness.submit).toHaveBeenCalledTimes(2);
+    expect(harness.submit.mock.calls.map((call) => (call[3] as { places: string[] }).places)).toEqual([["path:b2"], ["path:b1"]]);
+    expect(combines).toHaveLength(1);
   });
 
   it("Undo on the dig's note asks nobody and sends nothing", async () => {
