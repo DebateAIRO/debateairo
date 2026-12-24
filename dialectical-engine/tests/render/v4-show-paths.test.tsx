@@ -467,8 +467,11 @@ describe("review of Task 7", () => {
     await click(nextButton());
     await emitCheck(CHECK, DONE);
     expect(showButton()).toBeUndefined();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, true]);
     await click(justLink());
     expect(server.lists).toHaveLength(0);
+    // The press asked for the paths, so they are coming: the bar says so, and offers no second way to ask.
+    expect([startButton().textContent, startButton().disabled]).toEqual(["Paths coming…", true]);
     await act(async () => { reply.resolve(AI); });
     await settle();
     expect(server.lists).toHaveLength(1);
