@@ -222,6 +222,8 @@
   "v4.oneCompany.head.running": "La această dezbatere participă doar modele de IA de la o singură companie. O verifică un model de IA al aceleiași companii, nu unul de la altă companie.",
   "v4.oneCompany.head.done": "La această dezbatere au participat doar modele de IA de la o singură companie. A verificat-o un model de IA al aceleiași companii, nu unul de la altă companie.",
   "v4.oneCompany.trust": "One company's AIs wrote and checked this answer, so read it with more care than usual.",
+  "v4.oneCompany.checking.same": "Modelele de IA ale aceleiași companii verifică răspunsul",
+  "v4.oneCompany.checking.onceMore": "Răspunsul este verificat încă o dată",
   "v4.debate.yourQuestion": "Întrebarea dvs.",
   "v4.debate.reconnecting": "Am pierdut legătura pentru o clipă. Încercăm din nou…",
   "v4.debate.failedTitle": "Această întrebare nu s-a încheiat",

@@ -355,6 +355,18 @@ describe("(b) while the person waits, and (d) the debate that then gives an ordi
     });
   }
 
+  it("a debate of one company says who checks it: that company's AIs, or its single model once more", async () => {
+    for (const [single, words] of [[false, "The same company's AIs are checking it"], [true, "It is being checked once more"]] as const) {
+      await unmountMap();
+      const runId = crypto.randomUUID();
+      harness.run = RunProjectionSchema.parse({ ...running(runId, "CHECKING"), one_company: true, ...(single ? { single_model: true } : {}) });
+      await mountMap(375, runId);
+      expect(flat(page().querySelector("[data-wait-word]"))).toBe(words);
+      expect(flat(page().querySelector(".m4DebPhoneBar [data-bar-status]"))).toBe(words);
+      expect(text()).not.toContain(CHECKING);
+    }
+  });
+
   it("a run that names no step waits in today's words", async () => {
     const runId = crypto.randomUUID();
     harness.run = running(runId);

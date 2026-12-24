@@ -1286,5 +1286,7 @@ describe("a new question whose answers ask for a thing gets the mock's made-up e
     expect(server).toContain("const askedEndGame = newQuestion ? askedEndGameOf(startLines, web) : null;");
     expect(server).toContain("if (askedEndGame !== null) run.answer.end_game = askedEndGame;");
     expect(server).toContain('answer_step: ');
+    // A debate of one company with a single model says so only while its answer is being checked, as the contract asks.
+    expect(server).toContain('sameCompanyMode === "ONE_MODEL" && answerStepOf(run, state, now).answer_step === "CHECKING" ? { single_model: true }');
   });
 });

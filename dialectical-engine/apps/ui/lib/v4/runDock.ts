@@ -1,5 +1,6 @@
 import type { RunPathStep, RunProjection } from "@debateai/contract";
 import { t, tPlural, type MessageCatalog } from "../i18n/translate.js";
+import { checkingAnswerKey } from "./oneCompany.js";
 import { isWorking, stateWordText, waitStateOfRun, whenText } from "./stateWords.js";
 
 /*
@@ -77,12 +78,12 @@ function still(cell: DockCell): DockCell {
 }
 
 /**
- * Where the writing of the thing the person asked for stands, in words ("Writing what you asked for", then "Other AIs are checking it"),
- * as the server says it (`answer_step`); null while the debate waits, and for every debate whose read names no step.
+ * Where the writing of the thing the person asked for stands, in words ("Writing what you asked for", then "Other AIs are checking it", or
+ * who checks it in a debate of one company: lib/v4/oneCompany.ts checkingAnswerKey), as the server says it (`answer_step`); null while the debate waits, and for every debate whose read names no step.
  */
 export function answerStepWords(run: RunProjection, catalog: MessageCatalog): string | null {
   if (run.answer_step === undefined || !isWorking(waitStateOfRun(run))) return null;
-  return t(catalog, run.answer_step === "WRITING" ? "v4.paths.writingEndGame" : "v4.paths.checkingEndGame");
+  return t(catalog, run.answer_step === "WRITING" ? "v4.paths.writingEndGame" : checkingAnswerKey(run));
 }
 
 /** What the bar says about one run: its words at rest, its count opened, the meter's spoken label and its clock time. */

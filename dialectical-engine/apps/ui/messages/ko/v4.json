@@ -222,6 +222,8 @@
   "v4.oneCompany.head.running": "Only AIs from one company are taking part in this debate. An AI from the same company checks it, not one from another company.",
   "v4.oneCompany.head.done": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
   "v4.oneCompany.trust": "One company's AIs wrote and checked this answer, so read it with more care than usual.",
+  "v4.oneCompany.checking.same": "The same company's AIs are checking it",
+  "v4.oneCompany.checking.onceMore": "It is being checked once more",
   "v4.debate.yourQuestion": "내 질문",
   "v4.debate.reconnecting": "잠시 연결이 끊겼습니다. 다시 연결하는 중…",
   "v4.debate.failedTitle": "이 질문은 끝까지 진행되지 못했습니다",

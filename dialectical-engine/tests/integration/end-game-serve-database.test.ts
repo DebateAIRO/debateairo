@@ -356,6 +356,28 @@ describe("the run read says whether the answer is being written or checked", () 
     expect(await runRead(runId)).not.toHaveProperty("answer_step");
   });
 
+  it("a debate of one company with a single model says so only while its answer is checked; one with two models, and one of several companies, never", async () => {
+    const checking = async (receipt: boolean, seats: number): Promise<string> => {
+      const runId = await debate({ receipt: true });
+      if (receipt) await seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [runId]]]);
+      if (seats > 1) await seeded([["UPDATE core.run SET discovered_panel = $2::jsonb WHERE run_id = $1", [runId, JSON.stringify(fixtureDiscoveredPanel(seats))]]]);
+      await pathsDone(runId);
+      expect((await runRead(runId)).answer_step).toBe("WRITING");
+      expect(await runRead(runId)).not.toHaveProperty("single_model");
+      await call(runId, "COMPOSER:SYNTHESIZER:INITIAL:1", "OK");
+      return runId;
+    };
+    const alone = await checking(true, 1);
+    expect(await runRead(alone)).toMatchObject({ answer_step: "CHECKING", one_company: true, single_model: true });
+    const two = await runRead(await checking(true, 2));
+    expect(two).toMatchObject({ answer_step: "CHECKING", one_company: true });
+    expect(two).not.toHaveProperty("single_model");
+    const several = await runRead(await checking(false, 1));
+    for (const key of ["one_company", "single_model"]) expect(several).not.toHaveProperty(key);
+    await settle(alone);
+    expect(await runRead(alone)).not.toHaveProperty("single_model");
+  });
+
   it("a reply its structure repair answered is the writer's reply", async () => {
     const runId = await debate({ receipt: true });
     await pathsDone(runId);

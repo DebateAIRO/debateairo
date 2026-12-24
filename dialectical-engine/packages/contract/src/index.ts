@@ -1208,6 +1208,9 @@ export const RunProjectionSchema = z.object({
   // the run's receipt at each read, never stored with the read. Absent: AIs from several companies, as on every debate so far, so
   // an older reader still parses.
   one_company: z.literal(true).optional(),
+  // Beside `one_company`, while the answer is being checked: that company takes part with a single model, so the model that wrote the answer
+  // checks it once more. Read by the API from the run's own panel, never stored. Absent: several models, or nothing is being checked.
+  single_model: z.literal(true).optional(),
   // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up), last: whether a FAILED debate used any of the person's
   // quota. NONE: nothing was taken (its path-list charge was given back, 0165, and nothing else ran); SOME: some was. Absent on every
   // other run, and where the server cannot say, so an older reader still parses.
@@ -1250,6 +1253,9 @@ export const RunProjectionSchema = z.object({
   if (run.answer_step !== undefined && (run.state === "SETTLED" || run.state === "FAILED"
     || run.branches === undefined || run.branches.paths.some((path) => path.state === "LOOKING"))) {
     context.addIssue({ code: "custom", path: ["answer_step"], message: "only a debate that still runs, its paths done, says its answer is written or checked" });
+  }
+  if (run.single_model !== undefined && (run.one_company !== true || run.answer_step !== "CHECKING")) {
+    context.addIssue({ code: "custom", path: ["single_model"], message: "only a one-company debate whose answer is being checked says that one model takes part" });
   }
   if (run.ready_by !== undefined && (run.state === "SETTLED" || run.state === "FAILED")) {
     context.addIssue({ code: "custom", path: ["ready_by"], message: "only a debate that still runs says when it is usually ready" });

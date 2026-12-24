@@ -24,8 +24,11 @@ export function companyStateOf(oneCompany: boolean | undefined): CompanyState {
   return oneCompany === true ? "ONE" : "SEVERAL";
 }
 
-/** Where such a line stands: the top of a running or a finished debate, over a report's words, the report's PDF, beside the answer's word. */
-export type CompanyLinePlace = "HEAD_RUNNING" | "HEAD_DONE" | "REPORT_WORDS" | "PDF" | "ANSWER";
+/**
+ * Where such a line stands: the top of a running or a finished debate, over a report's words, the report's PDF, beside the answer's word,
+ * and the line on a running debate whose answer is being checked.
+ */
+export type CompanyLinePlace = "HEAD_RUNNING" | "HEAD_DONE" | "REPORT_WORDS" | "PDF" | "ANSWER" | "CHECKING";
 
 const COMPANY_LINES: Readonly<Record<Exclude<CompanyState, "SEVERAL">, Readonly<Record<CompanyLinePlace, string>>>> = {
   ONE: {
@@ -33,13 +36,23 @@ const COMPANY_LINES: Readonly<Record<Exclude<CompanyState, "SEVERAL">, Readonly<
     HEAD_DONE: "v4.oneCompany.head.done",
     REPORT_WORDS: "v4.report.checkedOneCompany",
     PDF: "public.report.investigation.oneCompany",
-    ANSWER: "v4.oneCompany.trust"
+    ANSWER: "v4.oneCompany.trust",
+    CHECKING: "v4.oneCompany.checking.same"
   }
 };
 
 /** The one line of a place that says which companies' AIs took part (PDF: a key of the public catalogue); null: nothing to say there. */
 export function companyLineKey(state: CompanyState, place: CompanyLinePlace): string | null {
   return state === "SEVERAL" ? null : COMPANY_LINES[state][place];
+}
+
+/**
+ * What a running debate says while its answer is being checked: other AIs, the same company's, or, where that company has a single model, that
+ * it is checked once more. The same company's words stand only while the read says that no other company's AI takes part.
+ */
+export function checkingAnswerKey(run: Readonly<{ one_company?: true | undefined; single_model?: true | undefined }>): string {
+  const state = companyStateOf(run.one_company);
+  return state === "ONE" && run.single_model === true ? "v4.oneCompany.checking.onceMore" : companyLineKey(state, "CHECKING") ?? "v4.paths.checkingEndGame";
 }
 
 /** The grey mark's words, on every surface that shows a point. */

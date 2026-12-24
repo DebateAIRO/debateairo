@@ -222,6 +222,8 @@
   "v4.oneCompany.head.running": "Only AIs from one company are taking part in this debate. An AI from the same company checks it, not one from another company.",
   "v4.oneCompany.head.done": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
   "v4.oneCompany.trust": "One company's AIs wrote and checked this answer, so read it with more care than usual.",
+  "v4.oneCompany.checking.same": "The same company's AIs are checking it",
+  "v4.oneCompany.checking.onceMore": "It is being checked once more",
   "v4.debate.yourQuestion": "आपका प्रश्न",
   "v4.debate.reconnecting": "एक पल के लिए संपर्क टूट गया। फिर से कोशिश की जा रही है…",
   "v4.debate.failedTitle": "यह प्रश्न पूरा नहीं हुआ",
