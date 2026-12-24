@@ -946,6 +946,27 @@ describe("what an answer bought again stands in the place of is the site's too",
     expect([copy.bought.length, copy.left()]).toEqual([4, ["round-2"]]);
   });
 
+  // Review of Task 15, Important 1: what was given back is not received as well.
+  it.each([["under one name", () => ""], ["under a name for each part", (part: number) => `:part${String(part)}`]])(
+    "three parts of grades %s, only the first with other points: each part the person receives is paid once, and none is given back and received too", async (_name, ending) => {
+      const GROUP = "PANEL:path:b1:r1";
+      const record = [ANA_AI, BEN_AI].flatMap((ref) => [1, 2, 3].map((part) => paid(`${ref}-${String(part)}`, `${GROUP}:${ref}${ending(part)}`, ref, `part ${String(part)}`)));
+      const copy = copyOver(record);
+      const received: string[] = [];
+      for (const ref of [ANA_AI, BEN_AI]) for (const part of [1, 2, 3]) {
+        received.push((await copy.ask(`${GROUP}:${ref}${ending(part)}`, ref, part === 1 ? "other points" : `part ${String(part)}`)).rawArtifactRef);
+      }
+      expect(copy.given.filter((id) => received.includes(`reply-${id}`))).toEqual([]);
+      expect(copy.bought.length + copy.left().length).toBe(6);
+    });
+
+  it("a lost point argued anew in the same words: its old single grade is not given back and received too", async () => {
+    const copy = copyOver([paid("point", PLACE, ANA_AI), paid("grade", `PANEL:${PLACE}:${BEN_AI}`, BEN_AI)], saved);
+    await copy.ask(PLACE, ANA_AI);
+    const grade = await copy.ask(`PANEL:${PLACE}:${BEN_AI}`, BEN_AI, "old words");
+    expect([grade.rawArtifactRef, copy.bought.length, copy.left()]).toEqual(["new-2", 2, []]);
+  });
+
   it("a path's writer is asked again and gives nothing, a backup answers: the old writing is the site's; the same for a checker", async () => {
     // A main answer's writer and a rewrite's checker, whose names are not among the four above. At a check's place one AI answers at a time.
     for (const [first, backup, stays] of [["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:INITIAL:1", ["not-asked"]],

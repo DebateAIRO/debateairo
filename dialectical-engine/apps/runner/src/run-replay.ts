@@ -578,6 +578,13 @@ export function createReplayBook(input: Readonly<{
     const names = new Set([request, ...taken].map((call) => seatBaseCallSiteKey(call.callSiteKey)));
     take((credit) => names.has(repairedOf(credit) ?? ""));
   };
+  /** What was given back is not received as well: the recorded answers of the charges just taken leave the book, and are asked anew if needed. */
+  const dropAnswersOf = (taken: readonly CallCredit[]): void => {
+    const rows = new Set(taken.flatMap((credit) => credit.ledgerEntryRefs));
+    for (let at = pending.length - 1; at >= 0; at -= 1) {
+      if (pending[at]!.attempts.some((attempt) => rows.has(attempt.ledgerEntryRef))) pending.splice(at, 1);
+    }
+  };
   /** The calls (by seat base) this copy is making again because the sweep took their answers: every ask of them is the site's. */
   const repeatedSites = new Set<string>();
   /** The call families (`callFamilyOf`) an earlier copy's answer was taken from: a new batch in one of them is a redo too. */
@@ -692,6 +699,7 @@ export function createReplayBook(input: Readonly<{
         taken.unshift(...credits.splice(at, 1));
       }
       takeWhatGoesWith(request, taken);
+      dropAnswersOf(taken);
       const attemptIds = taken.flatMap((credit) => credit.attemptIds);
       return attemptIds.length === 0 ? null : Object.freeze(attemptIds);
     },
