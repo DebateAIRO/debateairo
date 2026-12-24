@@ -14,8 +14,9 @@ export type WorkAlarmSeen = Readonly<{ raised: WorkAlarmLevel | null; closed: bo
 /** The line an alarm is about, as the looks saw it: from when its first one began to wait to the newest look that found one, and the most at once. */
 export type WorkAlarmLine = Readonly<{ from: Date; to: Date; most: number }>;
 export type WorkAlarmClaim = Readonly<{ claimId: string; level: WorkAlarmLevel; line: WorkAlarmLine }>;
-/** What waits in line for one reason that is not its own person's: busy AIs, or the site itself (`SITE`, `SITE_BUSY`, `SWITCHING`, `NONE`, `OTHER`). */
-export type WaitingLineCount = Readonly<{ reason: string; debates: number; digs: number; people: number; oldestSince: Date; runId: string | null }>;
+/** What waits in line for one reason that is not its own person's: busy AIs, or the site itself (`SITE`, `SITE_BUSY`, `SWITCHING`, `NONE`, `OTHER`).
+ * `peopleInAll`: over every reason of the site's together, each person once; the same on each of those rows. */
+export type WaitingLineCount = Readonly<{ reason: string; debates: number; digs: number; people: number; peopleInAll: number; oldestSince: Date; runId: string | null }>;
 
 const LEVELS: ReadonlySet<unknown> = new Set(["TEN_MINUTES", "ONE_HOUR", "DAILY", "ALL_CLEAR"]);
 const invalid = (): never => { throw new TypeError("WORK_ALARM_ANSWER_INVALID"); };
@@ -38,7 +39,7 @@ export class PostgresWorkAlarmRepository {
     const rows: unknown = await this.#one("SELECT core.read_waiting_line_counts($1) AS value", [at]);
     if (!Array.isArray(rows)) return invalid();
     return Object.freeze(rows.map((row: Record<string, unknown>) => Object.freeze({ reason: textOf(row.reason), debates: wholeOf(row.debates),
-      digs: wholeOf(row.digs), people: wholeOf(row.people), oldestSince: instantOf(row.oldest_since), runId: row.run_id === null ? null : textOf(row.run_id) })));
+      digs: wholeOf(row.digs), people: wholeOf(row.people), peopleInAll: wholeOf(row.people_in_all), oldestSince: instantOf(row.oldest_since), runId: row.run_id === null ? null : textOf(row.run_id) })));
   }
 
   /** One look at a kind of waiting work: at most one caller of the same moment is told that a level was raised. */

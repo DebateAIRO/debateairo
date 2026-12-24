@@ -208,9 +208,10 @@ END
 $$;
 
 -- 4. The waiting line's own counts -----------------------------------------------------------------------------------------------------
--- [{reason, debates, digs, people, oldest_since, run_id}] of what waits in line at p_at for anything but its own person: SITE (the site's day
+-- [{reason, debates, digs, people, people_in_all, oldest_since, run_id}] of what waits in line at p_at for anything but its own person: SITE (the site's day
 -- is used up, or the line ahead), SITE_BUSY (every place is taken), SWITCHING (a release switch), NONE (no reason written yet), OTHER, and
--- AIS (busy AIs). run_id is the one that has waited longest; AIS has none. Left out: a run that waits for its own person (PERSON), and one
+-- AIS (busy AIs). run_id is the one that has waited longest; AIS has none. people_in_all is the same on every row of the site's: how many people
+-- wait for the site at all, one who waits for two of its reasons counted once; AIS has its own people there. Left out: a run that waits for its own person (PERSON), and one
 -- whose funding is held while its person's account is under a security hold, which the line passes over as well. A run waits since it entered
 -- the line; one that waited for its own person first, since the first other reason written after that, so that days in line for a quota never
 -- read as a wait of the site's.
@@ -229,16 +230,11 @@ BEGIN
     SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(wait)) INTO v_line FROM core.run_waiting_v AS wait;
   ELSE
     SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(wait)) INTO v_line FROM core.run_in_line_v AS wait WHERE core.run_waits_for_ais(wait.run_id) IS NULL;
-    SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', 'AIS', 'debates', ais.debates, 'digs', ais.digs, 'people', ais.people,
+    SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', 'AIS', 'debates', ais.debates, 'digs', ais.digs, 'people', ais.people, 'people_in_all', ais.people,
         'oldest_since', p_at - ais.oldest_seconds * interval '1 second', 'run_id', NULL)), '[]') INTO v_for_ais
       FROM core.count_ais_wait(p_at) AS ais WHERE ais.debates + ais.digs > 0;
   END IF;
-  RETURN v_for_ais || (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', counted.reason, 'debates', counted.debates, 'digs', counted.digs,
-      'people', counted.people, 'oldest_since', counted.oldest_since, 'run_id', counted.run_id) ORDER BY counted.reason), '[]'::jsonb)
-    FROM (SELECT line.reason, pg_catalog.count(*) FILTER (WHERE NOT line.dig) AS debates, pg_catalog.count(*) FILTER (WHERE line.dig) AS digs,
-        pg_catalog.count(DISTINCT line.person) AS people, pg_catalog.min(line.since) AS oldest_since,
-        (pg_catalog.array_agg(line.run_id ORDER BY line.since, line.run_id))[1] AS run_id
-      FROM (SELECT wait.run_id, held.since, COALESCE(identity.run_is_dig(wait.run_id), false) AS dig,
+  RETURN v_for_ais || (WITH line AS (SELECT wait.run_id, held.since, COALESCE(identity.run_is_dig(wait.run_id), false) AS dig,
           COALESCE(wait.owner_ref::text, wait.legacy_asker_id) AS person,
           CASE WHEN wait.waits_for IS NULL THEN 'NONE' WHEN wait.waits_for IN ('SITE','SITE_BUSY','SWITCHING') THEN wait.waits_for ELSE 'OTHER' END AS reason
         FROM pg_catalog.jsonb_to_recordset(v_line) AS wait(run_id uuid, waiting_since timestamptz, owner_ref uuid, legacy_asker_id text, waits_for text)
@@ -248,8 +244,14 @@ BEGIN
           FROM core.run_wait_reason AS reason WHERE reason.run_id = wait.run_id AND (reason.recorded_at, reason.reason_id) > (person.recorded_at, person.reason_id)) END AS since) AS held
         WHERE held.since <= p_at AND wait.waits_for IS DISTINCT FROM 'PERSON'
           AND NOT EXISTS (SELECT 1 FROM billing.run_charge_scope AS funding WHERE funding.run_id = wait.run_id AND funding.funding_kind = 'INTERNAL'
-            AND billing.read_internal_run_state(wait.run_id) = 'HELD')) AS line
-      GROUP BY line.reason) AS counted);
+            AND billing.read_internal_run_state(wait.run_id) = 'HELD'))
+    SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', counted.reason, 'debates', counted.debates, 'digs', counted.digs,
+      'people', counted.people, 'people_in_all', (SELECT pg_catalog.count(DISTINCT everyone.person) FROM line AS everyone),
+      'oldest_since', counted.oldest_since, 'run_id', counted.run_id) ORDER BY counted.reason), '[]'::jsonb)
+    FROM (SELECT line.reason, pg_catalog.count(*) FILTER (WHERE NOT line.dig) AS debates, pg_catalog.count(*) FILTER (WHERE line.dig) AS digs,
+        pg_catalog.count(DISTINCT line.person) AS people, pg_catalog.min(line.since) AS oldest_since,
+        (pg_catalog.array_agg(line.run_id ORDER BY line.since, line.run_id))[1] AS run_id
+      FROM line GROUP BY line.reason) AS counted);
 END
 $$;
 

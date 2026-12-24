@@ -40,7 +40,7 @@ async function run(from: number, to: number, until: number, options: Readonly<{ 
   const alarms = [0, 1].map(() => new WorkAlarms({ repository: new PostgresWorkAlarmRepository(pools.system), diagnosticOf: () => "CODE", clock: () => at(minute), raise: () => undefined,
     log: (line) => { log.push(`${String(minute)} ${(JSON.parse(line) as { event: string }).event}`); },
     sources: [...waitingLineSources({ mailForAis: mail, mailForSite: alarmMailForSite({ channel, to: TO, publicAppUrl: "https://dezbatere.ro" }),
-      readLine: async () => minute < until ? [{ reason: options.reason ?? "AIS", debates: 3, digs: 1, people: 2, oldestSince: at(0), runId: null }] : [] })] }));
+      readLine: async () => minute < until ? [{ reason: options.reason ?? "AIS", debates: 3, digs: 1, people: 2, peopleInAll: 2, oldestSince: at(0), runId: null }] : [] })] }));
   for (; minute <= to; minute += 1) await Promise.all(alarms.map((one) => one.pass()));
   return { sent, log, bodies };
 }

@@ -239,7 +239,7 @@ describe("the real waiting line", () => {
     await because(run, "SITE", at(6));
     expect(await rows.waitingLine(at(5))).toEqual([]);
     await because(run, "SITE_BUSY", at(9));
-    expect(await rows.waitingLine(at(12))).toEqual([{ reason: "SITE_BUSY", debates: 1, digs: 0, people: 1, oldestSince: at(6), runId: run }]);
+    expect(await rows.waitingLine(at(12))).toEqual([{ reason: "SITE_BUSY", debates: 1, digs: 0, people: 1, peopleInAll: 1, oldestSince: at(6), runId: run }]);
     // Its person's quota is full again, and then the site holds it once more.
     await because(run, "PERSON", at(20));
     expect(await rows.waitingLine(at(21))).toEqual([]);
@@ -261,14 +261,18 @@ describe("the real waiting line", () => {
     await database.pool.query("INSERT INTO core.run_wait_start(run_id, started_at) VALUES ($1,$2)", [started, at(-200)]);
 
     const before = await everything();
+    // Mia waits for two of the site's reasons: three people wait in all, not four.
     expect(await rows.waitingLine(at(30))).toEqual([
-      { reason: "NONE", debates: 1, digs: 0, people: 1, oldestSince: at(4), runId: unsaid },
-      { reason: "SITE", debates: 0, digs: 1, people: 1, oldestSince: at(1), runId: dig },
-      { reason: "SITE_BUSY", debates: 2, digs: 0, people: 1, oldestSince: at(0), runId: oldest },
-      { reason: "SWITCHING", debates: 1, digs: 0, people: 1, oldestSince: at(5), runId: switching }
+      { reason: "NONE", debates: 1, digs: 0, people: 1, peopleInAll: 3, oldestSince: at(4), runId: unsaid },
+      { reason: "SITE", debates: 0, digs: 1, people: 1, peopleInAll: 3, oldestSince: at(1), runId: dig },
+      { reason: "SITE_BUSY", debates: 2, digs: 0, people: 1, peopleInAll: 3, oldestSince: at(0), runId: oldest },
+      { reason: "SWITCHING", debates: 1, digs: 0, people: 1, peopleInAll: 3, oldestSince: at(5), runId: switching }
     ]);
     // Before it began to wait, a debate is not counted.
     expect((await rows.waitingLine(at(2))).map(({ reason, debates, digs }) => [reason, debates, digs])).toEqual([["SITE", 0, 1], ["SITE_BUSY", 1, 0]]);
+
+    const [, site] = waitingLineSources({ readLine: (now) => rows.waitingLine(now) });
+    expect((await site!.look(at(30))).waiting).toMatchObject({ items: 5, debates: 4, digs: 1, people: 3 });
 
     const raised: unknown[] = [];
     let minute = 12;
@@ -296,7 +300,7 @@ describe("the real waiting line", () => {
         $$ SELECT 1, 0, 1, floor(extract(epoch FROM p_at - '${at(0).toISOString()}'::timestamptz))::integer WHERE p_at >= '${at(0).toISOString()}'::timestamptz $$;
       CREATE VIEW core.run_in_line_v WITH (security_invoker = true) AS SELECT * FROM core.run_waiting_v`);
     try {
-      const ais = { reason: "AIS", debates: 1, digs: 0, people: 1, oldestSince: at(0), runId: null };
+      const ais = { reason: "AIS", debates: 1, digs: 0, people: 1, peopleInAll: 1, oldestSince: at(0), runId: null };
       expect(await rows.waitingLine(at(7))).toEqual([ais, ...line]);
       const raised: unknown[] = [];
       let minute = 5;

@@ -5798,7 +5798,8 @@ waited an hour, once a day while it lasts, and once that it is over if an email 
   and the line it is about (from when, to when, the most at once),
   handed to one caller. An email known to have failed is handed out again (five times in all); one whose sender stopped in between is not,
   because it may have gone out.
-- `core.read_waiting_line_counts(at)`, new, read only: what waits in the line for anything but its own person, by reason. What waits for busy
+- `core.read_waiting_line_counts(at)`, new, read only: what waits in the line for anything but its own person, by reason, and on each row how many
+  people wait for the site in all (one who waits for two reasons counts once). What waits for busy
   AIs it takes from `core.count_ais_wait`, the line's own count, and the line from `core.run_in_line_v`, both looked up at each call: until
   the step that makes them is there, it reads 0123's `core.run_waiting_v` and nothing waits for AIs. A run that waits
   for its own person (PERSON) is left out, and so is one whose funding is held while its person's account is under a security hold. A run that

@@ -115,7 +115,7 @@ export function waitingLineSources(input: Readonly<{
   const counted = async (now: Date, forAis: boolean): Promise<HeldBySite> =>
     (await input.readLine(now)).filter((row) => (row.reason === "AIS") === forAis).reduce<HeldBySite>((sum, row) => {
       const older = sum.oldestSince === null || row.oldestSince < sum.oldestSince;
-      return { items: sum.items + row.debates + row.digs, debates: sum.debates + row.debates, digs: sum.digs + row.digs, people: sum.people + row.people,
+      return { items: sum.items + row.debates + row.digs, debates: sum.debates + row.debates, digs: sum.digs + row.digs, people: row.peopleInAll,
         oldestSince: older ? row.oldestSince : sum.oldestSince, runId: older ? row.runId : sum.runId, usual: sum.usual && (row.reason === "SITE" || row.reason === "SITE_BUSY") };
     }, NOTHING);
   const { mailForAis, mailForSite } = input;

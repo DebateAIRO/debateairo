@@ -97,14 +97,14 @@ describe("the look at work that waits too long", () => {
 });
 
 describe("the waiting line's two sources", () => {
-  const row = (reason: string, minutes: number, debates: number, digs: number, runId: string): WaitingLineCount => ({ reason, debates, digs, people: 1, oldestSince: ago(minutes), runId });
+  const row = (reason: string, minutes: number, debates: number, digs: number, runId: string): WaitingLineCount => ({ reason, debates, digs, people: 1, peopleInAll: reason === "AIS" ? 1 : 3, oldestSince: ago(minutes), runId });
   const lookAt = async (sources: readonly AnyWorkAlarmSource[]) => Object.fromEntries(await Promise.all(sources.map(async (source) => [source.kind, (await source.look(NOW)).waiting] as const)));
 
-  it("puts busy AIs in one and everything the site itself holds back in the other, each with its own oldest", async () => {
+  it("puts busy AIs in one and everything the site itself holds back in the other, each with its own oldest and each person once", async () => {
     const seen = await lookAt(waitingLineSources({ readLine: async () => [row("AIS", 14, 1, 2, "ais"), row("NONE", 2, 1, 0, "none"), row("SITE", 33, 1, 0, "site"), row("SITE_BUSY", 21, 2, 1, "busy"), row("SWITCHING", 1, 0, 1, "switch")] }));
     expect(seen).toEqual({
       DEBATES_WAITING: { items: 3, debates: 1, digs: 2, people: 1, oldestSince: ago(14), runId: "ais", usual: false },
-      DEBATES_HELD_BY_SITE: { items: 6, debates: 4, digs: 2, people: 4, oldestSince: ago(33), runId: "site", usual: false }
+      DEBATES_HELD_BY_SITE: { items: 6, debates: 4, digs: 2, people: 3, oldestSince: ago(33), runId: "site", usual: false }
     });
   });
 
