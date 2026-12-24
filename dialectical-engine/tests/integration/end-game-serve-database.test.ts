@@ -29,7 +29,7 @@ import { ServeRepository } from "@debateai/serve";
 import { accountMemoryStoreFrom } from "../../apps/api/src/account-memory.js";
 import { OwnerViewAdapter } from "../../apps/api/src/data-export/owner-view-adapter.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
-import { outcomeFixture } from "../support/branchesFixture.js";
+import { SETTLED_ITEMS_FIXTURE, SETTLES_MEMBERS, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
@@ -321,6 +321,20 @@ describe("the answer serves the end game of the version whose text it serves", (
     };
     expect(answer).toEqual(todays);
     expect(Object.keys(answer)).toEqual(Object.keys(todays));
+  });
+
+  it("a path that settled its items: the answer and the run read carry them beside its outcome, never what one rests on or what was not taken", async () => {
+    const runId = await debate({ endGame: FIRST, lines: linesOf(false) });
+    expect(await results().recordPathOutcome({ runId, pathId: "b1", outcome: settlingOutcomeFixture() })).toBe("RECORDED");
+    await pathsDone(runId, ["b2", "b3"]);
+    const run = await application().readRun(runId, SESSION, OWNER());
+    await settle(runId, endGamePlainTexts(FIRST));
+    const answer = await answerOf(runId);
+    for (const branches of [run!.branches!, answer.branches!]) {
+      expect(branches.paths[0]).toMatchObject({ settled_items: SETTLED_ITEMS_FIXTURE, outcome: { settled: "Butter: 180 g (200 g)\nYeast: 7 g (?)\nSalt: 8 g" } });
+      for (const other of branches.paths.slice(1)) expect(other).not.toHaveProperty("settled_items");
+    }
+    for (const text of [JSON.stringify(run), JSON.stringify(answer)]) expect(text).not.toMatch(SETTLES_MEMBERS);
   });
 
   it("where the first text is withheld (its number was evicted) its structure is too, and the line stays; a newer version's text keeps its own", async () => {

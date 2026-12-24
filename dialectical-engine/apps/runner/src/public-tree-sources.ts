@@ -10,14 +10,17 @@ import { TypedDomainError, questionLanguageOf, type QuestionLanguage, type Readi
 import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
 import type { EndGameBasis, InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText } from "./investigation-dossier.js";
+import { pageListsOf, pathShownAt } from "./own-page-rows.js";
 import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
-import type { PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint } from "./path-rewrite-material.js";
+import { childStatementOf, type PathRewriteDigPath, type PathRewriteExtract, type PathRewriteParentPath, type PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./path-rewrite.js";
 import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
 import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
 import {
-  alsoSettledOf, noOwnPages, ownFindingsOf, publicEndGameBasisOf, sealedPartsOf, versionPartsOf, type EarlierAnswer, type PathTextRead, type VersionFound
+  alsoSettledOf, noOwnPages, ownFindingsOf, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type EarlierAnswer, type PathTextRead,
+  type StoredPathRewriteText, type VersionFound
 } from "./public-end-game.js";
+import { digEndGameOfAskContract } from "./result-debate.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
@@ -32,7 +35,7 @@ import { readReplayBook, readTrySubjects } from "./run-replay.js";
  *  - What the dig made of itself (its picks, its stored paths) is its own, under its own key.
  * WHY THE LINE IS SAFE TO READ: 0147's identity.read_public_path_line lists every row of a path, private ones too, to the runner's login (a request connection gets only its own runs'
  * rows since 0171), and the runner holds every live key, so this is a rule of code, not a
- * key boundary. It holds in one place: `allowedTextsOf` is the only reader of those rows' text here, and it opens a row only when it is a PATH_UPDATE whose dig's contribution is ALLOWED. A 0134
+ * key boundary. It holds in one place: `allowedRowsOf` is the only reader of those rows' text here, and it opens a row only when it is a PATH_UPDATE whose dig's contribution is ALLOWED. A 0134
  * rewrite of the author's is never opened; its id may stand as a turn's "based on", which is bookkeeping and carries no text. tests/integration/public-tree-flow.test.ts holds this.
  * THE MAIN ANSWER: while the root's key lives, 0138's row under the root's key, so its author's page shows it too. Once it is gone, 0147's row under the dig's key. Either way the API's
  * sweep copies it to the page, under the publication's key.
@@ -133,25 +136,42 @@ export const textOfContent = (value: unknown): Readonly<{ line: string; summary:
 
 /** A row of the line is a public text only when its dig's contribution is ALLOWED: the author's private rewrites and a held or refused dig never are. */
 async function allowedTextsOf(pool: Pool, line: readonly PathLineEntry[]): Promise<NewerTexts> {
-  return new Map((await allowedRowsOf(pool, line)).map(({ entry, text }) => [entry.position_ref.toLowerCase(), { written_at: entry.recorded_at!, ...text }] as const));
+  return newerTextsOf(await allowedRowsOf(pool, line));
 }
+const newerTextsOf = (rows: readonly AllowedRow[]): NewerTexts =>
+  new Map(rows.map(({ entry, text }) => [entry.position_ref.toLowerCase(), { written_at: entry.recorded_at!, ...text }] as const));
 /** Every such row, oldest first, with what it says and all its sealed text holds. */
-type AllowedRow = Readonly<{ entry: PathLineEntry; content: unknown; text: Readonly<{ line: string; summary: string; fate: StoryFate }> }>;
+type AllowedRow = Readonly<{ entry: PathLineEntry; contribution: PublicContributionRead; content: unknown; text: Readonly<{ line: string; summary: string; fate: StoryFate }> }>;
 async function allowedRowsOf(pool: Pool, line: readonly PathLineEntry[]): Promise<readonly AllowedRow[]> {
   const contributions = new PostgresPublicDebateRunnerRepository(pool);
-  const allowed = new Map<string, boolean>();
+  const allowed = new Map<string, PublicContributionRead | null>();
   const rows: AllowedRow[] = [];
   for (const entry of line) {
     if (entry.source !== "PATH_UPDATE" || entry.held || entry.hidden || entry.entry_id === null || entry.content === null || entry.recorded_at === null
       || (entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION")) continue;
     const key = entry.run_id.toLowerCase();
-    if (!allowed.has(key)) allowed.set(key, (await contributions.readContribution(entry.run_id))?.outcome === "ALLOWED");
-    if (allowed.get(key) !== true) continue;
+    if (!allowed.has(key)) allowed.set(key, await contributions.readContribution(entry.run_id));
+    const contribution = allowed.get(key) ?? null;
+    if (contribution?.outcome !== "ALLOWED") continue;
     const opened = await withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, PATH_UPDATE_CARRIER, entry.entry_id!, entry.content, null)).catch(() => null);
     const text = textOfContent(opened);
-    if (text !== null) rows.push(Object.freeze({ entry, content: opened, text }));
+    if (text !== null) rows.push(Object.freeze({ entry, contribution, content: opened, text }));
   }
   return rows;
+}
+/**
+ * What a path's allowed rows say it settles, newest first, for a dig that rewrites it in items. The one check read a dig's own rewrite whole before it
+ * was allowed; a level above it is checked by the page's own sweep, so one the page does not show yet is LATER, and its items are read by nobody but
+ * the dig that wrote it, on its way up (`digRunId`).
+ */
+async function rewritesOnThePage(pool: Pool, digRunId: string, rows: readonly AllowedRow[], positionRef: string): Promise<readonly StoredPathRewriteText[]> {
+  const rewrites: StoredPathRewriteText[] = [];
+  const lists = pageListsOf(pool, digRunId);
+  for (const { entry, contribution, content } of rows.filter((row) => row.entry.position_ref.toLowerCase() === positionRef.toLowerCase()).reverse()) {
+    rewrites.push(entry.kind === "PUBLIC_DIG" || same(entry.run_id, digRunId) || await pathShownAt(lists, entry, contribution) !== null ? content as Readonly<Record<string, unknown>> : "LATER");
+    if (rewrites.at(-1) === "LATER") break;
+  }
+  return rewrites;
 }
 
 /** The dig's level, by walking its contributions up. */
@@ -347,9 +367,16 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     copy ??= openPublicMaterial(pool, digRunId);
     return (await copy) ?? unread("copy");
   };
-  /** The path's newest public text (`publicParentPathOf`), the card's text for a path a dig adds from it. */
-  const parentPathOf = async (parentRunId: string, positionRef: string): Promise<PathRewriteParentPath> => publicParentPathOf({ material: await material(), positionRef,
-    ownPaths, newer: async () => allowedTextsOf(pool, (await publicTree.readLine(parentRunId)) ?? []) });
+  /** What a path settles before this dig, for a dig that rewrites it in items (`publicItemsBeforeOf`). */
+  const itemsBefore = async (parentRunId: string, positionRef: string, rows: readonly AllowedRow[]) => settlesMemberOf(publicItemsBeforeOf(await material(), positionRef,
+    await rewritesOnThePage(pool, digRunId, rows, positionRef), same(parentRunId, (await contributions.readContribution(digRunId))?.root_run_id ?? "")));
+  /** The path's newest public text (`publicParentPathOf`), the card's text for a path a dig adds from it; with `items`, what it settles too. */
+  const parentPathOf = async (parentRunId: string, positionRef: string, items?: true): Promise<PathRewriteParentPath> => {
+    let rows: readonly AllowedRow[] | null = null;
+    const allowed = async (): Promise<readonly AllowedRow[]> => rows ??= await allowedRowsOf(pool, (await publicTree.readLine(parentRunId)) ?? []);
+    const path = await publicParentPathOf({ material: await material(), positionRef, ownPaths, newer: async () => newerTextsOf(await allowed()) });
+    return items !== true ? path : Object.freeze({ ...path, ...await itemsBefore(parentRunId, positionRef, await allowed()) });
+  };
   /** The dig's own stored paths, for its own rewrite's first level and a climb through it. */
   const storedInput = async (): Promise<Readonly<{ workItemId: string; digPaths: readonly PathRewriteDigPath[] }> | null> => readPublicDigInput(pool, digRunId, own.digExtractsOf);
   const ownPaths = async (): Promise<readonly PathRewriteDigPath[]> => (await storedInput())?.digPaths ?? [];
@@ -461,11 +488,13 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
         question: Object.freeze({ line: page.question, place: null, time: null, purpose: null, readingLevel: readingLevelOf(ask.depthParams), language: publicLanguageOf(page) }),
         picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), picksRead: kept !== null,
         // What the dig itself asked, with the lines it carried (a dig from its brief: the person's answers and the note for the debaters).
-        digQuestion: ask.questionLine });
+        digQuestion: ask.questionLine,
+        // The end game, stage 2: the mark of a dig in a debate with an end game. Which entry of the page's notebook it was started from is not known here.
+        ...(digEndGameOfAskContract(ask.askContract) === null ? {} : { endGame: Object.freeze({ dug: null }) }) });
     },
     ownRewriteOf: async () => null,
-    parentPathOf: ({ parentRunId, positionRef }) => parentPathOf(parentRunId, positionRef),
-    childOf: async (runId: string) => {
+    parentPathOf: ({ parentRunId, positionRef, items }) => parentPathOf(parentRunId, positionRef, items),
+    childOf: async (runId: string, items?: true) => {
       if (runId.toLowerCase() === digRunId.toLowerCase()) {
         const kept = await picks.read(runId);
         const stored = await storedInput();
@@ -477,16 +506,18 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       }
       // A debate above the dig: an allowed contribution's, or the first debate's, read from the copy; only its paths and points: its person's own words were checked as its rewrite.
       const page = await material();
-      const line = await allowedTextsOf(pool, (await publicTree.readLine(runId)) ?? []);
-      const atNew = (path: PublicMaterialPath): PathRewriteDigPath => {
+      const rows = await allowedRowsOf(pool, (await publicTree.readLine(runId)) ?? []);
+      const line = newerTextsOf(rows);
+      const atNew = async (path: PublicMaterialPath): Promise<PathRewriteDigPath> => {
         const newer = line.get(path.ref.toLowerCase());
-        const text = newer !== undefined && (path.written_at === null || newer.written_at > path.written_at) ? `${newer.line} ${newer.summary}` : path.summary === null ? path.line : `${path.line} ${path.summary}`;
+        const { line: said, summary } = newer !== undefined && (path.written_at === null || newer.written_at > path.written_at) ? newer : path;
+        const text = childStatementOf({ line: said, summary, ...(items === true ? await itemsBefore(runId, path.ref, rows) : {}) });
         return Object.freeze({ positionRef: path.ref, statement: text, points: pointsOfPath(path), extracts: extractsOfPath(path) });
       };
       const candidates = [...line.keys()];
       const dig = page.digs.find((candidate) => candidate.paths.some((path) => candidates.includes(path.ref.toLowerCase())));
       const paths = dig?.paths ?? page.paths;
-      return Object.freeze({ picks: Object.freeze([]), digPaths: Object.freeze(paths.map(atNew)) });
+      return Object.freeze({ picks: Object.freeze([]), digPaths: Object.freeze(await Promise.all(paths.map(atNew))) });
     },
     digSourcesOf: (runId: string, digPaths: readonly PathRewriteDigPath[]) => readPublicDigSources(pool, runId, digPaths),
     digCheckedOf: (runId: string, free: boolean, digPaths: readonly PathRewriteDigPath[]) => readPublicDigChecked(pool, runId, free, digPaths),

@@ -25,7 +25,7 @@ import { PATH_GAP_LIMITS, pathGapCallSiteKey, pathGapSpec } from "@debateai/map"
 import { replyLanguageCheckFor, type PathId, type QuestionLanguage } from "@debateai/kernel";
 import {
   PATH_OUTCOME_CHECKER_PROSE, PATH_OUTCOME_PROSE, STORY_BODY_PROSE, STORY_CHECKER_PROSE, classifyPathOutcomeCheckerContent, classifyPathOutcomeContent,
-  classifyStoryContent, classifyStoryPathsCheckContent, pathOutcomeCallSiteKey, storyPathsMaterial, storyPathsStoryIndex, type StoryPathsMaterialInput
+  classifyStoryContent, classifyStoryPathsCheckContent, objectionsLeftOut, parsePathOutcomeDraft, parsePathRewriteDraft, pathOutcomeCallSiteKey, pathSettlesOfDraft, storyPathsMaterial, storyPathsStoryIndex, type StoryPathsMaterialInput
 } from "@debateai/story";
 import { pathOutcomeMaterial } from "../../apps/runner/src/path-outcomes.js";
 import { readAskClarifyReply } from "../../apps/api/src/ask-clarify.js";
@@ -119,6 +119,20 @@ const PAGES = field("pages", [{ page_id: "p1" }, { page_id: "p2" }, { page_id: "
 const REWRITE_MATERIAL = [field("question", "Q"), field("path", { line: "L", points: [{ ref: "P1", text: "A point." }] }), field("picks", [{ text: "T", marked: "AI_SUGGESTION" }]),
   field("dig_paths", [{ ref: "D1", place: 1, statement: "S", points: [{ ref: "P2", text: "Another." }] }])];
 const REWRITE_INDEX = Object.freeze({ pointRefs: new Set(["P1", "P2"]), digPathRefs: ["D1"], personWords: false });
+/** The end game, stage 2: the same path with an item it had settled, and a dig whose P2 stands on its path against it. */
+const ITEMS_REWRITE_MATERIAL = [field("question", "Q"), field("path", { line: "L", items: [{ item: "Salt: 8 g", disputed: true, other: "9 g" }], points: [{ ref: "P1", text: "A point." }] }),
+  field("picks", [{ text: "T", marked: "AI_SUGGESTION" }]), field("dig_paths", [{ ref: "D1", points: [{ ref: "P2", on: "D1", side: "against", text: "A point against." }] }])];
+/** Read by the reader of a rewrite in items: the item given again, and the one objection to the dig's path named. */
+const itemsRewriteIssues = (version: "v3" | "v4") => (content: string): readonly string[] => {
+  const index = { ...REWRITE_INDEX, version,
+    settles: { refs: new Map([["P1", "n1"], ["P2", "n2"]]), notTaken: new Set(["P2"]), otherPaths: new Set<string>() } };
+  const issues = issuesOf(classifyPathRewriteContent(content, index));
+  if (issues.length > 0) return issues;
+  const draft = parsePathRewriteDraft(content, index);
+  const settles = pathSettlesOfDraft(draft);
+  if (settles === null || JSON.stringify(settles.items) !== JSON.stringify([{ item: "Salt: 8 g", rests_on: [], disputed: true, other: "9 g" }])) return ["ITEMS_NOT_GIVEN_AGAIN"];
+  return objectionsLeftOut(settles, new Set(["P2"]));
+};
 const REPORT_INDEX = Object.freeze({ refs: new Set(["P1"]), cardRefs: ["C1"] });
 const SUGGEST_MATERIAL = [field("for", [{ ref: "f1", text: "F" }]), field("against", [{ ref: "a1", text: "A" }])];
 // The step before Start (V4 start step, Task 22): read by its own specs (the combine's and the fit's by their schemas until their specs exist).
@@ -154,6 +168,21 @@ const OUTCOME_MATERIAL = pathOutcomeMaterial({
     points: [{ id: "n1", text: "Winter ridership falls by half.", onId: null, side: "for", trust: "SURE", disputed: false }], sources: [] },
   readingLevel: null, language: { name: "English", tag: "en" }
 });
+/** The end game, stage 2, Task 24: a result debate's, beside another path, one of its points an objection that stands on the path itself. */
+const END_GAME_OUTCOME_MATERIAL = pathOutcomeMaterial({
+  question: { line: START_QUESTIONS.en, place: null, time: null, purpose: null, readingLevel: null, language: null },
+  path: { pathId: "b1", pathNo: 1, title: "Winter use", question: "Would the pier be used in winter?",
+    statement: "The pier would stand half empty in winter.", viewpoints: ["Winter: who rides in January?"], ownWords: [], rootNodeId: "root-1",
+    points: [{ id: "n1", text: "Winter ridership falls by half.", onId: null, side: "for", trust: "SURE", disputed: false },
+      { id: "n2", text: "The count behind that figure is ten years old.", onId: null, side: "against", trust: "SURE", disputed: false }], sources: [] },
+  readingLevel: null, language: { name: "English", tag: "en" }, result: true, otherPaths: PATH_GAP_PATHS
+});
+/** Read by the step's own reader, and naming every objection that stands on the path, or the step would send it back. */
+const endGameOutcomeIssues = (content: string, language: StubLanguage): readonly string[] => {
+  const index = END_GAME_OUTCOME_MATERIAL.index;
+  const refused = issuesOf(classifyPathOutcomeContent(content, index, undefined, replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), PATH_OUTCOME_PROSE)));
+  return refused.length > 0 ? refused : objectionsLeftOut(pathSettlesOfDraft(parsePathOutcomeDraft(content, index))!, index.settles!.direct).map((ref) => `LEFT OUT ${ref}`);
+};
 const STORY_PATHS_INPUT: StoryPathsMaterialInput = {
   paths: [
     { pathId: "b1", title: "Winter use", question: "Would the pier be used in winter?", author: "AI_SUGGESTION", ownWords: [],
@@ -203,6 +232,10 @@ const ROWS: readonly Row[] = [
   { kind: "PATH_REWRITE_WRITER", id: "path-rewrite.writer.v4", material: [...REWRITE_MATERIAL, field("dug", { kind: "a point under a path", text: "T" })],
     accept: (content) => issuesOf(classifyPathRewriteContent(content, { ...REWRITE_INDEX, version: "v4", dugText: "T", newPath: false })) },
   { kind: "PATH_REWRITE_CHECKER", id: "path-rewrite.checker.v2", material: [], accept: (content) => issuesOf(classifyPathRewriteCheckerContent(content)) },
+  { kind: "PATH_REWRITE_WRITER", id: "path-rewrite.writer.end-game.v1", material: ITEMS_REWRITE_MATERIAL, accept: itemsRewriteIssues("v4") },
+  { kind: "PATH_REWRITE_CHECKER", id: "path-rewrite.checker.end-game.v1", material: [], accept: (content) => issuesOf(classifyPathRewriteCheckerContent(content, undefined, undefined, "v4", true)) },
+  { kind: "PATH_REWRITE_WRITER", id: "path-rewrite.climb-writer.end-game.v1", material: ITEMS_REWRITE_MATERIAL, accept: itemsRewriteIssues("v3") },
+  { kind: "PATH_REWRITE_CHECKER", id: "path-rewrite.climb-checker.end-game.v1", material: [], accept: (content) => issuesOf(classifyPathRewriteCheckerContent(content, undefined, undefined, "v3", true)) },
   { kind: "REPORT_ANSWER", id: "report.answer.v4", material: [], accept: (content) => issuesOf(classifyReportAnswerContent(content, REPORT_INDEX)) },
   { kind: "REPORT_ANSWER", id: "report.answer.later.v4", material: [], accept: (content) => issuesOf(classifyReportAnswerContent(content, REPORT_INDEX)) },
   { kind: "REPORT_ANSWER", id: "answer-update.later.follow-ups.v1", material: [],
@@ -272,6 +305,10 @@ const ROWS: readonly Row[] = [
   { kind: "PATH_OUTCOME_WRITER", id: "path.outcome.v1", material: builtFields(OUTCOME_MATERIAL.fields),
     accept: (content, language) => issuesOf(classifyPathOutcomeContent(content, OUTCOME_MATERIAL.index, undefined,
       replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), PATH_OUTCOME_PROSE))) },
+  { kind: "PATH_OUTCOME_WRITER", id: "path.outcome.end-game.v1", material: builtFields(END_GAME_OUTCOME_MATERIAL.fields), accept: endGameOutcomeIssues },
+  { kind: "PATH_OUTCOME_CHECKER", id: "path.outcome-check.end-game.v1", material: [],
+    accept: (content, language) => issuesOf(classifyPathOutcomeCheckerContent(content, undefined,
+      replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), PATH_OUTCOME_CHECKER_PROSE), true)) },
   { kind: "PATH_OUTCOME_CHECKER", id: "path.outcome-check.v1", material: [],
     accept: (content, language) => issuesOf(classifyPathOutcomeCheckerContent(content, undefined,
       replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), PATH_OUTCOME_CHECKER_PROSE))) },
@@ -298,6 +335,15 @@ describe("the stand-in's default replies pass the code's own readers", () => {
       expect(row.accept(laterStepContent(row.kind, chat, language), language)).toEqual([]);
     });
   }
+
+  // The end game, stage 2: stage 1's result writer is asked by no new debate; the stand-in still answers it in its own form, with one text.
+  it("path.outcome.result.v1: today's reply with settled beside it; no other writer's reply has that member", () => {
+    const replyTo = (id: string) => JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chatOf(contractOf(id), builtFields(OUTCOME_MATERIAL.fields)), "en")) as Record<string, unknown>;
+    const today = replyTo("path.outcome.v1");
+    expect(replyTo("path.outcome.result.v1")).toEqual({ ...today, settled: expect.stringMatching(/\S/u) });
+    expect(today).not.toHaveProperty("settled");
+    expect(replyTo("path.outcome.end-game.v1")).not.toHaveProperty("settled");
+  });
 
   // V4 start step (Task 52): not vacuous: the path rows read the reply's language, so the English reply to a Romanian question is refused.
   it.each(["PATH_GAP", "PATH_OUTCOME_WRITER", "STORY_PATHS", "END_GAME_WRITE", "END_GAME_REPAIR"] as const)("%s: the English reply to a Romanian question is refused", (kind) => {

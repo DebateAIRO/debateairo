@@ -7,23 +7,23 @@
 // every round-2 body stays under the 100K line, and the real count near the line moves it one step down. A scripted gateway answers
 // TEXT read by each request's own classifier (two tries, as the gateway's first try and repair). Data is made up.
 import { describe, expect, it } from "vitest";
-import { PathOutcomeSchema, oneCompanyTrustWord, type PathOutcome, type TrustWord } from "@debateai/contract";
+import { PathOutcomeSchema, oneCompanyTrustWord, settlesBytesOf, type PathOutcome, type TrustWord } from "@debateai/contract";
 import {
-  READER_SENTENCE_ANSWER_CHECKER, READER_SENTENCE_WRITING, TEXT_NOT_IN_QUESTION_LANGUAGE, questionLanguageField, questionLanguageFromRun,
+  READER_SENTENCE_ANSWER_CHECKER, READER_SENTENCE_WRITING, TypedDomainError, TEXT_NOT_IN_QUESTION_LANGUAGE, questionLanguageField, questionLanguageFromRun,
   questionLanguageSentence, readerField, type PathId
 } from "@debateai/kernel";
 import {
-  ANTHROPIC_TOKEN_COUNT, PREVIEW_V2_FINAL_SEATS, ProviderCallFailedError, ProviderContentUnacceptedError, buildFramedRevisionPrompt, readPromptFrame,
+  ANTHROPIC_TOKEN_COUNT, CONTENT_FOLLOW_UP_SENTENCES, contentFollowUpReasonOf, PREVIEW_V2_FINAL_SEATS, ProviderCallFailedError, ProviderContentUnacceptedError, buildFramedRevisionPrompt, readPromptFrame,
   type PromptPacket,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type TokenCounter
 } from "@debateai/providers";
 import {
-  PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_RESULT_CHECKER_CONTRACT_ID, PATH_OUTCOME_RESULT_WRITER_CONTRACT_ID,
-  PATH_OUTCOME_WRITER_V2_CONTRACT_ID, writePathOutcome
+  PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_WRITER_V2_CONTRACT_ID, withOneSendBack, writePathOutcome
 } from "@debateai/story";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
+import { endsThisCopy } from "../../apps/runner/src/engine-judging.js";
 import {
-  oneCompanyFinalSeatsOf, pathOutcomeMaterial, pathsFinalSeatsOf, runPathOutcomeFor, runPathOutcomes, type PathOutcomesJob
+  oneCompanyFinalSeatsOf, pathCopyStops, pathOutcomeMaterial, pathsFinalSeatsOf, runPathOutcomeFor, runPathOutcomes, type PathOutcomesJob
 } from "../../apps/runner/src/path-outcomes.js";
 import {
   PATH_REWRITE_BODY_MAX_BYTES, PATH_REWRITE_ROUND_TWO_ROOM_BYTES, pathRewriteBodyBytes, pathRewriteDigPathsOf, pathRewriteDigPathsOfRoots, pathRewriteGuard,
@@ -743,138 +743,300 @@ describe("the runner's answer so far, with the run's members handed over", () =>
   });
 });
 
-/* ----------------------------------------------------------------- a result debate (intent first, part 2, Task 4: wording H) */
+/* ----------------------------------------------------------------- a result debate (the end game, stage 2, Task 24: H′ and L21 to L23) */
 
-describe("a result debate: the answer so far also says what the path settles for the result", () => {
-  const SETTLED = "Flour 500 g\nButter 180 g";
-  const SETTLED_OBJECTION = JSON.stringify({ satisfied: false, problem: "It drops the sugar amount the opening gave.", part: "settled" });
-
-  it("the writer and the checker are asked with the result contracts; settled is stored exactly, line breaks kept, and the checker reads it", async () => {
-    const { gateway, requests } = team(() => written({ settled: SETTLED }));
+describe("a result debate: the answer so far also says what the path settles, item by item, and why it did not take the rest", () => {
+  const L23 = "The earlier answer leaves out an objection or fix: every point in the points field that speaks directly against the path's answer is named "
+    + "either in the rests_on of an item or in not_taken, with one line saying why. Left out: {refs}.";
+  const BUTTER = Object.freeze({ item: "Butter: 180 g", rests_on: ["P1"], disputed: true, other: "200 g" });
+  const SALT = Object.freeze({ item: "Salt: 8 g", rests_on: [], disputed: false, other: null });
+  const refusing = (ref: string, over: Record<string, unknown> = {}) => ({ point: ref, what: "Baking with steam", why: "A home oven has no steam.", path: null, ...over });
+  /** A reply that settles butter and salt and refuses the points named; P2 is the one point that stands on path 1 against its answer. */
+  const replyNaming = (...refs: string[]): string => written({ items: [BUTTER, SALT], not_taken: refs.map((ref) => refusing(ref)), nothing_settled: null });
+  const SKIPPING = replyNaming();
+  const settlesNaming = (...nodeIds: string[]) => ({ items: [{ ...BUTTER, rests_on: ["n1-1"] }, SALT],
+    not_taken: nodeIds.map((point) => ({ point, what: "Baking with steam", why: "A home oven has no steam.", path_id: null })), nothing_settled: null });
+  const OTHERS = [1, 2, 3].map((no) => { const { pathId, title, question } = pathOf(no); return { pathId, title, question }; });
+  const deepseekOf = (gateway: ProviderGateway) => ({ candidates: [{ provider: gateway, providerRef: DEEPSEEK.providerRef, maker: DEEPSEEK.maker }] });
+  /** One path's answer so far; each write gets the next reply (an error is thrown), the last one again when they run out. */
+  async function outcomeWith(replies: ReadonlyArray<string | Error>, over: Partial<PathOutcomesJob> = {}, checker: Answer = () => SATISFIED) {
+    let writes = 0;
+    const at = new Map<ProviderCallRequest, number>();
+    const run = team((request) => {
+      if (!at.has(request)) at.set(request, writes++);
+      const reply = replies[Math.min(at.get(request)!, replies.length - 1)]!;
+      if (reply instanceof Error) throw reply;
+      return reply;
+    }, checker);
     const store = memoryStore();
-    const outcome = await runPathOutcomeFor(jobOf({ gateway, store: store.store, result: true }), "b1");
-    expect(requests.map((request) => readPromptFrame(request.packet).contractId))
-      .toEqual([PATH_OUTCOME_RESULT_WRITER_CONTRACT_ID, PATH_OUTCOME_RESULT_CHECKER_CONTRACT_ID]);
-    expect(outcome).toEqual({ state: "READY", text: { line: WRITTEN_TEXT.line, summary: WRITTEN_TEXT.summary, fate: "PARTLY_HELD" },
-      what_changed: [WRITTEN_TEXT.sentence], view: null, trust: "SURE_FOR_CASE", rests_on: ["n1-1", "n1-2"], settled: SETTLED });
-    expect(outcome.settled).toBe(SETTLED);
-    expect(PathOutcomeSchema.parse(outcome)).toEqual(outcome);
-    expect(store.rows.get("b1")).toEqual(outcome);
-    expect(JSON.parse(fieldsOf(requests[1]!.packet).get("answer_so_far")!)).toMatchObject({ settled: SETTLED });
-    // The material is today's, field for field: the wish rides in the question line.
-    const today = team();
-    await runPathOutcomeFor(jobOf({ gateway: today.gateway, store: memoryStore().store }), "b1");
-    expect([...fieldsOf(requests[0]!.packet)]).toEqual([...fieldsOf(today.requests[0]!.packet)]);
+    const logged: Array<Readonly<{ event: string; detail: Record<string, unknown> }>> = [];
+    const outcome = await runPathOutcomeFor(jobOf({ gateway: run.gateway, store: store.store, result: true, otherPaths: OTHERS,
+      writerBackups: deepseekOf(run.gateway), log: (event, detail) => { logged.push({ event, detail }); }, ...over }), "b1");
+    const writer = run.requests.filter(isWriter);
+    return { ...run, outcome, writer, calls: writer.length, stored: store.rows.get("b1"),
+      sentBack: logged.filter((entry) => entry.event === "PATH_OUTCOME_SENT_BACK").map((entry) => entry.detail) };
+  }
+  /** What the draft handed back to its writer, the packet's assistant message, says the path settles. */
+  const membersSentBack = (request: ProviderCallRequest) => {
+    const { items, not_taken, nothing_settled } = JSON.parse(request.packet.messages[2]!.content) as Record<string, unknown>;
+    return { items, not_taken, nothing_settled };
+  };
+  const codesOf = (read: Readonly<{ parseStatus: string; parseError?: string | null }>): readonly string[] =>
+    read.parseStatus === "PARSED" ? [] : (JSON.parse(read.parseError!) as { message: string }[]).map((issue) => issue.message);
+
+  it("asked with the end game's two contracts; stored by the points' ids, its text written by code; the checker reads the members", async () => {
+    const run = await outcomeWith([replyNaming("P2")]);
+    expect(run.requests.map((request) => readPromptFrame(request.packet).contractId)).toEqual(["path.outcome.end-game.v1", "path.outcome-check.end-game.v1"]);
+    expect(run.outcome).toEqual({ state: "READY", text: { line: WRITTEN_TEXT.line, summary: WRITTEN_TEXT.summary, fate: "PARTLY_HELD" },
+      what_changed: [WRITTEN_TEXT.sentence], view: null, trust: "SURE_FOR_CASE", rests_on: ["n1-1", "n1-2"],
+      settled: "Butter: 180 g (200 g)\nSalt: 8 g", settles: settlesNaming("n1-2") });
+    expect(PathOutcomeSchema.parse(run.outcome)).toEqual(run.outcome);
+    expect(run.stored).toEqual(run.outcome);
+    expect(run.sentBack).toEqual([]);
+    const candidate = JSON.parse(fieldsOf(run.requests[1]!.packet).get("answer_so_far")!) as Record<string, unknown>;
+    expect(Object.keys(candidate)).toEqual(["line", "summary", "items", "not_taken", "nothing_settled", "fate", "what_changed", "view"]);
+    expect(candidate).toMatchObject({ items: [BUTTER, SALT], not_taken: [refusing("P2")], nothing_settled: null });
   });
 
-  it("a reply without settled is refused as one without its summary is, and asked again; refused twice, FAILED", async () => {
-    const repaired = team((_request, attempt) => written(attempt === 1 ? {} : { settled: SETTLED }));
-    const outcome = await runPathOutcomeFor(jobOf({ gateway: repaired.gateway, store: memoryStore().store, result: true }), "b1");
-    expect(repaired.sent.filter((one) => one.key === "PATH_OUTCOME:WRITER:1:1")).toHaveLength(2);
-    expect(outcome).toMatchObject({ state: "READY", settled: SETTLED });
-    const read = repaired.requests[0]!.classifyContent!;
-    expect(read(written(), { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
-    expect(read(written({ settled: SETTLED, summary: undefined }), { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
-    expect(read(written({ settled: "" }), { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
-    expect(read(written({ settled: SETTLED }), { finishReason: "stop" })).toMatchObject({ parseStatus: "PARSED" });
+  it("a reply in today's form, without the members, is asked again; refused twice with no backup writer, FAILED is stored", async () => {
     const never = team(() => written());
     const store = memoryStore();
     expect(await runPathOutcomeFor(jobOf({ gateway: never.gateway, store: store.store, result: true }), "b1")).toEqual(FAILED);
-    expect(never.requests.map((request) => request.callSiteKey)).toEqual(["PATH_OUTCOME:WRITER:1:1"]);
+    expect(never.sent.map((one) => one.key)).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:WRITER:1:1"]);
     expect(store.rows.get("b1")).toEqual(FAILED);
   });
 
-  it("settled is held to the summary's checks: a point's or a page's ref in it is refused", () => {
-    const { gateway, requests } = team(() => written({ settled: SETTLED }));
-    return runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, result: true }), "b1").then(() => {
-      const read = requests[0]!.classifyContent!;
-      for (const settled of ["Flour 500 g, as P1 shows\nButter 180 g", "Flour 500 g (W1)"]) {
-        expect(read(written({ settled }), { finishReason: "stop" }), settled)
-          .toMatchObject({ parseStatus: "SCHEMA_FAILED", parseError: expect.stringContaining(PATH_OUTCOME_REPLY_ISSUES.refInProse) });
-      }
-    });
+  it("nothing settled: the one line is the path's text", async () => {
+    const run = await outcomeWith([written({ items: [], not_taken: [refusing("P2", { path: "b3" })], nothing_settled: "The arguing settled no amount." })]);
+    expect(run.outcome).toMatchObject({ settled: "The arguing settled no amount.", settles: { items: [], nothing_settled: "The arguing settled no amount.",
+      not_taken: [{ point: "n1-2", path_id: "b3" }] } });
   });
 
-  it("the checker may name settled, and the writer's second round gets that problem", async () => {
-    const { gateway, requests } = team((request) => written({ settled: requests.length > 1 ? "Flour 500 g\nButter 180 g\nSugar 150 g" : SETTLED }),
-      () => SETTLED_OBJECTION);
-    const outcome = await runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, result: true }), "b1");
-    expect(requests.map((request) => request.callSiteKey)).toEqual([
-      "PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:2", "PATH_OUTCOME:CHECKER:1:2"]);
-    expect(requests[1]!.classifyContent!(SETTLED_OBJECTION, { finishReason: "stop" })).toMatchObject({ parseStatus: "PARSED" });
-    const second = requests[2]!.packet.messages;
-    expect(second[2]!.content).toContain(JSON.stringify(SETTLED));
-    expect(second[3]!.content).toContain("revision_problems");
-    expect(second[3]!.content).toContain("settled");
-    expect(second[3]!.content).toContain("It drops the sugar amount the opening gave.");
-    expect(outcome).toMatchObject({ state: "READY_WITH_RESERVATION", settled: "Flour 500 g\nButter 180 g\nSugar 150 g" });
-  });
-
-  it("not a result debate: today's contracts and today's strict reply; a reply with settled is refused as an unknown member is, and asked again", async () => {
-    for (const result of [undefined, false] as const) {
-      // The first reply brings settled; the repair asked after it does not.
-      const { gateway, requests, sent } = team((_request, attempt) => written(attempt === 1 ? { settled: SETTLED } : {}));
-      const store = memoryStore();
-      const outcome = await runPathOutcomeFor(jobOf({ gateway, store: store.store, ...(result === undefined ? {} : { result }) }), "b1");
-      expect(requests.map((request) => readPromptFrame(request.packet).contractId)).toEqual([PATH_OUTCOME_WRITER_V2_CONTRACT_ID, PATH_OUTCOME_CHECKER_CONTRACT_ID]);
-      // Refused and asked again: the writer's call site was sent twice, as for any reply today's form refuses.
-      expect(sent.filter((one) => one.key === "PATH_OUTCOME:WRITER:1:1")).toHaveLength(2);
-      expect(outcome).toEqual({ state: "READY", text: { line: WRITTEN_TEXT.line, summary: WRITTEN_TEXT.summary, fate: "PARTLY_HELD" },
-        what_changed: [WRITTEN_TEXT.sentence], view: null, trust: "SURE_FOR_CASE", rests_on: ["n1-1", "n1-2"] });
-      expect(store.rows.get("b1")).not.toHaveProperty("settled");
-      expect(JSON.parse(fieldsOf(requests[1]!.packet).get("answer_so_far")!)).not.toHaveProperty("settled");
-      const read = requests[0]!.classifyContent!;
-      const withSettled = read(written({ settled: SETTLED }), { finishReason: "stop" });
-      const withUnknown = read(written({ unknown: SETTLED }), { finishReason: "stop" });
-      expect(withSettled).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
-      // Refused exactly as an unknown member is: the same status, and the same form error but for the member's name.
-      expect(withUnknown).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
-      expect(withSettled.parseError).toBe(withUnknown.parseError?.replaceAll("unknown", "settled"));
-      expect(read(written(), { finishReason: "stop" })).toMatchObject({ parseStatus: "PARSED" });
-      // Today's checker may not name settled.
-      expect(requests[1]!.classifyContent!(SETTLED_OBJECTION, { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+  it("the other paths are in the material by id, title and question, never its own; none when it is the only path, or no such debate", async () => {
+    const fields = fieldsOf((await outcomeWith([replyNaming("P2")])).writer[0]!.packet);
+    expect([...fields.keys()]).toEqual(["question", "path", "viewpoints", "other_paths", "points", "sources", "question_language"]);
+    expect(JSON.parse(fields.get("other_paths")!)).toEqual(OTHERS.slice(1).map(({ pathId, title, question }) => ({ id: pathId, title, question })));
+    const today = pathOutcomeMaterial({ question: QUESTION, path: pathOf(1), readingLevel: null, language: ENGLISH });
+    for (const otherPaths of [undefined, [], OTHERS.slice(0, 1)]) {
+      const alone = pathOutcomeMaterial({ question: QUESTION, path: pathOf(1), readingLevel: null, language: ENGLISH, result: true, ...(otherPaths === undefined ? {} : { otherPaths }) });
+      expect(JSON.stringify(alone.fields)).toBe(JSON.stringify(today.fields));
     }
-    // The same reply in a result debate is read at once.
-    const flagged = team(() => written({ settled: SETTLED }));
-    const outcome = await runPathOutcomeFor(jobOf({ gateway: flagged.gateway, store: memoryStore().store, result: true }), "b1");
-    expect(flagged.sent.filter((one) => one.key === "PATH_OUTCOME:WRITER:1:1")).toHaveLength(1);
-    expect(outcome).toMatchObject({ state: "READY", settled: SETTLED });
+    // A debate that asks for a judgement: today's fields, contracts, size and index, byte for byte, whatever paths it has.
+    for (const result of [undefined, false]) {
+      const judged = pathOutcomeMaterial({ question: QUESTION, path: pathOf(1), readingLevel: null, language: ENGLISH, otherPaths: OTHERS, ...(result === undefined ? {} : { result }) });
+      expect(JSON.stringify([judged.fields, judged.contracts, judged.bodyBytes, judged.sharedFieldCount])).toBe(JSON.stringify([today.fields, today.contracts, today.bodyBytes, today.sharedFieldCount]));
+      expect(judged.index).toEqual(today.index);
+      expect(judged.index).not.toHaveProperty("settles");
+    }
   });
 
-  it("the material: the same fields as today's, only the contracts differ; false is today's, byte for byte", () => {
-    const input = { question: QUESTION, path: pathOf(1), readingLevel: null, language: ENGLISH };
-    const today = pathOutcomeMaterial(input);
-    const off = pathOutcomeMaterial({ ...input, result: false });
-    expect(JSON.stringify(off.fields)).toBe(JSON.stringify(today.fields));
-    expect(JSON.stringify(off.contracts)).toBe(JSON.stringify(today.contracts));
-    expect(off.bodyBytes).toBe(today.bodyBytes);
-    const result = pathOutcomeMaterial({ ...input, result: true });
-    expect(JSON.stringify(result.fields)).toBe(JSON.stringify(today.fields));
-    expect([result.contracts.writer.contractId, result.contracts.checker.contractId])
-      .toEqual([PATH_OUTCOME_RESULT_WRITER_CONTRACT_ID, PATH_OUTCOME_RESULT_CHECKER_CONTRACT_ID]);
-    expect(result.bodyBytes).toBeGreaterThan(today.bodyBytes);
+  it("a first write that skips an objection to the path is sent back once, by the same member at the same key; the better reply stands", async () => {
+    const better = await outcomeWith([SKIPPING, replyNaming("P2")]);
+    expect(better.calls).toBe(2);
+    expect(better.writer.map((request) => [request.callSiteKey, request.providerRef, request.attemptScope])).toEqual(
+      [1, 2].map(() => ["PATH_OUTCOME:WRITER:1:1", HAIKU.providerRef, undefined]));
+    const sent = better.writer[1]!.packet.messages;
+    expect(sent.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(sent.slice(0, 2)).toEqual(better.writer[0]!.packet.messages);
+    // The member reads its own draft again, with what it said the path settles.
+    expect(membersSentBack(better.writer[1]!)).toEqual({ items: [BUTTER, SALT], not_taken: [], nothing_settled: null });
+    expect(sent[3]!.content).toContain(L23.replace("{refs}", "P2"));
+    expect(better.outcome).toMatchObject({ state: "READY", settles: settlesNaming("n1-2") });
+    expect(better.sentBack).toEqual([{ runId: RUN, pathId: "b1", round: 1, before: 1, after: 0 }]);
+    // An objection an item took is named too, and needs no reason beside it.
+    const took = await outcomeWith([written({ items: [{ ...BUTTER, rests_on: ["P1", "P2"] }], not_taken: [], nothing_settled: null })]);
+    expect(took.calls).toBe(1);
   });
 
-  it("fitPathOutcomeToTokenLine counts the result writer's packet when the debate is a result one", async () => {
-    const counted: string[] = [];
-    const count: TokenCounter = async ({ packet }) => { counted.push(readPromptFrame(packet).contractId); return 50_000; };
-    await fitPathOutcomeToTokenLine({ ...HUGE_INPUT, result: true }, count, () => undefined);
-    await fitPathOutcomeToTokenLine(HUGE_INPUT, count, () => undefined);
-    expect(counted).toEqual([PATH_OUTCOME_RESULT_WRITER_CONTRACT_ID, PATH_OUTCOME_WRITER_V2_CONTRACT_ID]);
+  it("a second reply that is no better, broken or missing never costs the path its first, and never asks a backup writer", async () => {
+    const otherSkipping = written({ line: "Another answer.", items: [SALT], not_taken: [], nothing_settled: null });
+    const died = new ProviderCallFailedError(new Error("socket hang up"), 3, "FAILED", "ledger:dead");
+    const spent = new TypedDomainError("CALL_BUDGET_EXHAUSTED", "path-outcome:b1");
+    for (const [second, after] of [[SKIPPING, 1], [otherSkipping, 1], ["This is not an answer so far.", null], [died, null], [spent, null]] as const) {
+      const run = await outcomeWith([SKIPPING, second], { free: true });
+      expect(run.outcome).toMatchObject({ state: "READY", text: { line: WRITTEN_TEXT.line }, settles: settlesNaming() });
+      expect(run.calls).toBe(2);
+      expect(run.requests.filter((request) => request.providerRef === DEEPSEEK.providerRef)).toEqual([]);
+      expect(run.sentBack).toEqual([{ runId: RUN, pathId: "b1", round: 1, before: 1, after }]);
+    }
   });
 
-  it("on the largest path, a settled text near its limit keeps every body sent, round 2's included, at or under the line", async () => {
+  it("only what stands on the path itself must be named: not a reply to an attack, a point the material left out, or a reply whose parent it left out", async () => {
+    const attacked = pathOf(1, { points: [...pathOf(1).points, point("n1-3", "The winter count is ten years old.", "SURE", { side: "against", onId: "n1-2" })] });
+    expect((await outcomeWith([replyNaming("P2")], { paths: [attacked] })).calls).toBe(1);
+    // The largest path: its disputed points alone are kept. Those that answer another point are against it; every direct one is for the path.
+    const cut = pathOf(1, { ...HUGE, ownWords: [], points: HUGE.points.map((one) => ({ ...one, side: one.disputed && one.onId === null ? "for" as const : "against" as const })) });
+    const run = await outcomeWith([written({ items: [SALT], not_taken: [], nothing_settled: null, what_changed: [{ text: WRITTEN_TEXT.sentence, rests_on: [] }] })], { paths: [cut] });
+    const shown = JSON.parse(fieldsOf(run.writer[0]!.packet).get("points")!) as Array<{ on: string; side: string }>;
+    expect(shown.length).toBeLessThan(cut.points.length);
+    expect(cut.points.some((one) => one.onId === null && one.side === "against")).toBe(true);
+    expect(shown.some((one) => one.on === "path" && one.side === "against"), "a kept reply whose parent was cut reads as standing on the path").toBe(true);
+    expect(run.outcome.state).toBe("READY");
+    expect(run.calls).toBe(1);
+  });
+
+  it("a checker's revision is not sent back again; the checker may name items", async () => {
+    const objection = JSON.stringify({ satisfied: false, problem: "It drops the sugar amount the opening gave.", part: "items" });
+    const run = await outcomeWith([replyNaming("P2"), SKIPPING], {}, () => objection);
+    expect(run.requests.map((request) => request.callSiteKey)).toEqual([
+      "PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:2", "PATH_OUTCOME:CHECKER:1:2"]);
+    expect(membersSentBack(run.writer[1]!)).toEqual({ items: [BUTTER, SALT], not_taken: [refusing("P2")], nothing_settled: null });
+    expect(run.writer[1]!.packet.messages[3]!.content).toContain("It drops the sugar amount the opening gave.");
+    expect(run.outcome).toMatchObject({ state: "READY_WITH_RESERVATION", settles: settlesNaming() });
+    expect(run.sentBack).toEqual([]);
+  });
+
+  it("a stop that ends this copy while the reply is sent back goes on: no check is asked, nothing is stored", async () => {
+    for (const code of ["RUNNER_CLAIM_LOST", "RUNNER_RETIRING", "RUN_MONTH_PAUSED"]) {
+      let writes = 0;
+      const run = team(() => { if ((writes += 1) === 2) throw new TypedDomainError(code, "stopped"); return SKIPPING; });
+      const store = memoryStore();
+      const copy = pathCopyStops(run.gateway, store.store, endsThisCopy);
+      await expect(runPathOutcomeFor(jobOf({ gateway: copy.gateway, store: copy.store, result: true }), "b1")).rejects.toMatchObject({ code });
+      expect(store.rows.size).toBe(0);
+      // The store would refuse the write after such a stop in any case: what shows that the stop went on is that nobody was asked after it.
+      expect(run.requests.map((request) => request.callSiteKey), code).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:WRITER:1:1"]);
+    }
+  });
+
+  it("withOneSendBack: the first when nothing is left out; the second only when it leaves out fewer; an error keeps the first, a stop goes on", async () => {
+    const stop = new Error("this copy must stop");
+    const asked: string[] = [];
+    const sentBack = (first: string, again: string | Error) => withOneSendBack(first, (draft) => draft.length, async () => {
+      asked.push(first);
+      if (again instanceof Error) throw again;
+      return again;
+    }, (error) => error === stop);
+    expect(await sentBack("", "never asked")).toBe("");
+    expect(asked).toEqual([]);
+    expect(await sentBack("ab", "c")).toBe("c");
+    expect(await sentBack("ab", "")).toBe("");
+    expect(await sentBack("ab", "cd")).toBe("ab");
+    expect(await sentBack("ab", "cde")).toBe("ab");
+    expect(await sentBack("ab", new Error("no answer"))).toBe("ab");
+    expect(asked).toHaveLength(5);
+    await expect(sentBack("ab", stop)).rejects.toBe(stop);
+    expect(asked).toHaveLength(6);
+  });
+
+  it("each way the members can be wrong is refused under its own code and told in its own sentence; a judgement path keeps today's", async () => {
+    const run = await outcomeWith([replyNaming("P2")]);
+    const read = (over: Record<string, unknown>) => run.writer[0]!.classifyContent!(written({ items: [BUTTER, SALT], not_taken: [refusing("P2")], nothing_settled: null, ...over }), { finishReason: "stop" });
+    const S = CONTENT_FOLLOW_UP_SENTENCES;
+    for (const [over, code] of [
+      [{ not_taken: [refusing("P2"), refusing("P1")] }, "PATH_SETTLES_POINT_NAMED_TWICE"], [{ not_taken: [refusing("P2", { path: "b9" })] }, "PATH_SETTLES_PATH_UNKNOWN"],
+      [{ not_taken: [refusing("P2", { path: "b1" })] }, "PATH_SETTLES_PATH_UNKNOWN"], [{ nothing_settled: "Nothing." }, "PATH_SETTLES_NOTHING_SETTLED_PAIRING"],
+      [{ items: [] }, "PATH_SETTLES_NOTHING_SETTLED_PAIRING"], [{ items: [{ ...SALT, other: "9 g" }] }, "PATH_SETTLES_OTHER_WITHOUT_DISPUTE"],
+      [{ items: [{ ...SALT, rests_on: ["P14"] }] }, "PATH_SETTLES_REF_UNKNOWN"], [{ not_taken: [refusing("W1")] }, "PATH_SETTLES_REF_UNKNOWN"],
+      [{ items: [{ ...SALT, item: "Salt: 8 g, because of P1" }] }, "PATH_SETTLES_REF_IN_TEXT"], [{ items: [{ ...BUTTER, other: "200 g (W1)" }] }, "PATH_SETTLES_REF_IN_TEXT"],
+      [{ not_taken: [refusing("P2", { what: "The fix of P2" })] }, "PATH_SETTLES_REF_IN_TEXT"], [{ not_taken: [refusing("P2", { why: "P1 says no." })] }, "PATH_SETTLES_REF_IN_TEXT"],
+      [{ items: [], nothing_settled: "P1 settled nothing." }, "PATH_SETTLES_REF_IN_TEXT"], [{ summary: "As P2 shows, it falls by half." }, "PATH_SETTLES_REF_IN_TEXT"],
+      [{ what_changed: [{ text: WRITTEN_TEXT.sentence, rests_on: ["P9"] }] }, "PATH_OUTCOME_REF_NOT_IN_THE_MATERIAL"],
+      // What is written afresh never says how the answer was made.
+      [{ not_taken: [refusing("P2", { what: "Steam, as in the earlier answer" })] }, "TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE"],
+      [{ not_taken: [refusing("P2", { why: "The material does not say how much." })] }, "TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE"],
+      [{ items: [], nothing_settled: "Like the earlier answer, nothing." }, "TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE"]
+    ] as const) {
+      const refused = read(over);
+      expect(codesOf(refused), JSON.stringify(over)).toEqual([code]);
+      expect(contentFollowUpReasonOf(refused.parseError!, "SCHEMA_FAILED", "CONTENT")).toBe(S[code]);
+    }
+    // The path's own texts are held to what they were: an item, and the line, may say it.
+    expect(read({ line: "The material does not say.", items: [{ ...SALT, item: "Salt: 8 g, not the earlier answer's" }] })).toMatchObject({ parseStatus: "PARSED" });
+    // A disputed item may give no other version. A member too many, or missing, is refused as today's form refuses one.
+    expect(read({ items: [{ ...BUTTER, other: null }] })).toMatchObject({ parseStatus: "PARSED" });
+    for (const over of [{ settled: "Butter 180 g" }, { items: undefined }, { nothing_settled: undefined }, { items: [{ ...SALT, item: "Salt: 8 g\nSugar: 2 g" }] }]) {
+      expect(read(over), JSON.stringify(over)).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+    }
+    const today = team();
+    await runPathOutcomeFor(jobOf({ gateway: today.gateway, store: memoryStore().store }), "b1");
+    const judged = today.requests[0]!.classifyContent!;
+    const named = judged(written({ summary: "As P2 shows, it falls by half." }), { finishReason: "stop" });
+    expect(contentFollowUpReasonOf(named.parseError!, "SCHEMA_FAILED", "CONTENT")).toBe(S.PATH_OUTCOME_REF_IN_PROSE);
+    expect(judged(replyNaming("P2"), { finishReason: "stop" })).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+    expect(today.requests[1]!.classifyContent!(JSON.stringify({ satisfied: false, problem: "It drops the sugar.", part: "items" }), { finishReason: "stop" }))
+      .toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+  });
+
+  /** Items of `chars` characters together with their other sides as the AI counts them, `count` of them, each disputed or none. */
+  const itemsOf = (count: number, chars: number, disputed: boolean) => Array.from({ length: count }, (_, at) => {
+    const each = Math.floor(chars / count) + (at < chars % count ? 1 : 0);
+    return { item: "x".repeat(disputed ? each - 1 : each), rests_on: [], disputed, other: disputed ? "y" : null };
+  });
+
+  it("6,000 characters are measured on the text code writes: what it adds (a line end between items, the brackets of a disputed one) counts against the AI", async () => {
+    const tooLong = await outcomeWith([written({ items: itemsOf(15, 6001 - 14, false), not_taken: [refusing("P2")], nothing_settled: null }), replyNaming("P2")]);
+    // Refused on both its tries: as for any reply its form refuses, the backup writes its own.
+    expect(tooLong.writer.map((request) => request.providerRef)).toEqual([HAIKU.providerRef, DEEPSEEK.providerRef]);
+    expect(tooLong.outcome).toMatchObject({ state: "READY", settles: settlesNaming("n1-2") });
+    const read = (items: unknown) => tooLong.writer[0]!.classifyContent!(written({ items, not_taken: [refusing("P2")], nothing_settled: null }), { finishReason: "stop" });
+    expect(read(itemsOf(15, 6000 - 14, false))).toMatchObject({ parseStatus: "PARSED" });
+    const refused = read(itemsOf(15, 6001 - 14, false));
+    // Told what a member that is too long is told today: the form's sentence, and the member's place.
+    expect(contentFollowUpReasonOf(refused.parseError!, "SCHEMA_FAILED", "CONTENT")).toBe(CONTENT_FOLLOW_UP_SENTENCES.SCHEMA_FAILED);
+    expect(JSON.parse(refused.parseError!)).toMatchObject([{ path: ["items"] }]);
+    // Sixty disputed items: 59 line ends and 60 pairs of brackets, 239 characters the AI did not write.
+    expect(read(itemsOf(60, 6000 - 239, true))).toMatchObject({ parseStatus: "PARSED" });
+    expect(read(itemsOf(60, 6000 - 238, true))).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+    expect(read(itemsOf(61, 600, false))).toMatchObject({ parseStatus: "SCHEMA_FAILED" });
+  });
+
+  it("a reply at a limit is stored, one over it is asked again and its next reply stands: 6,001 characters, 180,001 stored bytes", async () => {
+    const ZH: PathRewriteQuestion = { ...QUESTION, line: "镇上应该在明年夏天之前建第二个渡轮码头吗？" };
+    const zh = (over: Record<string, unknown>): string => written({ line: "第二个码头在高峰时段有用。", summary: "高峰时段排队很长，但冬季乘客减少一半。",
+      what_changed: [{ text: "争论表明冬季乘客减少一半。", rests_on: ["P1"] }], items: [{ ...SALT, item: "盐：8 克" }], nothing_settled: null, ...over });
+    const stored = (not_taken: ReturnType<typeof refusing>[]) => settlesBytesOf({ items: [{ ...SALT, item: "盐：8 克" }], nothing_settled: null,
+      not_taken: not_taken.map((one) => ({ point: "n1-2", what: one.what as string, why: one.why as string, path_id: null })) });
+    /** Refusals that make the stored part exactly `bytes`: long ones in a three-byte script, then the last one filled up. */
+    const refusalsOf = (bytes: number) => {
+      const long = refusing("P2", { what: "蒸".repeat(200), why: "汽".repeat(600) });
+      const list = [refusing("P2", { what: "蒸", why: "汽" })];
+      while (stored([long, ...list]) <= bytes) list.unshift(long);
+      let left = bytes - stored(list);
+      const fill = (most: number) => { const some = Math.min(most, Math.floor(left / 3)); left -= some * 3; return some; };
+      const what = fill(199); const why = fill(590);
+      list[list.length - 1] = refusing("P2", { what: "蒸".repeat(1 + what), why: `${"汽".repeat(1 + why)}${"x".repeat(left)}` });
+      expect(stored(list)).toBe(bytes);
+      return list;
+    };
+    const job = { question: ZH, language: { name: "Chinese", tag: "zh" } };
+    const NEXT = zh({ not_taken: [refusing("P2", { what: "用蒸汽烤", why: "家用烤箱没有蒸汽。" })] });
+    const over = zh({ not_taken: refusalsOf(180_001) });
+    /** The gateway's first try and its repair, answered in turn. */
+    const repaired = async (first: string, next: string, more: Partial<PathOutcomesJob>) => {
+      const run = team((_request, attempt) => (attempt === 1 ? first : next));
+      const outcome = await runPathOutcomeFor(jobOf({ gateway: run.gateway, store: memoryStore().store, result: true, ...more }), "b1");
+      return { outcome, tries: run.sent.filter((one) => one.key === "PATH_OUTCOME:WRITER:1:1").length };
+    };
+    expect(await repaired(over, NEXT, job)).toMatchObject({ tries: 2, outcome: { state: "READY", settles: { not_taken: [{ what: "用蒸汽烤" }] } } });
+    const edge = await repaired(zh({ not_taken: refusalsOf(180_000) }), "never asked", job);
+    expect(edge).toMatchObject({ tries: 1, outcome: { state: "READY" } });
+    expect(settlesBytesOf(edge.outcome.settles!)).toBe(180_000);
+    const longItems = written({ items: itemsOf(15, 6001 - 14, false), not_taken: [refusing("P2")], nothing_settled: null });
+    expect(await repaired(longItems, replyNaming("P2"), {})).toMatchObject({ tries: 2, outcome: { state: "READY", settles: settlesNaming("n1-2") } });
+  });
+
+  it("fitPathOutcomeToTokenLine counts the end game writer's packet, the other paths in it", async () => {
+    const counted: Array<readonly [string, boolean]> = [];
+    const count: TokenCounter = async ({ packet }) => { counted.push([readPromptFrame(packet).contractId, fieldsOf(packet).has("other_paths")]); return 50_000; };
+    await fitPathOutcomeToTokenLine({ ...HUGE_INPUT, result: true, otherPaths: OTHERS }, count, () => undefined);
+    await fitPathOutcomeToTokenLine({ ...HUGE_INPUT, otherPaths: OTHERS }, count, () => undefined);
+    expect(counted).toEqual([["path.outcome.end-game.v1", true], [PATH_OUTCOME_WRITER_V2_CONTRACT_ID, false]]);
+  });
+
+  it("on the largest path, items near their limit keep every body sent, the send-back and round 2 included, at or under the line", async () => {
+    // Every kept point that stands on the path is against it, so the first write leaves them all out and is sent back.
+    const against = pathOf(1, { ...HUGE, points: HUGE.points.map((one) => ({ ...one, side: "against" as const })) });
     const big = { line: long("The second pier helps at rush hour.", 300), fate: "PARTLY_HELD",
       summary: long("The queues at rush hour are real, but winter ridership falls by half.", 3900),
-      settled: long("Pier length 120 m, two berths, built in eight weeks.\n", 5900),
-      what_changed: [1, 2, 3].map(() => ({ text: long("The arguing showed that winter ridership falls by half in the town.", 950), rests_on: ["P3", "P6"] })),
-      view: VIEW };
-    const problem = JSON.stringify({ satisfied: false, problem: long("The settled list drops the second berth the opening gave.", 3900), part: "settled" });
-    const { gateway, sent } = team(() => JSON.stringify(big), () => problem);
-    const outcome = await runPathOutcomeFor(jobOf({ gateway, store: memoryStore().store, paths: [HUGE], readingLevel: "plain", result: true }), "b1");
-    expect(outcome.state).toBe("READY_WITH_RESERVATION");
-    expect(outcome.settled).toBe(big.settled.trim());
-    expect(sent.length).toBe(4);
-    for (const one of sent) expect(pathRewriteBodyBytes(one.packet), one.key).toBeLessThanOrEqual(LINE);
+      items: Array.from({ length: 15 }, () => ({ item: long("Pier length 120 m, two berths, built in eight weeks.", 380), rests_on: ["P3"], disputed: false, other: null })),
+      not_taken: [], nothing_settled: null,
+      what_changed: [1, 2, 3].map(() => ({ text: long("The arguing showed that winter ridership falls by half in the town.", 950), rests_on: ["P3", "P6"] })), view: VIEW };
+    const problem = JSON.stringify({ satisfied: false, problem: long("The items drop the second berth the opening gave.", 3900), part: "items" });
+    const run = await outcomeWith([JSON.stringify(big)], { paths: [against], readingLevel: "plain" }, () => problem);
+    expect(run.outcome.state).toBe("READY_WITH_RESERVATION");
+    expect(run.outcome.settled).toBe(big.items.map((one) => one.item).join("\n"));
+    expect(run.sent.map((one) => one.key)).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:2", "PATH_OUTCOME:CHECKER:1:2"]);
+    for (const one of run.sent) expect(pathRewriteBodyBytes(one.packet), one.key).toBeLessThanOrEqual(LINE);
   });
 });

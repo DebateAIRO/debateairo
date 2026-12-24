@@ -20,6 +20,7 @@ import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { notCheckedCodeOf, publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
+import { earlierItemOf } from "./end-game-checks.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, investigationReportSubjectOf, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
@@ -423,7 +424,7 @@ export function nothingNewCameIn(input: Readonly<{ picks: readonly Readonly<{ by
  * to the row that refusal judged: the row a round is written from. NOT_A_VERSION when what is stored is not a version it may send (the
  * round's turn then ends FAILED, and the dig stays private); a read that fails throws, for the sweep to try again.
  */
-async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead, rounds: DigCheckRounds, round: number):
+async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: string, dig: PathRewriteDig, contribution: PublicContributionRead, rounds: DigCheckRounds, round: number):
   Promise<Readonly<{ judged: JudgedRow; applied: PathRewriteContent; dropped: ReadonlySet<string>; asIs: boolean; offer: DigVersion; writers: DigOfferWriters }> | "NOT_A_VERSION"> {
   const answered = rounds.verdicts.find((verdict) => verdict.round === round - 1);
   const sent = rounds.submissions.find((submission) => submission.round === round && submission.opened_at !== null);
@@ -463,14 +464,19 @@ async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: stri
     && offer.texts.length + offer.remove_texts.length + offer.drop_sources.length > 0;
   // The result word as the version leaves the row, by the runner's own rule, on the path's text the refusal judged.
   const judgedBase = answered.judged_base_kind === null || answered.judged_base_id === null ? null : { kind: answered.judged_base_kind, id: answered.judged_base_id };
+  // A row in items needs the path's items from before the dig: without them an item taken out of the version would be lost, so that read is tried again.
+  const inItems = content.settles !== undefined;
   const parent = await treeSettingsOf(settings, digRunId).ports.parentPathOf({ parentRunId: contribution.parent_run_id, positionRef: contribution.position_ref ?? "",
-    baseRewriteId: judgedBase?.kind === "PATH_REWRITE" ? judgedBase.id : null, baseUpdateId: judgedBase?.kind === "PATH_UPDATE" ? judgedBase.id : null }).catch(() => null);
+    baseRewriteId: judgedBase?.kind === "PATH_REWRITE" ? judgedBase.id : null, baseUpdateId: judgedBase?.kind === "PATH_UPDATE" ? judgedBase.id : null,
+    ...(dig.endGame === undefined ? {} : { items: true as const }) }).catch((error: unknown) => { if (inItems) throw error; return null; });
   const resultOf = parent === null ? undefined : (after: Readonly<Record<string, unknown>>) => {
     const text = after.text as PathRewriteContent["text"];
     return resultOfRewrite(parent, { line: text.line, summary: text.summary, fate: text.fate,
-      settled: typeof after.settled === "string" ? after.settled : undefined, still_open: (after.still_open ?? null) as PathRewriteContent["still_open"] | null });
+      settled: typeof after.settled === "string" ? after.settled : undefined, still_open: (after.still_open ?? null) as PathRewriteContent["still_open"] | null,
+      ...(after.settles === undefined ? {} : { settles: after.settles as NonNullable<PathRewriteContent["settles"]> }) });
   };
-  const applied = applyDigVersion(content, held.version, held.edits, resultOf) as unknown as PathRewriteContent;
+  const itemsBefore = inItems ? (item: string) => earlierItemOf(parent?.settles?.items ?? [], item) : undefined;
+  const applied = applyDigVersion(content, held.version, held.edits, resultOf, itemsBefore) as unknown as PathRewriteContent;
   const kept = new Set((digPublicTextsOf(applied)?.sources ?? []).map((source) => String(source.source.extract_id)));
   const dropped = new Set(judgedTexts.sources.map((source) => String(source.source.extract_id)).filter((id) => !kept.has(id)));
   const base = answered.judged_base_kind === null || answered.judged_base_id === null ? null
@@ -557,7 +563,7 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
   } else {
     // Re-opened by its owner's version: a new turn at the end of the line, written from that version. A read that fails throws, and the
     // sweep tries again; a stored version that is not one ends the round's turn FAILED (below: UNAVAILABLE), so the path is never held.
-    const version = await roundVersionOf(settings, digRunId, contribution, rounds, round);
+    const version = await roundVersionOf(settings, digRunId, dig, contribution, rounds, round);
     const child = version === "NOT_A_VERSION" ? null : await tree.ports.childOf(digRunId);
     if (version !== "NOT_A_VERSION" && child === null) return;
     if (version !== "NOT_A_VERSION" && version.asIs) asProposed = Object.freeze({ base: version.judged.base, offer: version.offer, writers: version.writers });

@@ -1,4 +1,4 @@
-import { StoryFateSchema, type StoryFate } from "@debateai/contract";
+import { PathSettlesSchema, StoryFateSchema } from "@debateai/contract";
 import {
   MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
   PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun,
@@ -8,7 +8,9 @@ import { TypedDomainError } from "@debateai/kernel";
 import { pageLinkReaderOf } from "./end-game.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
+import type { PathTextAfter } from "./path-change.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
+import { childStatementOf } from "./path-rewrite-material.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { readDebateWebPacks } from "./web-packs.js";
@@ -22,12 +24,13 @@ import { readDebateWebPacks } from "./web-packs.js";
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The text a rewrite or a climb's row sealed. */
-export function storedPathTextOf(value: unknown): Readonly<{ line: string; summary: string; fate: StoryFate }> | null {
+/** The text a rewrite or a climb's row sealed, with what it says the path settles when it does and that part reads. */
+export function storedPathTextOf(value: unknown): PathTextAfter | null {
   if (!isRecord(value) || !isRecord(value.text)) return null;
   const fate = StoryFateSchema.safeParse(value.text.fate);
+  const settles = value.settles === undefined ? null : PathSettlesSchema.safeParse(value.settles);
   return typeof value.text.line === "string" && typeof value.text.summary === "string" && fate.success
-    ? Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data }) : null;
+    ? Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data, ...(settles?.success === true ? { settles: settles.data } : {}) }) : null;
 }
 
 /** The newest finished, visible entry of a path: its current text, if any turn wrote one. */
@@ -128,7 +131,7 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
         entry.rewrite_id!, (entry.content ?? null) as CryptoEnvelope | null, null));
       return Object.freeze({ entry, text: storedPathTextOf(opened) });
     },
-    childOf: async (runId: string) => {
+    childOf: async (runId: string, items?: true) => {
       const kept = await picks.read(runId);
       if (kept === null || kept.input === null || kept.input === undefined) return null;
       const line = (await tree.readLine(runId)) ?? [];
@@ -137,8 +140,9 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
         // Each of the debate's paths as it stands now: the one that just changed, and any an earlier dig changed.
         const newest = newestEntryOf(line, path.positionRef);
         const current = await sources.parentPathOf({ parentRunId: runId, positionRef: path.positionRef,
-          baseRewriteId: newest?.source === "PATH_REWRITE" ? newest.entry_id : null, baseUpdateId: newest?.source === "PATH_UPDATE" ? newest.entry_id : null });
-        digPaths.push(Object.freeze({ ...path, statement: current.summary === null ? current.line : `${current.line} ${current.summary}` }));
+          baseRewriteId: newest?.source === "PATH_REWRITE" ? newest.entry_id : null, baseUpdateId: newest?.source === "PATH_UPDATE" ? newest.entry_id : null,
+          ...(items === true ? { items } : {}) });
+        digPaths.push(Object.freeze({ ...path, statement: childStatementOf(current) }));
       }
       return Object.freeze({ picks: Object.freeze(kept.picks.map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), digPaths: Object.freeze(digPaths) });
     },

@@ -1,11 +1,11 @@
-import { isPublicAddedPathRef, type EndGame, type Notebook, type PublicMaterial } from "@debateai/contract";
+import { PathSettlesSchema, isPublicAddedPathRef, type EndGame, type Notebook, type PublicMaterial } from "@debateai/contract";
 import { PATH_RESULT_CARRIERS, PostgresPathResultsRepository, endGamePartOf, notebookPartOf, type AnswerVersionKey, type EndGameParts, type Pool, type WebSealed } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import type { EndGameBasis } from "./investigation-close.js";
 import { MAIN_ANSWER_COPY_OUTDATED } from "./dig-retry.js";
 import { dossierDigResultOf, type DossierDigResult } from "./investigation-dossier.js";
 import type { TreeUpdatePorts } from "./path-climb.js";
-import type { PathRewriteDigPath } from "./path-rewrite-material.js";
+import type { ItemsBefore, PathRewriteDigPath, PathRewriteParentPath } from "./path-rewrite-material.js";
 
 /**
  * WHAT A DIG ON A PUBLIC PAGE, OR ON A PERSON'S PRIVATE COPY OF ONE, WRITES THE WHOLE ANSWER AGAIN FROM (the end game, stage 1; the writing
@@ -96,4 +96,46 @@ export function alsoSettledOf(material: Pick<PublicMaterial, "paths" | "digs">, 
   }
   if (own !== null && isPublicAddedPathRef(own.positionRef)) for (const line of own.lines) add(own.positionRef, line);
   return new Map([...also].map(([ref, texts]) => [ref, Object.freeze([...texts])] as const));
+}
+
+/** A rewrite of a path as a lane's own rows hold it: its sealed content, opened. LATER: a newer text is there that this lane may not read yet. */
+export type StoredPathRewriteText = Readonly<Record<string, unknown>> | "LATER";
+const isMark = /^(?<item>.*\S) \(\?\)$/u;
+
+/**
+ * What a path of a public page settles before a dig, for both lanes, by the three cases of a private dig (`ItemsBefore`). `rewrites`: the rewrites of
+ * that path the lane may read, newest first. The newest that says it in items counts, one without items is passed over; LATER before it: a text only,
+ * so the path keeps what that later text settles. None in items, on a path of the first debate (`first`): the page's own notebook, as the API sealed
+ * it for this dig, each settled entry of the path an item that rests on no point named here. A notebook that holds the path's own text there, since a
+ * dig changed it without items, is a text only; so is a page staff corrected, whatever else it holds, and a list over the limits of what is stored.
+ */
+export function publicItemsBeforeOf(material: Pick<PublicMaterial, "end_game_base" | "paths" | "digs">, positionRef: string,
+  rewrites: readonly StoredPathRewriteText[], first: boolean): ItemsBefore {
+  const TEXT_ONLY: ItemsBefore = Object.freeze({ kind: "TEXT_ONLY" });
+  const asItems = (value: unknown): ItemsBefore => {
+    const read = PathSettlesSchema.safeParse(value);
+    return read.success ? Object.freeze({ kind: "ITEMS", settles: read.data }) : TEXT_ONLY;
+  };
+  const base = material.end_game_base;
+  if (base === undefined || "corrected" in base.end_game) return TEXT_ONLY;
+  for (const rewrite of rewrites) {
+    if (rewrite === "LATER") return TEXT_ONLY;
+    if (rewrite.settles !== undefined) return asItems(rewrite.settles);
+  }
+  const ref = positionRef.toLowerCase();
+  const settled = first ? base.notebook.entries.filter((entry) => entry.kind === "SETTLED" && entry.path_id?.toLowerCase() === ref) : [];
+  if (settled.length === 0) return Object.freeze({ kind: "NONE" });
+  const said = new Set([...material.paths.filter((path) => path.ref.toLowerCase() === ref), ...material.digs.filter((dig) => dig.position_ref.toLowerCase() === ref),
+    ...rewrites.flatMap((rewrite) => (rewrite !== "LATER" && isRecord(rewrite.text) ? [rewrite.text] : []))]
+    .flatMap(({ line, summary }) => [line, summary]).flatMap((text) => (typeof text === "string" && text.trim() !== "" ? [text.trim()] : [])));
+  if (settled.some((entry) => said.has(entry.text.trim()))) return TEXT_ONLY;
+  // A disputed item is never handed on as settled: the notebook names its other side, or ends its text with the mark `settledTextOf` gives one with none.
+  return asItems({ items: settled.map(({ text, other, status }) => {
+    const item = isMark.exec(text)?.groups?.item;
+    return { item: item ?? text, rests_on: [], disputed: item !== undefined || other !== undefined || status === "OPEN", other: other ?? null };
+  }), not_taken: [], nothing_settled: null });
+}
+/** The same as a lane's path holds it (`PathRewriteParentPath.settles`). The page's copy names no question of the debate's other paths, so none is listed. */
+export function settlesMemberOf(before: ItemsBefore): Pick<PathRewriteParentPath, "settles"> {
+  return before.kind === "TEXT_ONLY" ? {} : { settles: before.kind === "NONE" ? null : before.settles };
 }

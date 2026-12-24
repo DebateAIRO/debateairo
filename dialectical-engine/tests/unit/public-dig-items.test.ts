@@ -1,0 +1,188 @@
+// tests/unit/public-dig-items.test.ts
+// The end game, stage 2, Task 26c: a dig on a PUBLIC page, and one on a person's private copy of it, keep every item a path settled. Here: what a
+// path settles before such a dig (the page's notebook, or the page's newest rewrite in items), the items inside the one check's texts, and what is
+// left of them once the digger's version took a text out or changed it. On real PostgreSQL: tests/integration/public-dig-end-game.test.ts and
+// tests/integration/path-rewrite-database.test.ts. Every debate, item and point here is made up.
+import { describe, expect, it } from "vitest";
+import { NotebookSchema, PUBLIC_DIG_TEXT_POINTER, PathSettlesSchema, settledTextOf, type Notebook, type PathSettles, type PublicMaterial } from "@debateai/contract";
+import { DIG_TEXT_POINTER, applyDigVersion, digCheckCallsOf, digPublicTextsOf, digTextMaxChars, isRemovablePointer, offerCheckCallsOf, type DigVersion } from "@debateai/judgement";
+import { earlierItemOf } from "../../apps/runner/src/end-game-checks.js";
+import { resultOfRewrite } from "../../apps/runner/src/path-change.js";
+import { childStatementOf } from "../../apps/runner/src/path-rewrite-material.js";
+import { publicItemsBeforeOf, settlesMemberOf } from "../../apps/runner/src/public-end-game.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
+
+type Item = PathSettles["items"][number];
+const item = (text: string, over: Partial<Item> = {}): Item => ({ item: text, rests_on: [], disputed: false, other: null, ...over });
+const settles = (items: readonly Item[], over: Partial<PathSettles> = {}): PathSettles =>
+  PathSettlesSchema.parse({ items, not_taken: [], nothing_settled: items.length === 0 ? "Nothing the answer can use." : null, ...over });
+
+/* ----------------------------------------------------------------- what a path settles before a public dig */
+
+const entry = (ref: string, over: Partial<Notebook["entries"][number]>): Notebook["entries"][number] =>
+  ({ ref, kind: "SETTLED", status: "SETTLED", path_id: "b1", path: "The dough", text: "Text", attack: null, page: null, reason: null, node_ids: [], ...over });
+const LINE = "Two doughs keep the crumb open.";
+const BOOK = [entry("N1", { text: "Flour: 500 g" }), entry("N2", { text: "Yeast: 7 g" }), entry("N3", { text: "Salt: 8 g" }),
+  entry("N4", { path_id: "b2", path: "The oven", text: "Oven: 170 °C" }), entry("N5", { kind: "ATTACK", status: "OPEN", attack: "DISPUTED", text: "Yeast alone is enough." })];
+/** What the API sealed for the dig: the page's answer with its notebook, its path and the digs on it. */
+function pageWith(over: Readonly<{ entries?: readonly Notebook["entries"][number][]; corrected?: true; none?: true; digs?: readonly unknown[]; summary?: string | null }> = {}) {
+  const notebook = NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: over.entries ?? BOOK });
+  return { paths: [{ ref: "b1", fate: "HELD_UP", line: LINE, summary: over.summary ?? null, points: [], sources: [], written_at: null }], digs: over.digs ?? [],
+    ...(over.none === true ? {} : { end_game_base: { end_game: over.corrected === true ? { harm: false, corrected: { answer: ["Corrected words"], details: [] } } : publicEndGame(), notebook } })
+  } as unknown as Pick<PublicMaterial, "end_game_base" | "paths" | "digs">;
+}
+const FROM_THE_PAGE = { kind: "ITEMS", settles: settles([item("Flour: 500 g"), item("Yeast: 7 g"), item("Salt: 8 g")]) };
+const row = (over: Readonly<Record<string, unknown>> = {}) => ({ text: { line: "A longer rise helps.", summary: "Two bakes showed it.", fate: "HELD_UP" }, ...over });
+const FIRST = settles([item("Flour: 500 g"), item("Yeast: 5 g", { rests_on: ["p1"] })]);
+
+describe("what a path of a public page settles before a dig", () => {
+  it("the page's own notebook: every settled entry of that path, as an item that names no point", () => {
+    expect(publicItemsBeforeOf(pageWith(), "b1", [], true)).toEqual(FROM_THE_PAGE);
+    expect(publicItemsBeforeOf(pageWith(), "B1", [], true)).toEqual(FROM_THE_PAGE);
+  });
+
+  it("a disputed entry is never handed on as settled: with its other side, and with none (Rulings 91 and L34)", () => {
+    const stored = settledTextOf(settles([item("Butter: 180 g", { disputed: true })]));
+    const read = publicItemsBeforeOf(pageWith({ entries: [entry("N1", { text: "Butter: 180 g", other: "200 g", status: "OPEN" }), entry("N2", { text: stored }), entry("N3", { text: "Salt: 8 g", status: "OPEN" })] }), "b1", [], true);
+    expect(read).toEqual({ kind: "ITEMS", settles: settles([item("Butter: 180 g", { disputed: true, other: "200 g" }), item("Butter: 180 g", { disputed: true }), item("Salt: 8 g", { disputed: true })]) });
+  });
+
+  it("the page's newest rewrite in items; one without items is passed over; one the page does not show yet is read by nobody and leaves a text only", () => {
+    const newest = settles([item("Flour: 450 g")]);
+    expect(publicItemsBeforeOf(pageWith(), "b1", [row({ settles: newest }), row({ settles: FIRST })], true)).toEqual({ kind: "ITEMS", settles: newest });
+    expect(publicItemsBeforeOf(pageWith(), "b1", [row(), row({ settles: FIRST })], true)).toEqual({ kind: "ITEMS", settles: FIRST });
+    expect(publicItemsBeforeOf(pageWith(), "b1", ["LATER", row({ settles: FIRST })], true)).toEqual({ kind: "TEXT_ONLY" });
+    expect(publicItemsBeforeOf(pageWith(), "b1", [row({ settles: { items: "none" } }), row({ settles: FIRST })], true)).toEqual({ kind: "TEXT_ONLY" });
+  });
+
+  it("the notebook holds the path's own text, since a dig changed it without items: a text only, never the text as an item", () => {
+    const [line, summary] = ["A longer rise helps.", "Two bakes showed it."];
+    const changed = [entry("N1", { text: line }), entry("N2", { text: summary })];
+    expect(publicItemsBeforeOf(pageWith({ entries: changed }), "b1", [row()], true)).toEqual({ kind: "TEXT_ONLY" });
+    expect(publicItemsBeforeOf(pageWith({ entries: changed, digs: [{ position_ref: "b1", line, summary }] }), "b1", [], true)).toEqual({ kind: "TEXT_ONLY" });
+    expect(publicItemsBeforeOf(pageWith({ entries: [entry("N1", { text: LINE })] }), "b1", [], true)).toEqual({ kind: "TEXT_ONLY" });
+  });
+
+  it("a page staff corrected, one without a notebook, and a list over the limits give no items; a path that settled nothing says so", () => {
+    expect(publicItemsBeforeOf(pageWith({ corrected: true }), "b1", [row({ settles: FIRST })], true)).toEqual({ kind: "TEXT_ONLY" });
+    expect(publicItemsBeforeOf(pageWith({ none: true }), "b1", [], true)).toEqual({ kind: "TEXT_ONLY" });
+    const many = Array.from({ length: 61 }, (_, at) => entry(`N${String(at + 1)}`, { text: `Step ${String(at)}: rest` }));
+    expect(publicItemsBeforeOf(pageWith({ entries: many }), "b1", [], true)).toEqual({ kind: "TEXT_ONLY" });
+    expect(publicItemsBeforeOf(pageWith(), "b3", [], true)).toEqual({ kind: "NONE" });
+    // A dig's own path may bear the name of a path of the first debate: the page's notebook says nothing of it.
+    expect(publicItemsBeforeOf(pageWith(), "b1", [], false)).toEqual({ kind: "NONE" });
+  });
+
+  it("goes with the path: the items, null for none, and no member at all for a text only; the level above reads them after the path's words", () => {
+    expect(settlesMemberOf({ kind: "ITEMS", settles: FIRST })).toEqual({ settles: FIRST });
+    expect(settlesMemberOf({ kind: "NONE" })).toEqual({ settles: null });
+    expect(settlesMemberOf({ kind: "TEXT_ONLY" })).toEqual({});
+    expect(childStatementOf({ line: "A.", summary: "B.", ...settlesMemberOf({ kind: "ITEMS", settles: FIRST }) })).toContain("Yeast: 5 g");
+    expect(childStatementOf({ line: "A.", summary: null, ...settlesMemberOf({ kind: "TEXT_ONLY" }) })).toBe("A.");
+  });
+});
+
+/* ----------------------------------------------------------------- the check's texts, and the digger's version */
+
+const ALL_FIVE = ["items/0/item", "items/12/other", "not_taken/0/what", "not_taken/119/why", "nothing_settled"];
+const NAMED = "Butter: 170 g, as Jane Roe weighs it";
+const before180 = [item("Butter: 180 g", { rests_on: ["old"] }), item("Salt: 8 g")];
+const AFTER = settles([item(NAMED, { rests_on: ["d1"], disputed: true, other: "200 g, says John Roe" }), item("Salt: 8 g"), item("Malt: 5 g", { rests_on: ["d2"] })],
+  { not_taken: [{ point: "d3", what: "Use margarine", why: "It melts, says Ann Roe.", path_id: null }, { point: "d4", what: "Bake it colder", why: "It dries out.", path_id: null }] });
+const ROW = Object.freeze({ ...row(), what_changed: ["The dig weighed the butter."], dig_paths: [{ position_ref: "d1", line: "Less butter holds.", fate: "HELD_UP" }],
+  public_points: [], result: "SETTLED", settles: AFTER });
+const version = (over: Partial<DigVersion> = {}): DigVersion => ({ texts: [], remove_texts: [], drop_sources: [], ...over });
+const versionThatRemoves = (...pointers: string[]) => version({ remove_texts: pointers });
+const earlier = (items: readonly Item[]) => (text: string) => earlierItemOf(items, text);
+const settlesOf = (applied: Readonly<Record<string, unknown>>) => applied.settles as PathSettles;
+const runnersResultOf = (after: Readonly<Record<string, unknown>>): string => {
+  const text = after.text as { line: string; summary: string; fate: "HELD_UP" };
+  return resultOfRewrite({ ...text, settles: settles(before180) }, { ...text, ...(after.settles === undefined ? {} : { settles: after.settles as PathSettles }) });
+};
+
+describe("the one check reads a path's items", () => {
+  it("five kinds of text, each with its own limit; every one but `nothing_settled` may be taken out", () => {
+    expect(ALL_FIVE.map((pointer) => [isRemovablePointer(pointer), digTextMaxChars(pointer)])).toEqual([[true, 400], [true, 400], [true, 200], [true, 600], [false, 2_000]]);
+    for (const pointer of ALL_FIVE) expect([DIG_TEXT_POINTER.test(pointer), PUBLIC_DIG_TEXT_POINTER.test(pointer)], pointer).toEqual([true, true]);
+  });
+
+  it("every item, its other side, every objection not taken and its reason are among the texts it reads; a row without items reads as before", () => {
+    const { settles: _settles, ...without } = ROW;
+    const read = digPublicTextsOf(ROW)!.texts;
+    const plain = digPublicTextsOf(without)!.texts;
+    expect(read.filter((one) => !plain.some((other) => other.pointer === one.pointer))).toEqual([
+      { pointer: "items/0/item", text: NAMED }, { pointer: "items/0/other", text: "200 g, says John Roe" }, { pointer: "items/1/item", text: "Salt: 8 g" }, { pointer: "items/2/item", text: "Malt: 5 g" },
+      { pointer: "not_taken/0/what", text: "Use margarine" }, { pointer: "not_taken/0/why", text: "It melts, says Ann Roe." },
+      { pointer: "not_taken/1/what", text: "Bake it colder" }, { pointer: "not_taken/1/why", text: "It dries out." }]);
+    expect(read.filter((one) => plain.some((other) => other.pointer === one.pointer))).toEqual(plain);
+    expect(digPublicTextsOf({ ...without, settles: settles([]) })!.texts).toContainEqual({ pointer: "nothing_settled", text: "Nothing the answer can use." });
+    // In the calls that judge the path's own texts, so a point's id is never sent.
+    const sent = digCheckCallsOf(digPublicTextsOf(ROW)!).filter((call) => call.part === "REWRITTEN_PATH").flatMap((call) => call.texts.map((one) => one.pointer));
+    expect(sent).toEqual(expect.arrayContaining(["items/0/item", "items/0/other", "not_taken/1/why"]));
+    expect(JSON.stringify(digCheckCallsOf(digPublicTextsOf(ROW)!))).not.toContain('"d3"');
+  });
+});
+
+describe("the digger's version of a row in items", () => {
+  it("an item taken out goes back to what it was before the dig, in its place; the one the dig made goes; nothing of the removed text stays", () => {
+    const back = applyDigVersion(ROW, versionThatRemoves("items/0/item", "items/2/item"), [], undefined, earlier(before180));
+    expect(settlesOf(back).items).toEqual([before180[0], AFTER.items[1]]);
+    expect(settlesOf(back).not_taken).toEqual(AFTER.not_taken);
+    for (const checked of [back, applyDigVersion(ROW, versionThatRemoves("items/0/item", "items/2/item"), [])]) {
+      for (const removed of [NAMED, "Jane Roe", "John Roe", "Malt"]) expect(JSON.stringify(checked), removed).not.toContain(removed);
+    }
+    // The same item as before the dig, refused: it does not come back; nor does one that stands there already.
+    expect(settlesOf(applyDigVersion(ROW, versionThatRemoves("items/1/item"), [], undefined, earlier(before180))).items.map((one) => one.item)).toEqual([NAMED, "Malt: 5 g"]);
+    const twice = { ...ROW, settles: settles([item("Butter: 180 g"), item("Butter: 170 g")]) };
+    expect(settlesOf(applyDigVersion(twice, versionThatRemoves("items/1/item"), [], undefined, earlier(before180))).items).toEqual([item("Butter: 180 g")]);
+    expect(ROW.settles.items).toHaveLength(3);
+  });
+
+  it("without an other side the item stays disputed; without its objection or its reason the whole refusal goes", () => {
+    const applied = settlesOf(applyDigVersion(ROW, versionThatRemoves("items/0/other", "not_taken/0/why"), []));
+    expect(applied.items[0]).toEqual(item(NAMED, { rests_on: ["d1"], disputed: true }));
+    expect(applied.not_taken).toEqual([AFTER.not_taken[1]]);
+    expect(JSON.stringify(applied)).not.toMatch(/John Roe|Ann Roe|margarine/u);
+    expect(settlesOf(applyDigVersion(ROW, versionThatRemoves("not_taken/1/what"), [])).not_taken).toEqual([AFTER.not_taken[0]]);
+  });
+
+  it("a reworded text is reworded where it is stored, on one line; the marks follow the texts", () => {
+    const applied = applyDigVersion(ROW, version({ texts: [{ pointer: "items/2/item", text: "Malt:\n4 g" }, { pointer: "items/0/other", text: "200 g" },
+      { pointer: "not_taken/1/why", text: "It dries." }], remove_texts: ["items/1/item", "not_taken/0/what"] }), [{ pointer: "items/0/other", by: "AUTHOR" }, { pointer: "not_taken/1/why", by: "CHECK" }]);
+    expect(settlesOf(applied)).toEqual({ ...AFTER, items: [{ ...AFTER.items[0]!, other: "200 g" }, { ...AFTER.items[2]!, item: "Malt: 4 g" }], not_taken: [{ ...AFTER.not_taken[1]!, why: "It dries." }] });
+    expect(PathSettlesSchema.safeParse(settlesOf(applied)).success).toBe(true);
+    expect(applied.edited).toEqual([{ pointer: "items/0/other", by: "AUTHOR" }, { pointer: "not_taken/0/why", by: "CHECK" }]);
+    const nothing = applyDigVersion({ ...ROW, settles: settles([]) }, version({ texts: [{ pointer: "nothing_settled", text: "Nothing yet." }] }), []);
+    expect(settlesOf(nothing)).toEqual(settles([], { nothing_settled: "Nothing yet." }));
+  });
+
+  it("no item left: the path says nothing in items any more", () => {
+    const one = { ...ROW, settles: settles([item("Malt: 5 g", { rests_on: ["d2"] })]) };
+    expect(applyDigVersion(one, versionThatRemoves("items/0/item"), [])).not.toHaveProperty("settles");
+    expect(applyDigVersion(one, versionThatRemoves("items/0/item"), [], undefined, earlier(before180))).not.toHaveProperty("settles");
+  });
+
+  it("the result word follows the items: a row whose only change was the item taken out moved nothing", () => {
+    const only = { ...ROW, settles: settles([item("Butter: 170 g", { rests_on: ["d1"] }), item("Salt: 8 g")]) };
+    expect(applyDigVersion(only, versionThatRemoves("items/0/item"), [], runnersResultOf, earlier(before180)).result).toBe("UNMOVED");
+    expect(applyDigVersion(only, version({ texts: [{ pointer: "items/0/item", text: "Butter: 180 g" }] }), [], runnersResultOf, earlier(before180)).result).toBe("UNMOVED");
+    // Not asked for the rule (the API's one use counts calls alone), and nothing of the items touched: the word stays.
+    expect(applyDigVersion(only, versionThatRemoves("items/0/item"), []).result).toBe("SETTLED");
+    expect(applyDigVersion(only, version({ texts: [{ pointer: "line", text: "It helps." }] }), [], () => "UNMOVED", earlier(before180)).result).toBe("SETTLED");
+  });
+
+  it("a row without items keeps every byte a version gave it before", () => {
+    const { settles: _settles, ...without } = ROW;
+    const change = version({ texts: [{ pointer: "summary", text: "One bake showed it." }], remove_texts: ["what_changed/0"] });
+    const today = { ...without, text: { ...without.text, summary: "One bake showed it." }, what_changed: [], edited: [{ pointer: "summary", by: "CHECK" }] };
+    for (const finder of [undefined, earlier(before180)]) {
+      expect(JSON.stringify(applyDigVersion(without, change, [{ pointer: "summary", by: "CHECK" }], undefined, finder))).toBe(JSON.stringify(today));
+    }
+  });
+
+  it("the API's count of the small check's calls is the runner's, which puts the earlier item back", () => {
+    const offered = versionThatRemoves("items/0/item");
+    const calls = [undefined, earlier(before180)].map((finder) => offerCheckCallsOf(digPublicTextsOf(applyDigVersion(ROW, offered, [], undefined, finder))!, offered)!.length);
+    expect(calls).toEqual([1, 1]);
+  });
+});

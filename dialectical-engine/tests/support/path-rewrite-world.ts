@@ -116,6 +116,33 @@ export function fittingRewrite(packet: PromptPacket, change: Readonly<Record<str
     ...(v4 ? change : Object.fromEntries(Object.entries(change).filter(([key]) => key !== "settled" && key !== "still_open")))
   });
 }
+/* The end game, stage 2: a rewrite asked in items. */
+export const contractIdOf = (packet: PromptPacket): string => readPromptFrame({ messages: packet.messages.slice(0, 2) }).contractId;
+export type SentItem = Readonly<{ item: string; rests_on: readonly string[]; disputed: boolean; other: string | null }>;
+export type SentPath = Readonly<{ line: string; summary?: string; fate: string; items?: readonly SentItem[] }>;
+export type SentDigPath = Readonly<{ ref: string; statement: string; points: readonly Readonly<{ ref: string; on: string; side?: string }>[] }>;
+export const pathOf = (packet: PromptPacket) => JSON.parse(fieldsOf(packet).get("path")!) as SentPath;
+export const digPathsOf = (packet: PromptPacket) => JSON.parse(fieldsOf(packet).get("dig_paths")!) as readonly SentDigPath[];
+
+/** A rewrite in the very words the path had, its items as `change` gives them back; the dig's own names each objection it did not take. */
+export function inTheSameWords(packet: PromptPacket, change: (items: readonly SentItem[], ref: string) => readonly unknown[] = (items) => items.map((one) => ({ ...one, rests_on: [] })),
+  over: Readonly<Record<string, unknown>> = {}): string {
+  const own = !contractIdOf(packet).includes("climb");
+  const path = pathOf(packet);
+  const digPaths = digPathsOf(packet);
+  const points = digPaths.flatMap((one) => one.points);
+  const items = change(path.items ?? [], points[0]!.ref) as readonly SentItem[];
+  const rested = new Set(items.flatMap((one) => one.rests_on));
+  return JSON.stringify({ line: path.line, summary: path.summary ?? path.line, items,
+    not_taken: own ? points.filter((point) => point.side === "against" && point.on.startsWith("D") && !rested.has(point.ref))
+      .map((point) => ({ point: point.ref, what: `Objection ${point.ref.slice(1)} of the dig`, why: "It does not hold at home.", path: null })) : [],
+    nothing_settled: items.length === 0 ? "Nothing the answer can use." : null,
+    what_changed: [{ text: "The dig looked at the butter.", rests_on: [points[0]!.ref] }], fate: path.fate, view: null,
+    dig_paths: digPaths.map((one) => ({ position_ref: one.ref, line: one.statement.split("\n")[0]!.slice(0, 80), fate: "HELD_UP" })),
+    ...(own ? { settled: "", still_open: null } : {}), ...over });
+}
+export const butterTo = (amount: string) => (items: readonly SentItem[], ref: string) =>
+  items.map((one) => (one.item.startsWith("Butter") ? { ...one, item: `Butter: ${amount}`, rests_on: [ref] } : { ...one, rests_on: [] }));
 export const SATISFIED = JSON.stringify({ satisfied: true, problem: null, part: null });
 export const OBJECTION = JSON.stringify({ satisfied: false, problem: "It calls the winter fall settled, but the dig left it disputed.", part: "fate" });
 

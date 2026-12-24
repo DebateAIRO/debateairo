@@ -27,6 +27,7 @@ import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-
 import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
 import { postgresTrustWordReads, trustWordsOf } from "../../apps/runner/src/trust-words.js";
 import { withPointsChecked } from "../support/one-company-checks.js";
+import { laterStepContent, settlesOfLines } from "../support/gate-later-steps.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
 import {
   admittedPathsRun, composedPathsRunner, materialOf, refusedPathsRun, runPathsDebate, type PathsDebateOptions
@@ -353,13 +354,14 @@ function toldOf(run: Awaited<ReturnType<typeof runPathsDebate>>) {
 
 describe("a one-company debate whose points were checked, beside a path that fell", () => {
   /** The second path's answer so far says it fell; every other call is the script's. */
-  const secondFell: NonNullable<PathsDebateOptions["before"]> = (request) => {
+  const secondFell: NonNullable<PathsDebateOptions["before"]> = (request, chat) => {
     if (request.kind !== "PATH_OUTCOME_WRITER") return null;
     const path = JSON.parse(materialOf(request).fields.find((entry) => entry.name === "path")!.content) as { title: string };
-    return path.title !== "T2" ? null : { content: JSON.stringify({ line: "The pier did not pay for itself.", summary: "The costs were higher than the fares.",
+    return path.title !== "T2" ? null : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object,
+      line: "The pier did not pay for itself.", summary: "The costs were higher than the fares.",
       fate: "FELL", what_changed: [{ text: "The arguing added the running costs.", rests_on: ["P1"] }], view: null,
       // In a debate that asked for a thing the answer so far also says what the path settles for it.
-      ...(materialOf(request).contractId === "path.outcome.result.v1" ? { settled: "No pier in the plan." } : {}) }) };
+      ...(materialOf(request).contractId === "path.outcome.end-game.v1" ? settlesOfLines(["No pier in the plan."]) : {}) }) };
   };
 
   it.each([

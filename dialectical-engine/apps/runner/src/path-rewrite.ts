@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
-  DIG_LEVEL_MAX, WEB_CONTRACT_LIMITS, type DigResult, type DigResultBasis, type DigStillOpen, type MakerLineage, type PublicDigCheckedPoint, type PublicDigSource, type StoryFate
+  DIG_LEVEL_MAX, WEB_CONTRACT_LIMITS, type DigResult, type DigResultBasis, type DigStillOpen, type MakerLineage, type NotebookEntry, type PathSettles,
+  type PublicDigCheckedPoint, type PublicDigSource, type StoryFate
 } from "@debateai/contract";
 import { webExtractTextRef, type PathLineBaseKind, type PathLineEntry, type PathRewriteRecord, type PostgresDigModelRunnerRepository,
   type PostgresTreeUpdateRunnerRepository, type RewriteTurnRead, type WebSealed } from "@debateai/db";
@@ -16,9 +17,10 @@ import {
   type PathSuggestionsRefresh, type PathSuggestionsStore
 } from "./dig-suggestions-step.js";
 import { engineContractHash } from "./engine-contracts.js";
+import { endsThisCopy } from "./engine-judging.js";
 import { fitRewriteToTokenLine } from "./token-line.js";
 import {
-  dugPointOf, pathRewriteDigPathsOf, pathRewriteDigPathsOfDig, pathRewriteDigPathsOfRoots, pathRewriteGuard, type PathRewriteDigPath, type PathRewriteExtract,
+  dugPointOf, endGameOf, pathRewriteDigPathsOf, pathRewriteDigPathsOfDig, pathRewriteDigPathsOfRoots, pathRewriteGuard, settlesOfRewrite, type PathRewriteDigPath, type PathRewriteExtract,
   type PathRewriteParentPath, type PathRewritePick, type PathRewriteQuestion
 } from "./path-rewrite-material.js";
 import { resultOfRewrite } from "./path-change.js";
@@ -85,6 +87,11 @@ export type PathRewriteDig = Readonly<{
   digQuestion?: string;
   /** False when its stored picks could not be read (then `picks` is empty, and nothing may take that for "nothing typed"); absent: read. */
   picksRead?: boolean;
+  /**
+   * The end game, stage 2: a private dig whose ask carries the mark (result-debate.ts `digEndGameOfAskContract`): its path, and every path above
+   * it, is rewritten in items. `dug`: the notebook's entry it was started from, or null. Absent: rewritten as before.
+   */
+  endGame?: Readonly<{ dug: NotebookEntry | null }>;
 }>;
 
 /** What the rewrite reads besides the settled run's own snapshot. */
@@ -93,9 +100,11 @@ export type PathRewriteSources = Readonly<{
   digOf: (runId: string) => Promise<PathRewriteDig | null>;
   /**
    * The parent path on `baseRewriteId` (the newest checked rewrite before the dig's turn) or `baseUpdateId` (R22: the climb's row that
-   * is the path's newest text); both null: the story's line, or a dig's path as that dig's rewrite wrote it.
+   * is the path's newest text); both null: the story's line, or a dig's path as that dig's rewrite wrote it. `items`: with what the path
+   * settles, item by item, and the debate's other paths; absent, neither is read.
    */
-  parentPathOf: (input: Readonly<{ parentRunId: string; positionRef: string; baseRewriteId: string | null; baseUpdateId?: string | null }>) => Promise<PathRewriteParentPath>;
+  parentPathOf: (input: Readonly<{ parentRunId: string; positionRef: string; baseRewriteId: string | null; baseUpdateId?: string | null; items?: true }>)
+    => Promise<PathRewriteParentPath>;
   /** The second AI's reviews of the dig's points (the story's enrichment reader). */
   readEnrichment: (input: Readonly<{ runId: string; nodes: readonly Readonly<{ nodeId: string; judgeArtifactRef: string | null }>[] }>)
     => Promise<ReadonlyMap<string, Pick<StoryNodeEnrichment, "reviewOutcome">>>;
@@ -224,6 +233,12 @@ export type PathRewriteContent = Readonly<{
   basis?: DigResultBasis;
   settled?: string;
   still_open?: DigStillOpen;
+  /**
+   * The end game, stage 2: what the path settles now, item by item, and why it did not take the rest, on a rewrite asked in items (a marked
+   * dig's own, and each level's above it). Absent on every other: the path then keeps the items it had. Read member by member, so a release
+   * that does not know it reads the row as before.
+   */
+  settles?: PathSettles;
   /**
    * Migration 0260: on a public dig's own rewrite served with no check (its checker could never be asked), as its row's mark says; the page's
    * copy carries it so the public page says so. Absent: checked. Read member by member, so a release that does not know it reads the row as before.
@@ -620,7 +635,7 @@ async function rewriteOnItsTurn(settings: PathRewriteRunnerSettings, job: PathRe
       try {
         // Outside the step's lease: the parent is another run, under its own key, and each read takes its own lease (a lease may not widen).
         parent = await settings.sources.parentPathOf({ parentRunId: dig.parentRunId, positionRef: dig.positionRef,
-          baseRewriteId: textRewriteId, baseUpdateId: textUpdateId });
+          baseRewriteId: textRewriteId, baseUpdateId: textUpdateId, ...(dig.endGame === undefined ? {} : { items: true as const }) });
       } catch (error) {
         // W3-7: the path keeps its text, and the turn still ends with its row.
         log("PATH_REWRITE_PARENT_UNREAD", { runId: digRunId, code: codeOf(error) });
@@ -741,9 +756,10 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   const failed = (failureCode: string, written: PathRewriteWritten | null = null) =>
     failedRecord({ rewriteId, digRunId, parent, baseRewriteId, failureCode, written });
   // The v4 writer: told what the dig was for (its own question, the point it was started from), it says what the dig settled and left open.
+  const inItems = endGameOf(dig, parent);
   const built = await fitRewriteToTokenLine({ question: dig.question, parent, picks: dig.picks, digPaths: compose.digPaths,
     ...(dig.digQuestion === undefined ? {} : { digQuestion: dig.digQuestion }), version: "v4",
-    dug: dugPointOf({ positionRef: dig.positionRef, parent, picks: dig.picks }) }, settings.tokenCount, log);
+    dug: dugPointOf({ positionRef: dig.positionRef, parent, picks: dig.picks, ...inItems }), ...inItems }, settings.tokenCount, log);
   if (built.kind === "TOO_LARGE") {
     log("PATH_REWRITE_MATERIAL_TOO_LARGE", { runId: digRunId, bodyBytes: built.bodyBytes });
     return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");
@@ -768,6 +784,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     contractHash: settings.contractHash ?? engineContractHash(),
     maxRounds: dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
     version: "v4",
+    ...(built.endGame === null ? {} : { endGame: { ...built.endGame, endsCopy: endsThisCopy } }),
     writer,
     checker,
     backupCandidates: seats.backupCandidates,
@@ -798,8 +815,10 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
   // A v4 part the checker's reservation names was passed by no checker: it is left out.
   const body = servedPathRewriteBody(outcome);
-  const content = contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, body),
-    basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, compose.digPaths)) });
+  const settles = built.endGame === null ? undefined : settlesOfRewrite(body, built.endGame.refs, inItems.endGame!.before,
+    (event, detail) => log(event, { runId: digRunId, ...detail }));
+  const content = contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, { ...body, ...(settles === undefined ? {} : { settles }) }),
+    basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, compose.digPaths)) }, settles);
   const sealed = await settings.seal(digRunId, rewriteId, content);
   // Nothing more is asked before the row: the suggestions are asked once it is stored, beside the climb, on the same writer and the
   // same calls (`send`: the dig's run, the story lane, the rewrite's never-walled seam, its answered calls replayed). Handed over only
@@ -866,7 +885,7 @@ export function basisOf(draft: PathRewriteDraft, pointIds: ReadonlyMap<string, s
 }
 
 export function contentOf(draft: PathRewriteDraft, pointIds: ReadonlyMap<string, string>, digPathRefs: ReadonlyMap<string, string>,
-  given?: Readonly<{ result: DigResult; basis: DigResultBasis }>): PathRewriteContent {
+  given?: Readonly<{ result: DigResult; basis: DigResultBasis }>, settles?: PathSettles): PathRewriteContent {
   const result = given?.result;
   const restsOn = [...new Set(draft.what_changed.flatMap((sentence) => sentence.rests_on.flatMap((name) => {
     const id = pointIds.get(name);
@@ -883,7 +902,8 @@ export function contentOf(draft: PathRewriteDraft, pointIds: ReadonlyMap<string,
     // What the dig gave back (a v4 rewrite): the word code decided, and the writer's two parts when it wrote them.
     ...(result === undefined ? {} : { result, basis: given!.basis }),
     ...(draft.settled === undefined || draft.settled.trim() === "" ? {} : { settled: draft.settled.trim() }),
-    ...(draft.still_open === undefined || draft.still_open === null ? {} : { still_open: Object.freeze({ ...draft.still_open }) })
+    ...(draft.still_open === undefined || draft.still_open === null ? {} : { still_open: Object.freeze({ ...draft.still_open }) }),
+    ...(settles === undefined ? {} : { settles })
   });
 }
 

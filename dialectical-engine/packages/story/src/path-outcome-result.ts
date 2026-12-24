@@ -2,18 +2,20 @@ import { READER_SENTENCE_ANSWER_CHECKER, READER_SENTENCE_WRITING, TypedDomainErr
   from "@debateai/kernel";
 import type { PromptContract } from "@debateai/providers";
 import {
-  PATH_OUTCOME_CHECKER_ANSWER_FORM, PATH_OUTCOME_CHECKER_INSTRUCTION, PATH_OUTCOME_CHECKER_PROMPT_CONTRACT, PATH_OUTCOME_PARTS, PATH_OUTCOME_RESULT_PARTS,
-  PATH_OUTCOME_WRITER_INSTRUCTION, PATH_OUTCOME_WRITER_V2_ANSWER_FORM, PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT
+  PATH_OUTCOME_CHECKER_ANSWER_FORM, PATH_OUTCOME_CHECKER_INSTRUCTION, PATH_OUTCOME_CHECKER_PROMPT_CONTRACT, PATH_OUTCOME_END_GAME_PARTS, PATH_OUTCOME_PARTS,
+  PATH_OUTCOME_RESULT_PARTS, PATH_OUTCOME_WRITER_INSTRUCTION, PATH_OUTCOME_WRITER_V2_ANSWER_FORM, PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT
 } from "./path-outcome.js";
+import { withPathSettles, withPathSettlesCheck } from "./path-settles.js";
 
 /**
  * Intent first, part 2 (spec 2026-12-21 §6 part 3, §7 wording H; plan decision 5): in a result debate, one where the person asked to be
  * given a thing, the call that writes each path's answer so far also writes what the path settles for the result, kept by code as the
  * outcome's `settled` (line breaks kept). The writer is today's (path.outcome.v2: version 1's instruction, version 2's form) with
  * wording H as its own paragraph right before the paragraph "Use only what the material shows", and the form's one more member,
- * settled, right after the summary. The checker is today's instruction, word for word; its form's part may also be settled. Asked only
- * when the answer-so-far material is told `result: true`; every other debate keeps today's two contracts, byte for byte. Sealed as new
- * versions in their own frozen list, PATH_OUTCOME_RESULT_SEALED_CONTRACTS; no existing contract changes.
+ * settled, right after the summary. The checker is today's instruction, word for word; its form's part may also be settled. Sealed as new
+ * versions in their own frozen list, PATH_OUTCOME_RESULT_SEALED_CONTRACTS; asked by no new debate since the end game's stage 2, whose two
+ * (PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, below) are asked in their place when the answer-so-far material is told `result: true`. Every other
+ * debate keeps today's two contracts, byte for byte.
  */
 export const PATH_OUTCOME_RESULT_WRITER_CONTRACT_ID = "path.outcome.result.v1" as const;
 export const PATH_OUTCOME_RESULT_CHECKER_CONTRACT_ID = "path.outcome-check.result.v1" as const;
@@ -42,6 +44,7 @@ function onlyPartAt(parts: readonly string[], marks: (part: string) => boolean):
 const unionOf = (values: readonly string[]): string => values.map((value) => `"${value}"`).join(" | ");
 const TODAY_PART_MEMBER = `  "part": ${unionOf(PATH_OUTCOME_PARTS)} | null`;
 const RESULT_PART_MEMBER = `  "part": ${unionOf(PATH_OUTCOME_RESULT_PARTS)} | null`;
+const END_GAME_PART_MEMBER = `  "part": ${unionOf(PATH_OUTCOME_END_GAME_PARTS)} | null`;
 
 const writerParagraphs = PATH_OUTCOME_WRITER_INSTRUCTION.split("\n\n");
 const writerH = onlyPartAt(writerParagraphs, (paragraph) => paragraph.startsWith(BEFORE_PARAGRAPH));
@@ -57,11 +60,14 @@ export const PATH_OUTCOME_RESULT_WRITER_PROMPT_CONTRACT: PromptContract = Object
   answerForm: [...writerLines.slice(0, afterSummary), SETTLED_MEMBER, ...writerLines.slice(afterSummary)].join("\n")
 });
 
+/** Today's checker form with another list of the parts it may name. */
+const checkerFormWith = (partMember: string): string => [...checkerLines.slice(0, checkerPart), partMember, ...checkerLines.slice(checkerPart + 1)].join("\n");
+
 /** The result checker: today's instruction, word for word; today's form with the part that may also be settled. */
 export const PATH_OUTCOME_RESULT_CHECKER_PROMPT_CONTRACT: PromptContract = Object.freeze({
   contractId: PATH_OUTCOME_RESULT_CHECKER_CONTRACT_ID,
   instruction: PATH_OUTCOME_CHECKER_INSTRUCTION,
-  answerForm: [...checkerLines.slice(0, checkerPart), RESULT_PART_MEMBER, ...checkerLines.slice(checkerPart + 1)].join("\n")
+  answerForm: checkerFormWith(RESULT_PART_MEMBER)
 });
 
 /** The two, in the order the engine seal will append them: the writer, then the checker. A new frozen list. */
@@ -70,9 +76,29 @@ export const PATH_OUTCOME_RESULT_SEALED_CONTRACTS: readonly PromptContract[] = O
 ]);
 
 /**
+ * The end game, stage 2, Task 24: a result debate's two. The writer is today's v2 with wording H′ where H stood and, right after the summary,
+ * the three members that say what the path settles item by item, on what, and why it did not take the rest (./path-settles.ts); the checker is
+ * today's with one more line in its list, and may name those members as the part.
+ */
+export const PATH_OUTCOME_END_GAME_WRITER_CONTRACT_ID = "path.outcome.end-game.v1" as const;
+export const PATH_OUTCOME_END_GAME_CHECKER_CONTRACT_ID = "path.outcome-check.end-game.v1" as const;
+export const PATH_OUTCOME_END_GAME_WRITER_PROMPT_CONTRACT: PromptContract = withPathSettles(PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT,
+  PATH_OUTCOME_END_GAME_WRITER_CONTRACT_ID, { before: BEFORE_PARAGRAPH, member: SUMMARY_MEMBER,
+    after: "line is the path's answer so far in one line and summary its short text." });
+export const PATH_OUTCOME_END_GAME_CHECKER_PROMPT_CONTRACT: PromptContract = Object.freeze({
+  contractId: PATH_OUTCOME_END_GAME_CHECKER_CONTRACT_ID,
+  instruction: withPathSettlesCheck(PATH_OUTCOME_CHECKER_INSTRUCTION, "- what became of the path matches its points"),
+  answerForm: checkerFormWith(END_GAME_PART_MEMBER)
+});
+/** The two, the writer then the checker, for the engine seal to append. */
+export const PATH_OUTCOME_END_GAME_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  PATH_OUTCOME_END_GAME_WRITER_PROMPT_CONTRACT, PATH_OUTCOME_END_GAME_CHECKER_PROMPT_CONTRACT
+]);
+
+/**
  * The two contracts a call sends: the draft, then the reader sentence (the writer's, or the answer checker's) after a blank line
  * only when the run has a reading level (the story's rule), then the locked language's one sentence last (today's directive for a
- * run without a lock). Code's sentences, never the owners'. `result` (intent first, part 2, Task 4): a result debate's two; absent or
+ * run without a lock). Code's sentences, never the owners'. `result`: a result debate's two (the end game's); absent or
  * false, today's two, byte for byte.
  */
 export function pathOutcomeContractsFor(readingLevel: ReadingLevel | null, language: QuestionLanguage | null, languageName: string,
@@ -83,7 +109,7 @@ export function pathOutcomeContractsFor(readingLevel: ReadingLevel | null, langu
   });
   return Object.freeze({
     // The writer v2: the rules code holds a reply to, said in its form.
-    writer: told(result ? PATH_OUTCOME_RESULT_WRITER_PROMPT_CONTRACT : PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT, READER_SENTENCE_WRITING),
-    checker: told(result ? PATH_OUTCOME_RESULT_CHECKER_PROMPT_CONTRACT : PATH_OUTCOME_CHECKER_PROMPT_CONTRACT, READER_SENTENCE_ANSWER_CHECKER)
+    writer: told(result ? PATH_OUTCOME_END_GAME_WRITER_PROMPT_CONTRACT : PATH_OUTCOME_WRITER_V2_PROMPT_CONTRACT, READER_SENTENCE_WRITING),
+    checker: told(result ? PATH_OUTCOME_END_GAME_CHECKER_PROMPT_CONTRACT : PATH_OUTCOME_CHECKER_PROMPT_CONTRACT, READER_SENTENCE_ANSWER_CHECKER)
   });
 }

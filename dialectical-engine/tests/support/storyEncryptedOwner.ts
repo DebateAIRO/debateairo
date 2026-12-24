@@ -71,13 +71,14 @@ function storyRunInput(input: {
   readonly sessionId: string;
   readonly maxModelAttempts: number;
   readonly language?: Readonly<{ tag: string; name: string }>;
+  readonly askContract?: StartRunInput["askContract"];
 }): StartRunInput {
   return {
     questionLine: input.questionLine,
     ...(input.language === undefined
       ? {}
       : { argumentLanguageTag: input.language.tag, argumentLanguageName: input.language.name }),
-    askContract: { audience: "story-test" },
+    askContract: input.askContract ?? { audience: "story-test" },
     principal: input.principal,
     sessionId: input.sessionId,
     callerScope: "ASKER",
@@ -100,14 +101,14 @@ function storyRunInput(input: {
 /**
  * `language` is the run's question language (core.run.argument_language_*); dev's default "und" when absent. `mark.digRun`: the run is a dig's,
  * marked so by the statement that creates it (0171), as the API creates every dig's run. `mark.planTier`: the plan the ask ran on
- * (core.run.plan_tier), as the API stores it; none when absent.
+ * (core.run.plan_tier), as the API stores it; none when absent. `mark.askContract`: the ask's stored terms, the test's own word when absent.
  */
 export function createEncryptedStoryRun(
   pool: Pool,
   owner: StoryEncryptedOwner,
   questionLine: string,
   language?: Readonly<{ tag: string; name: string }>,
-  mark: Readonly<{ digRun?: true; planTier?: "free" | "premium"; runId?: string; provisionPool?: Pool }> = {}
+  mark: Readonly<{ digRun?: true; planTier?: "free" | "premium"; runId?: string; provisionPool?: Pool; askContract?: StartRunInput["askContract"] }> = {}
 ): Promise<string> {
   return new RunRepository(pool, mark.provisionPool ?? pool).startRun({
     ...storyRunInput({
@@ -115,7 +116,8 @@ export function createEncryptedStoryRun(
       principal: { kind: "server", userId: owner.userId, ownerRef: owner.ownerRef },
       sessionId: owner.sessionId,
       maxModelAttempts: 10,
-      ...(language === undefined ? {} : { language })
+      ...(language === undefined ? {} : { language }),
+      ...(mark.askContract === undefined ? {} : { askContract: mark.askContract })
     }),
     ...(mark.digRun === true ? { digRun: true as const } : {}),
     ...(mark.planTier === undefined ? {} : { planTier: mark.planTier }),

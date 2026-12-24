@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { collectSnapshot, type RawExportRows, type RunContentItem, type RunRecordOpened } from "../../apps/api/src/data-export/snapshot.js";
 import { buildArchive } from "../../apps/api/src/data-export/archive.js";
 import { loadArchiveCatalog } from "../../apps/api/src/data-export/archive-catalog.js";
+import { SETTLED_ITEMS_FIXTURE, SETTLES_FIXTURE, SETTLES_MEMBERS } from "../support/branchesFixture.js";
 import { readZip } from "../support/zip-reader.js";
 import type { DebateEntry } from "../../apps/api/src/data-export/types.js";
 
@@ -92,6 +93,19 @@ describe("data export: digs under their debate", () => {
     });
     expect(dig1.records_content_status).toBe("READABLE");
     expect(debates.debates[0]!.digs![0]!.digs![0]!.dig).toMatchObject({ dug_from_reference: "dig-1", level: 2, places: ["path:d1"], mode: "THOROUGH" });
+  });
+
+  it("shows what a path rewritten in items settles as the pages do, never its points or what was not taken; a damaged one is left out", async () => {
+    const world = harness();
+    const text = { line: "Bake it slowly.", summary: "It holds.", fate: "HELD_UP" };
+    world.decrypt.openRunRecords.mockImplementation(async (_run: string, items: readonly RunContentItem[]) => items.map((item) => ({ opened: true as const,
+      value: item.carrier === "identity.path_rewrite" ? { text, settles: SETTLES_FIXTURE } : item.carrier === "identity.path_update" ? { text, settles: { items: "?" } }
+        : { opened: item.primaryKey } })));
+    const { debates } = await world.collect();
+    const dig1 = debates.debates[0]!.digs![0]!.dig!;
+    expect(dig1.path_rewrites[0]!.content).toEqual({ text, settled_items: SETTLED_ITEMS_FIXTURE });
+    expect(dig1.path_updates[0]!.content).toEqual({ text });
+    expect(JSON.stringify(debates)).not.toMatch(SETTLES_MEMBERS);
   });
 
   it("lists on the debate the main answer's versions its digs caused, its purpose lines, pauses, web plans and Free publication", async () => {

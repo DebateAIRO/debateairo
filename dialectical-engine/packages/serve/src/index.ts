@@ -51,7 +51,7 @@ import type { AnswerBranches, RunAnswerStep, RunPathProgress } from "@debateai/c
 import {
   endGameMembersOf, postgresBranchReadPorts, postgresEndGameReadPorts, postgresPathProgressReadPorts, readAnswerBranches,
   readAnswerStep as readAnswerStepOfRun, readRunPathProgress as readPathProgressOfRun,
-  webPathRootsOfBranches
+  settledItemsNow, webPathRootsOfBranches
 } from "./branches.js";
 import { projectModelAssignment, type PinnedRoleAssignmentRow } from "./model-assignment.js";
 import { judgesComparisonOf, judgesRecountApplies, servedPositionOf } from "./judges-comparison.js";
@@ -68,7 +68,7 @@ import {
 import {
   digSuggestionsOf, debateOpenNowOf,
   changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, ownWordsOf, pathHistoryOf, restsOnOf, serveDig, serveMainAnswer, servedVersionKeyOf,
-  servePathRewrites, storedVersionTextOf, storyPathLinesOf, turnsOnTheLine, storyPathPointsOf, type DebatePoints, type PathTrustSources, type RewriteTurn,
+  newestSettlesOf, servePathRewrites, storedVersionTextOf, storyPathLinesOf, turnsOnTheLine, storyPathPointsOf, type DebatePoints, type PathTrustSources, type RewriteTurn,
   type StoryPathPoints
 } from "./path-rewrites.js";
 import { inPathOrder, pathNodePlacesOf } from "./path-order.js";
@@ -3025,7 +3025,7 @@ export class ServeRepository {
     // publication's, the review catch-up's: neither shows them) and a legacy asker's read carry none.
     const ownReads = access.ownerRef === null || isRunContentLeaseHeld() ? null
       : { rewrites: await this.#readPathRewrites(row.run_id), main: await this.#readMainAnswerAndLines(row.run_id) };
-    const digModel = ownReads === null ? {} : { ...ownReads.rewrites, ...ownReads.main.served };
+    const digModel = ownReads === null ? {} : { ...ownReads.rewrites.served, ...ownReads.main.served };
     // W4-3 (0141): the AI's newest suggestions per path, read here for the same reason: each set is sealed under the run that paid for it.
     const pathSuggestions: PathSuggestionSets = access.ownerRef === null || isRunContentLeaseHeld() ? { sets: new Map(), failed: new Set() }
       : await this.#readPathSuggestions(row.run_id);
@@ -3071,7 +3071,8 @@ export class ServeRepository {
     ]);
     // V4 start step, Task 58 (Task 16's Answer.branches): a path debate's paths, each with its answer so far, opened under this lease; an
     // R22 debate reads its paths' ids only (none). Read inside a caller's lease too: the publication publishes them (Task 63).
-    const branches = await readAnswerBranches(postgresBranchReadPorts(this.pool), row.run_id, "ANSWER");
+    const firstBranches = await readAnswerBranches(postgresBranchReadPorts(this.pool), row.run_id, "ANSWER");
+    const branches = firstBranches === null || ownReads === null ? firstBranches : settledItemsNow(firstBranches, ownReads.rewrites.settles);
     const numbers = await this.pool.query<{
       value: number;
       number_kind: string;
@@ -4006,16 +4007,18 @@ export class ServeRepository {
     }
   }
 
-  async #readPathRewrites(runId: string): Promise<Pick<Answer, "path_rewrites" | "dig">> {
+  /** `settles`: what each rewritten path settles now, for the paths' cards (`settledItemsNow`); never served itself. */
+  async #readPathRewrites(runId: string): Promise<Readonly<{ served: Pick<Answer, "path_rewrites" | "dig">; settles: ReturnType<typeof newestSettlesOf> }>> {
+    const none = { served: {}, settles: newestSettlesOf([]) };
     const store = new PostgresDigModelRunnerRepository(this.pool);
     const tree = new PostgresTreeUpdateRunnerRepository(this.pool);
     const pickStore = new PostgresDigPicksRunnerRepository(this.pool);
     const read: PathRewritesRead | null = await store.readPathRewrites(runId);
-    if (read === null) return {};
+    if (read === null) return none;
     let ownPicks: DigPicksRead | null | undefined;
     if (read.paths.length === 0 && read.own === null) {
       ownPicks = await pickStore.read(runId);
-      if (ownPicks === null) return {};
+      if (ownPicks === null) return none;
     }
     const investigation = await new PostgresInvestigationRunnerRepository(this.pool).ofRun(runId);
     const members = investigation?.members ?? [];
@@ -4139,14 +4142,14 @@ export class ServeRepository {
               level: levelOf(runId), picks: kept.picks, rewrite });
           }
           await cipherOf(runId).assertLive();
-          return { ...(pathRewrites === null ? {} : { path_rewrites: pathRewrites }), ...(dig === null ? {} : { dig }) };
+          return { served: { ...(pathRewrites === null ? {} : { path_rewrites: pathRewrites }), ...(dig === null ? {} : { dig }) }, settles: newestSettlesOf(turns) };
         } finally {
           // One close closes every debate's prepared key (the lease is the outer one, released by it).
           await ciphers.get(scope[0]!)?.close();
         }
       });
     } catch (error) {
-      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return {};
+      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return none;
       throw error;
     }
   }

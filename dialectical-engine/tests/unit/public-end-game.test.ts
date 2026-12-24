@@ -5,7 +5,7 @@
 // page does not show: no structure, no settled line; the advice line outlives both a correction and the clean-up. Made-up data only.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  CorrectedEndGameSchema, EndGameSchema, NotebookSchema, PublicAdvicePieceSchema, PublicBranchesSchema, PublicDebateSchema, PublicEndGamePieceSchema,
+  AnswerSchema, CorrectedEndGameSchema, EndGameSchema, NotebookSchema, PublicAdvicePieceSchema, PublicBranchesSchema, PublicDebateSchema, PublicEndGamePieceSchema,
   endGamePlainTexts, publicAdvicePieceOf, publicNotebookOf, settledItemsOf, type Answer, type EndGame, type Notebook, type PathSettles, type PublicDebate, type SettledItem
 } from "@debateai/contract";
 import type { CryptoEnvelope } from "@debateai/crypto";
@@ -24,6 +24,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_END_GAME, publicPageAfterCorrection, seedPublicDebates, writtenReport } from "../../tools/v4-mock-api/public-seed.js";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
+import { SETTLED_ITEMS_FIXTURE, SETTLES_MEMBERS, settlingOutcomeFixture } from "../support/branchesFixture.js";
 import { PUBLIC_SETTLED, endGameAnswer, publicEndGame, textsOfEndGame } from "../support/public-end-game-fixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { buildApi, type AskApplication } from "@debateai/api";
@@ -118,6 +119,22 @@ describe("what goes public: the first text with the first structure, checked who
     expect(CHECKED_TEXT_PATHS.map((one) => one.path)).toEqual(expect.arrayContaining(["end_game.parts[].lines[].other", "end_game.set_aside[].what", "branches.paths[].settled",
       "end_game.corrected.answer[]", "end_game.corrected.details[]", "reports[].end_game.corrected.answer[]", "reports[].end_game.corrected.details[]"]));
     expect(new Set(CHECKED_TEXT_PATHS.map((one) => one.path)).size).toBe(CHECKED_TEXT_PATHS.length);
+  });
+
+  it("a path that settled its items goes public with those items, only as the page's check has read them; what one rests on or what was not taken is not built, and none is stored in the first copy", async () => {
+    const answer = recipe();
+    const settling = settlingOutcomeFixture();
+    const { settles: _settles, ...outcome } = settling;
+    const [first, ...others] = answer.branches!.paths;
+    const settled = AnswerSchema.parse({ ...answer, branches: { ...answer.branches!, paths: [{ ...first!, outcome, settled_items: SETTLED_ITEMS_FIXTURE }, ...others] } });
+    const built = await builtOf(settled);
+    expect(built.body.branches!.paths[0]!.settled).toBe(settling.settled);
+    expect(built.body.branches!.paths[0]!.settled_items).toEqual(SETTLED_ITEMS_FIXTURE);
+    const checked = new Set(extractCheckedText(built.body as unknown as PublicDebate).map((one) => one.text));
+    for (const text of SETTLED_ITEMS_FIXTURE.flatMap((one) => [one.text, ...(one.other === null ? [] : [one.other])])) expect(checked.has(text), text).toBe(true);
+    const stored = JSON.stringify(storedPublicCopyOf(await pageOf(settled)));
+    for (const text of [JSON.stringify(built.body), stored]) expect(text).not.toMatch(SETTLES_MEMBERS);
+    expect(stored).not.toContain("settled_items");
   });
 
   it("the stored first copy keeps today's members and bytes: no end game, no settled line, no advice line", async () => {

@@ -13,15 +13,16 @@ import {
   type AnswerUpdateFields, type StoryRoleMaker
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
+import { endsThisCopy } from "./engine-judging.js";
 import { closingRandomBytes, type InvestigationCloseInput } from "./investigation-close.js";
 import { investigationReportGuard, thisDigReserveBytes, withThisDig } from "./investigation-dossier.js";
 import { fitDossierToTokenLine, fitRewriteToTokenLine } from "./token-line.js";
 import {
-  dugPointOf, pathRewriteGuard, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
+  dugPointOf, endGameOf, pathRewriteGuard, settlesOfRewrite, type PathRewriteDigPath, type PathRewriteParentPath, type PathRewritePick
 } from "./path-rewrite-material.js";
 import {
   basisOf, contentOf, lineageRecord, owedSuggestionsOf, pathLineFrontOf, sourcedPointIdsOf, type PathLineBase, type PathRewriteContent, type PathRewriteDig,
-  type PathRewriteInFlight, type PathRewriteRoles, type StepLease
+  type PathRewriteInFlight, type PathRewriteRoles, type PathRewriteSources, type StepLease
 } from "./path-rewrite.js";
 import type { OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
@@ -78,7 +79,7 @@ export type PathClimbText = Readonly<{ line: string; summary: string | null; fat
 export { DIG_RESULT_RETRY, delayedDigs, failureIsDelayed, retriableOnOurSide, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 
 export { levelReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
-import { levelReallyChanged, newPathReallyChanged, pathReallyChanged, resultOfRewrite } from "./path-change.js";
+import { levelReallyChanged, newPathReallyChanged, pathReallyChanged, resultOfRewrite, type PathTextAfter } from "./path-change.js";
 
 /** A level's id: the same on every run of the same climb, so a second copy takes the same turn. */
 export function pathUpdateIdOf(digRunId: string, climbStep: number, attempt = 1): string {
@@ -156,10 +157,10 @@ export type TreeUpdatePorts = Readonly<{
   /** The dig as its rewrite reads it: the main question with its purpose lines, Free, the level. Null: no dig, nothing to climb. */
   digOf: (runId: string) => Promise<PathRewriteDig | null>;
   /** A dig's own first rewrite (0134), with its text when it is a finished one. */
-  ownRewriteOf: (digRunId: string) => Promise<Readonly<{ entry: PathRewriteEntry; text: Readonly<{ line: string; summary: string; fate: StoryFate }> | null }> | null>;
-  parentPathOf: (input: Readonly<{ parentRunId: string; positionRef: string; baseRewriteId: string | null; baseUpdateId?: string | null }>) => Promise<PathRewriteParentPath>;
-  /** The debate below: its picks and its own paths, each at its current text. Null: it has none stored. */
-  childOf: (runId: string) => Promise<ClimbChild | null>;
+  ownRewriteOf: (digRunId: string) => Promise<Readonly<{ entry: PathRewriteEntry; text: PathTextAfter | null }> | null>;
+  parentPathOf: PathRewriteSources["parentPathOf"];
+  /** The debate below: its picks and its own paths, each at its current text (`items`: with what each settles, for a marked dig). Null: it has none stored. */
+  childOf: (runId: string, items?: true) => Promise<ClimbChild | null>;
   sealUpdate: (digRunId: string, updateId: string, content: PathRewriteContent) => Promise<WebSealed>;
   sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent) => Promise<WebSealed>;
   /**
@@ -382,7 +383,7 @@ async function asksLeftBeside(alongside: Promise<unknown> | undefined): Promise<
   return typeof left?.nextAskAt === "number";
 }
 
-async function advanceFrom(settings: TreeUpdateSettings, digRunId: string, entry: PathRewriteEntry, text: Readonly<{ line: string; summary: string; fate: StoryFate }>,
+async function advanceFrom(settings: TreeUpdateSettings, digRunId: string, entry: PathRewriteEntry, text: PathTextAfter,
   rewriteId: string, lease: StepLease): Promise<TreeAdvance> {
   const start: ClimbStart = Object.freeze({ digRunId, debateRunId: entry.parent_run_id, positionRef: entry.position_ref,
     cause: Object.freeze({ kind: "PATH_REWRITE" as const, id: rewriteId }), step: 1 });
@@ -395,8 +396,11 @@ async function advanceFrom(settings: TreeUpdateSettings, digRunId: string, entry
   return climbFrom(settings, start, lease);
 }
 
-/** Whether the dig's own rewrite really changed its path: its text against the line's newest text before its turn. Null: unread. */
-async function rewriteChanged(settings: TreeUpdateSettings, entry: PathRewriteEntry, after: Readonly<{ line: string; summary: string; fate: StoryFate }>,
+/**
+ * Whether the dig's own rewrite really changed its path: its text against the line's newest text before its turn, a marked dig's against the text
+ * its writer read (`items`: the rows of the author's own page). Null: unread.
+ */
+async function rewriteChanged(settings: TreeUpdateSettings, entry: PathRewriteEntry, after: PathTextAfter,
   lease: StepLease): Promise<boolean | null> {
   const ports = settings.ports;
   const line = await ports.tree.readLine(entry.parent_run_id);
@@ -404,8 +408,11 @@ async function rewriteChanged(settings: TreeUpdateSettings, entry: PathRewriteEn
   const front = pathLineFrontOf(line, entry.position_ref, (candidate) => candidate.source === "PATH_REWRITE"
     && candidate.run_id.toLowerCase() === entry.run_id.toLowerCase());
   if (front === null) return null;
+  // A marked dig whose rewrite is a text only: its base may be a public dig's row, which its writer may not have read.
+  const inItems = after.settles !== undefined || (front.base?.kind === "PATH_UPDATE" && (await ports.digOf(entry.run_id))?.endGame !== undefined);
   const before = await ports.parentPathOf({ parentRunId: entry.parent_run_id, positionRef: entry.position_ref,
-    baseRewriteId: front.base?.kind === "PATH_REWRITE" ? front.base.id : null, baseUpdateId: front.base?.kind === "PATH_UPDATE" ? front.base.id : null });
+    baseRewriteId: front.base?.kind === "PATH_REWRITE" ? front.base.id : null, baseUpdateId: front.base?.kind === "PATH_UPDATE" ? front.base.id : null,
+    ...(inItems ? { items: true as const } : {}) });
   return pathReallyChanged(before, after);
 }
 
@@ -543,12 +550,13 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
       record = failedLevel(updateId, base, parent?.fate ?? "SET_ASIDE", "DIG_ROUND_UNREAD", null);
     } else if (sameBase) {
       const parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
-        baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null });
-      const text = version.applied.text;
+        baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null,
+        ...(input.dig.endGame === undefined ? {} : { items: true as const }) });
+      const { text, settles } = version.applied;
       // A judged row served not checked stays so: no AI checked the text this round is made of either (the one check still judges it).
       const notChecked = judged!.notChecked;
       record = Object.freeze({ updateId, basedOn: base, outcome: notChecked === null ? "READY" as const : "READY_WITH_RESERVATION" as const, failureCode: null,
-        changed: levelReallyChanged(parent, { line: text.line, summary: text.summary, fate: text.fate }), fateBefore: parent.fate, fateAfter: text.fate,
+        changed: levelReallyChanged(parent, { line: text.line, summary: text.summary, fate: text.fate, ...(settles === undefined ? {} : { settles }) }), fateBefore: parent.fate, fateAfter: text.fate,
         writerLineage: judged!.writerLineage, checkerLineage: notChecked === null ? judged!.checkerLineage : null, rounds: judged!.rounds, artifactRefs: judged!.artifactRefs,
         content: await ports.sealUpdate(input.digRunId, updateId, notChecked === null ? version.applied
           : Object.freeze({ ...version.applied, not_checked: true as const, not_checked_code: notChecked })),
@@ -749,6 +757,8 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
   onWritten: (written: ClimbLevelWritten) => void, attempt: DigStepAttempt = FIRST_ATTEMPT, levelAttempt = 1): Promise<PathUpdateRecord | Delayed> {
   const ports = settings.ports;
   const runId = level.digRunId;
+  // The end game, stage 2: a marked dig writes every level above its own rewrite in items too.
+  const asked = level.dig.endGame === undefined ? {} : { items: true as const };
   const since = await turnTakenAt(settings, level, updateId);
   const keptOr = (record: PathUpdateRecord): PathUpdateRecord | Delayed =>
     record.failureCode !== null && delayOrFinal(settings, record.failureCode, since, log, { runId, step: level.step }) === "DELAY"
@@ -756,14 +766,14 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
   let parent: PathRewriteParentPath;
   try {
     parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
-      baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null });
+      baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null, ...asked });
   } catch (error) {
     log("PATH_CLIMB_PARENT_UNREAD", { runId, step: level.step, code: codeOf(error) });
     return keptOr(failedLevel(updateId, base, "SET_ASIDE", "PATH_REWRITE_PARENT_UNREAD", null));
   }
   const failed = (code: string, written: PathRewriteWritten | null = null) => keptOr(failedLevel(updateId, base, parent.fate, code, written));
   try {
-    const child = await ports.childOf(level.below);
+    const child = await ports.childOf(level.below, asked.items);
     // Not stored yet (the dig's own step still saving it, or a stopped runner): a later try reads it. Stored with no path: nothing to write from, for good.
     if (child === null) return failed("PATH_REWRITE_INPUT_UNREAD");
     if (child.digPaths.length === 0) {
@@ -774,9 +784,10 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     // from, says what it settled and left open. A climb's level above is no dig: v3, its material as before.
     const own = level.cause === null;
     const digPaths = level.round?.digPaths ?? child.digPaths;
+    const inItems = endGameOf(level.dig, parent);
     const built = await fitRewriteToTokenLine({ question: level.dig.question, parent, picks: child.picks, digPaths,
-      ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef: level.positionRef, parent, picks: child.picks }),
-        ...(level.dig.digQuestion === undefined ? {} : { digQuestion: level.dig.digQuestion }) } : {}) }, settings.tokenCount, log);
+      ...(own ? { version: "v4" as const, dug: dugPointOf({ positionRef: level.positionRef, parent, picks: child.picks, ...inItems }),
+        ...(level.dig.digQuestion === undefined ? {} : { digQuestion: level.dig.digQuestion }) } : {}), ...inItems }, settings.tokenCount, log);
     if (built.kind === "TOO_LARGE") {
       log("PATH_CLIMB_MATERIAL_TOO_LARGE", { runId, step: level.step, bodyBytes: built.bodyBytes });
       return failed("PATH_REWRITE_MATERIAL_TOO_LARGE");
@@ -801,6 +812,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), family: "PATH_CLIMB",
       maxRounds: level.dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
       ...(own ? { version: "v4" as const } : {}),
+      ...(built.endGame === null ? {} : { endGame: { ...built.endGame, endsCopy: endsThisCopy } }),
       writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
       material: built.material, send, guard: pathRewriteGuard,
       writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, own ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE),
@@ -825,11 +837,14 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const served = written.rounds.find((round) => round.round === outcome.servedRound)!;
     // A v4 part the checker's reservation names was passed by no checker: it is left out.
     const body = own ? servedPathRewriteBody(outcome) : outcome.body;
+    const settles = built.endGame === null ? undefined : settlesOfRewrite(body, built.endGame.refs, inItems.endGame!.before,
+      (event, detail) => log(event, { runId, step: level.step, ...detail }));
+    const after = { ...body, ...(settles === undefined ? {} : { settles }) };
     // Decision 13: a public dig's own rewrite also seals its paths' points: what goes on the page beside it, for a later dig to read; and beside
     // them the sources they cite, so each code in their words names a listed page.
-    const drafted: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs)
-      : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, body),
-        basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, digPaths)) }),
+    const drafted: PathRewriteContent = level.cause !== null ? contentOf(body, built.pointIds, built.digPathRefs, undefined, settles)
+      : Object.freeze({ ...contentOf(body, built.pointIds, built.digPathRefs, { result: resultOfRewrite(parent, after),
+        basis: basisOf(body, built.pointIds, sourcedPointIdsOf(parent, digPaths)) }, settles),
         // A round of a re-opened dig keeps the points and sources of the version its owner sent (0250).
         public_points: level.round?.publicPoints ?? publicPointsOf(child.digPaths, await publicSourcesOf(ports, level.lease, level.below, child.digPaths,
           (event, detail) => log(event, { runId, step: level.step, ...detail })),
@@ -841,7 +856,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       whatChanged: content.what_changed, writer, send, log: (event: string, detail: Record<string, unknown>) => log(event, { runId, step: level.step, ...detail }) }));
     return Object.freeze({
       updateId, basedOn: base, outcome: outcome.outcome, failureCode: null,
-      changed: levelReallyChanged(parent, { line: body.line, summary: body.summary, fate: body.fate }),
+      changed: levelReallyChanged(parent, after),
       fateBefore: parent.fate, fateAfter: body.fate,
       writerLineage: lineageRecord(served.writer.lineage),
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),

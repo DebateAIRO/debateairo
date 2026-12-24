@@ -16,7 +16,7 @@ import { signBriefCandidatePaths, storedSetOf, verifyStartPathsAtAsk } from "../
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { scriptedShapeAnswers } from "./debate-shape-harness.js";
-import { laterStepContent } from "./gate-later-steps.js";
+import { laterStepContent, settlesOfLines } from "./gate-later-steps.js";
 import { PATHS_SETTINGS, materialOf, pathsShapeOf, pathsWebSettings, plannedSearchFor, readEveryPage, storedPathsOf } from "./paths-run-harness.js";
 import { FIVE_MAKER_REFS, OWNER_CALL_CONCURRENCY, type previewDebateHarness } from "./preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "./preview-gate-stubs.js";
@@ -163,7 +163,7 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
   /** Every path of the debate settles two amounts. */
   const SETTLED = Object.freeze(["Quay: 40 metres", "Lanes: 3"]);
   const settling = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_OUTCOME_WRITER" ? null
-    : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object, settled: SETTLED.join("\n") }) };
+    : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object, ...settlesOfLines(SETTLED) }) };
   /** Pages long enough, with amounts enough, to be an example of what was asked for; each its own. */
   const longPage = (text: string): string => {
     const opening = text.slice(0, text.indexOf("."));

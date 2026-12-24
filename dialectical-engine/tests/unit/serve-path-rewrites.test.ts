@@ -1,16 +1,18 @@
 // tests/unit/serve-path-rewrites.test.ts
 import { describe, expect, it } from "vitest";
 import type { Pool } from "pg";
-import { AnswerDigSchema, AnswerPathRewritesSchema, AnswerSchema, type Answer, type AnswerPathRewrites } from "@debateai/contract";
+import { AnswerBranchesSchema, AnswerDigSchema, AnswerPathRewritesSchema, AnswerSchema, type Answer, type AnswerPathRewrites } from "@debateai/contract";
 import { withRunContentLease, type PathRewriteEntry } from "@debateai/db";
 import {
-  changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, ownWordsOf, pathHistoryOf, pathRewriteIdOfDig, restsOnOf,
+  changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, newestSettlesOf, ownWordsOf, pathHistoryOf, pathRewriteIdOfDig, restsOnOf,
   rewriteTrustOf, serveDig, servePathRewrites, storyPathLinesOf, storyPathPointsOf, type DebatePoints, type PathTrustSources,
   type RewriteTurn, type StoredPathRewriteText
 } from "../../packages/serve/src/path-rewrites.js";
+import { settledItemsNow } from "../../packages/serve/src/branches.js";
 import { ServeRepository } from "../../packages/serve/src/index.js";
 import { pathRewriteIdOf } from "../../apps/runner/src/path-rewrite.js";
 import { buildPublicDebateBody } from "../../apps/api/src/publications.js";
+import { SETTLED_ITEMS_FIXTURE, SETTLES_FIXTURE, SETTLES_MEMBERS, branchFixture, branchesFixture } from "../support/branchesFixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 
 /**
@@ -355,6 +357,36 @@ describe("W4-8 · the rewritten path's trust words, worked out by code (Q-D3)", 
     expect([...storyPathPointsOf(body)]).toEqual([["n1", { positionRef: "n1", nodeRefs: ["n1", "n2"] }],
       ["n1#2", { positionRef: "n1", nodeRefs: ["n1", "n3"] }]]);
     expect(storyPathPointsOf(undefined).size).toBe(0);
+  });
+});
+
+/* ----------------------------------------------------------------- what a rewritten path settles now */
+
+describe("the end game, stage 2, Task 26b · what a path's card settles after a dig", () => {
+  const BRANCHES = branchesFixture([1, 2, 3].map((order) => branchFixture(order, { settled_items: [{ text: "Flour: 500 g", open: false, other: null }] })));
+  const now = (turns: readonly RewriteTurn[]) => settledItemsNow(BRANCHES, newestSettlesOf(turns));
+  const on = (n: number, extra: Partial<PathRewriteEntry> = {}) => entry(n, { position_ref: "b1", ...extra });
+  const writing = turn(on(3, { state: "WRITING", rewrite_id: null }));
+
+  it("the newest finished rewrite's items; a path no dig rewrote stays as it was, and a rewrite still writing or failed changes nothing", () => {
+    const settled = now([turn(on(1), text(1)), turn(on(2), { ...text(2), settles: SETTLES_FIXTURE }), writing, turn(on(4, { state: "FAILED", rewrite_id: null }))]);
+    expect(settled.paths[0]!.settled_items).toEqual(SETTLED_ITEMS_FIXTURE);
+    expect(settled.paths.slice(1)).toEqual(BRANCHES.paths.slice(1));
+    expect(now([writing])).toEqual(BRANCHES);
+    // The same members as before, the path's own answer so far among them, and nothing of what an item rests on or what was not taken.
+    expect(settled.paths[0]!.outcome).toEqual(BRANCHES.paths[0]!.outcome);
+    expect(AnswerBranchesSchema.parse(settled)).toEqual(settled);
+    expect(JSON.stringify(settled)).not.toMatch(SETTLES_MEMBERS);
+  });
+
+  it("a newest rewrite without items, or with damaged ones, shows none", () => {
+    for (const newest of [text(2), { ...text(2), settles: { items: "?" } }]) {
+      expect(now([turn(on(1), { ...text(1), settles: SETTLES_FIXTURE }), turn(on(2), newest)]).paths[0]).not.toHaveProperty("settled_items");
+    }
+  });
+
+  it("the served rewrites themselves are the same with items and without", () => {
+    expect(serve([turn(entry(1), { ...text(1), settles: SETTLES_FIXTURE })])).toEqual(serve([turn(entry(1), text(1))]));
   });
 });
 

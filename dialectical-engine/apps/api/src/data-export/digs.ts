@@ -1,3 +1,4 @@
+import { PathSettlesSchema, settledItemsOf } from "@debateai/contract";
 import type { DebateEntry, DigFacts, DigsOnPublicDebate, DigsWhoseDebateIsGone, Row } from "./types.js";
 import type { ExportDecryptors, OwnerViewPort, RawExportRows } from "./snapshot.js";
 import { DataExportBuildError, project, row, rows, string, type RawRow } from "./raw-rows.js";
@@ -148,6 +149,17 @@ class Seals {
   }
 }
 
+/**
+ * An opened record as the person gets it. What a path rewritten in items settles (`settles`) stands as the pages show it, the items' texts
+ * (`settled_items`), never with the points an item rests on or the AIs' own list of what was not taken.
+ */
+function contentShown(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || !("settles" in value)) return value;
+  const { settles, ...rest } = value;
+  const read = PathSettlesSchema.safeParse(settles);
+  return read.success ? { ...rest, settled_items: settledItemsOf(read.data) } : rest;
+}
+
 /** Every record kept of one debate or dig, by the reference it is exported under. */
 type Bucket = {
   levels: RawRow[]; rewrites: RawRow[]; pauses: RawRow[]; webPlans: RawRow[]; pickSets: RawRow[]; inputs: RawRow[];
@@ -285,7 +297,7 @@ export async function arrangeDigs(input: {
   for (const source of updates.path_updates) madeBy.set(string(source.update_id), ref(source.run_id));
 
   const sealed = (source: RawRow, columns: readonly string[], ...drop: string[]): Row =>
-    ({ ...without(project(source, columns), "content", ...drop), content: seals.content(source) });
+    ({ ...without(project(source, columns), "content", ...drop), content: contentShown(seals.content(source)) });
   const isDig = (found: Bucket): boolean => found.parents.length > 0 || found.foreignParent || found.contributions.length > 0 || found.heldDig !== null
     || found.stray !== null
     || found.levels.some((level) => typeof level.dig_level === "number" && level.dig_level > 0);
