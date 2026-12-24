@@ -768,4 +768,26 @@ describe("the report of a debate that asks for a thing (the end game, stage 1, T
     expect(await results().readReportEndGames(root)).toEqual(new Map());
     expect((await runs.servedAnswer(root)).composed_text).toEqual(before.composed_text);
   }, 1_800_000);
+
+  // A debate started while the settings have the end game off is today's debate for good, whatever the person asked for and whatever comes later.
+  it("a debate that asked for a thing under settings with the end game off: a dig and a report ask no gate for any of its calls, and nothing of one is stored, served or said", async () => {
+    const endGameCalls = (requests: readonly GateRecord[]) => requests.map((request) => request.kind).filter((kind) => kind.startsWith("END_GAME_"));
+    const lines = { ...runs.RESULT_LINES, harm: true } as PurposeLines;
+    const parent = await runs.runOnFive("v2-report-end-game-off", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), purposeLines: lines });
+    const root = parent.debate.runId;
+    const investigationId = await opened(root);
+    const dig = await runs.cardDigOf(root, "v2-report-end-game-off-dig", () => null);
+    // The dig did change the answer, in the ordinary way: the main answer's update, never the whole answer written again.
+    expect(await runs.versionsOf(root)).toHaveLength(1);
+    expect((await runs.updateCalls(dig.debate.runId)).map((call) => call.call_site_key).filter((key) => !key.startsWith("ANSWER_UPDATE:"))).toEqual([]);
+    expect([endGameCalls(parent.gates.requests), endGameCalls(dig.gates.requests)]).toEqual([[], []]);
+    expect((await database.pool.query("SELECT 1 FROM core.path_result_part WHERE run_id = ANY($1::uuid[])", [[root, dig.debate.runId]])).rows).toEqual([]);
+    await closeAgain(investigationId);
+    const report = await writeReport(root, investigationId);
+    expect(askedFor(report).every((told) => told === undefined)).toBe(true);
+    const [version] = await reportsOf(root);
+    expect(version).toMatchObject({ state: "READY" });
+    const served = await runs.servedAnswer(root);
+    for (const member of ["end_game", "advice_line"]) for (const said of [version, served]) expect(said).not.toHaveProperty(member);
+  }, 2_400_000);
 });

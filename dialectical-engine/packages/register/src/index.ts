@@ -1433,6 +1433,9 @@ export {
   // The end game: its attackers per plan, the owner's switch and who writes one.
   END_GAME_ATTACKERS_START,
   withEndGamePolicy,
+  endGamePolicyFor,
+  END_GAME_CHOICES,
+  type EndGameChoice,
   askWritesEndGame,
   policyWritesEndGame,
   endGameAttackersOf
