@@ -100,10 +100,13 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
   it("the API's read: one query, none for an answer with no version; a read that fails marks every version, the cautious way", async () => {
     const answer = { run_ref: "run-1", main_answer: main } as unknown as Answer;
     const asked: unknown[] = [];
-    const rows = [{ answer_seq: 1, trigger_run_id: "dig-several", owned: true, one_company: false },
-      { answer_seq: 2, trigger_run_id: "dig-one", owned: true, one_company: true }];
-    const read = await withMainAnswerCompanies({ query: async (...args: unknown[]) => { asked.push(args); return { rows }; } } as never, "run-1", OWNER, answer);
-    expect(asked).toHaveLength(1);
+    const rows = [{ answer_seq: 1, update_id: "update-1", trigger_run_id: "dig-several", owned: true, one_company: false },
+      { answer_seq: 2, update_id: "update-2", trigger_run_id: "dig-one", owned: true, one_company: true }];
+    const read = await withMainAnswerCompanies({ query: async (...args: unknown[]) => { asked.push(args); return { rows: asked.length === 1 ? rows : [] }; } } as never, "run-1", OWNER, answer);
+    // One more for the one-company version alone: who checked it.
+    expect(asked).toHaveLength(2);
+    expect((asked[1] as unknown[])[1]).toEqual([["update-2"], ["dig-one"]]);
+    expect(read?.main_answer?.current).not.toHaveProperty("other_company_checked");
     // Keyed to the reader: only a trigger run the reader owns gives its yes.
     expect(asked[0]).toEqual([expect.stringContaining("core.run_is_owned_by(run.run_id, $2::uuid, $3)"), ["run-1", OWNER.ownerRef, null]]);
     expect(read?.main_answer?.history.map((each) => each.one_company)).toEqual([undefined, true]);
@@ -116,22 +119,25 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
 
   it("a version another account's dig wrote: one more read, only then, asking only that run's yes or no; its failure marks that version alone", async () => {
     const answer = { run_ref: "run-1", main_answer: main } as unknown as Answer;
-    const versions = [{ answer_seq: 1, trigger_run_id: "dig-own", owned: true, one_company: false },
-      { answer_seq: 2, trigger_run_id: "dig-visitor", owned: false, one_company: false }];
+    const versions = [{ answer_seq: 1, update_id: "update-1", trigger_run_id: "dig-own", owned: true, one_company: false },
+      { answer_seq: 2, update_id: "update-2", trigger_run_id: "dig-visitor", owned: false, one_company: false }];
     const pool = (second: () => Promise<{ rows: unknown[] }>) => {
       const asked: unknown[][] = [];
-      return { asked, pool: { query: async (...args: unknown[]) => { asked.push(args); return asked.length === 1 ? { rows: versions } : second(); } } as never };
+      return { asked, pool: { query: async (...args: unknown[]) => { asked.push(args); return asked.length === 1 ? { rows: versions } : asked.length === 2 ? second() : { rows: [] }; } } as never };
     };
     const yes = pool(async () => ({ rows: [{ run_id: "dig-visitor" }] }));
     const read = await withMainAnswerCompanies(yes.pool, "run-1", OWNER, answer);
     expect(read?.main_answer?.history.map((each) => each.one_company)).toEqual([undefined, true]);
-    expect(yes.asked).toHaveLength(2);
+    // Of a visitor's one-company dig, one more: who checked its version.
+    expect(yes.asked).toHaveLength(3);
+    expect(yes.asked[2]![1]).toEqual([["update-2"], ["dig-visitor"]]);
     // The second read names the other account's run alone, from the versions' own rows, and returns ids only.
     expect([String(yes.asked[1]![0]).replace(/\s+/gu, " "), yes.asked[1]![1]]).toEqual([
       "SELECT lower(run.run_id::text) AS run_id FROM core.run AS run WHERE run.run_id = ANY($1::uuid[]) AND run.envelope_basis->'one_company' = 'true'::jsonb",
       [["dig-visitor"]]]);
     const no = pool(async () => ({ rows: [] }));
     expect((await withMainAnswerCompanies(no.pool, "run-1", OWNER, answer))?.main_answer?.history.map((each) => each.one_company)).toEqual([undefined, undefined]);
+    expect(no.asked).toHaveLength(2);
     const down = pool(async () => { throw new Error("down"); });
     expect((await withMainAnswerCompanies(down.pool, "run-1", OWNER, answer))?.main_answer?.history.map((each) => each.one_company)).toEqual([undefined, true]);
     // Every trigger run the reader's own: no second read.
@@ -139,6 +145,29 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
     await withMainAnswerCompanies({ query: async (...args: unknown[]) => { ownAsked.push(args); return { rows: [versions[0]] }; } } as never, "run-1", OWNER,
       { run_ref: "run-1", main_answer: { ...main, history: [main.history[0]!], current: main.history[0]! } } as unknown as Answer);
     expect(ownAsked).toHaveLength(1);
+  });
+
+  it("a one-company version another company's AI checked says so, the reader's own and a visitor's; what cannot be read keeps the cautious words", async () => {
+    const answer = { run_ref: "run-1", main_answer: main } as unknown as Answer;
+    const versions = [{ answer_seq: 1, update_id: "update-1", trigger_run_id: "dig-own", owned: true, one_company: true },
+      { answer_seq: 2, update_id: "update-2", trigger_run_id: "dig-visitor", owned: false, one_company: false }];
+    const read = async (checked: (ids: readonly string[]) => readonly string[]) => (await withMainAnswerCompanies({ query: async (sql: string, values: unknown[]) =>
+      sql.includes("version->>'answer_seq'") ? { rows: versions } : sql.includes("unnest($1::text[]")
+        ? { rows: checked(values[0] as string[]).map((update_id) => ({ update_id })) } : { rows: [{ run_id: "dig-visitor" }] } } as never, "run-1", OWNER, answer))!.main_answer!;
+    const saysOf = (read: { history: readonly { one_company?: true | undefined; other_company_checked?: true | undefined }[] }) =>
+      read.history.map((each) => [each.one_company, each.other_company_checked]);
+    const all = await read((ids) => ids);
+    expect(saysOf(all)).toEqual([[true, true], [true, true]]);
+    expect(all.current).toMatchObject({ version: 2, one_company: true, other_company_checked: true });
+    expect(saysOf(await read((ids) => ids.filter((id) => id === "update-1")))).toEqual([[true, true], [true, undefined]]);
+    expect(saysOf(await read(() => { throw new Error("down"); }))).toEqual([[true, undefined], [true, undefined]]);
+  });
+
+  it("the public page's copy keeps it beside `one_company`, and never without it", () => {
+    const shown = (extra: Record<string, unknown>) => page([update(1, null, answer(extra))]).debate.main_answer_update;
+    expect(shown({ one_company: true, other_company_checked: true })).toMatchObject({ one_company: true, other_company_checked: true });
+    expect(shown({ one_company: true })).not.toHaveProperty("other_company_checked");
+    expect(shown({ other_company_checked: true })).not.toHaveProperty("other_company_checked");
   });
 
   it("whose dig wrote each version: the reader's own or a visitor's, the current one too, in the same one query; nobody is named when it cannot be told", async () => {

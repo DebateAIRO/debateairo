@@ -1376,6 +1376,11 @@ export const MainAnswerVersionSchema = z.object({
    */
   one_company: z.literal(true).optional(),
   /**
+   * Beside `one_company`: an AI of another company, reachable again when this version was written, checked it (the last answered check of
+   * it, read at each read). Absent: the writers' own company checked it, or a server older than it.
+   */
+  other_company_checked: z.literal(true).optional(),
+  /**
    * Whose dig this version was written after, to the debate's own reader: their own, or a visitor's on its public page. Read at each read,
    * never stored. Last and optional: absent when it cannot be told (the digger's account is gone, or the read failed), and then nobody is named.
    */
@@ -1870,7 +1875,9 @@ export const PublicMainAnswerSchema = z.object({
    * This version was written and checked by the AIs of one company: the dig whose change made it ran on one company (its own receipt's
    * `one_company` member, kept with its copy). Last and optional: absent on every other version, and on a page read before it.
    */
-  one_company: z.literal(true).optional()
+  one_company: z.literal(true).optional(),
+  /** Beside `one_company`: an AI of another company, reachable again when this version was written, checked it (kept with its copy). */
+  other_company_checked: z.literal(true).optional()
 }).strict();
 export type PublicMainAnswer = z.infer<typeof PublicMainAnswerSchema>;
 

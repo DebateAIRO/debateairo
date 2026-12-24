@@ -632,7 +632,10 @@ export function previewDebateHarness(input: Readonly<{
     const fixture = fixtureSettings();
     // V4 start step, Task 55, as main.ts: the path rewrite over the configured members, on the runner's own pool.
     const pathRewrite = options.pathRewrite !== true ? undefined : composePathRewrite({ pool: own, targets: TARGETS,
-      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined) });
+      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined),
+      // As main.ts: the steps after a one-company dig look for the companies missing at its Start too.
+      ...(options.oneCompanyOtherCheckers === undefined || options.returningCompanies === undefined ? {}
+        : { returned: { companies: options.returningCompanies, checkers: options.oneCompanyOtherCheckers } }) });
     if (options.pathRewrite === true && pathRewrite === undefined) throw new Error("test: the targets hold no Haiku or no GLM for the path rewrite");
     const runner = new WalkingSkeletonRunner(own, topology.primary.provider, {
       ...fixture,

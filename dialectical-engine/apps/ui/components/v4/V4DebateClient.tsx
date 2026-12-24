@@ -173,7 +173,7 @@ import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { useDigProgress } from "@/lib/v4/useDigProgress";
 import { useDigsBelow, type DigsBelowReads } from "@/lib/v4/useDigsBelow";
 import { useRunCallsFollow } from "@/lib/v4/runCalls";
-import { companyLineKey, companyStateOf, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
+import { answerStateOf, companyLineKey, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
 import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
 import { useLeaveLinkGuard, useTypedWords } from "@/lib/v4/useLeaveGuard";
 import { useWordsKept } from "@/lib/v4/wordsInBoxes";
@@ -2645,7 +2645,7 @@ function V4Debate({
             />
             {oneCompany || view.answerOneCompany === true
               ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog,
-                companyLineKey(companyStateOf(true, oneCompany && (served?.answer.main_answer?.current ?? null) === null ? otherChecked : undefined), "ANSWER")!)}</p> : null}
+                companyLineKey(answerStateOf(served?.answer.main_answer?.current, otherChecked), "ANSWER")!)}</p> : null}
           </>
         )}
       />

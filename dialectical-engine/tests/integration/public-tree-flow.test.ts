@@ -822,7 +822,11 @@ describe("a stranger's dig on a public debate", () => {
     } } as unknown as Pool;
     const marked = await withMainAnswerCompanies(counted, debate.root, ownership, plain);
     expect(marked?.main_answer?.current).toMatchObject({ one_company: true });
-    expect(statements).toHaveLength(2);
+    // And one more for that dig's versions alone: whether another company's AI checked them (none did).
+    expect(statements).toHaveLength(3);
+    expect((statements[2]!.values as string[][])[1]!.every((run) => run === dansDig)).toBe(true);
+    expect(statements[2]!.rows).toEqual([]);
+    expect(marked?.main_answer?.current).not.toHaveProperty("other_company_checked");
     expect(statements[1]!.values).toEqual([expect.arrayContaining([evesDig, dansDig])]);
     expect((statements[1]!.values as string[][])[0]).toHaveLength(2);
     expect(statements[1]!.rows).toEqual([{ run_id: dansDig }]);

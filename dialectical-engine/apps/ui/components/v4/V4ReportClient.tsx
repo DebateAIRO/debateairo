@@ -1775,6 +1775,7 @@ function ReportArea({ runId, investigation, mainAnswers, runningDig, webNote, pu
             question={question} mapHref={mapHref} locale={locale} language={language} catalog={catalog} oneCompany={oneCompany} otherChecked={otherChecked} points={points}
             // The main answer this version covered (the one that stood when it was written) was one company's: its word capped, with the note.
             answerOneCompany={!oneCompany && mainAnswerOneCompany(mainAnswerVersionAt(mainAnswers, finished.written_at))}
+            answerOtherChecked={mainAnswerVersionAt(mainAnswers, finished.written_at)?.other_company_checked === true}
             versions={phone ? versions : null}
             actions={actsRow(take !== null && finished.report_version === current)}
             // The totals are those of now, so only the current version carries them: an earlier one was written with fewer digs.
@@ -2113,7 +2114,7 @@ function versionCounts(version: FinishedReportVersion): PointCounts | null {
  * drawn by what it holds itself: one read can hold a full one beside a corrected one.
  */
 export function ReportVersion({ version: given, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null,
-  totals = null, byline = null, publicWords, oneCompany = false, otherChecked, points = [], answerOneCompany = false }: Readonly<{
+  totals = null, byline = null, publicWords, oneCompany = false, otherChecked, points = [], answerOneCompany = false, answerOtherChecked = false }: Readonly<{
   version: FinishedReportVersion;
   /** Under the version line: who wrote it (a public report names its writer only as a reference). */
   byline?: ReactNode;
@@ -2148,6 +2149,8 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
    * word the count of the points never speaks for that answer (it could say "Sure."): the cover draws the shades and no sentence.
    */
   answerOneCompany?: boolean;
+  /** With `answerOneCompany`: an AI of another company checked that main answer. */
+  answerOtherChecked?: boolean;
 }>) {
   // A one-company debate's version: its paths' own words withheld as on its map (lib/v4/trust.ts), whatever the stored version says.
   const version: FinishedReportVersion = oneCompany && given.paths !== undefined ? { ...given, paths: oneCompanyReportPaths(given.paths) } : given;
@@ -2219,7 +2222,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
                 {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, companyLineKey(companyStateOf(true,
                   otherCheckedOnReport([...points, ...(version.paths ?? []).flatMap((path) => path.points ?? [])], otherChecked)), "HEAD_DONE")!)}</p> : null}
-                {answerOneCompany ? <p className="sm" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
+                {answerOneCompany ? <p className="sm" data-one-company-trust="">{t(catalog, companyLineKey(answerOtherChecked ? "JOINED_ANSWER" : "ONE", "ANSWER")!)}</p> : null}
                 {sure === null ? null : (
                   <>
                     {/* Quiet: the same bar without its line; the shades are hidden from a screen reader, so nothing stands in for it. */}

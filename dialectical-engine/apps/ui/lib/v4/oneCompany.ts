@@ -25,6 +25,17 @@ export function companyStateOf(oneCompany: boolean | undefined, otherChecked?: O
   return otherChecked === undefined ? "ONE" : otherChecked === "ANSWER" ? "JOINED_ANSWER" : "JOINED";
 }
 
+/** A main-answer version as a read serves it, as far as it says which companies' AIs wrote and checked it. */
+export type AnswerCompanies = Readonly<{ one_company?: true | undefined; other_company_checked?: true | undefined }>;
+
+/**
+ * The state of the main answer that stands: of the version a dig wrote (`version`), what that version says; of the first answer (none), what
+ * the debate's read says another company's AIs checked. Asked only where the answer carries a one-company note.
+ */
+export function answerStateOf(version: AnswerCompanies | null | undefined, otherChecked: OtherCompanyChecked | undefined): CompanyState {
+  return version === null || version === undefined ? companyStateOf(true, otherChecked) : companyStateOf(true, version.other_company_checked === true ? "ANSWER" : undefined);
+}
+
 /** Where such a line stands: the top of a running or a finished debate, over a report's words, the report's PDF, beside the answer's word. */
 export type CompanyLinePlace = "HEAD_RUNNING" | "HEAD_DONE" | "REPORT_WORDS" | "PDF" | "ANSWER";
 

@@ -376,6 +376,35 @@ describe("when an AI last answered, for every debate of the runner", () => {
   });
 });
 
+describe("a step after the run", () => {
+  it("has a watch of its own beside the run's, by the name it is known as: either's end or drop-out is not the other's", async () => {
+    const w = world({ lineUp: [OWN.model, ALPHA.model] });
+    w.answers.set("alpha", "UP");
+    const run = w.pickup();
+    const step = w.pickup({ knownAs: "step" });
+    await settle();
+    const now = (name: string) => refs(w.companies.reachableIn(name, () => START - 1));
+    expect([now(RUN), now("step")]).toEqual([["alpha"], ["alpha"]]);
+    w.companies.droppedOut("step", "alpha");
+    expect([now(RUN), now("step")]).toEqual([["alpha"], []]);
+    step.ended();
+    expect(now(RUN)).toEqual(["alpha"]);
+    run.ended();
+    expect(now(RUN)).toEqual([]);
+  });
+
+  it("can wait for its first look: over once every AI asked answered, at once when there is nobody to look for", async () => {
+    const w = world({ lineUp: [OWN.model, ALPHA.model] });
+    w.answers.set("alpha", "UP");
+    const watch = w.pickup();
+    await watch.firstLook;
+    expect(refs(watch.reachableNow())).toEqual(["alpha"]);
+    await w.pickup({ envelopeBasis: receipt(false) }).firstLook;
+    w.failReads(true);
+    await w.pickup({ knownAs: "unread" }).firstLook;
+  });
+});
+
 describe("the debate never waits and never fails for a look", () => {
   it("an AI that never answers is not back, is not asked twice, and holds up no other", async () => {
     const w = world();

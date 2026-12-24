@@ -150,6 +150,7 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
           // An earlier version, or one the page cannot place, keeps its words (the page knows only the newest main answer's fact).
           answerOneCompany={debate.one_company !== true && mainAnswerOneCompany(debate.main_answer_update)
             && Date.parse(shown.written_at) >= Date.parse(debate.main_answer_update!.updated_at)}
+          answerOtherChecked={debate.main_answer_update?.other_company_checked === true}
           // A path card opens the debate's map, on its public page.
           mapHref={`${debateHref}?view=map`} locale={locale} language={language} catalog={catalog} publicWords={publicCatalog}
           byline={(

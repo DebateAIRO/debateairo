@@ -1,8 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { receiptIsOneCompany } from "@debateai/budget";
-import type { Pool } from "@debateai/db";
+import type { DiscoveredPanelMember, Pool } from "@debateai/db";
 import type { ProviderGateway } from "@debateai/providers";
-import type { StoryBackupCandidate, StoryBackupMaker, StoryRoleMaker } from "@debateai/story";
+import type { StoryBackupCandidate, StoryBackupMaker, StoryCheckerBackups, StoryRoleMaker } from "@debateai/story";
+import { neverAsked, notAskedAsFailed, type OtherCompanyCheckers } from "./other-company-checkers.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
+import type { ReturningCompanies } from "./returning-companies.js";
+import type { ReplayBook } from "./run-replay.js";
 import type { RunnerSettingsCache, RunSettingsVersions } from "./run-settings.js";
 import { oneCompanyFinalSeatsOf } from "./shape-seats.js";
 
@@ -76,6 +80,8 @@ export function configuredStepRoles(input: Readonly<{
   seatedModelsOf?: RunSeatedModels;
   /** The runner's pool, to read a run's receipt and panel for its one-company seats (`oneCompanyOf`). Absent: none, today's roles. */
   pool?: Pick<Pool, "query">;
+  /** Whether another company's AIs can be reached again, for a one-company run's checks (`returnedForSteps`). Absent: nobody looks. */
+  returned?: ReturnedForSteps;
 }>): PathRewriteRoles {
   const members = Object.freeze([...input.members]);
   const modelOf: ReadonlyMap<string, string> = new Map(input.targets.map((target) => [target.providerRef, target.model] as const));
@@ -90,7 +96,8 @@ export function configuredStepRoles(input: Readonly<{
     ...(seatedModelsOf === undefined ? {} : {
       backupCandidatesOf: (runId: string, free: boolean) => seatedBackupCandidates(members, modelOf, seatedModelsOf(runId, free))
     }),
-    ...(input.pool === undefined ? {} : { oneCompanyOf: oneCompanySeatsReader(input.pool, members) })
+    ...(input.pool === undefined ? {} : { oneCompanyOf: oneCompanySeatsReader(input.pool, members) }),
+    ...(input.pool === undefined || input.returned === undefined ? {} : { returnedFor: returnedReader(input.pool, members, input.returned) })
   });
 }
 
@@ -105,7 +112,46 @@ export type OneCompanyStepSeats = Readonly<{
   writer: StoryRoleMaker | null;
   checker: StoryRoleMaker | null;
   members: readonly StoryBackupCandidate[];
+  /** Who takes the check over when `checker` fails, in the order they are asked: a step of a run whose own story had such a list. Absent: nobody. */
+  nextCheckers?: readonly StoryBackupCandidate[];
 }>;
+
+/** The runner's one noticing of returned companies and its one book of how their AIs are asked; both are the debates' own. */
+export type ReturnedForSteps = Readonly<{ companies: Pick<ReturningCompanies, "pickup">; checkers: Pick<OtherCompanyCheckers, "askableNow" | "guarded"> }>;
+/** The AIs of other companies that can check one step now, first asked first; `over` once the step has no more checks. */
+export type ReturnedCheckers = Readonly<{ checkers: readonly StoryBackupCandidate[]; over: () => void }>;
+const NOBODY_BACK: ReturnedCheckers = Object.freeze({ checkers: Object.freeze([]), over: () => undefined });
+
+/**
+ * How long a step waits to learn whether another company is back. A probe is one word, answered within seconds or refused at once; a
+ * vendor that leaves it hanging does not hold the step, which its own company then checks.
+ */
+export const RETURNED_LOOK_WAIT_MS = 30_000;
+
+/**
+ * Who of another company can check a step done after its run ended. Each step is a pickup of its own: one look, waited for at most
+ * `RETURNED_LOOK_WAIT_MS`, that reads the site's records first, so steps close to each other share one probe. The calls go through the
+ * debates' own book, one send each. A look that fails costs the step nothing.
+ */
+function returnedReader(pool: Pick<Pool, "query">, members: readonly ConfiguredMember[], returned: ReturnedForSteps) {
+  return async (runId: string): Promise<ReturnedCheckers> => {
+    const row = await pool.query<{ basis: unknown; panel: unknown }>(
+      "SELECT envelope_basis AS basis, discovered_panel AS panel FROM core.run WHERE run_id = $1", [runId]).then((read) => read.rows[0], () => undefined);
+    if (row === undefined || !receiptIsOneCompany(row.basis) || !Array.isArray(row.panel)) return NOBODY_BACK;
+    const step = `${runId}:${randomUUID()}`;
+    const watch = returned.companies.pickup({ runId, knownAs: step, envelopeBasis: row.basis, panel: row.panel as readonly Pick<DiscoveredPanelMember, "maker">[] });
+    let waited: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([watch.firstLook, new Promise<void>((resolve) => { waited = setTimeout(resolve, RETURNED_LOOK_WAIT_MS); })]);
+    clearTimeout(waited);
+    const checkers = returned.checkers.askableNow(step).flatMap((ai) => {
+      const member = members.find((candidate) => candidate.providerRef === ai.providerRef);
+      return member === undefined ? [] : [Object.freeze({ providerRef: member.providerRef, maker: member.maker,
+        provider: notAskedAsFailed(returned.checkers.guarded(step, member.providerRef, member.provider)) })];
+    });
+    if (checkers.length === 0) watch.ended();
+    return checkers.length === 0 ? NOBODY_BACK : Object.freeze({ checkers: Object.freeze(checkers), over: () => { watch.ended(); } });
+  };
+}
 
 function oneCompanySeatsReader(pool: Pick<Pool, "query">, members: readonly ConfiguredMember[]) {
   return async (runId: string): Promise<OneCompanyStepSeats | null> => {
@@ -128,7 +174,7 @@ function oneCompanySeatsReader(pool: Pick<Pool, "query">, members: readonly Conf
 /**
  * Who writes, checks and stands in at one run's final step (a report, a dig's rewrite, a climb's level, a main-answer update). A run
  * admitted on the AIs of one company keeps to that company (`oneCompanyOf`): its own writer and checker, backup writers of the company
- * (any but the writer and the checker), and no backup checker. Every other run: the named writer and checker (`writerRef`,
+ * (any but the writer and the checker), and no backup checker beyond `nextCheckers`. Every other run: the named writer and checker (`writerRef`,
  * `checkerRef`) and today's backups. `writer` or `checker` null: the step's role is unavailable, as before.
  */
 export async function finalStepSeatsOf(roles: PathRewriteRoles, runId: string, free: boolean, writerRef: string, checkerRef: string): Promise<Readonly<{
@@ -136,17 +182,59 @@ export async function finalStepSeatsOf(roles: PathRewriteRoles, runId: string, f
   checker: StoryRoleMaker | null;
   backupCandidates: readonly StoryBackupCandidate[];
   backupMakers: readonly StoryBackupMaker[] | undefined;
-  /** Spread into the write: a one-company run's same-company backup writers and its empty list of backup checkers; nothing otherwise. */
-  oneCompany: Readonly<{ backupSameCompany?: true; checkerBackups?: Readonly<{ candidates: readonly StoryBackupCandidate[] }> }>;
+  /** Spread into the write: a one-company run's same-company backup writers and its own list of backup checkers; nothing otherwise. */
+  oneCompany: Readonly<{ backupSameCompany?: true; checkerBackups?: StoryCheckerBackups }>;
 }>> {
   const own = roles.oneCompanyOf === undefined ? null : await roles.oneCompanyOf(runId);
   if (own !== null) {
     return Object.freeze({ writer: own.writer, checker: own.checker, backupCandidates: own.members,
       backupMakers: Object.freeze(own.members.map((member) => Object.freeze({ providerRef: member.providerRef, maker: member.maker }))),
-      oneCompany: Object.freeze({ backupSameCompany: true as const, checkerBackups: Object.freeze({ candidates: Object.freeze([]) }) }) });
+      oneCompany: Object.freeze({ backupSameCompany: true as const, checkerBackups: ownListOf(own.nextCheckers ?? []) }) });
   }
   return Object.freeze({ writer: roles.resolveProvider?.(writerRef) ?? null, checker: roles.resolveProvider?.(checkerRef) ?? null,
     backupCandidates: backupCandidatesOfRun(roles, runId, free), backupMakers: roles.backupMakers, oneCompany: Object.freeze({}) });
+}
+
+/** A one-company step's backup checkers: its own list, asked in its order. */
+const ownListOf = (candidates: readonly StoryBackupCandidate[]): StoryCheckerBackups => candidates.length === 0
+  ? Object.freeze({ candidates: Object.freeze([]) }) : Object.freeze({ candidates: Object.freeze([...candidates]), sameCompany: true as const });
+
+/** A check's call site, whichever of these steps it is of, a backup checker's included. */
+const STEP_CHECK_SITE = /:(?:CHECKER|ANSWER_CHECK|STORY_CHECK):/u;
+
+export type CheckedStepSeats = Awaited<ReturnType<typeof finalStepSeatsOf>> & Readonly<{
+  /** The seats once the step's earlier answers are read: who already answered a check of it comes first, its answers being on record. */
+  resumedFrom: (book: Pick<ReplayBook, "answeredBy"> | null) => Pick<Awaited<ReturnType<typeof finalStepSeatsOf>>, "checker" | "oneCompany">;
+  /** The step has no more checks. */
+  over: () => void;
+}>;
+
+/**
+ * The seats of a final step that is checked (`finalStepSeatsOf`), with the checking of a one-company run's step taken over by the AIs of
+ * another company that can be reached again: they come first, the company's own checker last. The company keeps writing. Nobody back, and
+ * every other run: the seats as they are.
+ */
+export async function checkedStepSeatsOf(roles: PathRewriteRoles, runId: string, free: boolean, writerRef: string, checkerRef: string): Promise<CheckedStepSeats> {
+  const seats = await finalStepSeatsOf(roles, runId, free, writerRef, checkerRef);
+  const nobody: CheckedStepSeats = Object.freeze({ ...seats, resumedFrom: () => seats, over: () => undefined });
+  const { writer, checker } = seats;
+  if (seats.oneCompany.backupSameCompany !== true || writer === null || checker === null || roles.returnedFor === undefined) return nobody;
+  const { checkers: back, over } = await roles.returnedFor(runId);
+  const makerOf = (providerRef: string): string => roles.backupMakers?.find((member) => member.providerRef === providerRef)?.maker ?? "";
+  const listOf = (answered: readonly string[]): Readonly<{ checker: StoryRoleMaker; oneCompany: typeof seats.oneCompany }> => {
+    const own = [{ ...checker, maker: makerOf(checker.providerRef) }, ...seats.oneCompany.checkerBackups?.candidates ?? []];
+    const list = [...back, ...own];
+    // An AI that answered a check of an earlier try stands in the list for its answers on record, reachable now or not.
+    const first = answered.flatMap((ref) => {
+      const listed = list.find((candidate) => candidate.providerRef === ref);
+      const known = listed === undefined ? roles.resolveProvider?.(ref) ?? null : null;
+      return listed !== undefined ? [listed] : known === null ? [] : [{ provider: notAskedAsFailed(neverAsked(ref)), providerRef: ref, maker: makerOf(ref) }];
+    });
+    const [now, ...next] = [...new Map([...first, ...list].map((candidate) => [candidate.providerRef, candidate] as const)).values()];
+    return Object.freeze({ checker: Object.freeze({ provider: now!.provider, providerRef: now!.providerRef }),
+      oneCompany: Object.freeze({ backupSameCompany: true as const, checkerBackups: ownListOf(next) }) });
+  };
+  return Object.freeze({ ...seats, ...listOf([]), over, resumedFrom: (book: Pick<ReplayBook, "answeredBy"> | null) => listOf(book?.answeredBy((key) => STEP_CHECK_SITE.test(key)) ?? []) });
 }
 
 /**

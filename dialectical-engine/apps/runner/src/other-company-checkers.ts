@@ -35,6 +35,8 @@ import type { CallSubjectResolver } from "./call-lane-gateway.js";
 import type { ReturnedAi, WhoIsBack } from "./returning-companies.js";
 
 export const OTHER_COMPANY_NOT_ASKED = "OTHER_COMPANY_NOT_ASKED" as const;
+/** In place of the ledger entry a call that was never made does not have. */
+const NOTHING_ON_THE_LEDGER = "OTHER_COMPANY_NOT_ASKED_NOT_ON_LEDGER";
 /**
  * How long a call under way holds the next one back. A company that refuses connections is known within it; a gate gives up on one that
  * does not answer at all after 15 seconds an address, and no call leaves within a second of 15, 30, 45 or 60 with this spacing.
@@ -73,6 +75,23 @@ export function neverAsked(providerRef: string): ProviderGateway {
 
 /** A refusal for money of the AI's own gate or price: no call left, and nothing is known of its company. */
 const noMoneyLeft = (error: unknown): boolean => error instanceof TypedDomainError && error.code === "DAILY_COST_ENVELOPE_REACHED";
+
+/**
+ * A returned AI's gateway for a step done after its run: a call that is not made, or that its gate has no money for, is that AI's failure
+ * like any other, so the next on the step's list of checkers is asked.
+ */
+export function notAskedAsFailed(provider: ProviderGateway): ProviderGateway {
+  return Object.freeze({
+    call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+      try {
+        return await provider.call(request);
+      } catch (error) {
+        const notMade = noMoneyLeft(error) || (error instanceof TypedDomainError && error.code === OTHER_COMPANY_NOT_ASKED);
+        throw notMade ? new ProviderCallFailedError(error, 0, "FAILED", NOTHING_ON_THE_LEDGER) : error;
+      }
+    }
+  });
+}
 
 /** What a call that ended without a usable answer says: about every AI behind the gate, about this model, or about this call alone. */
 function passesOver(error: unknown): "GATE" | "MODEL" | null {

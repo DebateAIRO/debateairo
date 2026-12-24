@@ -8,7 +8,7 @@ import {
   buildFramedPrompt, parsePreviewProviderTestConfig, withPreviewProviderCallPolicy, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
 } from "@debateai/providers";
 import { STORY_CHECKER_V4_CONTRACT_ID } from "@debateai/story";
-import { OTHER_COMPANY_NOT_ASKED, neverAsked, type OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import { OTHER_COMPANY_NOT_ASKED, neverAsked, notAskedAsFailed, type OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import { gateStateFor, otherCompanyCheckersOf, realGates, type NamedForTest, type RealGate } from "../support/other-company-gates.js";
 
 const HAIKU = "preview:claude-haiku-5-5";
@@ -370,5 +370,16 @@ describe("the preview's call policy and a check marked for one send", () => {
     const [once] = (await sends({ ...STORY_CHECK, singleSend: true }, new PreviewGateUnsent())).seen;
     expect(once!.maxAttemptsThisCall).toBe(story!.maxAttemptsThisCall);
     expect([story!.retryOnlyAfterContentRejection, once!.retryOnlyAfterContentRejection]).toEqual([undefined, true]);
+  });
+});
+
+describe("an AI not asked, for the steps that only know a call that failed", () => {
+  it("is a call that failed, as when the day's cost limit held it; an answer and every other failure pass as they are", async () => {
+    const through = (error?: unknown) => notAskedAsFailed({ call: async () => { if (error !== undefined) throw error; return RESULT; } }).call(REQUEST);
+    expect(await through()).toBe(RESULT);
+    for (const code of [OTHER_COMPANY_NOT_ASKED, "DAILY_COST_ENVELOPE_REACHED"]) {
+      await expect(through(new TypedDomainError(code, "held")), code).rejects.toBeInstanceOf(ProviderCallFailedError);
+    }
+    for (const error of [failed(new Error("late")), new TypedDomainError("SOMETHING_ELSE", "other"), new Error("plain")]) await expect(through(error)).rejects.toBe(error);
   });
 });

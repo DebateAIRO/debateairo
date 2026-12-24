@@ -91,6 +91,7 @@ import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 const JOINED = "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.";
 const S6 = "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.";
 const S7 = "One company's AIs wrote and checked this answer, so read it with more care than usual.";
+const ANSWER_CHECKED_ELSEWHERE = "One company's AIs wrote this answer, and an AI from another company checked it.";
 const ONE_READER = "Only one AI read this page, and no second AI checked it.";
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const PUBLIC = messages("public");
@@ -787,6 +788,14 @@ describe("the public page and its report", () => {
     expect(overview(base).querySelector("[data-one-company-trust]")).toBeNull();
     expect(overview(reverse).querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
     expect(overview({ ...base, one_company: true }).querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
+  });
+
+  it("a version another company's AI checked says that, on the page and in a report written after it; the first answer's own fact never speaks for a version", () => {
+    const checked: PublicDebate = { ...reverse, main_answer_update: { ...update, one_company: true, other_company_checked: true } };
+    expect(overview(checked).querySelector("[data-one-company-trust]")?.textContent).toBe(ANSWER_CHECKED_ELSEWHERE);
+    const after = (debate: PublicDebate): PublicDebate => ({ ...debate, reports: [{ ...base.reports![0]!, written_at: "2026-11-30T09:00:00.000Z" }] });
+    expect(report(after(checked)).querySelector("[data-one-company-trust]")?.textContent).toBe(ANSWER_CHECKED_ELSEWHERE);
+    expect(overview({ ...reverse, one_company: true, other_company_checked: "ANSWER" }).querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
   });
 
   it("its report: a version written after the main answer one company wrote carries S7; one written before it keeps its words", () => {

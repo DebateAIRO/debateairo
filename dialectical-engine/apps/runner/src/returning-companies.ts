@@ -83,6 +83,8 @@ export interface ReturningCompanyWatch {
   droppedOut(providerRef: string): void;
   /** The pickup ended: from here on the debate has no returned AI (`WhoIsBack.reachableIn`), unless another copy picked it up since. */
   ended(): void;
+  /** The look the pickup started with is over, whatever it found. Never rejects. */
+  readonly firstLook: Promise<void>;
 }
 
 /** What the runner's one book of how other companies' AIs are asked (other-company-checkers.ts) reads and tells, by debate. */
@@ -97,6 +99,8 @@ export interface WhoIsBack {
 
 export type ReturningCompanyPickup = Readonly<{
   runId: string;
+  /** The name `WhoIsBack` knows this pickup by, for a step done after its run ended; absent, the run's id. */
+  knownAs?: string;
   /** The run's stored receipt. */
   envelopeBasis: unknown;
   /** The panel frozen at Start. */
@@ -118,7 +122,8 @@ type MissingAi = Omit<ReturnedAi, "seenAt"> & Readonly<{ targets: readonly LookT
 type ProbeStore = Pick<ProviderProbeRepository, "readLatest" | "record">;
 
 const NOBODY: readonly ReturnedAi[] = Object.freeze([]);
-const NEVER_LOOKS: ReturningCompanyWatch = Object.freeze({ reachableNow: () => NOBODY, droppedOut: () => undefined, ended: () => undefined });
+const NEVER_LOOKS: ReturningCompanyWatch = Object.freeze({ reachableNow: () => NOBODY, droppedOut: () => undefined, ended: () => undefined,
+  firstLook: Promise.resolve() });
 const NEVER: PassedOverSince = () => Number.NEGATIVE_INFINITY;
 
 /** Whether a gate may be asked one more probe, by its own state. */
@@ -209,6 +214,7 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
     pickup(run: ReturningCompanyPickup): ReturningCompanyWatch {
       const missing = missingOf(run);
       if (missing.length === 0) return NEVER_LOOKS;
+      const knownAs = run.knownAs ?? run.runId;
       const back = new Set<string>();
       const dropped = new Set<string>();
       /** The rows this pickup's own looks wrote: the look before is no news for the next one. */
@@ -249,19 +255,21 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
       const noteDroppedOut = (): void => {
         for (const ai of missing) if (run.sitsOut?.(ai.providerRef) === true) dropped.add(ai.maker);
       };
-      const lookIfDue = (since: PassedOverSince): void => {
+      const lookIfDue = (since: PassedOverSince): Promise<void> => {
         const sought = missing.filter((ai) => !dropped.has(ai.maker) && !isBack(ai, since));
-        if (sought.length === 0 || now() < nextLookAt) return;
+        if (sought.length === 0 || now() < nextLookAt) return Promise.resolve();
         nextLookAt = now() + RETURNING_COMPANY_WAITS_MS[Math.min(looks, RETURNING_COMPANY_WAITS_MS.length - 1)]!;
         looks += 1;
         const lookBefore = lookedAt;
         lookedAt = now();
-        look(sought, lookBefore, since).catch(() => { logLine("LOOK_FAILED", run.runId, null); });
+        return look(sought, lookBefore, since).catch(() => { logLine("LOOK_FAILED", run.runId, null); });
       };
+      // The debate's own first look starts with its pickup, before anything asks.
+      const firstLook = lookIfDue(NEVER);
       const watch: ReturningCompanyWatch = Object.freeze({
         reachableNow(passedOverSince: PassedOverSince = NEVER): readonly ReturnedAi[] {
           noteDroppedOut();
-          lookIfDue(passedOverSince);
+          void lookIfDue(passedOverSince);
           return Object.freeze(missing.filter((ai) => isBack(ai, passedOverSince))
             .map(({ providerRef, maker, model }) => Object.freeze({ providerRef, maker, model, seenAt: seenAtOf(model) })));
         },
@@ -269,10 +277,10 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
           const ai = missing.find((candidate) => candidate.targets.some((target) => target.providerRef === providerRef));
           if (ai !== undefined) dropped.add(ai.maker);
         },
-        ended(): void { if (watches.get(run.runId) === watch) watches.delete(run.runId); }
+        ended(): void { if (watches.get(knownAs) === watch) watches.delete(knownAs); },
+        firstLook
       });
-      watches.set(run.runId, watch);
-      lookIfDue(NEVER);
+      watches.set(knownAs, watch);
       return watch;
     },
     reachableIn: (runId: string, passedOverSince: PassedOverSince) => watches.get(runId)?.reachableNow(passedOverSince) ?? NOBODY,

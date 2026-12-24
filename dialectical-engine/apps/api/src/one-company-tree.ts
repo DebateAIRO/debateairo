@@ -1,5 +1,5 @@
 import { PostgresInvestigationRunnerRepository, crossAccount, type Pool } from "@debateai/db";
-import type { Answer, OtherCompanyChecked, PathRewrite } from "@debateai/contract";
+import type { Answer, AnswerMainAnswer, MainAnswerVersion, OtherCompanyChecked, PathRewrite } from "@debateai/contract";
 import { mainAnswerWithCompanies, mainAnswerWithDiggers, runAndDigsBelow } from "@debateai/serve";
 import { readRunReceiptOneCompany } from "./web-researched.js";
 
@@ -67,7 +67,7 @@ async function readOneCompanyRuns(pool: Pick<Pool, "query">, runId: string): Pro
 
 /**
  * The checks these runs ($2) hold, each with the company whose AI made it: their points' (`ledger.node_review`), their paths' answers' and
- * their stories', the attacks on a composed answer (the answered calls at their places), and the served answer's of the debate itself ($1), the last of those its
+ * their stories', the attacks on a composed answer, a dig's rewrite, the levels and main-answer versions after it, and the report (the answered calls at their places), and the served answer's of the debate itself ($1), the last of those its
  * conformance record names. The company is the recorded reply's own, beside the companies of its run's panel frozen at Start, which wrote it.
  */
 const OTHER_COMPANY_CHECKED_SQL = `WITH wrote AS (
@@ -79,7 +79,8 @@ const OTHER_COMPANY_CHECKED_SQL = `WITH wrote AS (
     SELECT entry.run_id, false, artifact.maker FROM ledger.ledger_entry AS entry
       JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref
      WHERE entry.run_id = ANY($2::uuid[]) AND entry.outcome = 'OK' AND (entry.call_site_key LIKE 'PATH_OUTCOME:CHECKER:%' OR entry.call_site_key LIKE 'STORY:CHECKER:%'
-       OR entry.call_site_key LIKE 'ENDGAME:ATTACK:%')
+       OR entry.call_site_key LIKE 'ENDGAME:ATTACK:%' OR entry.call_site_key LIKE 'PATH_REWRITE:CHECKER:%' OR entry.call_site_key LIKE 'PATH_CLIMB:CHECKER:%'
+       OR entry.call_site_key LIKE 'ANSWER_UPDATE:ANSWER_CHECK:%' OR entry.call_site_key LIKE 'INVESTIGATION_REPORT:%CHECK:%')
     UNION ALL
     SELECT $1::uuid, true, artifact.maker FROM (SELECT answer.conformance_record_id FROM serve.answer AS answer WHERE answer.run_id = $1::uuid
              ORDER BY answer.answer_version DESC LIMIT 1) AS served
@@ -107,12 +108,34 @@ export async function readCompaniesShown(pool: Pick<Pool, "query">, runId: strin
 }
 
 /**
+ * Of these main-answer versions ($1, by the ids their rows carry), those whose last answered check was made by an AI of another company than
+ * their dig's panel, frozen at its Start, which wrote them ($2: each version's trigger run, in the same order). A later try of a version asks
+ * under its own subject, the version's with a suffix.
+ */
+const VERSIONS_CHECKED_ELSEWHERE_SQL = `SELECT version.update_id FROM unnest($1::text[], $2::uuid[]) AS version(update_id, run_id)
+  JOIN core.run AS run ON run.run_id = version.run_id
+  JOIN LATERAL (SELECT artifact.maker FROM ledger.ledger_entry AS entry
+      JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref AND artifact.run_id = entry.run_id
+     WHERE entry.run_id = version.run_id AND entry.outcome = 'OK' AND entry.call_site_key LIKE 'ANSWER_UPDATE:ANSWER_CHECK:%'
+       AND split_part(entry.subject_item_id, ':', 1) = 'main-answer-update' AND split_part(entry.subject_item_id, ':', 2) = version.update_id
+     ORDER BY entry.sequence DESC LIMIT 1) AS checked ON true
+ WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(run.discovered_panel) AS seat WHERE seat->>'maker' = checked.maker)`;
+
+type AnswerVersion = Readonly<{ update_id: string; trigger_run_id: string }>;
+/** Those of these versions another company's AI checked (`VERSIONS_CHECKED_ELSEWHERE_SQL`), by their ids; with no version nothing is asked. */
+export async function versionsCheckedElsewhere(pool: Pick<Pool, "query">, versions: readonly AnswerVersion[]): Promise<ReadonlySet<string>> {
+  if (versions.length === 0) return new Set();
+  const read = await pool.query<{ update_id: string }>(VERSIONS_CHECKED_ELSEWHERE_SQL, [versions.map((one) => one.update_id), versions.map((one) => one.trigger_run_id)]);
+  return new Set(read.rows.map((row) => row.update_id));
+}
+
+/**
  * Each main-answer version of a run (by its number) with its trigger run, whether the reader owns that run (`owned`, $2 and $3:
  * `core.run_is_owned_by`) and, when it does, whether that run's own receipt says one company. The same answer inside a request and
  * outside one: another account's run gives no yes here. `dug_by`: whose dig wrote the version, from the row's own record of who paid for it,
  * which never leaves the statement; null once that account is gone.
  */
-const MAIN_ANSWER_COMPANIES_SQL = `SELECT (version->>'answer_seq')::int AS answer_seq, lower(version->>'trigger_run_id') AS trigger_run_id,
+const MAIN_ANSWER_COMPANIES_SQL = `SELECT (version->>'answer_seq')::int AS answer_seq, version->>'update_id' AS update_id, lower(version->>'trigger_run_id') AS trigger_run_id,
     run.run_id IS NOT NULL AS owned, COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS one_company,
     CASE WHEN run.run_id IS NOT NULL OR lower(version->>'paid_by_owner_ref') = ($2::uuid)::text THEN 'OWNER'
       WHEN $2::uuid IS NOT NULL AND version->>'paid_by_owner_ref' IS NOT NULL THEN 'VISITOR' END AS dug_by
@@ -137,8 +160,11 @@ const RECEIPTS_ONE_COMPANY_SQL = `SELECT lower(run.run_id::text) AS run_id FROM 
  * A visitor's dig on the owner's public page writes versions of the owner's main answer too, and inside the owner's request the row
  * rules hide the visitor's run (and the first read keys every trigger run to the reader). For the versions whose trigger run is not the
  * reader's, and only when there is one, a second read asks the API's system login (X46) whether each of those runs' receipts says one
- * company: run ids taken from the requested run's own versions, never from the request, and only that yes or no comes back, one per
- * version. The public page already carries the same fact on its copy of such a version.
+ * company, and of one that does whether another company's AI checked its version: ids taken from the requested run's own versions, never
+ * from the request, and only those yeses or noes come back, for each version. The public page already carries the same fact on its copy of such a version.
+ *
+ * A one-company version another company's AI checked says that too (`other_company_checked`), by the same two ways and only when there is one;
+ * where it cannot be read, the version keeps the cautious words.
  *
  * A read that fails marks every version it could not read, the cautious way, and writes one log line: each then reads as written by
  * one company, so no page shows "Clear answer" or "Sure" over it, rather than claiming a check by several companies it may not have
@@ -148,7 +174,7 @@ export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: 
   ownership: Readonly<{ ownerRef: string | null; legacyAskerId: string | null }>, answer: Answer | null): Promise<Answer | null> {
   const main = answer?.main_answer;
   if (answer === null || main === undefined || main.history.length === 0) return answer;
-  const rows = await pool.query<{ answer_seq: number; trigger_run_id: string; owned: boolean; one_company: boolean; dug_by?: "OWNER" | "VISITOR" | null }>(MAIN_ANSWER_COMPANIES_SQL,
+  const rows = await pool.query<{ answer_seq: number; update_id: string; trigger_run_id: string; owned: boolean; one_company: boolean; dug_by?: "OWNER" | "VISITOR" | null }>(MAIN_ANSWER_COMPANIES_SQL,
     [runId, ownership.ownerRef, ownership.legacyAskerId]).then((read) => read.rows, (error: unknown) => unread("VERSIONS", error));
   if (rows === null) {
     const all = new Map(main.history.map((version) => [version.version, "unread"] as const));
@@ -156,10 +182,25 @@ export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: 
   }
   const triggers = new Map(rows.map((row) => [row.answer_seq, row.trigger_run_id] as const));
   const others = [...new Set(rows.filter((row) => !row.owned).map((row) => row.trigger_run_id))];
-  const othersOne = others.length === 0 ? [] : await crossAccount("X46", () => oneCompanyRunsOf(pool, others, "OTHERS_TRIGGERS"));
+  const checkedElsewhere = (versions: readonly AnswerVersion[]) => versionsCheckedElsewhere(pool, versions)
+    .catch((error: unknown) => { unread("CHECKED_ELSEWHERE", error); return new Set<string>(); });
+  const { othersOne, othersChecked } = others.length === 0 ? { othersOne: [], othersChecked: new Set<string>() } : await crossAccount("X46", async () => {
+    const one = await oneCompanyRunsOf(pool, others, "OTHERS_TRIGGERS");
+    return { othersOne: one, othersChecked: await checkedElsewhere(rows.filter((row) => !row.owned && one.includes(row.trigger_run_id))) };
+  });
+  const checked = new Set([...othersChecked, ...await checkedElsewhere(rows.filter((row) => row.owned && row.one_company))]);
+  const checkedVersions = new Set(rows.filter((row) => checked.has(row.update_id)).map((row) => row.answer_seq));
   const oneCompany = new Set([...rows.filter((row) => row.owned && row.one_company).map((row) => row.trigger_run_id), ...othersOne]);
   const dugBy = new Map(rows.flatMap((row) => (row.dug_by === "OWNER" || row.dug_by === "VISITOR" ? [[row.answer_seq, row.dug_by] as const] : [])));
-  return { ...answer, main_answer: mainAnswerWithDiggers(mainAnswerWithCompanies(main, triggers, oneCompany), dugBy) };
+  return { ...answer, main_answer: withCheckedElsewhere(mainAnswerWithDiggers(mainAnswerWithCompanies(main, triggers, oneCompany), dugBy), checkedVersions) };
+}
+
+/** The main answer with each one-company version another company's AI checked saying so, by its number. The same object when none is. */
+function withCheckedElsewhere(main: AnswerMainAnswer, versions: ReadonlySet<number>): AnswerMainAnswer {
+  if (versions.size === 0) return main;
+  const marked = (version: MainAnswerVersion): MainAnswerVersion =>
+    version.one_company === true && versions.has(version.version) ? { ...version, other_company_checked: true } : version;
+  return { ...main, current: main.current === null ? null : marked(main.current), history: main.history.map(marked) };
 }
 
 /** Of these runs, those whose own receipt says one company; every one of them when that cannot be read. */
@@ -189,7 +230,7 @@ const isFinished = (rewrite: PathRewrite): rewrite is Extract<PathRewrite, { sta
   rewrite.state === "READY" || rewrite.state === "READY_WITH_RESERVATION";
 
 /** One content-free log line for a version or rewrite read that failed; the caller then marks what it could not read. */
-function unread(read: "VERSIONS" | "OTHERS_TRIGGERS" | "REWRITES", error: unknown): null {
+function unread(read: "VERSIONS" | "OTHERS_TRIGGERS" | "REWRITES" | "CHECKED_ELSEWHERE", error: unknown): null {
   console.error(JSON.stringify({ event: "api.answer.main_answer_companies_unread", read,
     diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
   return null;

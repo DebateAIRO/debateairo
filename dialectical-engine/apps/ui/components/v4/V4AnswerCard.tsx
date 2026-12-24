@@ -6,7 +6,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { teaserOf } from "@/lib/v4/answerTeasers";
 import { OPEN_NOW_SHOWN } from "@/lib/v4/digResult";
 import { cardLabel } from "@/lib/v4/mapLooks";
-import { companyLineKey, companyStateOf, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
+import { answerStateOf, companyLineKey, type AnswerCompanies, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
 import type { V4Map } from "@/lib/v4/types";
 import { scrollerOf, V4AnswerTeasers } from "./V4AnswerTeasers";
 import { shortText } from "./V4MapTree";
@@ -36,9 +36,9 @@ import { Fold } from "@/components/ui/live";
 type Version =
   | Readonly<{ kind: "FIRST"; key: string; at: string | null }>
   | Readonly<{ kind: "MAIN"; key: string; at: string; version: number; segments: readonly string[]; trigger: string; reservation: boolean; positionRef: string;
-    moved?: string }>
+    moved?: string; other_company_checked?: true }>
   /** A public page's changed main answer: the page carries its newest text and when it changed, with no history and no reason. */
-  | Readonly<{ kind: "UPDATE"; key: string; at: string; segments: readonly string[]; moved?: string }>;
+  | Readonly<{ kind: "UPDATE"; key: string; at: string; segments: readonly string[]; moved?: string; other_company_checked?: true }>;
 
 /** A sign no AI text holds, so a sentence splits around the path's name and the name alone is marked as AI text. */
 const SLOT = "\u2063\u2063";
@@ -53,12 +53,13 @@ export function answerVersions(input: Readonly<{
   mainAnswer: AnswerMainAnswer | null | undefined;
   answeredAt: string | null;
   /** A public page's changed main answer (absent or null: none). */
-  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined }> | null;
+  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined; other_company_checked?: true | undefined }> | null;
 }>): readonly Version[] {
   const all: Version[] = [{ kind: "FIRST", key: "first", at: input.answeredAt }];
   const moved = (text: string | undefined) => (text === undefined || text.trim().length === 0 ? {} : { moved: text.trim() });
+  const checkedElsewhere = (version: AnswerCompanies) => (version.other_company_checked === true ? { other_company_checked: true as const } : {});
   if (input.update !== undefined && input.update !== null) {
-    all.push({ kind: "UPDATE", key: "update", at: input.update.at, segments: input.update.segments, ...moved(input.update.moved) });
+    all.push({ kind: "UPDATE", key: "update", at: input.update.at, segments: input.update.segments, ...moved(input.update.moved), ...checkedElsewhere(input.update) });
   }
   for (const version of input.mainAnswer?.history ?? []) {
     all.push({
@@ -70,7 +71,8 @@ export function answerVersions(input: Readonly<{
       trigger: version.trigger,
       reservation: version.with_reservation === true,
       positionRef: version.position_ref,
-      ...moved(version.moved)
+      ...moved(version.moved),
+      ...checkedElsewhere(version)
     });
   }
   const [first, ...later] = all;
@@ -398,7 +400,7 @@ function EarlierVersions(props: Omit<VersionProps, "version" | "lead"> & Readonl
  * `firstMore`: what the page keeps with the first answer (a public page: its paths as they first read).
  */
 export function V4AnswerHistory(props: Readonly<{ map: V4Map; mainAnswer: AnswerMainAnswer | null | undefined; answeredAt: string | null;
-  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined }> | null; firstMore?: ReactNode;
+  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined; other_company_checked?: true | undefined }> | null; firstMore?: ReactNode;
   firstText: string | null; lang?: string | undefined; catalog: MessageCatalog; locale: string; children?: ReactNode }>) {
   const { map, catalog, locale, lang } = props;
   const versions = answerVersions({ mainAnswer: props.mainAnswer, answeredAt: props.answeredAt, update: props.update ?? null });
@@ -445,7 +447,7 @@ export function V4AnswerCard(props: Readonly<{
    * words as it draws them (`firstWords`: the floor answer, the reviewer's note), and how sure as it says it (`sure`: the debate's own word
    * and the storyteller's sentence, in place of the bar's sentence). Absent: the owner's map's.
    */
-  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined }> | null;
+  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined; other_company_checked?: true | undefined }> | null;
   firstWords?: (lead: boolean) => ReactNode;
   sure?: ReactNode;
   /** The debate's language, on the AI text the card draws (absent: none, as on the owner's map). */
@@ -601,7 +603,7 @@ export function V4AnswerCard(props: Readonly<{
                 (the one-company line is about how sure the answer is: it stays with the bar, in its box) */}
             {props.oneCompany === true || map.answerOneCompany === true
               ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog,
-                companyLineKey(companyStateOf(true, props.oneCompany === true && current.kind === "FIRST" ? props.otherChecked : undefined), "ANSWER")!)}</p> : null}
+                companyLineKey(answerStateOf(current.kind === "FIRST" ? null : current, props.otherChecked), "ANSWER")!)}</p> : null}
             </div>
             <div className="mp-ansChange">
             {/* What would change the answer: "now" whenever the read says what would change it now (its open_now, even empty: then that

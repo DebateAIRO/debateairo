@@ -25,7 +25,7 @@ import {
 } from "./path-rewrite.js";
 import type { OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
-import { finalStepSeatsOf } from "./final-step-backups.js";
+import { checkedStepSeatsOf } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath } from "./end-game-after-dig.js";
 import type { DebateWebPacks } from "./web-packs.js";
@@ -785,13 +785,15 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     // A level written for a dig run on the AIs of one company (its own receipt) is written and checked within that company.
     // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
     // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
-    const seats = await finalStepSeatsOf(settings.roles, runId, level.dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
-    const { writer, checker } = seats;
-    if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
+    const seats = await checkedStepSeatsOf(settings.roles, runId, level.dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
+    const { writer } = seats;
+    if (writer === null || seats.checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
     // A round of a re-opened dig (0250) is written from another version: no earlier attempt's calls are its own.
     const earlierAttempts = level.round !== undefined ? [] : attemptNumbers(levelAttempt - 1, settings.stepAttemptsMost).filter((other) => other < levelAttempt)
       .map((other) => pathClimbSubjectOf(pathUpdateIdOf(runId, level.step, other)));
     const { subject, book } = await tryOf(ports, runId, pathClimbSubjectOf(updateId), level.lease, earlierAttempts);
+    const resumed = seats.resumedFrom(book);
+    const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
       return level.lease(() => gateway.call(request));
@@ -801,7 +803,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), family: "PATH_CLIMB",
       maxRounds: level.dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
       ...(own ? { version: "v4" as const } : {}),
-      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
+      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...resumed.oneCompany,
       material: built.material, send, guard: pathRewriteGuard,
       writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, own ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_CHECKER_PROSE),
@@ -809,7 +811,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       // row and its sealed text); the publication check still runs on it before anything reaches the page. A climb's level never is.
       ...(own && settings.ownRewriteNotChecked === true ? { notCheckedWhen: storyCheckNeverAsked } : {}),
       log: (event, detail) => log(event, { runId, step: level.step, ...detail })
-    });
+    }).finally(seats.over);
     const outcome = written.outcome;
     if (outcome.outcome === "FAILED") {
       log("PATH_CLIMB_LOOP_FAILED", { runId, step: level.step, failureCode: outcome.failureCode, cause: outcome.cause });
@@ -1013,6 +1015,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
   const failed = async (failureCode: string, rounds: number, artifactRefs: readonly string[]) =>
     delayOrFinal(settings, failureCode, since, log, { runId, rootRunId: root }) === "DELAY" ? Object.freeze({ delayed: failureCode }) as Delayed
       : ended(failureCode, rounds, artifactRefs);
+  let stepOver: () => void = () => undefined;
   try {
     const earlierSegments = newest === null ? null : await ports.openMainAnswer(root, newest);
     const earlier = newest === null || earlierSegments === null ? null : Object.freeze({ version: newest.answer_seq, segments: earlierSegments });
@@ -1046,10 +1049,13 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     // An update a dig run on the AIs of one company triggers (its own receipt) is written and checked within that company.
     // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
     // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
-    const seats = await finalStepSeatsOf(settings.roles, runId, update.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
-    const { writer, checker } = seats;
-    if (writer === null || checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);
+    const seats = await checkedStepSeatsOf(settings.roles, runId, update.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
+    stepOver = seats.over;
+    const { writer } = seats;
+    if (writer === null || seats.checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);
     const { subject, book } = await tryOf(ports, runId, mainAnswerSubjectOf(updateId), update.lease, before);
+    const { oneCompany, ...resumed } = seats.resumedFrom(book);
+    const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
       return update.lease(() => gateway.call(request));
@@ -1078,8 +1084,8 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       const pages = await ports.pagesOf?.(root) ?? { packs: null, pageLinkOf: async () => null };
       const again = await writeEndGameAfterDig({ runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), free: update.free,
         input: read.input, basis: read.endGame, positionRef: told.ref, thisDig: { addsPath, dug }, ...pages, writer, checker,
-        writerBackups: { candidates: seats.backupCandidates, makers: seats.backupMakers, ...(seats.oneCompany.backupSameCompany === true ? { sameCompany: true as const } : {}) },
-        checkerBackups: seats.oneCompany.checkerBackups ?? { candidates: seats.backupCandidates, makers: seats.backupMakers },
+        writerBackups: { candidates: seats.backupCandidates, makers: seats.backupMakers, ...(oneCompany.backupSameCompany === true ? { sameCompany: true as const } : {}) },
+        checkerBackups: oneCompany.checkerBackups ?? { candidates: seats.backupCandidates, makers: seats.backupMakers },
         tokenCount: settings.tokenCount, book, send, log: (event, detail) => log(event, { runId, ...detail }) });
       if (again.kind === "FAILED") return await failed(again.failureCode === MAIN_ANSWER_INPUT_EMPTY ? again.failureCode : mainFailureCode(again.failureCode), 0, []);
       if (again.kind === "WRITTEN") {
@@ -1106,7 +1112,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       later: read.input.earlier !== null,
       // V4 start step, Task 50c: the root's stated goal (its purpose lines, read with the material); a later version asks its own draft.
       goalStated: read.goalStated === true,
-      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
+      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...oneCompany,
       material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
       answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, ANSWER_UPDATE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_CHECKER_PROSE),
@@ -1133,6 +1139,8 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     const code = codeOf(error);
     log("MAIN_ANSWER_COMPOSE_FAILED", { runId, code });
     return failed(thrownMainAnswerCode(code), 0, []);
+  } finally {
+    stepOver();
   }
 }
 

@@ -8,7 +8,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
 import { cardLabel } from "@/lib/v4/mapLooks";
-import { companyLineKey, companyStateOf, SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
+import { answerStateOf, companyLineKey, SAME_COMPANY_MARK_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { publicHasWords, publicMapOf, publicSidesOf, publicStillOpenPlace, publicSubId, type PublicSide, type PublicSub } from "@/lib/v4/publicMap";
 import { useOpenSide } from "@/lib/v4/useOpenSide";
 import { basisKey, TRUST_WORDS, type TrustWord, type V4Map, type V4Point, type V4Selection } from "@/lib/v4/types";
@@ -458,7 +458,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const firstPaths = update === undefined ? [] : (debate.story_short?.paths ?? []).map((path) => path.line.trim()).filter((line) => line.length > 0);
   // The thing the person asked for, in the answer's place; the AIs' words in the debate's language. None: the answer card, as always.
   const endGame = v4EndGameOf(debate.end_game, storyLocale, catalog);
-  const changed = update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved };
+  const changed = update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved, other_company_checked: update.other_company_checked };
   // Among the earlier versions, the first answer keeps its paths as they first read (the sealed snapshot's lines).
   const firstPathLines = firstPaths.length === 0 ? null : (
     <ul className="stack g4 sm t2" data-ai-generated="true" lang={storyLocale} data-public-first-paths>
@@ -489,7 +489,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
               {howSure}
               {debate.one_company === true || map.answerOneCompany === true
                 ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog,
-                  companyLineKey(companyStateOf(true, debate.one_company === true && changed === null ? debate.other_company_checked : undefined), "ANSWER")!)}</p> : null}
+                  companyLineKey(answerStateOf(debate.main_answer_update, debate.other_company_checked), "ANSWER")!)}</p> : null}
             </>
           )} />
           <V4EndGameDetails game={endGame} catalog={catalog} />

@@ -44,7 +44,7 @@ vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness
 // The dig brief is the harness's: none, so "Dig here" starts the dig at once.
 vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
 
-import { companyLineKey, companyStateOf } from "../../apps/ui/lib/v4/oneCompany.js";
+import { answerStateOf, companyLineKey, companyStateOf } from "../../apps/ui/lib/v4/oneCompany.js";
 import { howSureSentence } from "../../apps/ui/components/v4/V4TrustBar.js";
 import { V4DebateHead } from "../../apps/ui/components/v4/V4DebateHead.js";
 import { ShadeKey } from "../../apps/ui/components/ui/kit.js";
@@ -149,6 +149,9 @@ describe("the approved sentences are the catalogue's, word for word", () => {
     expect(keys(true, "SOME")).toEqual([...joined, "v4.oneCompany.trust"]);
     expect(keys(true, "ANSWER")).toEqual([...joined, "v4.oneCompany.trustJoined"]);
     for (const checked of [undefined, "SOME", "ANSWER"] as const) expect(keys(false, checked)).toEqual([null, null, null, null, null]);
+    // The answer that stands: the first one by the debate's fact, a dig's version by its own alone.
+    expect([answerStateOf(null, "ANSWER"), answerStateOf(undefined, "SOME"), answerStateOf({ one_company: true }, "ANSWER"),
+      answerStateOf({ one_company: true, other_company_checked: true }, undefined)]).toEqual(["JOINED_ANSWER", "JOINED", "ONE", "JOINED_ANSWER"]);
   });
 });
 
@@ -223,18 +226,22 @@ describe("the owner's debate page", () => {
     });
   }
 
-  it("a main answer a dig rewrote since: its note never says that another company's AI checked it", async () => {
-    const runId = crypto.randomUUID();
-    one.company = true;
-    one.checked = "ANSWER";
-    const seeded = seededAnswer(runId);
-    const version = { version: 2, answer_seq: 2, updated_at: "2026-12-20T10:00:00.000Z", trigger: "DIG", position_ref: null, with_reservation: false,
-      segments: [{ text: "The rewritten answer." }], one_company: true };
-    harness.answer = { ...seeded, main_answer: { writing: false, current: version, history: [version] } } as unknown as typeof seeded;
-    await mountMap(1600, runId);
-    expect(flat(page().querySelector(".m4AnswerCard"))).toContain("The rewritten answer.");
-    expect(flat(page().querySelector(".m4AnswerCard [data-one-company-trust]"))).toBe(S7);
-    expect(flat(page().querySelector("[data-one-company='DONE']"))).toBe(JOINED_DONE);
+  it("a main answer a dig rewrote since: its note is that version's own, whoever checked the first answer", async () => {
+    for (const [own, note] of [[{}, S7], [{ other_company_checked: true }, JOINED_ANSWER]] as const) {
+      const runId = crypto.randomUUID();
+      one.company = true;
+      one.checked = own.other_company_checked === true ? "SOME" : "ANSWER";
+      const seeded = seededAnswer(runId);
+      const version = { version: 2, answer_seq: 2, updated_at: "2026-12-20T10:00:00.000Z", trigger: "DIG", position_ref: null, with_reservation: false,
+        segments: [{ text: "The rewritten answer." }], one_company: true, ...own };
+      harness.answer = { ...seeded, main_answer: { writing: false, current: version, history: [version] } } as unknown as typeof seeded;
+      await mountMap(1600, runId);
+      expect(flat(page().querySelector(".m4AnswerCard"))).toContain("The rewritten answer.");
+      expect(flat(page().querySelector(".m4AnswerCard [data-one-company-trust]"))).toBe(note);
+      expect(flat(page().querySelector("[data-one-company='DONE']"))).toBe(JOINED_DONE);
+      await unmountMap();
+      resetHarness();
+    }
   });
 
   for (const width of [375, 1600] as const satisfies readonly MapWidth[]) {

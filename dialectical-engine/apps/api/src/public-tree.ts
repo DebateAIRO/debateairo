@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readRunReceiptOneCompany } from "./web-researched.js";
+import { versionsCheckedElsewhere } from "./one-company-tree.js";
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicBranches, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
@@ -85,10 +86,10 @@ export type PublicPathCopy = Readonly<{
 /**
  * A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). Its end
  * game is no member: it is kept beside the copy, in a piece of its own (0281).
- * `one_company`, the dig that wrote it ran on one company (as on a path's copy).
+ * `one_company`, the dig that wrote it ran on one company (as on a path's copy); `other_company_checked`, beside it: another company's AI checked it.
  */
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string;
-  one_company?: true }>;
+  one_company?: true; other_company_checked?: true }>;
 
 /** 0250: a copy's marks of the texts its owner's version changed, each kept only when it reads as the contract's. */
 function editedOfCopy(value: Readonly<Record<string, unknown>>): Readonly<{ edited?: readonly PublicDigTextEdit[] }> {
@@ -370,7 +371,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
       const moved = movedOf(opened);
       const parsed = PublicDebateSchema.shape.main_answer_update.safeParse({ updated_at: new Date(update.recorded_at).toISOString(),
         segments: Array.isArray(opened.segments) ? opened.segments.map((text) => ({ text })) : [], ...(moved === undefined ? {} : { moved }),
-        ...(opened.one_company === true ? { one_company: true } : {}) });
+        ...(opened.one_company === true ? { one_company: true } : {}),
+        ...(opened.one_company === true && opened.other_company_checked === true ? { other_company_checked: true } : {}) });
       if (parsed.success && parsed.data !== undefined) {
         main = parsed.data;
         const segmentsOf = (value: unknown): readonly string[] => isRecord(value) && Array.isArray(value.segments) ? value.segments.map(String) : [];
@@ -1496,9 +1498,13 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       }
       // Whether the dig this copy comes from ran on one company, from its own receipt, kept with the copy: the page's later-dig rule
       // reads it (a first debate's one-company notes drop once a several-company dig is on it). A read that fails waits for the next pass.
+      // Beside it, for a main-answer version, whether another company's AI checked it.
       let oneCompany: boolean;
+      let checkedElsewhere = false;
       try {
         oneCompany = await readRunReceiptOneCompany(deps.pool, owed.dig_run_id);
+        checkedElsewhere = oneCompany && owed.kind === "MAIN_ANSWER"
+          && (await versionsCheckedElsewhere(deps.pool, [{ update_id: owed.source_id, trigger_run_id: owed.dig_run_id }])).size > 0;
       } catch (error) {
         log("PUBLIC_PAGE_ONE_COMPANY_UNREAD", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
         continue;
@@ -1507,7 +1513,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       // the next pass; past the give-up the version goes without it.
       if (piece !== null && !await pieceKept(deps, owed, piece, log) && !tooOld(owed.recorded_at, giveUp)) continue;
       const counted = counts === null ? content : { ...content, ...pageCountsCopyOf(counts) };
-      const copy = oneCompany ? { ...counted, one_company: true as const } : counted;
+      const copy = oneCompany ? { ...counted, one_company: true as const, ...(checkedElsewhere ? { other_company_checked: true as const } : {}) } : counted;
       const sealed = await deps.withPublicationKey(owed.publication_ref, (cipher) => cipher.encrypt(copy));
       if (sealed === null) continue;
       const stored = await deps.contributions.recordPageUpdate({ updateId: owed.source_id, publicationRef: owed.publication_ref, kind: owed.kind, positionRef: owed.position_ref, digRunId: owed.dig_run_id, content: sealed });
