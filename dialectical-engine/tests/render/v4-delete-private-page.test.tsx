@@ -214,6 +214,30 @@ describe("a failed debate", () => {
       expect(document.querySelector("[data-delete-private-still-worked]")).toBeNull();
     });
 
+  it("taken back while it waited: offers Delete beside the ways on, sends it for this debate, and a dig taken back offers none", async () => {
+    const back = { terminal_reason: "RUN_SETUP_FAILED:CANCELLED_BY_PERSON" };
+    harness.run = failed(back);
+    const runId = await mountMap(1600);
+    const offered = page().querySelector("[data-taken-back] [data-delete-private-open]");
+    expect(offered?.textContent).toBe(CATALOG["v4.deletePrivate.open"]);
+    await press(anywhere()!);
+    expect(document.querySelector("[data-delete-private-still-worked]")).toBeNull();
+    await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+    await press(named(publicEnglish["public.publication.permanentlyDelete"]));
+    await press(named("Confirm it is you"));
+    expect(scene.deletes).toEqual([[runId, GRANT]]);
+    expect(page().querySelector("[data-deleted-here=\"DONE\"]")).not.toBeNull();
+    expect(page().querySelector("[data-taken-back]")).toBeNull();
+    await unmountMap();
+    const digId = crypto.randomUUID();
+    harness.records = { parent: { parent_run_id: crypto.randomUUID(), child_run_id: digId, places: ["path:n-mix"], mode: "quick",
+      created_at: "2026-10-29T10:05:00.000Z" }, children: [] };
+    harness.run = failed(back);
+    await mountMap(1600, digId);
+    expect(page().querySelector("[data-taken-back]")).not.toBeNull();
+    expect(anywhere()).toBeNull();
+  });
+
   it("a dig the team ended is never deleted from its own page: it belongs to its debate", async () => {
     const runId = crypto.randomUUID();
     harness.records = { parent: { parent_run_id: crypto.randomUUID(), child_run_id: runId, places: ["path:n-mix"], mode: "quick",

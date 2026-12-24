@@ -27,6 +27,17 @@ const states = async (runs: readonly string[]): Promise<readonly string[]> => {
 const own = <T>(who: Person, use: (repository: PostgresOwnDeletionsRepository) => Promise<T>): Promise<T> =>
   inAccountRequest(who.identity.rawSessionToken, () => use(new PostgresOwnDeletionsRepository(world.pools.runtime)));
 const waits = async (runId: string) => (await world.database.pool.query<{ waiting: boolean }>("SELECT EXISTS (SELECT 1 FROM core.run_waiting_v WHERE run_id=$1) AS waiting", [runId])).rows[0]!.waiting;
+/** A question kept for later, with nothing in it but its place. */
+const keep = async (who: Person): Promise<string> => {
+  const id = randomUUID();
+  const sealed = JSON.stringify({ v: 1, keyId: `saved-question:${id}:v1`, nonce: "AAAA", ct: "AAAA", tag: "AAAA" });
+  await world.asSuperuser("INSERT INTO identity.saved_question (saved_question_id,owner_ref,revision,title_ciphertext,content_ciphertext) VALUES ($1,$2,1,$3::jsonb,$3::jsonb)",
+    [id, who.ownerRef, sealed]);
+  return id;
+};
+/** What the person's own page asks of the line of waiting debates. */
+const line = <T>(who: Person, use: (waiting: RunWaitRepository) => Promise<T>): Promise<T> =>
+  inAccountRequest(who.identity.rawSessionToken, () => use(new RunWaitRepository(world.pools.runtime)));
 
 describe("the press", () => {
   it("a debate whose work runs: its work closed, nothing given back or continued, gone for its person, and erased when it comes free", async () => {
@@ -91,19 +102,40 @@ describe("the press", () => {
 
   it("a waiting debate deleted while its question is put away: the question never comes back as not started, and Cancel finds no such debate", async () => {
     const run = await world.waiting("Should the ferry stop at the island?", ana);
-    const question = randomUUID();
-    await world.asSuperuser("INSERT INTO identity.saved_question (saved_question_id,owner_ref,revision,title_ciphertext,content_ciphertext) VALUES ($1,$2,1,$3::jsonb,$3::jsonb)",
-      [question, ana.ownerRef, JSON.stringify({ v: 1, keyId: `saved-question:${question}:v1`, nonce: "AAAA", ct: "AAAA", tag: "AAAA" })]);
-    const line = <T>(use: (waiting: RunWaitRepository) => Promise<T>): Promise<T> =>
-      inAccountRequest(ana.identity.rawSessionToken, () => use(new RunWaitRepository(world.pools.runtime)));
-    expect(await line((waiting) => waiting.holdQuestion(ana.ownerRef, question, run))).toBe("HELD");
+    const question = await keep(ana);
+    expect(await line(ana, (waiting) => waiting.holdQuestion(ana.ownerRef, question, run))).toBe("HELD");
     expect(await world.press(ana, run)).toBe("KEPT");
-    const away = async () => (await line((waiting) => waiting.questionsAway(ana.ownerRef))).has(question);
+    const away = async () => (await line(ana, (waiting) => waiting.questionsAway(ana.ownerRef))).has(question);
     expect(await away()).toBe(true);
-    expect(await line((waiting) => waiting.cancel(ana.ownerRef, run))).toEqual({ outcome: "NOT_FOUND", questionKept: false });
+    expect(await line(ana, (waiting) => waiting.cancel(ana.ownerRef, run))).toEqual({ outcome: "NOT_FOUND", questionKept: false });
     expect(await world.coordinator().pass(run, SOURCE)).toBe("DONE");
     expect(await away()).toBe(true);
     expect(await world.jobs(run)).toEqual([]);
+  }, 120_000);
+
+  it("a debate taken back while it waited: its own copy goes, the kept question stays its person's to start again; a dig taken back goes with its debate", async () => {
+    const run = await world.waiting("Should the ferry carry cars?", ana);
+    const question = await keep(ana);
+    expect(await line(ana, (waiting) => waiting.holdQuestion(ana.ownerRef, question, run))).toBe("HELD");
+    expect(await line(ana, (waiting) => waiting.cancel(ana.ownerRef, run))).toEqual({ outcome: "CANCELLED", questionKept: true });
+    expect(await world.stateOf(run)).toBe("LIVE");
+    expect(await world.press(ana, run)).toBe("KEPT");
+    expect(await world.coordinator().pass(run, SOURCE)).toBe("DONE");
+    expect(await world.stateOf(run)).toBe("ERASED");
+    // Still told as taken back, so its question is among the ones not started, as before the Delete.
+    expect(await world.jobs(run)).toEqual(["FAILED:RUN_SETUP_FAILED:CANCELLED_BY_PERSON"]);
+    expect((await line(ana, (waiting) => waiting.questionsAway(ana.ownerRef))).has(question)).toBe(false);
+
+    const debate = await world.debate("Should the ferry have a cafe?", ana);
+    await world.job(debate, "DONE");
+    const dig = await world.waiting("What she typed for the dig", ana, true);
+    expect((await world.database.pool.query("SELECT outcome FROM identity.join_investigation_nested($1,$2,$3,'{}'::text[],'quick')", [ana.ownerRef, debate, dig])).rows)
+      .toEqual([{ outcome: "JOINED" }]);
+    expect(await line(ana, (waiting) => waiting.cancel(ana.ownerRef, dig))).toEqual({ outcome: "CANCELLED", questionKept: false });
+    expect(await world.press(ana, dig)).toBe("DIG_NOT_DELETABLE");
+    expect(await world.press(ana, debate)).toBe("KEPT");
+    expect(await world.coordinator().pass(debate, SOURCE)).toBe("DONE");
+    expect(await states([debate, dig])).toEqual(["ERASED", "ERASED"]);
   }, 120_000);
 
   it("the calls made before Start: a person's own Delete gives none back, at the press or after it; what we gave back when we stopped a debate stays given back", async () => {
@@ -485,13 +517,6 @@ describe("what an open page is told", () => {
 });
 
 describe("a question kept for later", () => {
-  const keep = async (who: Person): Promise<string> => {
-    const id = randomUUID();
-    const sealed = JSON.stringify({ v: 1, keyId: `saved-question:${id}:v1`, nonce: "AAAA", ct: "AAAA", tag: "AAAA" });
-    await world.asSuperuser("INSERT INTO identity.saved_question (saved_question_id,owner_ref,revision,title_ciphertext,content_ciphertext) VALUES ($1,$2,1,$3::jsonb,$3::jsonb)",
-      [id, who.ownerRef, sealed]);
-    return id;
-  };
   it("its Delete is kept at the press, goes when its moment comes, and Undo takes it back only before that", async () => {
     const passes = new PostgresDeletionPassRepository(world.pools.system);
     const [first, second] = [await keep(ana), await keep(ana)];
