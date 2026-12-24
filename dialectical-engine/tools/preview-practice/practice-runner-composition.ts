@@ -107,6 +107,7 @@ import { createClaimProbes } from "../../apps/runner/src/claim-probes.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import { createOtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import { withOneMoreTry } from "../../apps/runner/src/other-company-once-more.js";
 import { composeReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -406,8 +407,8 @@ export async function composePracticeRunner(input: Readonly<{
     pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch
   });
   // As main.ts: one book of how a returned company's AIs are asked, for the debates and for the steps done after them.
-  const oneCompanyOtherCheckers = createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate),
-    readGate: previewGateStateReader(previewGate) });
+  const oneCompanyOtherCheckers = withOneMoreTry(createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate),
+    readGate: previewGateStateReader(previewGate) }), { back: returningCompanies, stays: (runId) => privateContentStays(pool, runId) });
   const returnedForLater = { returned: Object.freeze({ companies: returningCompanies, checkers: oneCompanyOtherCheckers }) };
   const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],

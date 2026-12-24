@@ -132,8 +132,6 @@ export type PathsDebateOptions = Readonly<{
   web?: Readonly<{ webPlan: "PLUS" | "FREE"; planSearch?: boolean }>;
   /** Asked before the script for every gate request; null lets the script answer. */
   before?: (request: GateRequest, chat: string) => GateOverride | null;
-  /** How long the gate holds a request before it answers; absent, no time. */
-  delayMs?: (request: GateRequest) => number;
   /** The runner's progress store (default 0161's on the runner's pool). */
   pathProgress?: PathProgressStore;
   /** Intent first, part 3a: the runner's answers-so-far and result store (default the runner's pool's). */

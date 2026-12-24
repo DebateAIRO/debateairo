@@ -85,8 +85,8 @@ class Now {
   readonly later = (minutes: number): void => { this.ahead += minutes * MINUTE; };
 }
 /** A runner of its own, with what the site knows of the AIs in the database: a second one is the runner after a restart. */
-const runner = (now: Now, lineUp: readonly string[] = [DEEPSEEK, HAIKU], readGate?: typeof gates.readGate) => takeoverOver({ gates, targets: TARGETS, lineUp,
-  ...(readGate === undefined ? {} : { readGate }), probes: new ProviderProbeRepository(database.pool), away: (model) => now.away.has(model), clock: now.clock });
+const runner = (now: Now, lineUp: readonly string[] = [DEEPSEEK, HAIKU], readGate?: typeof gates.readGate, oneMoreTry?: () => Promise<void>) => takeoverOver({ gates, targets: TARGETS, lineUp,
+  ...(readGate === undefined ? {} : { readGate }), ...(oneMoreTry === undefined ? {} : { oneMoreTry }), probes: new ProviderProbeRepository(database.pool), away: (model) => now.away.has(model), clock: now.clock });
 /** Every call of a debate counted by its real gate as well; an AI whose company is away is not reached, every reviewer agrees. */
 const counted = (now: Now, each: (request: GateRequest) => GateOverride | null | undefined = () => null): NonNullable<PathsDebateOptions["before"]> => (request, chat) => {
   const answer = each(request) ?? (OTHERS.includes(request.model) && now.away.has(request.model) ? NOT_REACHED : null);
@@ -249,6 +249,45 @@ describe("a company that can be reached again while the debate runs", () => {
       expect(gates.unreached("anthropic") - before, name).toBe(unreached);
     }
   }, 1_800_000);
+});
+
+describe("a company that misses one call, with the one more try as main.ts gives it", () => {
+  it("back within the minute: it checks that very point and all that follow; the next miss of the debate waits no more", async () => {
+    for (const again of [false, true]) {
+      const now = new Now();
+      now.away.delete(HAIKU);
+      let waits = 0;
+      const one = runner(now, undefined, undefined, async () => { waits += 1; });
+      const before = gates.unreached("anthropic");
+      let asked = 0;
+      const run = await runPathsDebate(harness, database.pool, optionsOf(`once-more-${again ? "twice" : "back"}`, one, { ...SLOWLY, before: counted(now, (request) => {
+        if (request.model !== HAIKU || request.kind === "PROBE") return null;
+        asked += 1;
+        return asked === 3 || again && asked === 6 ? NOT_REACHED : null;
+      }) }));
+      const { points, calls, byOther } = await expectEachCheckedOnce(run.debate.runId);
+      expect([waits, one.probed], String(again)).toEqual([1, [HAIKU]]);
+      // Answers 1, 2 (missed, then given), 3 and 4, then the second miss.
+      if (again) expect([asked, byOther]).toEqual([6, 4]);
+      else expect([byOther, answersCheckedBy(calls)]).toEqual([points.length, [HAIKU_REF, HAIKU_REF, HAIKU_REF, HAIKU_REF, HAIKU_REF]]);
+      expect(gates.unreached("anthropic") - before, String(again)).toBe(again ? 2 : 1);
+    }
+  }, 1_800_000);
+
+  it("still away after it: the company checks that point and the rest, and its gate counts two", async () => {
+    const now = new Now();
+    now.away.delete(HAIKU);
+    let waits = 0;
+    const one = runner(now, undefined, undefined, async () => { waits += 1; });
+    let asked = 0;
+    const run = await runPathsDebate(harness, database.pool, optionsOf("once-more-away", one, { ...SLOWLY, before: counted(now, (request) => {
+      if (request.model !== HAIKU || request.kind === "PROBE") return null;
+      return (asked += 1) > 4 ? NOT_REACHED : null;
+    }) }));
+    const { byOther } = await expectEachCheckedOnce(run.debate.runId);
+    expect([waits, asked, byOther]).toEqual([1, 6, 4]);
+    expect(await gates.figures("anthropic")).toEqual({ state: "active", reason: null, count: 2 });
+  }, 900_000);
 });
 
 describe("the gates, whatever the debates ask of them", () => {

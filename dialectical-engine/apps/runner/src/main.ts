@@ -21,6 +21,7 @@ import { createClaimProbes } from "./claim-probes.js";
 import { createGateBook } from "./gate-book.js";
 import { createOwnCompanyChecks } from "./own-company-checks.js";
 import { createOtherCompanyCheckers } from "./other-company-checkers.js";
+import { withOneMoreTry } from "./other-company-once-more.js";
 import { composeReturningCompanies } from "./returning-companies.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
 import { composeInvestigationClose } from "./investigation-close-sources.js";
@@ -481,7 +482,8 @@ const returningCompanies = previewGate === undefined ? undefined : composeReturn
  * steps done after a debate or a dig ended (its rewrite, what follows it, its report) look for them too (final-step-backups.ts).
  */
 const oneCompanyOtherCheckers = previewGate === undefined || returningCompanies === undefined ? undefined
-  : createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate), readGate: previewGateStateReader(previewGate) });
+  : withOneMoreTry(createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate), readGate: previewGateStateReader(previewGate) }),
+    { back: returningCompanies, stays: (runId) => privateContentStays(pool, runId) });
 const returnedForLater = returningCompanies === undefined || oneCompanyOtherCheckers === undefined ? {}
   : { returned: Object.freeze({ companies: returningCompanies, checkers: oneCompanyOtherCheckers }) };
 // A person's private copy of a public debate (0256): PRIVATE_COPY_OFFERED, off by default, and then no copy is read anywhere.

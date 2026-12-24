@@ -54,6 +54,17 @@ export interface OtherCompanyCheckers {
   inTurn(runId: string, providerRef: string, provider: ProviderGateway): ProviderGateway;
 }
 
+/** How one more try is asked for (other-company-once-more.ts). */
+export type OtherCompanyAsk = Readonly<{
+  /** Told of a miss for which the AI's company would drop out of the debate; true: it stays in, for one more try. */
+  keeps?: (error: unknown) => boolean;
+  /** This is that try: the AI is asked although it is passed over, and its gate may count the one call that was missed. */
+  afterOneMiss?: boolean;
+}>;
+export interface OtherCompanyBook extends OtherCompanyCheckers {
+  guarded(runId: string, providerRef: string, provider: ProviderGateway, how?: OtherCompanyAsk): ProviderGateway;
+}
+
 /** One gate, while any check through it is wanted: whether they may leave together, and each debate's first, which the others wait for. */
 interface GateTogether {
   wanted: number;
@@ -105,9 +116,12 @@ function passesOver(error: unknown): "GATE" | "MODEL" | null {
   return "MODEL";
 }
 
-/** Whether a gate may be called: on, its day open, and no call counted that never reached its company. */
-export function gateTakesCalls(gate: string, state: PreviewGateState | null): boolean {
-  return state !== null && state.provider === gate && state.state === "active" && state.windowOpen && state.counts.unsent_streak === 0;
+/** Whether a call's end says that its AI cannot be asked any more in this debate; the debate's own money says nothing of the kind. */
+export const companyMissed = (error: unknown): boolean => passesOver(error) !== null && !noMoneyLeft(error);
+
+/** Whether a gate may be called: on, its day open, and no call counted that never reached its company (`missed`: how many may be). */
+export function gateTakesCalls(gate: string, state: PreviewGateState | null, missed = 0): boolean {
+  return state !== null && state.provider === gate && state.state === "active" && state.windowOpen && state.counts.unsent_streak <= missed;
 }
 
 /** Turns by gate: a call takes one before it leaves, and holds the next one back until it ended or `OTHER_COMPANY_TURN_MS` passed. */
@@ -136,7 +150,7 @@ export function createOtherCompanyCheckers(input: Readonly<{
   /** Reads a gate (`createPreviewGateStateRpcPort(...).state`). A gate it cannot read is not called. */
   readGate: (gate: string) => Promise<PreviewGateState>;
   now?: () => number;
-}>): OtherCompanyCheckers {
+}>): OtherCompanyBook {
   const now = input.now ?? Date.now;
   const passedOverAt = new Map<string, number>();
   const turns = callTurns();
@@ -166,11 +180,11 @@ export function createOtherCompanyCheckers(input: Readonly<{
     one.firsts.clear();
   };
 
-  const guarded = (runId: string, providerRef: string, provider: ProviderGateway): ProviderGateway => Object.freeze({
+  const guarded = (runId: string, providerRef: string, provider: ProviderGateway, how: OtherCompanyAsk = {}): ProviderGateway => Object.freeze({
     call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const { gate } = input.subjects.subjectOf(providerRef);
       const assertAskable = (): void => {
-        if (!askableNow(runId).some((checker) => checker.providerRef === providerRef)) throw notAsked(providerRef);
+        if (how.afterOneMiss !== true && !askableNow(runId).some((checker) => checker.providerRef === providerRef)) throw notAsked(providerRef);
       };
       const ask = async (): Promise<ProviderCallResult> => {
         const one = gate === null ? undefined : gates.get(gate);
@@ -192,7 +206,7 @@ export function createOtherCompanyCheckers(input: Readonly<{
           if (about !== null) {
             passOver(about === "GATE" && gate !== null ? gateKey(gate) : modelKey(providerRef));
             if (one !== undefined && about === "GATE") { one.lostAt = one.moment += 1; one.together = false; }
-            if (!noMoneyLeft(error)) input.back.droppedOut(runId, providerRef);
+            if (companyMissed(error) && how.keeps?.(error) !== true) input.back.droppedOut(runId, providerRef);
           }
           throw error;
         } finally {
@@ -206,7 +220,7 @@ export function createOtherCompanyCheckers(input: Readonly<{
         do {
           await justLeft.get(gate);
           assertAskable();
-          if (!gateTakesCalls(gate, await input.readGate(gate).catch(() => null))) {
+          if (!gateTakesCalls(gate, await input.readGate(gate).catch(() => null), how.afterOneMiss === true ? 1 : 0)) {
             passOver(gateKey(gate));
             const one = gates.get(gate);
             if (one !== undefined) one.together = false;

@@ -120,7 +120,7 @@ const startRecord = (): ProviderProbeObservation[] => TARGETS.slice(1).map((targ
   providerRef: target.providerRef, maker: target.maker, state: "ABSENT" as const, modelId: null, failureCode: PROVIDER_PROBE_UNBILLED_REFUSAL, probedAt: new Date(time - 20_000) }));
 
 describe("no sequence of looks alone halts a gate whose vendor cannot be reached", () => {
-  it("the control: looks that did not read the gate's count would halt it, at the 55th minute of one debate that misses one AI", async () => {
+  it("the control: looks that did not read the gate's count would halt it, at the 20th minute of one debate that misses one AI", async () => {
     await freshGate(1);
     const watch = runner({ rows: startRecord() }, () => "unreached", { unguarded: true, missing: [MISSING[0]!] }).pickup();
     let haltedAt: number | null = null;
@@ -128,7 +128,7 @@ describe("no sequence of looks alone halts a gate whose vendor cannot be reached
       at(minute); watch.reachableNow(); await quiet();
       if ((await truth()).state === "halted") haltedAt = minute;
     }
-    expect(haltedAt).toBe(55);
+    expect(haltedAt).toBe(20);
     expect((await truth()).reason).toBe("provider_unreachable");
   }, 60_000);
 

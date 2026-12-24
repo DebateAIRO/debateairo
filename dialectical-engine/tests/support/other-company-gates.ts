@@ -5,7 +5,8 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { createOtherCompanyCheckers, type OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import { createOtherCompanyCheckers, type OtherCompanyBook, type OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import { withOneMoreTry } from "../../apps/runner/src/other-company-once-more.js";
 import { createChecksSpareGates, type ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
@@ -34,7 +35,7 @@ export const gateStateFor = (provider: string, over: Readonly<{ state?: string; 
 
 /** The runner's setting, one per process: these AIs named, over gates that are open unless `readGate` says otherwise. */
 export function otherCompanyCheckersOf(named: () => readonly NamedForTest[],
-  readGate: (gate: string) => Promise<PreviewGateState> = async (gate) => gateStateFor(gate), told: Partial<Omit<WhoIsBack, "reachableIn">> = {}): OtherCompanyCheckers {
+  readGate: (gate: string) => Promise<PreviewGateState> = async (gate) => gateStateFor(gate), told: Partial<Omit<WhoIsBack, "reachableIn">> = {}): OtherCompanyBook {
   return createOtherCompanyCheckers({ back: { answered: () => undefined, droppedOut: () => undefined, ...told,
     reachableIn: () => named().map((checker) => ({ seenAt: 1, ...checker })) }, subjects, readGate });
 }
@@ -116,6 +117,8 @@ export function takeoverOver(input: Readonly<{
   away: (model: string) => boolean;
   clock: () => number;
   readGate?: (gate: string) => Promise<PreviewGateState>;
+  /** The wait before the one more try, as main.ts composes it; absent, a miss passes the check on at once. */
+  oneMoreTry?: (ms: number) => Promise<unknown>;
 }>): Readonly<{ otherCheckers: OtherCompanyCheckers; returningCompanies: ReturningCompanies; probed: readonly string[] }> {
   const probed: string[] = [];
   const readGate = input.readGate ?? input.gates.readFresh;
@@ -132,5 +135,7 @@ export function takeoverOver(input: Readonly<{
         modelId: reached ? target.model : null, failureCode: reached ? null : PROVIDER_PROBE_UNBILLED_REFUSAL, probedAt } as ProviderProbeObservation;
     }
   });
-  return { returningCompanies, probed, otherCheckers: createOtherCompanyCheckers({ back: returningCompanies, subjects, readGate, now: input.clock }) };
+  const book = createOtherCompanyCheckers({ back: returningCompanies, subjects, readGate, now: input.clock });
+  return { returningCompanies, probed, otherCheckers: input.oneMoreTry === undefined ? book
+    : withOneMoreTry(book, { back: returningCompanies, stays: async () => true, pause: input.oneMoreTry }) };
 }
