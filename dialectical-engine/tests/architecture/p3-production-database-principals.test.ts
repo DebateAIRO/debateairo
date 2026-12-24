@@ -4725,7 +4725,7 @@ it("discloses exactly 0293's grants and takes none back: a person's Cancel and t
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0297's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark to the marker, the export's read to its worker", async () => {
+it("discloses exactly 0297's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark and their count to the marker, the export's read to its worker", async () => {
   const SOURCE = "migrations/0297_linked_public_cards.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -4734,6 +4734,7 @@ it("discloses exactly 0297's grants and takes none back: the cards' hold, join a
     .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
   expect(actual).toEqual(declared);
   expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.count_public_dig_cards(uuid) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[]) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.join_public_cards(uuid,uuid,uuid,uuid,text[]) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid) TO debateai_data_export_worker;",

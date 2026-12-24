@@ -1051,7 +1051,8 @@ describe("a stranger's dig on a public debate", () => {
     const inTurn = checksInTurn(backedOffContentCheck(judge, { now: () => clock }), { now: () => clock });
     // Only Eve's rows, so what earlier tests left owed takes no turn here.
     const onlyEve = { readChecksPassed: async () => [], readReportsOwed: async () => [], readPageOwed: owedOfEve,
-      recordSkip: repository.recordSkip.bind(repository), recordReportCopy: repository.recordReportCopy.bind(repository) };
+      recordSkip: repository.recordSkip.bind(repository), recordReportCopy: repository.recordReportCopy.bind(repository),
+      readDigCardCount: repository.readDigCardCount.bind(repository) };
     // One pass every 15 s for two minutes, as main.ts runs them.
     for (; clock <= 120_000; clock += 15_000) await inTurn.pass(() => pageSweep(inTurn.check, { page: onlyEve }));
     const copied = async (sourceId: string) => Number((await database.pool.query<{ total: string }>(

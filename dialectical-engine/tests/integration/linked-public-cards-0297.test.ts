@@ -438,7 +438,8 @@ describe("0297: several cards of a public debate in one dig, and which cards are
     expect(await alsoOf(run)).toEqual(["added:o:0"]);
     const count = async (id: string) => (await marksPool.query<{ cards: number | null }>("SELECT identity.count_public_dig_cards($1) AS cards", [id])).rows[0]!.cards;
     expect([await count(run), await count(await started(bo, debate, ["added:o:1"])), await count(debate.root), await count(randomUUID())]).toEqual([2, 1, null, null]);
-    await expect(runtime.query("SELECT identity.count_public_dig_cards($1)", [run])).rejects.toMatchObject({ code: "42501" });
+    expect((await database.pool.query(`SELECT role, has_function_privilege(role, 'identity.count_public_dig_cards(uuid)', 'EXECUTE') AS may
+      FROM unnest(ARRAY['debateai_runtime','debateai_billing_runtime']) AS role ORDER BY role`)).rows).toEqual([{ role: "debateai_billing_runtime", may: false }, { role: "debateai_runtime", may: false }]);
   }, 300_000);
 
   it("applied again over itself it changes nothing", async () => {
