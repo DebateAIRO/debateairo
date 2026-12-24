@@ -163,6 +163,7 @@ apps/api/src/moderation-statements.ts
 apps/api/src/month-pause.ts
 apps/api/src/onboarding-evidence.ts
 apps/api/src/one-company-tree.ts
+apps/api/src/open-question-picks.ts
 apps/api/src/outbound-mail-gate.ts
 apps/api/src/owner-read.ts
 apps/api/src/password-reset-mail.ts
@@ -284,6 +285,8 @@ apps/api/src/start-paths-at-ask.ts
 apps/api/src/start-step/charge.ts
 apps/api/src/start-step/gates.ts
 apps/api/src/start-step/keeping.ts
+apps/api/src/start-step/person-gates.ts
+apps/api/src/start-step/gate-count-log.ts
 apps/api/src/start-step/resume.ts
 apps/api/src/start-step/seats.ts
 apps/api/src/start-step/signing.ts
@@ -1525,6 +1528,7 @@ packages/contract/src/locale.ts
 packages/contract/src/map-view.ts
 packages/contract/src/mfa-recovery.ts
 packages/contract/src/notebook.ts
+packages/contract/src/open-question-pick.ts
 packages/contract/src/password-reset.ts
 packages/contract/src/path-outcome.ts
 packages/contract/src/plan-tiers.ts

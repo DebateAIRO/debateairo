@@ -102,6 +102,8 @@ export type V4DigChoice = Readonly<{
   onUseQuestionRewrite?: (text: string) => void;
   /** The question's rewrite the person chose to use, for the brief to open on (`serial` tells two apart). Absent: none. */
   questionOffer?: Readonly<{ text: string; serial: number }>;
+  /** The person's own public debate: each card ticked under its main question is a dig of its own, and none can be linked. */
+  cardsApart?: boolean;
 }>;
 
 /** On the tree and the outline, at most this many suggestions per path; the panel lists them all. */
@@ -141,6 +143,16 @@ const WORD_SLOT = "\u2063\u2063";
 /** The design's visible "Pick to dig" beside a pick box (the box keeps its whole sentence as its name). */
 export function pickWord(catalog: MessageCatalog): string {
   return (t(catalog, "v4.suggest.pick", { text: WORD_SLOT }).split(WORD_SLOT)[0] ?? "").replace(/[\s:：]+$/u, "");
+}
+
+/** Whether a card of this place is a dig of its own when ticked, never one of several "picked to dig together". */
+export function digsApart(choice: V4DigChoice | undefined, pathId: string | null): boolean {
+  return choice?.cardsApart === true && pathId === null;
+}
+
+/** A pick box's name for screen readers: what a tick does with this card. */
+export function pickName(text: string, apart: boolean, catalog: MessageCatalog): string {
+  return apart ? t(catalog, "v4.suggest.pick", { text }) : t(catalog, "v4.map.pick", { question: text });
 }
 
 /** A dig button's label ("Dig here · up to 3%") in the design's parts: the button's words, and what follows them. */
@@ -217,7 +229,7 @@ export function V4MorePickRows(props: Readonly<{ picks: readonly V4DigPick[]; ch
               <input type="checkbox" className="sr" checked={isPicked} disabled={refusal !== null} onChange={() => toggle(pick)} />
               <span className="chkBox" aria-hidden="true"><I.tick /></span>
               <span className="sr">
-                {t(catalog, "v4.map.pick", { question: shortLine(pick.more.title) })}
+                {pickName(shortLine(pick.more.title), digsApart(choice, null), catalog)}
                 {refusal === null ? null : ` ${refusalLine(refusal, choice.planTier, catalog, choice.pathsParent === true)}`}
               </span>
             </label>

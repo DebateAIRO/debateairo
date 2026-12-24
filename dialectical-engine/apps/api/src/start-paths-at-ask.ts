@@ -16,7 +16,7 @@ import type { DigPickAuthor } from "./dig-admission.js";
 import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import type { QuestionLanguageLock } from "./question-language/decider.js";
 import {
-  signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startRefQuestionOf, startRefVersionOf,
+  signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startPublicDigContextOf, startRefQuestionOf, startRefVersionOf,
   verifyStartCheck, verifyStartCombine, verifyStartCombineOfOwnPaths, verifyStartList, verifyStartMenu, type BriefCopyScope, type StartCombineContext, type StartRefBinding, type StartRefCheck,
   type StartStepKey
 } from "./start-step/signing.js";
@@ -290,12 +290,13 @@ function verifies(check: () => void): boolean {
   }
 }
 
-/** The combine_ref of a path verifies over its context, its resolved members' hash and its own words. */
-function combinedByAi(key: StartStepKey, ownerScope: string, context: StartCombineContext, path: StartPathChoice,
+/** The combine_ref of a path verifies over one of its contexts, its resolved members' hash and its own words. */
+function combinedByAi(key: StartStepKey, ownerScope: string, contexts: readonly StartCombineContext[], path: StartPathChoice,
   members: readonly StoredPathViewpoint[]): boolean {
   const ref = path.combine_ref;
-  return ref !== undefined && verifies(() => verifyStartCombine(key, { ownerScope, context, membersHash: membersHashOf(members), title: path.title,
-    question: path.question, ref }));
+  if (ref === undefined) return false;
+  const words = { ownerScope, membersHash: membersHashOf(members), title: path.title, question: path.question, ref };
+  return contexts.some((context) => verifies(() => verifyStartCombine(key, { ...words, context })));
 }
 
 /**
@@ -462,13 +463,16 @@ export function verifyStartPathsAtAsk(input: Readonly<{ key: StartStepKey; owner
     "menu" in from ? menuMemberOf(member, from.menu) : digMemberOf(member, from.dig)));
   const keys = resolved.flat().map(memberKeyOf);
   if (new Set(keys).size !== keys.length) throw invalid();
-  const context: StartCombineContext = "menu" in from ? { kind: "MENU", menuId: from.menu.menu_id } : { kind: "DIG", parentRunId: from.dig.parentRunId };
+  // A dig's combined question was written for the debate this dig digs: named by the person's own run, or by its public page.
+  const contexts: readonly StartCombineContext[] = "menu" in from ? [{ kind: "MENU", menuId: from.menu.menu_id }]
+    : [{ kind: "DIG", parentRunId: from.dig.parentRunId }, startPublicDigContextOf(key, { ownerScope, parentRunId: from.dig.parentRunId })];
   const paths = Object.freeze(chosen.paths.map((path, index) => {
     const members = resolved[index]!;
-    const author = authorOf(path, members, () => combinedByAi(key, ownerScope, context, path, members), from);
+    const author = authorOf(path, members, () => combinedByAi(key, ownerScope, contexts, path, members), from);
     const stored = storedPathOf(index, author, path.title, path.question, members);
     // Only who wrote it is said differently: `ownWords`, which the check at Start and the debate read, stay what they are without it.
-    return author === "PERSON_EDITED" && reading !== null && combinedByAiOnAnotherList(key, ownerScope, reading.question, path, members)
+    // A dig has no such rule: its references name the debate it digs, and there is no list to write again.
+    return author === "PERSON_EDITED" && "menu" in from && reading !== null && combinedByAiOnAnotherList(key, ownerScope, reading.question, path, members)
       ? Object.freeze({ ...stored, author: "AI_COMBINED" as const }) : stored;
   }));
   if (chosen.chosen_by === "AIS" && paths.some((path) => path.author !== "AI_SUGGESTION")) throw invalid();
