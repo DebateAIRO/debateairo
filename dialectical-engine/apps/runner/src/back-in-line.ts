@@ -15,7 +15,8 @@ export interface BackInLine {
 /** The failures of an AI that does not come back by waiting: no address for it in this release, or another model at its address. */
 export const GONE_AT_PICKUP: ReadonlySet<string> = new Set(["CLAIM_GATEWAY_UNRESOLVED", "CLAIM_MODEL_IDENTITY_CHANGED"]);
 
-const RUN_BACK_IN_LINE = "RUN_BACK_IN_LINE" as const;
+/** The planned stop of the copy that gave its job up, never a failure of one AI. */
+export const RUN_BACK_IN_LINE = "RUN_BACK_IN_LINE" as const;
 
 /** The planned stop of the copy that gave its job up. */
 export function backInLineStop(): TypedDomainError {
