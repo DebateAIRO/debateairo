@@ -1767,6 +1767,7 @@ function V4Debate({
   const digCards = useDigCards({
     enabled: digPathsParent, parentRunId: servedRunId === null || !canDig ? null : servedRunId, planTier: ask.planTier, readingLevel,
     draft, draftRef, commitDraft, holding: picksUndo.offered, cardsOf, apart: cardsApart, rootLink, taken: takenRootCards,
+    noRootLink: cardsApart && publicChanges !== null && rootLink === null, wordsLost: wordsKept.keep,
     // The picks this tab kept over a reload come back once the map is drawn and the address's own ticks are.
     map: canDig && addressPicks !== null ? map : null,
     shown: shownSelection === "root" ? null : shownSelection.startsWith("path:") ? shownSelection.slice("path:".length) : undefined
