@@ -229,7 +229,7 @@ function arrange(input: Arrange = {}) {
   };
   const application = new PostgresAskApplication(stubPool(), { dispatch: vi.fn(async () => { order.push("dispatch"); }) }, settings,
     { read: async () => [] }, stubPool(), { server: stubPool(), legacy: stubPool() });
-  const submit = (asked: AskRequest = ask(), startHandOver?: AskStartHandOver, admitted?: Readonly<{ rootResult?: true }>) =>
+  const submit = (asked: AskRequest = ask(), startHandOver?: AskStartHandOver, admitted?: Readonly<{ rootResult?: true; onPage?: true }>) =>
     admitted !== undefined ? application.submit(asked, session, principal, startHandOver, admitted) : startHandOver === undefined ? application.submit(asked, session, principal) : application.submit(asked, session, principal, startHandOver);
   return { order, queries, started, sets, recordedLines, failures, decide, submit };
 }
@@ -585,7 +585,7 @@ describe("a dig's run is marked in its ask contract (intent first, part 3a, revi
   // The end game, stage 2, Task 20: what submit hands `startRun` for a dig that works for its debate's answer, on both submit paths.
   it.each([undefined, START, WAIT])("a dig (room %o) of a debate with an end game is marked for it, only under a version that writes end games", async (decision) => {
     const ENDS: DebateShapePolicy = { ...POLICY_ON, endGameAttackers: END_GAME_ATTACKERS_START };
-    const askContractOf = async (policy: DebateShapePolicy, admitted?: Readonly<{ rootResult?: true }>) => {
+    const askContractOf = async (policy: DebateShapePolicy, admitted?: Readonly<{ rootResult?: true; onPage?: true }>) => {
       const dig = arrange({ ...(decision === undefined ? {} : { decision }), policy });
       await dig.submit(ask({ parent: digParent }), handOver(VERIFIED_DIG), admitted);
       expect(dig.started).toHaveLength(1);
@@ -594,10 +594,12 @@ describe("a dig's run is marked in its ask contract (intent first, part 3a, revi
     const TODAY = await askContractOf(ENDS);
     expect(TODAY).toMatchObject({ dig_run: true });
     expect(TODAY).not.toHaveProperty("dig_end_game");
-    expect(await askContractOf(ENDS, { rootResult: true })).toEqual({ ...TODAY, dig_end_game: { version: null, ref: null } });
+    expect(await askContractOf(ENDS, { rootResult: true })).toEqual({ ...TODAY, dig_end_game: { version: null, ref: null }, dig_on_page: false });
+    expect(await askContractOf(ENDS, { rootResult: true, onPage: true })).toEqual({ ...TODAY, dig_end_game: { version: null, ref: null }, dig_on_page: true });
     // Not told that its debate has one (a judgement debate, one that fell back, a read that failed); the owner's switch off; an older version.
     expect(await askContractOf(ENDS, {})).toEqual(TODAY);
     expect(await askContractOf({ ...ENDS, endGame: false }, { rootResult: true })).toEqual(TODAY);
     expect(await askContractOf(POLICY_ON, { rootResult: true })).toEqual(TODAY);
+    expect(await askContractOf(ENDS, { onPage: true })).toEqual(TODAY);
   });
 });

@@ -717,7 +717,7 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
    * The end game, stage 2, Task 20: the run knows whose answer it argues for. The role and the wish reach the paths' web step; no wording is
    * chosen by them yet, so a marked dig still asks what a dig asks today.
    */
-  const MARKED = Object.freeze({ dig_run: true, dig_end_game: { version: null, ref: null } });
+  const MARKED = Object.freeze({ dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: false });
   const TODAYS_MODE = ["alreadyInvestigated", "cap", "origin", "paths", "purposeLines", "result", "reuse"];
   const WANTED = "A plan for the quay with each step in order.";
 
@@ -762,12 +762,17 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
       await seeded([[`INSERT INTO identity.public_material (material_id,run_id,owner_ref,publication_ref,kind,content_ciphertext,content_attestation)
         VALUES ($1,$1,$2,$3,'DIG',$4::jsonb,$5)`, [runId, own().ownerRef, material.publication_ref, JSON.stringify(sealed.envelope), sealed.attestation]]]);
     };
-    const dig = await runOnFive("v2-role-public-dig", { plan: "plus", count: 2, set: digSet, web: "PLUS", onPublicPage: true, askContract: MARKED, meanwhile: joins });
+    // Sent with lines of its own, which the site's page never does: nobody checked that sentence for the page.
+    const OWN = "A sentence only the visitor sent.";
+    const dig = await runOnFive("v2-role-public-dig", { plan: "plus", count: 2, set: digSet, web: "PLUS", onPublicPage: true, askContract: { ...MARKED, dig_on_page: true }, meanwhile: joins,
+      purposeLines: { answers: [{ question: "What should the debate give you?", answer: "A plan I can follow", result: true, brief: OWN }] } });
     const digId = dig.debate.runId;
     const looks = seen.looks.get(digId)!;
     expect(looks[0]).toBe("NOT_JOINED_YET");
     expect(looks.at(-1)).toEqual({ wish: page.asked_for });
     expect(seen.modes.get(digId)).toMatchObject({ role: "DIG", wanted: page.asked_for, result: false });
+    expect(page.asked_for).not.toBe(OWN);
+    expect(JSON.stringify(dig.gates.requests)).not.toContain(OWN);
     // One work item, settled at its first try: the wait used up no retry.
     expect(await q(database.pool, "SELECT state, terminal_reason FROM core.work_item WHERE run_id=$1", digId)).toEqual([{ state: "DONE", terminal_reason: null }]);
     expect(await q(database.pool, "SELECT 1 FROM core.work_item_retry WHERE run_id=$1", digId)).toEqual([]);
