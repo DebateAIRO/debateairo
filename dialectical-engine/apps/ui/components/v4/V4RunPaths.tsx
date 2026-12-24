@@ -107,7 +107,8 @@ export function V4RunRoot(props: Readonly<{
           catalog={catalog}
           locale={locale}
         >
-          {run.waits_for_ais !== undefined
+          {/* A dig's own page may be of a dig on somebody else's debate, which takes no email; the panel of its own debate has the tick. */}
+          {run.waits_for_ais !== undefined && props.dig !== true
             ? <V4FinishedMailTick runId={run.run_ref} initial={run.finished_mail === true} catalog={catalog} /> : null}
           {run.state === "WAITING" && props.onCancelOutcome !== undefined
             ? <V4CancelWaiting runId={run.run_ref} onOutcome={props.onCancelOutcome} catalog={catalog} /> : null}
