@@ -6794,6 +6794,16 @@ describe("two digs of one press on two cards under the main question, finishing 
     return answers[1]!.trigger_run_id;
   }
 
+  /** The page's main answer is the newest version's own text, the one that weighed both paths, and not the first one's. */
+  async function newestShown(debate: Awaited<ReturnType<typeof publishedDebate>>): Promise<void> {
+    const rows = await new PostgresTreeUpdateRunnerRepository(runner).readMainAnswers(debate.root);
+    const [first, newest] = await withRunContentLease(runner, [debate.root], () => Promise.all([rows![0]!, rows![1]!].map((row) =>
+      decryptContentForRun<{ segments: string[] } | null>(runner, debate.root, MAIN_ANSWER_UPDATE_CARRIER, row.update_id, row.content, null))));
+    const shown = (await page(debate.ref)).main_answer_update!.segments.map((segment) => segment.text);
+    expect(shown).toEqual(newest!.segments);
+    expect(shown).not.toEqual(first!.segments);
+  }
+
   it("in one runner: both paths reach the page, the second main answer is written on the first and weighs both, and the report is older", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana, { objections: [OBJECTION_CARD] });
@@ -6833,10 +6843,7 @@ describe("two digs of one press on two cards under the main question, finishing 
     // Both copies are on the page, in the order their checks answered: the older one last.
     expect(await copiesOf()).toEqual([answers[1]!.update_id, answers[0]!.update_id]);
     await bothWeighed(ana, dan, debate, runs);
-    // The page's main answer is the newest version, the one that weighed both paths.
-    const rows = await new PostgresTreeUpdateRunnerRepository(runner).readMainAnswers(debate.root);
-    const newest = await withRunContentLease(runner, [debate.root], () => decryptContentForRun<{ segments: string[] } | null>(runner, debate.root, MAIN_ANSWER_UPDATE_CARRIER, rows![1]!.update_id, rows![1]!.content, null));
-    expect((await page(debate.ref)).main_answer_update!.segments.map((segment) => segment.text)).toEqual(newest!.segments);
+    await newestShown(debate);
   });
 
   it("two digs under one dig both change the path above it, and the first climb's check cannot run once: the path still reads at the second climb's text, for the page, its map and the next dig", async () => {
@@ -6885,8 +6892,9 @@ describe("two digs of one press on two cards under the main question, finishing 
         return member.provider.call(request);
       } } satisfies ProviderGateway }));
     };
-    const logged: Array<readonly [string, Record<string, unknown>]> = [];
-    const log = (event: string, detail: Record<string, unknown>) => { logged.push([event, detail]); };
+    // What each runner says of its own answers, apart: which of the two speaks first is chance, as with two processes.
+    const stored: [unknown[], unknown[]] = [[], []];
+    const logOf = (runnerAt: 0 | 1) => (event: string, detail: Record<string, unknown>) => { if (event === "MAIN_ANSWER_STORED") stored[runnerAt].push(detail.stored); };
     // The second runner is a second copy of the runner's modules: nothing one keeps in memory helps the other, as with two processes.
     vi.resetModules();
     const secondDb = await import("@debateai/db");
@@ -6897,17 +6905,17 @@ describe("two digs of one press on two cards under the main question, finishing 
     secondDb.configureContentEncryption(secondPool, new ContentCipher(runKeys));
     try {
       const targets = [{ providerRef: "ref-haiku", model: PATH_REWRITE_WRITER_MODEL }, { providerRef: "ref-glm", model: PATH_REWRITE_CHECKER_MODEL }];
-      const one = composePathRewrite({ pool: runner, members: meeting(), log, targets, settingsVersionOf: () => PIECE_VERSION })!;
-      const two = secondRunner.composePathRewrite({ pool: secondPool, members: meeting(), log, targets, settingsVersionOf: () => PIECE_VERSION })!;
+      const one = composePathRewrite({ pool: runner, members: meeting(), log: logOf(0), targets, settingsVersionOf: () => PIECE_VERSION })!;
+      const two = secondRunner.composePathRewrite({ pool: secondPool, members: meeting(), log: logOf(1), targets, settingsVersionOf: () => PIECE_VERSION })!;
       const before = world.sent.length;
       // Each runner takes one of the two digs: a pass of its own over all of them would take both in turn.
       await Promise.all([firstAdvancePublicDig(one.publicTree, runs[0]!), secondPublic.advancePublicDig(two.publicTree, runs[1]!)]);
       expect(arrived).toBe(2);
       // One was stored; the other found the answer moved and was written again on it.
-      const stored = logged.filter(([event]) => event === "MAIN_ANSWER_STORED").map(([, detail]) => detail.stored);
-      expect(stored).toEqual(["RECORDED", "BASE_MOVED", "RECORDED"]);
+      expect([...stored].sort((a, b) => a.length - b.length)).toEqual([["RECORDED"], ["BASE_MOVED", "RECORDED"]]);
       await settleAll(world);
       await bothWeighed(ana, dan, debate, runs);
+      await newestShown(debate);
       const writers = answerWriterPackets(world.sent.slice(before));
       expect(writers).toHaveLength(3);
       const lines = (await page(debate.ref)).contributions!.map((entry) => entry.line);
