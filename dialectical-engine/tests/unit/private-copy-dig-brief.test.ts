@@ -165,6 +165,7 @@ function apiOver(setup: Setup = {}) {
     digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: BRIEF }; } },
     publicTree: {
       pool: {} as never,
+      ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
       tree: {
         readDigParent: async (ref: string, digRef: string | null) => (ref !== PUBLIC_REF || digRef !== null ? null
           : { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: setup.level ?? 1, writing: false }),

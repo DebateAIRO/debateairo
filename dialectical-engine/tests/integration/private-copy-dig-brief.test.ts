@@ -18,6 +18,7 @@ import {
   PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository,
   PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, encryptAttestedContentForRun, migrate, type Pool
 } from "@debateai/db";
+import { PostgresOwnPageReader } from "@debateai/serve";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues,
   type DebateShapePolicy, type PlanId
@@ -189,7 +190,7 @@ function site(who: Person) {
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
     startStepKey: KEY, admissionView: async () => VIEW,
     digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { sent.push(material); return { source: "AI" as const, brief: BRIEF }; } },
-    publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request),
+    publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request), ownPage: new PostgresOwnPageReader(request),
       readPublicDebate: (ref: string) => reads.readPublicDebate(ref) },
     privateCopy: privateCopyPortsOf({ offered: true, pool: request, systemTarget: crossAccountPool(request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),

@@ -1989,6 +1989,8 @@ export interface AskApplication {
   readSynthesisChecks?(answerId: string, session: Session, ownership: RunOwnershipAccess): Promise<readonly {
     answer_version: number; verdict: SynthesisVerdict; categories: readonly SynthesisCheckCategory[]; checked_at: string
   }[]>;
+  /** The data export alone: which stored versions of the debate's answer its author's archive may hold (`ServeRepository.readExportableVersions`). */
+  readExportableVersions?(runId: string, ownership: RunOwnershipAccess): Promise<ReadonlySet<string>>;
   readInspection(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Inspection | null>;
   readLedgerDigest(answerId: string, session: Session, ownership: RunOwnershipAccess): Promise<ExecutionLedgerDigest | null>;
   readNode(answerId: string, nodeId: string, session: Session, ownership: RunOwnershipAccess): Promise<Node | null>;
@@ -2097,8 +2099,8 @@ export type PublicTreeOptions = Readonly<{
   pool: Pool;
   tree: PostgresPublicTreeRepository;
   contributions: PostgresPublicDebateRepository;
-  /** Whether the author's own page stands still, holding a private dig of theirs. Absent: no own page does (a composition without it). */
-  ownPage?: Pick<PostgresOwnPageReader, "standsSince" | "holdsPrivateDig">;
+  /** Whether the author's own page stands still, holding a private dig of theirs. Always given: left out, it would send a dig from that page to the public one. */
+  ownPage: Pick<PostgresOwnPageReader, "standsSince" | "holdsPrivateDig">;
   /** With `sayUnavailable`, a debate that cannot be read for the moment throws instead of answering null. */
   readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicDebate | null>;
   /** The same page as a dig's material is built from it, with what the dig writes the whole answer again from (./publications.ts). */
@@ -4224,7 +4226,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    */
   const publicTreeOfOwnMap = async (ownerRef: string | undefined, parentRunId: string): Promise<PublicTreeOfRun | null> => {
     const tree = await options.publicTree?.tree.readTreeOfRun(parentRunId) ?? null;
-    return tree === null || (ownerRef !== undefined && await options.publicTree?.ownPage?.holdsPrivateDig(ownerRef, parentRunId) === true) ? null : tree;
+    return tree === null || (ownerRef !== undefined && await options.publicTree!.ownPage.holdsPrivateDig(ownerRef, parentRunId)) ? null : tree;
   };
   /**
    * Whose first debate the room read of a dig from the person's own map asks, as the ask of the same dig does: the page's when the parent is on a
@@ -5422,7 +5424,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     try {
       publicParentRef = await publicParentOf(ask, owner?.ownerRef);
     } catch (error) {
-      if (ask.parent === undefined || options.publicTree?.ownPage === undefined) throw error;
+      if (ask.parent === undefined) throw error;
       return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
     }
     // The page said this dig stays private, and the server finds no private dig (it failed meanwhile): nothing starts, and never on the public page.
@@ -7238,7 +7240,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // The author's own page stands still once it holds a private dig: it takes only what the public page showed before.
       let stands: Parameters<typeof ownerPublicChangesOf>[1];
       try {
-        const since = await options.publicTree?.ownPage?.standsSince(authenticated.ownerRef, runId) ?? null;
+        const since = options.publicTree === undefined ? null : await options.publicTree.ownPage.standsSince(authenticated.ownerRef, runId);
         stands = since === null ? undefined : { since, recordedAt: new Map((await new PostgresPublicDebateRunnerRepository(options.publicTree!.pool)
           .readPageUpdates(debate.public_ref)).map((update) => [update.update_id, update.recorded_at])) };
       } catch {
@@ -10651,6 +10653,10 @@ export class PostgresAskApplication implements AskApplication {
         categories: selected.categories, checked_at: selected.checkedAt.toISOString()
       }];
     });
+  }
+
+  readExportableVersions(runId: string, ownership: RunOwnershipAccess): Promise<ReadonlySet<string>> {
+    return this.#serve.readExportableVersions(runId, ownership);
   }
 
   /**

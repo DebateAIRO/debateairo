@@ -109,7 +109,7 @@ const publicParentOf = () => ({ public_ref: PUBLIC_REF, places: ["path:pos-a"], 
  * A dig on a public debate, through the asks route: the page's public parent is admitted (it shows path pos-a, at level 1), and the public tree's
  * join answers `joined` (or throws, a store that failed). Only the public tree is wired, as for a stranger's dig.
  */
-function publicApiWith(joined: string | Error, page?: PageRoot) {
+function publicApiWith(joined: string | Error, page?: PageRoot, ownPage?: "LEFT_OUT") {
   const calls: string[] = [];
   const submitted: AskRequest[] = [];
   const tails: unknown[][] = [];
@@ -138,7 +138,8 @@ function publicApiWith(joined: string | Error, page?: PageRoot) {
       readPublicPageForDig: async () => ({ debate: {} as never, endGameBase: null }),
       readPublicDebate: async (publicationRef: string) => publicationRef === PUBLIC_REF
         ? { story_short: { paths: [{ position_ref: "pos-a", node_refs: [] }] },
-            contributions: [{ update_ref: PAGE_DIG, dig_paths: [{ position_ref: "pos-a", points: [] }] }] } as never : null
+            contributions: [{ update_ref: PAGE_DIG, dig_paths: [{ position_ref: "pos-a", points: [] }] }] } as never : null,
+      ownPage: ownPage === "LEFT_OUT" ? undefined as never : { holdsPrivateDig: async () => false, standsSince: async () => null }
     },
     ...(page === undefined ? {} : {
       askRoom: { readRoom: async (question: RoomQuestion) => { asked.push(question);
@@ -198,6 +199,19 @@ describe("the dig level at the asks route", () => {
       expect(calls.filter((call) => call.startsWith("memory ")), label).toEqual([]);
       await api.close();
     }
+  });
+
+  // Whether the author's own page holds a private dig decides whether a dig from it may go public. A composition that leaves that reader out must never mean "public".
+  it("the reader of the author's own page left out: a dig from the person's own published debate starts nothing, and joins no public page", async () => {
+    const wired = publicApiWith("JOINED");
+    const left = publicApiWith("JOINED", undefined, "LEFT_OUT");
+    const payload = askOf({ parent_run_id: PUBLIC_ROOT, places: ["path:pos-a"], mode: "quick" });
+    expect((await wired.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload })).statusCode).toBe(202);
+    expect(wired.calls.slice(0, 2)).toEqual(["submit", "publicJoin"]);
+    const refused = await left.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
+    expect([refused.statusCode, (refused.json() as { error: string }).error]).toEqual([503, "PRIVATE_COPY_UNAVAILABLE"]);
+    expect([left.submitted, left.calls]).toEqual([[], []]);
+    await Promise.all([wired.api.close(), left.api.close()]);
   });
 
   it("a debate dug from nothing is submitted with no parent and joins nothing", async () => {
