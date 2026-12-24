@@ -4,7 +4,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
-import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
+import type { AskRoom, AskRoomQuery } from "../../apps/ui/lib/billing/room.js";
 import type { ContinueOutcome, RunShareRead } from "../../apps/ui/lib/v4/money.js";
 import { resetDigBoxIds } from "../../apps/ui/lib/v4/beforeStartId.js";
 import { resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
@@ -115,6 +115,8 @@ export const harness = {
   roomAgain: null as AskRoom | null,
   /** How many times the dig's room read was asked again (each quota moment, each return to the tab). */
   roomAgainReads: 0,
+  /** Set: what the dig's room read says for the query it is asked with, in place of `roomAgain` (a dig at another depth). */
+  roomFor: null as ((query: AskRoomQuery) => AskRoom | null) | null,
   /**
    * What the finished run's read says of its share (lib/v4/money.ts readRunShare): the whole, its own work's and the figure stored at
    * Start. Null (the default): the page's own read, as before.
@@ -211,6 +213,7 @@ export function resetHarness(): void {
   harness.digShareReads = [];
   harness.roomAgain = null;
   harness.roomAgainReads = 0;
+  harness.roomFor = null;
   harness.runShare = null;
   harness.offerCrisisHelp = vi.fn((words: readonly string[]) => words.some((text) => detectCrisis(text).crisis));
   harness.freePublicNotice = false;
@@ -306,9 +309,9 @@ export function moneyMock(original: Record<string, unknown>) {
       harness.digShareReads.push(query);
       return harness.wholeShare;
     },
-    readDigRoom: async () => {
+    readDigRoom: async (query: AskRoomQuery) => {
       harness.roomAgainReads += 1;
-      return harness.roomAgain;
+      return harness.roomFor === null ? harness.roomAgain : harness.roomFor(query);
     },
     readRunShare: (runId: string) => harness.runShare === null
       ? (original.readRunShare as (runId: string) => Promise<unknown>)(runId)

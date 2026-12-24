@@ -47,6 +47,21 @@ describe("a judge that is down is no cost loop", () => {
     expect(calls()).toBe(3);
   });
 
+  it("a debate deleted while it was checked holds back nobody else's check, and does not end a wait either", async () => {
+    const gone: PublicationCheckResult = { outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED", debate_gone: true };
+    const { gated, calls, pass } = world([gone, down, gone, down]);
+    expect(await gated.check(request)).toEqual(gone);
+    expect(gated.resting()).toBe(false);
+    await gated.check(request);
+    expect([calls(), gated.resting()]).toEqual([2, true]);
+    pass(60_000);
+    expect(await gated.check(request)).toEqual(gone);
+    // The wait after the next failure is the doubled one: the deleted debate was no answer of the judge.
+    await gated.check(request);
+    pass(119_000);
+    expect(gated.resting()).toBe(true);
+  });
+
   it("a check that called no judge says so, so its caller never takes the wait for a judge that ran out of time", async () => {
     const { gated } = world([down]);
     expect(await gated.check(request)).toEqual(down);

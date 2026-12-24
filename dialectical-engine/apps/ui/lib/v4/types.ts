@@ -581,6 +581,8 @@ export type DigBriefChoice = Readonly<{ question: string; answers: readonly Purp
 export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: number; paths?: StartPaths; brief?: DigBriefChoice;
   /** A failed dig asked again word for word: its own question line, sent as it is. */
   questionLine?: string;
+  /** The share its button said, where the page's own figures are not this dig's (a failed dig tried again as deep as it was); null, not known. */
+  sharePercent?: number | null;
   /** The box "Keep this dig private" ticked on the author's map of their public debate: the dig goes on their private copy. */
   keepPrivate?: true;
   /** The dig the server held because only one company's AIs can be reached, which the person chose to start anyway: sent again as it was. */

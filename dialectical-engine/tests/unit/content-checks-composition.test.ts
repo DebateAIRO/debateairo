@@ -199,6 +199,15 @@ describe("main.ts wires the route, the times, the calls at once and the sweeps' 
     expect(deps).toContain('new PostgresModelSpendStore(crossAccountPool(pool, "X33")).recordSpend({ ...entry, spendId: randomUUID() })');
   });
 
+  it("every check of a debate or a dig asks before each call whether it was deleted; the check of a report, which names no debate, does not", () => {
+    expect(main).toContain("const debateMayBeSent = (runId: string): Promise<boolean> => privateContentStays(pool, runId);");
+    const check = (name: string) => expression(name, "\n});");
+    for (const name of ["publicationContentCheck", "sweepPublicationContentCheck"]) expect(check(name)).toContain("\n  mayStillSend: debateMayBeSent,\n");
+    expect(check("publicReportContentCheck")).not.toContain("mayStillSend");
+    const deps = main.slice(main.indexOf("const synthesisCheckDeps: SynthesisCheckDeps = {"), main.indexOf("\n};", main.indexOf("const synthesisCheckDeps: SynthesisCheckDeps = {")));
+    expect(deps).toContain("\n  mayStillSend: debateMayBeSent,\n");
+  });
+
   it("on the gate a check sends a few calls at once: the sweeps' one at a time, the end-of-debate check's worker one debate at a time, an owner's Publish two", () => {
     const check = (name: string) => expression(name, "\n});");
     expect(check("publicationContentCheck")).toContain('\n  ...contentCheckCallsAtOnce(contentCheckRoute, "PUBLISH")\n');
