@@ -104,6 +104,8 @@ export type InvestigationReportPdfModel = Readonly<{
   endGame: InvestigationReportPdfEndGame | null;
   /** No `endGame` to say it, and the read says the answer is no professional advice: the warning line above what the debate points to. */
   adviceLine: string | null;
+  /** No `endGame` to say it, and the read says that no AI could check the answer: the line in the same place. Absent otherwise. */
+  uncheckedLine?: string;
   /**
    * `storyNotChecked`: "A second AI could not check this summary." under the short answer, when the story was served with no check
    * (migration 0259: its checker could never be asked); null otherwise.
@@ -271,6 +273,8 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   totals?: RunTotals | null;
   /** Only AIs from one company took part in the debate (its read's `one_company`): the meta lines say so. Absent or false: no line. */
   oneCompany?: boolean;
+  /** No AI could check the answer (the public read's `answer_unchecked`): said also where the thing asked for may not be served. */
+  answerUnchecked?: boolean;
 }>): InvestigationReportPdfModel {
   const { question, version, catalogs } = input;
   const { publicCatalog, locale } = catalogs;
@@ -299,6 +303,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
     endGame: pdfEndGameOf(version.end_game, catalogs, companyStateOf(oneCompany)),
     adviceLine: version.end_game === undefined && version.advice_line === true ? t(publicCatalog, "public.report.result.notAdvice") : null,
+    ...(version.end_game === undefined && input.answerUnchecked === true ? { uncheckedLine: t(publicCatalog, "public.answer.uncheckedByAny") } : {}),
     pointsTo: Object.freeze({
       title: t(publicCatalog, "public.report.investigation.pointsTo"),
       lead: story?.short_answer ?? null,

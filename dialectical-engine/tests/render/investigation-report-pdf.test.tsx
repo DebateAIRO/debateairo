@@ -603,6 +603,13 @@ describe("the thing the person asked for prints first", () => {
     }
   });
 
+  it("no thing to print, and the read says that no AI could check the answer: the line, once, above what the debate points to", () => {
+    const of = (answerUnchecked: boolean) => printed(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, { advice_line: true }), catalogs: english, answerUnchecked }));
+    expect(of(true).filter((one) => one === "No AI could check this answer.")).toHaveLength(1);
+    expect(of(true).indexOf("No AI could check this answer.")).toBe(of(true).indexOf(ADVICE) + 1);
+    expect(of(false)).not.toContain("No AI could check this answer.");
+  });
+
   it("one only the same company checked says so above the thing, and calls a point it leaves out agreed, not settled", () => {
     const LINE = "Only the same company's AI checked this whole answer.";
     const of = (extra: Readonly<{ oneCompany?: boolean }>, holds: Holds) =>

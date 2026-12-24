@@ -2102,7 +2102,7 @@ function versionCounts(version: FinishedReportVersion): PointCounts | null {
  * drawn by what it holds itself: one read can hold a full one beside a corrected one.
  */
 export function ReportVersion({ version: given, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null,
-  totals = null, byline = null, publicWords, oneCompany = false, answerOneCompany = false }: Readonly<{
+  totals = null, byline = null, publicWords, oneCompany = false, answerOneCompany = false, answerUnchecked = false }: Readonly<{
   version: FinishedReportVersion;
   /** Under the version line: who wrote it (a public report names its writer only as a reference). */
   byline?: ReactNode;
@@ -2134,6 +2134,11 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
    * word the count of the points never speaks for that answer (it could say "Sure."): the cover draws the shades and no sentence.
    */
   answerOneCompany?: boolean;
+  /**
+   * The public page says that no AI could check its answer, which this report opens with. Said here also where the thing asked for may not be
+   * served (our team corrected something else on the page), so the version itself cannot say it.
+   */
+  answerUnchecked?: boolean;
 }>) {
   // A one-company debate's version: its paths' own words withheld as on its map (lib/v4/trust.ts), whatever the stored version says.
   const version: FinishedReportVersion = oneCompany && given.paths !== undefined ? { ...given, paths: oneCompanyReportPaths(given.paths) } : given;
@@ -2150,7 +2155,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const quiet = sentence.length === 0 || (answerOneCompany && answerWord === null);
   const game = v4EndGameOf(version.end_game, language ?? undefined, catalog);
   // No AI could check the thing on the cover: its card says so, and the cover says nothing of how sure it is, nor that anyone checked it.
-  const unchecked = game?.unchecked === true;
+  const unchecked = game?.unchecked === true || answerUnchecked;
   const measured = sure !== null && !unchecked;
   const footed = measured || webNote === "FREE" || version.shortened || oneCompany || (answerOneCompany && !unchecked);
   const storyNotChecked = story !== null && version.story_not_checked === true
@@ -2189,6 +2194,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               {byline}
             </div>
             {game === null && version.advice_line === true ? <p className="m4ResultWarn" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
+            {game === null && unchecked ? <p className="sm" data-answer-unchecked="">{t(catalog, "v4.answer.uncheckedByAny")}</p> : null}
             <div>
               <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
               {/* The thing asked for, as a light card (22-report.css) so its page colours stay readable on the dark cover: whole, never folded. */}

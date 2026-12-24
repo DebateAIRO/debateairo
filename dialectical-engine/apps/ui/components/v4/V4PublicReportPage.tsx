@@ -144,6 +144,8 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
         <ReportVersion key={shown.report_version} version={asFinishedReport(shown)} isCurrent={isNewest} webNote={webChecked ? null : "FREE"} question={question}
           // Only AIs from one company took part (the public read's `one_company`): its cover says so, as the owner's report does.
           oneCompany={debate.one_company === true}
+          // Every report opens with the page's own answer as it stands (the API gives it at each read), so the page's yes speaks for each.
+          answerUnchecked={debate.answer_unchecked === true}
           // The page's main answer as it stands one company's AIs rewrote, and this version was written after it: capped, with the note.
           // An earlier version, or one the page cannot place, keeps its words (the page knows only the newest main answer's fact).
           answerOneCompany={debate.one_company !== true && mainAnswerOneCompany(debate.main_answer_update)

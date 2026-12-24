@@ -230,6 +230,24 @@ describe("a report whose answer is the thing the person asked for", () => {
     expect(flat(await again({}))).not.toContain(ADVICE);
   });
 
+  it("no AI could check it: said over the thing, or over the ordinary answer where the page may not serve it, and nothing of how sure it is", async () => {
+    const { V4PublicReportPage } = await import("../../apps/ui/components/v4/V4PublicReportPage.js");
+    const read = async (holds: Holds, unchecked: boolean): Promise<HTMLElement> => {
+      const node = await again(holds);
+      await act(async () => root!.render(<V4PublicReportPage debate={PublicDebateSchema.parse({ ...holding(holds), ...(unchecked ? { answer_unchecked: true } : {}) })}
+        version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />));
+      return node.querySelector<HTMLElement>(".rp-cov")!;
+    };
+    for (const holds of [{}, { advice_line: true }, { end_game: { ...RECIPE, unchecked: true } }] as readonly Holds[]) {
+      const cover = await read(holds, true);
+      expect([...cover.querySelectorAll("[data-answer-unchecked]")].map(flat)).toEqual(["No AI could check this answer."]);
+      expect(cover.querySelector(".howSure, .key, .mix, [data-one-company-trust]")).toBeNull();
+    }
+    const checked = await read({}, false);
+    expect(checked.querySelector("[data-answer-unchecked]")).toBeNull();
+    expect(checked.querySelector(".howSure")).not.toBeNull();
+  });
+
   // The page may be handed the debate again, read later: its report is drawn from that read, never from the first one.
   it("the same page handed a later read follows it: the thing, the ordinary answer with its warning, the team's lines", async () => {
     const node = await again({ end_game: RECIPE });
