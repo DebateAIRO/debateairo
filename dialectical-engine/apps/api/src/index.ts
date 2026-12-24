@@ -111,7 +111,11 @@ import {
   PublishWaitCancelledSchema,
   PublishWaitingSchema,
   PublishNotKeptSchema,
+  PUBLISH_VERSION_CHANGED,
   PublishRequestStateSchema,
+  CleanedVersionShownSchema,
+  CleanedVersionAnswerPressSchema,
+  CleanedVersionAnswerSaidSchema,
   RunVisibilitySchema,
   OwnerPublicChangesSchema,
   DIG_NOT_PUBLISHABLE,
@@ -454,6 +458,7 @@ import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-rel
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import { UNCONFIGURED_SYNTHESIS_PUBLISH_GATE, type SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import type { PublishWaits } from "./publish-wait.js";
+import type { CleanedVersions } from "./cleaned-version/own.js";
 import { olderWaitOf, type PublishRequests } from "./publish-request.js";
 import { createPublicationReviewOwnerRoutes } from "./publication-review/owner.js";
 import { OPEN_SYNTHESIS_ANSWER_ACCESS, type SynthesisAnswerAccess } from "./synthesis-check/hold.js";
@@ -1743,6 +1748,9 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
   // Migration 0296: where the owner's latest Make public stands, owner-scoped in the database.
   { route: "GET /v1/runs/{id}/publish-request", auth: "user", resource: "run-owner", action: "read-publish-request" },
+  // Migration 0299: the version of the owner's debate that can go public, and their answer to it, owner-scoped in the database.
+  { route: "GET /v1/runs/{id}/cleaned-version", auth: "user", resource: "run-owner", action: "read-cleaned-version" },
+  { route: "POST /v1/runs/{id}/cleaned-version/answer", auth: "user", resource: "run-owner", action: "answer-cleaned-version" },
   // Migration 0250: the one check on the person's own dig of a public debate, owner-scoped in the database.
   { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
   { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
@@ -2244,6 +2252,8 @@ export interface ApiOptions {
    * `publishWaits` beside it goes on telling and stopping the waits opened before. Absent, a press runs its checks inside its own request.
    */
   readonly publishRequests?: PublishRequests;
+  /** Migration 0299: the version of a refused debate that can go public. Absent: none is prepared, and its two routes answer 404. */
+  readonly cleanedVersions?: CleanedVersions;
   /**
    * Migration 0250: the one check on a person's own dig of a public debate: its rounds, its proposal and the person's version for a re-check.
    * `pool`: the request pool (the person's own request reaches only their own dig). `recheckShare`: what one re-check is expected to take
@@ -4726,7 +4736,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const counted = await Promise.resolve().then(() => publications.readVoteCount?.(publicationRef.data) ?? null)
           .catch(() => null);
         const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
-        return reply.send(PublicDebateSchema.parse(shown ? { ...debate, vote_count: counted } : debate));
+        // Migration 0299: said on the page of a debate that went public as a cleaned version. A read that fails says nothing.
+        const cleaned = await Promise.resolve().then(() => options.cleanedVersions?.tookDetailsOut(publicationRef.data) ?? false).catch(() => false);
+        return reply.send(PublicDebateSchema.parse({ ...debate, ...(shown ? { vote_count: counted } : {}), ...(cleaned ? { details_taken_out: true } : {}) }));
       }
       // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line. Whether it is may not be
       // readable for the moment: then nothing is said of the debate, the same for every address that shows none.
@@ -6806,11 +6818,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       from === undefined || authenticatedOwner === undefined || items.length === 0 ? new Map()
         : from.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
           .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
-    const [waitMarks, requestMarks] = await Promise.all([marksOf(options.publishWaits), marksOf(options.publishRequests)]);
+    // Migration 0299: those with a version that waits for their owner's answer.
+    const answersOf = async (): Promise<ReadonlySet<string>> =>
+      options.cleanedVersions === undefined || authenticatedOwner === undefined || items.length === 0 ? new Set()
+        : options.cleanedVersions.waiting(authenticatedOwner.ownerRef, items.map((row) => row.run_ref)).catch(() => new Set<string>());
+    const [waitMarks, requestMarks, answersAwaited] = await Promise.all([marksOf(options.publishWaits), marksOf(options.publishRequests), answersOf()]);
     const waitPart = (runRef: string) => {
       const marks = [requestMarks.get(runRef.toLowerCase()), waitMarks.get(runRef.toLowerCase())];
       // One that is still open is what happens now, whatever the other kind ended as.
-      const mark = marks.includes("WAITING") ? "WAITING" : marks[0] ?? marks[1];
+      const mark = marks.includes("WAITING") ? "WAITING" : answersAwaited.has(runRef.toLowerCase()) ? "YOUR_ANSWER" : marks[0] ?? marks[1];
       return mark === undefined ? {} : { publish_wait: mark };
     };
     // Migration 0265: a run that is a dig of the person's private copy names the public debate it belongs to, so the list never draws it as
@@ -7249,11 +7265,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * finds its own request, or the debate public.
    */
   const keepPublishRequest = async (request: FastifyRequest, reply: FastifyReply,
-    press: Readonly<{ runId: string; authenticated: AuthenticatedSession; grantToken: string }>) => {
+    press: Readonly<{ runId: string; authenticated: AuthenticatedSession; grantToken: string; cleanedVersion?: string | null | undefined }>) => {
     const { runId, authenticated } = press;
     const publications = options.publications!, requests = options.publishRequests!;
     const kept = () => reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }));
-    const notKept = (error: "CONFIRMATION_EXPIRED" | "ALREADY_PUBLIC") => reply.status(409).send(PublishNotKeptSchema.parse({ error, message: error }));
+    const notKept = (error: z.infer<typeof PublishNotKeptSchema>["error"]) => reply.status(409).send(PublishNotKeptSchema.parse({ error, message: error }));
     const notFound = () => reply.status(404).send({ error: "RUN_NOT_FOUND" });
     const [visibility, granted] = [await publications.readOwnedVisibility({ runId, authenticated }),
       await publications.preflightGrant({ runId, authenticated, grantToken: press.grantToken, action: "PUBLISH" })];
@@ -7289,7 +7305,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     const copy = await publications.publicCopyOf?.({ runId, answer, authenticated, source: sourceFor(request), contentLease }) ?? null;
     if (copy === null) return notFound();
-    const pressed = await requests.open({ runId, authenticated, grantToken: press.grantToken, answer, copy });
+    // Migration 0299: a press for a cleaned version is bound to that version's digest. When their yes to it no longer stands, the press is
+    // refused: it is never kept as one for the debate's own copy.
+    const agreed = options.cleanedVersions === undefined ? (typeof press.cleanedVersion === "string" ? null : copy.digest)
+      : await options.cleanedVersions.pressedDigest({ ownerRef: authenticated.ownerRef, runId }, press.cleanedVersion, copy.digest);
+    if (agreed === null) return notKept(PUBLISH_VERSION_CHANGED);
+    const pressed = await requests.open({ runId, authenticated, grantToken: press.grantToken, answer, copy: { ...copy, digest: agreed } });
     switch (pressed) {
       case "ASKED": case "ALREADY": return kept();
       case "ALREADY_PUBLIC": return notKept("ALREADY_PUBLIC");
@@ -7321,6 +7342,29 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return reply.header("Cache-Control", "no-store").send(PublishRequestStateSchema.parse(state));
     }
   );
+  // Migration 0299: the version of the owner's debate that can go public, after a check refused it as it is, and their answer. The answer
+  // publishes nothing: "Publish this version" is a yes to one exact copy, and the press of Make public that follows is bound to it.
+  const cleanedVersionAsker = async (request: FastifyRequest, id: string) => {
+    const parsedRunId = ResourceIdSchema.safeParse(id);
+    const runId = parsedRunId.success ? await resolvedRunId(options, parsedRunId.data) : null;
+    const authenticated = request.authenticatedSession;
+    if (runId === null || authenticated === undefined || options.publications === undefined || options.cleanedVersions === undefined
+      || await options.publications.readOwnedVisibility({ runId, authenticated }) === null) return null;
+    return { authenticated, versions: options.cleanedVersions, asker: { ownerRef: authenticated.ownerRef, runId } };
+  };
+  api.get<{ Params: { id: string } }>("/v1/runs/:id/cleaned-version", routePolicy("GET /v1/runs/{id}/cleaned-version"), async (request, reply) => {
+    const asked = await cleanedVersionAsker(request, request.params.id);
+    if (asked === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    return reply.header("Cache-Control", "no-store").send(CleanedVersionShownSchema.parse(await asked.versions.read(asked.asker)));
+  });
+  api.post<{ Params: { id: string } }>("/v1/runs/:id/cleaned-version/answer", credentialRoutePolicy("POST /v1/runs/{id}/cleaned-version/answer"), async (request, reply) => {
+    const asked = await cleanedVersionAsker(request, request.params.id);
+    if (asked === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    const press = parseRequest(CleanedVersionAnswerPressSchema, request.body);
+    // A press for this version that is still under way stops first: after "Keep it private" nothing goes public.
+    if (press.answer === "KEEP_IT_PRIVATE") await options.publishRequests?.cancel({ runId: asked.asker.runId, authenticated: asked.authenticated });
+    return reply.header("Cache-Control", "no-store").send(CleanedVersionAnswerSaidSchema.parse(await asked.versions.answer(asked.asker, press)));
+  });
   api.post<{ Params: { id: string } }>(
     "/v1/runs/:id/publish",
     credentialRoutePolicy("POST /v1/runs/{id}/publish"),
@@ -7336,7 +7380,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (options.publications === undefined) {
         return reply.status(503).send({ error: "PUBLICATION_UNAVAILABLE" });
       }
-      if (options.publishRequests !== undefined) return keepPublishRequest(request, reply, { runId, authenticated, grantToken: input.step_up_grant });
+      if (options.publishRequests !== undefined) return keepPublishRequest(request, reply, { runId, authenticated, grantToken: input.step_up_grant, cleanedVersion: input.cleaned_version });
+      // Only a kept press can be for a cleaned version: what follows publishes the debate's own copy.
+      if (typeof input.cleaned_version === "string") return reply.status(409).send(PublishNotKeptSchema.parse({ error: PUBLISH_VERSION_CHANGED, message: PUBLISH_VERSION_CHANGED }));
       if (!await options.publications.preflightGrant({
         runId,
         authenticated,

@@ -59,6 +59,8 @@ import {
 import { questionWithPurposeLines } from "./purpose-lines.js";
 import { createPublicKeyAlarm, type PublicKeyFault } from "./public-key-alarm.js";
 import { passedCopyKeyOf, ranOutOfTime, type PublicationCheckResult, type PublicationContentCheck } from "./publication-check/check.js";
+import type { CleanableCopy } from "./cleaned-version/prepare.js";
+import type { CleanedVersionAtPublish } from "./cleaned-version/publish.js";
 import type { RequestedPublishOutcome } from "./publish-request.js";
 import type { SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import type { WaitingPublishOutcome } from "./publish-wait.js";
@@ -710,11 +712,19 @@ export function agreedCopyDigestOf(debate: PublicDebate, pseudonym: string): str
   return createHash("sha256").update(`agreed:2:${publicCopyDigestOf(agreed, pseudonym)}`, "utf8").digest("hex");
 }
 
+/** The debate's own copy, with what a cleaned version of it is bound to. */
+const cleanableCopyOf = (staged: StagedPublication, answer: Answer): CleanableCopy => {
+  const digestOf = (debate: PublicDebate): string => agreedCopyDigestOf(debate, staged.pseudonym);
+  return Object.freeze({ debate: staged.publicDebate, digest: digestOf(staged.publicDebate), answerId: answer.answer_id, answerVersion: answer.answer_version, digestOf });
+};
+export type PublishedCleanedVersion = Readonly<{ proposalId: string; copyDigest: string; cleanedDigest: string; mark: CryptoEnvelope }>;
+
 /** What publishing a request the site keeps needs (migration 0296): the two steps of the try that holds it. */
 export type RequestedPublicationStore = Readonly<{
   prepare(publicationRef: string): Promise<Readonly<{ outcome: "PREPARED" | "NOT_TAKEN" | "ALREADY_PUBLIC" | "COLLISION"; grantTokenHash: string | null }>>;
-  publish(input: Readonly<{ publicationRef: string; grantTokenHash: string; content: CryptoEnvelope; presentedAt: Date;
-    expectedPseudonym: string }>): Promise<"PUBLISHED" | "NOT_TAKEN" | "CHANGED" | "NO_INTENT">;
+  /** `cleaned`: the copy is a cleaned version the person said yes to. That yes is asked again, and the page's mark written, in the publish's own transaction. */
+  publish(input: Readonly<{ publicationRef: string; grantTokenHash: string; content: CryptoEnvelope; presentedAt: Date; expectedPseudonym: string;
+    cleaned?: PublishedCleanedVersion }>): Promise<"PUBLISHED" | "NOT_TAKEN" | "CHANGED" | "NO_INTENT">;
 }>;
 
 /** Decision 13: what a Free debate's publishing needs without a session: the sweep's own, one per pass. */
@@ -1040,6 +1050,20 @@ export class PostgresPublicationApplication implements PublicationApplication {
     return Object.freeze({ digest: agreedCopyDigestOf(staged.publicDebate, staged.pseudonym), pseudonym: staged.pseudonym });
   }
 
+  /**
+   * The copy a cleaned version is made from, built by the site's own work as a press builds it. LATER: a part of it, or the answer, cannot be
+   * read just now, or the debate is public. Null: the answer moved on.
+   */
+  async cleanableCopy(input: Readonly<{ runId: string; answerId: string; answerVersion: number; owner: Readonly<{ userId: string; ownerRef: string }>;
+    lease: PublicationContentLease }>): Promise<CleanableCopy | "LATER" | null> {
+    const answer = await input.lease.run(input.lease.readAnswer);
+    if (answer === null) return "LATER";
+    if (answer.run_ref !== input.runId || answer.answer_id !== input.answerId || answer.answer_version !== input.answerVersion || answer.terminal === "BLOCKED") return null;
+    const staged = await input.lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer, owner: input.owner,
+      source: { ip: "", userAgent: "", requestId: "cleaned-version-sweep" } }));
+    return staged === null || !staged.whole ? "LATER" : cleanableCopyOf(staged, answer);
+  }
+
   async #pressedCopy(input: Parameters<PostgresPublicationApplication["publicCopyOf"]>[0]): Promise<StagedPublication | null> {
     const lease: PublicationContentLease = input.contentLease ?? { run: (use) => use(), readAnswer: async () => input.answer };
     if (input.answer.run_ref !== input.runId || input.answer.terminal === "BLOCKED") return null;
@@ -1146,8 +1170,10 @@ export class PostgresPublicationApplication implements PublicationApplication {
    */
   async publishRequestedDebate(input: Readonly<{
     runId: string; answerId: string; answerVersion: number; owner: { userId: string; ownerRef: string }; source: AuthSourceContext;
-    /** The digest of the copy the person agreed to (agreedCopyDigestOf): only that copy goes public. */
+    /** The digest of the copy the person agreed to (agreedCopyDigestOf): only that copy goes public. It is the debate's own copy, or the cleaned one they said yes to. */
     publicCopyDigest: string;
+    /** Absent: this site prepares no cleaned versions. */
+    cleanedVersion?: CleanedVersionAtPublish;
     /** The key of the copy that passed the publication check before (passedCopyKeyOf), and where a new one is kept the moment it is known. */
     passedCopyKey: string | null; keepPassed(key: string): Promise<void>;
     contentCheck: PublicationContentCheck;
@@ -1176,12 +1202,19 @@ export class PostgresPublicationApplication implements PublicationApplication {
     if (answer.terminal === "BLOCKED") return endedAs("NOT_ALLOWED");
     if (!pressedOn(answer)) return endedAs("ANSWER_CHANGED");
     const pressed = answer;
-    const staged = await input.lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: pressed, owner: input.owner, source: input.source }));
+    const debateStand = await input.cleanedVersion?.stand() ?? null;
+    const own = await input.lease.run(() => this.stageOwnedPublication({ runId: input.runId, answer: pressed, owner: input.owner, source: input.source }));
     // No copy to build: public already, or no longer the owner's. The site's own look says which.
-    if (staged === null) return later;
+    if (own === null) return later;
     // A part that could not be read just now is no change of the debate.
-    if (!staged.whole) return later;
-    if (agreedCopyDigestOf(staged.publicDebate, staged.pseudonym) !== input.publicCopyDigest) return endedAs("ANSWER_CHANGED");
+    if (!own.whole) return later;
+    const copy = cleanableCopyOf(own, pressed);
+    // A press that is not on the debate's own copy is on the cleaned one the person said yes to. When that yes no longer stands, the press
+    // ends: the debate's own copy never goes public, or to the check, in its place.
+    const agreed = copy.digest === input.publicCopyDigest ? null : await input.cleanedVersion?.agreed(copy, input.publicCopyDigest) ?? null;
+    if (agreed === null && copy.digest !== input.publicCopyDigest) return endedAs("ANSWER_CHANGED");
+    // The whole copy is swapped here, once: the check, the sealed copy and the result beside it are all made from what `staged` holds.
+    const staged: StagedPublication = agreed === null ? own : Object.freeze({ ...own, publicDebate: agreed.debate });
     if (isRunContentLeaseHeld()) throw new TypeError("PUBLICATION_CHECK_UNDER_CONTENT_LEASE");
     const endChecked = await this.#endCheckOf({ runId: input.runId, answer, source: input.source, endCheck: input.endCheck, lease: input.lease });
     // The check says the same when its person deleted the debate meanwhile, which the site's own look tells apart.
@@ -1197,8 +1230,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
       // Deleted while it was checked: no AI is missing, and the site's own look ends the request with that reason.
       if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return beingChecked;
       if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
-        // WHERE A CLEANED VERSION TAKES OVER: a refusal ends the request today. A version without the refused parts is made and asked about
-        // from here, under the request's stages PREPARING_VERSION, NEEDS_ANSWER and KEPT_PRIVATE.
+        // WHERE A CLEANED VERSION TAKES OVER: a refusal ends the request, and the site prepares a version without the refused parts beside it
+        // (cleaned-version/prepare.ts). The person's yes to that version is a press of its own.
+        await input.cleanedVersion?.refused(copy, debateStand, checked.refused ?? [], checked.statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL", agreed);
         return Object.freeze({ kind: "ENDED" as const, reason: "REFUSED" as const, statement: checked.statement });
       }
       if (checked.outcome !== "ALLOW") return waiting;
@@ -1223,7 +1257,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
         const content = cipher.encrypt(storedPublicCopyOf(staged.publicDebate));
         const pieces = sealedPiecesOf(cipher, staged);
         const published = await input.store.publish({ publicationRef: staged.publicationRef, grantTokenHash: prepared.grantTokenHash, content,
-          presentedAt: staged.occurredAt, expectedPseudonym: staged.pseudonym });
+          presentedAt: staged.occurredAt, expectedPseudonym: staged.pseudonym,
+          ...(agreed === null ? {} : { cleaned: { proposalId: agreed.proposalId, copyDigest: agreed.copyDigest, cleanedDigest: agreed.cleanedDigest, mark: cipher.encrypt(agreed.mark) } }) });
         if (published !== "PUBLISHED") await this.cipher.destroy(staged.publicationRef).catch(() => undefined);
         else {
           this.#tooLongWithEndGame.delete(input.runId.toLowerCase());

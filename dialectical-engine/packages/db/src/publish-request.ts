@@ -125,9 +125,10 @@ export class PostgresPublishRequestRepository {
   }
 
   /** The publish itself, with every condition asked again. NOT_TAKEN: it published nothing, and a condition that failed has ended the request. */
+  /** `on`: the client of a transaction the caller holds. */
   async publish(input: Readonly<{ runId: string; claimId: string; publicationRef: string; grantTokenHash: string; content: CryptoEnvelope; presentedAt: Date;
-    expectedPseudonym: string }>): Promise<"PUBLISHED" | "NOT_TAKEN" | "CHANGED" | "NO_INTENT"> {
-    return (await this.pool.query<{ outcome: "PUBLISHED" | "NOT_TAKEN" | "CHANGED" | "NO_INTENT" }>(
+    expectedPseudonym: string }>, on: Executor = this.pool): Promise<"PUBLISHED" | "NOT_TAKEN" | "CHANGED" | "NO_INTENT"> {
+    return (await on.query<{ outcome: "PUBLISHED" | "NOT_TAKEN" | "CHANGED" | "NO_INTENT" }>(
       "SELECT core.publish_requested_debate($1,$2,$3,$4,$5::jsonb,$6,$7) AS outcome",
       [input.runId, input.claimId, input.publicationRef, input.grantTokenHash, JSON.stringify(input.content), input.presentedAt, input.expectedPseudonym])).rows[0]!.outcome;
   }

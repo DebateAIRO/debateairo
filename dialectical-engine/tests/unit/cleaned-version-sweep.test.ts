@@ -7,6 +7,7 @@ import { digCheckCallValue } from "@debateai/judgement";
 import type { PromptPacket } from "@debateai/providers";
 import { CLEANED_VERSION_MADE_WITH, createCleanedVersionSweep, joinedRefusals, type CleanableCopy, type CleanedVersionSweepDeps, type KeptVersion } from "../../apps/api/src/cleaned-version/prepare.js";
 import { cleanedCopyOf } from "../../apps/api/src/cleaned-version/page.js";
+import { agreedCopyDigestOf } from "../../apps/api/src/publications.js";
 import { PublicationJudgeFailure, type PublicationCheckResult, type PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
 import type { PublicDebate } from "../../packages/contract/src/index.js";
 import { standInReply } from "../../tools/clean-trial/stand-in.js";
@@ -23,11 +24,12 @@ const ANSWERS = { details: [{ reason: "PRIVATE_PERSON" as const, role: "TENANT" 
 const reply = (packet: PromptPacket): string => JSON.stringify({ call: digCheckCallValue(packet), ...standInReply(ANSWERS, packet, "en") });
 const REFUSED: readonly CleanedVersionRefusal[] = [{ kind: "ARGUMENTS", refusedFor: ["PERSONAL"] }];
 
+const digestOf = (copy: PublicDebate): string => agreedCopyDigestOf(copy, copy.author_pseudonym);
 function site(over: Readonly<{ ai?: (packet: PromptPacket, nth: number) => string; check?: () => PublicationCheckResult; copy?: () => CleanableCopy | "LATER" | null;
   hold?: (nth: number) => boolean; mayAsk?: () => boolean; sendsMost?: number }> = {}) {
   const state = { state: "PREPARING", parts: new Map<string, unknown>(), sends: 0, content: null as KeptVersion | null, outcome: null as string | null, refused: REFUSED,
     next: [] as number[], outOfDate: [] as string[], sent: 0, holds: 0, spent: 0, checked: [] as PublicDebate[], log: [] as string[], begun: [] as unknown[], tries: 0, due: true };
-  const copy: CleanableCopy = { debate, digest: "a".repeat(64), answerId: "answer-1", answerVersion: 1 };
+  const copy: CleanableCopy = { debate, digest: "a".repeat(64), answerId: "answer-1", answerVersion: 1, digestOf };
   const port = (providerRef: string): PublicationJudgePort => ({ providerRef, modelId: `${providerRef}-model`, async complete({ packet }) {
     state.sent += 1;
     return { text: over.ai?.(packet, state.sent) ?? reply(packet), usage: { input_tokens: 100, output_tokens: 10 } };
@@ -52,6 +54,7 @@ function site(over: Readonly<{ ai?: (packet: PromptPacket, nth: number) => strin
     open: async (_run, _carrier, _id, content) => content,
     copyOf: async () => over.copy === undefined ? copy : over.copy(),
     ais: () => ({ ports: [port("one"), port("two")], mayAsk: async () => over.mayAsk?.() ?? true }),
+    companyOf: (port) => port.providerRef,
     contentCheck: () => ({ check: async ({ snapshot }) => { state.checked.push(snapshot); return over.check?.() ?? { outcome: "ALLOW" }; } }),
     recordSpend: async ({ inputTokens }) => { state.spent += inputTokens; return inputTokens; },
     log: (event, detail) => { state.log.push(JSON.stringify({ event, ...detail })); },
@@ -67,6 +70,7 @@ describe("the site prepares a version by itself", () => {
     expect(state.outcome).toBe("READY");
     expect(state.checked).toHaveLength(1);
     expect(state.checked[0]).toEqual(cleanedCopyOf(copy.debate, state.content!.version));
+    expect(state.content!.cleaned_digest).toBe(digestOf(state.checked[0]!));
     expect(JSON.stringify(state.checked)).not.toContain("Vrabiescu");
     expect(state.content!.changes).toEqual([{ kind: "ARGUMENTS", reason: "PRIVATE_PERSON", before: debate.answer.nodes![0]!.claim, after: expect.not.stringContaining("Ilinca") }]);
     expect(state.spent).toBe(state.sent * 100);
@@ -94,7 +98,7 @@ describe("the site prepares a version by itself", () => {
     expect(state.sent).toBeLessThanOrEqual(1);
     expect(state.next).toEqual([]);
     expect(state.outcome).toBeNull();
-    const changed = site({ copy: () => ({ debate, digest: "c".repeat(64), answerId: "answer-1", answerVersion: 1 }) });
+    const changed = site({ copy: () => ({ debate, digest: "c".repeat(64), answerId: "answer-1", answerVersion: 1, digestOf }) });
     await changed.run();
     expect([changed.state.sent, changed.state.outOfDate]).toEqual([0, ["c".repeat(64)]]);
     const gone = site({ copy: () => null });

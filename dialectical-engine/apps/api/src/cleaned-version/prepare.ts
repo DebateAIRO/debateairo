@@ -28,8 +28,8 @@ export const CLEANED_VERSION_MADE_WITH = `${CLEANED_VERSION_POLICY.propose}+${CL
 
 export const CLEANED_VERSION_DEFAULTS = Object.freeze({
   everyMs: 15_000, atOnce: 2, listedPerLook: 20, settledPerLook: 200,
-  /** Longer than one call may take, with its wait for a place at the gate. */
-  holdSeconds: 420, callMs: 180_000,
+  /** A hold's length, and how often the work renews it beside asking for it before each call. */
+  holdSeconds: 180, holdEveryMs: 60_000, callMs: 180_000,
   /** The wait before the next try after an AI did not answer, by how many tries there were; the last one stays. */
   waitSeconds: Object.freeze([60, 120, 300, 600, 1_800]),
   /** Sends after which no version is looked for any more: an AI that answers and never usably is paid each time. */
@@ -37,10 +37,16 @@ export const CLEANED_VERSION_DEFAULTS = Object.freeze({
 });
 
 /** What is kept sealed for the person: the version, and what it changes as they read it. */
-export type KeptVersion = Readonly<{ v: 1; version: CleanedVersion; changes: readonly ShownChange[]; dropped_sources: readonly ShownSource[] }>;
+export type KeptVersion = Readonly<{ v: 1; version: CleanedVersion;
+  /** The digest of the whole copy with the version in it: what the person's yes is bound to. */
+  cleaned_digest: string;
+  /** The debate's language, which says how a name in it may be bent. */
+  language: string; changes: readonly ShownChange[]; dropped_sources: readonly ShownSource[] }>;
 
 /** The copy a refused Make public was for, built again by the site's own work. */
-export type CleanableCopy = Readonly<{ debate: PublicDebate; digest: string; answerId: string; answerVersion: number }>;
+export type CleanableCopy = Readonly<{ debate: PublicDebate; digest: string; answerId: string; answerVersion: number;
+  /** The digest another copy of this debate has, by the same rule. */
+  digestOf(debate: PublicDebate): string }>;
 export type RefusedCopy = CleanableCopy & Readonly<{ runId: string; debateStand: string; refused: readonly RefusedKind[]; possiblyIllegal: boolean; versionRefused?: boolean }>;
 
 export const cleanRefusalsOf = (refused: readonly RefusedKind[]): readonly CleanedVersionRefusal[] =>
@@ -57,6 +63,8 @@ export type CleanedVersionSweepDeps = Readonly<{
   copyOf(input: Readonly<{ runId: string; userId: string; ownerRef: string; answerId: string; answerVersion: number }>): Promise<CleanableCopy | "LATER" | null>;
   /** The AIs asked, in order, for one try. `mayAsk`: whether any of their gates would let a call through now. */
   ais(mine: () => boolean): Readonly<{ ports: readonly PublicationJudgePort[]; mayAsk(): Promise<boolean> }>;
+  /** Two AIs of one company are not two opinions. */
+  companyOf(port: PublicationJudgePort): string;
   /** The check every public copy goes through. */
   contentCheck(ports: readonly PublicationJudgePort[]): PublicationContentCheck;
   /** One paid call, on the debate, so it counts in its owner's quota. */
@@ -67,10 +75,10 @@ export type CleanedVersionSweepDeps = Readonly<{
 }>;
 
 /** One AI as the proposer asks it. What each send cost is added to `cost`, whether or not its answer can be used. */
-export function cleanAiOf(port: PublicationJudgePort, callMs: number, cost: (usage: Readonly<{ inputTokens: number; outputTokens: number }>) => Promise<void>,
+export function cleanAiOf(port: PublicationJudgePort, company: string, callMs: number, cost: (usage: Readonly<{ inputTokens: number; outputTokens: number }>) => Promise<void>,
   beforeSend: () => Promise<boolean>): CleanAi {
   return Object.freeze({
-    company: port.providerRef,
+    company,
     async send(packet): Promise<CleanSend> {
       if (!await beforeSend()) return { ok: false, why: "STOP" };
       try {
@@ -78,8 +86,8 @@ export function cleanAiOf(port: PublicationJudgePort, callMs: number, cost: (usa
         await cost({ inputTokens: reply.usage?.input_tokens ?? 0, outputTokens: reply.usage?.output_tokens ?? 0 });
         return { ok: true, text: reply.text };
       } catch (error) {
-        // `noBackup`: the gate's money stop, or a vendor that would not read the text. Neither is a reason to ask another AI now.
-        return { ok: false, why: error instanceof PublicationJudgeFailure && error.noBackup ? "STOP" : "NO_ANSWER" };
+        // `noBackup`: a vendor that would not read the text (it answered so), or the gate's money stop.
+        return { ok: false, why: !(error instanceof PublicationJudgeFailure) || !error.noBackup ? "NO_ANSWER" : error.answered ? "DECLINED" : "STOP" };
       }
     }
   });
@@ -136,12 +144,14 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
     const { ports, mayAsk } = deps.ais(() => mine);
     let sent = kept.sends;
     let spent = 0;
-    const asked = ports.map((port) => cleanAiOf(port, limits.callMs, async (usage) => {
-      spent += await deps.recordSpend({ runId, providerRef: port.providerRef, modelId: port.modelId, ...usage });
+    const asked = ports.map((port) => cleanAiOf(port, deps.companyOf(port), limits.callMs, async (usage) => {
+      // The answer was paid for: a charge that could not be written never loses it.
+      try { spent += await deps.recordSpend({ runId, providerRef: port.providerRef, modelId: port.modelId, ...usage }); }
+      catch (error) { log("CLEANED_VERSION_SPEND_UNRECORDED", { runId, code: codeOf(error) }); }
     }, hold));
     for (;;) {
       const step = nextCleanStep(input, answers);
-      if (step.kind === "DONE") return await ready(runId, taken, kept, copy, step.version, ports, hold);
+      if (step.kind === "DONE") return await ready(runId, taken, kept, copy, input, step.version, ports, hold);
       for (const call of step.calls) {
         if (sent >= limits.sendsMost) {
           log("CLEANED_VERSION_GIVEN_UP", { runId, sends: sent });
@@ -166,7 +176,7 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
   }
 
   /** The version is made. Only one whose whole copy the check allows is offered; one it refuses is made again, with what it named. */
-  async function ready(runId: string, taken: CleanedVersionTry, kept: CleanedVersionCurrent, copy: CleanableCopy, version: CleanedVersion,
+  async function ready(runId: string, taken: CleanedVersionTry, kept: CleanedVersionCurrent, copy: CleanableCopy, input: CleanInput, version: CleanedVersion,
     ports: readonly PublicationJudgePort[], hold: () => Promise<boolean>): Promise<number | null> {
     const id = taken.proposal_id;
     const over = async (outcome: "NOTHING_TO_CHANGE" | "CANNOT" | "FOR_THE_TEAM"): Promise<null> => {
@@ -191,7 +201,7 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
       log("CLEANED_VERSION_REFUSED", { runId, next: begun.outcome });
       return null;
     }
-    const value: KeptVersion = { v: 1, version, ...((shown) => ({ changes: shown.changes, dropped_sources: shown.droppedSources }))(shownChangesOf(copy.debate, cleaned, version)) };
+    const value: KeptVersion = { v: 1, version, cleaned_digest: copy.digestOf(cleaned), language: input.page.language, ...((shown) => ({ changes: shown.changes, dropped_sources: shown.droppedSources }))(shownChangesOf(copy.debate, cleaned, version)) };
     const content = await deps.seal(runId, CLEANED_VERSION_CARRIERS.proposal, id, value);
     if (content === null) return null;
     const stored = await deps.proposals.finish(id, { outcome: "READY", content });
@@ -203,11 +213,14 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
     const taken = await deps.proposals.takeTry(runId, limits.holdSeconds);
     if (taken === null) return false;
     let next: number | null;
+    const renew = setInterval(() => { void deps.proposals.holdTry(taken.proposal_id, taken.try_id, limits.holdSeconds).catch(() => false); }, limits.holdEveryMs);
     try {
       next = await prepare(runId, taken);
     } catch (error) {
       log("CLEANED_VERSION_NOT_FINISHED", { runId, code: codeOf(error) });
       next = waitAfter(taken.tries);
+    } finally {
+      clearInterval(renew);
     }
     if (next !== null) await deps.proposals.endTry(taken.proposal_id, taken.try_id, next);
     return true;

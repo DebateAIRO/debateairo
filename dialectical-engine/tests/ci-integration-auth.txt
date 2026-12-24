@@ -466,3 +466,6 @@ tests/integration/start-checks-a-sent-answer.test.ts
 # no and own words; a debate that moved past it, noticed at each step and at the publish; who may read and call what; nothing in the clear;
 # its place in the export and in both deletions; the page's mark; the tidying; and the step applied twice.
 tests/integration/cleaned-versions-0299.test.ts
+# A cleaned version from the refusal to the public page: only the copy its owner said yes to goes public, on the press that names it, with
+# its mark in the same transaction; the taken-out name is in no sealed piece, no page and no packet of the last check.
+tests/integration/cleaned-version-publish.test.ts

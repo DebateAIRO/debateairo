@@ -177,6 +177,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
   { route: "GET /v1/runs/{id}/publish-request", auth: "user", resource: "run-owner", action: "read-publish-request" },
+  { route: "GET /v1/runs/{id}/cleaned-version", auth: "user", resource: "run-owner", action: "read-cleaned-version" },
+  { route: "POST /v1/runs/{id}/cleaned-version/answer", auth: "user", resource: "run-owner", action: "answer-cleaned-version" },
   { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
   { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
   { route: "POST /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "request-review" },
@@ -540,7 +542,8 @@ describe("S7 deny-by-default authorization", () => {
     // The line an open page keeps (GET /v1/public/debates/{id}/live, GET /v1/live): 281.
     // What is going on right now (0282): the counts of each minute, for the team (GET /v1/admin/right-now): 282.
     // Make public as a request the site keeps (0296): where it stands, GET /v1/runs/{id}/publish-request: 283.
-    expect(contractInventory.routes).toHaveLength(283);
+    // The version of a debate that can go public (0299): GET /v1/runs/{id}/cleaned-version, POST …/cleaned-version/answer: 285.
+    expect(contractInventory.routes).toHaveLength(285);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

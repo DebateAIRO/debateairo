@@ -55,6 +55,8 @@ export type CleanedVersionCurrent = Readonly<{
 export type CleanedVersionOwn = Readonly<{
   proposal_id: string; round: number; state: CleanedVersionState; state_since: string; outcome: CleanedVersionOutcome | null; calls: number; spent_micros: number;
   copy_digest: string; publication_ref: string | null; content: CryptoEnvelope | null;
+  /** The exact copy they agreed to; only while ACCEPTED. */
+  accepted_digest: string | null;
   /** How many times own words may still be sent. Taking the version never counts. */
   tries_left: number;
   words: Readonly<{ answer_id: string; answered_at: string; result: "PASSED" | "REFUSED" | null; refused: readonly CleanedVersionRefusal[] | null; content: CryptoEnvelope }> | null;
@@ -62,6 +64,29 @@ export type CleanedVersionOwn = Readonly<{
 export type CleanedVersionAnswer = Readonly<{ kind: "TAKEN"; cleanedDigest: string }> | Readonly<{ kind: "OWN_WORDS"; cleanedDigest: string; words: SealedCleanedText }>
   | Readonly<{ kind: "KEPT_PRIVATE" }>;
 export type CleanedVersionAnswered = "RECORDED" | "ALREADY" | "OUT_OF_DATE" | "NOT_READY" | "NO_TRIES_LEFT" | "NOT_OPEN";
+
+/**
+ * Publishes and marks the page in one transaction: `publish` runs on the client it is given. The yes is asked again there, and when it no
+ * longer stands (the debate moved, or the person took it back) nothing is published: NOT_AGREED.
+ */
+export async function publishWithCleanedMark<Outcome extends string>(pool: Pool, publish: (client: PoolClient) => Promise<Outcome>,
+  mark: Parameters<PostgresCleanedVersionRepository["markPublished"]>[0]): Promise<Outcome | "NOT_AGREED"> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const outcome = await publish(client);
+    if (outcome === "PUBLISHED") await new PostgresCleanedVersionRepository(client).markPublished(mark);
+    // Kept whatever it answered: a publish that was refused may have ended its request.
+    await client.query("COMMIT");
+    return outcome;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    if (error instanceof Error && error.message.includes("CLEANED_VERSION_NOT_PUBLISHABLE")) return "NOT_AGREED";
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 export class PostgresCleanedVersionRepository {
   constructor(private readonly pool: Executor) {}

@@ -683,7 +683,7 @@ CREATE OR REPLACE FUNCTION cleaned_version.read_own(p_owner_ref uuid, p_run_id u
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT pg_catalog.jsonb_build_object('proposal_id', kept.proposal_id, 'round', kept.round, 'state', shown.state, 'state_since', kept.state_since,
     'outcome', kept.outcome, 'calls', kept.calls, 'spent_micros', kept.spent_micros, 'copy_digest', kept.copy_digest,
-    'publication_ref', kept.publication_ref,
+    'publication_ref', kept.publication_ref, 'accepted_digest', kept.accepted_digest,
     'content', CASE WHEN shown.state <> 'OUT_OF_DATE' THEN kept.content_ciphertext END,
     'tries_left', 3 - (SELECT pg_catalog.count(*)::integer FROM cleaned_version.answer AS tried
       WHERE tried.proposal_id = kept.proposal_id AND tried.words_result = 'REFUSED'),

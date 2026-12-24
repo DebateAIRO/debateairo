@@ -40,12 +40,15 @@ import { PostgresConsumerSecurityRepository } from "@debateai/db";
 import { PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicTreeRepository, PostgresWebResearchedRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationReportRepository, PostgresInvestigationRepository } from "@debateai/db";
 import { PostgresDigCheckRunnerRepository, PostgresPathResultsRepository } from "@debateai/db";
 import { expireHelpChats, PostgresHelpChatReadRepository, PostgresHelpChatRepository } from "@debateai/db";
-import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository, PUBLISH_REQUEST_LIVE_MARKS } from "@debateai/db";
+import { PostgresLateWorkMailRepository, PostgresLateWorkOwnerRepository, PostgresLateWorkRoomRepository, PostgresLateWorkStaffRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository, PostgresCleanedVersionRepository, CLEANED_VERSION_LIVE_MARKS, PUBLISH_REQUEST_LIVE_MARKS } from "@debateai/db";
 import { PostgresFailedTasksStaffRepository, PostgresFinishedMailSweepRepository, PostgresFinishedMailWishRepository, PostgresRunFailureMailRepository,
   PostgresWaitingReopenRepository } from "@debateai/db";
 import { publishWaitsOf, sweepPublishWaits } from "./publish-wait.js";
 import { createPublishRequestSweep, PUBLISH_REQUEST_DEFAULTS, publishRequestsOf, type PublishRequestSweep } from "./publish-request.js";
 import { createPublishRequestTry } from "./publish-request-try.js";
+import { cleanedVersionsOf } from "./cleaned-version/own.js";
+import { CLEANED_VERSION_DEFAULTS } from "./cleaned-version/prepare.js";
+import { cleanedVersionForPublish, cleanedVersionSweepOf } from "./cleaned-version/wiring.js";
 import { investigationReportContentOpener } from "./investigation-report.js";
 import { postgresPurposeLines, readPurposeLinesOf } from "./purpose-lines.js";
 import {
@@ -1643,6 +1646,7 @@ let publicationCleanupTimer: ReturnType<typeof setInterval> | undefined;
 let publicPageTimer: ReturnType<typeof setInterval> | undefined;
 let publishRequestTimer: ReturnType<typeof setInterval> | undefined;
 let publishRequestSweep: PublishRequestSweep | undefined;
+let cleanedVersionTimer: ReturnType<typeof setInterval> | undefined;
 let publicReviewPurgeTimer: ReturnType<typeof setInterval> | undefined;
 if (publicationKeyCustody !== undefined) {
   // Crash-orphan publication keys are claimed and removed before the process
@@ -2474,7 +2478,8 @@ const startStep = createStartStep({
 });
 // What an open page is told the moment it changes: the marks on the system login, which reads across accounts, and the sign-ins on the one
 // that looks them up. Both hold a connection only for a look. The key is the same in every process and release that has this secret.
-const liveMarks = new PostgresLiveMarksRepository(systemPool, { list: [PUBLISH_REQUEST_LIVE_MARKS.list], debate: [PUBLISH_REQUEST_LIVE_MARKS.debate] });
+const liveMarks = new PostgresLiveMarksRepository(systemPool, { list: [PUBLISH_REQUEST_LIVE_MARKS.list, CLEANED_VERSION_LIVE_MARKS.list],
+  debate: [PUBLISH_REQUEST_LIVE_MARKS.debate, CLEANED_VERSION_LIVE_MARKS.debate] });
 const liveSessions = new PostgresLiveSessionReader(authorizationSystemPool);
 const liveLine = boot.runSync("live-line", () => ({
   engine: new LiveLineEngine({
@@ -2756,6 +2761,8 @@ const api = buildApi({
   ...(publications === undefined ? {} : { publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(pool), (runId) => publications.publishWaitOpened(runId)) }),
   // Migration 0296: every press is kept as a request, on the request login inside the owner's own request; the sweep below finishes it.
   ...(publications === undefined ? {} : { publishRequests: publishRequestsOf(new PostgresPublishRequestRepository(pool), () => publishRequestSweep?.wake()) }),
+  // Migration 0299: the version of a refused debate that can go public, on the request login inside the owner's own request.
+  ...(publications === undefined ? {} : { cleanedVersions: cleanedVersionsOf(pool, new PostgresCleanedVersionRepository(pool)) }),
   // Migration 0250: the one check on a person's own dig of a public debate, on the request pool, with what one re-check takes of their month.
   ...(publications === undefined ? {} : { digCheck: { pool, ...(askRoomReadiness === undefined || askRoomReadiness.billingPlans === null ? {}
     : { recheckShare: digRecheckShareOf(new PostgresModelSpendStore(pool), askRoomReadiness.billingPlans) }) } }),
@@ -2832,6 +2839,7 @@ api.addHook("preClose",async () => endBecameCurrent?.());
 // Assigned once listening; clearing an unset timer does nothing.
 api.addHook("onClose",async () => clearInterval(publicPageTimer));
 api.addHook("onClose",async () => clearInterval(publishRequestTimer));
+api.addHook("onClose",async () => clearInterval(cleanedVersionTimer));
 api.addHook("onClose",async () => clearInterval(publicReviewPurgeTimer));
 if (publicationCleanupTimer !== undefined) {
   api.addHook("onClose",async () => clearInterval(publicationCleanupTimer));
@@ -3065,22 +3073,34 @@ if (publications !== undefined) {
   // Migration 0296: Make public as a request the site keeps, on the API's pool outside any request (its system login). A sweep of its own:
   // a press is looked at at once, and a slow check of one debate holds back neither the public pages' work nor another person's press.
   const publishRequests = new PostgresPublishRequestRepository(pool);
+  const backgroundPublicationCheck = (over: Pick<Parameters<typeof createPublicationContentCheck>[0], "judge" | "backups" | "allowedBefore" | "allowed">) => createPublicationContentCheck({
+    ...over,
+    recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
+    recorder: new PostgresPublicationCheckRecordRepository(pool),
+    clock: () => new Date(),
+    report: (line) => console.error(JSON.stringify(line)),
+    deadlineMs: backgroundCheckDeadlineMs,
+    mayStillSend: debateMayBeSent,
+    ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
+  });
+  const logEvent = (event: string, detail: Readonly<Record<string, unknown>>): void => { console.error(JSON.stringify({ event, ...detail })); };
+  // Migration 0299: a debate the check refused gets a version that can go public, prepared by the site beside the request, with the check's own
+  // AIs and by the rules of the calls the server makes by itself. What it pays is on the debate, so it counts in its owner's quota.
+  const cleanedVersionSweep = cleanedVersionSweepOf({
+    pool, publications, gates: startGates, judge: publicationJudgeSwitch.current, backupJudges: publicationBackupJudges, contentCheck: backgroundPublicationCheck,
+    withContentLease: (runId, use) => application.withContentLease(runId, use),
+    readAnswer: (runId, ownerRef) => application.readRunAnswer(runId, ownerSession(ownerRef, "00000000-0000-0000-0000-000000000000"), { ownerRef, legacyAskerId: null }),
+    current: () => releaseWatcher.ownIsCurrent(), log: logEvent
+  });
+  cleanedVersionTimer = gatedInterval(releaseWatcher, cleanedVersionSweep.wake, CLEANED_VERSION_DEFAULTS.everyMs);
   publishRequestSweep = createPublishRequestSweep({
     requests: publishRequests, current: () => releaseWatcher.ownIsCurrent(),
     log: (event, detail) => { console.error(JSON.stringify({ event, ...detail })); }, tellTeam: teamAlarm,
     publishOne: createPublishRequestTry({
       publications, requests: publishRequests, gates: startGates,
       judge: publicationJudgeSwitch.current, backupJudges: publicationBackupJudges,
-      contentCheck: (over) => createPublicationContentCheck({
-        ...over,
-        recordUsage: (row) => new PostgresPublicFlagRepository(pool).recordCheckUsage({ subjectKind: "RUN", subjectId: row.subject_id, attemptedAt: row.attempted_at, calls: row.judge_call_count, inputTokens: row.input_tokens, outputTokens: row.output_tokens, costUsd: row.cost_usd }),
-        recorder: new PostgresPublicationCheckRecordRepository(pool),
-        clock: () => new Date(),
-        report: (line) => console.error(JSON.stringify(line)),
-        deadlineMs: backgroundCheckDeadlineMs,
-        mayStillSend: debateMayBeSent,
-        ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
-      }),
+      contentCheck: backgroundPublicationCheck,
+      cleanedVersion: cleanedVersionForPublish(pool, () => cleanedVersionSweep.wake(), logEvent),
       endGate: {
         repository: synthesisCheckRepository,
         approvalCovers: input => publicationReviewRepository.approvalCovers(input),
