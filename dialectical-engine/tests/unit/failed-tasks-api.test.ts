@@ -335,7 +335,9 @@ describe("the person's \"it has finished\" mail", () => {
     expect(finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true }))
       .toEqual({ debateUrl: `https://dezbatere.ro/debates/${RUN}`, dig: "true" });
     const mail = renderTemplatedMail("RUN_FINISHED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
-    expect(mail.subject).toBe("Your debate has finished");
+    expect(mail.subject).toBe("Dezbaterea dumneavoastră s-a încheiat");
+    expect(renderTemplatedMail("RUN_FINISHED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true })).subject)
+      .toBe("Aprofundarea dumneavoastră s-a încheiat");
     expect(mail.text).toContain("Dezbaterea despre care ne-ați cerut un e-mail s-a terminat.");
     expect(mail.text).toContain("Deschideți pe site");
     expect(mail.text).toContain("Primiți acest e-mail pentru că ați bifat „Trimiteți-mi un e-mail când s-a terminat” pe pagină.");
