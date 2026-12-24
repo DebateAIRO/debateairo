@@ -9,15 +9,18 @@ import {
 import { placeAboutLine } from "@/components/v4/digAbout";
 import { t } from "@/lib/i18n/translate";
 import { signInWasDeclinedSince } from "@/lib/signInAgain";
+import { signInTripNotSent } from "@/lib/signInTrip";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
 import { askedDigBoxId, dropDigBoxId, linkedBoxKey, publicDigBoxKey } from "@/lib/v4/beforeStartId";
 import { countedBeforeDig, typedInBrief } from "@/lib/v4/digBrief";
+import { dropDigBriefs, dropDigKept } from "@/lib/v4/digKept";
 import { digBriefWideOf, digPathsPercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { publicDigPeriodLine } from "@/lib/v4/digQuota";
-import { addDig, addDigs, addRefusedDig, DIG_UNDO_MS, digTargetKey, readDigUndo, type AddDigInput, type DigTypedWords, type DigUndoResult } from "@/lib/v4/digUndo";
-import { redrawnDigCauseKey } from "@/lib/v4/digPageChange";
+import { addDig, addDigs, addRefusedDig, DIG_UNDO_MS, digTargetKey, readDigUndo, waitingDigsHere, type AddDigInput, type DigTypedWords, type DigUndoResult } from "@/lib/v4/digUndo";
+import { briefIsOfBefore, redrawnDigCauseKey } from "@/lib/v4/digPageChange";
 import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
@@ -39,6 +42,9 @@ import { copyDigParent, digBoxAt, keptPrivate, privateCopyHref, typingInAnotherD
  * (V4PublicLane.tsx fetches it once the session read says so); until it arrives the places are held, as they already were
  * while the presses got ready.
  */
+
+/** A dig put aside while the tab is away for a sign-in: what its box pressed, and the press it shares with others (null: none). */
+type DigAside = Readonly<{ path: PublicPathView; press: DigPress; batch: number | null }>;
 
 const typedViews = (views: readonly string[]): readonly DigTypedWords[] =>
   views.map((view) => view.trim()).filter((view) => view.length > 0).map((text) => ({ of: "VIEW" as const, text }));
@@ -257,7 +263,12 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       } catch {
         return refusedWith(t(catalog, "v4.dig.failed"), typedAway());
       }
-      if (outcome.kind === "STARTED") dropDigBoxId(boxKey);
+      // What this tab keeps of the box goes with the dig that started; a brief found out of date goes alone. Linked cards have no box that is
+      // kept: the one of a card among them stays as the person left it.
+      if (outcome.kind === "STARTED") {
+        dropDigBoxId(boxKey);
+        dropDigKept(boxKey);
+      } else if (outcome.kind === "REFUSED" && (outcome.startPathsStale === true || briefIsOfBefore(outcome.pageChanged))) dropDigBriefs(boxKey);
       // A dig pressed from its brief whose signed paths Start found out of date: the box asks the brief again (V4PublicLane), saying whether
       // the dig was going on the person's private copy (only then may its line say the brief was out of date because of the copy's debate).
       if (outcome.kind === "REFUSED") {
@@ -329,6 +340,8 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       period: sharePeriod === "PERSON_MONTH" ? "month" : "today",
       showMode: planTier !== "free",
       publicRef,
+      // Linked cards wait for words that only this page can ask for or name, so their dig cannot be pressed again by a page loaded anew.
+      ...(linked === undefined ? { again: { path, press } } : {}),
       send,
       ...(linked === undefined ? {} : { before: linked.words }),
       failedLine: t(catalog, "v4.dig.failed"),
@@ -362,6 +375,27 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     else addDigs(ready.map((dig) => dig.input()), Date.now() + DIG_UNDO_MS);
     return null;
   }, [publicRef, catalog, clickCheck, prepareDig]);
+  // The digs that waited when the tab went to Google for a sign-in are pressed again once the page is back; those of one press together.
+  useSignInTrip(`public-digs:${publicRef}`, {
+    carry: () => {
+      const mine = waitingDigsHere((entry) => entry.publicRef === publicRef);
+      if (mine.some((entry) => entry.again === undefined)) return "STAYS";
+      return mine.length === 0 ? null : { for: "DIG", data: mine.map((entry): DigAside => ({ ...entry.again as DigAside, batch: entry.batch?.id ?? null })) };
+    },
+    ready: room !== null,
+    putBack: (data, goes) => {
+      if (!goes) return;
+      const digs = data as readonly DigAside[];
+      const presses = new Set(digs.map((dig) => dig.batch).filter((batch) => batch !== null));
+      const started = [
+        ...[...presses].map((batch) => digs.filter((dig) => dig.batch === batch)).map((together) => startSeveral(together.map((dig) => ({ card: dig.path })), together[0]!.press.mode)),
+        ...digs.filter((dig) => dig.batch === null).map((dig) => startDig(dig.path, dig.press))
+      ];
+      void Promise.all(started).then((answers) => {
+        if (answers.some((answer) => answer !== null && typeof answer === "object")) signInTripNotSent();
+      }, signInTripNotSent);
+    }
+  });
   // What so many digs take together: the usual share of one so many times, else "up to" the sum of their shares.
   const severalShare = useCallback((count: number, mode: DigMode): string | null => {
     const digRoom = digRooms[effectiveDigMode(mode, planTier)];

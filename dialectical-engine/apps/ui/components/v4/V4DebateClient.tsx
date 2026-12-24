@@ -28,6 +28,7 @@ import { V4ChangesBar } from "@/components/v4/V4ChangesBar";
 import { digShareLine as digButtonShareLine, type V4DigChoice } from "@/components/v4/V4DigSuggest";
 import type { TypedNote } from "@/components/v4/V4TypedTextNote";
 import { V4DigTray, V4PicksList } from "@/components/v4/V4DigTray";
+import { useDigKept } from "@/lib/v4/useDigKept";
 import { V4DigNotes, V4DigStartingLine } from "@/components/v4/V4DigUndo";
 import { V4FailedScreen } from "@/components/v4/V4FailedScreen";
 import { V4Header } from "@/components/v4/V4Header";
@@ -77,6 +78,7 @@ import { useMapReport } from "@/components/v4/useMapReport";
 import { digAboutLine } from "@/components/v4/digAbout";
 import { digCardsAt, phoneBarJob, picksPlaceOf, placeOf as digPlaceOf, showChoices, type PhoneTarget } from "@/components/v4/mapDigHelpers";
 import { contractClient, isNotFound } from "@/lib/contractClient";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { isSignedOut, signInHrefHere } from "@/lib/signInWayBack";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { ownWords, parseDigQuestion } from "@/lib/v4/askText";
@@ -1040,6 +1042,8 @@ function V4Debate({
   const canDig = !digOff && (mapLevel === null || canDigFromLevel(mapLevel));
 
   // ── What the person chose to dig (W3-4): picks of one path, kept in memory only ─────────────────────────────────
+  // The dig boxes and picks this tab keeps over a reload come back (lib/v4/digKept.ts).
+  useDigKept(true);
   const [draft, setDraft] = useState<V4DigDraft>(EMPTY_DRAFT);
   const draftRef = useRef(draft);
   const commitDraft = useCallback((next: V4DigDraft): void => {
@@ -1050,6 +1054,13 @@ function V4Debate({
   // dig-f23: typed words kept in the page; the ticks kept in the address (ids only); "Clear" with an Undo window; and a
   // question before a link loses typed words (the browser's own one before a reload or a closed tab).
   const typed = useTypedWords();
+  // Words typed here and not added yet have no box to go back to once the tab was away for a sign-in: they stand on the page, to be copied,
+  // with those that already stood there.
+  useSignInTrip(`typed:${runId}`, {
+    carry: () => (typed.any() || wordsKept.words.length > 0 ? { for: null, data: [...wordsKept.words, ...typed.all().map((text) => ({ of: "VIEW" as const, text }))] } : null),
+    ready: servedMap !== null,
+    putBack: (data) => wordsKept.keep(data as readonly DigTypedWords[])
+  });
   const addressPicks = useAddressPicks({ map: servedMap, canDig, draft, commit: commitDraft });
   const picksUndo = usePicksUndo({ draft, current: draftRef, commit: commitDraft });
   const { clear: clearPicks, dismiss: dismissPicksUndo } = picksUndo;
@@ -1116,8 +1127,8 @@ function V4Debate({
   // an R22 debate's dig, or a read with no share per path count, keeps today's single share.
   // An open question picked beside other cards is a path as they are; a dig of one open question alone, or of a whole path, sends no
   // picks and argues one path, so its share is the one-path entry.
-  // V4 start step, Task 79 (spec §4.4, dig-f35; answer Q19): the count is the dig plan's paths (components/v4/V4DigPaths.tsx
-  // useDigPaths: the picks that are paths, as the person combined and split them), which travels with the draft.
+  // V4 start step, Task 79 (spec §4.4, dig-f35; answer Q19): the count is the dig plan's paths (lib/v4/useDigCards.ts:
+  // the ticked cards, as the person linked them), which travels with the draft.
   // Coordinator ruling (7 Nov, the wave-16 review of Task 79): where the start step runs, the server argues EVERY dig of picks as paths,
   // an R22 debate's too (apps/api/src/index.ts digRuns), and its room read then names a share per path count; so the page follows it.
   const digPathsParent = served !== null && (isPathsParent(served.answer) || digRoomRead?.dig_share_by_paths !== undefined);
@@ -1733,6 +1744,8 @@ function V4Debate({
   const digCards = useDigCards({
     enabled: digPathsParent, parentRunId: servedRunId === null || !canDig ? null : servedRunId, planTier: ask.planTier, readingLevel,
     draft, draftRef, commitDraft, holding: picksUndo.offered, cardsOf, apart: cardsApart, rootLink, taken: takenRootCards,
+    // The picks this tab kept over a reload come back once the map is drawn and the address's own ticks are.
+    map: canDig && addressPicks !== null ? map : null,
     shown: shownSelection === "root" ? null : shownSelection.startsWith("path:") ? shownSelection.slice("path:".length) : undefined
   });
   typedOnCards.current = digCards.ownWords;
@@ -1803,7 +1816,9 @@ function V4Debate({
       },
       onEditPick: (key: string, text: string) => keep(editPick(draftRef.current, key, text, digPathsParent)),
       onAddOwnView: (pathId: string, text: string) => {
-        ownViewSerial.current += 1;
+        // A view that came back after a reload keeps its key, so a new one takes the next that is free.
+        do ownViewSerial.current += 1;
+        while (draftRef.current.picks.some((pick) => pick.key === ownViewPick(pathId, text, ownViewSerial.current).key));
         return keep(addPick(draftRef.current, ownViewPick(pathId, text, ownViewSerial.current), planTier, digPathsParent));
       },
       onRemovePick: (key: string) => commitDraft(removePick(draftRef.current, key)),
@@ -1849,7 +1864,7 @@ function V4Debate({
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
     setVisitLinks, ask, onCounting: dismissPicksUndo, aboutOf: (target) => digAboutLine(target, catalog),
     // A combined question written during the dig's Undo window goes with it.
-    digsRest: report.digsRest, settlePaths: digCards.settled, onStarted: digCards.started, onWordsStale: digCards.forget, typedForPaths: digCards.typedFor, catalog, locale,
+    digsRest: report.digsRest, settlePaths: digCards.settled, waitsForWords: digCards.waitsForWords, onStarted: digCards.started, onWordsStale: digCards.forget, typedForPaths: digCards.typedFor, catalog, locale,
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.

@@ -5,11 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, type Answer, type AnswerBranch, type AskParent, type OwnerPublicChanges } from "@debateai/contract";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
-import { DIG_UNDO_MS, dropAllDigs, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { DIG_UNDO_MS, dropAllDigs, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { anyWordsInBoxes, wordsLostTo } from "../../apps/ui/lib/v4/wordsInBoxes.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, panel, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
+import { resetDigBoxIds } from "../../apps/ui/lib/v4/beforeStartId.js";
+import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { resetTabKept, TAB_KEPT_ITEM } from "../../apps/ui/lib/v4/tabKept.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -27,7 +31,7 @@ vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harn
  * reads, the ask and the AI's call are stand-ins; every text is made up.
  */
 const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
-const stage = vi.hoisted(() => ({ public: true, offered: false, changes: null as unknown, combine: null as null | ((request: unknown) => Promise<unknown>) }));
+const stage = vi.hoisted(() => ({ public: true, offered: false, changes: null as unknown, who: null as string | null, combine: null as null | ((request: unknown) => Promise<unknown>) }));
 vi.mock("@/lib/v4/publicState", async (original) => ({ ...(await original<Record<string, unknown>>()),
   usePublicStage: (runId: string | null) => (runId !== null && stage.public ? { kind: "PUBLIC" as const, publicRef: "f1000000-0000-4000-8000-000000000001" } : null) }));
 vi.mock("@/lib/v4/privateCopy", async (original) => ({ ...(await original<Record<string, unknown>>()),
@@ -37,6 +41,7 @@ vi.mock("@/lib/contractClient", async (original) => {
   return { ...real, contractClient: new Proxy(real.contractClient, { get: (target, name, self) => {
     if (name === "readAnswerIndex") return async () => ({ items: [], open_runs: [], limit: 30, offset: 0, total: 0 });
     if (name === "readOwnerPublicChanges") return async () => stage.changes;
+    if (name === "readSession" && stage.who !== null) return async () => ({ asker_id: stage.who });
     if (name === "startPathCombine") return (request: unknown) => stage.combine!(request);
     return Reflect.get(target, name, self) as unknown;
   } }) };
@@ -108,7 +113,9 @@ beforeEach(() => {
   holdSessionCookies();
   resetHarness();
   combine = vi.fn(async () => ({ source: "AI", title: AI_TITLE, question: AI_QUESTION, combine_ref: REF }));
-  Object.assign(stage, { public: true, offered: false, changes: changes(), combine: (request: unknown) => combine(request) });
+  for (const forgets of [resetDigKept, resetTabKept, resetDigBoxIds]) forgets();
+  window.sessionStorage.clear();
+  Object.assign(stage, { who: null, public: true, offered: false, changes: changes(), combine: (request: unknown) => combine(request) });
 });
 afterEach(async () => {
   await unmountMap();
@@ -245,6 +252,63 @@ describe("cards under the main question of the person's own public debate, where
     await click(digButton());
     expect(readDigUndo().map((entry) => entry.sharePercent)).toEqual([11, 11]);
     expect(notes()).toContain(word("v4.undo.digShare", { percent: 22 }));
+  });
+
+  it("the tab goes to Google for the sign-in: a link's dig with its words goes once more as it was; one an AI has still to write for keeps the page here", async () => {
+    harness.submit = vi.fn(() => new Promise<V4AskOutcome>(() => undefined));
+    const runId = await mount();
+    const back = () => toGoogleAndBack({ purpose: "DIG", leave: async () => { await unmountMap(); resetDigUndo(); },
+      load: async () => { await mountMap(1600, runId, null, "background", null, undefined, { reload: true }); await settle(); } });
+    await tick(M1);
+    await link(M1, M3);
+    await click(digButton());
+    expect((await back()).left).toBe(false);
+    resetDigUndo();
+    await click(act_(group()!, "write"));
+    await click(digButton());
+    await undoRunsOut();
+    const before = sent();
+    expect(before).toMatchObject([{ places: [M1, M3], paths: linked(AI_TITLE, AI_QUESTION, REF) }]);
+    harness.submit = vi.fn<typeof harness.submit>(async () => ({ kind: "STARTED", runId: crypto.randomUUID() }));
+    expect((await back()).left).toBe(true);
+    await undoRunsOut();
+    expect(sent()).toEqual(before);
+    expect(combine).toHaveBeenCalledTimes(1);
+  });
+
+  it("a reload: the ticks, the link and its words are there again; the dig says the id its words were asked with, each goes once, and nothing of them is kept after", async () => {
+    stage.who = "maria";
+    harness.submit = vi.fn(async () => ({ kind: "STARTED", runId: crypto.randomUUID() }) as V4AskOutcome);
+    const runId = await mount();
+    await tick(M1, M4);
+    await link(M1, M3);
+    await click(act_(group()!, "write"));
+    await type(field("TITLE")!, "Mine");
+    await advance(400);
+    const id = (combine.mock.calls[0]![0] as { context: { before_start_id: string } }).context.before_start_id;
+    const reload = async (): Promise<void> => {
+      await act(async () => { window.dispatchEvent(new Event("beforeunload")); });
+      await unmountMap();
+      for (const forgets of [resetDigKept, resetTabKept, resetDigUndo, resetDigBoxIds]) forgets();
+      await mountMap(1600, runId, null, "background", null, undefined, { reload: true });
+      await settle();
+      await advance(400);
+    };
+    await reload();
+    expect(ticked()).toEqual([key(M1), key(M3), key(M4)]);
+    expect(inGroup()).toEqual([key(M1), key(M3)]);
+    expect([field("TITLE")!.value, field("QUESTION")!.value]).toEqual(["Mine", AI_QUESTION]);
+    await click(digButton());
+    await undoRunsOut();
+    expect(sent().map((one) => one.places)).toEqual([[M1, M3], [M4]]);
+    expect(sent()[0]!.paths).toEqual(linked("Mine", AI_QUESTION, null));
+    expect((harness.submit.mock.calls[0] as unknown[])[6]).toMatchObject({ beforeStartId: id });
+    expect(combine).toHaveBeenCalledTimes(1);
+    await advance(400);
+    expect(window.sessionStorage.getItem(TAB_KEPT_ITEM) ?? "").not.toContain("Mine");
+    await reload();
+    expect(ticked()).toEqual([]);
+    expect(harness.submit).toHaveBeenCalledTimes(2);
   });
 
   it("Undo stops all of them: nothing is asked or sent, and the link stays", async () => {

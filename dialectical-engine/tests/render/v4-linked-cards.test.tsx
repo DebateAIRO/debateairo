@@ -71,6 +71,8 @@ import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { rulesFor, stylesheet } from "./kbd-r4-e-css.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
+import { anyWordsInBoxes, wordsLostTo } from "../../apps/ui/lib/v4/wordsInBoxes.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -582,6 +584,43 @@ describe("the sign-in", () => {
     await mount();
     expect(ticked()).toEqual([]);
     expect(group()).toBeNull();
+  });
+});
+
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  const leave = async (): Promise<void> => { await act(async () => root!.unmount()); host!.remove(); resetDigUndo(); resetPublicDigs(); };
+  const REPORT = { call: "writePublicReport", args: [PUBLIC_REF] } as const;
+  beforeEach(() => { window.history.replaceState(null, "", `/public/debate/${PUBLIC_REF}`); });
+
+  it("the ticks, the link and its words are there again, with which of them are the person's; nothing is asked or sent", async () => {
+    await mount();
+    await tick("o:0", "o:3");
+    await link("o:0", "o:1");
+    await click(act_(group(), "write"));
+    await type(field("QUESTION")!, "Ask the bus drivers first.");
+    const trip = await toGoogleAndBack({ purpose: "REQUEST", request: REPORT, leave, load: mount });
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    expect(inGroup()).toEqual(["o:0", "o:1"]);
+    expect(ticked()).toEqual(["o:0", "o:1", "o:3"]);
+    expect([field("TITLE")!.value, field("QUESTION")!.value]).toEqual([AI_TITLE, "Ask the bus drivers first."]);
+    expect(wordsLostTo(() => undefined)).toEqual([]);
+    expect(anyWordsInBoxes()).toBe(true);
+    const lost = wordsLostTo(() => { act(() => root!.unmount()); });
+    expect(lost).toEqual([{ of: "QUESTION", text: "Ask the bus drivers first." }]);
+    await undoRunsOut();
+    expect(lane.combine).toHaveBeenCalledTimes(1);
+    expect(lane.submit).not.toHaveBeenCalled();
+  });
+
+  it("a dig of linked cards that waits cannot be pressed again by a page loaded anew: this one is not left", async () => {
+    lane.submit = vi.fn(() => new Promise(() => undefined));
+    await mount();
+    await tick("o:0");
+    await link("o:0", "o:1");
+    await click(startButton());
+    await undoRunsOut();
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    expect((await toGoogleAndBack({ purpose: "DIG", leave, load: mount })).left).toBe(false);
   });
 });
 

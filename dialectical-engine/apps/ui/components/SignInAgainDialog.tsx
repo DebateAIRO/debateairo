@@ -12,11 +12,12 @@ import { contractClient } from "@/lib/contractClient";
 import { endSession } from "@/lib/endSession";
 import { loadPageForAnotherPerson } from "@/lib/loadPageAnew";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { DEFAULT_RETURN_PATH } from "@/lib/returnPath";
 import { closeSignInAgain, leaveToOtherAccount, type SignInAgainStep, type SignInAgainView } from "@/lib/signInAgain";
 
 export type SignInAgainDialogClient = SignInAgainWaysClient & Pick<ContractClient, "logout">;
 
-
+const goTo = (address: string): void => window.location.assign(address);
 const passkeysHere = (): boolean => typeof PublicKeyCredential !== "undefined";
 
 /**
@@ -43,11 +44,12 @@ function useInertPage(scrim: RefObject<HTMLElement | null>): void {
  * signs in right here (SignInAgainWays.tsx); the browser's passkey window never opens by itself.
  *
  * With another account signed in nothing of the page is drawn. "Sign out" signs that account out and asks again; closing leaves the page to
- * it, loaded anew and with nothing of the first person left in this tab's history.
+ * it, loaded anew. On a sign-in page, where that account came back instead of the one whose page was left, "Sign out" leads to the sign-in and
+ * closing to that account's own first page.
  */
-export function SignInAgainDialog({ view, catalog, client = contractClient, browser, canUsePasskeys = passkeysHere, load = loadPageForAnotherPerson, botCheckSiteKey = "" }: Readonly<{
+export function SignInAgainDialog({ view, catalog, client = contractClient, browser, canUsePasskeys = passkeysHere, load = loadPageForAnotherPerson, botCheckSiteKey = "", leave = goTo }: Readonly<{
   view: SignInAgainView; catalog: MessageCatalog; client?: SignInAgainDialogClient; browser?: ConsumerWebAuthnBrowser;
-  canUsePasskeys?: () => boolean; load?: () => unknown; botCheckSiteKey?: string;
+  canUsePasskeys?: () => boolean; load?: () => unknown; botCheckSiteKey?: string; leave?: (address: string) => void;
 }>) {
   const { step } = view;
   const titleId = useId();
@@ -74,6 +76,10 @@ export function SignInAgainDialog({ view, catalog, client = contractClient, brow
       return;
     }
     leaving.current = true;
+    if (view.onSignInPage === true) {
+      leave(DEFAULT_RETURN_PATH);
+      return;
+    }
     leaveToOtherAccount();
     load();
   };
@@ -94,7 +100,8 @@ export function SignInAgainDialog({ view, catalog, client = contractClient, brow
   /** Signs the other account out, and nothing else: the look its announcement brings then shows the ways to sign in. */
   const signOut = (): void => {
     setNotSignedOut(false);
-    void endSession(client, { redirectTo: null }).catch(() => { if (live.current) setNotSignedOut(true); });
+    const over = endSession(client, { redirectTo: null });
+    void (view.onSignInPage === true ? over.then(() => leave("/login")) : over).catch(() => { if (live.current) setNotSignedOut(true); });
   };
 
   return createPortal((
@@ -103,7 +110,7 @@ export function SignInAgainDialog({ view, catalog, client = contractClient, brow
         data-sign-in-again={step}>
         {step === "SIGNED_OUT" ? (
           <SignInAgainWays view={view} catalog={catalog} client={client} {...(browser === undefined ? {} : { browser })} passkeysHere={canUsePasskeys()}
-            botCheckSiteKey={botCheckSiteKey} titleId={titleId} textId={textId} title={title} start={start} onClose={close} />
+            botCheckSiteKey={botCheckSiteKey} leave={leave} titleId={titleId} textId={textId} title={title} start={start} onClose={close} />
         ) : (
           <>
             <DialogHead icon="user" kind="ask" id={titleId} title={title}>{t(catalog, "v4.signInAgain.title")}</DialogHead>

@@ -390,7 +390,7 @@ export function isNotFound(failure: unknown): boolean {
 }
 
 /** readSession proves the browser's HttpOnly cookie names a real asker identity. Answers whose it is. */
-export async function validateSession(client: ContractClient = contractClient): Promise<unknown> {
+export async function validateSession(client: ContractClient = contractClient): Promise<Awaited<ReturnType<ContractClient["readSession"]>>> {
   return client.readSession();
 }
 

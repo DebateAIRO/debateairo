@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ContractHttpError, type DigBrief, type DigBriefCandidatePath, type DigBriefRequest, type DigBriefResponse, type PublicDigRefusalCause, type StartPaths } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
 import { asServersKnowIt, digBoxId, saying } from "./beforeStartId.js";
+import { digBriefKept, digKeptBack, keepDigBrief } from "./digKept.js";
 import { publicDigRefusalCauseOf } from "./digPageChange.js";
 import type { DigTypedWords } from "./digUndo.js";
 import type { DigBriefChoice } from "./types.js";
@@ -83,23 +84,41 @@ export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal
 
 /**
  * The brief for `request` (null: none is asked), read once per point while the brief is on screen. `round`: a new number asks the same
- * request again (the brief already read was found out of date at Start). `box`: the box's key (digBoxKey), whose id the read says.
+ * request again (the brief already read was found out of date at Start). `box`: the box's key (digBoxKey), whose id the read says. `keptAt`:
+ * the same key where this tab keeps the box (lib/v4/digKept.ts): a brief it already has is shown and nothing is asked, also after a reload;
+ * one that comes is kept with it.
  */
 export function useDigBrief(request: DigBriefRequest | null,
-  read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>, round = 0, box?: string): DigBriefState {
+  read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>, round = 0, box?: string, keptAt?: string): DigBriefState {
   const key = request === null ? null : `${String(round)}|${JSON.stringify(request)}`;
   const [state, setState] = useState<Readonly<{ key: string | null; state: DigBriefState }>>({ key: null, state: WAITING });
   useEffect(() => {
     if (key === null) return undefined;
     const controller = new AbortController();
+    const asked = JSON.parse(key.slice(key.indexOf("|") + 1)) as DigBriefRequest;
+    const show = (): boolean => {
+      const ready = keptAt === undefined ? null : digBriefKept(keptAt, asked);
+      if (ready !== null) setState({ key, state: ready });
+      return ready !== null;
+    };
+    const ask = (): void => {
+      if (controller.signal.aborted || show()) return;
+      void readDigBrief(asked, controller.signal, read, box === undefined ? undefined : digBoxId(box)).then((next) => {
+        if (controller.signal.aborted) return;
+        if (keptAt !== undefined && next.kind === "READY") keepDigBrief(keptAt, asked, next);
+        setState({ key, state: next });
+      });
+    };
+    if (show()) return undefined;
     setState({ key, state: WAITING });
-    void readDigBrief(JSON.parse(key.slice(key.indexOf("|") + 1)) as DigBriefRequest, controller.signal, read, box === undefined ? undefined : digBoxId(box)).then((next) => {
-      if (!controller.signal.aborted) setState({ key, state: next });
-    });
+    // What this tab kept over a reload may still be on its way: a brief it holds is never asked for again.
+    const back = keptAt === undefined ? null : digKeptBack();
+    if (back === null) ask();
+    else void back.then(ask);
     return () => controller.abort();
     // `read` is a test's stand-in, fixed for the page's life; the box is the request's own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, keptAt]);
   return key === null ? NONE : state.key === key ? state.state : WAITING;
 }
 

@@ -13,6 +13,8 @@ import { ownedPhoneCompletionDraft } from '@/lib/phoneCompletionDraft';
 import { retainSocialStepUp } from '@/lib/socialStepUpHandoff';
 import { safeSocialReturnPath } from '@/lib/returnPath';
 import { readPendingExport } from '@/lib/dataExportPending';
+import { goBackToPageLeft } from '@/lib/signInAgain';
+import { signInTripIsOff } from '@/lib/signInTrip';
 import { takeFragmentToken } from '@/lib/mfaEnrollment';
 import { createCodeAttempt } from '@/lib/authCodeAttempt';
 import { readSixDigitCode, sixDigitCodeToSend } from '@/lib/sixDigitCode';
@@ -166,12 +168,17 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
         return owner === sequence.current && authority.current.token === ownedToken && authority.current.kind === ownedKind;
     }
     const navigateAuthenticated = () => {
-        if (onAuthenticated)
-            onAuthenticated();
-        else if (readPendingExport() !== null)
-            router.push('/export');
-        else
-            window.location.assign(returnPath);
+        // A page left for this sign-in comes back as it was; else the place the sign-in was to lead to.
+        void goBackToPageLeft(client).then(goesBack => {
+            if (goesBack)
+                return;
+            if (onAuthenticated)
+                onAuthenticated();
+            else if (readPendingExport() !== null)
+                router.push('/export');
+            else
+                window.location.assign(returnPath);
+        });
     };
     useEffect(() => {
         let initial = startup.current;
@@ -190,6 +197,9 @@ export function SocialCompleteFlow({ client = contractClient, catalog = authEngl
                 return;
             }
             initial = { token: value, kind: mode as 'signup' | 'login' | 'stepup' };
+            // Google named someone with no account here, so not the person whose page was left: what that page put aside is destroyed.
+            if (mode === 'signup')
+                signInTripIsOff();
             startup.current = initial;
         }
         else if (!initial || authority.current.token || authority.current.kind)

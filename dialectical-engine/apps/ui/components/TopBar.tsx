@@ -28,6 +28,7 @@ import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { endNavigationPending, keepPress, useNavigationPending, watchLinkPresses } from "@/lib/navigationPending";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { safeReturnPath } from "@/lib/returnPath";
+import { tabIsOfRead } from "@/lib/v4/tabKept";
 
 /** The V4 pages: the ask page (/debates) and everything under it (a debate's map, its report). */
 export function isV4Page(pathname: string | null): boolean {
@@ -110,9 +111,14 @@ export function useSessionState(hint?: "IN" | "OUT"): SessionState {
   useEffect(() => {
     let active = true;
     const check = (): void => {
+      const isOf = tabIsOfRead();
       void Promise.resolve()
         .then(() => contractClient.readSession())
-        .then(() => { if (active) setState("IN"); }, () => { if (active) setState("OUT"); });
+        .then((read) => {
+          if (active) setState("IN");
+          // Whose page this is, for what the tab keeps: the bar is above every page, so no page reads the session for that.
+          isOf(read);
+        }, () => { if (active) setState("OUT"); });
     };
     check();
     const changed = (event: Event): void => {

@@ -4,6 +4,9 @@ import { contractClient, heldSessionCookie, holdsNoSession } from "./contractCli
 import { accountOfPage, pageIsAnothers, pageIsForSigningIn, pageIsInDoubt, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
 import { signInHasEnded } from "./signInEnded.js";
 import { signInDialogIsOver, signInDialogOpens } from "./signInMoment.js";
+import { goesByItself, leaveOnSignInTrip, signInTripBack, signInTripFor, signInTripIsOff, type SignInTripAsk, type SignInTripRequest } from "./signInTrip.js";
+
+export { GOES_BY_ITSELF_MS, goesByItself } from "./signInTrip.js";
 
 /*
  * A request whose sign-in ended asks the person to sign in again over the page they are on (components/SignInAgainHost.tsx draws the one
@@ -12,6 +15,8 @@ import { signInDialogIsOver, signInDialogOpens } from "./signInMoment.js";
  * Which account is signed in is always the server's word (GET /v1/session), compared with the one it named when the page opened: never a
  * read of the page's debate, which is also refused to its own person once the debate is gone. With another account nothing is sent, by a
  * press or by anything else on the page (lib/pageAccount.ts), and the page is taken out of the document while that account is there.
+ *
+ * An account that signs in only with Google leaves the page for it in the same tab, and lib/signInTrip.ts puts the page back.
  *
  * Only a press asks. Nothing here is kept outside this page's memory.
  */
@@ -38,6 +43,10 @@ export type SignInAgainView = Readonly<{
   password: boolean | null;
   /** The address it signs in with, read while it was signed in; null when not known. */
   email: string | null;
+  /** Whether the page can be left for Google and put back as it is; `words`: what was pressed sends words of the page. Null: it cannot. */
+  trip: Readonly<{ words: boolean }> | null;
+  /** A sign-in page, where another account came back than the one whose page was left. */
+  onSignInPage?: true;
   /** The control focus goes back to when the pressed one cannot take it. */
   returnFocus: Readonly<{ current: HTMLElement | null }> | undefined;
 }>;
@@ -67,18 +76,8 @@ export async function whoIsSignedIn(readSession: () => Promise<Pick<Session, "as
   }
 }
 
-/** How long after the person's press a request that waited for a sign-in still goes by itself. Later, the person presses again. */
-export const GOES_BY_ITSELF_MS = 30 * 60_000;
-
-/** Whether a request pressed at `pressedAtMs` may still go by itself; a clock that was set back since says nothing, so then it may not. */
-export function goesByItself(pressedAtMs: number, nowMs: number = Date.now()): boolean {
-  return nowMs >= pressedAtMs && nowMs - pressedAtMs <= GOES_BY_ITSELF_MS;
-}
-
-type Asked = Readonly<{
-  /** The page's own account when the person pressed; null: not known, and then nothing goes by itself, whoever signs in. */
-  account: string | null; promise: Promise<SignInAnswer>; pressedAtMs: number; purpose: SignInPurpose; returnFocus: SignInAgainView["returnFocus"];
-  answer: (how: SignInAnswer) => void }>;
+/** `account`: the page's own when the person pressed; null: not known, and then nothing goes by itself, whoever signs in. */
+type Asked = SignInTripAsk & Readonly<{ promise: Promise<SignInAnswer>; returnFocus: SignInAgainView["returnFocus"]; answer: (how: SignInAnswer) => void }>;
 
 let hosting: SignInAgainHosting | null = null;
 /** One more on every page opened, so that an answer for the page before says nothing. */
@@ -216,6 +215,8 @@ function finish(how: SignInAnswer): void {
   asked = null;
   if (view !== null) show(null);
   if (waiting === null) return;
+  // Cancelled, or signed in meanwhile in another tab: nothing stays put aside.
+  signInTripIsOff();
   if (how === "CLOSED") closed.add(waiting);
   if (how === "CLOSED" || how === "PRESS_AGAIN") endedAtMs = Date.now();
   if (signedInHere && (how === "GO_ON" || how === "PRESS_AGAIN")) oweCodesCard();
@@ -228,7 +229,8 @@ function finish(how: SignInAnswer): void {
 function showStep(step: SignInAgainStep): void {
   if (asked === null || view?.step === step) return;
   const known = ways !== null && ways.account === asked.account ? ways : null;
-  show({ step, purpose: asked.purpose, returnFocus: asked.returnFocus, mayHavePasskey: known?.passkey !== false, password: known?.password ?? null, email: known?.email ?? null });
+  show({ step, purpose: asked.purpose, returnFocus: asked.returnFocus, mayHavePasskey: known?.passkey !== false, password: known?.password ?? null, email: known?.email ?? null,
+    trip: step === "SIGNED_OUT" ? signInTripFor(asked) : null });
 }
 
 /** Acts on who is signed in; false when that could not be read. */
@@ -325,13 +327,15 @@ export type SignInAsk = Readonly<{
    * of it, the server then says who is signed in, and the dialog opens only for what is left to do.
    */
   first?: () => Promise<unknown>;
+  /** The request itself, where it names only what it is about, so that it can be sent after the page was left (lib/signInTrip.ts). */
+  again?: SignInTripRequest;
 }>;
 
 /**
  * Asks for the sign-in, for a press made at `pressedAtMs`. GO_ON at once, with no dialog, when the page's own account already is signed in
  * (another tab signed in). Never rejects. Asked twice at once, it is one dialog, with the first press's time.
  */
-export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus, first }: SignInAsk): Promise<SignInAnswer> {
+export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus, first, again }: SignInAsk): Promise<SignInAnswer> {
   if (asked !== null) return asked.promise;
   const at = hosting;
   // A page with the sign-in form has the same fields by the same names, and may hold the browser's one open passkey request: no dialog over it.
@@ -340,7 +344,7 @@ export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus, 
   let answer: (how: SignInAnswer) => void = () => undefined;
   const promise = new Promise<SignInAnswer>((resolve) => { answer = resolve; });
   stopAsking();
-  asked = { account: accountOfPage(), promise, pressedAtMs, purpose, returnFocus, answer };
+  asked = { account: accountOfPage(), promise, pressedAtMs, purpose, returnFocus, request: again ?? null, answer };
   const mine = asked;
   signInDialogOpens();
   void (first === undefined ? who() : first().catch(() => undefined).then(who)).then((now) => {
@@ -403,6 +407,32 @@ export function leaveToOtherAccount(): void {
   waiting?.answer("CLOSED");
 }
 
+/** Leaves this page for `address`, where Google signs the person in, with everything of it put aside; false: it stays, as it could not be. */
+export function leaveToSignIn(address: string, go?: (address: string) => void): boolean {
+  return asked !== null && leaveOnSignInTrip(asked, address, go);
+}
+
+/** On a page that came back from that trip: the person is signed in, and what they pressed did not go by itself. */
+export function sayPressAgain(): void {
+  if (asked !== null || hosting === null) return;
+  let answer: (how: SignInAnswer) => void = () => undefined;
+  const promise = new Promise<SignInAnswer>((resolve) => { answer = resolve; });
+  asked = { account: accountOfPage(), promise, pressedAtMs: Date.now(), purpose: "REQUEST", returnFocus: undefined, request: null, answer };
+  signInDialogOpens();
+  showStep("PRESS_AGAIN");
+}
+
+/**
+ * After a sign-in on a sign-in page: goes back to the page that was left for it, and answers true. With another account than that page's the
+ * dialog says so, over this page, and nothing of the one before is left; its two buttons lead on.
+ */
+export async function goBackToPageLeft(...given: Parameters<typeof signInTripBack>): Promise<boolean> {
+  const how = await signInTripBack(...given);
+  if (how !== "OTHER" || hosting === null) return how === "BACK";
+  show({ step: "OTHER_ACCOUNT", purpose: "REQUEST", returnFocus: undefined, mayHavePasskey: false, password: null, email: null, trip: null, onSignInPage: true });
+  return true;
+}
+
 /** A sign-in was made in the dialog. Who it was is still the server's to say. */
 export function signInMadeHere(): void {
   signedInHere = asked !== null;
@@ -420,7 +450,7 @@ export function dialogOfNow(): Readonly<{ closed: () => boolean; returnFocus: Si
  */
 export function sayStillSignedIn(returnFocus: SignInAgainView["returnFocus"]): Readonly<{ open: () => boolean; close: () => void }> | null {
   if (hosting === null || asked !== null || view !== null || pageIsForSigningIn()) return null;
-  const mine: SignInAgainView = { step: "PRESS_AGAIN", purpose: "REQUEST", returnFocus, mayHavePasskey: false, password: null, email: null };
+  const mine: SignInAgainView = { step: "PRESS_AGAIN", purpose: "REQUEST", returnFocus, mayHavePasskey: false, password: null, email: null, trip: null };
   show(mine);
   return { open: () => view === mine, close: () => { if (view === mine) show(null); } };
 }

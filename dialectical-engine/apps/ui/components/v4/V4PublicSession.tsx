@@ -5,6 +5,7 @@ import { V4Header } from "@/components/v4/V4Header";
 import { validateSession } from "@/lib/contractClient";
 import type { MessageCatalog } from "@/lib/i18n/translate";
 import { SessionDoubt } from "@/lib/v4/sessionDoubt";
+import { tabIsOfRead } from "@/lib/v4/tabKept";
 import { usePageSession, type PageSession, type PageSessionHost } from "@/lib/v4/usePageSession";
 
 /*
@@ -14,7 +15,7 @@ import { usePageSession, type PageSession, type PageSessionHost } from "@/lib/v4
  * itself. Nothing is kept in the browser. A page that stays open follows the session (`follow`, lib/v4/usePageSession.ts).
  */
 
-type PublicSession = PageSession & Readonly<{ look: () => void }>;
+type PublicSession = PageSession & Readonly<{ look: () => void; follow: boolean }>;
 
 const PublicSessionContext = createContext<PublicSession | undefined>(undefined);
 
@@ -23,7 +24,12 @@ function useSessionRead(readSession: () => Promise<unknown>, skip: boolean): boo
   useEffect(() => {
     if (skip) return;
     let active = true;
-    void readSession().then(() => { if (active) setSignedIn(true); }, () => { if (active) setSignedIn(false); });
+    const isOf = tabIsOfRead();
+    void readSession().then((read) => {
+      if (active) setSignedIn(true);
+      // Whose page this is, for what the tab keeps: the page's one read says that too.
+      isOf(read as Parameters<typeof isOf>[0]);
+    }, () => { if (active) setSignedIn(false); });
     return () => { active = false; };
   }, [readSession, skip]);
   return signedIn;
@@ -36,7 +42,7 @@ export function V4PublicSessionProvider({ children, readSession = validateSessio
 }> & PageSessionHost) {
   const { session, look } = usePageSession(readSession, follow, host);
   return (
-    <PublicSessionContext.Provider value={useMemo(() => ({ ...session, look }), [session, look])}>
+    <PublicSessionContext.Provider value={useMemo(() => ({ ...session, look, follow }), [session, look, follow])}>
       <SessionDoubt.Provider value={session.doubt}>{children}</SessionDoubt.Provider>
     </PublicSessionContext.Provider>
   );
@@ -45,6 +51,11 @@ export function V4PublicSessionProvider({ children, readSession = validateSessio
 /** A key for a part that holds what one person typed or ticked: another one once somebody else is on the page. */
 export function usePublicSessionTurn(): number {
   return useContext(PublicSessionContext)?.turn ?? 0;
+}
+
+/** Whether the page follows the session for as long as it is open, so that its parts for a signed-in person go by themselves. */
+export function usePublicSessionFollows(): boolean {
+  return useContext(PublicSessionContext)?.follow ?? false;
 }
 
 /** Compares the session this browser holds with the one the page shows, before something new is drawn. */

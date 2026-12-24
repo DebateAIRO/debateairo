@@ -66,7 +66,9 @@ import { STILL_HERE_MS } from "../../apps/ui/lib/v4/useOncePersonActs.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { correctedGame } from "../support/end-game-corrected.js";
+import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
 import { fetchWithSession, loadedAt, namesWho } from "../support/page-door.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -172,6 +174,8 @@ beforeEach(() => {
   resetDigUndo();
   resetPublicDigs();
   resetKeptPages();
+  resetDigKept();
+  freshTab();
   lane.refresh.mockReset();
   lane.own = [];
   lane.readPublicDebate.mockReset().mockImplementation(async () => structuredClone(serverHolds));

@@ -53,6 +53,7 @@ import { LiveCards } from "@/components/ui/live";
 import { DocumentTitle } from "@/components/DocumentTitle";
 import { FocusGuard } from "@/components/FocusGuard";
 import { SkipLink } from "@/components/SkipLink";
+import { V4AskPlaceNoted } from "@/components/v4/V4AskPlace";
 import { V4RunDock } from "@/components/v4/V4RunDock";
 
 /*
@@ -221,6 +222,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <DocumentTitle brand="Dialectical Engine" />
                 {/* Keyboard audit, 12 Nov: a control switched off or removed under focus never drops focus to the page. */}
                 <FocusGuard />
+                {/* The question behind Back and Forward is still there after a reload in between (components/v4/V4AskPlace.tsx). */}
+                <V4AskPlaceNoted />
                 {/* Cards learn where the pointer is, so their threads meet there (build/app/gen.js liveJs). */}
                 <LiveCards />
                 {/* The one polite live region every page shares (see components/Toast.tsx). */}

@@ -27,7 +27,11 @@ const api = vi.hoisted(() => ({
 const client = vi.hoisted(() => {
   const read = (name: string, answer: (...args: never[]) => Promise<unknown>) => (...args: unknown[]) => { api.reads.push(name); return answer(...(args as never[])); };
   return {
-    readSession: read("session", () => api.session()),
+    // With no session cookie the real client asks nothing (lib/contractClient.ts holdsNoSession).
+    readSession: async () => {
+      if (document.cookie !== "") api.reads.push("session");
+      return api.session();
+    },
     readAnswerIndex: read("list", (limit: number, offset: number) => api.index(limit, offset)),
     readDigLinks: read("links", async () => ({ parent: null, children: [] })),
     readRun: read("run", async () => ({ state: "RUNNING", hold_until: null })),
@@ -48,6 +52,8 @@ import { announceSessionChange } from "../../apps/ui/components/support/sessionC
 import { HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, RETURN_LONGEST_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
 import { SESSION_AGAIN_MS } from "../../apps/ui/lib/v4/usePageSession.js";
+import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { useOwnListNews } from "../../apps/ui/lib/v4/useOwnListNews.js";
 import { READ_AGAIN_LONGEST_MS, READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
 
@@ -117,6 +123,7 @@ const browserKeeps = (type: "pagehide" | "pageshow", persisted = true): void => 
 async function loadedAnew(): Promise<void> {
   await act(async () => root!.unmount());
   host.remove();
+  resetTabKept();
   await mount();
 }
 /** What another tab's message, that who is signed in changed, does in this one. */
@@ -127,6 +134,7 @@ async function anotherTabSays(): Promise<void> {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  freshTab();
   line = new LiveLineStandIn();
   visibility = "visible";
   signIn("a", "ana");
@@ -483,7 +491,8 @@ describe("who is signed in", () => {
     await anotherTabSays();
     expect(host.textContent).toBe("");
     expect(api.loads).toBe(1);
-    expect(api.reads).toEqual(["session"]);
+    // Who is signed in is asked, by the page and for what the tab keeps, and nothing else.
+    expect([...new Set(api.reads)]).toEqual(["session"]);
     await loadedAnew();
     expect(cards()).toEqual(["Should the harbour be dredged?"]);
     nothingOfTheirs();

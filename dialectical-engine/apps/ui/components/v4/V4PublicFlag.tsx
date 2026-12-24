@@ -9,10 +9,11 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { SignInAndSend, SignInEndedLine, useSignInToSend } from "@/components/auth/SignInToSend";
 import { throughSignIn } from "@/lib/signInAgain";
 import { signInEnded } from "@/lib/signInEnd";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSessionTurn, usePublicSignedIn } from "@/components/v4/V4PublicSession";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
-import { pageText, typedPartOf, writtenOver, type WrittenOver } from "@/lib/v4/typedPart";
+import { pageText, typedPartOf, writtenOver, writtenOverOf, type WrittenOver } from "@/lib/v4/typedPart";
 import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 
 /**
@@ -127,6 +128,29 @@ function Flag({ publicRef, catalog, where: whereShown, placement = "top", send =
   useEffect(() => {
     if (open && signedIn === true) whereField.current?.focus();
   }, [open, signedIn]);
+  // A page left for a sign-in with Google comes back with the words as typed, and a report that was being sent goes again. The form in the
+  // page's head takes them all: one at the foot of a question is there only while that question is open.
+  const [sendsAgain, setSendsAgain] = useState(false);
+  const written = changed !== null || claim.trim() !== "";
+  const carry = () => (sending || (open && written)
+    ? { for: sending ? "REQUEST" as const : null, data: { where: changed ?? pageText(filledIn), claim, goodFaith }, to: `report:${publicRef}` } : null);
+  useSignInTrip(placement === "top" ? `report:${publicRef}` : `report:${publicRef}:${ids}`, {
+    carry,
+    ready: placement === "top" && signedIn === true && !inPrivateCopy,
+    putBack: (data, goes) => {
+      const kept = data as Readonly<{ where: WrittenOver; claim: string; goodFaith: boolean }>;
+      setChanged(writtenOverOf(kept.where));
+      setClaim(kept.claim);
+      setGoodFaith(kept.goodFaith);
+      setOpen(true);
+      setSendsAgain(goes);
+    }
+  });
+  useEffect(() => {
+    if (!sendsAgain) return;
+    setSendsAgain(false);
+    sendButton.current?.form?.requestSubmit();
+  }, [sendsAgain]);
   function close() {
     setOpen(false);
     setTooShort({ where: false, claim: false, goodFaith: false });

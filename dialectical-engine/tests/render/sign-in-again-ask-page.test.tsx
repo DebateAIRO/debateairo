@@ -80,7 +80,10 @@ import { pathPlanFromPicks } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf } from "../../apps/ui/lib/v4/questionBox.js";
 import { useAskClarify } from "../../apps/ui/lib/v4/useAskClarify.js";
 import { START_PAGE_WAITS, useStartPaths } from "../../apps/ui/lib/v4/useStartPaths.js";
+import { resetSignInTrip } from "../../apps/ui/lib/signInTrip.js";
+import { resetTabKept, tabIsOf } from "../../apps/ui/lib/v4/tabKept.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
+import { toGoogleAndBack, type Trip } from "../support/sign-in-trip.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -122,17 +125,8 @@ async function signsIn(account = "ana"): Promise<void> {
 }
 
 let unhost: () => void = () => undefined;
-let root: Root | null = null;
-let host: HTMLDivElement | null = null;
-beforeEach(async () => {
-  server.refuse = () => new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED", "SESSION_REQUIRED");
-  server.calls = [];
-  server.answers = { clarify: () => AI, keptList: () => ({ questions: [] }), keptSave: () => ({ id: "5a1c0f3e-2b7d-4c9e-8f00-000000000a01", revision: 1 }),
-    ask: () => ({ run_ref: RUN, status: "QUEUED" }) };
-  consent.asked = 0;
-  router.push.mockReset();
-  window.history.replaceState({}, "", "/debates");
-  holds("ana");
+/** The part of every page that draws the dialog, on a page that has just been loaded. */
+function hostPage(): void {
   pageLoaded(heldSessionCookie, "/debates");
   unhost = hostSignInAgain({
     client: { readSession: async () => { if (server.account === null) throw server.refuse(); return { asker_id: server.account } as never; } },
@@ -141,6 +135,21 @@ beforeEach(async () => {
     loadAnew: () => { throw new Error("not in these tests"); }
   });
   signInAgainPageOpened("/debates");
+}
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+beforeEach(async () => {
+  server.refuse = () => new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED", "SESSION_REQUIRED");
+  server.calls = [];
+  server.answers = { clarify: () => AI, keptList: () => ({ questions: [] }), keptSave: () => ({ id: "5a1c0f3e-2b7d-4c9e-8f00-000000000a01", revision: 1 }),
+    keptRead: (id) => ({ id, question: Q, saved_at: "2026-10-20T09:00:00.000Z", revision: 1, state: "READY", doc: null }),
+    ask: () => ({ run_ref: RUN, status: "QUEUED" }) };
+  consent.asked = 0;
+  router.push.mockReset();
+  window.sessionStorage.clear();
+  window.history.replaceState({}, "", "/debates");
+  holds("ana");
+  hostPage();
   await settle();
 });
 afterEach(async () => {
@@ -150,6 +159,8 @@ afterEach(async () => {
   host = null;
   unhost();
   releaseCookies();
+  resetSignInTrip();
+  resetTabKept();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -174,6 +185,13 @@ async function press(target: Element): Promise<void> {
   await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
   await settle();
 }
+async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await settle();
+}
 async function emit(route: "check" | "lists", ...events: unknown[]): Promise<void> {
   await act(async () => { for (const event of events) last(route).onEvent(event); });
   await settle();
@@ -183,6 +201,8 @@ async function answer(route: Route, value: unknown): Promise<void> {
   await settle();
 }
 async function mount(initialQuestion = Q): Promise<void> {
+  // The page's gate, stood in here, says whose the tab is before it draws the page.
+  if (server.account !== null) tabIsOf({ asker_id: server.account });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -603,16 +623,12 @@ describe("another account signs in while the dialog asks", () => {
 
   it("\"Close\": nothing is sent as them, and the page they get has none of the first person's words, by Back too", async () => {
     await toChecked();
-    window.history.replaceState({ ...window.history.state as object, routersOwn: "kept" }, "");
+    expect(window.sessionStorage.getItem("debateai.v4.kept")).toContain(Q);
     holds(null);
     await click(buttonNamed(SHOW)!);
     const before = server.calls.length;
     await signsIn("maria");
     expect(readSignInAgain()).toMatchObject({ step: "OTHER_ACCOUNT" });
-    expect(JSON.stringify(window.history.state)).toContain(Q);
-    lists([true]);
-    const drawn = vi.fn();
-    window.addEventListener("popstate", drawn);
     const dialogAt = document.body.appendChild(document.createElement("div"));
     const dialog = createRoot(dialogAt);
     const load = vi.fn();
@@ -621,9 +637,6 @@ describe("another account signs in while the dialog asks", () => {
     // An answer that still comes to the first person's page writes nothing into the tab.
     window.history.pushState({ v4ask: { step: "ask", words: Q } }, "");
     await act(async () => { await vi.waitFor(() => { expect(load).toHaveBeenCalledTimes(1); }); });
-    window.removeEventListener("popstate", drawn);
-    expect(drawn).not.toHaveBeenCalled();
-    expect(window.history.state).toMatchObject({ routersOwn: "kept" });
     expect(window.location.search).toBe("");
     expect(server.calls).toHaveLength(before);
 
@@ -631,6 +644,7 @@ describe("another account signs in while the dialog asks", () => {
     await act(async () => { dialog.unmount(); root!.unmount(); });
     dialogAt.remove();
     host!.remove();
+    resetTabKept();
     pageLoaded(heldSessionCookie, "/debates");
     await mount("");
     expect(box()).toBe("");
@@ -638,7 +652,7 @@ describe("another account signs in while the dialog asks", () => {
     releaseHistory();
     await back();
     expect(box()).toBe("");
-    expect(JSON.stringify(window.history.state)).not.toContain(Q);
+    expect(JSON.stringify([window.history.state, { ...window.sessionStorage }])).not.toContain(Q);
     expect(document.body.textContent).not.toContain(Q);
   });
 
@@ -654,7 +668,7 @@ describe("another account signs in while the dialog asks", () => {
     await signsIn();
     await sentOnce("lists");
     expect(onStepTwo()).toBe(true);
-    expect(JSON.stringify(window.history.state)).toContain(Q);
+    expect(window.sessionStorage.getItem("debateai.v4.kept")).toContain(Q);
   });
 
   it("only places of this same page are walked, both ways, and the page is loaded where it was", async () => {
@@ -793,5 +807,126 @@ describe("what the page asks by itself never opens the dialog", () => {
     expect(last("lists")).toMatchObject({ refused: true, input: { join_only: true } });
     expect(last("clarify")).toMatchObject({ refused: true, input: { join_only: true } });
     expect(readSignInAgain()).toBeNull();
+  });
+});
+
+describe("a person who signs in only with Google: the same tab leaves and comes back, and the press is made once more", () => {
+  /** The dialog stands; the tab goes to Google and comes back to a page loaded anew, signed in. */
+  async function viaGoogle(pressedAtMs?: number): Promise<Trip> {
+    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", purpose: "REQUEST", trip: { words: true } });
+    server.calls = [];
+    const trip = await toGoogleAndBack({ purpose: "REQUEST", account: "ana", ...(pressedAtMs === undefined ? {} : { pressedAtMs }),
+      leave: async () => {
+        await act(async () => root!.unmount());
+        host!.remove();
+        unhost();
+        resetTabKept();
+        holds("ana");
+        server.calls = [];
+      },
+      load: async () => {
+        hostPage();
+        await mount();
+        await settle();
+      } });
+    expect(trip.left).toBe(true);
+    expect(trip.after).toBeNull();
+    return trip;
+  }
+
+  it("Next: the words come back and the question is read once", async () => {
+    await mount();
+    await type(host!.querySelector("textarea")!, `${Q} By 2040?`);
+    holds(null);
+    await click(nextButton());
+    await viaGoogle();
+    expect(calls("check")).toHaveLength(1);
+    expect(last("check").input).toMatchObject({ question_line: `${Q} By 2040?` });
+    expect(calls("clarify")).toHaveLength(1);
+    expect(onStepTwo()).toBe(true);
+  });
+
+  it("Next, the sign-in over only for the check and the questions: step 1 comes back, and both go once", async () => {
+    await mount();
+    const nothingKept = server.answers.keptList!;
+    server.answers.keptList = () => { holds(null); return { questions: [] }; };
+    await click(nextButton());
+    asks("check", "clarify");
+    server.answers.keptList = nothingKept;
+    await viaGoogle();
+    expect(calls("check")).toHaveLength(1);
+    expect(calls("clarify")).toHaveLength(1);
+  });
+
+  it("\"Show me the paths\": step 2 comes back with its answers, nothing is read again, and the very same paths are asked for once", async () => {
+    await toChecked();
+    await click(buttonNamed("Up to 2050.")!);
+    holds(null);
+    await click(buttonNamed(SHOW)!);
+    const { input } = last("lists");
+    await viaGoogle();
+    expect(calls("lists").map((call) => call.input)).toEqual([input]);
+    expect(calls("check")).toEqual([]);
+    expect(calls("clarify")).toEqual([]);
+    await emit("lists", ...LISTS, CUT);
+    await answer("merge", { source: "AI", menu: signedMenu(NUCLEAR_MENU) });
+    expect(rows()).toBe(5);
+    expect(calls("ask")).toEqual([]);
+  });
+
+  it("\"Just answer it\" before the paths: the paths are asked for once, then the debate starts by itself, once", async () => {
+    await toChecked();
+    holds(null);
+    await click(justButton());
+    await viaGoogle();
+    expect(calls("lists")).toHaveLength(1);
+    await emit("lists", ...LISTS, CUT);
+    await answer("merge", { source: "AI", menu: signedMenu(NUCLEAR_MENU) });
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(calls("ask")).toHaveLength(1);
+  });
+
+  it("\"Write the paths again\": the list that stood is there again, and the new one is asked for once", async () => {
+    await toPaths();
+    await click(buttonNamed("Up to 2050.")!);
+    holds(null);
+    await click(buttonNamed(AGAIN)!);
+    const { input } = last("lists");
+    await viaGoogle();
+    expect(rows()).toBe(5);
+    expect(calls("lists").map((call) => call.input)).toEqual([input]);
+  });
+
+  it("Pick up: that question is read once, also when another one is typed in the box", async () => {
+    const kept = { id: "5a1c0f3e-2b7d-4c9e-8f00-000000000b01", question: "Should Bucharest build a second metro ring?", saved_at: "2026-10-20T09:00:00.000Z" };
+    server.answers.keptList = () => ({ questions: [kept] });
+    server.answers.keptRead = () => ({ ...kept, revision: 1, state: "UNREADABLE", doc: null });
+    await mount();
+    holds(null);
+    await click(host!.querySelector("[data-saved-pick-up]")!);
+    await viaGoogle();
+    expect(calls("keptRead").map((call) => call.input)).toEqual([kept.id]);
+  });
+
+  it("back after more than half an hour: the step is there as it was, and nothing goes by itself", async () => {
+    await toChecked();
+    await click(buttonNamed("Up to 2050.")!);
+    holds(null);
+    await click(buttonNamed(SHOW)!);
+    await viaGoogle(Date.now() - 31 * 60_000);
+    expect(calls("lists")).toEqual([]);
+    expect(onStepTwo()).toBe(true);
+    expect(host!.querySelector("textarea")!.value).toContain("Up to 2050.");
+    expect(buttonNamed(SHOW)).toBeDefined();
+  });
+
+  it("the words of joined paths cannot be asked for from a page loaded anew: the tab is not sent away", async () => {
+    await toPaths();
+    holds(null);
+    await click(host!.querySelector("[data-pick-act=link]")!);
+    await click(host!.querySelector("[data-pick-target]")!);
+    await click(host!.querySelector("[data-pick-act=write]")!);
+    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", trip: null });
   });
 });

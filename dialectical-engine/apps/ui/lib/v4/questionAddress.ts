@@ -1,6 +1,6 @@
 import { WEB_CONTRACT_LIMITS, WEB_REF_PATTERN } from "@debateai/contract";
 import { uniqueOpenQuestions } from "./mapModel.js";
-import { addPick, EMPTY_DRAFT, openPick, suggestionPick } from "./suggestions.js";
+import { addPick, EMPTY_DRAFT, openPick, ownViewPick, pickRefusal, suggestionPick, type V4PlanTier } from "./suggestions.js";
 import type { V4DigDraft, V4DigPick, V4Map, V4Selection } from "./types.js";
 
 /*
@@ -128,6 +128,51 @@ export function addressWith(href: string, selection: V4Selection, picks: readonl
   for (const pick of keptPicks) params.append(QUESTION_PARAMS.pick, pick);
   const query = params.toString();
   return `${base}${query.length === 0 ? "" : `?${query}`}${hash}`;
+}
+
+/**
+ * The picks this tab kept over a reload (lib/v4/digKept.ts), on the map as it is now: a suggestion or an open question the map no longer has
+ * is left out, one it has is the map's own; the person's own views are as they wrote them. Null: nothing to bring back, or the person has
+ * picked something else meanwhile.
+ */
+export function draftWithKept(map: V4Map, kept: unknown, now: V4DigDraft): V4DigDraft | null {
+  const held = kept as Partial<V4DigDraft> | null | undefined;
+  const picks = Array.isArray(held?.picks) ? held.picks as readonly (V4DigPick | null | undefined)[] : [];
+  const group = typeof held?.group === "string" ? held.group : null;
+  const keys = new Set(picks.map((pick) => pick?.key));
+  if (now.picks.some((pick) => !keys.has(pick.key))) return null;
+  const back = picks.flatMap((pick): readonly V4DigPick[] => {
+    if (pick === null || pick === undefined || typeof pick.key !== "string") return [];
+    if (pick.kind === "OWN_VIEW") return typeof pick.text === "string" && (pick.group === "root" || map.paths.some((path) => path.id === pick.group)) ? [pick] : [];
+    if (pick.kind === "MORE") return [pick];
+    if (pick.kind === "OPEN") return draftFromAddress(map, [{ kind: "OPEN", id: pick.question.id }]).picks;
+    // A suggestion's words may be the person's own edit of it.
+    return draftFromAddress(map, [{ kind: "SUGGESTION", id: pick.suggestion.suggestion_id }]).picks
+      .map((fresh) => (fresh.kind === "SUGGESTION" ? { ...fresh, text: pick.text } : fresh));
+  });
+  return back.length === 0 ? null : { group: back[0]!.group ?? group, picks: back };
+}
+
+/**
+ * The picks made on a page and, after them, those this tab had kept, which came only later: of the same path (a dig's picks are of one), as
+ * many as the plan allows, each once. An own view numbered like a kept one is numbered anew, so neither takes the other's place. Null: the
+ * page's own picks stay as they are.
+ */
+export function draftsTogether(now: V4DigDraft, kept: V4DigDraft | null, planTier: V4PlanTier): V4DigDraft | null {
+  if (kept === null || kept.group !== now.group) return null;
+  const taken = new Set([...now.picks, ...kept.picks].map((pick) => pick.key));
+  const picks = now.picks.map((pick) => {
+    if (pick.kind !== "OWN_VIEW" || !kept.picks.some((one) => one.key === pick.key && one.kind === "OWN_VIEW" && one.text !== pick.text)) return pick;
+    let serial = 1;
+    while (taken.has(ownViewPick(pick.group, pick.text, serial).key)) serial += 1;
+    const anew = ownViewPick(pick.group, pick.text, serial);
+    taken.add(anew.key);
+    return anew;
+  });
+  for (const pick of kept.picks) {
+    if (!picks.some((one) => one.key === pick.key) && pickRefusal({ group: now.group, picks }, now.group, planTier) === null) picks.push(pick);
+  }
+  return { group: now.group, picks };
 }
 
 /**
