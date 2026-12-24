@@ -181,11 +181,13 @@ export type AnswerUpdateFields = Readonly<{ moved: string; settled: string; stil
 
 /** One attacker: its seat's number, which gives its call's key, and the AI that sits in it. */
 export type EndGameAttacker = Readonly<{ n: number; seat: StoryRoleMaker }>;
+/** An attack that was asked for and gave no answer: its seat, its AI, and what ended it. */
+export type EndGameLostAttack = Readonly<{ n: number; providerRef: string; error: unknown }>;
 
 /**
  * What the caller hands in. `codeGaps`, `fits`, `textOf`, `attackersFor` and `updateFields` are pure and expected not to throw. If one does:
  * `fits` and `textOf` fail the call they are read for, as if its AI had failed, and so does `updateFields`; `codeGaps` on the repaired answer
- * leaves the first one, as a failed repair does; `attackersFor` leaves the answer without attackers. Only `codeGaps` on the first answer is not
+ * leaves the first one, as a failed repair does; `attackersFor` and `lastAttacker` leave the answer without their attackers. Only `codeGaps` on the first answer is not
  * caught, and its error leaves as it came: the caller finishes the answer with the same code, which would fail there the same way.
  */
 export type EndGameCall = Readonly<{
@@ -200,6 +202,11 @@ export type EndGameCall = Readonly<{
    * and after a dig.
    */
   attackersFor: (writerRef: string, failedRefs: readonly string[]) => readonly EndGameAttacker[];
+  /**
+   * Who attacks when not one of those attacks came back (`lost`; empty when nobody was named): one more attack, so that the answer was read
+   * once more before it is shown. The caller sees to the price: its key is a free seat's, or one whose own call cost nothing. Absent or null: nobody.
+   */
+  lastAttacker?: (writerRef: string, lost: readonly EndGameLostAttack[]) => EndGameAttacker | null;
   /**
    * Present once the repair of this answer is on record: a new first check could only change what the repair is asked and buy it a second
    * time, so nobody is asked for one. `checkerRef`: the checker whose first reading is on record, which is read back; null: nobody's is.
@@ -471,7 +478,8 @@ type Checked = StoryCallRecord & Readonly<{ verdict: StoryLoopVerdict; gaps: rea
 /**
  * THE END GAME IS WRITTEN AND CHECKED (design 2026-12-22, parts 6 and 7), strictly in this order: the WRITER (its backups in turn when it
  * cannot be had: at most `ANSWER_BACKUP_POLICY.perSite`, the main answer's own rule); CODE's checks; the CHECKER (its backups likewise);
- * the ATTACKERS side by side, each reading the same answer and nothing another AI found; then, only when anything was found, ONE REPAIR by
+ * the ATTACKERS side by side, each reading the same answer and nothing another AI found, and one more where none of them answered and the
+ * caller names it (`lastAttacker`); then, only when anything was found, ONE REPAIR by
  * the writer that wrote the draft, given everything found together; code's checks again; and with `secondReading` the checker ONCE MORE.
  * No other call is ever made: the price shown before Start counts these. The attackers are named by the caller once it is known who wrote.
  *
@@ -582,7 +590,9 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
         const signal = storyCheckerBackupSignalOf(error);
         const next = signal === null || !backups ? null : storyBackupCheckerOf<Draft>({
           candidates: call.checkerBackups.candidates, makers: call.checkerBackups.makers, checkerRef: call.checker.providerRef, avoidRefs: first.failedRefs,
-          limit: ANSWER_BACKUP_POLICY.perSite, step: `END_GAME_${step}`, checkWith: (maker) => checkWith(step, maker, true), log
+          // A one-company debate's list is asked to its end, where the writer's own model stands, as for its ordinary answer.
+          ...(call.checkerBackups.sameCompany === true ? { sameCompany: true } : { limit: ANSWER_BACKUP_POLICY.perSite }),
+          step: `END_GAME_${step}`, checkWith: (maker) => checkWith(step, maker, true), log
         })({ round, writerRef: first.maker.providerRef, signal, failedRefs: failedCheckers });
         const maker = call.checkerBackups.candidates.find((member) => member.providerRef === next?.providerRef);
         // Nobody left for this reading: a second one starts from the planned checker again, never from a backup that failed.
@@ -614,6 +624,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
       return [];
     }
   };
+  const lost: EndGameLostAttack[] = [];
   /** What one attacker found, or null when it gave no answer. */
   const attack = async ({ n, seat }: EndGameAttacker): Promise<readonly EndGameFinding[] | null> => {
     const lineRefs = lineRefsOf(first.draft);
@@ -629,6 +640,16 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
     } catch (error) {
       if (call.endsCopy(error)) throw error;
       log("END_GAME_ATTACK_FAILED", { n, reason: storyFailureCause(error) });
+      lost.push(Object.freeze({ n, providerRef: seat.providerRef, error }));
+      return null;
+    }
+  };
+  const lastAttacker = (): EndGameAttacker | null => {
+    try {
+      return call.lastAttacker?.(first.maker.providerRef, Object.freeze([...lost])) ?? null;
+    } catch (error) {
+      if (call.endsCopy(error)) throw error;
+      log("END_GAME_ATTACKERS_FAILED", { reason: storyFailureCause(error) });
       return null;
     }
   };
@@ -636,7 +657,10 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
   const byCode = call.codeGaps(first.draft);
   const read = await firstCheck();
   const byChecker = read ?? [];
-  const attacks = (await Promise.all(attackers().map(attack))).filter((found) => found !== null);
+  const answered = (await Promise.all(attackers().map(attack))).filter((found) => found !== null);
+  const last = answered.length > 0 ? null : lastAttacker();
+  const lastFound = last === null ? null : await attack(last);
+  const attacks = lastFound === null ? answered : [lastFound];
   const byAttackers = attacks.flat();
   const findings = [...byCode, ...byChecker, ...byAttackers];
   log("END_GAME_FOUND", { code: byCode.length, checker: byChecker.length, attackers: byAttackers.length, attacked: attacks.length });

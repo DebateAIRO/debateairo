@@ -117,6 +117,14 @@ export function stoppedKeptKey(reason: string | null | undefined, some: boolean,
 }
 
 /**
+ * The sentence after "It did not use your quota." of a debate or a dig our update stopped, where the person can continue it: a continued one
+ * that finishes counts then. Null everywhere else: where it cannot be continued, that sentence would promise a way on that is not there.
+ */
+export function continueCounts(reason: string | null | undefined, continuable: boolean, catalog: MessageCatalog): string | null {
+  return continuable && !isOneCompanyAtPickup(reason) && runFailureKind(reason) === "SET_ASIDE" ? t(catalog, "v4.failed.continueCounts") : null;
+}
+
+/**
  * Question 20 A: the one quota line under a failed run's reason, as its catalogue key, or null when nothing is said. A
  * question: "Nothing was taken for the failed try." (NONE) or "This debate used some of your quota." (SOME). A dig:
  * "Nothing was taken from your quota for this." (NONE) only; a dig that used some says nothing about it (dig-f12).

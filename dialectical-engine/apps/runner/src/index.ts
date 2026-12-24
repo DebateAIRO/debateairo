@@ -235,7 +235,7 @@ import { writerPointsOf, writerTrustOf } from "./writer-trust.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsGoalStated, runPathsMainAnswer, type PathsDossierPath } from "./paths-main-answer.js";
 // The end game: in a debate that asks for a thing, the main answer is that thing.
 import {
-  END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor,
+  END_GAME_LAST_TRY, END_GAME_STORED_MEANWHILE, END_GAME_UNEXPECTED_ERROR, END_GAME_WRITE_FAILED, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor,
   endGameKeysOfTurn, endGameLastTryOf, endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type AnsweredBy
 } from "./end-game.js";
 import { purposeLinesHarm, resultBriefOf, type EndGame } from "@debateai/contract";
@@ -11823,19 +11823,24 @@ export class WalkingSkeletonRunner {
     };
     /**
      * Who attacks a one-company debate's composed answer, read when it is written and first checked (`writerRef`: who really wrote it): off
-     * that same list, so another company's AIs first, then the company's other models, the writer's own last. Never more than the company has
-     * models: that is what the price shown before Start counts, so an AI of another company takes a place and adds none.
+     * that same list, so another company's AIs first, then the company's other models, the writer's own only when it is alone. Never more
+     * than the company has models: that is what the price shown before Start counts, so an AI of another company takes a place and adds none.
      */
-    const oneCompanyAttackersFor = (attack: Readonly<{ count: number; turn: number; answeredBy: AnsweredBy; gateway: ProviderGateway }>): EndGameCall["attackersFor"] =>
-      (writerRef, failedRefs) => {
+    const oneCompanyAttackersFor = (attack: Readonly<{ count: number; turn: number; answeredBy: AnsweredBy; gateway: ProviderGateway }>):
+      Required<Pick<EndGameCall, "attackersFor" | "lastAttacker">> => {
+      const seating = (writerRef: string) => {
         attackedWriterRef = writerRef;
         const listed = oneCompanyCheckers({ writerRef, company: pathsFinalMembers.map((member) => member.providerRef),
           answeredHere: attack.answeredBy((key) => key.startsWith(END_GAME_ATTACK_PREFIX)) });
         const models = new Set(run.discoveredPanel.map((member) => panelModelIds.get(member.provider_ref) ?? member.provider_ref)).size;
-        return endGameAttackersFor({ backups: Object.freeze({ candidates: Object.freeze(listed.map((member) =>
+        return { backups: Object.freeze({ candidates: Object.freeze(listed.map((member) =>
           Object.freeze({ provider: attack.gateway, providerRef: member.providerRef, maker: member.maker }))) }), count: Math.min(attack.count, models),
-        turn: attack.turn, answeredBy: attack.answeredBy, oneCompany: true, modelOf: (ref) => checkersHeld.get(ref)?.model ?? ref })(writerRef, failedRefs);
+        turn: attack.turn, answeredBy: attack.answeredBy, modelOf: (ref: string) => checkersHeld.get(ref)?.model ?? ref };
       };
+      return { attackersFor: (writerRef, failedRefs) => endGameAttackersFor({ ...seating(writerRef), oneCompany: true })(writerRef, failedRefs),
+        // None of them answered: the writer's own model, whoever else is on the list.
+        lastAttacker: (writerRef, lost) => endGameLastAttackerFor(seating(writerRef))(writerRef, lost) };
+    };
     /** The final seats with the first of those checkers; with nobody on the list, and on every other run, the seats above. */
     const pathsSeatsWith = ([checker]: ReturnType<typeof pathsCheckersNow>): PathOutcomesJob["seats"] | null =>
       checker === undefined || pathsFinalSeats === null ? pathsFinalSeats : Object.freeze({ writer: pathsFinalSeats.writer,
@@ -13501,8 +13506,8 @@ export class WalkingSkeletonRunner {
               askedFor: endGameAskedFor, harm: purposeLinesHarm(pathsPurposeLines), gap: pathsGapRound, packs: webPacks,
               pageLinkOf: pageLinkReaderOf(this.pool, run.runId, endsCopy),
               rootStatements: new Map([...pathJobPaths].map(([pathId, path]) => [pathId, path.statement])),
-              attackersFor: oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })
-                : endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }),
+              ...(oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })
+                : { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }),
               turn, answeredBy, waiveTurn: waiveMainAnswerCall, store: pathsStops.store, endsCopy });
             pathsStops.throwIfStopped();
           } catch (error) {
