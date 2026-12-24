@@ -15,7 +15,7 @@ import {
   PREVIEW_REVIEWED_PROVIDER_REFS, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
   type ProviderDiscoveryTarget
 } from "@debateai/providers";
-import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
+import { debateShapePolicyStartValues, debateShapeStartStepStartValues, withEndGamePolicy } from "@debateai/register";
 import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
@@ -202,7 +202,9 @@ export async function beforeStartServer(options: Readonly<{
   const service = createSavedQuestionService({ store, keys, key, report: (code: string) => { reports.push(code); } });
   const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
-  const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false });
+  // Settings under which a debate writes the thing a person asks for: the outcome question is asked only under them.
+  const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false,
+    debateShapePolicy: withEndGamePolicy({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }) });
   const api = buildApi({
     application: { readRunAnswer: async () => null } as unknown as AskApplication,
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },

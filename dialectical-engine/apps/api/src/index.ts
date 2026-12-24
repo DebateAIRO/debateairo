@@ -2998,6 +2998,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   const admissionView = async (): Promise<Omit<AdmissionView, "registerVersion"> & Readonly<{ registerVersion?: number }>> =>
     options.admissionView === undefined ? staticView : options.admissionView();
   /**
+   * Whether the outcome question ("What should the answer give you?") may be asked now: only under settings that write the thing a person asks
+   * for. Under any other the answer would be an ordinary one and nothing would tell the person so, so the question is not asked: the
+   * clarifying call is then the one from before that question, whatever the page asks for. Settings that cannot be read are such settings too.
+   */
+  const outcomeQuestionAsked = async (): Promise<boolean> => {
+    try {
+      return policyWritesEndGame((await admissionView()).debateShapePolicy);
+    } catch {
+      return false;
+    }
+  };
+  /**
    * Addition D24, final fix wave S13: GET /v1/public/ai-providers' one answer, parsed ONCE, here, when the API is built
    * (main.ts builds it at boot): a set the strict schema refuses (an empty name, more than 32 companies) refuses the
    * build loudly and content-free (PUBLIC_AI_PROVIDERS_INVALID), instead of a 500 on every page read.
@@ -5591,7 +5603,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         // answers it is charged for. The read's own deadline (8 s, retries included) bounds the call, and aborts the vendor call when it
         // passes (the Start then goes on with the ask as sent); the person's pool, read just above, has no timer of its own.
         const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
-          signal: new AbortController().signal, port: reader });
+          signal: new AbortController().signal, port: reader, withOutcome: await outcomeQuestionAsked() });
         if (answer === null || answer.source !== "AI") return null;
         const lines = PurposeLinesSchema.safeParse({ answers: assumedPurposeAnswersOf(answer), ...(answer.harm === true ? { harm: true } : {}) });
         return lines.success ? lines.data : null;
@@ -5834,13 +5846,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!mayAsk) return reply.send(none);
     // A pool that cannot be read is treated as empty: nothing is spent that cannot be counted, and the person carries on.
     // A page that came back only hears what is still being written or was just written: it spends nothing, so no pool is read for it.
-    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question, body.data.with_outcome === true) ?? none));
+    // A page that shows the outcome question asks for it; an older page never does. It is asked only under settings that write what it offers
+    // (outcomeQuestionAsked); under any other the page shows the other questions alone.
+    const withOutcome = body.data.with_outcome === true && await outcomeQuestionAsked();
+    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question, withOutcome) ?? none));
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    // Intent first (plan 2026-12-21, Task 3): a page that shows the outcome question asks for it; an older page never does, and its read is today's.
     const reader = options.askClarify!;
-    const answer = AskClarifyResponseSchema.parse(body.data.with_outcome === true ? await reader.read(asker.ownerRef, question, pool.funding, earlier, true)
+    const answer = AskClarifyResponseSchema.parse(withOutcome ? await reader.read(asker.ownerRef, question, pool.funding, earlier, true)
       : await reader.read(asker.ownerRef, question, pool.funding, earlier));
     // An answer given is kept with the question at once, whether or not the page is still there to save it.
     if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });

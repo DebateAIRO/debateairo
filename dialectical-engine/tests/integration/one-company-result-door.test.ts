@@ -6,7 +6,10 @@
 //     the plan's attackers (end game, stage 1, Task 5: that company's own AIs); the money needed is read and only that company's gate is asked for room;
 //  2. its answer is written, checked, attacked (on the paid line-up, once: the company has one AI here) and repaired by that company's AI alone;
 //  3. one company, the ask wants a judgement: dev's own receipt and debate, with nothing of a result;
-//  4. several companies, the ask wants a thing: the plan's attackers, never from the writer's company.
+//  4. several companies, the ask wants a thing: the plan's attackers, never from the writer's company;
+//  5. settings with the end game off, as a version published with no word has them: a wish for a thing gets today's receipt and debate, no
+//     gate is asked for any call of the end game and nothing of one is stored or served; a debate keeps the side it started on when the
+//     settings are switched on, or off again, before it is argued.
 // CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every question is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -17,8 +20,10 @@ import { PostgresPathResultsRepository, PostgresStartPathsStore, migrate, readRo
 import type { PreviewGateRemaining } from "@debateai/providers";
 import {
   DEBATE_SHAPE_V2_FORMULA_VERSION, DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, END_GAME_ATTACKERS_START, computeStructuralCeilingBasis,
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, withEndGamePolicy
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, endGamePolicyFor, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues,
+  type DebateShapePolicy
 } from "@debateai/register";
+import { ServeRepository } from "@debateai/serve";
 import type { PreviewBudgetGateSettings } from "../../apps/api/src/preview-budget-estimate.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import {
@@ -75,8 +80,13 @@ function budgetGate(enabled: readonly string[], reads: string[]): PreviewBudgetG
   }) as PreviewBudgetGateSettings;
 }
 
+/** The settings before the end game, the same published with the word `on`, and those published with `off` after that. */
+const BEFORE: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+const ON = endGamePolicyFor(BEFORE, "on");
+const OFF_AGAIN = endGamePolicyFor(ON, "off");
+
 /** One ask through the door with `refs` answering the probes: the admitted run, its stored receipt and which gates were read for room. */
-async function askThroughTheDoor(tier: Tier, refs: readonly string[], lines: PurposeLines, sign: boolean): Promise<Readonly<{
+async function askThroughTheDoor(tier: Tier, refs: readonly string[], lines: PurposeLines, sign: boolean, policy: DebateShapePolicy = ON): Promise<Readonly<{
   debate: AdmittedRun; receipt: Readonly<Record<string, unknown>>; reads: readonly string[] }>> {
   const reads: string[] = [];
   const settings: RunCreationSettings = {
@@ -89,7 +99,7 @@ async function askThroughTheDoor(tier: Tier, refs: readonly string[], lines: Pur
         engine, ...(web === null ? {} : { web }), ...(oneCompany === true ? { oneCompany } : {}) }),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({
       effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef }),
-    debateShapePolicy: withEndGamePolicy({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }),
+    debateShapePolicy: policy,
     lengthGuidancePolicy: lengthGuidancePolicyStartValues(), engineVersionPolicy: engineVersionPolicyStartValues(),
     roleRotation: { readCounts: () => readRoleRotationCounts(database.pool) },
     startPaths: new PostgresStartPathsStore(database.pool), purposeLines: postgresPurposeLines(database.pool)
@@ -186,5 +196,49 @@ describe.each(["free", "premium"] as const)("the door and a debate that hands ov
     expect(attackers).not.toContain(writer);
     // Free: write, check, repair. Paid, three attackers: seven calls.
     expect(done.gates.requests.filter((request) => request.kind.startsWith("END_GAME_"))).toHaveLength(tier === "free" ? 3 : 7);
+  }, 900_000);
+});
+
+/** What a debate's gates were asked for, counted by kind. */
+const countsOf = (requests: readonly GateRecord[]): Readonly<Record<string, number>> =>
+  requests.reduce<Record<string, number>>((counts, request) => ({ ...counts, [request.kind]: (counts[request.kind] ?? 0) + 1 }), {});
+const endGameKinds = (requests: readonly GateRecord[]) => Object.keys(countsOf(requests)).filter((kind) => kind.startsWith("END_GAME_"));
+const storedParts = async (runId: string): Promise<number> =>
+  (await database.pool.query<{ n: number }>("SELECT count(*)::integer AS n FROM core.path_result_part WHERE run_id=$1", [runId])).rows[0]!.n;
+const servedOf = async (answerId: string) =>
+  (await new ServeRepository(database.pool).readAnswerProjection(answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null }))!;
+
+describe("settings with the end game off", () => {
+  it.each(["free", "premium"] as const)("a wish for a thing on the %s line-up: the receipt, the calls and the answer are those of a debate that asks for a judgement", async (tier) => {
+    const [thing, judgement] = [await askThroughTheDoor(tier, LINE_UP[tier], THING, true, BEFORE), await askThroughTheDoor(tier, LINE_UP[tier], JUDGEMENT, true, BEFORE)];
+    // The receipt is what the debate is priced and charged by: the same one, member for member.
+    expect(thing.receipt).toEqual(judgement.receipt);
+    expect(thing.receipt).toMatchObject({ formula_version: DEBATE_SHAPE_V2_FORMULA_VERSION });
+    expect(JSON.stringify(thing.receipt)).not.toMatch(/end_game|attack_sites/u);
+    const done = await run(tier, thing.debate, endGameScript()), plain = await run(tier, judgement.debate, endGameScript());
+    expect(endGameKinds(done.gates.requests)).toEqual([]);
+    // The answer's own steps: one writer and one check, as a judgement's; no attacker, no repair, no second reading.
+    expect(answerKeys(done.calls)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK"]);
+    expect(Object.keys(countsOf(done.gates.requests)).sort()).toEqual(Object.keys(countsOf(plain.gates.requests)).sort());
+    expect(await storedParts(thing.debate.runId)).toBe(0);
+    const answer = await servedOf(done.result.answerId);
+    expect(answer).not.toHaveProperty("end_game");
+    expect(answer).not.toHaveProperty("advice_line");
+  }, 900_000);
+
+  it("a debate keeps the side it started on: asked under off and argued after `on`, it is an ordinary one; asked under on and argued after `off`, it writes the thing", async () => {
+    const under = { off: await askThroughTheDoor("premium", LINE_UP.premium, THING, true, BEFORE), on: await askThroughTheDoor("premium", LINE_UP.premium, THING, true, ON) };
+    // The switch each of them lives through: a newer ask is on the other side already.
+    const after = { on: await askThroughTheDoor("premium", LINE_UP.premium, THING, true, ON), off: await askThroughTheDoor("premium", LINE_UP.premium, THING, true, OFF_AGAIN) };
+    expect([under.off, after.on, under.on, after.off].map((one) => one.receipt.formula_version)).toEqual([DEBATE_SHAPE_V2_FORMULA_VERSION,
+      DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION, DEBATE_SHAPE_V2_FORMULA_VERSION]);
+    expect(after.off.receipt).toEqual(under.off.receipt);
+    const ordinary = await run("premium", under.off.debate, endGameScript());
+    expect(endGameKinds(ordinary.gates.requests)).toEqual([]);
+    expect(await storedParts(under.off.debate.runId)).toBe(0);
+    const written = await run("premium", under.on.debate, endGameScript());
+    expect(countsOf(written.gates.requests)).toMatchObject({ END_GAME_WRITE: 1, END_GAME_ATTACK: ATTACKERS.premium });
+    expect(await storedEndGame(under.on.debate.runId)).not.toBeNull();
+    expect(await servedOf(written.result.answerId)).toHaveProperty("end_game");
   }, 900_000);
 });
