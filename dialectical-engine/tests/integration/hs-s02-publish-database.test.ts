@@ -57,6 +57,7 @@ const APPLICATION_SCHEMAS = [
 const PUBLICATION_TABLES = [
   "serve.publication_snapshot", "serve.publication_key_provision_intent", "core.run_visibility_event"
 ] as const;
+/** The API's own clock, far from the database's: a check's row carries the database's moment, never this one (repair 22). */
 const ATTEMPTED_AT = new Date("2026-09-29T12:00:00.000Z");
 /** D, the register's code-owned publicationCheckPolicy deadline (60 000 ms). */
 const D = PUBLICATION_CHECK_POLICY_DEPLOYMENT_REGISTER_ROW.value.deadline_ms;
@@ -147,6 +148,8 @@ async function answerRows(runId: string): Promise<string[]> {
   )).rows.map((entry) => entry.row);
 }
 
+const databaseNow = async (): Promise<number> => (await database.pool.query<{ at: Date }>("SELECT clock_timestamp() AS at")).rows[0]!.at.getTime();
+
 async function checkRecords(runId: string) {
   return (await database.pool.query(
     `SELECT run_id, attempted_at, outcome, failure_cause, rules, part_kinds, ground,
@@ -213,9 +216,14 @@ async function attempt(label: string, steps: Readonly<Record<string, JudgeStubSt
   const grantToken = await publishGrant(runId);
   const countsBefore = await tableCounts();
   const answerBefore = await answerRows(runId);
+  const before = await databaseNow();
   const { result, lines } = await capturingLogs(() => application.publish({
     runId, answer, authenticated: ownerSession(), grantToken, source, contentCheck
   }));
+  for (const row of await checkRecords(runId) as readonly { attempted_at: Date }[]) {
+    expect(row.attempted_at.getTime()).toBeGreaterThanOrEqual(before);
+    expect(row.attempted_at.getTime()).toBeLessThanOrEqual(await databaseNow());
+  }
   return { runId, canary, result, lines, countsBefore, answerBefore, judge };
 }
 
@@ -224,7 +232,7 @@ function expectedRecord(runId: string, fields: Readonly<{
 }>, judgeCallCount: number) {
   return {
     run_id: runId,
-    attempted_at: ATTEMPTED_AT,
+    attempted_at: expect.any(Date) as unknown,
     ...fields,
     judge_provider_ref: "test:judge",
     judge_model_id: "test-model",
