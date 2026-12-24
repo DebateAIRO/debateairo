@@ -94,7 +94,7 @@ describe("the Provider Register follows the mark", () => {
     const seatableDeepInfra = PREVIEW_MODEL_ROWS.filter((row) => row.provider === "deepinfra" && previewModelSeatable(row.model)).map((row) => row.model);
     expect(PREVIEW_DEEPINFRA_MODELS.map(([id]) => id)).toEqual(seatableDeepInfra);
     expect(DEEPINFRA_PROVIDER.models).toBe("GLM-5.3-Flash (Z.AI), DeepSeek-V4.1-Flash-1017 (DeepSeek), MiMo-V2.6-Pro (Xiaomi)");
-    expect(providerRegister(["deepinfra"]).map((entry) => entry.key)).toEqual(["deepinfra", "perplexity", "support"]);
+    expect(providerRegister(["deepinfra"]).map((entry) => entry.key)).toEqual(["deepinfra", "perplexity"]);
   });
 
   it("the English catalogue says nothing about a partner of DeepInfra", () => {

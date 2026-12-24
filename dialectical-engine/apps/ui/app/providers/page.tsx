@@ -9,12 +9,12 @@ import { readAiProviderCompanies } from "@/lib/legal/providerCompanies";
 export const generateMetadata = () => legalPageMetadata("providers");
 
 /**
- * Addition D24 (owner 2026-10-22: providers only, not the models, listed automatically): the rows are the companies
- * the API's declared targets reach, read at request time; with no answer, the whole reviewed catalogue. Privacy 3.15:
+ * Addition D24 (owner 2026-10-22: providers only, not the models, listed automatically): the rows are the AI companies
+ * the API says the site may send text to, read at request time; with no answer, the whole reviewed catalogue. Privacy 3.15:
  * the payment provider follows them on every answer (`legalRegister`).
  */
 export default async function ProvidersPage() {
-  const { chromeCatalog, legalCatalog } = await loadLegalPageCatalogs();
+  const { locale, chromeCatalog, legalCatalog } = await loadLegalPageCatalogs();
   return (
     <LegalPageLayout
       current="providers"
@@ -25,7 +25,7 @@ export default async function ProvidersPage() {
       meta={t(legalCatalog, "legal.providers.meta")}
       billing={await siteFooterBilling()}
     >
-      <LegalProvidersBody legalCatalog={legalCatalog} entries={legalRegister(await readAiProviderCompanies())} />
+      <LegalProvidersBody legalCatalog={legalCatalog} locale={locale} entries={legalRegister(await readAiProviderCompanies())} />
     </LegalPageLayout>
   );
 }

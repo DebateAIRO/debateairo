@@ -278,13 +278,12 @@ describe("the NanoGPT target is checked against its row, and older reviewed sets
   });
   it("the Register's NanoGPT entry holds the facts known so far, and says what is declared but not confirmed", () => {
     expect(providerRegister(["nanogpt"])[0]).toBe(NANOGPT_PROVIDER);
-    expect(providerRegister(null).map(entry => entry.key)).toEqual(["claude", "deepinfra", "openai", "perplexity", "support"]);
+    expect(providerRegister(null).map(entry => entry.key)).toEqual(["claude", "deepinfra", "openai", "perplexity"]);
     expect(providerRegister(["amazon", "nanogpt", "deepinfra"]).map(entry => entry.key).slice(0, 3)).toEqual(["deepinfra", "amazon", "nanogpt"]);
-    expect(NANOGPT_PROVIDER).toMatchObject({ key: "nanogpt", provider: "NanoGPT (OpenAI models)", models: "GPT-6 Luna (OpenAI)",
+    expect(NANOGPT_PROVIDER).toMatchObject({ key: "nanogpt", provider: "NanoGPT", models: "GPT-6 Luna (OpenAI)",
       entity: "NanoGPT LLC", homeCountryKey: "legal.providers.unitedStates", locationKey: "legal.providers.locationNanoGpt",
       retentionKey: "legal.providers.retentionNanoGpt", zeroRetention: "unconfirmed", training: "unconfirmed",
-      basisKey: "legal.providers.basisNanoGpt", contact: "support@nano-gpt.com", checkedOn: "2026-11-28", purposesConfirmed: true,
-      purposes: ["arguments", "judging", "story", "suggestPaths", "readPages"] });
+      basisKey: "legal.providers.basisNanoGpt", contact: "support@nano-gpt.com", checkedOn: "2026-11-28", kind: "ai" });
     const english = JSON.parse(readFileSync(new URL("../../apps/ui/messages/en/legal.json", import.meta.url), "utf8")) as Record<string, string>;
     expect(english["legal.providers.locationNanoGpt"]).toBe("NanoGPT is based in the United States. It passes the text to another company that runs the model, and has not told us which company or in which country; we have written to NanoGPT to confirm this. This model cannot be kept inside the European Union");
     expect(english["legal.providers.retentionNanoGpt"]).toBe("NanoGPT says it does not keep prompts or answers. Our key is set so that a request goes only to a route whose provider declares that it keeps none either, or the request fails. NanoGPT calls this best effort, because it cannot inspect that provider");

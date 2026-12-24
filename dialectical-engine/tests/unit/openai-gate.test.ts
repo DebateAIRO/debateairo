@@ -173,15 +173,14 @@ describe("OpenAI's Luna replaces NanoGPT's: one model, never seated twice", () =
     expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS))).toEqual(["anthropic", "deepinfra", "openai"]);
     expect(providerCompaniesOfTargets(targets(PREVIEW_REVIEWED_PROVIDER_REFS.filter(ref => ref !== LUNA_REF)))).toEqual(["anthropic", "deepinfra"]);
     expect(providerRegister(["openai"])[0]).toBe(OPENAI_PROVIDER);
-    expect(providerRegister(null).map(entry => entry.key)).toEqual(["claude", "deepinfra", "openai", "perplexity", "support"]);
+    expect(providerRegister(null).map(entry => entry.key)).toEqual(["claude", "deepinfra", "openai", "perplexity"]);
     // Named by an older API, NanoGPT still gets its checked row.
     expect(providerRegister(["nanogpt"])[0]).toBe(NANOGPT_PROVIDER);
   });
   it("the Register's OpenAI entry holds the facts read on 15 December 2026", () => {
     expect(OPENAI_PROVIDER).toMatchObject({ key: "openai", provider: "OpenAI", models: "GPT-6 Luna", entity: "OpenAI Ireland Ltd",
       homeCountryKey: "legal.providers.ireland", locationKey: "legal.providers.locationOpenAi", retentionKey: "legal.providers.retentionOpenAi",
-      zeroRetention: "no", training: "no", basisKey: "legal.providers.basisOpenAi", checkedOn: "2026-12-15", purposesConfirmed: true });
-    expect(OPENAI_PROVIDER.purposes).toEqual(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "suggestPaths", "readPages"]);
+      zeroRetention: "no", training: "no", basisKey: "legal.providers.basisOpenAi", checkedOn: "2026-12-15", kind: "ai" });
     const english = JSON.parse(readFileSync(new URL("../../apps/ui/messages/en/legal.json", import.meta.url), "utf8")) as Record<string, string>;
     for (const key of [OPENAI_PROVIDER.locationKey, OPENAI_PROVIDER.retentionKey, OPENAI_PROVIDER.basisKey]) expect(english[key], key).toBeTruthy();
     expect(english["legal.providers.retentionOpenAi"]).toContain("30 days");

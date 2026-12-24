@@ -1,4 +1,4 @@
-import { previewProbeControls, PREVIEW_GLM_DEADLINE_MS, providerCompaniesOfTargets, previewModelRow, previewProviderSocket, previewTargetChargePrice, providerTargetPrice } from "@debateai/providers";
+import { previewProbeControls, PREVIEW_GLM_DEADLINE_MS, previewModelRow, previewProviderSocket, previewTargetChargePrice, providerTargetPrice } from "@debateai/providers";
 import { type QuestionLanguagePolicy } from "@debateai/register";
 import { questionLanguageSiteRoute } from "./question-language/boot.js";
 import { questionLanguageReferenceKeyFrom } from "./question-language/reference.js";
@@ -280,9 +280,11 @@ import {
 import { createLocalOffFlagSwitch } from "./publication-check/judge-transport.js";
 import { createPublicationJudgeSwitch, createPublicationJudgeTransport, publicationJudgeOffFlagPath } from "./publication-check/judge-transport.js";
 import {
-  checkBackupGatesOf, ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
-  createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges
+  CHECK_BACKUP_AIS_CHOSEN, checkBackupGatesOf, CONTENT_CHECK_GATE_MODEL, CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure,
+  contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
+  createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges, reachableCheckBackups
 } from "./publication-check/gate-transport.js";
+import { aiCompaniesOfSite } from "./public-ai-providers.js";
 import { createPreviewGateFetches } from "./preview-gate-fetches.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "./stories.js";
 import { RepositoryAnswerDisclosureApplication } from "./disclosures.js";
@@ -700,9 +702,6 @@ const declaredProviderTargets = boot.runSync("provider-targets", () => parseDecl
   targetsJson: providerTargetsJson, configuredProviders: deploymentMakers.configuredProviders,
   mode: environment.DEPLOYMENT_MODE, nodeEnv: environment.NODE_ENV
 }));
-// Side-by-side spec §13, addition D24 (owner 2026-10-22: providers only, not the models, listed automatically): the
-// companies these declared targets reach, once, for GET /v1/public/ai-providers (the "AI providers" legal page).
-const aiProviderCompanies = providerCompaniesOfTargets(declaredProviderTargets);
 // Addition D16: the guarded fetch reaches the gates through the env's gate part (one per process); each settings
 // version's rosters, roles and gate terms are the admission loader's (its stages "preview-line-up",
 // "preview-scorecard-conflict" and "preview-budget-gate"). The pair is built in one shared place
@@ -2099,6 +2098,15 @@ const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(pre
 const publicationBackupJudges = boot.runSync("publication-check-backups", () => contentCheckRoute.kind === "GATE"
   ? previewPublicationBackupJudges({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
   : []);
+// The companies this site may send text to, once, for GET /v1/public/ai-providers (the Provider Register): the debates' targets, and the
+// AI the support chat and the checks ask, which on the gate is the company of the gate's own ref.
+const aiProviderCompanies = aiCompaniesOfSite({
+  declared: declaredProviderTargets,
+  support: supportModelTarget,
+  gate: contentCheckRoute.kind === "GATE"
+    ? { company: CONTENT_CHECK_GATE_PROVIDER_REF, backups: reachableCheckBackups(CONTENT_CHECK_GATE_MODEL, CHECK_BACKUP_AIS_CHOSEN, checkBackupGates) }
+    : null
+});
 // The checks' own question before every call: a debate or dig its person has asked to delete, or that is gone, goes to no AI any more. The
 // Delete is read last: one kept while the first answer was on its way is seen too.
 const debateMayBeSent = async (runId: string): Promise<boolean> => await privateContentStays(pool, runId) && !await runIsLeaving(pool, runId);

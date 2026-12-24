@@ -2,22 +2,26 @@ import type { ReactNode } from "react";
 import { CookiePreferencesButton } from "@/components/legal/CookiePreferencesButton";
 import { CardGo, cx, Facts, Tile, type IconName, type TileKind } from "@/components/ui/kit";
 import type { LocaleCode } from "@/lib/i18n/locales";
-import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { LegalDocument } from "@/lib/legalDocument";
 import {
   ADR_URL,
+  AI_JOBS,
   COMPANY,
   HOSTING_PROVIDER,
   isUnverified,
   LEGAL_BROWSER_STORAGE,
   LEGAL_COOKIES,
   LEGAL_PAGES,
+  PROVIDER_KINDS,
   TERMS_VERSIONS,
+  type AiJob,
   type LegalInventoryItem,
   type LegalPageKey,
-  type ProviderPurpose,
+  type ProviderKind,
   type ProviderRegisterEntry
 } from "@/lib/legal/pages";
+import { REGISTER_CHANGES, type RegisterChange } from "@/lib/legal/registerChanges";
 import { InventoryTable, KvTable, LegalDocBlocks, TellLine, TileHeading } from "./LegalDocBlocks";
 
 export { LegalParagraphText, withNames } from "./LegalDocBlocks";
@@ -347,20 +351,52 @@ export function LegalCookiesBody({ legalCatalog }: { legalCatalog: MessageCatalo
   );
 }
 
-const PURPOSE_KEYS: Readonly<Record<ProviderPurpose, string>> = {
-  arguments: "legal.providers.purpose.arguments",
-  judging: "legal.providers.purpose.judging",
-  story: "legal.providers.purpose.story",
-  search: "legal.providers.purpose.search",
-  readPages: "legal.providers.purpose.readPages",
-  synthesisCheck: "legal.providers.purpose.synthesisCheck",
-  publicationCheck: "legal.providers.purpose.publicationCheck",
-  questionCheck: "legal.providers.purpose.questionCheck",
-  reportCheck: "legal.providers.purpose.reportCheck",
+/** The line each AI job shows in the box above the list. */
+const AI_JOB_KEYS: Readonly<Record<AiJob, string>> = {
+  questionLanguage: "legal.providers.purpose.questionLanguage",
   clarifyQuestions: "legal.providers.purpose.clarifyQuestions",
   suggestPaths: "legal.providers.purpose.suggestPaths",
-  support: "legal.providers.purpose.support",
+  questionCheck: "legal.providers.purpose.questionCheck",
+  safeWording: "legal.providers.purpose.safeWording",
+  arguments: "legal.providers.purpose.arguments",
+  judging: "legal.providers.purpose.judging",
+  searchPhrases: "legal.providers.purpose.searchPhrases",
+  readPages: "legal.providers.purpose.readPages",
+  workingNotes: "legal.providers.purpose.workingNotes",
+  story: "legal.providers.purpose.story",
+  reports: "legal.providers.purpose.reports",
+  digSuggestions: "legal.providers.purpose.digSuggestions",
+  synthesisCheck: "legal.providers.purpose.synthesisCheck",
+  publicationCheck: "legal.providers.purpose.publicationCheck",
+  cleanedVersion: "legal.providers.purpose.cleanedVersion",
+  reportCheck: "legal.providers.purpose.reportCheck",
+  support: "legal.providers.purpose.support"
+};
+
+/** The one job of a company that is not an AI provider, by its kind: the line its entry shows. An AI provider's jobs stand above the list. */
+const FIXED_JOB_KEYS: Readonly<Record<Exclude<ProviderKind, "ai">, string>> = {
+  search: "legal.providers.purpose.search",
   payments: "legal.providers.purpose.payments"
+};
+
+/** The title each kind of company stands under. */
+const KIND_KEYS: Readonly<Record<ProviderKind, string>> = {
+  ai: "legal.providers.groupAi",
+  search: "legal.providers.groupSearch",
+  payments: "legal.providers.groupPayments"
+};
+
+/** The tile at the head of a company's entry: a model provider talks, search searches, the payment provider is grey. */
+const KIND_TILES: Readonly<Record<ProviderKind, readonly [IconName, TileKind]>> = {
+  ai: ["chat", "tell"],
+  search: ["search", "tell"],
+  payments: ["card", ""]
+};
+
+const CHANGE_KEYS: Readonly<Record<RegisterChange["kind"], string>> = {
+  started: "legal.providers.changes.started",
+  added: "legal.providers.changes.added",
+  removed: "legal.providers.changes.removed"
 };
 
 const FLAG_KEYS: Readonly<Record<ProviderRegisterEntry["zeroRetention"] | ProviderRegisterEntry["training"], string>> = {
@@ -371,64 +407,82 @@ const FLAG_KEYS: Readonly<Record<ProviderRegisterEntry["zeroRetention"] | Provid
   notApplicable: "legal.providers.notApplicable"
 };
 
-/** The tile at the head of a company's entry: a model provider talks, search searches, the payment provider is grey. */
-function providerTile(entry: ProviderRegisterEntry): readonly [IconName, TileKind] {
-  if (entry.key === "perplexity") return ["search", "tell"];
-  if (entry.key === "support") return ["help", "tell"];
-  if (entry.purposes.includes("payments")) return ["card", ""];
-  return ["chat", "tell"];
+/** One company's entry: its name, then a label and a value for each fact Privacy Policy §5 promises, so it stays readable on a phone. */
+function ProviderEntry({ legalCatalog, entry }: { legalCatalog: MessageCatalog; entry: ProviderRegisterEntry }) {
+  const [icon, tile] = KIND_TILES[entry.kind];
+  const rows: ReadonlyArray<readonly [string, ReactNode]> = [
+    ["legal.providers.colEntity", <bdi>{entry.entity}</bdi>],
+    ["legal.providers.colCountry", t(legalCatalog, entry.homeCountryKey)],
+    ...(entry.kind === "ai" ? [] : [["legal.providers.colPurpose", t(legalCatalog, FIXED_JOB_KEYS[entry.kind])] as const]),
+    ["legal.providers.colLocation", t(legalCatalog, entry.locationKey)],
+    ["legal.providers.colRetention", t(legalCatalog, entry.retentionKey)],
+    ["legal.providers.colZeroRetention", t(legalCatalog, FLAG_KEYS[entry.zeroRetention])],
+    ["legal.providers.colTraining", t(legalCatalog, FLAG_KEYS[entry.training])],
+    ["legal.providers.colBasis", t(legalCatalog, entry.basisKey)],
+    ["legal.providers.colContact", <Email address={entry.contact} />],
+    ["legal.providers.colChecked", entry.checkedOn === null ? t(legalCatalog, "legal.providers.notChecked") : <bdi>{entry.checkedOn}</bdi>]
+  ];
+  return (
+    <section className="lg-prov" data-provider={entry.key} aria-labelledby={`legal-provider-${entry.key}`}>
+      <TileHeading icon={icon} kind={tile} id={`legal-provider-${entry.key}`} level="h3">
+        {entry.provider}
+      </TileHeading>
+      <KvTable rows={rows.map(([labelKey, value]) => [t(legalCatalog, labelKey), value, labelKey] as const)} />
+    </section>
+  );
+}
+
+/** The companies added to and removed from the Register, the latest change first, each with the day it went live. */
+function RegisterChanges({ legalCatalog, locale, changes }: { legalCatalog: MessageCatalog; locale: LocaleCode; changes: readonly RegisterChange[] }) {
+  const names = new Intl.ListFormat([locale], { type: "unit", style: "short" });
+  return (
+    <section className="lg-changes" aria-labelledby="legal-provider-changes">
+      <h2 className="h-sec lg-h" id="legal-provider-changes">{t(legalCatalog, "legal.providers.changes.title")}</h2>
+      <KvTable
+        rows={[...changes].reverse().map(({ date, kind, companies }, index) => [
+          <time dateTime={date} key="date">{formatDate(locale, date, { dateStyle: "long", timeZone: "UTC" })}</time>,
+          withFacts(t(legalCatalog, CHANGE_KEYS[kind]), { companies: names.format(companies) }),
+          `${date}-${kind}-${index}`
+        ] as const)}
+      />
+    </section>
+  );
 }
 
 /**
- * The AI Provider Register (`/providers`), which Privacy Policy §5 makes part of the policy: one
- * label/value table per provider with every fact §5 promises, so it stays readable on a phone.
- * It renders exactly the `entries` it is given (the page passes `providerRegister` of the API's
- * companies); the catalogues carry only labels and the words around them. Addition D24 (owner
- * 2026-10-22: providers only, not the models): no row names a model, so a model change never
- * changes the page. Privacy 3.15: the page also lists the payment provider, whose AI-only facts read "not applicable".
+ * The Provider Register (`/providers`), which Privacy Policy §5 makes part of the policy. The jobs the AI providers do stand once, in a
+ * box above the list, because any of them may do any of these jobs: no AI provider's entry names one. Under it the companies stand by what
+ * they are (AI, web search, payments), and the web search and payment providers, which do one job each, say what they receive. It renders
+ * exactly the `entries` it is given (the page passes `legalRegister` of the API's companies); a kind with no company has no title. Addition
+ * D24 (owner 2026-10-22: providers only, not the models): no row names a model, so a model change never changes the page.
  */
-export function LegalProvidersBody({ legalCatalog, entries }: {
+export function LegalProvidersBody({ legalCatalog, locale, entries, changes = REGISTER_CHANGES }: {
   legalCatalog: MessageCatalog;
+  locale: LocaleCode;
   entries: readonly ProviderRegisterEntry[];
+  changes?: readonly RegisterChange[];
 }) {
   return (
     <>
       {/* The intro is one catalogue value whose paragraphs are parted by a blank line: the design sets it as paragraphs. */}
       {t(legalCatalog, "legal.providers.intro").split(/\n\n+/u).map((paragraph, index) => <p key={index}>{paragraph}</p>)}
-      {entries.map((entry) => {
-        const name = entry.nameKey === null ? entry.provider : t(legalCatalog, entry.nameKey);
-        const [icon, kind] = providerTile(entry);
-        const rows: ReadonlyArray<readonly [string, ReactNode]> = [
-          ["legal.providers.colEntity", <bdi>{entry.entity}</bdi>],
-          ["legal.providers.colCountry", t(legalCatalog, entry.homeCountryKey)],
-          [
-            "legal.providers.colPurpose",
-            <>
-              <ul>
-                {entry.purposes.map((purpose) => (
-                  <li key={purpose}>{t(legalCatalog, PURPOSE_KEYS[purpose])}</li>
-                ))}
-              </ul>
-              {entry.purposesConfirmed ? null : <span className="lg-sub">{t(legalCatalog, "legal.providers.purposesUnconfirmed")}</span>}
-            </>
-          ],
-          ["legal.providers.colLocation", t(legalCatalog, entry.locationKey)],
-          ["legal.providers.colRetention", t(legalCatalog, entry.retentionKey)],
-          ["legal.providers.colZeroRetention", t(legalCatalog, FLAG_KEYS[entry.zeroRetention])],
-          ["legal.providers.colTraining", t(legalCatalog, FLAG_KEYS[entry.training])],
-          ["legal.providers.colBasis", t(legalCatalog, entry.basisKey)],
-          ["legal.providers.colContact", <Email address={entry.contact} />],
-          ["legal.providers.colChecked", entry.checkedOn === null ? t(legalCatalog, "legal.providers.notChecked") : <bdi>{entry.checkedOn}</bdi>]
-        ];
-        return (
-          <section key={entry.key} className="lg-prov" data-provider={entry.key} aria-labelledby={`legal-provider-${entry.key}`}>
-            <TileHeading icon={icon} kind={kind} id={`legal-provider-${entry.key}`}>
-              {name}
-            </TileHeading>
-            <KvTable rows={rows.map(([labelKey, value]) => [t(legalCatalog, labelKey), value, labelKey] as const)} />
+      <section className="lg-jobs" aria-labelledby="legal-provider-jobs">
+        <h2 className="h-sec" id="legal-provider-jobs">{t(legalCatalog, "legal.providers.jobs.title")}</h2>
+        <p>{t(legalCatalog, "legal.providers.jobs.lead")}</p>
+        <ul className="list">
+          {AI_JOBS.map((job) => <li key={job} data-ai-job={job}>{t(legalCatalog, AI_JOB_KEYS[job])}</li>)}
+        </ul>
+      </section>
+      {PROVIDER_KINDS.map((kind) => {
+        const ofKind = entries.filter((entry) => entry.kind === kind);
+        return ofKind.length === 0 ? null : (
+          <section className="lg-kind" key={kind} data-provider-kind={kind} aria-labelledby={`legal-provider-kind-${kind}`}>
+            <h2 className="h-sec lg-kindH" id={`legal-provider-kind-${kind}`}>{t(legalCatalog, KIND_KEYS[kind])}</h2>
+            {ofKind.map((entry) => <ProviderEntry key={entry.key} legalCatalog={legalCatalog} entry={entry} />)}
           </section>
         );
       })}
+      <RegisterChanges legalCatalog={legalCatalog} locale={locale} changes={changes} />
     </>
   );
 }
