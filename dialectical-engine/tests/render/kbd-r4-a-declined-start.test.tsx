@@ -37,7 +37,7 @@ const server = vi.hoisted(() => ({
   fits: [] as FitCall[],
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "run-1" }))
 }));
-/** What happened, in order: the saves and the page reloads (the banner's Reload must send the latest change first). */
+/** The saves, in order. */
 const order = vi.hoisted(() => [] as string[]);
 const net = vi.hoisted(() => {
   const json = (status: number, body: unknown): Response =>
@@ -72,10 +72,6 @@ const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => 
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
-vi.mock("@/lib/v4/siteVersion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/siteVersion.js")>()),
-  reloadPage: () => { order.push("RELOAD"); }
-}));
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));

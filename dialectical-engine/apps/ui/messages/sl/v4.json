@@ -105,8 +105,6 @@
   "v4.ask.leaveUnsaved": "Želite zapustiti to stran? Vaše zadnje spremembe še niso shranjene.",
   "v4.ask.started": "To vprašanje se je začelo.",
   "v4.ask.openItsMap": "Odpri njegov zemljevid",
-  "v4.ask.siteUpdated": "Spletno mesto smo posodobili. Naložite stran znova, da dobite najnovejšo različico; vaše vprašanje in vaše poti ostanejo.",
-  "v4.ask.siteUpdatedReload": "Naloži znova",
   "v4.saved.title": "Še ni začeto",
   "v4.saved.pickUp": "Nadaljuj",
   "v4.saved.delete": "Izbriši",

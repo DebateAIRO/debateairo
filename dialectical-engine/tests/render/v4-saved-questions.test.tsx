@@ -152,6 +152,9 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { combineMembersKey } from "../../apps/ui/lib/v4/pathPlan.js";
+import { LOADED_FOR_KEY, WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
+import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
+import { NEW_CODE, websiteServing } from "../support/new-version.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 import { groupButton, joinedTitles, linkButton, linkTarget } from "../support/v4-path-picker-dom.js";
 
@@ -886,5 +889,147 @@ describe("storage", () => {
       const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui", file), "utf8");
       expect(source, file).not.toMatch(/\.setItem\(|localStorage|sessionStorage|indexedDB|document\.cookie/u);
     }
+  });
+});
+
+/** Last in this file: that a read was refused is known for as long as the page is open. */
+describe("a new version of the site on step 2 of a new question", () => {
+  const OUTCOME = {
+    text: "What should the answer give you?", answers: ["A plan I can follow", "Only which option is better"],
+    sentences: ["What I want to get is: a plan I can follow.", "I want to know only which option is better."],
+    briefs: ["Every step, with its year.", null], assumed: 1
+  };
+  const ASKED = { ...AI, outcome: OUTCOME };
+  let stop: () => void = () => undefined;
+  let web: ReturnType<typeof websiteServing>;
+  /** Another version serves, and a read of this page was refused: it loads as soon as nothing would be lost. */
+  async function updated(): Promise<void> {
+    host!.id = "main-content";
+    web = websiteServing({ code: NEW_CODE });
+    stop = watchForNewVersion();
+    await act(async () => { announceNewerVersion("UNREADABLE"); });
+    await settle();
+  }
+  const looks = async (seconds: number): Promise<void> => { for (let look = 0; look < seconds; look += 1) await wait(WAITING_LOOK_MS); };
+  /** After Next, the check and the questions: nobody has asked for a path yet. */
+  async function questionsShown(): Promise<void> {
+    vi.useFakeTimers();
+    server.clarifyAnswer = () => Promise.resolve(ASKED);
+    await mount();
+    await click(nextButton());
+    await emitCheck(CHECK, DONE);
+    expect(buttonNamed(SHOW, host!)).toBeDefined();
+  }
+  async function pathsShown(): Promise<void> {
+    await questionsShown();
+    await showPaths();
+    await emit(list(1), list(2), cut(2));
+    await answerMerge();
+  }
+  const refuseSaves = (): void => { net.answer = (call) => call.method === "PUT" ? net.json(503, { error: "UNAVAILABLE", message: "UNAVAILABLE" }) : undefined; };
+  const lastPage = (): Record<string, any> => writes("PUT").at(-1)!.body!.doc!.page as Record<string, any>;
+  afterEach(() => {
+    stop();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("the questions are there, no path was asked for, and the account keeps it all: it loads, and step 2 opens again", async () => {
+    await questionsShown();
+    await updated();
+    await looks(4);
+    expect(web.loads()).toBe(1);
+    expect(window.history.state).toMatchObject({ v4ask: { step: "read", savedId: ID }, [LOADED_FOR_KEY]: NEW_CODE });
+  });
+
+  it.each([
+    ["a question of the AI's", "Until when?", {}],
+    ["what the answer should give", OUTCOME.text, { result: true }]
+  ])("the person's own answer to %s, the cursor elsewhere: it is saved before the page loads; not saved, no load", async (_what, question, marks) => {
+    await questionsShown();
+    const block = [...host!.querySelectorAll<HTMLElement>("[role=group]")].find((one) => one.textContent?.includes(question))!;
+    await click(buttonNamed("Other…", block)!);
+    const field = block.querySelector<HTMLInputElement>(".a4AskInput")!;
+    refuseSaves();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "A timetable for my town hall");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.blur();
+    });
+    await updated();
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    expect(field.value).toBe("A timetable for my town hall");
+    net.answer = undefined;
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await looks(4);
+    expect(lastPage().sent_goal.answers).toEqual([{ question, answer: "A timetable for my town hall", other: true, ...marks }]);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("an answer pressed and not saved: no load", async () => {
+    await questionsShown();
+    refuseSaves();
+    await click(buttonNamed(OUTCOME.answers[0]!, host!)!);
+    await updated();
+    await looks(20);
+    expect(web.loads()).toBe(0);
+  });
+
+  it("\"Show me the paths\": nothing loads until the list is there, although the account keeps the question; then it does", async () => {
+    await questionsShown();
+    await showPaths();
+    await updated();
+    await emit(list(1));
+    await looks(5);
+    expect(web.loads()).toBe(0);
+    // Both lists are here and the site merges them.
+    await emit(list(2), cut(2));
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await answerMerge();
+    await looks(3);
+    expect(web.loads()).toBe(1);
+    expect(window.history.state).toMatchObject({ v4ask: { step: "read", savedId: ID }, [LOADED_FOR_KEY]: NEW_CODE });
+  });
+
+  it("\"Write the paths again\": the list on screen stays usable, and nothing loads until the new one is there", async () => {
+    await pathsShown();
+    await click(buttonNamed("Up to 2030.", host!)!);
+    await click(buttonNamed(CATALOG["v4.read.pathsAgain"]!, host!)!);
+    expect(server.lists).toHaveLength(2);
+    await updated();
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await emit(list(1), list(2), cut(2));
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await answerMerge();
+    await looks(4);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("\"Just answer it\" while the questions are still coming: the press is not forgotten by a load, and the debate starts", async () => {
+    vi.useFakeTimers();
+    let come = (_reply: unknown): void => undefined;
+    server.clarifyAnswer = () => new Promise((resolve) => { come = resolve; });
+    await mount();
+    await click(nextButton());
+    await emitCheck(CHECK, DONE);
+    await click(host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!);
+    await updated();
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await act(async () => { come(ASKED); });
+    await settle();
+    expect(server.lists).toHaveLength(1);
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await emit(list(1), list(2), cut(2));
+    await answerMerge();
+    await wait(1);
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    await looks(20);
+    expect(web.loads()).toBe(0);
   });
 });

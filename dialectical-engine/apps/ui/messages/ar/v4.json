@@ -105,8 +105,6 @@
   "v4.ask.leaveUnsaved": "هل تغادر هذه الصفحة؟ لم تُحفظ آخر تغييراتك بعد.",
   "v4.ask.started": "بدأ هذا السؤال.",
   "v4.ask.openItsMap": "افتح خريطته",
-  "v4.ask.siteUpdated": "حدّثنا الموقع. أعد التحميل لتحصل على أحدث نسخة؛ سيبقى سؤالك ومساراتك.",
-  "v4.ask.siteUpdatedReload": "إعادة التحميل",
   "v4.saved.title": "لم تبدأ بعد",
   "v4.saved.pickUp": "استأنف",
   "v4.saved.delete": "حذف",

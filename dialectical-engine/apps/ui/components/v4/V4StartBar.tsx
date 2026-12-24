@@ -3,6 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { I } from "@/components/ui/kit";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { useHoldNewVersion } from "@/lib/v3/newVersionLoad";
 import { SHARE_DELTA_SHOW_MS, shareDeltaLine, startPathsShareLine, type MoneyLine } from "@/lib/v4/money";
 import { DIG_MODES, type DigMode, type ReadingLevel } from "@/lib/v4/types";
 
@@ -454,6 +455,8 @@ function StartBar(props: V4StartBarProps) {
 
   const linking = linkPrompt !== null;
   const drawer = useDrawer(narrow && !linking, barBox);
+  // The open drawer covers the page and is no dialog: a new version of the site does not load under the person's hand.
+  useHoldNewVersion(drawer.open);
 
   const readyButton = readyNote || readyHeld ? (
     <button type="button" className="link sm ak-linkBtn a4StartBarReady" onClick={onReadyNote}
