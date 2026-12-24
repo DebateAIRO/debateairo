@@ -54,8 +54,10 @@ const nextConfig = {
       { source: "/v4/debate/:path*", destination: "/debates/:path*", permanent: true },
       // The older debate page and its PDF are closed: a saved link opens the same debate's page, or its report's page, which asks a
       // signed-out person to sign in and comes back, and has the report's PDF (a bare PDF address would answer them one line of text).
-      { source: "/debate/:id", destination: "/debates/:id", permanent: true },
-      { source: "/debate/:id/report", destination: "/debates/:id/report", permanent: true }
+      // Not permanent while the older page's code is in the tree: a browser keeps a permanent redirect, so whoever followed one could not
+      // open that page again if it came back.
+      { source: "/debate/:id", destination: "/debates/:id", permanent: false },
+      { source: "/debate/:id/report", destination: "/debates/:id/report", permanent: false }
     ];
   },
   async headers() {

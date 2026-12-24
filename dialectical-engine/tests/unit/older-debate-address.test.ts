@@ -24,8 +24,9 @@ describe("the older debate page's addresses", () => {
     ["an id with a written-out sign", "/debate/run%3A7", "/debates/run%3A7"],
     ["the address in older emails", `/v4/debate/${RUN}`, `/debates/${RUN}`],
     ["the report's address in older emails", `/v4/debate/${RUN}/report`, `/debates/${RUN}/report`]
-  ])("%s: for good, in one step, and no further", async (_name, from, to) => {
-    expect(await sentTo(from)).toEqual({ address: to, permanent: true });
+  ])("%s: in one step, and no further", async (_name, from, to) => {
+    // A browser keeps a permanent redirect: the older page's are not, for as long as its code could open again.
+    expect(await sentTo(from)).toEqual({ address: to, permanent: from.startsWith("/v4/") });
     expect(await sentTo(to)).toBeNull();
     expect(await endsOn(from)).toBe(to);
   });

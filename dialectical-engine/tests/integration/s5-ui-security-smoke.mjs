@@ -221,10 +221,10 @@ async function assertFirstVisitLanguage(base, surface) {
     assert.match(answer.header("cache-control") ?? "", /(?:^|,\s*)no-store(?:,|$)/u, `${surface} ${path}, ${label}: no-store`);
     assert.doesNotMatch(answer.header("set-cookie") ?? "", /debateai\.locale=/u, `${surface} ${path}, ${label}: the language is never stored`);
   }
-  // The older debate page's addresses open the debate's page and its report's page, for good, with nothing of the older page on the way.
+  // The older debate page's addresses open the debate's page and its report's page, with nothing of the older page on the way.
   for (const [from, to] of [["/debate/s5-first-visit", "/debates/s5-first-visit"], ["/debate/s5-first-visit/report", "/debates/s5-first-visit/report"]]) {
     const answer = await getExactly(`${base}${from}`, { "accept-language": "ro" });
-    assert.equal(answer.status, 308, `${surface} ${from}: status`);
+    assert.equal(answer.status, 307, `${surface} ${from}: status`);
     assert.equal(answer.header("location"), to, `${surface} ${from}: where it leads`);
   }
   // A /_next/static chunk never reaches the middleware and is the same in every language, so it keeps one cache entry
