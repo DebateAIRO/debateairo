@@ -4214,6 +4214,10 @@ describe('the end game in the guide: the way back, what people and the team see'
     // What (b) promises of the owner's yes stands in the two lists the operator asks it from.
     expect(flat(sectionOf(guide, '### SB6. The owner\'s fresh yes'))).toContain('- only when SB3\'s `ENDGAME` is `on`: that results come on with this upload, and that they go up without a trial with real AIs before it;');
     expect(flat(sectionOf(guide, DRAINED))).toContain('When SB3\'s `ENDGAME` is `on`, the yes before DR2 also says that results come on with this upload, and that they go up without a trial with real AIs before it.');
+    // And in the owner's own list, step 17 of the runbook.
+    const runbook = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
+    const step17 = runbook.slice(runbook.indexOf('**17. Your yes before DR2.**'), runbook.indexOf('\n### 2.2 The downtime'));
+    expect(flat(step17)).toContain('- when SB3\'s `ENDGAME` is `on`: that results come on with this upload, and that they go up without a trial with real AIs before it;');
     // (a) The guide tells two sentences apart: the page says the new one, and the old one is gone.
     const [before, now] = ['When you press Next, several AIs, ', 'When you press Next, one AI reads your question'];
     expect(stopPoint('a')).toContain('"When you press Next, several AIs, …"');

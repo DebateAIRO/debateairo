@@ -1418,6 +1418,8 @@ the commit with its release key), it names:
   two, if POTS said `no` and you chose two);
 - the UNFINISHED count, for example "UNFINISHED: 37";
 - your numbers, when `NEWNUM` is not empty (step 5);
+- when SB3's `ENDGAME` is `on`: that results come on with this upload, and that they go up without a trial with real
+  AIs before it;
 - on the upload that brings the OpenAI gate: whether Luna comes through OpenAI (its probe passed, 1.8b) or the upload
   goes on without Luna (OPENAI_OFF ran: "If OpenAI's probe fails"), and the notice to OpenAI as a new recipient, as the
   release guide's OpenAI section says.

@@ -182,3 +182,5 @@ ce0a887d101e7278ffdc88fbfcdda4f99942b19e:dialectical-engine/tests/unit/preview-l
 6f4b816a28a79a8f5a83aabc1f2b0c6f6b4051bb:dialectical-engine/tests/unit/provider-probe-failure-reason.test.ts:generic-api-key:174
 # A made-up release key in the not-served-to-us rule test's faked settings (not a secret: release keys are public labels).
 92240f05001ce4fbb2b2c32221139ab3856620a9:dialectical-engine/tests/unit/not-served-to-us-rule.test.ts:generic-api-key:105
+# 2026-12-24 — the repairs before the first upload with results: generic-api-key matched the name of a sentence (a message key) that a test compares with, not a secret. The owner allowed this one line on 24 December 2026. It holds only while the branch is merged with a merge commit; a squash or a rebase gives the commit another id.
+fb2bb3e9ed5a0c450c782e1a43474ce27ebcadac:dialectical-engine/tests/unit/below-the-answer-words.test.ts:generic-api-key:22
