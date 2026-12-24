@@ -1020,6 +1020,8 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .m4DigCards .pk-askRow{margin-inline-start:var(--pk-gut)}
 .m4DigCards .pk-ask{grid-template-columns:minmax(0,1fr);padding-inline:14px;background:var(--pro-bg);color:var(--ink)}
 .m4DigCardsUndo{align-self:flex-start;min-height:44px}
+/* The picks tray without its own dig button ends beside the Help button, so its line wraps before it. */
+html:has(.supportWidget[data-widget-state="collapsed"]) .m4DebTray:not(:has(.m4DigBtnRow)) > .m4DebTrayHint{padding-inline-end:112px}
 .pk-said--page{--pk-slab-join:var(--pro);--slab:var(--surface)}
 .pk-said--page .pk-saidNote{color:var(--text-2)}
 .pk-said--page .pk-saidNote:empty{display:none}
