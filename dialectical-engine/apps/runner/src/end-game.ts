@@ -76,8 +76,11 @@ export function endGameKeysOfTurn(turn: number): readonly string[] {
     ...Array.from({ length: ATTACKERS_MAX }, (_, at) => endGameAttackKey(at + 1, turn))];
 }
 
-/** Who an earlier copy's record holds an end game's answer of, still to be handed back, at the keys `matches` accepts. */
-export type AnsweredBy = (matches: (callSiteKey: string) => boolean) => readonly string[];
+/**
+ * Who an earlier copy's record holds an end game's answer of, still to be handed back, at the keys `matches` accepts. `anyRelease`: also one of
+ * an older release that may not stand, for the one question whether a writing still waits there (`ownRepairOnRecord`).
+ */
+export type AnsweredBy = (matches: (callSiteKey: string) => boolean, anyRelease?: boolean) => readonly string[];
 
 /**
  * The end game's own calls on record that could be handed back to this copy, asked under `now`. An ordinary main answer of the same debate (its
@@ -86,7 +89,8 @@ export type AnsweredBy = (matches: (callSiteKey: string) => boolean) => readonly
  * neither the turn, nor who attacks, nor the first check.
  */
 export function endGameAnsweredBy(book: Pick<ReplayBook, "answeredBy">, now: EndGameNow): AnsweredBy {
-  return (matches) => book.answeredBy((callSiteKey, contractId) => contractId !== null && END_GAME_CONTRACT.test(contractId) && matches(callSiteKey), now);
+  return (matches, anyRelease = false) => book.answeredBy((callSiteKey, contractId) => contractId !== null && END_GAME_CONTRACT.test(contractId)
+    && matches(callSiteKey), anyRelease ? undefined : now);
 }
 /** Whether an ordinary main answer's call is on record, answered and not read back yet. */
 export const ordinaryAnswerOnRecord = (book: Pick<ReplayBook, "answeredBy">): boolean =>
@@ -120,17 +124,30 @@ export function endGameTurnOf(answeredBy: AnsweredBy, now: number): number {
 }
 
 /**
+ * THE REPAIR OF THIS VERY ANSWER: whether the answer `writerRef` just gave has its own repair on record. That repair is by the same AI, from the
+ * seat it wrote from, and the writing it repaired has left the record: it was read back. One that still waits there was not: this answer was
+ * asked anew, in other words or from another seat, and the repair is of another one. Asked once the answer is there; the first check
+ * (`checkOnRecordOf`) and the attackers both go by it. Not seen: a recorded writing that could not be read when it was handed back has left
+ * the record too, though this answer was then asked anew.
+ */
+function ownRepairOnRecord(answeredBy: AnsweredBy, turn: number, writerRef: string): boolean {
+  const holds = (step: EndGameStep, backup: boolean, anyRelease = false): boolean =>
+    answeredBy((key) => key === endGameCallSiteKey(step, backup, turn), anyRelease).includes(writerRef);
+  return [false, true].some((backup) => holds("REPAIR", backup) && !holds("WRITE", backup, true));
+}
+
+/**
  * Who attacks the answer, once it is known who wrote it (`EndGameCall.attackersFor`): at most `count`, the plan's number the debate's receipt
  * holds, never the writer, and no AI that failed on this answer. An AI whose attack is already recorded at a seat of this turn keeps that
  * seat even when it failed since at another step: its paid answer is handed back at its own key, so no other AI is asked there. Once this
- * turn's repair is recorded, only the recorded attacks are asked: a new finding would change the repair's words and buy it again.
+ * very answer's repair is recorded (`ownRepairOnRecord`), only the recorded attacks are asked: a new finding would change the repair's words and
+ * buy it again. Any other answer gets all its attackers.
  */
 export function endGameAttackersFor(input: Readonly<{ backups: StoryCheckerBackups; count: number; turn: number; answeredBy: AnsweredBy;
   oneCompany: boolean; modelOf: (providerRef: string) => string }>): EndGameCall["attackersFor"] {
   const recordedAt = (n: number): readonly string[] => input.answeredBy((key) => key === endGameAttackKey(n, input.turn));
-  const repairKeys = new Set([endGameCallSiteKey("REPAIR", false, input.turn), endGameCallSiteKey("REPAIR", true, input.turn)]);
   return (writerRef, failedRefs) => {
-    const repairBought = input.answeredBy((key) => repairKeys.has(key)).length > 0;
+    const repairBought = ownRepairOnRecord(input.answeredBy, input.turn, writerRef);
     const recorded = new Set(Array.from({ length: input.count }, (_, at) => recordedAt(at + 1)).flat());
     const failed = new Set(failedRefs);
     const backups: StoryCheckerBackups = Object.freeze({ ...input.backups,
@@ -591,12 +608,12 @@ export function codeFindingsOf(draft: EndGameDraft, notebook: Notebook, sources:
 }
 
 /**
- * Whose first check is on record, once the repair of the answer `writerRef` wrote is too: the planned checker's before a backup's. Read when that
- * answer is written (`EndGameCall.checkOnRecord`): a repair by another AI, or one that may not stand beside a writing asked anew, is of another answer.
+ * Whose first check is on record, once the repair of the answer `writerRef` wrote is too (`ownRepairOnRecord`): the planned checker's before a
+ * backup's. Read when that answer is written (`EndGameCall.checkOnRecord`).
  */
 const checkOnRecordOf = ({ turn, answeredBy }: EndGameSteered, planned: string): NonNullable<EndGameCall["checkOnRecord"]> => (writerRef) => {
   const at = (step: EndGameStep, backup: boolean): readonly string[] => answeredBy((key) => key === endGameCallSiteKey(step, backup, turn));
-  if (![...at("REPAIR", false), ...at("REPAIR", true)].includes(writerRef)) return null;
+  if (!ownRepairOnRecord(answeredBy, turn, writerRef)) return null;
   return Object.freeze({ checkerRef: at("CHECK", false).includes(planned) ? planned : at("CHECK", true)[0] ?? null });
 };
 

@@ -444,9 +444,10 @@ export interface ReplayBook {
    * Task 57f: this copy bought `request` (answered) and an earlier copy paid for a call at the same site and member that is not handed back:
    * the earlier call's charged attempt ids, settled now (the site takes them over), or null. `spoiled`: a replay taken for this request whose
    * recorded content could not be read (that call is the one bought again). Review (wave 16): with them, every earlier copy's charged
-   * attempts at the same call (any seat, any member) that never got an answer.
+   * attempts at the same call (any seat, any member) that never got an answer. And, of an end game's turn with two older writings, every
+   * older answer at the same call that may be of either (`ofEitherWriting`), by any AI and at the backup's name too.
    */
-  takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string }>, spoiled: TakenReplay | null): readonly string[] | null;
+  takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string; contractHash?: string }>, spoiled: TakenReplay | null): readonly string[] | null;
   /**
    * This copy made `request` again (answered) and an earlier copy's answer at the same call was a reader's saved reply our own passage sweep
    * took (`CallCredit.wiped`): that earlier call is settled now, as the person's one purchase (nothing of it is waived), and true is returned:
@@ -520,6 +521,21 @@ export function checkedSitesOf(callSiteKey: string): readonly string[] {
   const story = /^(.+):STORY_CHECK:(\d+)(?::BACKUP)?$/u.exec(callSiteKey);
   return story === null ? [] : [`${story[1]}:STORY:${story[2]}`];
 }
+
+/**
+ * The turn of the final answer an end game's call at `callSiteKey` belongs to (`endGameCallSiteKey`: four rounds a turn; `endGameAttackKey`: three
+ * attacks), or the one answer after a dig. Null for any other site.
+ */
+export function endGameTurnAt(callSiteKey: string): string | null {
+  const round = /^(?:COMPOSER:SYNTHESIZER:(?:INITIAL|RETRY)|POST_COMPOSE_R9:EVALUATOR):(\d+)(?::BACKUP)?$/u.exec(callSiteKey);
+  if (round !== null) return `answer:${String(Math.floor((Number(round[1]) - 1) / 4))}`;
+  const attack = /^ENDGAME:ATTACK:(\d+)$/u.exec(callSiteKey);
+  if (attack !== null) return `answer:${String(Math.floor((Number(attack[1]) - 1) / 3))}`;
+  return callSiteKey.startsWith("ANSWER_UPDATE:") ? "dig" : null;
+}
+/** Whether a call of the final answer is an end game's first writing; one at a writer's place whose instruction cannot be read counts as one. */
+const isEndGameWriting = (callSiteKey: string, contractId: string | null | undefined): boolean =>
+  /^(?:COMPOSER:|ANSWER_UPDATE:ANSWER:)/u.test(callSiteKey) && (contractId == null || contractId.startsWith("end-game.write."));
 
 /** The fingerprint of the packet a recorded call first sent: what `replayOf` needs to read that call as it was answered. */
 function originalFingerprintOf(call: RecordedCall): string | null {
@@ -595,6 +611,17 @@ export function createReplayBook(input: Readonly<{
    */
   const olderEndGameStands = (notebookHash: string | null | undefined, nowHash: string | null | undefined): boolean =>
     !finalAnswerAskedAnew && typeof notebookHash === "string" && notebookHash === nowHash;
+  /** Every recorded writing of an end game: its turn and its seal, nothing of what it says. */
+  const writings = input.calls.flatMap((call) => isEndGameWriting(call.callSiteKey, call.attempts.at(-1)?.contractId)
+    ? [Object.freeze({ turn: endGameTurnAt(call.callSiteKey), contractHash: hashOf(call) })] : []);
+  /**
+   * TWO OLDER WRITINGS IN ONE TURN: whether an `end-game.` answer of another seal than `nowHash` may speak of either. Two AIs wrote there (one was
+   * away for a while), and a check's name does not say whose answer it read: beside the other one an answer would pass for checked that nobody
+   * read. So of such a turn only a writing stands; its check, its attacks and its repair are asked anew, and the site takes the older ones.
+   */
+  const ofEitherWriting = (callSiteKey: string, contractId: string | null | undefined, nowHash: string | undefined): boolean =>
+    !isEndGameWriting(callSiteKey, contractId)
+    && writings.filter(({ turn, contractHash }) => turn === endGameTurnAt(callSiteKey) && contractHash !== nowHash).length > 1;
   const stepOf = (callSiteKey: string) => steps.find((step) => step.sites.some((site) => onSite(callSiteKey, site)));
   /** The recorded call that answers `request`, by its place in `pending`, or null; nothing changes. */
   const answerTo = (request: ReplayRequest): Readonly<{ index: number; replay: Replay; stood: boolean }> | null => {
@@ -615,7 +642,8 @@ export function createReplayBook(input: Readonly<{
       if (hash === undefined || hash === request.contractHash) continue;
       const last = call.attempts.at(-1);
       // An ordinary answer's call at the same name keeps the rule above; asked for an end game, one whose instruction cannot be read does not.
-      if (ofEndGame(last?.contractId, request.notebookHash !== undefined) && !olderEndGameStands(last?.notebookHash, request.notebookHash)) continue;
+      if (ofEndGame(last?.contractId, request.notebookHash !== undefined) && (!olderEndGameStands(last?.notebookHash, request.notebookHash)
+        || ofEitherWriting(call.callSiteKey, last?.contractId, request.contractHash))) continue;
       const original = originalFingerprintOf(call);
       const replay = original === null ? null : replayOf(call, original);
       if (replay !== null) return { index, replay, stood: true };
@@ -684,9 +712,14 @@ export function createReplayBook(input: Readonly<{
       // site's too when another member or the seat's runner-up answers it (a member out on the stopped copies, out again now): the same call
       // at any seat (`seatBaseCallSiteKey`), by any member. An earlier copy's ANSWERED call of another member is never taken here.
       const base = seatBaseCallSiteKey(request.callSiteKey);
+      const withoutBackup = (site: string): string => site.replace(/:BACKUP$/u, "");
+      /** An older answer to this very call that could not stand, since its turn holds two older writings. */
+      const ofEither = (credit: CallCredit): boolean => request.contractHash !== undefined && credit.contractHash !== request.contractHash
+        && withoutBackup(credit.callSiteKey) === withoutBackup(request.callSiteKey) && ofEndGame(credit.contractId, false)
+        && ofEitherWriting(credit.callSiteKey, credit.contractId, request.contractHash);
       for (let at = credits.length - 1; at >= 0; at -= 1) {
         const credit = credits[at]!;
-        if (credit.answered || seatBaseCallSiteKey(credit.callSiteKey) !== base) continue;
+        if ((credit.answered || seatBaseCallSiteKey(credit.callSiteKey) !== base) && !ofEither(credit)) continue;
         taken.unshift(...credit.attemptIds);
         credits.splice(at, 1);
       }
@@ -754,7 +787,8 @@ export function createReplayBook(input: Readonly<{
       const counts = (call: RecordedCall): boolean => {
         const last = call.attempts.at(-1);
         return endGameNow === undefined || !ofEndGame(last?.contractId, false) || last?.contractHash === endGameNow.contractHash
-          || (last?.contractHash !== undefined && olderEndGameStands(last.notebookHash, endGameNow.notebookHash));
+          || (last?.contractHash !== undefined && olderEndGameStands(last.notebookHash, endGameNow.notebookHash)
+            && !ofEitherWriting(call.callSiteKey, last.contractId, endGameNow.contractHash));
       };
       return Object.freeze([...new Set(pending.filter((call) => matches(call.callSiteKey, call.attempts.at(-1)?.contractId ?? null) && counts(call))
         .map((call) => call.actorRef))]);
