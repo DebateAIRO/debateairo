@@ -95,6 +95,13 @@ async function kept(debate: AdmittedRun, gates: PreviewGates) {
   const nodes = (await pool.query<{ id: string }>("SELECT node_id::text AS id FROM core.node WHERE run_id = $1 AND generation_status <> 'stale'", [debate.runId])).rows;
   const claims = await postgresPathProgressReadPorts(pool).nodeClaimsOf(debate.runId, nodes.map((node) => node.id));
   const outcomes = await new PostgresPathResultsRepository(pool).readPathOutcomes(debate.runId);
+  // Reviews of the points the debate kept. A point the next copy set aside may already hold a review the first copy saved before the stop;
+  // such a review is nobody's cost and no part of the answer, so it is left out, as the set-aside points are above.
+  const reviewsOfKeptPoints = (await pool.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM ledger.node_review AS review
+      WHERE review.run_id = $1
+        AND EXISTS (SELECT 1 FROM core.node AS node WHERE node.run_id = review.run_id AND node.node_id = review.node_id AND node.generation_status <> 'stale')`,
+    [debate.runId])).rows[0]!.n;
   const count = async (table: string) => (await pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table} WHERE run_id = $1`, [debate.runId])).rows[0]!.n;
   return {
     answered: gates.requests.filter((request) => request.kind !== "PROBE" && request.answer === "OK").length,
@@ -103,7 +110,7 @@ async function kept(debate: AdmittedRun, gates: PreviewGates) {
     asked: calls.map((call) => call.key.startsWith("PANEL:") || call.key.startsWith("JUDGE:review:")
       ? call.key.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gu, "*").replace(/:preview:.*$/u, "")
       : `${call.key.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gu, "*")} ${call.actor}`).sort(),
-    content: { points: nodes.length, claims: [...claims.values()].sort(), reviews: await count("ledger.node_review"), stories: await count("serve.answer_story"),
+    content: { points: nodes.length, claims: [...claims.values()].sort(), reviews: reviewsOfKeptPoints, stories: await count("serve.answer_story"),
       paths: [...outcomes].map(([pathId, outcome]) => ({ pathId, state: outcome.state, text: outcome.text, changed: outcome.what_changed })) }
   };
 }
