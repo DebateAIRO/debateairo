@@ -5205,6 +5205,7 @@ The points, each to be done first:
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
+  - a dig on one card of a public debate, or on up to four that are linked: `v4.nest.publicQuestionNotYet`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;
   - signing in again in the page: `v4.signInAgain.*`;

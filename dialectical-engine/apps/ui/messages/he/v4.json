@@ -781,7 +781,7 @@
   "v4.nest.tooDeep": "זה היה מעמיק יותר מ־10 רמות, ולכן זה לא התחיל. שום דבר לא נוצל מהמכסה שלכם.",
   "v4.nest.picksOnePath": "הבחירות שלכם נמצאות במסלולים שונים, ולכן ההעמקה הזו לא התחילה. העמקה מאחדת בחירות ממסלול אחד בלבד. שום דבר לא נוצל מהמכסה שלכם.",
   "v4.nest.freePicksMax": "בתוכנית החינם העמקה מאחדת עד {count} בחירות, ולכן ההעמקה הזו לא התחילה. שום דבר לא נוצל מהמכסה שלכם.",
-  "v4.nest.publicQuestionNotYet": "בדיון ציבורי, העמקה תחת השאלה הראשית עוסקת בכרטיס אחד בכל פעם, ורק בכרטיס שמוצג בדף, ולכן ההעמקה הזו לא התחילה. שום דבר לא נוצל מהמכסה שלכם.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "מישהו כבר מעמיק בכרטיס הזה בדיון הציבורי, ולכן ההעמקה הזו לא התחילה. שום דבר לא נוצל מהמכסה שלכם.",
   "v4.nest.publicCardDug": "הכרטיס הזה כבר הועמק, והמסלול שנוסף ממנו נמצא בדף הציבורי של הדיון: העמיקו שם במסלול הזה. שום דבר לא נוצל מהמכסה שלכם.",
   "v4.digPage.lookedInto": "ההעמקה הזו בדקה את: {picks}",

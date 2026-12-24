@@ -73,6 +73,8 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // Over the words a person typed in a box that went from the page; and the team's line on a failed debate or dig that took nothing (the
   // approved line without its promise to give back).
   "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched",
+  // On the owner's own map of a public debate: a dig under the main question that is refused, now that up to four cards may be linked there.
+  "v4.nest.publicQuestionNotYet",
   // The line beside a public debate's "Update my report" on the report page, saying what the press does (English draft).
   "v4.report.updateWhat",
   // The wave-2 checks (4 Nov): a public dig's period line without the map's "you can still finish your report". The owner's

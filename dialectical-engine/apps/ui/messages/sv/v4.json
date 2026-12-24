@@ -766,7 +766,7 @@
   "v4.nest.tooDeep": "Det här skulle gå djupare än 10 nivåer, så det startades inte. Ingenting togs från din kvot.",
   "v4.nest.picksOnePath": "Dina val ligger på olika spår, så den här fördjupningen startades inte. En fördjupning kombinerar val från ett enda spår. Ingenting togs från din kvot.",
   "v4.nest.freePicksMax": "Med det kostnadsfria abonnemanget kombinerar en fördjupning upp till {count} val, så den här fördjupningen startades inte. Ingenting togs från din kvot.",
-  "v4.nest.publicQuestionNotYet": "I en offentlig debatt tar en fördjupning under huvudfrågan ett kort i taget, och bara ett kort som sidan visar, så den här fördjupningen startades inte. Ingenting togs från din kvot.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Någon fördjupar sig redan i det här kortet i den offentliga debatten, så den här fördjupningen startades inte. Ingenting togs från din kvot.",
   "v4.nest.publicCardDug": "Det här kortet har redan fördjupats, och spåret som det gav finns på debattens offentliga sida: fördjupa dig i det spåret där. Ingenting togs från din kvot.",
   "v4.digPage.lookedInto": "Den här fördjupningen undersökte: {picks}",

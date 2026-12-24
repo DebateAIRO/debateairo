@@ -786,7 +786,7 @@
   "v4.nest.tooDeep": "Tai būtų giliau nei 10 lygių, todėl nebuvo pradėta. Iš jūsų kvotos nieko nepanaudota.",
   "v4.nest.picksOnePath": "Jūsų pasirinkimai yra skirtingose kryptyse, todėl šis gilinimasis nebuvo pradėtas. Viename gilinimesi galima sujungti pasirinkimus tik iš vienos krypties. Iš jūsų kvotos nieko nepanaudota.",
   "v4.nest.freePicksMax": "Nemokamame plane viename gilinimesi galima sujungti iki {count} pasirinkimų, todėl šis gilinimasis nebuvo pradėtas. Iš jūsų kvotos nieko nepanaudota.",
-  "v4.nest.publicQuestionNotYet": "Viešuose debatuose gilinimasis po pagrindiniu klausimu vienu metu apima tik vieną kortelę ir tik tokią, kurią rodo puslapis, todėl šis gilinimasis nebuvo pradėtas. Iš jūsų kvotos nieko nepanaudota.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Kažkas jau gilinasi į šią kortelę viešuose debatuose, todėl šis gilinimasis nebuvo pradėtas. Iš jūsų kvotos nieko nepanaudota.",
   "v4.nest.publicCardDug": "Į šią kortelę jau buvo pasigilinta, o iš to atsiradusi kryptis yra viešame debatų puslapyje: gilinkitės į tą kryptį ten. Iš jūsų kvotos nieko nepanaudota.",
   "v4.digPage.lookedInto": "Šiame gilinimesi nagrinėta: {picks}",
