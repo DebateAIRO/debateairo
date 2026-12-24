@@ -7,9 +7,10 @@ import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 
 /*
  * The words of a linked path, under the paths it was made of, so the person can compare them: the button that asks an AI to
- * write them (with what it costs, before the press), the wait, the AI's words in two boxes the person may change, the note
- * once the linked paths are not the ones the words were written for, and what to do when no words came. The words are the
- * plan's; nothing is asked or kept from here.
+ * write them (with what it costs, before the press; no cost is named where the words are here already), the wait, the AI's words
+ * in two boxes the person may change, whose words they are (one line: the AI's, or changed by the person), the note once the
+ * linked paths are not the ones the words were written for, and what to do when no words came. The words are the plan's;
+ * nothing is asked or kept from here.
  */
 
 export type V4JoinedTextProps = Readonly<{
@@ -18,6 +19,8 @@ export type V4JoinedTextProps = Readonly<{
   words: JoinedPathWords;
   /** How many paths are linked. */
   count: number;
+  /** Asking an AI for the words counts: they are not here yet, nor on their way. */
+  counts: boolean;
   catalog: MessageCatalog;
   locale: string;
   /** Out of reach while the person chooses a path to link. */
@@ -51,14 +54,18 @@ function useOwnHeight(value: string): RefObject<HTMLTextAreaElement | null> {
   return box;
 }
 
-function WrittenWords({ pathKey, words, catalog, empty, act }: Readonly<{
-  pathKey: string; words: Extract<JoinedPathWords, { state: "WRITTEN" }>; catalog: MessageCatalog; empty: V4JoinedTextProps["empty"]; act: V4JoinedTextProps["act"];
+function WrittenWords({ pathKey, words, counts, catalog, empty, act }: Readonly<{
+  pathKey: string; counts: boolean; words: Extract<JoinedPathWords, { state: "WRITTEN" }>; catalog: MessageCatalog; empty: V4JoinedTextProps["empty"]; act: V4JoinedTextProps["act"];
 }>) {
   const id = useId();
   const title = useOwnHeight(words.title);
   const question = useOwnHeight(words.question);
   const missing = empty !== null && (empty === "TITLE" ? words.title : words.question).trim() === "" ? empty : null;
-  const ai = words.by === "AI" ? "true" : undefined;
+  // Words the person kept without changing a letter are still the AI's text: "Changed by you." is said only of words they changed.
+  const ai = words.asAiWrote ? "true" : undefined;
+  // What the press does, said before it: that it counts, that the person's words are replaced, both in one line, or nothing.
+  const theirs = words.by === "PERSON";
+  const before = counts ? theirs ? "v4.pick.againReplaces" : "v4.pick.counts" : theirs ? "v4.pick.replaces" : null;
   const typed = (next: Readonly<{ title?: string; question?: string }>): void =>
     act({ type: "SET_JOINED_WORDS", key: pathKey, title: next.title ?? words.title, question: next.question ?? words.question });
   // A title is one line, however many it wraps to.
@@ -66,13 +73,13 @@ function WrittenWords({ pathKey, words, catalog, empty, act }: Readonly<{
   return (
     <>
       <h3>{t(catalog, "v4.pick.joined")}</h3>
-      {words.hasAiWords && words.changed === null ? <p>{t(catalog, "v4.pick.byAi")}</p> : null}
+      {words.asAiWrote ? <p>{t(catalog, "v4.pick.byAi")}</p> : null}
       {words.changed === null ? null : (
         <div className="pk-old">
           {words.failed ? <p>{t(catalog, "v4.pick.failedKept")}</p> : null}
           <p>{changedLine(words.changed, catalog)}</p>
           <button type="button" className="btn pk-write" data-pick-act="again" onClick={() => act({ type: "WRITE_JOINED", key: pathKey })}><PenIcon />{t(catalog, "v4.pick.again")}</button>
-          <p>{t(catalog, words.by === "PERSON" ? "v4.pick.againReplaces" : "v4.pick.counts")}</p>
+          {before === null ? null : <p>{t(catalog, before)}</p>}
           <button type="button" className="btn quiet pk-quiet" data-pick-act="keep" onClick={() => act({ type: "KEEP_JOINED_WORDS", key: pathKey })}>{t(catalog, "v4.pick.keep")}</button>
         </div>
       )}
@@ -89,7 +96,7 @@ function WrittenWords({ pathKey, words, catalog, empty, act }: Readonly<{
         aria-invalid={missing === "QUESTION" ? true : undefined} aria-describedby={missing === "QUESTION" ? `${id}e` : undefined}
       />
       <p className="pk-err" id={`${id}e`} role="alert">{missing === null ? null : t(catalog, words.hasAiWords ? "v4.pick.empty" : "v4.start.refusal.EMPTY")}</p>
-      {words.by !== "PERSON" || !words.hasAiWords ? null : (
+      {words.asAiWrote || !words.hasAiWords ? null : (
         <div className="pk-mine">
           <span>{t(catalog, "v4.pick.byYou")}</span>
           <button type="button" className="btn quiet pk-quiet" data-pick-act="back" onClick={() => act({ type: "BACK_TO_AI_WORDS", key: pathKey })}>{t(catalog, "v4.pick.back")}</button>
@@ -107,7 +114,7 @@ const PenIcon = () => (
 
 /** The joined path's box: a group of its own that takes the focus when its words are asked, land or are given back. */
 export function V4JoinedText(props: V4JoinedTextProps) {
-  const { pathKey, words, count, catalog, locale, inert, act } = props;
+  const { pathKey, words, count, counts, catalog, locale, inert, act } = props;
   const write = (label: string) => (
     <button type="button" className="btn pk-write" data-pick-act="write" onClick={() => act({ type: "WRITE_JOINED", key: pathKey })}><PenIcon />{t(catalog, label)}</button>
   );
@@ -116,7 +123,7 @@ export function V4JoinedText(props: V4JoinedTextProps) {
   if (words.state === "WRITING") classes.push("pk-join--wait");
   return (
     <div className={classes.join(" ")} role="group" tabIndex={-1} aria-label={t(catalog, "v4.pick.joined")} data-pick-join={words.state} inert={inert}>
-      {words.state === "NONE" ? <>{write("v4.pick.write")}<p>{t(catalog, "v4.pick.writeCost")}</p></> : null}
+      {words.state === "NONE" ? <>{write("v4.pick.write")}{counts ? <p>{t(catalog, "v4.pick.writeCost")}</p> : null}</> : null}
       {words.state === "WRITING" ? (
         <>
           <p>{tPlural(catalog, "v4.pick.writing", count, locale)}</p>
@@ -127,11 +134,11 @@ export function V4JoinedText(props: V4JoinedTextProps) {
         <>
           <p>{t(catalog, "v4.pick.failed")}</p>
           {write("v4.pick.tryAgain")}
-          <p>{t(catalog, "v4.pick.counts")}</p>
+          {counts ? <p>{t(catalog, "v4.pick.counts")}</p> : null}
           <button type="button" className="btn quiet pk-quiet" data-pick-act="self" onClick={() => act({ type: "WRITE_MYSELF", key: pathKey })}>{t(catalog, "v4.pick.self")}</button>
         </>
       ) : null}
-      {words.state === "WRITTEN" ? <WrittenWords pathKey={pathKey} words={words} catalog={catalog} empty={props.empty} act={act} /> : null}
+      {words.state === "WRITTEN" ? <WrittenWords pathKey={pathKey} words={words} counts={counts} catalog={catalog} empty={props.empty} act={act} /> : null}
     </div>
   );
 }

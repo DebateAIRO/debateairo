@@ -4,6 +4,7 @@ import {
   type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigCheckedPoint, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StartPaths, type StoryFate
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { throughSignIn } from "../signInAgain.js";
 import { t, type MessageCatalog } from "../i18n/translate.js";
 import { digLanguageOf, digQuestion } from "./askText.js";
 import { publicDigCauseKey, publicDigRefusalCauseOf } from "./digPageChange.js";
@@ -448,7 +449,7 @@ export async function pressPublicReport(publicRef: string, input: Readonly<{ cat
   const { catalog, room, locale } = input;
   const refused = (key: string): PublicReportPress => ({ kind: "REFUSED", message: t(catalog, key) });
   try {
-    const answer = await client.writePublicReport(publicRef);
+    const answer = await throughSignIn(async () => client.writePublicReport(publicRef));
     if ("state" in answer) return { kind: "WRITING", version: answer.report_version };
     switch (answer.error) {
       case "PUBLIC_DEBATE_ONGOING": return refused("v4.public.report.ongoing");

@@ -2596,28 +2596,51 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0281_public_debate_result.sql",
   "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)", "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"]
 },
-// 0288: several cards of a public debate in one dig: Start's hold, its join and its release, on the API's request login inside the
+// 0282: the counts of each minute behind the team's "right now" page. The writer's functions and the alarm emails' read on the
+// cross-account marker (the API's system login), the read's body to the staff owner its door runs as, the door to the API's billing
+// role; the five tables are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0282_right_now_counts.sql",
+  "grants": ["EXECUTE ON FUNCTION core.right_now_measure(timestamptz,jsonb,text,timestamptz,integer)",
+    "EXECUTE ON FUNCTION core.right_now_usual(timestamptz,jsonb,integer)",
+    "EXECUTE ON FUNCTION core.right_now_record(timestamptz,jsonb)",
+    "EXECUTE ON FUNCTION core.right_now_mail_step(text,text,text,date,timestamptz)",
+    "EXECUTE ON FUNCTION core.right_now_retire(timestamptz)",
+    "EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"]
+},
+{
+  "roleName": "debateai_staff_security_owner",
+  "source": "migrations/0282_right_now_counts.sql",
+  "grants": ["EXECUTE ON FUNCTION core.right_now_read_internal(timestamptz,timestamptz)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0282_right_now_counts.sql",
+  "grants": ["EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"]
+},
+// 0294: several cards of a public debate in one dig: Start's hold, its join and its release, on the API's request login inside the
 // person's own request, as 0147's join; which cards are being dug, on the public page's own login; their mark on the system login alone;
 // the other cards of a person's own digs, on the export worker.
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0288_linked_public_cards.sql",
+  "source": "migrations/0294_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[])",
     "EXECUTE ON FUNCTION identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid)"]
 },
 {
   "roleName": "debateai_runtime",
-  "source": "migrations/0288_linked_public_cards.sql",
+  "source": "migrations/0294_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_public_cards(uuid)"]
 },
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0288_linked_public_cards.sql",
+  "source": "migrations/0294_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[])"]
 },
 {
   "roleName": "debateai_data_export_worker",
-  "source": "migrations/0288_linked_public_cards.sql",
+  "source": "migrations/0294_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid)"]
 }
 ]);
@@ -4607,8 +4630,27 @@ it("discloses exactly 0281's grants and takes none back: the public page's resul
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0288's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark to the marker, the export's read to its worker", async () => {
-  const SOURCE = "migrations/0288_linked_public_cards.sql";
+it("discloses exactly 0282's grants and takes none back: the counts' writer to the cross-account marker, the read's body to the staff owner, the door to the billing role, no table to any login", async () => {
+  const SOURCE = "migrations/0282_right_now_counts.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  // Seven functions, the read's body to two; every grant is one line and none is on a table.
+  expect(actual).toHaveLength(8);
+  expect([...sql.matchAll(/^\s*GRANT\b/gmu)]).toHaveLength(8);
+  expect(actual.every((statement) => statement.startsWith("GRANT EXECUTE ON FUNCTION "))).toBe(true);
+  // What it closes is its own new objects, never a grant an earlier step made.
+  for (const [, objects] of sql.matchAll(/^REVOKE ALL ON (?:FUNCTION )?([\s\S]*?)\n {2}FROM /gmu)) {
+    expect([...objects!.matchAll(/\b(?:core|staff|ledger|identity|billing)\.(\w+)/gu)].filter(([, name]) => !name!.includes("right_now"))).toEqual([]);
+  }
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0294's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark to the marker, the export's read to its worker", async () => {
+  const SOURCE = "migrations/0294_linked_public_cards.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();

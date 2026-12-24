@@ -375,8 +375,10 @@ describe("Task 91b: the practice composes the step before Start as main.ts does 
       expect(flat(source)).toContain("settingsFor: (version) => admissionCache.admissionSettingsFor(version),");
       expect(flat(source)).toContain("record: (entry) => recordPreStartCharge(pool, entry),");
       expect(flat(source)).toContain("previewTargetChargePrice(previewGate !== undefined, target, providerTargetPrice(target))");
-      expect(flat(source)).toContain("createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets })");
     }
+    // The server's own goes through the guard on a person's calls; the practice, one operator's run, straight through the guarded fetch.
+    expect(flat(API_MAIN)).toContain("createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets })");
+    expect(flat(PRACTICE_ASK)).toContain("createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets })");
     const handedOut = flat(PRACTICE_ASK).slice(flat(PRACTICE_ASK).lastIndexOf("return Object.freeze({ application,"));
     expect(handedOut).toMatch(/\bstartStep\b/u);
     expect(handedOut).toMatch(/\bstartStepKey\b/u);

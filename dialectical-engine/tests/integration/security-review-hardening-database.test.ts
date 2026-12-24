@@ -2177,7 +2177,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.confirm_account_age_with_audit(uuid,uuid,boolean,smallint,text,text,timestamp with time zone,jsonb)",
     "identity.continue_paused_run_in_release(uuid,uuid,text,bigint)", "identity.join_investigation_nested(uuid,uuid,uuid,text[],text)",
     "identity.join_public_tree(uuid,uuid,uuid,uuid,text)", "identity.open_investigation(uuid,uuid)",
-    // 0288: Start's hold of the cards a public dig is about, the dig's join with every one of them, and the release of a hold no run came of;
+    // 0294: Start's hold of the cards a public dig is about, the dig's join with every one of them, and the release of a hold no run came of;
     // each asks identity.request_owner_matches before anything else, as 0147's join does.
     "identity.hold_public_cards(uuid,uuid,uuid,text[])", "identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "identity.release_public_cards(uuid,uuid)",
     "identity.open_public_flag(uuid,uuid,uuid,jsonb,integer,integer,integer)", "identity.open_public_report(uuid,uuid,uuid,boolean)",
@@ -2440,6 +2440,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0268: the AI turns skipped because our own code failed on them, for the Owner or a member given "may read AI work"; gated as 0257's
     // list is, through staff.ai_work_access_internal.
     "staff.read_skipped_turns(jsonb,text,integer,boolean)",
+    // 0282: the counts behind the team's page of what is going on now, for any current member of the team; gated by the staff context and
+    // session token it is handed through 0087's staff.read_current_context, before and after its read. It returns counts, shares, closed
+    // codes, moments and the names of companies and AIs: no person, no question, no debate's id and no amount.
+    "staff.read_right_now(jsonb,text,timestamp with time zone)",
     // 0245: a team member's note asking for the hour of unlocked team tools, and what the page shows, gated by the staff context and
     // session token they are handed through 0087's staff.read_current_context, as staff.require_http_authority is.
     "staff.request_tools_unlock(jsonb,text)", "staff.read_tools_unlock(jsonb,text)",
@@ -2505,7 +2509,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
     "identity.read_public_card_state(uuid,text)",
-    // 0288: which of a public debate's cards are being dug and which one path is made of; card references alone, no run, account or text.
+    // 0294: which of a public debate's cards are being dug and which one path is made of; card references alone, no run, account or text.
     "identity.read_public_cards(uuid)",
     "identity.run_release_now(uuid)", "identity.run_settings_version_now(uuid)", "register.read_active_settings_version()",
     "register.read_passed_settings_versions(text)", "register.read_support_configuration_status()", "register.settings_version_passed(text,bigint)",

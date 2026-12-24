@@ -1,5 +1,5 @@
--- 0288 · Several cards of a public debate in one dig, and which cards are being dug (migrations/lineage/README.md "Several cards of a
--- public debate in one dig, and which cards are being dug (0288)").
+-- 0294 · Several cards of a public debate in one dig, and which cards are being dug (migrations/lineage/README.md "Several cards of a
+-- public debate in one dig, and which cards are being dug (0294)").
 --
 -- Plain words. On a public debate a dig on a card under the main question adds one path, named after its card (0202). From this step one
 -- dig may be made of two to four such cards that a person linked: it adds ONE path, named after the first of them, and the others are

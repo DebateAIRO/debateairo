@@ -215,7 +215,6 @@ const stepOneJust = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarJust");
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const note = (): HTMLElement | null => host!.querySelector<HTMLElement>(".v4Undo");
 const noteText = (): string => note()?.querySelector(".v4UndoText")?.textContent ?? "";
 const undoButton = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4Undo .v4UndoBtn");
@@ -266,12 +265,6 @@ async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await settle();
-}
-
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
-  await click(remove!);
 }
 
 /** Less motion asked: the page's moves are instant and take the 1-second highlight. */

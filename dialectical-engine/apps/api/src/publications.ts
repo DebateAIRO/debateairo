@@ -611,7 +611,7 @@ export type PublicPageReader = Readonly<{
   readReports(publicationRef: string): Promise<readonly PublicReportCopyRead[]>;
   /** Migration 0206: the outcome of each report the page shows (its reservation). Absent, or a read that fails: the reports read as their copies say. */
   readReportOutcomes?(publicationRef: string): Promise<readonly PublicReportOutcomeRead[]>;
-  /** Migration 0288: which cards are being dug, and which rows a dig of several wrote. Read with the page's copies: one that fails is a page not read. Absent: none. */
+  /** Migration 0294: which cards are being dug, and which rows a dig of several wrote. Read with the page's copies: one that fails is a page not read. Absent: none. */
   readCards?(publicationRef: string): Promise<PublicCardsRead | null>;
   /** Decision 33: what the review changed. Null: not public now. */
   readOverlay?(publicationRef: string): Promise<PublicReviewOverlay | null>;
@@ -947,6 +947,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return "CHECK_UNAVAILABLE";
     }
+    // Deleted while it was checked.
+    if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return "NOT_WAITING";
     this.#afterCheck(input.runId, staged, checked, "TRY");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       await input.store.refuse(input.runId);
@@ -1056,6 +1058,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable;
     }
+    // Deleted while it was checked.
+    if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return ended;
     this.#afterCheck(input.runId, staged, checked, "WAIT");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") return Object.freeze({ kind: "REFUSED" as const, statement: checked.statement });
     if (checked.outcome !== "ALLOW") return unavailable;
@@ -1394,6 +1398,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
       logCheckFailed(input.source.requestId, storyReadDiagnostic(error));
       return unavailable();
     }
+    // Deleted while it was checked.
+    if (checked.outcome === "UNAVAILABLE" && checked.debate_gone === true) return null;
     this.#afterCheck(input.runId, staged, checked, "TRY");
     if (checked.outcome === "BLOCK" || checked.outcome === "UNSURE") {
       return Object.freeze({ state: "REFUSED" as const, statement: checked.statement });

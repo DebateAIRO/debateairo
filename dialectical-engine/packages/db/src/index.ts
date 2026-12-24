@@ -81,6 +81,7 @@ export * from "./tools-unlock.js";
 export * from "./failed-task-door.js";
 // Team alarms as rows (0258): the background writer each process installs, the 90 days' retirement and the Team page's read.
 export * from "./team-alarm-rows.js";
+export * from "./right-now-rows.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";
 export { SPEND_WAIVER_REASONS, recordSpendWaiver, type SpendWaiverReason } from "./spend-waiver.js";
 export {
@@ -1072,6 +1073,19 @@ export async function assertPrivateContentLive(
   if (result.rows[0]?.live !== true) {
     throw new TypedDomainError("PRIVATE_CONTENT_ERASED", "Private content is no longer available");
   }
+}
+
+/**
+ * Whether a debate or a dig still has its private content, asked before its text is sent to an AI: false once its person deleted it, the
+ * end-of-debate check removed it or its account is not active any more. A debate from before encryption has nothing that could be destroyed.
+ */
+export async function privateContentStays(pool: Pick<Pool, "query">, runId: string): Promise<boolean> {
+  const result = await pool.query<{ stays: boolean }>(
+    `SELECT core.run_private_content_is_live($1)
+       OR EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = $1 AND run.content_encryption_version IS DISTINCT FROM 1) AS stays`,
+    [runId]
+  );
+  return result.rows[0]?.stays === true;
 }
 
 export function encryptLeasedContentForRun(

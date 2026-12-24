@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 
 /** A mark is a digest of rows, compared as a whole. It says THAT something moved, never what. */
 export type LivePublicMark = Readonly<{ publicationRef: string; state: "SHOWN" | "HELD"; mark: string;
-  /** 0288: which of its cards are being dug, a mark of its own: a page says it beside what the page's own mark covers. */
+  /** 0294: which of its cards are being dug, a mark of its own: a page says it beside what the page's own mark covers. */
   cards: string }>;
 export type LiveDebateMark = Readonly<{ ownerRef: string; runId: string; publicationRef: string | null; mark: string }>;
 export type LiveSession = Readonly<{ tokenHash: string; sessionId: string; userId: string; ownerRef: string; csrfTokenHash: string }>;
@@ -30,7 +30,7 @@ const joined = (names: readonly string[] = [], asked: string, keys: string): Rea
 };
 
 /**
- * The marks of 0276, with 0288's of a public page's cards, read across accounts, so on the API's system login only. One statement for each kind, however many are asked at once.
+ * The marks of 0276, with 0294's of a public page's cards, read across accounts, so on the API's system login only. One statement for each kind, however many are asked at once.
  */
 export class PostgresLiveMarksRepository {
   readonly #list: string;

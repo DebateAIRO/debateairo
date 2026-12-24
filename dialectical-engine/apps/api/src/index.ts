@@ -53,7 +53,7 @@ import {
 } from "./question-check/typed-texts.js";
 import { openQuestionTextsOfPage, ownSuggestionAsServed, type OpenQuestionTexts } from "./open-question-picks.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
-import { openPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
+import { openPurposeLinesOf, questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import { admitPublicDig, cardRefsOfDig, cardsOfDig, heldCardsOf, ownerPublicChangesOf, withoutCards, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
@@ -445,6 +445,8 @@ import type { MfaApplication } from "./mfa.js";
 import type { AuthSourceContext } from "@debateai/db";
 import { authenticatedSessionOf, sessionTokenHash, type AuthenticatedSession, type SessionApplication, type LoginResult } from "./sessions.js";
 import type { StaffCapability } from "@debateai/kernel";
+import { isAuthorityFault } from "./authority-fault.js";
+import { RIGHT_NOW_ROUTE } from "./staff/right-now.js";
 import { registerStaffRoutes, staffAuthorizationPolicyInventory, type StaffHttpApplication } from "./staff/routes.js";
 import { previewBuyerVerdict, type PreviewApprovedBuyers } from "./preview-approved-buyers.js";
 import { exactStaffCookie, exactStaffCsrfPair, STAFF_COOKIE_NAME, STAFF_CSRF_COOKIE_NAME, STAFF_CSRF_HEADER, streamAuthorizedEvents, type StaffAccessApplication, type StaffAuthentication } from "./staff/access.js";
@@ -1840,6 +1842,14 @@ function credentialRoutePolicy(route: AuthorizationRoute): ReturnType<typeof rou
 
 function canonicalRoute(method: string, url: string): string {
   return `${method.toUpperCase()} ${url.replace(/:([A-Za-z][A-Za-z0-9_]*)/g, "{$1}")}`;
+}
+
+/**
+ * The team's "Right now" page is opened while something fails, so on its read alone a check of who asks that could not be made is a 503,
+ * never the 401 or 403 of a session or a membership that is gone. Every other route answers both alike.
+ */
+function tellsFaults(request: FastifyRequest): boolean {
+  return canonicalRoute(request.method, request.routeOptions.url ?? "") === RIGHT_NOW_ROUTE;
 }
 
 export const SESSION_COOKIE_NAME = "__Host-debateai-session" as const;
@@ -3344,13 +3354,19 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         if (staffToken === null || options.staffAccess === undefined) {
           return reply.status(401).send({ error: "STAFF_AUTHORITY_INVALID" });
         }
-        const staffAuth = await options.staffAccess.authenticate(authenticated, staffToken);
-        if (staffAuth === null) return reply.status(401).send({ error: "STAFF_AUTHORITY_INVALID" });
+        const tells = tellsFaults(request);
+        let unchecked = false;
+        const staffAuth = await (tells ? options.staffAccess.authenticate(authenticated, staffToken, undefined, (error) => { unchecked = isAuthorityFault(error); })
+          : options.staffAccess.authenticate(authenticated, staffToken));
+        if (staffAuth === null) return unchecked ? reply.status(503).send({ error: "STAFF_UNAVAILABLE" }) : reply.status(401).send({ error: "STAFF_AUTHORITY_INVALID" });
         try {
           await options.staffAccess.assertCurrent(staffAuth);
           if (request.routeOptions.config.staffCapability !== undefined) await options.staffAccess.requireCapability(staffAuth, request.routeOptions.config.staffCapability);
         }
-        catch { return reply.status(403).send({ error: "STAFF_AUTHORITY_INVALID" }); }
+        catch (error) {
+          if (tells && isAuthorityFault(error)) return reply.status(503).send({ error: "STAFF_UNAVAILABLE" });
+          return reply.status(403).send({ error: "STAFF_AUTHORITY_INVALID" });
+        }
         if (MUTATING_METHODS.has(request.method)) {
           const csrf = exactStaffCsrfPair(request.headers[STAFF_CSRF_HEADER], exactStaffCookie(rawCookie, STAFF_CSRF_COOKIE_NAME));
           if (csrf === null || !await options.staffAccess.verifyCsrf(staffAuth, csrf)) return reply.status(403).send({ error: "CSRF_VALIDATION_FAILED" });
@@ -3370,11 +3386,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       try {
         if (options.sessions?.assertCurrent === undefined) throw new Error("SESSION_REQUIRED");
         await options.sessions.assertCurrent(request.authenticatedSession);
-      } catch { reply.code(401); return typeof payload === "string" ? JSON.stringify({error: "SESSION_REQUIRED"}) : {error: "SESSION_REQUIRED"}; }
+      } catch (error) {
+        const fault = tellsFaults(request) && isAuthorityFault(error), body = { error: fault ? "STAFF_UNAVAILABLE" : "SESSION_REQUIRED" };
+        reply.code(fault ? 503 : 401);
+        return typeof payload === "string" ? JSON.stringify(body) : body;
+      }
     }
     if (request.staffAuthentication === undefined) return payload;
     try { await options.staffAccess!.assertCurrent(request.staffAuthentication); }
-    catch { reply.code(401); return { error: "STAFF_AUTHORITY_INVALID" }; }
+    catch (error) {
+      if (tellsFaults(request) && isAuthorityFault(error)) { reply.code(503); return { error: "STAFF_UNAVAILABLE" }; }
+      reply.code(401); return { error: "STAFF_AUTHORITY_INVALID" };
+    }
     return payload;
   });
   // EU AI Act Art. 50(2): a successful body that carries AI-generated content says so in a header (./ai-generated.ts names
@@ -3392,15 +3415,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       try {
         if (options.sessions?.assertCurrent === undefined) throw new Error("SESSION_REQUIRED");
         await options.sessions.assertCurrent(request.authenticatedSession);
-      } catch { reply.code(401); return typeof payload === "string" ? JSON.stringify({error: "SESSION_REQUIRED"}) : {error: "SESSION_REQUIRED"}; }
+      } catch (error) {
+        const fault = tellsFaults(request) && isAuthorityFault(error), body = { error: fault ? "STAFF_UNAVAILABLE" : "SESSION_REQUIRED" };
+        reply.code(fault ? 503 : 401);
+        return typeof payload === "string" ? JSON.stringify(body) : body;
+      }
     }
     if (request.staffAuthentication === undefined) return payload;
     try {
       if (payload !== null && typeof payload === "object" && !Buffer.isBuffer(payload)) throw new Error("STAFF_AUTHORITY_INVALID");
       await options.staffAccess!.assertCurrent(request.staffAuthentication);
       return payload;
-    } catch {
-      reply.code(401); reply.header("content-type","application/json; charset=utf-8");
+    } catch (error) {
+      reply.header("content-type","application/json; charset=utf-8");
+      if (tellsFaults(request) && isAuthorityFault(error)) { reply.code(503); return JSON.stringify({error:"STAFF_UNAVAILABLE"}); }
+      reply.code(401);
       return JSON.stringify({error:"STAFF_AUTHORITY_INVALID"});
     }
   });
@@ -5641,9 +5670,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       })().catch(() => null);
       if (assumed !== null) ask = Object.freeze({ ...ask, purpose_lines: assumed });
     }
-    // Every text of the ask the person may have written: the question, the lines it does not say, and each answer's brief that says more than
-    // its answer. A dig on a public debate has all of them judged, so no text stored with it goes unread.
-    const wholeLine = wholeQuestionCheckText(ask.question_line, ask.purpose_lines);
+    const wholeLine = questionWithPurposeLines(ask.question_line, ask.purpose_lines);
+    // Every text of the ask the person may have written: that line, which says every answer, then each answer's brief it does not hold. A dig on
+    // a public debate has all of them judged, so no text stored with it goes unread.
+    const wholeText = wholeQuestionCheckText(wholeLine, ask.purpose_lines);
     // A dig on a public debate is judged text by text: what the person typed (each own view, each pick that is not a stored suggestion
     // word for word, each chosen path's words they wrote, and the dig's question line), apart from what they did not write (a suggestion
     // picked as it was, the debate's own question, the dug card's text), which the judge reads as context only (typedTextsOfPublicDig).
@@ -5703,7 +5733,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // A line that is a typed pick or path, whole, is that text's own judging; never a line of one on its own (the words sent decide nothing).
       const typedWords = provenTextsOf([...publicAdmission.picks.filter((pick, at) => !asStored(pick, at)).map((pick) => pick.text),
         ...(paths ?? []).flatMap((path) => path.ownWords)].map((text) => text.replace(/\s+/gu, " ").trim()));
-      const question = questionLineTypedPart({ questionLine: wholeLine, briefLines, proven, typedWords, framing: digFraming ?? shippedDigFraming(), hashOf: briefLineHash });
+      const question = questionLineTypedPart({ questionLine: wholeText, briefLines, proven, typedWords, framing: digFraming ?? shippedDigFraming(), hashOf: briefLineHash });
       questionRewritable = question.typed?.rewritable === true;
       const judged = typedTextsOfPublicDig({
         picks: publicAdmission.picks,
@@ -5728,9 +5758,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     })();
     const judgedTyped = held === null ? typed : null;
     // Nothing typed at all (a brief kept as it was, suggestions picked as they were): nothing of the person's to judge, so no call.
-    const checkedText = judgedTyped !== null ? (judgedTyped.forJudge.typed.length === 0 ? null : wholeLine)
+    const checkedText = judgedTyped !== null ? (judgedTyped.forJudge.typed.length === 0 ? null : wholeText)
       // Final review A1 (completion round): with no hand-over, a brief that says more than its answer is checked with the whole line.
-      : start === null ? wholeLine
+      : start === null ? wholeText
       : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
         startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
     const outcome = checkedText === null ? null

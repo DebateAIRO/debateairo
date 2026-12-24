@@ -185,7 +185,7 @@ const WORKER_FUNCTIONS = [
   "held_copy.read_data_export(uuid,uuid)",
   // How each round of a copy's dig ended, the owner's re-opens and the strays (0262): wired, into debates.json beside each dig (digs.ts).
   "held_copy.read_data_export_way_out(uuid,uuid)",
-  // The other cards of a dig made of several cards of a public debate (0288): wired, into debates.json beside its contribution (digs.ts).
+  // The other cards of a dig made of several cards of a public debate (0294): wired, into debates.json beside its contribution (digs.ts).
   "identity.read_data_export_linked_cards(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
   "identity.fail_data_export(uuid,uuid,text)",
