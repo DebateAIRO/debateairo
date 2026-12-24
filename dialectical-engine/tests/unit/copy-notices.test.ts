@@ -67,18 +67,6 @@ describe("the notices to people who keep a private copy", () => {
     expect(mail.text).not.toMatch(NEVER);
   });
 
-  it("in Romanian none of the nine lines is left in English, and each holds the placeholders of its English line", () => {
-    // The words are the owner's: this pins none of them.
-    const catalogue = (language: string) => JSON.parse(readFileSync(`packages/mail-templates/messages/${language}/mail.json`, "utf8")) as Record<string, string>;
-    const english = catalogue("en");
-    const romanian = catalogue("ro");
-    const keys = Object.keys(english).filter((key) => key.startsWith("mail.copyNotice."));
-    const placeholders = (line: string): string[] => (line.match(/\{[^{}]*\}/gu) ?? []).sort();
-    expect(keys).toHaveLength(9);
-    expect(keys.filter((key) => !romanian[key]?.trim() || romanian[key] === english[key])).toEqual([]);
-    for (const key of keys) expect(placeholders(romanian[key]!), key).toEqual(placeholders(english[key]!));
-  });
-
   it("the params are two links and the notice's one date or count: nothing else can reach a mail", () => {
     expect(Object.keys(copyNoticeParams({ kind: "COPY_CLOSED", deleteOn: "2027-01-12", hiddenCount: null }, LINKS)).sort()).toEqual(["copyUrl", "deleteOn", "termsUrl"]);
     expect(Object.keys(copyNoticeParams({ kind: "COPY_PART_CHANGED", deleteOn: null, hiddenCount: 3 }, LINKS)).sort()).toEqual(["copyUrl", "hiddenCount", "termsUrl"]);
@@ -124,6 +112,20 @@ describe("the notices to people who keep a private copy", () => {
     expect(main).toMatch(/const closedCopyErasure = environment\.PRIVATE_COPY_OFFERED === "true" \? closedCopyErasureOf\(erasurePool\) : null;/u);
     expect(main).toMatch(/if \(closedCopyErasure !== null\) \{ try \{ await closedCopyErasure\.run\(\);/u);
     expect(main.match(/closedCopyErasure\.run/gu)).toHaveLength(1);
+  });
+});
+
+describe("these mails in Romanian", () => {
+  it("no line of the private copy's mails, of the mails that a debate or a dig finished or cannot go on, or of the report mail's one-company fact is left in English, and each holds its English placeholders", () => {
+    // The words are the owner's: this pins none of them.
+    const catalogue = (language: string) => JSON.parse(readFileSync(`packages/mail-templates/messages/${language}/mail.json`, "utf8")) as Record<string, string>;
+    const english = catalogue("en");
+    const romanian = catalogue("ro");
+    const keys = Object.keys(english).filter((key) => /^mail\.(?:copyNotice|runFinished|runEnded)\./u.test(key) || key === "mail.reportReady.oneCompany");
+    const placeholders = (line: string): string[] => (line.match(/\{[^{}]*\}/gu) ?? []).sort();
+    expect(keys).toHaveLength(21);
+    expect(keys.filter((key) => !romanian[key]?.trim() || romanian[key] === english[key])).toEqual([]);
+    for (const key of keys) expect(placeholders(romanian[key]!), key).toEqual(placeholders(english[key]!));
   });
 });
 
