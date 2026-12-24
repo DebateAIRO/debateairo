@@ -129,6 +129,10 @@ import {
   AnswerUpdateWriterReplySchema,
   PathRewriteCheckerReplySchema,
   PathRewriteCheckerReplyV4Schema,
+  PathRewriteClimbEndGameCheckerReplySchema,
+  PathRewriteClimbEndGameReplySchema,
+  PathRewriteEndGameCheckerReplySchema,
+  PathRewriteEndGameReplySchema,
   PathRewriteReplySchema,
   PathRewriteReplyV4Schema,
   ReportAnswerCheckReplySchema,
@@ -633,9 +637,10 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   const site = key.replace(/:seat:(?:main|runnerUp)$/u, "");
   if (site.startsWith("PATH_REWRITE:SUGGEST:")) return webSuggestDigReplySchema;
   const rewrite = /^(?:PATH_REWRITE|PATH_CLIMB):(WRITER|CHECKER):/u.exec(site);
-  // A dig's own rewrite asks v4 (what it settled and left open), a climb's v3: either form is the step's.
-  if (rewrite !== null) return rewrite[1] === "WRITER" ? z.union([PathRewriteReplySchema, PathRewriteReplyV4Schema])
-    : z.union([PathRewriteCheckerReplySchema, PathRewriteCheckerReplyV4Schema]);
+  // A dig's own rewrite asks v4 (what it settled and left open), a climb's v3, and each has its form in items (the end game, stage 2): any is the step's.
+  if (rewrite !== null) return rewrite[1] === "WRITER"
+    ? z.union([PathRewriteReplySchema, PathRewriteReplyV4Schema, PathRewriteEndGameReplySchema, PathRewriteClimbEndGameReplySchema])
+    : z.union([PathRewriteCheckerReplySchema, PathRewriteCheckerReplyV4Schema, PathRewriteEndGameCheckerReplySchema, PathRewriteClimbEndGameCheckerReplySchema]);
   // V4 start step (Task 52): each path's answer so far, its writer's form and its checker's (the refs and the person's words are the call's).
   // The end game, stage 2: a result debate's writer also says what the path settles, and its checker may name those members; either form is the step's.
   const outcome = /^PATH_OUTCOME:(WRITER|CHECKER):/u.exec(site);

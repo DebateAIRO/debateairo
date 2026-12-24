@@ -98,6 +98,9 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "web.plan-dig.result.v1": "WEB_DIG_PLAN", "web.read-all.result.v1": "WEB_READ_ALL", "web.read-top.result.v1": "WEB_READ_TOP",
   "path.outcome.result.v1": "PATH_OUTCOME_WRITER", "path.outcome-check.result.v1": "PATH_OUTCOME_CHECKER",
   "path.outcome.end-game.v1": "PATH_OUTCOME_WRITER", "path.outcome-check.end-game.v1": "PATH_OUTCOME_CHECKER",
+  // The end game, stage 2: a path rewritten after a dig, or by the climb, in a debate that asked for a thing also says what it settles now.
+  "path-rewrite.writer.end-game.v1": "PATH_REWRITE_WRITER", "path-rewrite.checker.end-game.v1": "PATH_REWRITE_CHECKER",
+  "path-rewrite.climb-writer.end-game.v1": "PATH_REWRITE_WRITER", "path-rewrite.climb-checker.end-game.v1": "PATH_REWRITE_CHECKER",
   // The end game, stage 1: the writing's four calls, each its own kind (after a dig the writer and the repair also say what moved, which
   // the kind's default reads from the contract id); the story, the report's answers and its check keep today's forms.
   "end-game.write.v1": "END_GAME_WRITE", "end-game.write.after-dig.v1": "END_GAME_WRITE", "end-game.check.v1": "END_GAME_CHECK",
@@ -210,16 +213,25 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       return JSON.stringify({ suggestions: [{ side: "for", question: prose.question, why: prose.why, rests_on: [ref] }] });
     }
     case "PATH_REWRITE_WRITER": {
-      const path = JSON.parse(text("path") ?? "{}") as { points?: { ref: string }[] };
-      const digPaths = list<{ ref: string; points?: { ref: string }[] }>("dig_paths");
+      const path = JSON.parse(text("path") ?? "{}") as { points?: { ref: string }[]; items?: { item: string; disputed: boolean; other: string | null }[] };
+      const digPaths = list<{ ref: string; points?: { ref: string; on?: string; side?: string }[] }>("dig_paths");
       const refs = [...(path.points ?? []), ...digPaths.flatMap((digPath) => digPath.points ?? [])].map((point) => point.ref);
       const personWords = list<{ marked: string }>("picks").some((pick) => pick.marked !== "AI_SUGGESTION");
+      // A rewrite in items gives again every item the path held, as it was (none given: the ones an answer so far settles), and says why it
+      // took none of the objections that stand directly on a path of the dig; the other forms have no such members.
+      const kept = path.items ?? [];
+      const settles = !/^path-rewrite\.(?:climb-)?writer\.end-game\./u.test(contractId) ? {} : {
+        ...settlesOfLines(prose.outcomeSettled.split("\n")),
+        ...(kept.length === 0 ? {} : { items: kept.map(({ item, disputed, other }) => ({ item, rests_on: [], disputed, other })) }),
+        not_taken: digPaths.flatMap((digPath) => (digPath.points ?? []).filter((point) => point.on === digPath.ref && point.side === "against"))
+          .map((point) => ({ point: point.ref, what: prose.outcomeNotTaken, why: prose.outcomeNotTakenWhy, path: null })) };
       // v4: nothing settled and nothing left open, as a dig that found nothing new says.
       return JSON.stringify({ line: prose.line, summary: prose.summary,
         what_changed: [{ text: prose.changed, rests_on: [refs[0] ?? "P1"] }], fate: "HELD_UP",
         view: personWords ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.view } : null,
         dig_paths: digPaths.map((digPath) => ({ position_ref: digPath.ref, line: prose.line, fate: "HELD_UP" })),
-        ...(contractId === "path-rewrite.writer.v4" || contractId === "path-rewrite.writer.v5" ? { settled: "", still_open: null } : {}) });
+        ...settles,
+        ...(["path-rewrite.writer.v4", "path-rewrite.writer.v5", "path-rewrite.writer.end-game.v1"].includes(contractId) ? { settled: "", still_open: null } : {}) });
     }
     case "PATH_REWRITE_CHECKER": return JSON.stringify(satisfied);
     // A main-answer update's own writer (answer-update v1) also says what moved; nothing settled or left open.

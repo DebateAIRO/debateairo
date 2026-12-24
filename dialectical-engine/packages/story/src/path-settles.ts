@@ -55,8 +55,12 @@ export type PathSettlesReplyCode = typeof PATH_SETTLES_REPLY_ISSUES[keyof typeof
 /** An issue as zod writes one; `message` is a code above, or plain words for a limit the form's schema cannot see (a refusal of the form). */
 export type PathSettlesIssue = Readonly<{ code: "custom"; path: readonly (string | number)[]; message: string }>;
 
-/** What the members are checked against: the refs of the points the material kept, each with its id, and the ids of the other paths. */
-export type PathSettlesIndex = Readonly<{ refs: ReadonlyMap<string, string>; otherPaths: ReadonlySet<string> }>;
+/**
+ * What the members are checked against: the refs of the points the material kept, each with its id, and the ids of the other paths.
+ * `notTaken`: the refs a refusal may name, where they are fewer (after a dig an item may rest on a point of the path or of the dig, and only
+ * the dig's are asked about); absent, every ref.
+ */
+export type PathSettlesIndex = Readonly<{ refs: ReadonlyMap<string, string>; notTaken?: ReadonlySet<string>; otherPaths: ReadonlySet<string> }>;
 
 /**
  * Code's checks of an accepted form, in the members' order. The two sizes come last and only for a reply right in every other way, since they
@@ -71,8 +75,9 @@ export function pathSettlesIssues(draft: PathSettlesDraft, index: PathSettlesInd
     if (!one.disputed && one.other !== null) found(PATH_SETTLES_REPLY_ISSUES.otherWithoutDispute, "items", at, "other");
   });
   const taken = new Set(draft.items.flatMap((one) => one.rests_on));
+  const refusable: Readonly<{ has: (ref: string) => boolean }> = index.notTaken ?? index.refs;
   draft.not_taken.forEach((one, at) => {
-    if (!index.refs.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.unknownRef, "not_taken", at, "point");
+    if (!refusable.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.unknownRef, "not_taken", at, "point");
     else if (taken.has(one.point)) found(PATH_SETTLES_REPLY_ISSUES.pointNamedTwice, "not_taken", at, "point");
     if (one.path !== null && !index.otherPaths.has(one.path)) found(PATH_SETTLES_REPLY_ISSUES.unknownPath, "not_taken", at, "path");
   });
@@ -147,6 +152,11 @@ export function objectionLeftOutProblem(refs: readonly string[]): string {
   return "The earlier answer leaves out an objection or fix: every point in the points field that speaks directly against the path's answer is "
     + "named either in the rests_on of an item or in not_taken, with one line saying why. Left out: " + `${refs.join(", ")}.`;
 }
+/** L37, approved 23 December 2026: the same for a path rewritten after a dig, whose material has the dig's paths and no points field. */
+export function rewriteObjectionLeftOutProblem(refs: readonly string[]): string {
+  return "The earlier answer leaves out an objection or fix: every point in dig_paths that speaks directly against the dig path it stands on is "
+    + "named either in the rests_on of an item or in not_taken, with one line saying why. Left out: " + `${refs.join(", ")}.`;
+}
 
 /** `parts` with `added` put in right before (or after) the one part `marks` picks; a typed refusal when the sealed text holds none or two. */
 function putIn(parts: readonly string[], marks: (part: string) => boolean, added: readonly string[], side: "BEFORE" | "AFTER"): readonly string[] {
@@ -159,9 +169,11 @@ function putIn(parts: readonly string[], marks: (part: string) => boolean, added
 
 /**
  * A writer's contract, under a new id, that also asks what the path settles: H′ as its own paragraph right before the paragraph that starts with
- * `before`, the form's three members right after its line `member`, and what they mean right after its sentence `after`.
+ * `before`, the form's three members right after its line `member`, and what they mean right after its sentence `after`. `form`: the members
+ * and their meaning as another material needs them said; absent, L21's.
  */
-export function withPathSettles(contract: PromptContract, id: string, anchor: Readonly<{ before: string; member: string; after: string }>): PromptContract {
+export function withPathSettles(contract: PromptContract, id: string, anchor: Readonly<{ before: string; member: string; after: string }>,
+  form: Readonly<{ members: readonly string[]; text: string }> = { members: PATH_SETTLES_FORM_MEMBERS, text: PATH_SETTLES_FORM_TEXT }): PromptContract {
   const [ahead, behind, more] = contract.answerForm.split(anchor.after);
   if (ahead === undefined || behind === undefined || more !== undefined) {
     throw new TypedDomainError("PATH_OUTCOME_RESULT_ANCHOR_MOVED", "The sealed wording no longer holds its anchor exactly once");
@@ -169,8 +181,8 @@ export function withPathSettles(contract: PromptContract, id: string, anchor: Re
   return Object.freeze({
     contractId: id,
     instruction: putIn(contract.instruction.split("\n\n"), (paragraph) => paragraph.startsWith(anchor.before), [PATH_SETTLES_PARAGRAPH], "BEFORE").join("\n\n"),
-    answerForm: putIn(`${ahead}${anchor.after} ${PATH_SETTLES_FORM_TEXT}${behind}`.split("\n"), (line) => line === anchor.member,
-      PATH_SETTLES_FORM_MEMBERS, "AFTER").join("\n")
+    answerForm: putIn(`${ahead}${anchor.after} ${form.text}${behind}`.split("\n"), (line) => line === anchor.member,
+      form.members, "AFTER").join("\n")
   });
 }
 /** A checker's instruction with L22 as one more line of its list, right before the line that starts with `before`. */
