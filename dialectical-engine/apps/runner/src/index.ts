@@ -363,7 +363,7 @@ import {
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { publicDigWish } from "./public-dig-wish.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
-import { answerLegOf, answerRoleOfRun, judgesWantedOf, type JudgesWanted, type RunAnswerRole } from "./result-debate.js";
+import { answerLegOf, answerRoleOfRun, gapWantedOf, judgesWantedOf, type JudgesWanted, type RunAnswerRole } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
@@ -8618,6 +8618,8 @@ export class WalkingSkeletonRunner {
         log: (event, detail) => { console.warn(JSON.stringify({ ...detail, kind: "DEBATEAI_ANSWER_ROLE", event, runId: run.runId })); } });
       resultDebate = answerRole?.role === "FIRST";
       judgesWanted = judgesWantedOf(answerRole, lengthGuidance !== null);
+      // Task 23: what the gap round reads beside the question; a first debate's alone, never a dig's.
+      const gapWanted = gapWantedOf(answerRole);
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */
@@ -8751,7 +8753,7 @@ export class WalkingSkeletonRunner {
         let asked: Awaited<ReturnType<typeof mapRunPathGapRounds>>;
         try {
           asked = await mapRunPathGapRounds({ questionLine: pathsQuestionLine, languageName: run.argumentLanguageName,
-            languageTag: run.argumentLanguageTag, readingLevel,
+            languageTag: run.argumentLanguageTag, readingLevel, ...gapWanted,
             paths: plannerPaths.map((path) => ({ pathId: path.pathId, title: path.title, question: path.question, viewpoints: pathConsiderationsOf(path) })),
             alreadyRaised: gapAlreadyRaised(set), rounds: pathsShape.gapRounds, seats: mapSeats, caller: gapCaller });
         } catch (error) {

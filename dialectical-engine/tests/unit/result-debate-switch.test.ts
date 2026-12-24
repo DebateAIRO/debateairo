@@ -15,7 +15,7 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
-import { DIG_RUN_ASK_CONTRACT_MEMBER, answerLegOf, answerRoleOfRun, digRunOfAskContract, judgesWantedOf, resultDebateOf } from "../../apps/runner/src/result-debate.js";
+import { DIG_RUN_ASK_CONTRACT_MEMBER, answerLegOf, answerRoleOfRun, digRunOfAskContract, gapWantedOf, judgesWantedOf, resultDebateOf } from "../../apps/runner/src/result-debate.js";
 import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
 import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import type { PurposeLines } from "@debateai/contract";
@@ -72,6 +72,22 @@ describe("judgesWantedOf: what the judges of a run read beside the question", ()
     expect(sliceOf("new PanelPathJudge(member.provider).assessPath({", "nodes,")).toContain("...judgesWanted,");
     // The catch-up review, a tool with no run to read a wish from, stays as it is.
     expect(sliceOf("attempt: (maxAttempts) => reviewer.review({", "statement:")).not.toContain("judgesWanted");
+  });
+});
+
+describe("gapWantedOf: what the round that looks for missing paths reads beside the question", () => {
+  it("a first debate's wish as it is; a dig that works for an answer never gives its own, and neither does a run without a role", () => {
+    expect(gapWantedOf({ role: "FIRST", wanted: "A full recipe." })).toEqual({ wanted: "A full recipe." });
+    expect(gapWantedOf({ role: "DIG", wanted: "A full recipe." })).toEqual({});
+    expect(gapWantedOf(null)).toEqual({});
+  });
+
+  it("the runner settles it once, where the role is read, and hands it to its one gap round", () => {
+    expect(RUNNER.split("gapWantedOf(")).toHaveLength(2);
+    expect(RUNNER).toContain("const gapWanted = gapWantedOf(answerRole);");
+    expect(RUNNER.indexOf("const gapWanted = gapWantedOf(")).toBeGreaterThan(RUNNER.indexOf("answerRole = await answerRoleOfRun({"));
+    expect(RUNNER.split("...gapWanted,")).toHaveLength(2);
+    expect(sliceOf("asked = await mapRunPathGapRounds({", "caller: gapCaller });")).toContain("...gapWanted,");
   });
 });
 

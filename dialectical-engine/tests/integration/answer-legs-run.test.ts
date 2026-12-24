@@ -1,13 +1,13 @@
 // tests/integration/answer-legs-run.test.ts: the end game, stage 2, Task 21, end to end. The arguing AIs of a debate that asks for a
 // thing are told which answer they test: on the answer itself, under a point against it, and under a point that defends it, with the
-// path's opening beside the last two; and since Task 22 its judges (the reviews, the single and the grouped panel) read what the person
-// asked for beside the question. The REAL runner composed as main.ts composes it on the preview, scripted gates, a migrated embedded
-// PostgreSQL, one encrypted owner (tests/support/paths-run-harness.ts). CI's integration job runs this file on every change
+// path's opening beside the last two; since Task 22 its judges (the reviews, the single and the grouped panel) read what the person
+// asked for beside the question; and since Task 23 the round that looks for missing paths does too, in a first debate only.
+// The REAL runner composed as main.ts composes it on the preview, scripted gates, a migrated embedded PostgreSQL, one encrypted owner (tests/support/paths-run-harness.ts). CI's integration job runs this file on every change
 // (tests/ci-integration-auth.txt). Every name, question and page is made up.
 import { createHash } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DebateShapeSettings, PurposeLines } from "@debateai/contract";
-import { migrate } from "@debateai/db";
+import { PostgresPathResultsRepository, migrate } from "@debateai/db";
 import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import { readPromptFrame, type ProviderCallRequest } from "@debateai/providers";
 import { ROLE_ROTATION_RULE, canonicalPromptFingerprint, type RotatedRoles } from "@debateai/scorecard";
@@ -27,9 +27,9 @@ vi.mock("node:crypto", async (importOriginal) => {
   return { ...actual, default: actual, randomUUID: randomUUIDWithFixedRunId(actual.randomUUID) };
 });
 
-/** The plan the runner argued, and the legs it added under the points that needed more, as it built them; and the leg a test breaks. */
+/** The plan the runner argued, and the legs it added under the points that needed more, as it built them; the leg a test breaks; and the wish it blanks. */
 const built = vi.hoisted(() => ({ plan: null as import("../../apps/runner/src/shape-plan.js").ShapePlan | null,
-  more: [] as readonly import("../../apps/runner/src/shape-plan.js").ShapeLeg[], parentAsked: null as number | null, breakUnder: null as number | null }));
+  more: [] as readonly import("../../apps/runner/src/shape-plan.js").ShapeLeg[], parentAsked: null as number | null, breakUnder: null as number | null, blankWish: false }));
 vi.mock("../../apps/runner/src/shape-plan.js", async (original) => {
   const real = await original<typeof import("../../apps/runner/src/shape-plan.js")>();
   return { ...real, buildShapePlan: (input: Parameters<typeof real.buildShapePlan>[0]) => (built.plan = real.buildShapePlan(input)),
@@ -40,7 +40,12 @@ vi.mock("../../apps/runner/src/result-debate.js", async (original) => {
   const real = await original<typeof import("../../apps/runner/src/result-debate.js")>();
   // The runner reads the parent's side and then this, in one step: the leg under `breakUnder` gets a word no instruction exists for.
   return { ...real, answerLegOf: (input: Parameters<typeof real.answerLegOf>[0]) =>
-    built.breakUnder !== null && built.parentAsked === built.breakUnder ? "SIDEWAYS" : real.answerLegOf(input) };
+    built.breakUnder !== null && built.parentAsked === built.breakUnder ? "SIDEWAYS" : real.answerLegOf(input),
+    // No stored line can be blank, so a test that wants a blank wish puts one in the role the runner read.
+    answerRoleOfRun: async (input: Parameters<typeof real.answerRoleOfRun>[0]) => {
+      const role = await real.answerRoleOfRun(input);
+      return built.blankWish && role !== null ? { ...role, wanted: "  \n" } : role;
+    } };
 });
 
 let database: TestDatabase;
@@ -120,6 +125,23 @@ const judgesAsked = (requests: readonly ProviderCallRequest[]): readonly JudgeCa
   return [{ form, site: request.callSiteKey, by: request.providerRef, contractId: frame.contractId, fields: Object.fromEntries(frame.fields.map((field) => [field.name, field.content])),
     stamp: request.contractHash, sent: JSON.stringify([form, canonicalPromptFingerprint(request.packet.messages), request.contractHash, request.modelRole, request.bound, request.guidedWords]) }];
 });
+/** One call of the round that looks for missing paths, as it was sent: everything of the request but the call's own random marks. */
+type GapCall = Readonly<{ site: string; contractId: string; fields: Readonly<Record<string, string>>; sent: string }>;
+const gapCallsOf = (requests: readonly ProviderCallRequest[]): readonly GapCall[] => requests.filter((request) => request.callSiteKey.startsWith("MAP:gap-paths:"))
+  .map((request) => {
+    const frame = readPromptFrame(request.packet);
+    return { site: request.callSiteKey, contractId: frame.contractId, fields: Object.fromEntries(frame.fields.map((field) => [field.name, field.content])),
+      sent: JSON.stringify([request.callSiteKey, request.providerRef, canonicalPromptFingerprint(request.packet.messages), request.contractHash, request.modelRole, request.bound, request.guidedWords]) };
+  });
+/** A paid first debate's two gap calls: told what the person asked for, right after the question. */
+function expectTheGapRoundTold(calls: readonly GapCall[], question: string) {
+  expect(calls.map((call) => [call.site, call.contractId])).toEqual([["MAP:gap-paths:1", "map.gap-paths.end-game.v1"], ["MAP:gap-paths:2", "map.gap-paths.end-game.v1"]]);
+  for (const call of calls) {
+    expect(Object.keys(call.fields).slice(0, 2), call.site).toEqual(["question_line", "wanted"]);
+    expect(call.fields.question_line, call.site).toContain(question);
+    expect(call.fields.wanted, call.site).toBe(BRIEF);
+  }
+}
 /** Each form's instruction that names the answer, and the stamp each form's calls have always carried. */
 const TOLD: Readonly<Record<JudgeForm, string>> = Object.freeze({ REVIEW: "judge.review.answer", SINGLE: "judge.panel.answer", GROUPED: "judge.panel.path.answer" });
 const STAMPS: Readonly<Record<JudgeForm, string>> = Object.freeze({ REVIEW: "contract:judge:busy-model", SINGLE: "contract:judge:busy-model", GROUPED: engineContractHash() });
@@ -188,7 +210,7 @@ async function debated(options: PathsDebateOptions) {
   const { debate } = await admittedPathsRun(harness, database.pool, options);
   const copy = await copyOf(debate, options);
   const result = await harness.completedRun(copy.composed, debate, copy.gates);
-  return { debate, result, legs: legsAsked(copy.sent), judges: judgesAsked(copy.sent), plan: built.plan!, more: built.more };
+  return { debate, result, legs: legsAsked(copy.sent), judges: judgesAsked(copy.sent), gaps: gapCallsOf(copy.sent), plan: built.plan!, more: built.more };
 }
 type Debated = Awaited<ReturnType<typeof debated>>;
 
@@ -239,6 +261,7 @@ describe("every round tests the answer itself (the end game, stage 2)", () => {
     // One review of every point, and its grades, one call each.
     expectTheJudgesTold(run.judges, run.debate.question, ["REVIEW", "SINGLE"]);
     expect(new Set(run.judges.filter((call) => call.form === "REVIEW").map((call) => call.site)).size).toBe(run.legs.size);
+    expectTheGapRoundTold(run.gaps, run.debate.question);
   }, 900_000);
 
   it("a dig in such a debate asks the same; a deeper round that stands on the opening itself tests the answer as a point does", async () => {
@@ -306,6 +329,36 @@ describe("every round tests the answer itself (the end game, stage 2)", () => {
     const { judges } = await debated(optionsOf(`answer-judges-${name.toLowerCase()}`, runNo, { ...over, ...GROUPED }));
     expect(judgedAs(judges)).toEqual(JUDGES_TODAY[name]);
   }, 900_000);
+
+  /**
+   * The gap rounds of every other debate, as they were sent before Task 23. "Dig into this" without a pick builds one path of its own and has
+   * gap rounds on a paid plan; one in a debate that asks for a thing works for the answer, and its gap round still says nothing of it.
+   */
+  const DIG_INTO_THIS = Object.freeze({ source: "RUN_BUILT", paths: 1 } as const);
+  it.each([["judgementRun", 16, {},
+      "3c66b97e94ddd8af4b57e97268a37cd949b9eeee8efa357a3e53673fc95a9a09"],
+    ["switchOffRun", 17, { purposeLines: RESULT_LINES },
+      "37eef66dd5c44d1aaac6dcaecb126d61004d088ea9c816063662a7dc6225e3b2"],
+    ["blankWishRun", 18, { ...WANTS_A_THING, blankWish: true },
+      "cc74827821e547f3189feccd41a8c02918352f0a36125d43051923ca7a88576f"],
+    ["paidDigIntoThis", 19, { ...DIG_INTO_THIS, askContract: MARKED_DIG, purposeLines: RESULT_LINES },
+      "98c4c8518fb6827416247ac7c925f517e643875c79c12fc1a0fbfa6653e4e9dd"],
+    ["paidDigIntoAJudgementDebate", 20, { ...DIG_INTO_THIS, askContract: PLAIN_DIG },
+      "7d519444f360235225114b69e465772e5fedbf6a1171a9f86f354c499c673766"],
+    ["paidDigWithTheSwitchOff", 21, { ...DIG_INTO_THIS, askContract: PLAIN_DIG, purposeLines: RESULT_LINES },
+      "09c4c8c9e34a6ce9c3b8033eded42004f8f54ae516eddf7358152ca5681955fc"],
+    ["paidDigWithABlankWish", 22, { ...DIG_INTO_THIS, askContract: MARKED_DIG, purposeLines: RESULT_LINES, blankWish: true },
+      "4d9449a67ac70bbf839786579eb625899b92b861f1c1becbf17fcbc8bc6cc17c"]] as const)(
+    "%s sends both its gap rounds to the byte as before, and never what the person asked for", async (name, runNo, over, before) => {
+      const { blankWish, ...options } = { blankWish: false, ...over };
+      built.blankWish = blankWish;
+      const { gaps, legs } = await debated(optionsOf(`answer-gaps-${name.toLowerCase()}`, runNo, { depth: 1, ...options })).finally(() => { built.blankWish = false; });
+      expect(gaps.map((call) => [call.site, call.contractId])).toEqual([["MAP:gap-paths:1", "map.gap-paths.v1"], ["MAP:gap-paths:2", "map.gap-paths.v1"]]);
+      for (const call of gaps) expect(Object.keys(call.fields), call.site).not.toContain("wanted");
+      // The run had a role all the same: its openings say so.
+      expect(contractKind(legs.get(0)!)).toBe(blankWish || name === "paidDigIntoThis" ? "judge.path-root.result" : "judge.path-root");
+      expect(createHash("sha256").update(JSON.stringify(gaps.map((call) => call.sent))).digest("hex")).toBe(before);
+    }, 900_000);
 
   it("a copy lost in its third round: the next copy puts every recorded leg in the same words, the path's opening included, and so buys none of them again", async () => {
     const options = optionsOf("answer-legs-lost", 6, WANTS_A_THING);
@@ -376,6 +429,37 @@ describe("every round tests the answer itself (the end game, stage 2)", () => {
       expect(new Set(reviews).size).toBe(reviews.length);
       expect(reviews).toHaveLength(built.plan!.rootCount + built.plan!.legs.length + built.more.length);
       expectTheJudgesTold([...judgesAsked(lost.sent), ...again], debate.question, forms);
+    }, 900_000);
+
+  it.each([["between its two gap rounds", 23, "MAP:gap-paths:2", ["MAP:gap-paths:2"]], ["right after its gap round was kept", 24, "JUDGE", []]] as const)(
+    "a copy lost %s: the next copy says the same wish, buys no gap call twice and keeps the same points", async (_name, runNo, lostAt, askedAgain) => {
+      const options = optionsOf(`answer-gaps-lost-${String(runNo)}`, runNo, { ...WANTS_A_THING, depth: 1 });
+      const { debate } = await admittedPathsRun(harness, database.pool, options);
+      // A copy that dies writes nothing more: the first one, dead before its second round was asked, keeps no gap round either.
+      const died = new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      const dying = new PostgresPathResultsRepository(database.pool);
+      if (askedAgain.length > 0) dying.recordPathGapRound = async () => { throw died; };
+      const lost = await copyOf(debate, { ...options, pathResults: dying, reword: (request) => {
+        if (request.callSiteKey === lostAt) throw died;
+        return request;
+      } });
+      expect(await lost.composed.runner.executeWorkItem(debate.workItemId).then((result): unknown => result, (error: unknown) => error)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+      await settled(lost.gates, debate.runId);
+      const results = new PostgresPathResultsRepository(database.pool);
+      const kept = await results.readPathGapRound(debate.runId);
+      expect(kept === null).toBe(askedAgain.length > 0);
+
+      await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`, [debate.workItemId]);
+      const next = await copyOf(debate, options);
+      await harness.completedRun(next.composed, debate, next.gates);
+      const again = gapCallsOf(next.sent);
+      expect(again.map((call) => call.site)).toEqual(askedAgain);
+      expectTheGapRoundTold([...gapCallsOf(lost.sent), ...again], debate.question);
+      expect((await harness.modelCalls(debate.runId)).filter((call) => call.call_site_key.startsWith("MAP:") && call.outcome === "OK").map((call) => call.call_site_key))
+        .toEqual(["MAP:gap-paths:1", "MAP:gap-paths:2"]);
+      const stored = (await results.readPathGapRound(debate.runId))!;
+      if (kept !== null) expect(stored).toEqual(kept);
+      expect([stored.roundCount, stored.round.points.length, new Set(stored.round.points.map((point) => point.text)).size]).toEqual([2, 2, 2]);
     }, 900_000);
 
   it("a leg marked with a word no instruction exists for: that AI's turn is skipped before any call is paid, the team is told, and the debate goes on to its answer", async () => {

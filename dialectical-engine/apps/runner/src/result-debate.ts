@@ -178,3 +178,15 @@ export type JudgesWanted = Readonly<{ wanted?: string }>;
 export function judgesWantedOf(role: RunAnswerRole | null, lengthed: boolean): JudgesWanted {
   return role === null || !lengthed ? {} : Object.freeze({ wanted: role.wanted });
 }
+
+/**
+ * The end game, stage 2, Task 23 (plan Rulings 47, 86 and 110) — WHAT THE ROUND THAT LOOKS FOR MISSING PATHS READS BESIDE THE QUESTION, pure:
+ * in a first debate that asks for a thing, what the person asked for, so that it names what the answer still needs. Its presence is what picks
+ * that round's instruction (packages/map `pathGapSpec`; a blank one counts as none), so THIS IS THE ONE PLACE where a run's gap round gets one
+ * instruction or the other; the runner settles it once, before the round is asked. Nothing in a dig, whatever it works for: beside the whole
+ * wish, everything but the point it digs into would look missing. Nothing without a role.
+ */
+export type GapWanted = Readonly<{ wanted?: string }>;
+export function gapWantedOf(role: RunAnswerRole | null): GapWanted {
+  return role?.role === "FIRST" ? Object.freeze({ wanted: role.wanted }) : {};
+}

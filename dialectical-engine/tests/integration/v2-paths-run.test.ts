@@ -1342,6 +1342,11 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect(findings).toContainEqual({ line: "L1", entry: null, found: CHECK_GAP, why: null, change: CHECK_CHANGE });
     expect(findings).toContainEqual({ line: "L1", entry: null, found: FOUND, why: FOUND_WHY, change: FOUND_FIX });
 
+    // Stage 2, Task 23: its two gap rounds look for what the answer still needs.
+    const gaps = of("PATH_GAP").filter((request) => request.answer === "OK");
+    expect(gaps.map((request) => materialOf(request).contractId)).toEqual(["map.gap-paths.end-game.v1", "map.gap-paths.end-game.v1"]);
+    expect(gaps.map((request) => fieldOf(request, "wanted"))).toEqual([RESULT_LINES.answers![0]!.brief, RESULT_LINES.answers![0]!.brief]);
+
     // Stored once, sealed: the structure and the notebook. Every entry of the notebook is in the answer, still open, or set aside.
     expect(await parts(run.runId)).toEqual(["endgame:first", "notebook:first"]);
     const endGame = (await storedEndGame(run.runId))!;
@@ -1380,6 +1385,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     const free = await recipeRun("end-game-free", { plan: "free", endGameAttackers: 0, before: argued() });
     expect(await answerKeys(free.runId)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK", "COMPOSER:SYNTHESIZER:RETRY:2 OK"]);
     expect(endGameRequests(free.gates.requests)).toHaveLength(3);
+    expect(free.gates.requests.filter((request) => request.kind === "PATH_GAP")).toEqual([]);
     expect((await storedNotebook(free.runId))!.written).toMatchObject({ attempt: 2 });
     expect((await storedEndGame(free.runId))!.checking_changed).toBe(CHANGED);
   }, 900_000);
@@ -1649,7 +1655,8 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     // The answer written before the loss is read back, never bought again: exactly today's calls, on today's keys and contracts.
     expect(await answerKeys(debate.runId)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK"]);
     expect(requests.filter((request) => TODAY.some(([kind]) => kind === request.kind)).map((request) => [request.kind, materialOf(request).contractId])).toEqual(TODAY);
-    for (const request of requests) if (request.kind !== "STORY_CHARTS") expect(JSON.stringify(request.body)).not.toMatch(/end-game\.|answer_asked_for/u);
+    // Its gap round alone names the end game: it was asked before the arguing, for what the person asked for (stage 2, Task 23).
+    for (const request of requests) if (request.kind !== "STORY_CHARTS") expect(JSON.stringify(request.body)).not.toMatch(/(?<!map\.gap-paths\.)end-game\.|answer_asked_for/u);
     expect(await parts(debate.runId)).toEqual([]);
     // Its money: the answer's own, all the person's, in the phase that was held back for the answer; the attackers' share is never touched.
     expect((await answerCharges(debate.runId)).map(({ key, phase, person }) => [key, phase, person])).toEqual([["COMPOSER:SYNTHESIZER:INITIAL:1", "SERVE", true],
@@ -1981,6 +1988,10 @@ describe("the answer carries the result (the end game, stage 1, Task 10)", () =>
     expect(before).not.toBeNull();
     for (const key of ["end_game", "advice_line", "result"]) expect(Object.hasOwn(before!, key)).toBe(false);
     expect(answerShape(before!)).toBe(readFileSync(NO_RESULT_FIXTURE, "utf8"));
+    // Its two gap rounds ask what they asked before there were end games.
+    const gaps = gates.requests.filter((request) => request.kind === "PATH_GAP" && request.answer === "OK");
+    expect(gaps.map((request) => materialOf(request).contractId)).toEqual(["map.gap-paths.v1", "map.gap-paths.v1"]);
+    expect(gaps.map((request) => fieldOf(request, "wanted"))).toEqual([undefined, undefined]);
     // Its run read had no word on writing or checking either: nothing of an end game is stored or minted for it.
     expect(await new ServeRepository(database.pool).readRunAnswerStep(debate.runId, ownership())).toBeNull();
   }, 900_000);

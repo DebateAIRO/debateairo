@@ -103,7 +103,9 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "end-game.attack.v1": "END_GAME_ATTACK", "end-game.repair.v1": "END_GAME_REPAIR", "end-game.repair.after-dig.v1": "END_GAME_REPAIR",
   "story.paths.end-game.v1": "STORY_PATHS",
   "report.answer.end-game.v1": "REPORT_ANSWER", "report.answer.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer.later.end-game.v1": "REPORT_ANSWER",
-  "report.answer.later.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer-check.end-game.v1": "REPORT_ANSWER_CHECK"
+  "report.answer.later.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer-check.end-game.v1": "REPORT_ANSWER_CHECK",
+  // The end game, stage 2 (Task 23): a first debate's gap round, told what the person asked for, answers in today's form.
+  "map.gap-paths.end-game.v1": "PATH_GAP"
 });
 
 const LATER_PROSE = Object.freeze({
