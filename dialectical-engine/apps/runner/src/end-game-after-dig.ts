@@ -4,9 +4,9 @@ import { TypedDomainError, backupCheckerCallSiteKey, replyLanguageCheckFor } fro
 import type { FramedMaterialField, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
-  END_GAME_PROSE, END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID, END_GAME_WRITE_AFTER_DIG_CONTRACT_ID, answerUpdateCallSiteKey, answerUpdateDraftOf, endGameContractsOf,
-  endGameText, writeEndGame, type AnswerUpdateFields, type EndGameDraft, type EndGameStep, type EndGameWritten, type ReportIndex,
-  type StoryCheckerBackups, type StoryRoleMaker
+  END_GAME_PROSE, END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID, END_GAME_REPAIR_AFTER_DIG_V2_CONTRACT_ID, END_GAME_WRITE_AFTER_DIG_CONTRACT_ID,
+  END_GAME_WRITE_AFTER_DIG_V2_CONTRACT_ID, answerUpdateCallSiteKey, answerUpdateDraftOf, endGameContractsOf, endGameText, writeEndGame,
+  type AnswerUpdateFields, type EndGameDraft, type EndGameStep, type EndGameWritten, type ReportIndex, type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
 import {
   buildsOnOf, codeFindingsOf, endGameAsReadBack, endGameExamplesOf, endGameMaterialWithin, materialField, said, standingOf, type EndGameMaterialBuilt
@@ -93,7 +93,9 @@ export function endGameAfterDigCallSiteKey(step: EndGameStep, backup: boolean): 
 
 const WRITING_KEYS: ReadonlySet<string> = new Set((["WRITE", "REPAIR"] as const).flatMap((step) =>
   [endGameAfterDigCallSiteKey(step, false), endGameAfterDigCallSiteKey(step, true)]));
-const AFTER_DIG_CONTRACTS: ReadonlySet<string> = new Set([END_GAME_WRITE_AFTER_DIG_CONTRACT_ID, END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID]);
+/** Each version of the two, for good: a dig's record names the one it was asked in, and an unknown one would read as an ordinary update's. */
+const AFTER_DIG_CONTRACTS: ReadonlySet<string> = new Set([END_GAME_WRITE_AFTER_DIG_CONTRACT_ID, END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID,
+  END_GAME_WRITE_AFTER_DIG_V2_CONTRACT_ID, END_GAME_REPAIR_AFTER_DIG_V2_CONTRACT_ID]);
 
 /** Whether an earlier copy got the ordinary update's writing answered: that one is finished, never written a second time as an end game. */
 function ordinaryUpdateOnRecord(book: EndGameAfterDigInput["book"]): boolean {

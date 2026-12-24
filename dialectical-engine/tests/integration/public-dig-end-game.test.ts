@@ -199,7 +199,7 @@ const storedPieces = async (debate: Debate): Promise<readonly string[]> =>
 /* ----------------------------------------------------------------- the AIs, behind the real gateway */
 
 const contractOf = (packet: PromptPacket): string => readPromptFrame({ messages: packet.messages.slice(0, 2) }).contractId;
-const [WRITE, CHECK] = ["end-game.write.after-dig.v1", "end-game.check.v1"] as const;
+const [WRITE, CHECK] = ["end-game.write.after-dig.v2", "end-game.check.v1"] as const;
 /** The checker of a dig's own rewrite, and the writer and checker of the level above it. */
 const [OWN_CHECK, LEVEL_WRITE, LEVEL_CHECK] = ["path-rewrite.checker.v4", "path-rewrite.climb-writer.v1", "path-rewrite.checker.v3"] as const;
 /** What each dig's own rewrite says of its two paths (tests/support/path-rewrite-world.ts). */

@@ -179,7 +179,7 @@ const written = (result: EndGameWritten) => {
   if (result.outcome !== "WRITTEN") throw new Error(`not written: ${result.failureCode} ${result.cause}`);
   return result;
 };
-const firstDraft: EndGameDraft = { ...ANSWER, checking_changed: null, parts: [{ heading: "Dough", lines: [
+const firstDraft: EndGameDraft = { ...ANSWER, checking_changed: null, would_change: [], parts: [{ heading: "Dough", lines: [
   { text: "Butter: 180 g", state: "SETTLED", other: null, why: null, rests_on: ["N2"] },
   { text: "Sugar: 120 g", state: "STILL_OPEN", other: "150 g", why: "The two paths gave different amounts.", rests_on: ["N2"] },
   { text: "Rest it overnight in the fridge", state: "NOT_ARGUED", other: null, why: null, rests_on: [] }] }] };
@@ -756,6 +756,55 @@ describe("after a dig", () => {
   });
 });
 
+describe("what an open point would change (stage 2)", () => {
+  const LINE = "With 200 g the crumb is richer.";
+  const ROMANIAN = "Aluatul ar fi mai bogat, dar miezul s-ar putea lăsa după două zile, pentru că untul îl face mult mai greu.";
+  /** A written answer whose reply says `would_change`; however faulty that is, the writer is asked once. */
+  const saidOf = async (would_change: unknown, options: Options = {}) => {
+    const parts = options.afterDig === true ? DIG_PARTS : {};
+    const { draft } = written(await run({ ...options, replies: { WRITE: { ...ANSWER, ...parts, would_change } } }));
+    expect(callAt("WRITE").packets).toHaveLength(1);
+    return draft.would_change;
+  };
+
+  it("is on the draft, with null for a point that would change nothing; a reply without it says nothing of any", async () => {
+    const both = [{ entry: "N2", text: LINE }, { entry: "N3", text: null }];
+    expect(await saidOf(both)).toEqual(both);
+    expect(await saidOf(both, { afterDig: true })).toEqual(both);
+    expect(await saidOf([{ entry: " N2 ", text: "  " }])).toEqual([{ entry: "N2", text: null }]);
+    expect(written(await run()).draft.would_change).toEqual([]);
+  });
+
+  it("the repair says its own, and one that says nothing leaves nothing", async () => {
+    const replies = { WRITE: { ...ANSWER, would_change: [{ entry: "N2", text: LINE }] }, REPAIR: { ...REPAIRED, would_change: [{ entry: "N3", text: LINE }] } };
+    expect(written(await run({ check: "gap", replies })).draft.would_change).toEqual([{ entry: "N3", text: LINE }]);
+    expect(written(await run({ check: "gap", replies: { WRITE: replies.WRITE } })).draft).toMatchObject({ title: REPAIRED.title, would_change: [] });
+    expect(written(await run({ check: "gap", repair: "fails", replies: { WRITE: replies.WRITE } })).draft.would_change).toEqual([{ entry: "N2", text: LINE }]);
+  });
+
+  it("a fault costs that one entry, never the answer: one the notebook does not have, a path's or a point's ref, a text too long or no text at all, a second time", async () => {
+    const sound = { entry: "N3", text: LINE };
+    for (const faulty of [{ entry: "N99", text: "x" }, { entry: "A1", text: LINE }, { entry: "P4", text: LINE }, { entry: "L1", text: LINE }, { entry: 2, text: LINE },
+      { entry: "N2", text: "x".repeat(601) }, { entry: "N2" }, { entry: "N2", text: 7 }, { text: LINE }, null, "N2", ["N2", LINE], { entry: "N3", text: "Said again." }]) {
+      expect(await saidOf([sound, faulty]), JSON.stringify(faulty)?.slice(0, 60)).toEqual([sound]);
+    }
+    expect(await saidOf([{ entry: "N2", text: "x".repeat(601) }, { entry: "N2", text: LINE }])).toEqual([{ entry: "N2", text: LINE }]);
+    const most = "The crumb would be richer. ".repeat(30).slice(0, 599).trimEnd().padEnd(600, ".");
+    expect(await saidOf([{ entry: "N2", text: most }])).toEqual([{ entry: "N2", text: most }]);
+  });
+
+  it("each text is read alone: one that names a ref, tells how the answer was made or is in another language is left out", async () => {
+    const sound = { entry: "N3", text: LINE };
+    for (const text of ["The amount in N2 would go up.", "Path A1 would win.", "The earlier answer would have been right.", ROMANIAN]) {
+      expect(await saidOf([{ entry: "N2", text }, sound]), text.slice(0, 40)).toEqual([sound]);
+    }
+  });
+
+  it("anything else in its place is no list, and the answer stands", async () => {
+    for (const none of [null, "N2: richer", { entry: "N2", text: LINE }, 3, []]) expect(await saidOf(none), JSON.stringify(none)).toEqual([]);
+  });
+});
+
 describe("the forms' shapes", () => {
   it("each form reads its own members and no other", () => {
     const forms = [[EndGameWriteReplySchema, ANSWER], [EndGameRepairReplySchema, REPAIRED], [EndGameWriteAfterDigReplySchema, { ...ANSWER, ...DIG_PARTS }],
@@ -769,5 +818,16 @@ describe("the forms' shapes", () => {
       }
     }
     expect(EndGameAttackReplySchema.safeParse(NOTHING).success).toBe(true);
+  });
+
+  it("the writer's four take what an open point would change, whatever it holds; the check's and the attack's do not know it", () => {
+    for (const [schema, reply] of [[EndGameWriteReplySchema, ANSWER], [EndGameRepairReplySchema, REPAIRED], [EndGameWriteAfterDigReplySchema, { ...ANSWER, ...DIG_PARTS }],
+      [EndGameRepairAfterDigReplySchema, { ...REPAIRED, ...DIG_PARTS }]] as const) {
+      for (const would_change of [[], [{ entry: "N2", text: "x".repeat(5_000) }], [{ entry: "N2", text: null }]]) {
+        expect(schema.safeParse({ ...reply, would_change }).success).toBe(true);
+      }
+    }
+    expect(EndGameCheckReplySchema.safeParse({ ...NO_GAPS, would_change: [] }).success).toBe(false);
+    expect(EndGameAttackReplySchema.safeParse({ ...NOTHING, would_change: [] }).success).toBe(false);
   });
 });

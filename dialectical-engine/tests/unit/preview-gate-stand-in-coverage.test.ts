@@ -194,6 +194,12 @@ const endGameIssues = (schema: Readonly<{ safeParse: (value: unknown) => Readonl
       ...(reply.entries === undefined || reply.entries.map((one) => one.entry).join() === [...END_GAME_REFS].join() ? [] : ["ENTRIES"])];
   };
 const END_GAME_NOTEBOOK = field("notebook", [{ ref: "N1" }, { ref: "N2" }]);
+/** Stage 2: N1 is settled and N2 still open, so the writer says what N2 would change, in the question's language, and nothing of N1. */
+const END_GAME_NOTEBOOK_WITH_OPEN = field("notebook", [{ ref: "N1", status: "settled" }, { ref: "N2", status: "still open" }]);
+const endGameV2Issues = (schema: Parameters<typeof endGameIssues>[0]) => (content: string, language: StubLanguage): readonly string[] => {
+  const said = (JSON.parse(content) as { would_change?: { entry: string; text: string | null }[] }).would_change ?? [];
+  return [...endGameIssues(schema)(content, language), ...(said.length === 1 && said[0]!.entry === "N2" && (said[0]!.text ?? "") !== "" ? [] : ["WOULD_CHANGE"])];
+};
 type Row = Readonly<{ kind: LaterGateKind; id: string; material: readonly FramedMaterialField[]; accept: (content: string, language: StubLanguage) => readonly string[] }>;
 const ROWS: readonly Row[] = [
   { kind: "STORY_CHARTS", id: "story.charts.v2", material: [], accept: (content) => issuesOf(classifyStoryChartsContent(content)) },
@@ -221,6 +227,11 @@ const ROWS: readonly Row[] = [
   { kind: "END_GAME_ATTACK", id: "end-game.attack.v1", material: [], accept: endGameIssues(EndGameAttackReplySchema) },
   { kind: "END_GAME_REPAIR", id: "end-game.repair.v1", material: [END_GAME_NOTEBOOK], accept: endGameIssues(EndGameRepairReplySchema) },
   { kind: "END_GAME_REPAIR", id: "end-game.repair.after-dig.v1", material: [END_GAME_NOTEBOOK], accept: endGameIssues(EndGameRepairAfterDigReplySchema) },
+  // Stage 2: the same four, which also say what each entry still open or not argued would change.
+  { kind: "END_GAME_WRITE", id: "end-game.write.v2", material: [END_GAME_NOTEBOOK_WITH_OPEN], accept: endGameV2Issues(EndGameWriteReplySchema) },
+  { kind: "END_GAME_WRITE", id: "end-game.write.after-dig.v2", material: [END_GAME_NOTEBOOK_WITH_OPEN], accept: endGameV2Issues(EndGameWriteAfterDigReplySchema) },
+  { kind: "END_GAME_REPAIR", id: "end-game.repair.v2", material: [END_GAME_NOTEBOOK_WITH_OPEN], accept: endGameV2Issues(EndGameRepairReplySchema) },
+  { kind: "END_GAME_REPAIR", id: "end-game.repair.after-dig.v2", material: [END_GAME_NOTEBOOK_WITH_OPEN], accept: endGameV2Issues(EndGameRepairAfterDigReplySchema) },
   { kind: "CONTRIBUTION_CHECK", id: "public.contribution-check.v1", material: [], accept: (content) => zodIssues(PublicContributionCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "DIG_CHECK", id: "public.dig-check.v1", material: [], accept: (content) => zodIssues(PublicDigCheckReplySchema.safeParse(JSON.parse(content))) },
   { kind: "PUBLIC_REPORT_CHECK", id: "public.report-check.v1", material: [], accept: (content) => zodIssues(PublicReportCheckReplySchema.safeParse(JSON.parse(content))) },

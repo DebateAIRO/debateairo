@@ -10,8 +10,8 @@ import {
 } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
-  END_GAME_ATTACK_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID, END_GAME_REPAIR_CONTRACT_ID, END_GAME_WRITE_CONTRACT_ID, endGameAttackKey,
-  type StoryBackupCandidate
+  END_GAME_ATTACK_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID, END_GAME_REPAIR_CONTRACT_ID, END_GAME_REPAIR_V2_CONTRACT_ID, END_GAME_WRITE_CONTRACT_ID,
+  END_GAME_WRITE_V2_CONTRACT_ID, endGameAttackKey, type StoryBackupCandidate
 } from "@debateai/story";
 import {
   END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameCallSiteKey, endGameLastTryOf, endGameMaterialOf, endGameStoredMeanwhile,
@@ -243,8 +243,11 @@ describe("what is on record at the answer's keys", () => {
   it("an ordinary answer's second round is never read as the end game's own repair, nor its first as the end game's writer", () => {
     const ordinary = bookOf([FIRST, WRITER, "report.answer.v6"], [SECOND, WRITER, "report.answer.v6"]);
     expect([seated(ordinary), endGameTurnOf(endGameAnsweredBy(ordinary), 1), ordinaryAnswerOnRecord(ordinary)]).toEqual([2, 1, true]);
-    const own = bookOf([FIRST, WRITER, END_GAME_WRITE_CONTRACT_ID], [SECOND, WRITER, END_GAME_REPAIR_CONTRACT_ID]);
-    expect([seated(own), endGameTurnOf(endGameAnsweredBy(own), 1), ordinaryAnswerOnRecord(own)]).toEqual([0, 0, false]);
+    // Whichever of the writer's two wordings the earlier copy was asked in.
+    for (const [write, repair] of [[END_GAME_WRITE_CONTRACT_ID, END_GAME_REPAIR_CONTRACT_ID], [END_GAME_WRITE_V2_CONTRACT_ID, END_GAME_REPAIR_V2_CONTRACT_ID]] as const) {
+      const own = bookOf([FIRST, WRITER, write], [SECOND, WRITER, repair]);
+      expect([seated(own), endGameTurnOf(endGameAnsweredBy(own), 1), ordinaryAnswerOnRecord(own)]).toEqual([0, 0, false]);
+    }
     // A prompt that was not kept is nobody's.
     const unknown = bookOf([SECOND, WRITER, null]);
     expect([seated(unknown), ordinaryAnswerOnRecord(unknown)]).toEqual([2, false]);
@@ -253,8 +256,8 @@ describe("what is on record at the answer's keys", () => {
   it("reads the contract from the prompt as it was sent, for each call of the end game", async () => {
     const copy = copyOf({ script: says((key) => (key.startsWith("POST_COMPOSE_R9:EVALUATOR:1") ? { gaps: [GAP] } : undefined)) });
     await copy.run();
-    expect(copy.requests.map((request) => contractIdOf(JSON.stringify(request.packet.messages)))).toEqual([END_GAME_WRITE_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID,
-      END_GAME_ATTACK_CONTRACT_ID, END_GAME_ATTACK_CONTRACT_ID, END_GAME_REPAIR_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID]);
+    expect(copy.requests.map((request) => contractIdOf(JSON.stringify(request.packet.messages)))).toEqual([END_GAME_WRITE_V2_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID,
+      END_GAME_ATTACK_CONTRACT_ID, END_GAME_ATTACK_CONTRACT_ID, END_GAME_REPAIR_V2_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID]);
     for (const text of [null, "", "not json", "[]"]) expect(contractIdOf(text)).toBeNull();
   });
 });
@@ -439,7 +442,7 @@ describe("runEndGame", () => {
     expect(copy.requests.map((request) => [request.subjectItemId, request.lane, request.role, request.bound])).toEqual([
       [PATHS_MAIN_ANSWER_SUBJECT, "served", "SYNTHESIZER", INVESTIGATION_REPORT_POLICY.answerBound],
       ...[1, 2, 3].map(() => [PATHS_MAIN_ANSWER_SUBJECT, "served", "EVALUATOR", INVESTIGATION_REPORT_POLICY.firstDebateCheckerBound])]);
-    expect(copy.requests.map((request) => readPromptFrame(request.packet).contractId)).toEqual([END_GAME_WRITE_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID,
+    expect(copy.requests.map((request) => readPromptFrame(request.packet).contractId)).toEqual([END_GAME_WRITE_V2_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID,
       END_GAME_ATTACK_CONTRACT_ID, END_GAME_ATTACK_CONTRACT_ID]);
     expect(copy.requests.map((request) => request.providerRef)).toEqual([WRITER, CHECKER, CHECKER, THIRD]);
     expect(served.segments.map((segment) => segment.text)).toEqual([...endGamePlainTexts(written[0]!.endGame)]);
@@ -664,7 +667,7 @@ describe("runEndGame", () => {
       : key === "COMPOSER:SYNTHESIZER:RETRY:2" ? { broken: true } : key.startsWith("ENDGAME:") ? ATTACK : { gaps: [GAP] })) });
     const served = await copy.run();
     const repair = readPromptFrame(copy.requests.find((request) => request.callSiteKey === "COMPOSER:SYNTHESIZER:RETRY:2")!.packet);
-    expect(repair.contractId).toBe(END_GAME_REPAIR_CONTRACT_ID);
+    expect(repair.contractId).toBe(END_GAME_REPAIR_V2_CONTRACT_ID);
     expect(repair.fields.find((entry) => entry.name === "findings")!.content).toMatch(/The notebook settled this and the answer leaves it out: Sugar: 120 g/u);
     const stored = JSON.stringify(written[0]);
     expect(stored).not.toMatch(/The notebook (settled|leaves|holds)/u);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  DIG_RESULT_LIMITS, DigStillOpenSchema, END_GAME_LIMITS, EndGameSchema, endGamePlainTexts, oneLineText, wholeText, type EndGameLineState,
-  type MakerLineage
+  DIG_RESULT_LIMITS, DigStillOpenSchema, END_GAME_LIMITS, EndGameSchema, NotebookEntryRefSchema, endGamePlainTexts, oneLineText, wholeText,
+  type EndGameLineState, type MakerLineage
 } from "@debateai/contract";
 import { TypedDomainError, processTalkIssues, replyProseFieldsAt } from "@debateai/kernel";
 import {
@@ -49,6 +49,8 @@ export type EndGameDraft = Readonly<{
   why_this_version: string;
   stands_against: string;
   what_next: string;
+  /** What an entry that is not settled would change in the answer if it were looked into; `text` null: nothing. An entry it does not name: not said. */
+  would_change: readonly { entry: string; text: string | null }[];
   checking_changed: string | null;
 }>;
 
@@ -111,8 +113,12 @@ const writeShape = {
     .min(1).max(L.partsMax),
   choices: z.array(z.object({ choice: words(L.noteMaxChars), why: words(L.noteMaxChars), rests_on: z.array(ref) }).strict()).max(L.choicesMax),
   entries: z.array(EntryReplySchema),
-  why_this_version: reasons.why_this_version, stands_against: reasons.stands_against, what_next: reasons.what_next
+  why_this_version: reasons.why_this_version, stands_against: reasons.stands_against, what_next: reasons.what_next,
+  /** Never refuses the reply, whatever it holds or when it is not there: each of its entries is read on its own (`wouldChangeOf`). */
+  would_change: z.unknown().optional()
 };
+/** One entry of `would_change`. */
+const WouldChangeReplySchema = z.object({ entry: z.string().trim().pipe(NotebookEntryRefSchema), text: orNull(words(L.noteMaxChars)) });
 const repairShape = { ...writeShape, checking_changed: words(L.checkingChangedMaxChars) };
 /** After a dig: what moved and what the dig settled and left open. Their sizes and texts never refuse the reply (`updateOf`). */
 const updateShape = { moved: z.string(), settled: z.string(), still_open: z.object({ text: z.string(), would_settle: z.string() }).strict().nullable() };
@@ -148,8 +154,8 @@ type AttackReply = z.infer<typeof EndGameAttackReplySchema>;
  * change a checker or an attacker asks for (`change`, `fix`) is for the writer alone, so it is not one.
  */
 export const END_GAME_PROSE = Object.freeze(["title", "parts.*.heading", "parts.*.lines.*.text", "parts.*.lines.*.other", "parts.*.lines.*.why",
-  "choices.*.choice", "choices.*.why", "entries.*.why", "why_this_version", "stands_against", "what_next", "checking_changed", "gaps.*.gap", "found", "why",
-  "moved", "settled", "still_open.text", "still_open.would_settle"] as const);
+  "choices.*.choice", "choices.*.why", "entries.*.why", "why_this_version", "stands_against", "what_next", "would_change.*.text", "checking_changed",
+  "gaps.*.gap", "found", "why", "moved", "settled", "still_open.text", "still_open.would_settle"] as const);
 
 /** A word shaped like a ref: the dossier's (investigation-report.ts REPORT_REF_WORD), a notebook entry's (N4) or an answer line's (L12). */
 const REF_WORD = /(?<![\p{L}\p{N}])[APGWNL]\d+(?:\.D\d+)?(?![\p{L}\p{N}])/gu;
@@ -292,11 +298,31 @@ function proseIssues(value: unknown, material: EndGameMaterial, lineRefs: Readon
     : processTalkIssues(value, END_GAME_PROSE, material.questionLine);
 }
 
-/** The answer alone, without what a dig changed: only it can refuse a writer's reply. */
-function answerOf({ moved: _moved, settled: _settled, still_open: _stillOpen, ...answer }: WriterReply): WriterReply {
+/** The answer alone, without what an open point would change and what a dig changed: only it can refuse a writer's reply. */
+function answerOf({ would_change: _wouldChange, moved: _moved, settled: _settled, still_open: _stillOpen, ...answer }: WriterReply): WriterReply {
   return answer;
 }
-const draftOf = (reply: WriterReply): EndGameDraft => Object.freeze({ ...answerOf(reply), checking_changed: reply.checking_changed ?? null }) as EndGameDraft;
+
+/** Whether a part of a reply that never refuses it may be kept: it names no ref, does not tell how the answer was made, and is in the language. */
+const isSound = (part: Readonly<Record<string, unknown>>, call: EndGameCall, lineRefs: ReadonlySet<string>): boolean =>
+  proseIssues(part, call.material, lineRefs).length === 0 && (call.languageCheck?.(part) ?? []).length === 0;
+
+/**
+ * What each open point would change, each on its own: one that names no entry of the material, is too long, breaks a rule on texts or comes a
+ * second time is left out and never sends the whole answer back.
+ */
+function wouldChangeOf(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<string>): EndGameDraft["would_change"] {
+  const kept = new Map<string, string | null>();
+  for (const said of Array.isArray(reply.would_change) ? reply.would_change as readonly unknown[] : []) {
+    const read = WouldChangeReplySchema.safeParse(said);
+    if (!read.success) continue;
+    const { entry, text } = read.data;
+    if (!kept.has(entry) && call.material.refs.has(entry) && isSound({ would_change: [{ text }] }, call, lineRefs)) kept.set(entry, text);
+  }
+  return Object.freeze([...kept].map(([entry, text]) => Object.freeze({ entry, text })));
+}
+const draftOf = (reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<string>): EndGameDraft => Object.freeze({ ...answerOf(reply),
+  would_change: wouldChangeOf(reply, call, lineRefs), checking_changed: reply.checking_changed ?? null }) as EndGameDraft;
 
 /** A ref that has no place in the member at `path`; `ofTheOtherKind`: the refs the AI was shown that are not of the kind meant there. */
 const wrongRef = (name: string, ofTheOtherKind: ReadonlySet<string>, path: readonly (string | number)[]): Issue =>
@@ -363,7 +389,7 @@ function writerIssues(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlyS
   if (wrongRefs.length > 0) return wrongRefs;
   const prose = proseIssues(answerOf(reply), call.material, lineRefs);
   if (prose.length > 0) return prose;
-  const draft = draftOf(reply);
+  const draft = draftOf(reply, call, lineRefs);
   return call.fits(draft) ? [] : tooLongIssues(draft);
 }
 
@@ -373,8 +399,7 @@ function writerIssues(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlyS
  * rules on sentences and on the dug point are the caller's, since this file does not know the dig).
  */
 function updateOf(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<string>): AnswerUpdateFields {
-  const sound = (part: Readonly<Record<string, unknown>>): boolean =>
-    proseIssues(part, call.material, lineRefs).length === 0 && (call.languageCheck?.(part) ?? []).length === 0;
+  const sound = (part: Readonly<Record<string, unknown>>): boolean => isSound(part, call, lineRefs);
   const text = (name: "moved" | "settled", max: number): string => {
     const said = (reply[name] ?? "").trim();
     return said.length <= max && sound({ [name]: said }) ? said : "";
@@ -502,7 +527,7 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
       bound: call.writerBound,
       read: (content, reply) => readReply(content, reply, schema, (said) => writerIssues(said, call, lineRefs), call.languageCheck, answerOf)
     });
-    return Object.freeze({ draft: draftOf(value), update: call.afterDig ? updateOf(value, call, lineRefs) : null, record, maker, backup, failedRefs,
+    return Object.freeze({ draft: draftOf(value, call, lineRefs), update: call.afterDig ? updateOf(value, call, lineRefs) : null, record, maker, backup, failedRefs,
       marks: marksOfReply(said, value) });
   };
 

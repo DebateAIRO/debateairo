@@ -101,6 +101,9 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // the kind's default reads from the contract id); the story, the report's answers and its check keep today's forms.
   "end-game.write.v1": "END_GAME_WRITE", "end-game.write.after-dig.v1": "END_GAME_WRITE", "end-game.check.v1": "END_GAME_CHECK",
   "end-game.attack.v1": "END_GAME_ATTACK", "end-game.repair.v1": "END_GAME_REPAIR", "end-game.repair.after-dig.v1": "END_GAME_REPAIR",
+  // Its stage 2: the writer's four also say what each open point would change.
+  "end-game.write.v2": "END_GAME_WRITE", "end-game.write.after-dig.v2": "END_GAME_WRITE",
+  "end-game.repair.v2": "END_GAME_REPAIR", "end-game.repair.after-dig.v2": "END_GAME_REPAIR",
   "story.paths.end-game.v1": "STORY_PATHS",
   "report.answer.end-game.v1": "REPORT_ANSWER", "report.answer.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer.later.end-game.v1": "REPORT_ANSWER",
   "report.answer.later.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer-check.end-game.v1": "REPORT_ANSWER_CHECK"
@@ -292,11 +295,14 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       criteria: Object.fromEntries(STORY_PATHS_CHECK_CRITERIA.map((name) => [name, true])) });
     // The end game, stage 1: an answer of one line that no ref is claimed for, every notebook entry given taken as used; the check finds no
     // gap and an attack nothing; the repair returns the same answer and says what checking changed. After a dig, nothing settled or left open.
+    // Stage 2: one line on what each entry still open or not argued would change.
     case "END_GAME_WRITE":
     case "END_GAME_REPAIR": return JSON.stringify({ title: prose.pathTitle,
       parts: [{ heading: null, lines: [{ text: prose.line, state: "not_argued", other: null, why: null, rests_on: [] }] }], choices: [],
       entries: list<{ ref: string }>("notebook").map((entry) => ({ entry: entry.ref, used: true, why: null })),
       why_this_version: prose.why, stands_against: "", what_next: prose.change,
+      ...(contractId.endsWith(".v2") ? { would_change: list<{ ref: string; status?: string }>("notebook")
+        .filter((entry) => entry.status === "still open" || entry.status === "not argued").map((entry) => ({ entry: entry.ref, text: prose.change })) } : {}),
       ...(kind === "END_GAME_REPAIR" ? { checking_changed: prose.why } : {}),
       ...(contractId.includes(".after-dig.") ? { moved: prose.change, settled: "", still_open: null } : {}) });
     case "END_GAME_CHECK": return JSON.stringify({ gaps: [] });
