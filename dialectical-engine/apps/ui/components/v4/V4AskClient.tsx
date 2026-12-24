@@ -1315,12 +1315,10 @@ function V4AskForm({
   const promise: "SHOW" | "HOLD" | "NONE" = firstVisit ? "SHOW"
     : session === "CHECKING" || (session === "IN" && shelf.load.status === "LOADING") ? "HOLD" : "NONE";
   // ask-d1: sign-in sends the person back to this page, its address as it is (the one rule of lib/signInWayBack.ts, which
-  // keeps only an allowed way back). Worked out once mounted: the server has no window. Task 75d: no level rides it; the level
-  // choice starts on Plain words again on the way back, as on every visit.
-  const [signInHref, setSignInHref] = useState("/login");
-  useEffect(() => {
-    setSignInHref(signInHrefFor(currentReturnPath()));
-  }, []);
+  // keeps only an allowed way back). No level rides it; the level choice starts on Plain words again on the way back, as on every
+  // visit. Read from the address each time it is drawn (who is signed in is known only in the browser, never on the server): once
+  // somebody was signed in, their question has left the address, and a link kept from before would hand it to whoever signs in next.
+  const signInHref = session === "OUT" ? signInHrefFor(currentReturnPath()) : "/login";
   // ask-d1 A: the sign-in panel at Next is the start-step session's. Until it lands, a signed-out visitor's Next and "Just
   // answer it" go to sign in (with the way back), and a grey line under Next says so; nothing reaches the consent screen or
   // step 2 without a session. While the session is unknown both wait.

@@ -631,6 +631,19 @@ describe("somebody else, or nobody", () => {
     expect(everywhere()).not.toContain("clinic");
   });
 
+  it("Back at Google, with nobody signed in; then somebody else signs in in another tab: the words are gone from this one", async () => {
+    await ends();
+    await press(google);
+    await open(PAGE, <Page />);
+    expect(aside()).toContain(TYPED);
+    signedIn(MARIA);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(aside()).toBeNull();
+    expect(everywhere()).not.toContain("clinic");
+    expect(sent).toEqual([]);
+  });
+
   it("the person cancels, or signs out: nothing stays put aside", async () => {
     await ends();
     await press(google);
