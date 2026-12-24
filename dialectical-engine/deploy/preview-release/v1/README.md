@@ -5181,11 +5181,13 @@ WB2 ("Side-by-side release", the way back).
 
 **The stop below stands.** What the owner answered on 24 December 2026. May the shared branch go up before the owner's
 yes: "Yes, as it is". May this work go live without its second stage: "Yes, alone, once repaired". Is the trial with
-real AIs ordered: "No trial". Does the first answer also cover switching the new results on at the next upload: "Yes,
-switch on". That is for the next upload, and for no later one. None of it replaces the yes that is asked before each
-upload as always (SB6, or the one before DR2), and the stop below is the careful reading of the first answer. Every
-point (a) to (i) stands and is the operator's to do, except (b): only the owner orders that trial, and has not ordered
-it, so the yes before the upload says by name that results go up without it.
+real AIs ordered: "No trial"; and, asked whether that means no trial at all or none before the upload: "no trial before
+the upload". Does the first answer also cover switching the new results on at the next upload: "Yes, switch on". That is
+for the next upload, and for no later one. None of it replaces the yes that is asked before each upload as always (SB6,
+or the one before DR2), and the stop below is the careful reading of the first answer. Every point (a) to (i) stands and
+is the operator's to do, except (b) before the upload: only the owner orders that trial, and has not ordered it before
+the upload, so the yes before the upload says by name that results go up without a trial before it. What is done after
+the upload is in the stop's own exceptions.
 
 **The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner's
 written yes for that upload, given after every point below is done.** An upload of anything else from the shared branch
@@ -5230,9 +5232,10 @@ The points, each to be done first:
   - *Going back while a debate is paused at a month limit.* WBCOUNT counts such a debate, so its count may not reach 0 for
     weeks. Waiting does not help: only the debate's person ends the pause, by pressing Continue. A new month alone does not
     end it. What to do then is in "The way back, side by side", under "First: can people use the site?".
-  - *A failed debate of the new kind must NOT be continued while the release before serves,* not by its person and not by
-    the team. That release may open it again, cannot read its cost record, and fails it again. Two such failures end its
-    chance to continue for good, also after the new release is back. List these debates before going back, and tell the team.
+  - *A failed or paused debate of the new kind must NOT be continued while the release before serves,* not by its person
+    and not by the team. That release may open it again, cannot read its cost record, and fails it. Two such failures
+    end its chance to continue for good, also after the new release is back. List these debates before going back, and
+    tell the team.
 
   Not built yet: the Team page does not show every text of a public answer that visitors read (what a path settled, for
   example), so the team may not find a line that somebody reports; and a dig that stored no path at all, or whose paths
@@ -8580,24 +8583,41 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
 
-**First: can people use the site?** The owner's answers of 24 December 2026 decide. "May the operator go back at once?":
-"Only if the site is unusable". For a debate that is paused then: "Repair, end it only if needed".
+**First: can people use the site?** Two answers of the owner of 24 December 2026 decide.
 
-- **They cannot** (unusable — the operator's judgment; when in doubt, ask). Go back at once: PWON, ASKS_CLOSE, then WB2,
-  without the wait of step 3 (WBCOUNT's "do not go back while one is running" is for the other case), and without asking
-  first. Before WB2, run WBCOUNT, the line of MAIN-SITE.md 5.12 that marks open work as `paused`, and the look of step 3
-  once each, and write down what they print. End no debate. Tell the owner straight after WB2, by its id, of every
-  paused debate and every private dig that they named, and what each loses. A paused debate is kept; but until each one
-  that WBCOUNT counts is continued and has ended, the old release refuses every new question, the team's too. A private
-  dig that the look names is lost for good.
-- **They can.** The wait of step 3 stays: do not go back while a debate that WBCOUNT counts is running. And ask the
-  owner before going back whenever a paused debate is among them, or the look of step 3 names a private dig.
+- "May the operator go back at once?": "Only if the site is unusable". That means: "The operator goes back at once when
+  people cannot use the site; in every other case the wait stays." The owner's example: "After the upload no page
+  opens." The same card says: "A debate paused for weeks is question A6."
+- Question A6, "Going back while a debate is paused": "Repair, end it only if needed". That means: "The operator repairs
+  the new version; a paused debate is ended, with its quota given back and its person told, only when no repair is
+  possible."
 
-*When a paused debate is among them.* A debate paused at its person's month limit is counted too, and no waiting of ours
-ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer than
-seven hours, so what WBCOUNT still counts after that is paused, or ask. While people can use the site, repair the new
-version first, so that the debate goes on there. No step of this guide ends a paused debate: ask. (The Team page's "End:
-cannot be continued" is for a debate that failed.)
+If you are not sure that people cannot use the site, ask; until the owner answers, treat the site as usable.
+
+**Look before you decide.** Load this upload's names file in a root shell (`. /root/preview-archive/rNN-names.sh`) and
+run, once each: WBCOUNT; the `psqlq` line of MAIN-SITE.md 5.12 that marks open work as `paused`; the look for private
+digs of step 3. Write down what they print. All three only read. WBCOUNT prints numbers and no ids, and ends in
+`WBCOUNT_NOT_DONE` while it counts a debate: that is expected here. The line of 5.12 prints the ids; some of its paused
+debates may be ones that the old release can read.
+
+- **A paused debate is named, whether people can use the site or not:** do not go back on your own. Ask the owner, and
+  start to repair the new version meanwhile, so that the debate goes on there. No step of this guide ends a paused
+  debate: ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
+- **They cannot, and no paused debate is named:** go back at once, without asking first: PWON, ASKS_CLOSE, then WB2,
+  without the wait of step 3 (WBCOUNT's "do not go back while one is running" is for the other case). Before WB2, list
+  the failed debates of point (g) and tell the team, and run the line of 5.12 once more: a paused debate now, ask. End
+  no debate. A private dig that the look names does not stop you (the owner has not ruled on this case; told straight
+  after): tell the owner straight after WB2, by its id, of every such dig, and that it can be lost. Until the debates
+  that WBCOUNT counts have ended, the old release refuses every new question, the team's too.
+- **They can, and no paused debate is named:** the wait of step 3 stays. Do not go back while a debate that WBCOUNT
+  counts is running, and ask the owner before going back when the look names a private dig.
+
+*What a paused debate means for going back.* A debate paused at its person's month limit is counted too, and no waiting
+of ours ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer
+than seven hours, so what WBCOUNT still counts after that is paused, or ask. If the owner decides to go back all the
+same: a paused debate is kept as long as nobody presses Continue on it while the old release serves. That release takes
+it over, cannot read its cost record, and fails it (point (g)). And while it is unfinished, the old release refuses
+every new question.
 
 **After SB13, in this order.** PWON, ASKS_CLOSE, ASKS_OPEN, PWOFF1 and PWOFF2 are steps of
 `deploy/preview-auth-dev/v1/MAIN-SITE.md` (parts 8.4, 6.3, 6.1 and 8); the others are below.
@@ -8619,13 +8639,17 @@ cannot be continued" is for a debate that failed.)
    cannot start debates, nothing in the line starts at all. What can happen: a question in line starts by itself, whatever
    the password, and it can be one for a thing. If one that the old release cannot read starts while WB2 runs, that
    release refuses every new question until the debate ends. A debate that keeps running ends within seven hours; one that
-   stops at its person's month limit ends only after that person presses Continue. That debate itself is not lost. So run
-   WBCOUNT again just before step 4: then only the minutes WB2 takes are left.
-   **Look for private digs too:** going back can end them for good, but only when the old release's own runner file
-   switches private copies on ("What going back loses", below). In a root shell, with this upload's names file:
+   stops at its person's month limit waits, and is kept as long as nobody presses Continue on it while the old release
+   serves (above). So run WBCOUNT again just before step 4: then only the minutes WB2 takes are left.
+   **Look for private digs too:** going back can end them for good, but only when two things are true of the old
+   release: its own runner file switches private copies on, and its commit has no `0280_path_result.sql` ("What going
+   back loses", below). In a root shell, with this upload's names file:
    `. /root/preview-archive/rNN-names.sh; grep '^PRIVATE_COPY_OFFERED' "$E/runner-$OLABEL.env"`.
    It prints nothing, or a line that ends in `false`: the old release ends no private dig; go on. It prints a line that
-   ends in `true`: run this too, which only reads:
+   ends in `true`: run
+   `. /root/preview-archive/rNN-names.sh; ls "$OCAPI/dialectical-engine/migrations/0280_path_result.sql"`.
+   It prints the file's name: the old release can read what such a dig starts from, and nothing is lost; go on. It says
+   that there is no such file: run this too, which only reads:
    `. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*)||' '||coalesce(string_agg(d.dig_run_id::text, ',' ORDER BY d.dig_run_id), '-') FROM held_copy.dig AS d JOIN held_copy.copy AS c ON c.copy_id = d.copy_id WHERE c.deleted_at IS NULL AND (held_copy.read_round(d.dig_run_id)->>'open')::boolean AND (core.run_has_end_game(c.root_run_id) OR EXISTS (SELECT 1 FROM identity.public_debate_result AS r WHERE r.publication_ref = c.publication_ref))"`.
    It prints how many digs on somebody's private copy, of a debate with a result, wait, run, or stopped and may still go
    on, and their ids. `0 -`: go on. Any other number: while people can use the site, ask the owner before WB2; when they
@@ -8672,10 +8696,13 @@ file, `runner-<old label>.env`, and on whether it holds the line that switches t
   into the files of the release that serves then. The old release reads no private copy at all. While it serves, nobody
   can open or delete their private copy, or keep a new dig private. A dig on a copy is not ended there, and nothing is
   written onto the copy: it waits. The copies are kept, and can be read again when the new release serves again.
-- *It holds the line, with `true`.* The copies can be read. But a dig on a private copy of a public debate with a
-  result, when it waits or runs at the moment of going back, is lost: the release before cannot read what such a dig
-  starts from, and ends it as `HELD_COPY_MATERIAL_MALFORMED`. Nothing is written, and it cannot be tried again. Step 3
-  looks for them.
+- *It holds the line, with `true`, and its commit has no `0280_path_result.sql`.* That is so only when somebody switched
+  copies on in a release from before results. The copies can be read. But a dig on a private copy of a public debate
+  with a result, when it waits or runs at the moment of going back, can be lost: the release before cannot read what
+  such a dig starts from, and ends it as `HELD_COPY_MATERIAL_MALFORMED`. Nothing is written, and it cannot be tried
+  again. Step 3 looks for them.
+- *It holds the line, with `true`, and its commit has that file.* So it is on every way back to a release that served
+  when 5.12 was done. That release reads such a dig: nothing is lost, and there is nothing to ask.
 
 A dig on the public page itself only waits, and the new release finishes it. One more thing does not come back by itself
 when the new release serves again:
@@ -8683,8 +8710,8 @@ when the new release serves again:
 - *A debate made public while the release before serves:* its page is plain text until a later dig on that page writes the
   answer again, also when the new release is back.
 
-A failed debate that is continued there can lose its last tries: point (g) of "Before the first upload with results". The
-rest is back when the new release serves again: nothing else that is stored is lost.
+A failed or paused debate that is continued there can lose its last tries: point (g) of "Before the first upload with
+results". The rest is back when the new release serves again: nothing else that is stored is lost.
 
 **From a later stage.** A way back from the second stage of this work goes only to a release that holds both of these: an
 answer recorded before never stands for other points, and what is asked anew is charged once (point (i) there).

@@ -4087,8 +4087,8 @@ describe('the end game in the guide: the way back, what people and the team see'
       e: ['Check which release is live that day.', 'The way-back proof holds for release `835a6d892` only', 'the proof is made again for that one first'],
       f: ['Lines still in English may go up; have the owner read the Romanian lines.', 'The owner decided so on 24 December 2026'],
       g: ['`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'WBCOUNT counts such a debate, so its count may not reach 0 for weeks',
-        'only the debate\'s person ends the pause, by pressing Continue', 'A new month alone does not end it', '"First: can people use the site?"', 'A failed debate of the new kind must NOT be continued while the release before serves,',
-        'That release may open it again', 'Two such failures end its chance to continue for good', 'List these debates before going back, and tell the team.',
+        'only the debate\'s person ends the pause, by pressing Continue', 'A new month alone does not end it', '"First: can people use the site?"', 'A failed or paused debate of the new kind must NOT be continued while the release before serves,',
+        'That release may open it again, cannot read its cost record, and fails it.', 'Two such failures end its chance to continue for good', 'List these debates before going back, and tell the team.',
         'Not built yet:'],
       h: ['whole on the head that is uploaded', 'because GitHub does not run them'],
       i: ['Upload the repairs of 24 December whole, never one of their branches alone.']
@@ -4124,11 +4124,13 @@ describe('the end game in the guide: the way back, what people and the team see'
   it('names the owner\'s answers of 24 December beside the stop, with their limits, and says no more than was said', () => {
     // The whole paragraph, word for word: the yes is for switching results on at the next upload, and for nothing else.
     const answers = 'What the owner answered on 24 December 2026. May the shared branch go up before the owner\'s yes: "Yes, as it is". '
-      + 'May this work go live without its second stage: "Yes, alone, once repaired". Is the trial with real AIs ordered: "No trial". '
+      + 'May this work go live without its second stage: "Yes, alone, once repaired". Is the trial with real AIs ordered: "No trial"; '
+      + 'and, asked whether that means no trial at all or none before the upload: "no trial before the upload". '
       + 'Does the first answer also cover switching the new results on at the next upload: "Yes, switch on". That is for the next upload, and for no later one. '
       + 'None of it replaces the yes that is asked before each upload as always (SB6, or the one before DR2), and the stop below is the careful reading of the first answer. '
-      + 'Every point (a) to (i) stands and is the operator\'s to do, except (b): only the owner orders that trial, and has not ordered it, '
-      + 'so the yes before the upload says by name that results go up without it.';
+      + 'Every point (a) to (i) stands and is the operator\'s to do, except (b) before the upload: only the owner orders that trial, and has not ordered it before the upload, '
+      + 'so the yes before the upload says by name that results go up without a trial before it. '
+      + 'What is done after the upload is in the stop\'s own exceptions.';
     const paragraph = stopList.split('\n\n').map(flat).find(part => part.startsWith('**The stop below stands.**'));
     expect(paragraph).toBe(`**The stop below stands.** ${answers}`);
     // Said once, there, and no paper says more: not that the yes for an upload was given, not that a point fell away.
@@ -4230,7 +4232,12 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(read('migrations/0262_private_copy_way_out.sql')).toContain("p_failure_code NOT IN ('HELD_COPY_MATERIAL_MALFORMED'");
     // It depends on the old release's own switch: without the line it reads no copy, so nothing is ended and nobody can open one.
     for (const sentence of ['*It does not hold the line.*', 'The old release reads no private copy at all.', 'nobody can open or delete their private copy, or keep a new dig private',
-      '*It holds the line, with `true`.*']) expect(told, sentence).toContain(sentence);
+      '*It holds the line, with `true`, and its commit has no `0280_path_result.sql`.*', 'when it waits or runs at the moment of going back, can be lost:',
+      '*It holds the line, with `true`, and its commit has that file.*', 'That release reads such a dig: nothing is lost, and there is nothing to ask.',
+      'A failed or paused debate that is continued there can lose its last tries']) expect(told, sentence).toContain(sentence);
+    // What such a dig starts from came with that migration's work: a release that has the file reads it.
+    expect(existsSync(join(ROOT, 'migrations/0280_path_result.sql'))).toBe(true);
+    expect(read('packages/contract/src/public-material.ts')).toContain('end_game_base: PublicEndGameBaseSchema.optional()');
     expect(read('apps/runner/src/path-rewrite-composition.ts')).toContain('const copies = input.privateCopyOffered === true ? copyDigReader(pool) : undefined;');
     expect(flat(mainSite)).toContain('While a release whose files do not hold the lines serves, nobody can open their private copy; the copies are kept.');
     // The unlimited promise is gone.
@@ -4241,22 +4248,36 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(step3).toContain(' FROM held_copy.dig AS d ');
     expect(flat(step3)).toContain('while people can use the site, ask the owner before WB2; when they cannot, go on, and tell the owner straight after.');
     expect(step3).toContain('grep \'^PRIVATE_COPY_OFFERED\' "$E/runner-$OLABEL.env"');
+    expect(step3).toContain('`. /root/preview-archive/rNN-names.sh; ls "$OCAPI/dialectical-engine/migrations/0280_path_result.sql"`');
+    // What each answer means, in the order the operator meets them.
+    const answers = ['It prints nothing, or a line that ends in `false`: the old release ends no private dig; go on.', 'It prints a line that ends in `true`: run',
+      'It prints the file\'s name: the old release can read what such a dig starts from, and nothing is lost; go on.', 'It says that there is no such file: run this too, which only reads:',
+      '`0 -`: go on.'].map(words => flat(step3).indexOf(words));
+    expect(answers.every((place, index) => place > (index === 0 ? 0 : answers[index - 1]!)), JSON.stringify(answers)).toBe(true);
+    expect(flat(step3)).toContain('waits, and is kept as long as nobody presses Continue on it while the old release serves');
     // From a later stage: only to a release that holds both repairs.
     expect(told).toContain('A way back from the second stage of this work goes only to a release that holds both');
   });
 
-  it('going back starts with whether people can use the site, and the owner\'s two answers decide when to ask', () => {
+  it('going back starts with whether people can use the site, and with a paused debate the owner is asked in every case', () => {
     const at = ['**First: can people use the site?**', '**After SB13, in this order.**'].map(words => wayBackSection.indexOf(words));
     expect(at.every(place => place > 0), JSON.stringify(at)).toBe(true);
     expect(at[0]).toBeLessThan(at[1]!);
     const first = flat(wayBackSection.slice(at[0], at[1]));
-    for (const sentence of ['"May the operator go back at once?": "Only if the site is unusable".', 'For a debate that is paused then: "Repair, end it only if needed".',
-      '**They cannot** (unusable — the operator\'s judgment; when in doubt, ask).', 'Go back at once', 'and without asking first', 'End no debate.',
-      'Tell the owner straight after WB2, by its id, of every paused debate and every private dig that they named, and what each loses.',
-      '**They can.** The wait of step 3 stays', 'ask the owner before going back whenever a paused debate is among them, or the look of step 3 names a private dig.',
-      'a paused debate can wait for weeks', 'repair the new version first, so that the debate goes on there.',
-      'No step of this guide ends a paused debate: ask.']) expect(first, sentence).toContain(sentence);
-    expect(first).not.toMatch(/ask the owner before WB2|Do not go back then without asking/u);
+    // The owner's two cards, in their own words.
+    for (const sentence of ['"May the operator go back at once?": "Only if the site is unusable".',
+      '"The operator goes back at once when people cannot use the site; in every other case the wait stays."', '"After the upload no page opens."', '"A debate paused for weeks is question A6."',
+      '"Repair, end it only if needed".', '"The operator repairs the new version; a paused debate is ended, with its quota given back and its person told, only when no repair is possible."',
+      'until the owner answers, treat the site as usable.', 'ends in `WBCOUNT_NOT_DONE` while it counts a debate: that is expected here',
+      '**A paused debate is named, whether people can use the site or not:** do not go back on your own. Ask the owner, and start to repair the new version meanwhile',
+      'No step of this guide ends a paused debate: ask.',
+      '**They cannot, and no paused debate is named:** go back at once, without asking first', 'list the failed debates of point (g) and tell the team', 'a paused debate now, ask', 'End no debate.',
+      '(the owner has not ruled on this case; told straight after)', 'tell the owner straight after WB2, by its id, of every such dig, and that it can be lost.',
+      '**They can, and no paused debate is named:** the wait of step 3 stays.', 'ask the owner before going back when the look names a private dig.',
+      'a paused debate can wait for weeks', 'a paused debate is kept as long as nobody presses Continue on it while the old release serves.',
+      'That release takes it over, cannot read its cost record, and fails it (point (g)).']) expect(first, sentence).toContain(sentence);
+    expect(first.match(/without asking first/gu)).toHaveLength(1);
+    expect(flat(wayBackSection)).not.toMatch(/is continued and has ended|That debate itself is not lost|A paused debate is kept;|is lost for good/u);
     // The seven hours are said of a running debate only.
     const count = flat(wayBackSection.slice(wayBackSection.indexOf('**WBCOUNT: before WB2'), wayBackSection.indexOf('# WBCOUNT: ')));
     expect(count).toContain('**A debate paused at its person\'s month limit is not running, and has no such end:** only its person\'s own Continue ends the pause; a new month alone does not');
