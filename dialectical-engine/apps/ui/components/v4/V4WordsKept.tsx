@@ -29,14 +29,13 @@ export function V4TypedWordsKept({ typed, catalog }: Readonly<{ typed: readonly 
 
 /**
  * The same in the page itself, for the words of boxes a new drawing took away. A text a dig's note holds is not said twice, nor once that
- * note was closed.
+ * note was closed; kept again later, it is.
  */
 export function V4WordsKept({ typed, onClose, catalog }: Readonly<{ typed: readonly DigTypedWords[]; onClose: () => void; catalog: MessageCatalog }>) {
-  const inNotes = useRef(new Set<string>());
-  for (const entry of useDigUndo()) {
-    if (entry.result?.kind === "REFUSED") for (const words of entry.result.typed ?? []) inNotes.current.add(words.text.trim());
-  }
-  const here = typed.filter((words) => !inNotes.current.has(words.text.trim()));
+  const inNotes = useRef(new WeakSet<DigTypedWords>());
+  const noted = new Set(useDigUndo().flatMap((entry) => (entry.result?.kind === "REFUSED" ? entry.result.typed ?? [] : [])).map((words) => words.text.trim()));
+  for (const words of typed) if (noted.has(words.text.trim())) inNotes.current.add(words);
+  const here = typed.filter((words) => !inNotes.current.has(words));
   if (here.length === 0) return null;
   return (
     <section className="panel stack g8" role="status" data-words-kept="">

@@ -75,7 +75,7 @@ describe("V4B-V1 / CSS-2 / V4C-12: a focused control is never scrolled under a f
     expect(source("V4DigUndo.tsx")).toContain('"--v4-undo-room"');
     // The hooks the rules key on are the ones the components draw.
     expect(source("V4DebateClient.tsx")).toContain("mp-stage m4DebPage");
-    expect(source("V4DigUndo.tsx")).toContain('className="mp-sHost m4UndoHost"');
+    expect(source("V4DigUndo.tsx")).toContain('className={`mp-sHost m4UndoHost');
   });
 
   it("the report and public pages keep the site-wide dig note's height free at the window's foot", () => {

@@ -27,6 +27,11 @@ export const RETURN_LONGEST_MS = 60_000;
 export const LIVED_MS = 30_000;
 /** Without a line, one look this often. */
 export const LOOK_EVERY_MS = 60_000;
+/**
+ * When a line that worked is lost and has not come back by itself, the first look comes in this window, so that what happened as it broke
+ * is not a minute late. Only the first: an office of many pages without a line must stay within what the server allows one address.
+ */
+export const LOOK_FIRST_MS: readonly [number, number] = [10_000, 15_000];
 /** A look without an answer for this long is given up. */
 export const LOOK_LIMIT_MS = 30_000;
 /** After "too many lines", an older server or a network that holds answers back, the line is tried again this much later, */
@@ -74,6 +79,7 @@ export type LiveLine = Readonly<{
   listen: (watch: LiveWatch, heard: (change: LiveChange) => void) => Readonly<{ update: (watch: LiveWatch) => void; stop: () => void }>;
   /** True while a line is open and heard from: a page may rest its own timers. */
   isOpen: () => boolean;
+  /** Told as the line opens and closes, and as it is refused because the session is over. */
   onOpenChange: (heard: () => void) => () => void;
 }>;
 
@@ -398,12 +404,15 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
       planOpen(between(failures === 0 ? RETURN_FIRST_MS[0] : longest / 2, longest));
       failures += 1;
     }
-    planLook(LOOK_EVERY_MS);
+    // Behind a line that never worked a look is ahead already, and keeps its time.
+    planLook(between(...LOOK_FIRST_MS));
   };
 
   const signedOut = (): void => {
     endedSession = target?.account ?? null;
     replan();
+    // A page of the person's own has no visitor's line to open next, so this is the only word it gets that their session is over.
+    tellOpen();
   };
 
   /** Goes where the listeners now point: the debate last asked for, and the account when there is a session. */
