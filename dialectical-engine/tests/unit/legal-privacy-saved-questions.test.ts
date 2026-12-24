@@ -25,9 +25,9 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
 
 const root = process.cwd();
 
-/** Section 2's paragraph on Next, its first four sentences, in English. */
+/** Section 2's paragraph on Next, all but its last sentence, in English. */
 const NEXT_SENTENCE =
-  "When you press Next, several AIs, usually from several companies, read your question to suggest what to look into, even if you never start. These calls count in your allowance. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls made before it started back out, together with the debate's own calls. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
+  "When you press Next, several AIs, usually from several companies, read your question to suggest what to look into, even if you never start. These calls count in your allowance. The calls that check your question and find its language count too, unless our check refuses the question. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls made before it started back out, together with the debate's own calls. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
 
 /** The paragraph's last sentence: the tab keeps the words only. */
 const TAB_SENTENCE = "Your question's words are also kept in this browser tab until you close it; we cannot read them there.";
@@ -246,11 +246,10 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(said, `${code}: the paragraph's sentences`).toHaveLength(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE}`).length);
     expect(said.join(gap), `${code}: one gap between the sentences`).toBe(nextParagraph(next, code));
     expect(sha256Of(`${said[0]!}${gap}${said[1]!}`), `${code}: the first two sentences, unchanged`).toBe(FIRST_TWO_SENTENCES[code]);
-    // The third sentence is on a debate we could not continue; the fourth names the 10 minutes and section 2's row; the
-    // tab sentence is last.
-    expect(said[3], `${code}: the fourth sentence names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
-    expect(said[3], `${code}: the fourth sentence names section 2's row`).toContain(category[0]!.slice(2, -2));
-    expect(said[4], `${code}: the last sentence is the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
+    // The sentence before the last names the 10 minutes and section 2's row; the tab sentence is last.
+    expect(said.at(-2), `${code}: the sentence before the last names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
+    expect(said.at(-2), `${code}: the sentence before the last names section 2's row`).toContain(category[0]!.slice(2, -2));
+    expect(said.at(-1), `${code}: the last sentence is the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
     expect(text, `${code}: no line says "after a site update"`).not.toContain(SITE_UPDATE_CLAUSE[code]!);
 
     if (code !== "en") {
