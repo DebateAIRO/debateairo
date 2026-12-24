@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  PublicDebateSchema, RunProjectionSchema, type Answer, type AnswerBranches, type InvestigationReports, type PublicDebate, type RunProjection
+  AnswerSchema, PublicDebateSchema, RunProjectionSchema, type Answer, type AnswerBranches, type InvestigationReports, type PublicDebate, type RunProjection
 } from "../../packages/contract/src/index.js";
 import { addDig, DIG_UNDO_MS, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
 import { snapshotItems } from "../../apps/ui/lib/v4/changes.js";
@@ -13,7 +13,9 @@ import type { V4Path } from "../../apps/ui/lib/v4/types.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import homeEnglish from "../../apps/ui/messages/en/home.json" with { type: "json" };
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
+import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
 import { DIG_RUNS, PATH_REWRITES } from "../../tools/v4-mock-api/rewrite-seed.js";
+import { createSeed, END_GAME_SCENES, endGameAnswerOf } from "../../tools/v4-mock-api/seed.js";
 import { advance, CATALOG, harness, mountMap, page, resetHarness, seededAnswer, seededStory, settle, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -185,9 +187,9 @@ function reportControls(slot: Element): string[] {
 }
 
 /**
- * The markup of the head and of the block under the answer, for a comparison. Two parts are each address's own by design and are compared apart: the report's place (each address
- * presses its own report and leads to its own report page), given as its controls; and the owner's "See its page", which the public page
- * leaves out because it is that page.
+ * The markup of the head and of the block under the answer, for a comparison. Two parts are each address's own by design and are
+ * compared apart: the report's place (each address presses its own report and leads to its own report page), given as its controls;
+ * and the owner's "See its page", which the public page leaves out because it is that page.
  */
 function drawnHead(root: ParentNode): string {
   const head = root.querySelector<HTMLElement>("[data-debate-head]");
@@ -205,7 +207,9 @@ function drawnHead(root: ParentNode): string {
 /** The page's parts the owner's card orders (C2, 24 Dec 2026), by the names the test gives them, as the document holds them. */
 const PARTS = {
   "[data-debate-title]": "question", "[data-public-byline]": "who and when", "[data-public-votes]": "votes", "[data-public-changed]": "review note",
-  "[data-one-company]": "one company", ".aiNotice": "AI notice", ".m4AnswerCard": "answer", "[data-public-stage]": "owner's line", "[data-v4-totals]": "totals",
+  "[data-one-company]": "one company", ".aiNotice": "AI notice", ".m4AnswerCard": "answer",
+  "section[data-end-game]": "the thing asked for", "[data-end-game-details]": "its details", "[data-end-game-history]": "its versions",
+  "[data-public-stage]": "owner's line", "[data-v4-totals]": "totals",
   "[data-debate-report]": "report", "[data-public-copy-link]": "Copy link", "[data-public-report]": "Report a problem", ".mp-map": "map"
 } as const;
 function partsInOrder(root: ParentNode): string[] {
@@ -283,6 +287,22 @@ describe("one head for both addresses", () => {
     expect(partsInOrder(await mountPublic(shown)).slice(0, visitors.length)).toEqual(visitors);
   });
 
+  // Where the answer is the thing asked for, the block comes after all of it: the thing, what could change it and why, its earlier versions.
+  it("draws the block after the whole of an answer that is the thing asked for, at both addresses", async () => {
+    const dug = AnswerSchema.parse({ ...endGameAnswerOf(createSeed(storyFixtures), END_GAME_SCENES.find((one) => one.key === "DUG")!), run_ref: RUN });
+    const version = dug.main_answer!.current!;
+    harness.answer = dug;
+    harness.investigation = ownReports("CLOSED", [finished]);
+    const shown = debateWith({ reports: [REPORT_COPY], changed_after_review: true, one_company: true, end_game: dug.end_game,
+      main_answer_update: { updated_at: "2026-12-22T08:00:00.000Z", segments: version.segments } });
+    scene.debate = shown;
+    const order = ORDER.flatMap((part) => (part === "answer" ? ["the thing asked for", "its details", "its versions"] : [part]));
+    await mountMap(1600, RUN);
+    await settle();
+    expect(partsInOrder(page())).toEqual(order.filter((part) => part !== "one company"));
+    expect(partsInOrder(await mountPublic(shown)).slice(0, order.length)).toEqual(order);
+  });
+
   it("the block under the answer holds the owner's line, the totals, the report, Copy link and Report a problem; the head holds none of them", async () => {
     harness.investigation = ownReports("CLOSED", [finished]);
     await mountMap(1600, RUN);
@@ -299,7 +319,7 @@ describe("one head for both addresses", () => {
     expect(page().querySelectorAll("[data-public-copy-link]")).toHaveLength(1);
     expect(under.querySelector(`[data-public-stage='PUBLIC'] a[href="/public/debate/${REF}"]`)).not.toBeNull();
     expect(under.querySelector("[data-public-acts] [data-public-report]")).not.toBeNull();
-    // A finished debate has no steps line at either address: its report is the head's button.
+    // A finished debate has no steps line at either address: its report is the button under the answer.
     expect(page().querySelector(".a4Steps")).toBeNull();
     expect(page().querySelector(".m4AnswerCard")!.textContent).not.toContain("The report's answer.");
   });
@@ -405,13 +425,15 @@ describe("the same head while the debate runs", () => {
     expect(flat(page().querySelector(".m4DebFirstCard [data-public-stage='WILL_BE_PUBLIC']"))).toBe(CATALOG["v4.publicMark.WILL_BE_PUBLIC"]);
   });
 
-  it("when it finishes, the steps go and focus that was on them goes to the head's title, in the same head", async () => {
-    scene.stage = "PRIVATE";
+  it("when it finishes, the steps go and focus that was on them goes to the head's title, in the same head; the owner's line goes under the answer", async () => {
+    scene.stage = "WILL_BE_PUBLIC";
     const runId = crypto.randomUUID();
     harness.run = runningRead(runId);
     await mountMap(1600, runId);
     await settle();
     const head = page().querySelector<HTMLElement>("[data-debate-head]")!;
+    expect(head.querySelector("[data-debate-owner] [data-public-stage]")).not.toBeNull();
+    expect(page().querySelector("[data-debate-under-answer]")).toBeNull();
     const link = head.querySelector<HTMLAnchorElement>(".a4Steps a")!;
     await act(async () => link.focus());
     harness.run = null;
@@ -422,6 +444,8 @@ describe("the same head while the debate runs", () => {
     expect(page().querySelector("[data-debate-head]")).toBe(head);
     expect(head.querySelector(".a4Steps")).toBeNull();
     expect(document.activeElement).toBe(head.querySelector("h1"));
+    expect(head.querySelector("[data-debate-owner], [data-public-stage]")).toBeNull();
+    expect(page().querySelectorAll("[data-debate-under-answer] [data-debate-owner] [data-public-stage='WILL_BE_PUBLIC']")).toHaveLength(1);
   });
 });
 

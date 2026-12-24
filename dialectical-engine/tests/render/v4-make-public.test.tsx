@@ -185,7 +185,7 @@ describe("who is offered Make public: only where the server says so", () => {
     }]
   ];
   for (const [name, set] of nots) {
-    it(`never on ${name}, and no empty place is left in the head`, async () => {
+    it(`never on ${name}, and no empty place is left under the answer`, async () => {
       set();
       await mountMap(1600);
       expect(page().querySelector("[data-make-public], [data-make-public-open]")).toBeNull();
@@ -193,7 +193,7 @@ describe("who is offered Make public: only where the server says so", () => {
     });
   }
 
-  it("while its read is out, the mark's room is held, hidden from sight and from screen readers, so the head does not move when it answers", async () => {
+  it("while its read is out, the mark's room is held, hidden from sight and from screen readers, so nothing under the answer moves when it answers", async () => {
     let answer: (value: unknown) => void = () => undefined;
     scene.held = new Promise((resolve) => { answer = resolve; });
     await mountMap(1600);
