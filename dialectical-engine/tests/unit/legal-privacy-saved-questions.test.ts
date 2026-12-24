@@ -13,10 +13,10 @@ import {
 import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine } from "../support/legalText.js";
 
 /**
- * What the Privacy Policy says happens when you press Next, and about the questions not started yet: several AIs, usually
- * from several companies, read the question to suggest what to look into, even if you never start, and those calls count in
- * the allowance (the calls that suggested a debate's paths are taken back out when it stops on our side and cannot be
- * continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
+ * What the Privacy Policy says happens when you press Next, and about the questions not started yet: one AI reads the
+ * question to ask what you mean, and when you ask for the paths several AIs, usually from several companies, read it with
+ * your answers to suggest what to look into, even if you never start; those calls count in the allowance (the calls that
+ * suggested a debate's paths are taken back out when it stops on our side and cannot be continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
  * Start, Delete or the account's closing; and the browser tab keeps the question's words only. Section 2 has a row for
  * it and a paragraph on Next, and section 7 has a row that names section 2's. English is pinned word for word; the
  * translations are checked by their structure, and the Register gives the two jobs before a debate starts to the
@@ -25,62 +25,40 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
 
 const root = process.cwd();
 
-/** Section 2's paragraph on Next, its first four sentences, in English. */
+/** Section 2's paragraph on Next, its first five sentences, in English. */
 const NEXT_SENTENCE =
-  "When you press Next, several AIs, usually from several companies, read your question to suggest what to look into, even if you never start. These calls count in your allowance. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls that suggested its paths back out, together with the debate's own calls; a call that only asked you a clarifying question stays counted. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
+  "When you press Next, one AI reads your question to ask what you mean. When you ask for the paths, several AIs, usually from several companies, read your question and your answers to suggest what to look into, even if you never start. These calls count in your allowance. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls that suggested its paths back out, together with the debate's own calls; a call that only asked you a clarifying question stays counted. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.";
 
 /** The paragraph's last sentence: the tab keeps the words only. */
 const TAB_SENTENCE = "Your question's words are also kept in this browser tab until you close it; we cannot read them there.";
 
 /** English: section 2's row. */
 const SAVED_ROW =
-  "| **Questions not started yet** | When you press Next, agree that the AIs may read your question and our check of it passes, your account keeps the question and everything you do with it before you start, updated as you go: the paths the AIs suggested, the clarifying questions and your answers to them, the paths you combine, split, rewrite, add or remove, how many paths you want looked into, Quick look or Thorough, and whether the AIs may carry on to the report. It is stored encrypted under keys specific to your account and to that question. The ask page lists them under \"Not started yet\": you can pick one up where you left it, which asks no AI and uses none of your allowance, or delete it. We keep up to 20; while 20 are kept, a new one is not kept until you delete one. When something you write there reads like the words of a person in crisis, that change is not kept | You, and the AIs that read your question when you press Next |";
+  "| **Questions not started yet** | When you press Next, agree that the AIs may read your question and our check of it passes, your account keeps the question and everything you do with it before you start, updated as you go: the paths the AIs suggested, the clarifying questions and your answers to them, the paths you combine, split, rewrite, add or remove, how many paths you want looked into, Quick look or Thorough, and whether the AIs may carry on to the report. It is stored encrypted under keys specific to your account and to that question. The ask page lists them under \"Not started yet\": you can pick one up where you left it, which asks no AI and uses none of your allowance, or delete it. We keep up to 20; while 20 are kept, a new one is not kept until you delete one. When something you write there reads like the words of a person in crisis, that change is not kept | You, and the AIs that read your question when you press Next and when you ask for the paths |";
 
 /** English: section 7's row. */
 const SAVED_RETENTION_ROW =
   "| Questions not started yet | No time limit: until you press Start, delete it on the ask page or close your account | At Start the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
 
 /**
- * The paragraph's first two sentences in each language, joined by the language's gap, by sha256: they were approved
- * word for word and must not change when the rest of the paragraph does.
+ * The four places that say what reads a question before it starts, as the owner approved them in English and Romanian on
+ * 24 December 2026. The other 33 languages show the approved English in these four places until they are translated: a
+ * true English line rather than an untrue translated one. Everything around them stays in the page's language.
  */
-const FIRST_TWO_SENTENCES: Readonly<Record<string, string>> = {
-  ar: "124322baa93d7342daa0098bcdb300fb31ba7dbab6b210ac1c266afd64c0d71a",
-  bg: "2228dcceffb2150838c97a21615520e96caf95433fec48f1e643abd2d98f69be",
-  cs: "a6601bfbbbf9b3baae1c04b022a6f091010dafdfb5af7f0f47d90afe87377afe",
-  da: "4844da96b93ab764a0781af223f0a7d97f888488a9f5c1ade10829efd36cf21e",
-  de: "3c6a9be9ddf7c93cadff0637c2b32384d651075d76f5344675bc1f05c9dfb379",
-  el: "ceef101582ecc0d8a293f8e3565f7e3bc9640c4f323419187af3a45a1f03e8cd",
-  en: "2c0709f0bd5c70ed418c540b08ea8fc341388afde0334687cdc44bae9817a823",
-  es: "670c0e6a0a54c1b249aaa3ba2faf86a760a40729241e4661d4ea3b0db5cad67c",
-  et: "808eda24950f8463d447a89937da29d2896828a7c177231e4a54134d043442c8",
-  fi: "92a6fd85f57f11571e37f000f17292259e84fbaab8635a27de34cfcb2248250b",
-  fr: "3f2568eaac71dc495de45752adbfad461348c0016ff5e49e0f9625c8851fb5d9",
-  ga: "9c98760b55b9f4da1a6e69f4da5382c38913c883049455471fc3ea89f908d549",
-  he: "ec29fd05868dde4a41ce29b1a343385f45af3e6a35e21ebbd56f73204fa6927b",
-  hi: "1976cab97be15bc9b61bf13f6995168cf1393722fd0cacf411ae0928ed51d5e7",
-  hr: "5c25903e54779868b8673d01b5d97715e76dbfcb514b5e22953cc363ab70de0b",
-  hu: "07bac115d4d13b8535f96abd7ad0b7f64d3dc81466a40e01eae4b17c202b1ac7",
-  id: "bc34dd80f788aa24012cb42500adbcc5f0960b58417713b5c3785ee31b597210",
-  it: "bb7bafa8df449f4155dd7beabd6b9dd915b1af4e9bbc330a71dbcc33de03ac4f",
-  ja: "b574510b6ae644e214d9d9f6e60e16267bf1b49d8fde97623af66db14133e5b0",
-  ko: "8891becc7f391ccc6bea5d432724d628a47031c31e11c4ccae6bc268ac2e6260",
-  lt: "453b81d566f3bc9cbf52fc88e2e9325e2ad4d24407c4920be04c76cd049339e3",
-  lv: "f399392d1a36b081dab4c20ba3dee4147db7317d288b91134ac8d7f58534af52",
-  mt: "0eb3fd8b73f511670b5c4f3c07e30b1b76c72f25339240599b7b367e4284c5a5",
-  nl: "126b1a14a307dd8341df2d8e45d4badb3a79b309c3e1964f6f4128735c44f487",
-  pl: "b91bd73655dce25805df7535316df2db44455d840c124aa30a82d1534e6d22a8",
-  pt: "a83cb8327785bdb0019321e6a0be4dda9804e1a5a6267bd9b5713f1ba67d59da",
-  ro: "a996b44b0432d8e6e10a693d3ad9c45ea1424b6f4b32bd962d2acd4642ff359b",
-  ru: "72bcead957a4f815a8fa5547ed79f8d244e251f2ede0aaad4bd2f139429a7084",
-  sk: "ebc99ef6ee6a8f924be2b1fd82909ed43d731b0e6172cd7c3c38d9e814d355a3",
-  sl: "3e667990085b9e597b4ca8f26b5b4f288350353faf8f9825ebf11c089cee486e",
-  sv: "2ec8e8dcbb23c81083ae0200d53ffab100ce667a13df7e1dfaca1241b2bf487f",
-  tr: "c1deca636d804a90e7914d9c018eaeb92e5bb9548b5b2422b04f3493c138d27e",
-  uk: "528c1b88bc903283a167d0ae1898f7d115f1918c11be057a57aed7165f843d84",
-  vi: "23ebc28199a2dc87d463cbcebd6aba90a7b858f1d034b8c5425bc983c1ebe571",
-  zh: "92ff38757b1b3b3b09f3ce222119daf1243edaf147f8a8efa1b442192c90f766"
+type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate", string>>;
+const APPROVED_EN: ApprovedPlaces = {
+  firstTwoSentences: "When you press Next, one AI reads your question to ask what you mean. When you ask for the paths, several AIs, usually from several companies, read your question and your answers to suggest what to look into, even if you never start.",
+  tenMinutes: "and our server also holds the AIs' reading in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.",
+  whoReads: "You, and the AIs that read your question when you press Next and when you ask for the paths",
+  callsBeforeADebate: "(when you press Next, when you ask for the paths, and when you have a report written on a public debate)"
 };
+const APPROVED_RO: ApprovedPlaces = {
+  firstTwoSentences: "Când apăsați „Mai departe”, o IA vă citește întrebarea ca să vă întrebe la ce vă referiți. Când cereți căile, mai multe IA, de obicei de la mai multe companii, vă citesc întrebarea și răspunsurile pentru a sugera ce merită cercetat, chiar dacă nu porniți niciodată dezbaterea.",
+  tenMinutes: "iar serverul nostru păstrează și citirea făcută de IA în memorie timp de 10 minute, astfel încât, dacă cereți din nou cu aceleași cuvinte și aceleași răspunsuri, nu mai este întrebată nicio IA.",
+  whoReads: "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe” și când cereți căile",
+  callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile și când cereți scrierea unui raport despre o dezbatere publică)"
+};
+const approvedPlaces = (code: string): ApprovedPlaces => (code === "ro" ? APPROVED_RO : APPROVED_EN);
 
 /** Each language's words for "after a site update": the tab sentence once said them, and no line may say them now. */
 const SITE_UPDATE_CLAUSE: Readonly<Record<string, string>> = {
@@ -146,6 +124,8 @@ const savedRow = (lines: readonly string[], code: string): string =>
   sectionLine(lines, 2, placeOf(code, 2, (line) => line === SAVED_ROW));
 const nextParagraph = (lines: readonly string[], code: string): string =>
   sectionLine(lines, 2, placeOf(code, 2, (line) => line.startsWith(NEXT_SENTENCE)));
+const allowanceRow = (lines: readonly string[], code: string): string =>
+  sectionLine(lines, 2, placeOf(code, 2, (line) => line.startsWith("| **AI calls and your allowance** |")));
 const savedRetentionRow = (lines: readonly string[], code: string): string =>
   sectionLine(lines, 7, placeOf(code, 7, (line) => line === SAVED_RETENTION_ROW));
 
@@ -153,7 +133,7 @@ const savedRetentionRow = (lines: readonly string[], code: string): string =>
  * The languages whose paragraph on Next is still its first translation: English, and each translation that
  * apps/ui/legal/translated-from.json does not record as translated from the current English text or from an English
  * text released since launch (the archive keeps each one). A translation brought up to date for a release was written
- * again from the English, so its first two sentences are not pinned here; `legal-documents-locale-complete` holds it
+ * again from the English, so its structure is not checked here; `legal-documents-locale-complete` holds it
  * to the English structure, and the release check (`legal-english-first`) to the current English text.
  */
 const englishNow = createHash("sha256").update(legalText("PRIVACY", "en"), "utf8").digest("hex");
@@ -168,7 +148,6 @@ const fromEnglishSinceLaunch = (code: string): boolean =>
 const FIRST_TRANSLATION = LOCALES.map(({ code }) => code)
   .filter((code) => code === "en" || !fromEnglishSinceLaunch(code));
 
-const sha256Of = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 /** What stands between two sentences: nothing after the CJK full stop, else one space. */
 const sentenceGap = (code: string): string => (code === "ja" || code === "zh" ? "" : " ");
 
@@ -189,10 +168,29 @@ const sentencesOf = (text: string): string[] => {
 };
 
 describe("Privacy Policy: what happens when you press Next, and the questions not started yet", () => {
-  it("pins the first two sentences and the site-update words of all 35 languages", () => {
+  it("pins the site-update words of all 35 languages", () => {
     expect(LOCALES).toHaveLength(35);
-    expect(Object.keys(FIRST_TWO_SENTENCES).sort()).toEqual(LOCALES.map(({ code }) => code).sort());
     expect(Object.keys(SITE_UPDATE_CLAUSE).sort()).toEqual(LOCALES.map(({ code }) => code).sort());
+  });
+
+  it.each(LOCALES.map(({ code }) => [code]))("%s: one AI reads the question on Next, several when the paths are asked for: the four approved places", (code) => {
+    const approved = approvedPlaces(code);
+    const lines = legalLines("PRIVACY", code);
+    const paragraph = nextParagraph(lines, code);
+    expect(paragraph.startsWith(`${approved.firstTwoSentences} `), `${code}: the paragraph on Next opens with the approved sentences`).toBe(true);
+    expect(paragraph.split(`${approved.tenMinutes} `), `${code}: the 10 minutes, once`).toHaveLength(2);
+    expect(cells(savedRow(lines, code))[2], `${code}: who reads a question not started yet`).toBe(approved.whoReads);
+    expect(cells(allowanceRow(lines, code))[1]!.split(approved.callsBeforeADebate), `${code}: the calls before a debate exists, once`).toHaveLength(2);
+    // Only these places may be in English in another language: what stands around them is the page's own.
+    if (code !== "en") {
+      const english = legalLines("PRIVACY", "en");
+      const around = (line: string, places: ApprovedPlaces): string[] =>
+        Object.values(places).reduce((parts, words) => parts.flatMap((part) => part.split(words)), [line]);
+      for (const lineOf of [nextParagraph, savedRow, allowanceRow]) {
+        const inEnglish = new Set(around(lineOf(english, "en"), APPROVED_EN).filter((part) => /[A-Za-z]{4,}/u.test(part)));
+        for (const part of around(lineOf(lines, code), approved)) expect(inEnglish.has(part), `${code}: ${part}`).toBe(false);
+      }
+    }
   });
 
   it("leaves out of the first-translation checks only the translations brought up to date from an English text released since launch", () => {
@@ -241,16 +239,16 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(cells(kept), `${code}: section 7's row shape`).toHaveLength(3);
     expect(cells(kept)[0], `${code}: section 7's row names section 2's`).toBe(category[0]!.slice(2, -2));
 
-    // The paragraph on Next: as many sentences as the English, the first two unchanged since they were approved.
+    // The paragraph on Next: as many sentences as the English, the first two as the owner approved them.
     const said = sentencesOf(nextParagraph(next, code));
     expect(said, `${code}: the paragraph's sentences`).toHaveLength(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE}`).length);
     expect(said.join(gap), `${code}: one gap between the sentences`).toBe(nextParagraph(next, code));
-    expect(sha256Of(`${said[0]!}${gap}${said[1]!}`), `${code}: the first two sentences, unchanged`).toBe(FIRST_TWO_SENTENCES[code]);
-    // The third sentence is on a debate we could not continue; the fourth names the 10 minutes and section 2's row; the
+    expect(`${said[0]!} ${said[1]!}`, `${code}: the first two sentences`).toBe(approvedPlaces(code).firstTwoSentences);
+    // The fourth sentence is on a debate we could not continue; the fifth names the 10 minutes and section 2's row; the
     // tab sentence is last.
-    expect(said[3], `${code}: the fourth sentence names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
-    expect(said[3], `${code}: the fourth sentence names section 2's row`).toContain(category[0]!.slice(2, -2));
-    expect(said[4], `${code}: the last sentence is the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
+    expect(said[4], `${code}: the fifth sentence names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
+    expect(said[4], `${code}: the fifth sentence names section 2's row`).toContain(category[0]!.slice(2, -2));
+    expect(said[5], `${code}: the last sentence is the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
     expect(text, `${code}: no line says "after a site update"`).not.toContain(SITE_UPDATE_CLAUSE[code]!);
 
     if (code !== "en") {
