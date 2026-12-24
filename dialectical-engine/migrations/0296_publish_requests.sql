@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS identity.publish_request (
   -- The answer version whose text the end-of-debate check marked: what the team is asked about.
   review_origin_version integer CONSTRAINT publish_request_review_origin_check CHECK (review_origin_version >= 1),
   ended_reason text CONSTRAINT publish_request_ended_reason_check CHECK (ended_reason IN ('REFUSED','TEAM_REFUSED','ANSWER_CHANGED','PEN_NAME_CHANGED',
-    'PASSKEY_REMOVED','ACCOUNT_RECOVERED','ACCOUNT_CLOSING','ACCOUNT_LOCKED','REMOVED','DELETED','NOT_ALLOWED','NOT_CHECKED')),
+    'PASSKEY_REMOVED','PASSWORD_RESET','ACCOUNT_RECOVERED','ACCOUNT_CLOSING','ACCOUNT_LOCKED','REMOVED','DELETED','NOT_ALLOWED','NOT_CHECKED')),
   -- The publication check's statement of reasons (codes and part names only).
   statement jsonb CONSTRAINT publish_request_statement_check
     CHECK (statement IS NULL OR (jsonb_typeof(statement) = 'object' AND octet_length(statement::text) <= 1024)),
@@ -130,7 +130,9 @@ $$;
 
 -- Why a debate's open request may go on no longer; null: it may, or there is none. Account questions come before the debate's own,
 -- and a recovery before a removed passkey, because a recovery removes passkeys too. A backup email the person confirmed also raises
--- the account's security number: those confirmations are counted off, so confirming one stops nothing.
+-- the account's security number: those confirmations are counted off, so confirming one stops nothing. A password reset raises that number
+-- and keeps the second factor; the recoveries that raise it replace the factor, so a factor in use at the press and revoked since tells them
+-- apart (a recovery begun and given up revokes only the factor it was adding).
 -- WHERE A DELETION THE PERSON ASKED FOR IS ASKED ABOUT: the DELETED line. Whatever keeps such a request belongs beside the tombstone.
 CREATE OR REPLACE FUNCTION identity.publish_request_stop_reason(p_run_id uuid) RETURNS text
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -139,9 +141,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
     WHEN EXISTS (SELECT 1 FROM identity.account_erasure_request AS closing WHERE closing.user_id = account.user_id AND closing.cancelled_at IS NULL)
       THEN 'ACCOUNT_CLOSING'
     WHEN account.state <> 'active' OR COALESCE(hold.held, false) THEN 'ACCOUNT_LOCKED'
-    WHEN COALESCE(gate.active, false) OR COALESCE(gate.epoch, 0) <> request.recovery_epoch
-      OR COALESCE(hold.security_epoch, 0) <> request.security_epoch + (SELECT pg_catalog.count(*) FROM identity.backup_email_control AS backup
-        WHERE backup.user_id = account.user_id AND backup.verified_at >= request.asked_at) THEN 'ACCOUNT_RECOVERED'
+    WHEN COALESCE(gate.active, false) OR COALESCE(gate.epoch, 0) <> request.recovery_epoch THEN 'ACCOUNT_RECOVERED'
+    WHEN COALESCE(hold.security_epoch, 0) <> request.security_epoch + (SELECT pg_catalog.count(*) FROM identity.backup_email_control AS backup
+        WHERE backup.user_id = account.user_id AND backup.verified_at >= request.asked_at)
+      THEN CASE WHEN EXISTS (SELECT 1 FROM identity.mfa_factor AS factor WHERE factor.user_id = account.user_id
+          AND factor.verified_at < request.asked_at AND factor.revoked_at >= request.asked_at)
+        THEN 'ACCOUNT_RECOVERED' ELSE 'PASSWORD_RESET' END
     WHEN EXISTS (SELECT 1 FROM identity.consumer_passkey_credential AS passkey
       WHERE passkey.user_id = account.user_id AND passkey.revoked_at >= request.asked_at) THEN 'PASSKEY_REMOVED'
     WHEN identity.publish_request_name_digest(account.pseudonym) <> request.pen_name_digest THEN 'PEN_NAME_CHANGED'
@@ -758,7 +763,7 @@ BEGIN
     || 'identity.end_publish_request_internal(uuid,text,jsonb), identity.forget_publish_request_internal(uuid) TO %I', current_user);
   EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION serve.publish_request_review(uuid,text,integer,timestamptz) TO %I', v_owner);
   FOREACH v_name IN ARRAY ARRAY['identity."user"', 'identity.consumer_passkey_credential', 'identity.account_erasure_request', 'identity.account_security_hold',
-    'identity.consumer_recovery_gate', 'identity.backup_email_control', 'core.run', 'core.run_ownership_event', 'serve.private_run_erasure_tombstone'] LOOP
+    'identity.consumer_recovery_gate', 'identity.mfa_factor', 'identity.backup_email_control', 'core.run', 'core.run_ownership_event', 'serve.private_run_erasure_tombstone'] LOOP
     IF NOT pg_catalog.has_table_privilege(v_owner, v_name, 'SELECT') THEN
       RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='PUBLISH_REQUEST_OWNER_UNABLE ' || v_name;
     END IF;

@@ -306,7 +306,19 @@ describe("how it ended", () => {
       expect(at("open"), reason).not.toBeNull();
       await unmountMap();
     }
-    expect(spoken).toEqual(["ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "REMOVED", "DELETED", "NOT_CHECKED"]);
+    expect(spoken).toEqual(["ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED",
+      "REMOVED", "DELETED", "NOT_ALLOWED", "NOT_CHECKED"]);
+  });
+
+  it.each([
+    ["ACCOUNT_LOCKED", "Your account is locked, so your debate stays private."],
+    ["NOT_ALLOWED", "This debate can't be made public, so it stays private."],
+    ["PASSWORD_RESET", "Your password was reset after you pressed Make public. To be sure it was you, we stopped. Press Make public to start again."],
+    ["ACCOUNT_RECOVERED", "Your account was recovered after you pressed Make public. To be sure it was you, we stopped. Press Make public to start again."]
+  ] as const)("%s says exactly why, and that alone", async (reason, line) => {
+    scene.kept = { state: "ENDED", reason };
+    await mountMap(1600);
+    expect(where()).toBe(line);
   });
 
   it("a wait the release before opened after it ended is what the page shows, and it can be stopped", async () => {
@@ -350,7 +362,7 @@ describe("the words", () => {
   it("have their Romanian, with the same places to fill, and never ask for a reload or to ask the question again", () => {
     const ro = romanian as Record<string, string>;
     const mine = Object.entries(CATALOG).filter(([key]) => key.startsWith("v4.publishRequest."));
-    expect(mine).toHaveLength(18);
+    expect(mine).toHaveLength(22);
     expect(mine.filter(([key, text]) => ro[key] === text).map(([key]) => key)).toEqual([]);
     for (const [key, text] of mine) {
       expect(ro[key]!.match(/\{\w+\}/gu) ?? [], key).toEqual(text.match(/\{\w+\}/gu) ?? []);

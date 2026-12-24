@@ -17,7 +17,7 @@ import type { SecurityConfirmationClient } from "@/components/auth/SecurityConfi
 import { SignedInSecurityConfirmation } from "@/components/auth/SignedInSecurityConfirmation";
 import { useHideOutside } from "@/components/dialogSurface";
 import { useModalSurface } from "@/components/consent/modalSemantics";
-import { PublicationReviewPanel, splitFirstSentence } from "@/components/PublicationReviewPanel";
+import { PublicationReviewPanel } from "@/components/PublicationReviewPanel";
 import { Facts, Note, State, Tile } from "@/components/ui/kit";
 import publicEnglish from "@/messages/en/public.json";
 
@@ -128,8 +128,7 @@ function failureLine(failure: Extract<Answer, { kind: "FAILURE" }>["failure"], l
     return failure.retryAfterMs === null ? t(catalog, "v4.makePublic.limit")
       : t(catalog, "v4.publishRequest.limit", { time: formatDate(locale, new Date(Date.now() + failure.retryAfterMs).toISOString(), { dateStyle: "medium", timeStyle: "short" }) });
   }
-  // The rest of that sentence asks the person to reload.
-  return lost ? t(catalog, "v4.publishRequest.lost") : splitFirstSentence(t(catalog, "v4.makePublic.notAccepted"))[0];
+  return t(catalog, lost ? "v4.publishRequest.lost" : "v4.publishRequest.notAccepted");
 }
 
 /** An answer after which "Make public" is not offered again in this visit: the check decided, the team must approve, or a dig. */

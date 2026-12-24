@@ -111,7 +111,8 @@ export function openRequestWords(state: PublishRequestState, catalog: MessageCat
   }
 }
 
-const ENDED_WORDS = ["ANSWER_CHANGED", "NOT_CHECKED", "PASSKEY_REMOVED", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "DELETED"] as const;
+const ENDED_WORDS = ["ANSWER_CHANGED", "NOT_CHECKED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING",
+  "ACCOUNT_LOCKED", "NOT_ALLOWED", "DELETED"] as const;
 /** Why the latest one ended without publishing, in the sentences there are; null where there is none, so nothing untrue is said. */
 export function endedRequestWords(state: PublishRequestState | null, catalog: MessageCatalog, penName: string | null): string | null {
   if (state?.state !== "ENDED") return null;

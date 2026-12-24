@@ -389,9 +389,13 @@ describe("0296: what stops it, each with its own reason", () => {
     ON CONFLICT (user_id) DO UPDATE SET ${column}=identity.${table}.${column}+1`, [owner.userId]).then(() => undefined);
   const recovered = () => database.pool.query(`INSERT INTO identity.consumer_recovery_gate(user_id,epoch) VALUES ($1,1)
     ON CONFLICT (user_id) DO UPDATE SET epoch=identity.consumer_recovery_gate.epoch+1`, [owner.userId]).then(() => undefined);
+  const revokeFactor = (usedBefore: boolean) => seeded([[`INSERT INTO identity.mfa_factor(user_id,factor_type,secret_ciphertext,state,created_at,verified_at,revoked_at)
+    VALUES ($1,'totp','{}','revoked',clock_timestamp()-interval '1 day',CASE WHEN $2::boolean THEN clock_timestamp()-interval '1 day' END,clock_timestamp())`, [owner.userId, usedBefore]]]);
   const erasureId = randomUUID();
   const cases: readonly (readonly [string, string, () => Promise<unknown>, (() => Promise<unknown>)?])[] = [
-    ["a password reset", "ACCOUNT_RECOVERED", () => bump("account_security_hold", "security_epoch")],
+    ["a password reset", "PASSWORD_RESET", () => bump("account_security_hold", "security_epoch")],
+    ["a second factor replaced by a recovery, which keeps the password", "ACCOUNT_RECOVERED", async () => { await bump("account_security_hold", "security_epoch"); await revokeFactor(true); }],
+    ["a password reset after a recovery begun and given up", "PASSWORD_RESET", async () => { await bump("account_security_hold", "security_epoch"); await revokeFactor(false); }],
     ["a recovered account", "ACCOUNT_RECOVERED", recovered],
     ["a recovered account, which removes its passkeys too", "ACCOUNT_RECOVERED", async () => { await recovered(); await removePasskey(passkeys[0]!); }],
     ["a removed passkey", "PASSKEY_REMOVED", () => removePasskey(passkeys[1]!)],
@@ -430,7 +434,7 @@ describe("0296: what stops it, each with its own reason", () => {
     expect((await sweep(ALLOW, { only: run.runId })).outcomes).toEqual(["PUBLISHED"]);
     await bump("account_security_hold", "security_epoch");
     await settle();
-    expect(await told(both)).toEqual({ state: "ENDED", reason: "ACCOUNT_RECOVERED" });
+    expect(await told(both)).toEqual({ state: "ENDED", reason: "PASSWORD_RESET" });
   }, 180_000);
 
   it("passkeys added after the press, or removed before it, stop nothing", async () => {
