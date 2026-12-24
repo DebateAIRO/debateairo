@@ -48,9 +48,9 @@ type ClarifyCall = Readonly<{
  * Asks once for `question`. The whole wait is bounded: whatever the network does, the page carries on. Intent first (plan 2026-12-21,
  * Task 4): the page shows the outcome question, so every call asks for it (`with_outcome`). Final review A2: an API from before the
  * outcome question refuses that member (its strict request schema answers 400), so a 400 is asked once more without it, within the
- * same wait, and that API's questions show as before; a second 400, or any other failure, is no questions. A call of a press whose
- * sign-in has ended asks for it over the page and goes once more after it, the wait standing still meanwhile; one that only listens
- * never asks. That older API does not know the question's id either, so the second ask leaves both out.
+ * same wait, and that API's questions show as before; a second 400, or any other failure, is no questions. That API does not know the
+ * question's id either, so the second ask leaves both out. A call of a press whose sign-in has ended asks for it over the page and goes
+ * once more after it, the wait standing still meanwhile; one that only listens never asks.
  */
 function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOnly: boolean, startedAt: number, beforeStartId: string | undefined,
   settled: (call: ClarifyCall, answer: AskClarifyResponse) => void): ClarifyCall {

@@ -201,8 +201,8 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     const written = press.views.flatMap((view, at) => (view.trim().length > 0 ? [at] : []));
     let ownView = 0;
     const pickFields = (sent.parent.picks ?? []).map((pick) => (pick.kind === "OWN_VIEW" ? written[ownView++] ?? null : null));
-    const typedHere = (): readonly DigTypedWords[] => [...typedViews(press.views), ...typedInBrief(press.brief)];
     const boxKey = publicDigBoxKey(publicRef, placeKeyOf(path), inCopy !== null);
+    const typedHere = (): readonly DigTypedWords[] => [...typedViews(press.views), ...typedInBrief(press.brief)];
     const send = async (dig: PendingDig): Promise<DigUndoResult> => {
       // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
       if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) {
