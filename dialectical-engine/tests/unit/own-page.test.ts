@@ -3,7 +3,7 @@
 // no part of their own page. The pure rule, shared by the page's reads and by the runner. Data is made up.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isFromUnshown, isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, ownVersionsResting, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, ownPageStandsSince, unshownReadBy, unshownReadOf, withShownMark, withUnshownMark, withoutUnshownMark, type OwnPageDig, type OwnPagePathText, type OwnPageReadText, type OwnPageStoredVersion, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
+import { NO_ROW_ID, isFromUnshown, isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, ownVersionsResting, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, ownPageStandsSince, unshownReadBy, unshownReadOf, withShownMark, withUnshownMark, withoutUnshownMark, type OwnPageDig, type OwnPagePathText, type OwnPageReadText, type OwnPageStoredVersion, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
 
 const at = (minute: number, ms = 0) => new Date(Date.UTC(2026, 11, 24, 10, minute, 0, ms)).toISOString();
 const dig = (minute: number, over: Partial<OwnPageDig> = {}): OwnPageDig => ({ joinedAt: at(minute), publicSide: false, standing: "SERVED", ...over });
@@ -192,16 +192,34 @@ describe("whether a version of the answer is on the author's own page", () => {
       // The page took it: its check let its words through.
       expect(rest([row("a", 2, { read: ["gone"], shown: true }), row("b", 3, { basedOn: "a", read: ["a"] })])).toEqual(["a"]);
     });
-    it("one stored after a visitor's version the page does not show is judged by the page all the same", () => {
-      expect(rest([row("v", 1, { visitors: true, authorsPublic: false }), row("a", 2, { basedOn: "v", read: [] })])).toEqual(["a"]);
+    it("one stored after a visitor's version the page does not show: judged by what it says it was written on; held as before when it says nothing", () => {
+      const after = (read: OwnPageStoredVersion["read"]) => rest([row("v", 1, { visitors: true, authorsPublic: false }), row("a", 2, { basedOn: "v", read })], text("w", 1, { shown: true }));
+      expect([after([]), after(null), after(["gone"]), after(["w"])]).toEqual([[], ["a"], ["a"], []]);
+      // One that says nothing, stored after a clean one: the careful rule goes on past it.
+      expect(rest([row("v", 1, { visitors: true, authorsPublic: false }), row("a", 2, { basedOn: "v", read: [] }), row("old", 3, { basedOn: "a" })])).toEqual(["old"]);
+    });
+    it("words of an earlier reading: the mark names a row that no row can be, so the page is asked whatever stands on the path now", () => {
+      const read = unshownReadBy(withUnshownMark({ v: 1 }, [NO_ROW_ID]));
+      expect(read).toEqual([NO_ROW_ID]);
+      const lines = [[text("v", 1, { unchecked: true })], [text("v", 1), text("w", 2, { shown: true })], []];
+      expect(lines.map((line) => rest([row("a", 3, { read })], ...line))).toEqual([["a"], ["a"], ["a"]]);
+      // A mark that names none is judged by the careful rule, which sees none of these.
+      expect(lines.map((line) => rest([row("a", 3)], ...line))).toEqual([[], [], []]);
+      expect(rest([row("v2", 1, { visitors: true, authorsPublic: false, shown: true }), row("a", 3, { basedOn: "v2", read })])).toEqual(["a"]);
+      expect([...pathTextsRestingOnUnshown([text("a", 3, { byAuthor: true, read })])]).toEqual(["a"]);
     });
     it("a text of the author's that names a row not shown rests on it, wherever that row stands", () => {
       const own = (id: string, over: Partial<OwnPagePathText> = {}): OwnPagePathText => ({ id, positionRef: "b1", publicSide: true, byAuthor: true, climbed: true, shown: false, ...over });
       const texts = (...line: readonly OwnPagePathText[]) => [...pathTextsRestingOnUnshown(line)].sort();
       expect(texts(own("a", { read: ["on another line"] }), own("b", { read: ["a"] }), own("c", { read: [] }), own("d"))).toEqual(["a", "b", "d"]);
       expect(texts(own("v", { byAuthor: false, shown: true }), own("a", { read: ["v"] }))).toEqual([]);
-      // What stands under it on its path counts as before, whatever it says.
-      expect(texts(own("v", { byAuthor: false }), own("a", { read: [] }))).toEqual(["a"]);
+      // What stands under it on its path counts as before when it says nothing of what it was written on, and no more when it does.
+      expect(texts(own("v", { byAuthor: false }), own("a", { read: [] }))).toEqual([]);
+      expect(texts(own("v", { byAuthor: false }), own("a"))).toEqual(["a"]);
+      expect(texts(own("v", { byAuthor: false }), own("w", { byAuthor: false, positionRef: "b2", shown: true }), own("a", { read: ["w"] }))).toEqual([]);
+      expect(texts(own("v", { byAuthor: false }), own("a", { read: ["v"] }))).toEqual(["a"]);
+      expect(texts(own("v", { byAuthor: false }), own("a", { read: [] }), own("b", { read: ["a"] }))).toEqual([]);
+      expect(texts(own("v", { byAuthor: false }), own("a", { read: [] }), own("b"))).toEqual(["b"]);
     });
   });
 

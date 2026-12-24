@@ -61,8 +61,8 @@ export type OwnPageVersionLink = Readonly<{
   shown: boolean;
   /** One a public dig of the author's wrote after reading a path's text the page does not show now (`readsUnshownText`, or the rows it names). Left out: no. */
   readUnshown?: boolean;
-  /** Its own content says what it was written on, so what an own one before it read tells nothing of it. Left out: it does not. */
-  says?: boolean;
+  /** What its own content says it was written on (`UnshownRead`): then `readUnshown` alone tells, and nothing that stands before it. Left out, as null: it does not say. */
+  read?: UnshownRead;
 }>;
 
 /**
@@ -70,20 +70,21 @@ export type OwnPageVersionLink = Readonly<{
  * public lane writes a version from the newest one that is not refused, so a visitor's text the page refused later may stand in it. Followed from
  * version to version, through the author's own ones, up to the first one the page shows, whose text its check let through. A version named and not
  * listed is not known to be shown. The page judges each text on its own: it may show a visitor's version and refuse what the same dig wrote on a
- * path, which a later version was written from too; so one that read such a text (`readUnshown`) rests on it, and so do those written from it, but for
- * one that says itself what it was written on.
+ * path, which a later version was written from too; so one that read such a text (`readUnshown`) rests on it, and so do those written from it. All this is
+ * for a version that does not say what it was written on. One that says it (`read`) is judged by the rows it names alone, whatever stands before it; one
+ * that says the page showed all of it names none, and is its author's at once (the owner, 24 December 2026).
  */
 export function versionsRestingOnUnshown(versions: readonly OwnPageVersionLink[]): ReadonlySet<string> {
   const byId = new Map(versions.map((version) => [version.id.toLowerCase(), version]));
   const rests = (version: OwnPageVersionLink): boolean => {
-    if (version.readUnshown === true) return true;
+    if (version.read != null || version.readUnshown === true) return version.readUnshown === true;
     const passed = new Set<OwnPageVersionLink>();
     for (let at = version; at.basedOn !== null && !passed.has(at);) {
       passed.add(at);
       const base = byId.get(at.basedOn.toLowerCase());
       if (base === undefined || (base.visitors && !base.shown)) return true;
       if (base.shown) return false;
-      if (base.readUnshown === true && version.says !== true) return true;
+      if (base.readUnshown === true) return true;
       at = base;
     }
     return false;
@@ -116,10 +117,10 @@ export type OwnPagePathText = Readonly<{
 
 /**
  * The same for the texts of the paths: the author's own climbed ones, by id in lower case, that rest on a visitor's climbed one the page does not
- * show now. The line does not say which text a row was written from, so it is taken to be the public one before it on its path; and one that names a row the
- * page does not show (`restsOnNamed`) rests on that, whichever path or debate the row is on: a dig under another dig reads that one's paths too. `line`: ONE
- * debate's rows as 0138's line orders them, every finished one, closed or refused too, but for a public dig's own rewrite whose contribution is not allowed,
- * which no later dig ever read.
+ * show now. One that says what it was written on is judged by the rows it names alone (`restsOnNamed`), whichever path or debate each is on: a dig under
+ * another dig reads that one's paths too. Of one that does not, the line does not tell which text it was written from, so it is taken to be the public one before
+ * it on its path. `line`: ONE debate's rows as 0138's line orders them, every finished one, closed or refused too, but for a public dig's own rewrite whose
+ * contribution is not allowed, which no later dig ever read.
  */
 export function pathTextsRestingOnUnshown(line: readonly OwnPagePathText[]): ReadonlySet<string> {
   const newest = new Map<string, string>();
@@ -130,7 +131,7 @@ export function pathTextsRestingOnUnshown(line: readonly OwnPagePathText[]): Rea
       const path = row.positionRef.toLowerCase();
       const basedOn = newest.get(path) ?? null;
       newest.set(path, row.id);
-      return { id: row.id, basedOn, visitors: !row.byAuthor, shown: row.shown || !row.climbed, readUnshown: named.has(row.id.toLowerCase()), says: row.read != null };
+      return { id: row.id, basedOn, visitors: !row.byAuthor, shown: row.shown || !row.climbed, readUnshown: named.has(row.id.toLowerCase()), read: row.read ?? null };
     }));
   };
   const rows = namedTextsOf(publicRows, resting(new Set()));
@@ -197,13 +198,13 @@ export type OwnPageStoredVersion = Pick<OwnPageVersionLink, "id" | "basedOn" | "
 /**
  * THE ONE RULE for which of the author's own versions, by id in lower case, may hold a visitor's words the page does not show now. One that says what it was written
  * on is judged by exactly those rows, so a text the page refused before it was begun takes nothing from the author; one that does not say, from a release before
- * this one, by the paths' texts that stood before it (`readsUnshownText`). Either way one written after a visitor's VERSION the page does not show is judged by
- * the page too (`versionsRestingOnUnshown`). `line`: the debate's own.
+ * this one, by the paths' texts that stood before it (`readsUnshownText`) and the visitors' versions before it (`versionsRestingOnUnshown`). `line`: the
+ * debate's own.
  */
 export function ownVersionsResting(versions: readonly OwnPageStoredVersion[], line: readonly OwnPageReadText[]): ReadonlySet<string> {
   const byTexts = new Set(versions.filter((version) => version.authorsPublic && version.read === null && readsUnshownText(line, version.writtenAt)).map((version) => version.id));
   const resting = (named: ReadonlySet<string>): ReadonlySet<string> => versionsRestingOnUnshown(versions.map((version) => ({ id: version.id, basedOn: version.basedOn, visitors: version.visitors,
-    shown: version.shown, readUnshown: byTexts.has(version.id) || named.has(version.id), says: version.read !== null })));
+    shown: version.shown, readUnshown: byTexts.has(version.id) || named.has(version.id), read: version.read })));
   const before = resting(new Set());
   const rows = new Map([...namedTextsOf(line, pathTextsRestingOnUnshown(line)),
     ...versions.map((version) => [version.id.toLowerCase(), { visitors: version.visitors, shown: version.shown, read: version.read, rests: before.has(version.id.toLowerCase()) }] as const)]);
@@ -225,12 +226,17 @@ export function isVersionOnOwnPage(version: OwnPageVersion, since: string | null
 }
 
 /**
+ * An id no row can have: named by the mark of a text nobody can tell what it was written on. It is never found, so it counts as not shown and the page is asked
+ * every time, where a mark that names none is judged by the careful rule of rows that do not say.
+ */
+export const NO_ROW_ID = "00000000-0000-0000-0000-000000000000";
+/**
  * A public dig's row (a path's text or a version of the answer) keeps this mark under its seal when its words were written on words the page did not
  * show at that moment: another dig's text of a level above, or another dig's version, that still waited for the page's check. The page may refuse
  * those later, or their owner delete them, so what was written on them is never copied without a check. The mark names the rows read (`update_id`, ids
  * alone): what became of each can be asked later, and one that is not found any more is not shown. A mark that names none is one from before it did, and
- * counts the same, as does one on words taken from an earlier reading of the sources (the runner's `wordsReused`). Read member by member: a release
- * that does not know it reads the row as before. It is the engine's own: no person is shown it.
+ * counts the same. Words taken from an earlier reading of the sources (the runner's `wordsReused`) are marked with `NO_ROW_ID`. Read member by member: a
+ * release that does not know it reads the row as before. It is the engine's own: no person is shown it.
  */
 export const withUnshownMark = <T extends object>(content: T, read: readonly string[]): T => Object.freeze({ ...content, from_unshown: Object.freeze([...read]) });
 /**

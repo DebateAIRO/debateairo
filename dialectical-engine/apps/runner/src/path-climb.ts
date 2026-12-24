@@ -160,9 +160,9 @@ export type TreeUpdatePorts = Readonly<{
   parentPathOf: (input: Readonly<{ parentRunId: string; positionRef: string; baseRewriteId: string | null; baseUpdateId?: string | null }>) => Promise<PathRewriteParentPath>;
   /** The debate below: its picks and its own paths, each at its current text. Null: it has none stored. */
   childOf: (runId: string) => Promise<ClimbChild | null>;
-  /** `reused`: some of its words were written from an earlier reading of the sources than this step's own (`wordsReused`), so this one tells nothing of them. */
-  sealUpdate: (digRunId: string, updateId: string, content: PathRewriteContent, reused?: boolean) => Promise<WebSealed>;
-  sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent, reused?: boolean) => Promise<WebSealed>;
+  /** `reused`: some of its words were written from an earlier reading of the sources than this step's own (`wordsReused`), so this one tells nothing of them. Asked of every caller: left out, a text would pass for one written on shown words alone. */
+  sealUpdate: (digRunId: string, updateId: string, content: PathRewriteContent, reused: boolean) => Promise<WebSealed>;
+  sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent, reused: boolean) => Promise<WebSealed>;
   /**
    * A version's structure and notebook, sealed under the run whose key seals its text, as the parts `endgame:<version>` and
    * `notebook:<version>`: stored with it in one statement. Absent: a dig of this lane writes no end game, and its answer is updated as an ordinary one.

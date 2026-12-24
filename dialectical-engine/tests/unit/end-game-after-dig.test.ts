@@ -140,9 +140,10 @@ function treeOf(input: Readonly<{ script?: Says; basis?: EndGameBasis | null; fr
   return { settings, recorded, sealed, parts, logged, sent, callOf, keys: () => sent.map((call) => call.request.callSiteKey), run: () => advanceTree(settings, DIG) };
 }
 /** What an earlier copy got answered, as the ledger keeps it. */
-const bookOf = (sent: readonly Sent[]) => createReplayBook({ earlierNodes: [], calls: recordedCalls(sent.map(({ request, content }, at): RecordedAttempt => ({
+const bookOf = (sent: readonly Sent[], contractHash?: string) => createReplayBook({ earlierNodes: [], calls: recordedCalls(sent.map(({ request, content }, at): RecordedAttempt => ({
   callSiteKey: request.callSiteKey, actorRef: request.providerRef, outcome: "OK", ledgerEntryRef: `ledger-${String(at)}`, rawArtifactRef: `raw:${request.callSiteKey}`, thinkingLevel: null,
   promptFingerprint: canonicalPromptFingerprint(request.packet.messages), contractId: contractIdOf(JSON.stringify(request.packet.messages)),
+  ...(contractHash === undefined ? {} : { contractHash }),
   artifact: { rawText: JSON.stringify({ id: "x", model: "m", usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
     choices: [{ message: { content }, finish_reason: "stop" }] }), provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 } }))) });
 
@@ -151,6 +152,21 @@ const [WRITE, CHECK, REPAIR, CHECK_AGAIN] = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_U
 /* ----------------------------------------------------------------- the calls */
 
 describe("a dig's calls", () => {
+  it("are the words of another release's draft where it stands, and the version is sealed as such; one written now is not", async () => {
+    const before = treeOf();
+    await before.run();
+    const reused: unknown[] = [];
+    const seal = treeOf().settings.ports.sealMainAnswer;
+    const over: Partial<TreeUpdatePorts> = { sealMainAnswer: async (root, update, content, old) => { reused.push(old); return seal(root, update, content, old); } };
+    // The answer it goes on from has moved since, so what is asked now is not what was asked then.
+    const moved = basisOf({ notebook: { ...BOOK, entries: BOOK.entries.map((one) => (one.ref === "N5" ? { ...one, text: "Another dig came in between." } : one)) } });
+    const after = treeOf({ basis: moved, book: bookOf(before.sent, "the release before"), over });
+    await after.run();
+    expect(after.keys()).toEqual([]);
+    await treeOf({ basis: moved, over }).run();
+    expect(reused).toEqual([true, false]);
+  });
+
   it("are the update's own: one writing and one check, on the dig's run and the update's subject, on the story lane; nobody attacks", async () => {
     const tree = treeOf();
     expect(await tree.run()).toBe("ANSWER_UPDATED");

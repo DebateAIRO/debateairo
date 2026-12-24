@@ -235,6 +235,25 @@ const asBeforeTheRule = async <T>(work: () => Promise<T>): Promise<T> => {
     ownersRule.before = false;
   }
 };
+/**
+ * The same for the two signs a public dig's text keeps of what it was written on (`withUnshownMark`, `withShownMark`): a release from before 24 December 2026
+ * wrote neither. In this file alone; the product has no such switch.
+ */
+const signs = vi.hoisted(() => ({ none: false }));
+vi.mock("../../packages/serve/src/own-page.js", async (original) => {
+  const real = await original<typeof import("../../packages/serve/src/own-page.js")>();
+  return { ...real, withShownMark: <T extends object>(content: T): T => signs.none ? content : real.withShownMark(content),
+    withUnshownMark: <T extends object>(content: T, read: readonly string[]): T => signs.none ? content : real.withUnshownMark(content, read) };
+});
+/** What is written meanwhile keeps neither sign, unless `signed`. */
+const signedOrNot = async <T>(signed: boolean, work: () => Promise<T>): Promise<T> => {
+  signs.none = !signed;
+  try {
+    return await work();
+  } finally {
+    signs.none = false;
+  }
+};
 /** A release with other AI instructions: what an AI answered under this one's stands for it, though it asks something else. */
 const NEXT_RELEASE = Object.freeze({ contractHash: "0".repeat(64) });
 let drafts = 0;
@@ -556,25 +575,25 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect((await page(debate)).end_game).toMatchObject({ title: "Written once" });
   }, 300_000);
 
-  it.each([["still waits: the second is written from what the page shows", false], ["is on the page: the second goes on from it, never from the page both began with", true]] as const)("two people's digs started on one page, the version the first stored %s", async (_what, taken) => {
+  it.each([["two people's", "still waits: the second is written from what the page shows", false, false], ["two people's", "is on the page: the second goes on from it, never from the page both began with", true, true],
+    ["one person's two", "still waits: the second goes on from it, never from the page both began with", false, true]] as const)("%s digs started on one page, the version the first stored %s", async (whose, _what, taken, given) => {
     const debate = await published();
-    const [one, two] = [await visitorStarts(debate, { card: "w" }), await visitorStarts(debate)];
+    const one = await visitorStarts(debate, { card: "w" });
+    const two = await visitorStarts(debate, {}, whose === "one person's two" ? one.who : undefined);
     expect(two.material.end_game_base!.end_game).toEqual(GAME);
     const before = world({ title: "The first loaf" });
     await settled(one.run, before);
-    if (taken) {
-      await advancePublicDig(before.composed.publicTree, one.run);
-      await pageSweep();
-    }
+    if (given) await advancePublicDig(before.composed.publicTree, one.run);
+    if (taken) await pageSweep();
     const by = world({ title: "The second loaf" });
     await settled(two.run, by);
     await sweeps(by);
     const [first, second] = [await versionBy(debate, one.run), await versionBy(debate, two.run)];
     expect([first.outcome, second.outcome]).toEqual(["READY", "READY"]);
-    expect(by.written().get("earlier_answer")).toBe(endGameText(taken ? (await results().readEndGame(debate.root, first.update_id))! : GAME));
-    // The first dig's findings stand in the second's notebook once the page has them, though the second's copy of the page never held them.
+    expect(by.written().get("earlier_answer")).toBe(endGameText(given ? (await results().readEndGame(debate.root, first.update_id))! : GAME));
+    // The first dig's findings stand in the second's notebook once the page has them, or when they are the same person's, though the second's copy of the page never held them.
     const settledThere = textsOn((await results().readNotebook(debate.root, second.update_id))!, "added:w");
-    if (taken) expect(settledThere).toEqual(expect.arrayContaining([FIRST_LINE, SECOND_LINE]));
+    if (given) expect(settledThere).toEqual(expect.arrayContaining([FIRST_LINE, SECOND_LINE]));
     else for (const line of [FIRST_LINE, SECOND_LINE]) expect(settledThere).not.toContain(line);
     expect((await page(debate)).end_game).toMatchObject({ title: "The second loaf" });
   }, 300_000);
@@ -584,7 +603,7 @@ describe("a visitor's dig writes the whole answer again", () => {
     const own = (await rowsOf<{ update_id: string }>("SELECT update_id FROM identity.path_update WHERE run_id=$1 AND outcome LIKE 'READY%' ORDER BY recorded_at", [one.run]))[0]!.update_id;
     const updateId = mainAnswerUpdateIdOf(debate.root, "PATH_UPDATE", own);
     const ports = publicTreePortsOf(runner, one.run);
-    const content = await ports.sealMainAnswer(debate.root, updateId, { v: 1, segments: endGamePlainTexts(between), position_ref: "added:w", trigger: "CHILD_PATH" });
+    const content = await ports.sealMainAnswer(debate.root, updateId, { v: 1, segments: endGamePlainTexts(between), position_ref: "added:w", trigger: "CHILD_PATH" }, false);
     const lineage = { maker: "maker-a", model_id: "model-a", transport: "openai-compatible-http", provider_ref: "provider:a" };
     expect(await ports.tree.recordMainAnswer({ updateId, rootRunId: debate.root, basedOnUpdateId: null, triggerKind: "PATH_UPDATE", triggerId: own, triggerRunId: one.run, paidByOwnerRef: one.who.ownerRef,
       outcome: "READY", failureCode: null, writerLineage: lineage, checkerLineage: lineage, rounds: 1, artifactRefs: [], spentMicros: 1, content, settingsVersion: null,
@@ -945,6 +964,19 @@ describe("the author's next private dig and their report build on their own page
       expect((await versionBy(debate, await ownDig(debate, by))).outcome).toBe("READY");
       expect(by.written().get("earlier_answer")).toBe(await structureOf(debate, mine === "refused" ? visitors : own));
       if (mine === "refused") expect(holding(by) + JSON.stringify(await reportOf(debate))).not.toContain("My public loaf");
+    }, 300_000);
+
+  it.each([["says it was written only on what the page shows: it stands for the author at once", true], ["says nothing of what it was written on: the page is asked, as before", false]] as const)(
+    "after a visitor's version the page refused, the author's own %s", async (_what, signed) => {
+      const debate = await published();
+      await notLetThrough(debate, await written(debate));
+      await signedOrNot(signed, () => written(debate, { title: "My public loaf", line: "My public crumb." }, { card: "w" }, debate.author));
+      const own = (await versionsOf(debate)).at(-1)!;
+      expect((await reportOf(debate))!.answerEndGame?.title === "My public loaf").toBe(signed);
+      const by = world({ title: "Mine", line: PRIVATE_FIND });
+      expect((await versionBy(debate, await ownDig(debate, by))).outcome).toBe("READY");
+      expect(by.written().get("earlier_answer") === await structureOf(debate, own)).toBe(signed);
+      expect(holding(by)).not.toContain(LOAF);
     }, 300_000);
 
   /** A dig under `run`, on its first path unless told. */
@@ -1747,7 +1779,7 @@ describe("of another person's work a dig is given only what the page shows (the 
     expect(by.written().get("earlier_answer")).toContain(BEFORE.title);
   }, 300_000);
 
-  it("both wrote the same path above: the page shows the later one, written from the older text, Ana's dig stays on the page, and the next answer holds what both found", async () => {
+  it("both wrote the same path above: the page shows the later one, written from the older text, Ana's dig stays on the page, and the writer of the next answer is given what her own dig found", async () => {
     const { debate, under } = await debateBefore(publicEndGame());
     const hers = await anaWaits(debate, under);
     const his = await digs(debate, BOGDAN, under);
@@ -1961,7 +1993,7 @@ describe("a visitor's version the page's own check did not let through is not on
     expect([after.end_game, after.main_answer]).toEqual([before.end_game, before.main_answer]);
   }, 300_000);
 
-  it("written on a visitor's waiting text before a release and checked after it, the page having refused that text meanwhile: the draft stands, and the page judges the author's version", async () => {
+  it.each([["", false], [", a newer visitor's text and answer shown in its place", true]] as const)("written on a visitor's waiting text before a release and checked after it, the page having refused that text meanwhile%s: the draft stands, and the page judges the author's version", async (_what, newer) => {
     const debate = await published({ game: null });
     const above = await visitorDig(debate, world({ title: "The dig above", line: "What the dig above found." }));
     await written(debate, { title: "Theirs", line: "The visitor's crumb.", ordinary: "The visitor's words." }, { under: { run: above.run, position: await placeUnder(debate, above.run, 0) } });
@@ -1976,12 +2008,19 @@ describe("a visitor's version the page's own check did not let through is not on
     const [climbed] = await rowsOf<{ update_id: string }>("SELECT update_id FROM identity.path_update_turn WHERE run_id<>$1 AND parent_run_id=$2 AND climb_step > 0", [run, debate.root]);
     expect(await new PostgresPublicPageRepository(api).recordSkip(climbed!.update_id, debate.ref, "PATH", "REFUSED")).toBe("RECORDED");
     await pageSweep();
+    if (newer) {
+      const { run: another } = await visitorStarts(debate);
+      const by = world({ title: "Newer", line: "A newer crumb.", ordinary: "The newer words." });
+      await settled(another, by);
+      await advancePublicDig(by.composed.publicTree, another);
+      await pageSweep();
+    }
     const after = world({ title: "Unused", ordinary: "Never written." });
     await advancePublicDig({ ...after.composed.publicTree, ...NEXT_RELEASE }, run);
     expect(after.answerCalls()).toEqual(["answer-update-check.v1"]);
     await notLetThrough(debate, (await versionBy(debate, run)).update_id);
     const answer = await ownPage(debate);
-    expect(answer.main_answer?.current?.segments[0]?.text).toBe("The visitor's words.");
+    expect(answer.main_answer?.current?.segments[0]?.text).toBe(newer ? "The newer words." : "The visitor's words.");
     for (const text of [JSON.stringify(answer), (await exported(debate)).text]) expect(text).not.toMatch(/My words on theirs|Never written/u);
   }, 600_000);
 
@@ -2167,7 +2206,8 @@ describe("a visitor's version the page's own check did not let through is not on
   }, 600_000);
 
   // The same for a path's text, which only a dig under another dig's path can bring there unchecked: it climbed up from below.
-  it("the author's own text of a path that climbed there on top of a visitor's waiting one is off their page, whatever became of the visitor's, unless the public page showed it", async () => {
+  it.each([["and says nothing of what it was written on is off their page, whatever became of the visitor's, unless the public page showed it", false],
+    ["and says that the page showed all it was written on is on their page at once", true]] as const)("the author's own text of a path that climbed there on top of a visitor's waiting one %s", async (_what, signed) => {
     const debate = await published();
     const above = await visitorDig(debate, world({ title: "The dig above" }));
     const under = { under: { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref } };
@@ -2183,26 +2223,29 @@ describe("a visitor's version the page's own check did not let through is not on
     const linesOn = async () => (await ownPage(debate)).path_rewrites?.paths.flatMap((path) => path.history.map((one) => "text" in one ? one.text.line : one.state)) ?? [];
     const refused = async (updateId: string) => expect(await new PostgresPublicPageRepository(api).recordSkip(updateId, debate.ref, "PATH", "REFUSED")).toBe("RECORDED");
     const visitors = await climbedBy("Partly: theirs, waiting.");
-    const mine = await climbedBy("Partly: mine on theirs.", debate.author);
+    const mine = await signedOrNot(signed, () => climbedBy("Partly: mine on theirs.", debate.author));
     // One more of the author's on top of that one: the same words may have come through both.
-    const again = await climbedBy("Partly: mine on mine.", debate.author);
+    const again = await signedOrNot(signed, () => climbedBy("Partly: mine on mine.", debate.author));
+    const stands = signed ? ["Partly: mine on theirs.", "Partly: mine on mine.", "Partly: only for me."] : ["Partly: only for me."];
     // Their page lists a path's texts once a private dig of theirs is on it.
     await ownDig(debate, world({ title: "Only for me", line: "Partly: only for me." }));
-    expect(await linesOn(), "the visitor's waits").toEqual(["Partly: only for me."]);
+    expect(await linesOn(), "the visitor's waits").toEqual(stands);
     await refused(visitors.updateId);
-    expect(await linesOn(), "the visitor's is refused, the author's wait").toEqual(["Partly: only for me."]);
+    expect(await linesOn(), "the visitor's is refused, the author's wait").toEqual(stands);
+    expect((await exported(debate)).text).not.toContain("theirs, waiting");
     await refused(mine.updateId);
     // What the rule is told of the page: the climbed texts it shows, never a dig's own rewrite, which it shows of every one of them.
     const shown = async () => [...(await asOwner(debate.author, () => new PostgresOwnPageReader(request).climbedShown([above, visitors, mine, again].map((one) => one.run)))).keys()];
     expect(await shown()).toEqual([]);
     await pageSweep();
     expect(await shown()).toEqual([climbedTextKey(again.run, debate.position)]);
-    // Let through only after the private dig joined, it stays off a page that stands still.
-    expect(await linesOn()).toEqual(["Partly: only for me."]);
+    // Let through only after the private dig joined, it stays off a page that stands still, unless it stood there already.
+    expect(await linesOn()).toEqual(stands);
   }, 600_000);
 
   // Code calls a text unchanged while under a fifth of its words differ: the page is never owed it (0250), so nothing ever checks those words.
-  it("a visitor's climbed text that came out unchanged is never taken for shown, also when the page shows a text of that dig on a path of the same name", async () => {
+  it.each([["the author's own on it says nothing of what it was written on: off their page", false], ["the author's own on it says that the page showed all it was written on: on their page at once", true]] as const)(
+    "a visitor's climbed text that came out unchanged is never taken for shown, also when the page shows a text of that dig on a path of the same name; %s", async (_what, signed) => {
     const debate = await published();
     const above = await visitorDig(debate, world({ title: "The dig above", line: "Partly: the cold dough keeps its shape through a long slow rise overnight." }));
     const under = { under: { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref } };
@@ -2222,22 +2265,30 @@ describe("a visitor's version the page's own check did not let through is not on
     const [copy] = await rowsOf<{ content: CryptoEnvelope }>("SELECT content_ciphertext AS content FROM identity.public_debate_update WHERE publication_ref=$1 AND dig_run_id=$2 AND kind='PATH' ORDER BY update_seq LIMIT 1", [debate.ref, theirs.run]);
     expect(await new PostgresPublicDebateRunnerRepository(api).recordPageUpdate({ updateId: randomUUID(), publicationRef: debate.ref, kind: "PATH", positionRef: debate.position, digRunId: theirs.run, content: copy!.content })).toMatchObject({ outcome: "RECORDED" });
     expect([...(await asOwner(debate.author, () => new PostgresOwnPageReader(request).climbedShown([theirs.run]))).keys()]).toEqual([climbedTextKey(theirs.run, debate.position)]);
-    const mine = await settledUnder("Partly: mine, on their stiff dough.", debate.author);
+    // The author's own text after it was written on what the page shows alone, and says so: theirs at once (the owner, 24 December 2026).
+    const mine = await signedOrNot(signed, () => settledUnder("Partly: mine, on their stiff dough.", debate.author));
     expect(await rowsOf("SELECT outcome, changed FROM identity.path_update WHERE update_id=$1", [mine.climbed])).toEqual([{ outcome: "READY", changed: true }]);
     await ownDig(debate, world({ title: "Only for me", line: "Partly: only for me." }));
     const answer = await ownPage(debate);
-    expect(answer.path_rewrites?.paths.map((path) => path.history.map((one) => "text" in one ? one.text.line : one.state))).toEqual([["Partly: only for me."]]);
-    expect(JSON.stringify(answer)).not.toContain("stiff dough");
+    expect(answer.path_rewrites?.paths.map((path) => path.history.map((one) => "text" in one ? one.text.line : one.state))).toEqual([[...(signed ? ["Partly: mine, on their stiff dough."] : []), "Partly: only for me."]]);
+    expect(JSON.stringify(answer).includes("stiff dough")).toBe(signed);
+    expect(JSON.stringify(answer)).not.toContain("keeps its shape through");
     expect((await exported(debate)).text).not.toContain("keeps its shape through");
   }, 600_000);
 
-  it("the author's own public version stored after a visitor's refused one: off their page while it waits, on it as soon as the public page shows it", async () => {
+  it.each((["refused", "waiting"] as const).flatMap((theirs) => ([["and written only on what the page shows: on their page at once", true], ["with nothing that says what it was written on: off their page until the public page shows it", false]] as const)
+    .map(([what, signed]) => [theirs, what, signed] as const)))("the author's own public version stored after a visitor's %s one, %s", async (theirs, _what, signed) => {
     const debate = await published();
     await visitorDig(debate, world({ title: "The good loaf" }));
-    await notLetThrough(debate, await written(debate, REFUSED, { card: "w" }));
-    await written(debate, { title: "Mine after theirs" }, {}, debate.author);
+    const visitors = await written(debate, REFUSED, { card: "w" });
+    if (theirs === "refused") await notLetThrough(debate, visitors);
+    await signedOrNot(signed, () => written(debate, { title: "Mine after theirs" }, {}, debate.author));
     const standsAt = async () => { const answer = await ownPage(debate); return [answer.end_game?.title, answer.main_answer?.history.length]; };
-    expect(await standsAt()).toEqual(["The good loaf", 1]);
+    expect(await standsAt()).toEqual(signed ? ["Mine after theirs", 2] : ["The good loaf", 1]);
+    const download = (await exported(debate)).text;
+    expect(download.includes("Mine after theirs")).toBe(signed);
+    expect(download).not.toMatch(/refused loaf|from_(?:un)?shown/iu);
+    if (theirs === "waiting") return;
     await pageSweep();
     expect(await standsAt()).toEqual(["Mine after theirs", 2]);
   }, 300_000);
