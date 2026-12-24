@@ -2790,6 +2790,11 @@ api.addHook("onClose", async () => clearInterval(failedTaskSweepTimer));
 const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefined ? undefined : new RightNowWriter({
   repository: new PostgresRightNowRepository(pool), gates: rightNowGates, gateOfRef: gateOfEveryRef(), releaseKey: environment.RELEASE_KEY,
   places: SITE_CONCURRENT_DEBATES, lineUp: rightNowLineUp, diagnosticOf: apiOperationalErrorDiagnostic,
+  // The line's own view (0123) does not show a debate that is back in line, which waits for AIs too: 0283 counts them all.
+  waitingForAis: async (minute) => {
+    const { debates, digs, people, oldestSeconds } = await new RunWaitRepository(pool).countWaitingForAis(minute);
+    return { debates, digs, people, oldest_seconds: oldestSeconds };
+  },
   ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { mail: { channel: failedTaskMail, to: environment.LATE_WORK_NOTICE_TO, publicAppUrl: environment.PUBLIC_APP_URL } })
 });
 const triggerRightNow = createSingleFlightErasureReconciler(async () => { await rightNowWriter?.pass(); }, () => console.error("[RIGHT_NOW_COUNTS_PENDING]"));

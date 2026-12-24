@@ -579,4 +579,10 @@ describe("one pass", () => {
     await early.writer.pass();
     expect(early.other.filter((step) => step === "claim")).toHaveLength(1);
   });
+  it("is told of every debate that waits for AIs by the line itself, one that started and is back in it too", () => {
+    const main = readFileSync(resolve("apps/api/src/main.ts"), "utf8");
+    const built = main.slice(main.indexOf("new RightNowWriter({"), main.indexOf("const triggerRightNow"));
+    expect(built).toContain("waitingForAis: async (minute) =>");
+    expect(built).toContain("new RunWaitRepository(pool).countWaitingForAis(minute)");
+  });
 });

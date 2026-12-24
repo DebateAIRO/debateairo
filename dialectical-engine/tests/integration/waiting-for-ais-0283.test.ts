@@ -14,7 +14,7 @@ import { PostgresModelSpendStore, readRunQuotaUsed, type PersonWindow } from "@d
 import { PublicDebateSchema, type AskRequest, type Session } from "@debateai/contract";
 import { ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek } from "../../packages/crypto/src/index.js";
 import { configureContentEncryption, contentCipherFor, crossAccountPool, EntitlementRepository, migrate, PostgresPublicTreeRepository, ProviderProbeRepository,
-  RunWaitRepository } from "@debateai/db";
+  PostgresRightNowRepository, RunWaitRepository } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { parsePreviewProviderTestConfig, previewModelRow, type PreviewGateRemaining, type PreviewGateState } from "@debateai/providers";
 import { createWaitingAis, WAITING_PANEL_EVIDENCE } from "../../apps/api/src/waiting-for-ais.js";
@@ -547,6 +547,9 @@ describe("0283: a debate that started and found its AIs away goes back in line",
     expect(await read(ana, run)).toMatchObject({ state: "WAITING", waits_for_ais: "BUSY" });
     expect(await openRuns(ana)).toEqual([[run, "WAITING"]]);
     expect(await new RunWaitRepository(pools.runtime).countWaitingForAis(now)).toMatchObject({ debates: 1, people: 1 });
+    // The counts of each minute read 0123's view, which does not show it: so the site hands them the count above.
+    const { waiting } = await new PostgresRightNowRepository(pools.runtime).measure(now, {}, null, now, 100);
+    expect(waiting.some(({ reason }) => reason === "AIS")).toBe(false);
     // It holds nobody else back, and the waker leaves it while the gate counts.
     expect(await new RunWaitRepository(pools.runtime).siteLineBlocking(now)).toBe(false);
     expect(world.count).toBe(2);
