@@ -2619,10 +2619,10 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0282_right_now_counts.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"]
 },
-// 0295: the team's alarms about work that waits too long, on the cross-account marker (the API's system login); the two tables are no login's.
+// 0298: the team's alarms about work that waits too long, on the cross-account marker (the API's system login); the two tables are no login's.
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0295_waiting_alarms.sql",
+  "source": "migrations/0298_waiting_alarms.sql",
   "grants": ["EXECUTE ON FUNCTION core.work_alarm_look(text,timestamptz,integer,timestamptz,uuid,interval,interval,interval,interval)",
     "EXECUTE ON FUNCTION core.claim_work_alarm_notice(text,timestamptz)",
     "EXECUTE ON FUNCTION core.settle_work_alarm_notice(uuid,timestamptz,boolean)",
@@ -4634,8 +4634,8 @@ it("discloses exactly 0282's grants and takes none back: the counts' writer to t
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0295's grants and takes none back: the alarms' four functions to the cross-account marker alone, no table to any login", async () => {
-  const SOURCE = "migrations/0295_waiting_alarms.sql";
+it("discloses exactly 0298's grants and takes none back: the alarms' four functions to the cross-account marker alone, no table to any login", async () => {
+  const SOURCE = "migrations/0298_waiting_alarms.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();

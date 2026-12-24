@@ -2821,7 +2821,7 @@ const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefin
 const triggerRightNow = createSingleFlightErasureReconciler(async () => { await rightNowWriter?.pass(); }, () => console.error("[RIGHT_NOW_COUNTS_PENDING]"));
 let rightNowLoop: Readonly<{ stop(): void }> | undefined;
 api.addHook("onClose", async () => rightNowLoop?.stop());
-// The team hears of work that waits too long (0295, ./work-alarms.ts): one look at each source, every whole minute while this release is
+// The team hears of work that waits too long (0298, ./work-alarms.ts): one look at each source, every whole minute while this release is
 // current, on the pool outside any request (the system login). It reads counts, asks no AI and changes nothing that waits.
 const alarmMailbox = environment.LATE_WORK_NOTICE_TO === undefined ? undefined : { channel: failedTaskMail, to: environment.LATE_WORK_NOTICE_TO, publicAppUrl: environment.PUBLIC_APP_URL };
 const mailForAis = rightNowLineUp === undefined || alarmMailbox === undefined ? undefined : alarmMailForAis({

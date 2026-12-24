@@ -1,5 +1,5 @@
 {
-  "version": "waiting-alarms-forward0295-v1",
+  "version": "waiting-alarms-forward0298-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0282_right_now_counts.sql",
@@ -7,8 +7,8 @@
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0295_waiting_alarms.sql",
-    "sha256": "d33ea26fd9f7f92c496bcd5d7572ce7abf798d1ed3fd9900727e6ffa8128d278"
+    "name": "0298_waiting_alarms.sql",
+    "sha256": "15e25b5a64ffae55728933fb58c6d63895587cbac21f5632b05f0e2927409202"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

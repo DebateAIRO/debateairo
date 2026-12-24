@@ -133,7 +133,7 @@ export const API_DATABASE_POOLS = Object.freeze({
   // The lines of open pages (0276) add one loop here, one connection at a time however many pages are open, so it needs no more.
   // The counts of each minute (0282) add one more, one short statement at a time once a minute and none held while the gates are asked or an
   // email is sent, so it needs no more either.
-  // The look at work that waits too long (0295) takes one for a few short statements once a minute, and holds none while its email is sent.
+  // The look at work that waits too long (0298) takes one for a few short statements once a minute, and holds none while its email is sent.
   system: budget("api:system", 8, 5_000),
   // The security review's 0171 (X36): inside a signed-in request too, what hands out a sign-in's secret, a passkey's credential
   // read and its sign-in and a recovery's proof read and its proof, and the recovery mail's lease, which holds one across a send

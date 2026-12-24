@@ -459,7 +459,7 @@ tests/integration/deleted-debate-stops-its-checks.test.ts
 tests/integration/start-checks-a-sent-answer.test.ts
 # The team's alarms about work that waits too long: ten minutes, one hour, each further day and the all clear at most once each, two senders
 # at once, emails that fail, the real waiting line's reasons, and nothing that waits is changed. No AI is asked anything (no network, no keys).
-tests/integration/waiting-alarms-0295.test.ts
+tests/integration/waiting-alarms-0298.test.ts
 # The same alarms while the work in line meets an upload, one undone and a second one: one wait, from its own beginning.
 tests/integration/waiting-alarms-handover.test.ts
 # The alarm and the team's emails as one: ten minutes, one hour and the all clear once each from two processes, one that is refused, one that

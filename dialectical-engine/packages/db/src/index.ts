@@ -82,7 +82,7 @@ export * from "./failed-task-door.js";
 // Team alarms as rows (0258): the background writer each process installs, the 90 days' retirement and the Team page's read.
 export * from "./team-alarm-rows.js";
 export * from "./right-now-rows.js";
-// Work that waits too long (0295): the look that raises the team's alarms, the one email to send, and the waiting line's own counts.
+// Work that waits too long (0298): the look that raises the team's alarms, the one email to send, and the waiting line's own counts.
 export * from "./work-alarm-rows.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";
 export { SPEND_WAIVER_REASONS, recordSpendWaiver, type SpendWaiverReason } from "./spend-waiver.js";

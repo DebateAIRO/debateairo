@@ -4770,7 +4770,7 @@
     },
     {
       "roleName": "debateai_rls_all_accounts",
-      "source": "migrations/0295_waiting_alarms.sql",
+      "source": "migrations/0298_waiting_alarms.sql",
       "grants": [
         "EXECUTE ON FUNCTION core.work_alarm_look(text,timestamptz,integer,timestamptz,uuid,interval,interval,interval,interval)",
         "EXECUTE ON FUNCTION core.claim_work_alarm_notice(text,timestamptz)",
