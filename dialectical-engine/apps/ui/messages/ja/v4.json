@@ -277,6 +277,8 @@
   "v4.wait.ais.debate.oneCompany": "Only one company's AIs can be reached right now. Your debate starts on its own when others are back. You can close this page.",
   "v4.wait.ais.dig.busy": "The AIs are busy right now. Your dig starts on its own when they are free. You can close this page.",
   "v4.wait.ais.dig.oneCompany": "Only one company's AIs can be reached right now. Your dig starts on its own when others are back. You can close this page.",
+  "v4.wait.ais.digs.busy": "The AIs are busy right now. These digs start on their own when they are free. You can close this page.",
+  "v4.wait.ais.digs.oneCompany": "Only one company's AIs can be reached right now. These digs start on their own when others are back. You can close this page.",
   "v4.wait.longer": "今回は通常より時間がかかっています。処理は続いており、ページを離れても何も失われません。",
   "v4.wait.checked": "処理中 · {time}に確認",
   "v4.wait.tryNow": "今すぐ試す",

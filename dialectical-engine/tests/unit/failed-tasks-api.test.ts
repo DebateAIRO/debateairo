@@ -337,7 +337,7 @@ describe("the person's \"it has finished\" mail", () => {
     const mail = renderTemplatedMail("RUN_FINISHED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
     expect(mail.subject).toBe("Your debate has finished");
     expect(mail.text).toContain("Dezbaterea despre care ne-ați cerut un e-mail s-a terminat.");
-    expect(mail.text).toContain("Read it on the site");
+    expect(mail.text).toContain("Deschideți pe site");
     expect(mail.text).toContain("Primiți acest e-mail pentru că ați bifat „Trimiteți-mi un e-mail când s-a terminat” pe pagină.");
     const dig = renderTemplatedMail("RUN_FINISHED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true }));
     expect(dig.subject).toBe("Your dig has finished");
@@ -350,7 +350,7 @@ describe("the person's \"it could not start\" mail", () => {
   const mail = (code: string, dig: boolean, locale = "en") =>
     renderTemplatedMail("RUN_NOT_STARTED", locale, notStartedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig, code }));
   it("says that it could not start, and the one reason, for a debate and for a dig", () => {
-    const reasons = [["PLAN_CHANGED", "Your paid plan ended or was paused while it waited. You can ask the question again.", "Your paid plan ended"],
+    const reasons = [["PLAN_CHANGED", "Your paid plan ended or was paused while it waited. You can ask the question again.", "Your paid plan ended or was paused while it waited. You can ask the question again."],
       ["CHOICE_UNAVAILABLE", "one of the options you chose is no longer offered", "one of the options it used is no longer offered"],
       ["FUNDING_ENDED", "The quota the team gave you for this waiting debate has ended.", "The quota the team gave you"],
       ["PUBLIC_DIG_UNDER_REVIEW", "under review", "This debate is under review, so it can't be dug for now."],

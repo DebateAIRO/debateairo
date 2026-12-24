@@ -52,8 +52,8 @@ export type SeveralOutcome = Readonly<{
   /** Whether the cards may be named: not once the debate is known to have left its public page. Then no card is said to be taken either. */
   named: boolean;
   started: readonly DigUndoEntry[];
-  /** Digs that were taken and wait for their AIs, in the order pressed. */
-  waits: readonly Readonly<{ entry: DigUndoEntry; why: WaitsForAis }>[];
+  /** Digs that were taken and wait for their AIs, those of one reason together. */
+  waits: readonly Readonly<{ why: WaitsForAis; entries: readonly DigUndoEntry[] }>[];
   /** Cards somebody else's dig had taken, in the order pressed. */
   taken: readonly Readonly<{ entry: DigUndoEntry; how: CardTaken }>[];
   /** Digs held because only one company's AIs can be reached. */
@@ -65,14 +65,14 @@ export type SeveralOutcome = Readonly<{
 /** What became of the digs of one press, once none of them waits. */
 export function severalOutcome(entries: readonly DigUndoEntry[]): SeveralOutcome {
   const started: DigUndoEntry[] = [];
-  const waits: { entry: DigUndoEntry; why: WaitsForAis }[] = [];
+  const waits = new Map<WaitsForAis, DigUndoEntry[]>();
   const taken: { entry: DigUndoEntry; how: CardTaken }[] = [];
   const held: { entry: DigUndoEntry; ask: OneCompanyAsk }[] = [];
   const refused = new Map<string, DigUndoEntry[]>();
   const named = !entries.some((entry) => entry.result?.kind === "REFUSED" && entry.result.debateGone === true);
   for (const entry of entries) {
     const result = entry.result;
-    if (result?.kind === "STARTED" && result.waitsForAis !== undefined) waits.push({ entry, why: result.waitsForAis });
+    if (result?.kind === "STARTED" && result.waitsForAis !== undefined) waits.set(result.waitsForAis, [...waits.get(result.waitsForAis) ?? [], entry]);
     else if (result?.kind === "STARTED") started.push(entry);
     else if (result?.kind === "REFUSED") {
       if (result.oneCompany !== undefined) held.push({ entry, ask: result.oneCompany });
@@ -80,7 +80,7 @@ export function severalOutcome(entries: readonly DigUndoEntry[]): SeveralOutcome
       else refused.set(result.message, [...refused.get(result.message) ?? [], entry]);
     }
   }
-  return { total: entries[0]?.batch?.size ?? entries.length, named, started, waits, taken, held, refused: [...refused].map(([message, of]) => ({ message, entries: of })) };
+  return { total: entries[0]?.batch?.size ?? entries.length, named, started, waits: [...waits].map(([why, of]) => ({ why, entries: of })), taken, held, refused: [...refused].map(([message, of]) => ({ message, entries: of })) };
 }
 
 /** Whether the digs of one press wait, are sent, were undone, or are over. */

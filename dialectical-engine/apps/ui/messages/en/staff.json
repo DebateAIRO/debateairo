@@ -947,6 +947,7 @@
   "staff.gates.hint": "Each gate caps what one AI vendor, or the web search, may be paid. When something goes wrong, the gate stops and lets no call through until it is opened again.",
   "staff.gates.empty": "This site has no spending gates.",
   "staff.gates.noAnswer": "This gate did not answer.",
+  "staff.gates.waitingOff": "Debates do not wait in line now: {company}'s gate still runs its older program. While the AIs are busy, a new debate is refused, as before. Update that gate to switch waiting on.",
   "staff.gates.name.deepinfra": "DeepInfra",
   "staff.gates.name.anthropic": "Anthropic",
   "staff.gates.name.perplexity": "Perplexity (web search)",

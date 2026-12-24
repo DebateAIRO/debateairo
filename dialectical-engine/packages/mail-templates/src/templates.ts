@@ -577,13 +577,13 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
     catalogue: "mail", subject: when("dig", "mail.runNotStarted.subjectDig", "mail.runNotStarted.subject"),
     paragraphs: [
       when("dig", "mail.runNotStarted.digDone", "mail.runNotStarted.done"),
-      when("planEnded", when("dig", "mail.runNotStarted.planEndedDig", "mail.runNotStarted.planEnded"),
+      when("planEnded", "mail.runNotStarted.planEnded",
         when("choiceGone", when("dig", "mail.runNotStarted.choiceGoneDig", "mail.runNotStarted.choiceGone"),
           when("fundingEnded", "mail.runNotStarted.fundingEnded",
             when("underReview", "mail.runNotStarted.underReview",
               when("notPublic", "mail.runNotStarted.notPublic",
                 when("digGone", "mail.runNotStarted.digGone", when("dig", "mail.runNotStarted.ourSideDig", "mail.runNotStarted.ourSide"))))))),
-      { button: "debateUrl", label: "mail.runEnded.read" },
+      { button: "debateUrl", label: "mail.runFinished.read" },
       { small: "mail.runFinished.why" }
     ],
     params: { debateUrl: "url", dig: "flag", planEnded: "flag", choiceGone: "flag", fundingEnded: "flag", underReview: "flag", notPublic: "flag", digGone: "flag" }

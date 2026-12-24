@@ -122,6 +122,15 @@ describe("the Gates tab", () => {
     expect(host.querySelector("[data-gates-panel]")?.getAttribute("data-tab-count-label")).toBe("2 stopped");
   });
 
+  it("a gate on its older program: the page says that no debate waits in line now, and which gate to update", async () => {
+    await mount(server({ ...PAGE, waiting_off: ["deepinfra"] }));
+    expect([...host.querySelectorAll("[data-gates-waiting-off]")].map((line) => line.textContent)).toEqual(["Debates do not wait in line now: DeepInfra's gate still runs its older program. While the AIs are busy, a new debate is refused, as before. Update that gate to switch waiting on."]);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(server(PAGE));
+    expect(host.querySelector("[data-gates-waiting-off]")).toBeNull();
+  });
+
   it("a gate that did not answer says that and nothing else", async () => {
     await mount(server(PAGE));
     const silent = block("nanogpt");
@@ -279,7 +288,9 @@ describe("the Gates tab", () => {
     const ro = romanian as Readonly<Record<string, string>>;
     const keys = Object.keys(S).filter((key) => key.startsWith("staff.gates."));
     expect(keys.length).toBeGreaterThan(90);
-    for (const key of keys) expect(ro[key], key).toBe(S[key]);
+    // The one sentence written in both languages at once.
+    for (const key of keys.filter((name) => name !== "staff.gates.waitingOff")) expect(ro[key], key).toBe(S[key]);
+    expect(ro["staff.gates.waitingOff"]).toMatch(/^Acum dezbaterile nu așteaptă la rând: poarta companiei \{company\}/u);
   });
 
   it("the server command wraps on a phone instead of running past the page's edge", () => {
