@@ -19,7 +19,7 @@ import {
   type PublicationKeyFileSystem,
   type PublicationKeyStore
 } from "../../packages/crypto/src/index.js";
-import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
+import { PostgresPublicationApplication, PublicDebateUnavailableError } from "../../apps/api/src/publications.js";
 import { publicDebateOfStoredCopy } from "../../apps/api/src/public-tree.js";
 import { MadeByNewerReleaseError } from "../../apps/api/src/index.js";
 import type { AuthenticatedSession } from "../../apps/api/src/sessions.js";
@@ -1201,11 +1201,77 @@ describe("S8 publication crypto and projection", () => {
     await expect(harness.application.readPublicDebate(ref)).resolves.toMatchObject({ public_ref: ref, one_company: true });
     oneCompany = false;
     expect(await harness.application.readPublicDebate(ref)).not.toHaveProperty("one_company");
-    // A read of the fact that fails says nothing (the page as before), never a page that cannot be read.
-    const failing = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
-      readRunOneCompany: async () => { throw new Error("down"); } });
-    const other = (await failing.publish(answerWithTree())).transition.public_ref;
-    expect(await failing.application.readPublicDebate(other)).not.toHaveProperty("one_company");
+  });
+
+  it("a one-company fact that cannot be read for the moment: the page is not served without it; a row of the list is", async () => {
+    let down = false;
+    const harness = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
+      readRunOneCompany: async () => { if (down) throw new Error("down"); return true; } });
+    const ref = (await harness.publish(answerWithTree())).transition.public_ref;
+    down = true;
+    await expect(harness.application.readPublicDebate(ref, { sayUnavailable: true })).rejects.toBeInstanceOf(PublicDebateUnavailableError);
+    // A caller that shows nothing of the difference gets no debate, never one that says less.
+    expect(await harness.application.readPublicDebate(ref)).toBeNull();
+    const row = (await harness.application.list(10, 0)).items[0]!;
+    expect(row).toMatchObject({ public_ref: ref });
+    expect(row).not.toHaveProperty("one_company");
+    down = false;
+    await expect(harness.application.readPublicDebate(ref, { sayUnavailable: true })).resolves.toMatchObject({ public_ref: ref, one_company: true });
+    expect((await harness.application.list(10, 0)).items[0]).toMatchObject({ public_ref: ref, one_company: true });
+  });
+
+  it("a debate whose points two companies wrote needs no such fact: its page is served, and nothing is asked, while the fact cannot be read", async () => {
+    let asked = 0;
+    const harness = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
+      readRunOneCompany: async () => { asked += 1; throw new Error("down"); } });
+    const answer = answerWithTree();
+    answer.nodes.forEach((node, at) => { node.maker_lineage = { maker: `company-${String(at)}`, model_id: "m", transport: "test", provider_ref: "test:writer" }; });
+    expect(answer.nodes.length).toBeGreaterThan(1);
+    const ref = (await harness.publish(answer)).transition.public_ref;
+    const page = await harness.application.readPublicDebate(ref, { sayUnavailable: true });
+    expect(page).toMatchObject({ public_ref: ref });
+    expect(page).not.toHaveProperty("one_company");
+    expect(asked).toBe(0);
+  });
+
+  it("the list never counts as sure a point its writer's own company alone checked, whether or not both companies can be read", async () => {
+    const own = { maker: "company-a", model_id: "a-small" };
+    const agreed = (writer: typeof own | null, checker: typeof own) => {
+      const answer = answerWithTree();
+      answer.nodes[0]!.maker_lineage = writer === null ? null : { ...writer, transport: "test", provider_ref: "test:writer" };
+      answer.nodes[0]!.review = { outcome: "agree", reasons: ["It holds."], provenance_ref: "review:raw",
+        reviewer_lineage: { ...checker, transport: "test", provider_ref: "test:checker" } };
+      return answer;
+    };
+    const countOf = async (answer: Answer, oneCompany: boolean) => {
+      let reads = 0;
+      const harness = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
+        readRunOneCompany: async () => { reads += 1; return oneCompany; } });
+      const ref = (await harness.publish(answer)).transition.public_ref;
+      const before = reads;
+      const item = (await harness.application.list(10, 0)).items[0]!;
+      const readForTheList = reads - before;
+      const page = await harness.application.readPublicDebate(ref);
+      // The page asks when the row does.
+      expect(reads - before).toBe(2 * readForTheList);
+      // The row carries the page's own fact.
+      expect(item.one_company).toBe(oneCompany ? true : undefined);
+      expect(page!.one_company).toBe(item.one_company);
+      expect(item.trust_counts).toEqual(publicTrustCounts(page!));
+      return { counts: item.trust_counts, readForTheList };
+    };
+    // The tree's other point has no review.
+    const none = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 1 };
+    // Both companies on the point: they decide the count.
+    expect(await countOf(agreed(own, own), true)).toEqual({ counts: { ...none, same_company_agreed: 1 }, readForTheList: 1 });
+    expect(await countOf(agreed(own, { maker: "company-b", model_id: "b" }), true)).toEqual({ counts: { ...none, sure_for_case: 1 }, readForTheList: 1 });
+    // The writer's company not on the point: the debate's own receipt decides.
+    expect(await countOf(agreed(null, own), true)).toEqual({ counts: { ...none, same_company_agreed: 1 }, readForTheList: 1 });
+    expect(await countOf(agreed(null, own), false)).toEqual({ counts: { ...none, sure_for_case: 1 }, readForTheList: 1 });
+    // Two companies wrote the points: it cannot be one company's debate, and neither the list nor the page asks its receipt.
+    const several = agreed(own, { maker: "company-b", model_id: "b" });
+    several.nodes[1]!.maker_lineage = { maker: "company-b", model_id: "b", transport: "test", provider_ref: "test:other-writer" };
+    expect(await countOf(several, false)).toEqual({ counts: { ...none, sure_for_case: 1 }, readForTheList: 0 });
   });
 
   it("serves each listed debate's upvote count from the page it read, and 0 when the page carries none", async () => {

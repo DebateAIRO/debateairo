@@ -30,15 +30,16 @@ export const lapse = (world: StoppedDebateWorld, workItemId: string) =>
   world.pool().query("UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1", [workItemId]);
 
 /**
- * A first copy, every company up, lost (its time limit) once `after` AI calls were asked, or at the first call of the kind `after` names;
- * the work item's claim then lapses.
+ * A first copy, every company up, lost (its time limit) once `after` AI calls were asked, or at the first call of the kind `after` names
+ * (its `nth` one, when given); the work item's claim then lapses.
  */
 export async function lostAfterSomeCalls(world: StoppedDebateWorld, debate: AdmittedRun, options: PathsDebateOptions,
-  after: number | GateRequest["kind"] = 6): Promise<void> {
+  after: number | GateRequest["kind"] | Readonly<{ kind: GateRequest["kind"]; nth: number }> = 6): Promise<void> {
   const abort = new AbortController();
   let asked = 0;
   const first = await composedPathsRunner(world.harness, debate, { ...options, before: (request, chat) => {
-    if (typeof after === "number" ? request.kind !== "PROBE" && (asked += 1) > after : request.kind === after) abort.abort();
+    if (typeof after === "number" ? request.kind !== "PROBE" && (asked += 1) > after
+      : typeof after === "string" ? request.kind === after : request.kind === after.kind && (asked += 1) >= after.nth) abort.abort();
     return options.before?.(request, chat) ?? null;
   } });
   const lost = await first.composed.runner.executeWorkItem(debate.workItemId, { executionLimitMs: 3_600_000, signal: abort.signal })
