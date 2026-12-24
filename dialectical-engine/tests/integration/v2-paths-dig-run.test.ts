@@ -782,9 +782,25 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(await servedAnswer(parentId)).not.toHaveProperty("end_game");
   }, 2_400_000);
 
-  // On stored rows: the versions are written as their digs write them; the whole run with a real visitor's dig is Task 18's.
-  it("the owner digs again after a visitor: the notebook holds the owner's own entries and the allowed visitor's, never a refused one's or a closed one's", async () => {
-    const parentId = (await withPages()).debate.runId;
+  /**
+   * The debate is public under `page`, and the page shows these visitors' digs: their path's text and their answer, as the page's sweep writes
+   * them. What a visitor wrote is on the owner's own page only while the public page shows it.
+   */
+  const shownOn = async (parentId: string, page: string, digs: readonly string[]): Promise<void> => {
+    const sealed = JSON.stringify({ v: 1, keyId: `publication-snapshot:${page}:v1`, nonce: "bm9uY2U=", ct: "Y3Q=", tag: "dGFn" });
+    await seeded([["INSERT INTO serve.publication_snapshot (publication_ref,run_id,format_version,content_ciphertext,created_at) VALUES ($1,$2,1,$3::jsonb,now())", [page, parentId, sealed]],
+      [`INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
+        VALUES ($1,$2,$3,'PUBLISHED',$4,2,'PUBLIC_INDEXED_V1',now(),ledger.allocate_sequence())`, [randomUUID(), parentId, page, randomUUID()]],
+      ...digs.flatMap((dig, at) => (["PATH", "MAIN_ANSWER"] as const).flatMap((kind, half) => {
+        const updateId = randomUUID();
+        return [["INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)",
+          [page, at * 2 + half + 1, updateId, kind, kind === "PATH" ? "b1" : null, dig, sealed]],
+        ["INSERT INTO identity.public_update_ref (update_id,public_ref) VALUES ($1,$2)", [updateId, randomUUID()]]] as const;
+      }))]);
+  };
+
+  /** The owner digs a card after a visitor's versions, one allowed and on the page, one refused, one taken off. On stored rows: the versions are written as their digs write them. */
+  const digsAfterVisitors = async (parentId: string, label: string) => {
     const [first, book] = [(await results().readEndGame(parentId, "first"))!, (await results().readNotebook(parentId, "first"))!];
     const example = book.entries.find((entry) => entry.kind === "EXAMPLE");
     expect(example, "the debate's pages gave an example").toBeDefined();
@@ -798,9 +814,11 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
       (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at) VALUES ($1,$2,$3,$4,$4,'b1',$5,$6,clock_timestamp())`,
     [digRunId, own().ownerRef, publicationRef, parentId, outcome, randomUUID()]] as const;
     await seeded([contribution(allowed, page, "ALLOWED"), contribution(refused, page, "REFUSED"), contribution(closed, closedPage, "ALLOWED")]);
+    await shownOn(parentId, page, [allowed]);
     const MINE = "Only the owner's own dig found this.";
     const THEIRS = "The visitor settled the first path.";
-    await store(parentId, owners, endGameWith("The owner's", "Malt: 77 g"), { ...book, entries: [...book.entries, settledOn("b2", MINE)], rests_on: [] }, "b2");
+    const mine = endGameWith("The owner's", "Malt: 77 g");
+    await store(parentId, owners, mine, { ...book, entries: [...book.entries, settledOn("b2", MINE)], rests_on: [] }, "b2");
     const visitors = endGameWith("The visitor's", "Quay: 40 metres");
     const bookSaying = (text: string): Notebook => ({ v: 1, entries: [settledOn("b1", text)], rests_on: [], written: null });
     await store(parentId, refused, endGameWith("The refused one's", "Barley: 1 g"), bookSaying("A refused dig said this."), "b1");
@@ -809,28 +827,49 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,1,'REMOVE_DIG','DIG',$2,$3,$4,$5)`, [closedPage, closed, randomUUID(), randomUUID(), createHash("sha256").update("made up").digest("hex")]]]);
 
-    const dig = await cardDigOf(parentId, "v2-dig-again-after-visitor", answerAs("After the visitor", ["Malt: 77 g"]));
+    const dig = await cardDigOf(parentId, label, answerAs("After the visitor", ["Malt: 77 g"]));
     const [version] = await versionOf(parentId, dig.debate.runId);
     expect(version!.outcome).toBe("READY");
     const [again, bookAgain] = [(await results().readEndGame(parentId, version!.update_id))!, (await results().readNotebook(parentId, version!.update_id))!];
     const texts = bookAgain.entries.map((entry) => entry.text);
-    expect(texts).toEqual(expect.arrayContaining([MINE, THEIRS]));
-    expect(bookAgain.entries.filter((entry) => entry.path_id === "b1" && entry.kind === "SETTLED").map((entry) => entry.text)).toEqual([THEIRS]);
+    expect(texts).toContain(MINE);
     for (const never of ["A refused dig said this.", "A dig taken off the page said this."]) expect(texts).not.toContain(never);
     const [write] = wroteOn(dig);
-    expect(fieldOf(write!, "earlier_answer")).toBe(endGameText(visitors));              // what the page shows
     expect(fieldOf(write!, "pages")).toContain("in step 7 the crew marks 16 metres of the quay");
     expect(again.parts[0]!.lines.find((line) => line.text === "Malt: 77 g")).toMatchObject({ unargued_amount: false });      // argued in the owner's version alone
     expect(again.asked_for).toBe(first.asked_for);
+    const firstPathSays = (of: Notebook): string[] => of.entries.filter((entry) => entry.path_id === "b1" && entry.kind === "SETTLED").map((entry) => entry.text);
+    return { texts, firstPath: firstPathSays(bookAgain), firstPathBefore: firstPathSays(book), earlier: fieldOf(write!, "earlier_answer"), mine: endGameText(mine), visitors: endGameText(visitors), THEIRS,
+      sent: JSON.stringify(dig.gates.requests.map((request) => request.body)) };
+  };
+
+  it("the owner digs again after a visitor: the notebook holds the owner's own entries alone, never the visitor's, a refused one's or a closed one's", async () => {
+    const parentId = (await withPages()).debate.runId;
+    // The owner's first private dig, from before the visitors': from its start on their own page takes nothing more of the public one.
+    await cardDigOf(parentId, "v2-dig-again-before-visitor", noAnswerSoFar());
+    const read = await digsAfterVisitors(parentId, "v2-dig-again-after-visitor");
+    expect(read.earlier).toBe(read.mine);
+    expect(read.texts).not.toContain(read.THEIRS);
+    expect(read.firstPath).toEqual(read.firstPathBefore);
+    for (const one of [read.THEIRS, "The visitor's"]) expect(read.sent, one).not.toContain(one);
   }, 2_400_000);
 
-  /** A visitor's dig as the page's own tables hold it, `outcome` what its check said; `removed`: staff took it off the page. */
-  const visitorsDig = async (parentId: string, digRunId: string, outcome = "ALLOWED", removed = false): Promise<void> => {
+  it("without a private dig of the owner's the notebook holds the allowed visitor's entries, never a refused one's or a closed one's", async () => {
+    const parentId = (await parentOf("v2-dig-again-no-private-parent", { web: "PLUS", pageText: longPage })).debate.runId;
+    const read = await digsAfterVisitors(parentId, "v2-dig-again-no-private");
+    expect(read.earlier).toBe(read.visitors);              // what the page shows
+    expect(read.texts).toContain(read.THEIRS);
+    expect(read.firstPath).toEqual([read.THEIRS]);
+  }, 2_400_000);
+
+  /** A visitor's dig as the page's own tables hold it, `outcome` what its check said; `removed`: staff took it off the page; `shown`: the page let its texts through. */
+  const visitorsDig = async (parentId: string, digRunId: string, outcome = "ALLOWED", removed = false, shown = outcome === "ALLOWED"): Promise<void> => {
     const page = randomUUID();
     await seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
       VALUES ($1,$2,$3,$4,$4,'b1',$5,$6,clock_timestamp())`, [digRunId, randomUUID(), page, parentId, outcome, randomUUID()]],
     ...(removed ? [[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,1,'REMOVE_DIG','DIG',$2,$3,$4,$5)`, [page, digRunId, randomUUID(), randomUUID(), createHash("sha256").update("made up").digest("hex")]] as const] : [])]);
+    if (shown) await shownOn(parentId, page, [digRunId]);
   };
   const THEIR_LINE = "Quay: 40 metres, said a visitor";
   const THEIRS = publicEndGame({ title: "The visitor's plan", parts: [{ heading: null,
@@ -839,12 +878,12 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     attack: null, page: null, reason: null, node_ids: [] }], rests_on: [], written: null });
 
   // Stage 1's repairs, Task 2: an end game that only visitors gave the debate is not its owner's.
-  it.each([["still on the page", false, "answer-update.later.v1"], ["taken off the page by staff", true, "answer-update.v1"]] as const)(
-    "a debate whose own answer came out ordinary and which a visitor's dig gave an end game (%s): the owner's next dig still writes a new answer", async (step, removed, contract) => {
-      const label = `v2-dig-again-visitors-only-${removed ? "removed" : "kept"}`;
+  it.each([["still on the page", "KEPT", "answer-update.later.v1"], ["taken off the page by staff", "REMOVED", "answer-update.v1"], ["refused by the page's own check", "REFUSED", "answer-update.v1"]] as const)(
+    "a debate whose own answer came out ordinary and which a visitor's dig gave an end game (%s): the owner's next dig still writes a new answer", async (step, became, contract) => {
+      const label = `v2-dig-again-visitors-only-${became.toLowerCase()}`;
       const parentId = (await runOnFive(`${label}-parent`, { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3) })).debate.runId;
       const visitors = randomUUID();
-      await visitorsDig(parentId, visitors, "ALLOWED", removed);
+      await visitorsDig(parentId, visitors, "ALLOWED", became === "REMOVED", became !== "REFUSED");
       await store(parentId, visitors, THEIRS, THEIR_BOOK, "b1");
       const logged: string[] = [];
       const dig = await cardDigOf(parentId, label, () => null, { treeLog: (event, detail) => { logged.push(JSON.stringify({ event, ...detail })); } });
@@ -853,8 +892,8 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
       expect(contractsOf(dig).slice(-2)).toEqual([contract, "answer-update-check.v1"]);
       // Paid once, by its own dig: one writing and one check.
       expect(await keysOf(dig.debate.runId)).toEqual(UPDATE_KEYS);
-      // What the page shows is the answer before it; what staff took off is in nothing the dig reads.
-      expect(dig.gates.requests.some((request) => JSON.stringify(request.body).includes(THEIR_LINE)), step).toBe(!removed);
+      // What the page shows is the answer before it; what staff took off, or the page refused, is in nothing the dig reads.
+      expect(dig.gates.requests.some((request) => JSON.stringify(request.body).includes(THEIR_LINE)), step).toBe(became === "KEPT");
       const [version] = await versionOf(parentId, dig.debate.runId);
       const served = await servedAnswer(parentId);
       expect(served).not.toHaveProperty("end_game");

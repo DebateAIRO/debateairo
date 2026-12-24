@@ -9,10 +9,11 @@ import { firstDebateSuggestionFacts } from "./investigation-digest.js";
 import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, type TreeUpdateSettings } from "./path-climb.js";
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
-import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
+import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, endTurnsLeftOpen, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
 import { postgresEmptyDigPorts, type EmptyDigPorts } from "./empty-dig.js";
 import { copyDigReader, heldDigOnSettle, sweepHeldCopies } from "./held-copy-dig.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
+import { closedRowsOf, ownPageLineOf } from "./own-page-rows.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
@@ -84,7 +85,10 @@ export function composePathRewrite(input: Readonly<{
   const tokenCount = input.tokenCount === undefined ? {} : { tokenCount: input.tokenCount };
   // Task 57p: one reader of the run → version map for the rewrite, the tree and the public tree alike.
   const versionOf = input.settingsVersionOf === undefined ? {} : { settingsVersionOf: input.settingsVersionOf };
+  // A turn a hidden page left open on a path holds the author's private digs there too, so they end it as the public lane does.
+  const endLeftOpen = (parentRunId: string, positionRef: string) => endTurnsLeftOpen(publicTree, parentRunId, positionRef);
   const tree: TreeUpdateSettings = Object.freeze({ ports: postgresTreeUpdatePorts(pool, input.log), roles, writerRoleRef, checkerRoleRef, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
+    endTurnsLeftOpen: endLeftOpen,
     // Owner Q-D8: a level a climb really changed gets its suggestions worked out again, each level its own set and call site.
     afterLevel: async (level, written) => {
       if (written === null) return;
@@ -141,6 +145,9 @@ export function composePathRewrite(input: Readonly<{
     refreshSuggestions,
     firstDebateSuggestions: Object.freeze({ store: suggestionStore, read: firstDebateSuggestionFacts(pool) }),
     line: new PostgresTreeUpdateRunnerRepository(pool),
+    ownPageLineOf: (runId, entries) => ownPageLineOf(pool, runId, entries, input.log),
+    closedRowsOf: (entries) => closedRowsOf(pool, entries),
+    endTurnsLeftOpen: endLeftOpen,
     afterStored: (digRunId, lease, alongside) => advanceTree(tree, digRunId, lease, alongside),
     // V4 start step, Task 55e: a dig under the main question of a path debate updates the main answer once its story is written.
     afterStory: (runId, lease, alongside) => advanceAfterStory(tree, runId, lease, alongside)

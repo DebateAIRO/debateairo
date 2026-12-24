@@ -169,6 +169,16 @@ export type TreeUpdatePorts = Readonly<{
   sealEndGameParts?: (rootRunId: string, updateId: AnswerVersionKey, parts: Readonly<{ endGame: EndGame; notebook: Notebook }>) => Promise<EndGameParts>;
   /** The first debate's own pages, whose words the notebook's examples are read in, and each page's address. Absent: none is read. */
   pagesOf?: (rootRunId: string) => Promise<Readonly<{ packs: DebateWebPacks | null; pageLinkOf: (pageId: string) => Promise<string | null> }>>;
+  /**
+   * The rows of a debate's line that the words are read from, when not all of it: on the author's own page, those of ./own-page-rows.ts. The row
+   * that is written still names the newest of the whole line, as the database asks. Absent: the whole line.
+   */
+  ownPageLineOf?: (runId: string, entries: readonly PathLineEntry[]) => Promise<readonly PathLineEntry[]>;
+  /**
+   * The version of the answer the next one is written from, when that is not the newest one stored (the author's own page again); null: the
+   * first answer. The new version still names the newest one stored. Absent: the newest one stored.
+   */
+  standingAnswerOf?: (rootRunId: string) => Promise<MainAnswerUpdateRead | null>;
   /** A stored version's answer, opened under the root's key; null when it does not open. */
   openMainAnswer: (rootRunId: string, row: MainAnswerUpdateRead) => Promise<readonly string[] | null>;
   /** The tree as the report reads it, with the version before as the earlier answer. Null: the root cannot be read. */
@@ -225,6 +235,11 @@ export type TreeUpdateSettings = Readonly<{
   /** Decision 28: Anthropic's free token count for the writer's calls; absent: the byte guard alone. */
   tokenCount?: TokenCounter;
   wait?: Readonly<{ pollMs: number; maxWaitMs: number; sleep?: (ms: number) => Promise<void> }>;
+  /**
+   * Asked once when a turn waits behind others: ends those on that path that a page hidden by staff left open for good (public-contribution.ts
+   * `endTurnsLeftOpen`). It never rejects. Absent: the turn waits, as before.
+   */
+  endTurnsLeftOpen?: (parentRunId: string, positionRef: string) => Promise<void>;
   /** Shared with the rewrite and both sweeps, so nothing runs a second copy beside a live one (paid twice). */
   inFlight?: PathRewriteInFlight;
   /**
@@ -401,7 +416,8 @@ async function rewriteChanged(settings: TreeUpdateSettings, entry: PathRewriteEn
   const ports = settings.ports;
   const line = await ports.tree.readLine(entry.parent_run_id);
   if (line === null) return null;
-  const front = pathLineFrontOf(line, entry.position_ref, (candidate) => candidate.source === "PATH_REWRITE"
+  const read = ports.ownPageLineOf === undefined ? line : await ports.ownPageLineOf(entry.parent_run_id, line);
+  const front = pathLineFrontOf(read, entry.position_ref, (candidate) => candidate.source === "PATH_REWRITE"
     && candidate.run_id.toLowerCase() === entry.run_id.toLowerCase());
   if (front === null) return null;
   const before = await ports.parentPathOf({ parentRunId: entry.parent_run_id, positionRef: entry.position_ref,
@@ -675,6 +691,7 @@ async function frontOf(settings: TreeUpdateSettings, updateId: string, digRunId:
   const wait = settings.wait ?? DEFAULT_WAIT;
   const sleep = settings.wait?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const started = Date.now();
+  let asked = false;
   for (let waited = 0; ; waited += wait.pollMs) {
     const turn = await settings.ports.tree.readTurn(updateId);
     if (turn === null) {
@@ -682,6 +699,11 @@ async function frontOf(settings: TreeUpdateSettings, updateId: string, digRunId:
       return null;
     }
     if (turn.state !== "WAITING") return turn;
+    if (!asked && settings.endTurnsLeftOpen !== undefined) {
+      asked = true;
+      await settings.endTurnsLeftOpen(turn.parent_run_id, turn.position_ref);
+      continue;
+    }
     if (waited >= wait.maxWaitMs || Date.now() - started >= wait.maxWaitMs) {
       log("PATH_CLIMB_LEFT_TO_SWEEP", { runId: digRunId, updateId, waitingFor: turn.waiting_for });
       return null;
@@ -739,6 +761,15 @@ export function failedLevel(updateId: string, base: PathLineBase | null, fateBef
   });
 }
 
+/** The row whose text a level is written on: the newest before its turn, among those the words may be read from (`ownPageLineOf`). */
+async function levelTextBaseOf(ports: TreeUpdatePorts, level: Level, updateId: string, base: PathLineBase | null): Promise<PathLineBase | null> {
+  if (ports.ownPageLineOf === undefined || base === null) return base;
+  const line = await ports.ownPageLineOf(level.parentRunId, (await ports.tree.readLine(level.parentRunId)) ?? []);
+  const front = pathLineFrontOf(line, level.positionRef, (entry) => entry.source === "PATH_UPDATE" && entry.entry_id?.toLowerCase() === updateId.toLowerCase());
+  if (front === null) throw new TypedDomainError("PATH_REWRITE_SOURCE_UNREAD", "The level's own turn is not on its path's line");
+  return front.base;
+}
+
 export const pathClimbSubjectOf = (updateId: string): string => `path-climb:${updateId}`;
 
 /**
@@ -755,8 +786,10 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       ? Object.freeze({ delayed: record.failureCode }) : record;
   let parent: PathRewriteParentPath;
   try {
+    // The words it starts from; the row itself names `base`, the newest of the whole line.
+    const text = await levelTextBaseOf(ports, level, updateId, base);
     parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
-      baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null });
+      baseRewriteId: text?.kind === "PATH_REWRITE" ? text.id : null, baseUpdateId: text?.kind === "PATH_UPDATE" ? text.id : null });
   } catch (error) {
     log("PATH_CLIMB_PARENT_UNREAD", { runId, step: level.step, code: codeOf(error) });
     return keptOr(failedLevel(updateId, base, "SET_ASIDE", "PATH_REWRITE_PARENT_UNREAD", null));
@@ -1014,8 +1047,9 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     delayOrFinal(settings, failureCode, since, log, { runId, rootRunId: root }) === "DELAY" ? Object.freeze({ delayed: failureCode }) as Delayed
       : ended(failureCode, rounds, artifactRefs);
   try {
-    const earlierSegments = newest === null ? null : await ports.openMainAnswer(root, newest);
-    const earlier = newest === null || earlierSegments === null ? null : Object.freeze({ version: newest.answer_seq, segments: earlierSegments });
+    const standing = newest === null || ports.standingAnswerOf === undefined ? newest : await ports.standingAnswerOf(root);
+    const earlierSegments = standing === null ? null : await ports.openMainAnswer(root, standing);
+    const earlier = standing === null || earlierSegments === null ? null : Object.freeze({ version: standing.answer_seq, segments: earlierSegments });
     const read = await ports.answerInputOf(root, earlier);
     if (read === null) return await failed("MAIN_ANSWER_INPUT_UNREAD", 0, []);
     // The update's own writer is told which dig this version is for: its card ref, and for a dig under the main question that added a path
