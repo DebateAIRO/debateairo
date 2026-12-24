@@ -242,6 +242,7 @@
   "v4.failed.continueReason.STOPPED": "Dan id-dibattitu waqaf f’nofs it-triq minħabba problema min-naħa tagħna.",
   "v4.failed.continueReason.NOT_STARTED": "Ġrat problema min-naħa tagħna qabel ma beda dan id-dibattitu.",
   "v4.failed.continueReason.SET_ASIDE": "Ma stajniex inlestu dan id-dibattitu minħabba aġġornament min-naħa tagħna. Ma uża xejn mill-kwota tiegħek.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "It-tim tagħna qed iħares lejn il-problema. Ladarba tissewwa, dan id-dibattitu jkompli waħdu minn fejn waqaf. M’għandek għalfejn tagħfas xejn.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

@@ -52,6 +52,7 @@ import {
 import { DIG_BRIEF_ROUTE_POLICY, createDigBrief, digBriefTransportFor } from "./dig-brief.js";
 // V4 start step, Task 31: the step before Start (Tasks 26–30), composed below on the preview route.
 import { createStartCharges } from "./start-step/charge.js";
+import { createCheckCharges } from "./check-charge.js";
 import { createBeforeStartLinks } from "./start-step/before-start.js";
 import { startStepKeyFrom } from "./start-step/signing.js";
 import { LiveLineEngine } from "./live/engine.js";
@@ -824,7 +825,7 @@ const admissionSite: AdmissionSiteContext = boot.runSync("admission-site", () =>
      * Question language (spec 2026-10-13), Task 19: with no preview configured the hosted side decides. It probes for
      * 0118's one writer (absent = the fast check stays off, HOSTED_BEFORE_SPEND_RECORD: never spend unrecorded) and reads
      * the support target's Anthropic key once, through the same custody loader the support chat uses. Each check is then
-     * one run-less site cost in the day's pot, never the person's; a failed record is one code-only line. Ruling L-ROUTE:
+     * one run-less cost in the day's pot: the person's when it counts on their quota (./check-charge.ts), else the site's; a failed record is one code-only line. Ruling L-ROUTE:
      * a configured preview is PREVIEW (the guarded fetch with the Anthropic gate socket) or NONE, never HOSTED (no
      * onUsage there: the gate settles preview money).
      */
@@ -882,6 +883,16 @@ const abuseLimits = await boot.run("abuse-limits", () => readAbuseLimits(pool, e
 const beforeStart = createBeforeStartLinks({
   give: (input) => linkBeforeStartCalls(pool, input),
   giveLate: (input) => linkBeforeStartCalls(crossAccountPool(pool, "X32"), input),
+  report: (line) => console.error(JSON.stringify(line))
+});
+/**
+ * The two checks of a question, at Next and at Start, on the person's quota: the clarifying call's writer and site (X32). Without the writer they
+ * stay the site's own cost; the checks themselves run either way.
+ */
+const checkCharges = !askClarifyWriter ? undefined : createCheckCharges({
+  record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
+  making: beforeStart.making,
+  clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line))
 });
 const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
@@ -2479,6 +2490,7 @@ const startStep = createStartStep({
   questionCheck,
   transport: startStepRoute === "PREVIEW" && pressFetch !== undefined
     ? createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets }) : null,
+  ...(checkCharges === undefined ? {} : { checkCharges }),
   charges: createStartCharges({
     record: (entry) => recordPreStartCharge(pool, entry),
     making: beforeStart.making,
@@ -2604,6 +2616,7 @@ const api = buildApi({
   startStep,
   startStepKey,
   beforeStart,
+  ...(checkCharges === undefined ? {} : { checkCharges }),
   // V4 start step, Task 36: the same chosen paths store the AskApplication holds.
   startPaths,
   // V4 start step, Task 56b (owner answer Q20 B): a public debate's report counts, on this pool (0161 grants them to its billing role),

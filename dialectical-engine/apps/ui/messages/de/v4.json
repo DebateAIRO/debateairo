@@ -242,6 +242,7 @@
   "v4.failed.continueReason.STOPPED": "Diese Debatte ist wegen eines Problems bei uns auf halbem Weg abgebrochen.",
   "v4.failed.continueReason.NOT_STARTED": "Bei uns ist etwas schiefgegangen, bevor diese Debatte begann.",
   "v4.failed.continueReason.SET_ASIDE": "Wir konnten diese Debatte wegen einer Aktualisierung bei uns nicht zu Ende führen. Sie wurde nicht auf Ihr Kontingent angerechnet.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "Unser Team kümmert sich darum. Sobald es behoben ist, geht diese Debatte von selbst dort weiter, wo sie stehen geblieben ist. Sie müssen nichts anklicken.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

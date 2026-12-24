@@ -242,6 +242,7 @@
   "v4.failed.continueReason.STOPPED": "हमारी ओर की किसी समस्या के कारण यह वाद-विवाद बीच में रुक गया।",
   "v4.failed.continueReason.NOT_STARTED": "इस वाद-विवाद के शुरू होने से पहले हमारी ओर से कुछ गड़बड़ हो गई।",
   "v4.failed.continueReason.SET_ASIDE": "हमारी ओर के एक अपडेट के कारण हम यह वाद-विवाद पूरा नहीं कर सके। इसमें आपका कोटा इस्तेमाल नहीं हुआ।",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "हमारी टीम इसे देख रही है। ठीक होते ही यह वाद-विवाद अपने-आप वहीं से जारी रहेगा जहाँ रुका था। आपको कुछ भी दबाने की ज़रूरत नहीं है।",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

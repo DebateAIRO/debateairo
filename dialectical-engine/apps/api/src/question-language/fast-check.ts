@@ -5,6 +5,8 @@ import {
   TypedDomainError, lockedReplyLanguageExpectation, questionLanguageOf, replyTextLanguageVerdict, type QuestionLanguage
 } from "@debateai/kernel";
 import { buildFramedPrompt, promptContractFingerprintText, type PromptContract, type PromptPacket } from "@debateai/providers";
+import type { CheckSend } from "../check-charge.js";
+import type { FastCheckUsage } from "./transport.js";
 
 /**
  * The fast language check (question-language spec 2026-10-13, ruling L3): one short call, run only when eld did not
@@ -177,16 +179,20 @@ export function readQuestionLanguageReply(text: string, questionLine: string): F
   }
 }
 
-export type FastCheckTransport = (input: Readonly<{ packet: PromptPacket; signal: AbortSignal }>) => Promise<string>;
+/** `onUsage`: told of this call's usage in place of the transport's own recorder. */
+export type FastCheckTransport = (input: Readonly<{ packet: PromptPacket; signal: AbortSignal; onUsage?: (usage: FastCheckUsage) => Promise<void> | void }>) => Promise<string>;
+/** What a check's calls cost, for a person's quota (`sendOf`), and the site's own recorder where the site records them (`site`). */
+export type FastCheckMoney = Readonly<{ sendOf(usage: FastCheckUsage): CheckSend; site?: (usage: FastCheckUsage) => Promise<void> | void }>;
 /** `timeoutMs`: the row's time limit this check applies itself; the decider bounds the call again just past it. */
-export type FastCheck = Readonly<{ contractHash: string; timeoutMs: number; read(questionLine: string, site: QuestionLanguage): Promise<FastCheckReading> }>;
+export type FastCheck = Readonly<{ contractHash: string; timeoutMs: number; money?: FastCheckMoney;
+  read(questionLine: string, site: QuestionLanguage, onUsage?: (usage: FastCheckUsage) => Promise<void> | void): Promise<FastCheckReading> }>;
 
 /**
  * The time limit holds for ANY transport (pre-flight PF-L15): the call is raced against the signal's abort, so a
  * transport that ignores the signal still ends in TIMEOUT on time. Every failure (framing, transport, reply) is a
  * DOWN reading, never a throw; the instruction is checked once, here, at boot.
  */
-export function createFastCheck(deps: Readonly<{ transport: FastCheckTransport; instruction: string; timeoutMs: number }>): FastCheck {
+export function createFastCheck(deps: Readonly<{ transport: FastCheckTransport; instruction: string; timeoutMs: number; money?: FastCheckMoney }>): FastCheck {
   if (!Number.isFinite(deps.timeoutMs) || deps.timeoutMs <= 0) {
     throw new TypedDomainError("QUESTION_LANGUAGE_FAST_CHECK_TIMEOUT_INVALID", "QUESTION_LANGUAGE_FAST_CHECK_TIMEOUT_INVALID");
   }
@@ -195,7 +201,8 @@ export function createFastCheck(deps: Readonly<{ transport: FastCheckTransport; 
   return Object.freeze({
     contractHash,
     timeoutMs: deps.timeoutMs,
-    async read(questionLine: string, site: QuestionLanguage): Promise<FastCheckReading> {
+    ...(deps.money === undefined ? {} : { money: deps.money }),
+    async read(questionLine: string, site: QuestionLanguage, onUsage?: (usage: FastCheckUsage) => Promise<void> | void): Promise<FastCheckReading> {
       const controller = new AbortController();
       const { signal } = controller;
       const timer = setTimeout(() => controller.abort(new DOMException("The fast language check timed out", "TimeoutError")), deps.timeoutMs);
@@ -204,7 +211,7 @@ export function createFastCheck(deps: Readonly<{ transport: FastCheckTransport; 
       });
       try {
         const packet = framedQuestionLanguageCheck(deps.instruction, questionLine, site);
-        const text = await Promise.race([deps.transport({ packet, signal }), abandoned]);
+        const text = await Promise.race([deps.transport({ packet, signal, ...(onUsage === undefined ? {} : { onUsage }) }), abandoned]);
         return typeof text === "string" ? readQuestionLanguageReply(text, questionLine) : down("UNREADABLE");
       } catch (error) {
         if (signal.aborted) return down("TIMEOUT");
