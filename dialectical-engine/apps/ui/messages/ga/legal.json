@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Cuimhníonn sé cén teachtaireacht faoin nasc íoslódála atá le taispeáint sa chluaisín seo.",
   "legal.cookies.exportPending.life": "Go ndúnfar an cluaisín, go síneofar amach, go n-osclófar nasc nua, go n-éireoidh leis an gcéad íoslódáil nó go bhfaighfear toradh naisc neamhbhailí nó cuntais mhícheart",
   "legal.cookies.exportLinkOutcome.life": "Go ndúnfar an cluaisín, go síneofar amach nó go n-osclófar nasc nua",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Léann duine gach ríomhphost, agus freagraímid i Rómáinis agus i mBéarla.",
   "legal.contact.ways": "Bealaí chun teagmháil a dhéanamh linn",

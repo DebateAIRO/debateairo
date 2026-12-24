@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Remembers which download-link message to show in this tab.",
   "legal.cookies.exportPending.life": "Until tab close, sign-out, a new link, the first successful download, or an invalid or wrong-account result",
   "legal.cookies.exportLinkOutcome.life": "Until tab close, sign-out, or a new link",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "A person reads every email, and we answer in Romanian and English.",
   "legal.contact.ways": "Ways to reach us",

@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Atceras, kurš lejupielādes saites ziņojums jārāda šajā cilnē.",
   "legal.cookies.exportPending.life": "Līdz cilnes aizvēršanai, izrakstīšanai, jaunai saitei, pirmajai veiksmīgajai lejupielādei vai nederīgas saites vai nepareiza konta rezultātam",
   "legal.cookies.exportLinkOutcome.life": "Līdz cilnes aizvēršanai, izrakstīšanai vai jaunai saitei",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Katru e-pastu lasa cilvēks, un mēs atbildam rumāņu un angļu valodā.",
   "legal.contact.ways": "Saziņas veidi",

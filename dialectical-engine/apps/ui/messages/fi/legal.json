@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Muistaa, mikä latauslinkkiä koskeva viesti tässä välilehdessä näytetään.",
   "legal.cookies.exportPending.life": "Kunnes välilehti suljetaan, kirjaudut ulos, avaat uuden linkin, ensimmäinen lataus onnistuu tai linkki todetaan virheelliseksi tai väärän tilin linkiksi",
   "legal.cookies.exportLinkOutcome.life": "Kunnes välilehti suljetaan, kirjaudut ulos tai avaat uuden linkin",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Jokaisen sähköpostin lukee ihminen, ja vastaamme romaniaksi ja englanniksi.",
   "legal.contact.ways": "Yhteydenottotavat",

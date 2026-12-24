@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "このタブに表示するダウンロードリンクのメッセージを記憶します。",
   "legal.cookies.exportPending.life": "タブを閉じる、ログアウトする、新しいリンクを開く、最初のダウンロードが成功する、または無効なリンクか別のアカウントという結果になるまで",
   "legal.cookies.exportLinkOutcome.life": "タブを閉じる、ログアウトする、または新しいリンクを開くまで",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "すべてのメールに担当者が目を通し、ルーマニア語と英語で返信します。",
   "legal.contact.ways": "お問い合わせ方法",

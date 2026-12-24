@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Zapamiętuje, który komunikat o linku do pobrania wyświetlić w tej karcie.",
   "legal.cookies.exportPending.life": "Do zamknięcia karty, wylogowania, otwarcia nowego linku, pierwszego udanego pobrania lub wyniku wskazującego nieprawidłowy link albo inne konto",
   "legal.cookies.exportLinkOutcome.life": "Do zamknięcia karty, wylogowania lub otwarcia nowego linku",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Każdy e-mail czyta człowiek, a odpowiadamy po rumuńsku i po angielsku.",
   "legal.contact.ways": "Sposoby kontaktu",

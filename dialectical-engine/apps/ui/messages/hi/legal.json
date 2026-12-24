@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "याद रखता है कि इस टैब में डाउनलोड लिंक का कौन-सा संदेश दिखाना है।",
   "legal.cookies.exportPending.life": "टैब बंद होने, साइन आउट, नया लिंक खुलने, पहला सफल डाउनलोड या अमान्य लिंक अथवा गलत खाते का परिणाम आने तक",
   "legal.cookies.exportLinkOutcome.life": "टैब बंद होने, साइन आउट या नया लिंक खुलने तक",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "हर ईमेल कोई व्यक्ति पढ़ता है, और हम रोमानियाई और अंग्रेज़ी में उत्तर देते हैं।",
   "legal.contact.ways": "हमसे संपर्क करने के तरीके",

@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Husker, hvilken besked om downloadlinket der skal vises i denne fane.",
   "legal.cookies.exportPending.life": "Indtil fanen lukkes, du logger ud, et nyt link åbnes, den første vellykkede download eller et resultat om ugyldigt link eller forkert konto",
   "legal.cookies.exportLinkOutcome.life": "Indtil fanen lukkes, du logger ud, eller et nyt link åbnes",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Et menneske læser hver e-mail, og vi svarer på rumænsk og engelsk.",
   "legal.contact.ways": "Måder at kontakte os på",

@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Jiftakar liema messaġġ dwar il-link tat-tniżżil għandu jintwera f’din it-tab.",
   "legal.cookies.exportPending.life": "Sakemm tingħalaq it-tab, toħroġ, jinfetaħ link ġdid, jirnexxi l-ewwel tniżżil jew jirriżulta link invalidu jew kont ħażin",
   "legal.cookies.exportLinkOutcome.life": "Sakemm tingħalaq it-tab, toħroġ jew jinfetaħ link ġdid",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Persuna taqra kull email, u nwieġbu bir-Rumen u bl-Ingliż.",
   "legal.contact.ways": "Modi kif tikkuntattjana",

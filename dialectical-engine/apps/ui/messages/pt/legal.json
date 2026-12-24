@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Memoriza a mensagem da ligação de transferência a apresentar neste separador.",
   "legal.cookies.exportPending.life": "Até fechar o separador, terminar sessão, abrir uma nova ligação, concluir a primeira transferência ou obter um resultado de ligação inválida ou conta errada",
   "legal.cookies.exportLinkOutcome.life": "Até fechar o separador, terminar sessão ou abrir uma nova ligação",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Cada e-mail é lido por uma pessoa e respondemos em romeno e em inglês.",
   "legal.contact.ways": "Formas de nos contactar",

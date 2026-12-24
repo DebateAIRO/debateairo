@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Zapomni si, katero sporočilo o povezavi za prenos prikazati v tem zavihku.",
   "legal.cookies.exportPending.life": "Do zaprtja zavihka, odjave, nove povezave, prvega uspešnega prenosa ali izida neveljavne povezave oziroma napačnega računa",
   "legal.cookies.exportLinkOutcome.life": "Do zaprtja zavihka, odjave ali nove povezave",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Vsako e-sporočilo prebere človek, odgovarjamo pa v romunščini in angleščini.",
   "legal.contact.ways": "Načini za stik z nami",

@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Minns vilket meddelande om nedladdningslänken som ska visas i den här fliken.",
   "legal.cookies.exportPending.life": "Tills fliken stängs, du loggar ut, en ny länk öppnas, den första nedladdningen lyckas eller länken bedöms ogiltig eller tillhör fel konto",
   "legal.cookies.exportLinkOutcome.life": "Tills fliken stängs, du loggar ut eller en ny länk öppnas",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "En människa läser varje mejl, och vi svarar på rumänska och engelska.",
   "legal.contact.ways": "Sätt att nå oss",

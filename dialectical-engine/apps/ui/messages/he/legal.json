@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "זוכר איזו הודעה על קישור ההורדה להציג בלשונית זו.",
   "legal.cookies.exportPending.life": "עד לסגירת הלשונית, יציאה מהחשבון, קישור חדש, ההורדה המוצלחת הראשונה או תוצאה של קישור לא תקין או חשבון שגוי",
   "legal.cookies.exportLinkOutcome.life": "עד לסגירת הלשונית, יציאה מהחשבון או קישור חדש",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "כל הודעת דוא״ל נקראת בידי אדם, ואנו עונים ברומנית ובאנגלית.",
   "legal.contact.ways": "דרכים ליצירת קשר",

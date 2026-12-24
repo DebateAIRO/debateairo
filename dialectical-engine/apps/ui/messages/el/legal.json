@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Θυμάται ποιο μήνυμα για τον σύνδεσμο λήψης θα εμφανιστεί σε αυτή την καρτέλα.",
   "legal.cookies.exportPending.life": "Έως το κλείσιμο της καρτέλας, την αποσύνδεση, έναν νέο σύνδεσμο, την πρώτη επιτυχή λήψη ή αποτέλεσμα μη έγκυρου συνδέσμου ή λάθος λογαριασμού",
   "legal.cookies.exportLinkOutcome.life": "Έως το κλείσιμο της καρτέλας, την αποσύνδεση ή έναν νέο σύνδεσμο",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Κάθε email το διαβάζει άνθρωπος και απαντάμε στα ρουμανικά και στα αγγλικά.",
   "legal.contact.ways": "Τρόποι επικοινωνίας",

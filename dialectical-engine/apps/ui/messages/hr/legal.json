@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Pamti koju poruku o poveznici za preuzimanje treba prikazati u ovoj kartici.",
   "legal.cookies.exportPending.life": "Do zatvaranja kartice, odjave, nove poveznice, prvog uspješnog preuzimanja ili ishoda nevaljane poveznice ili pogrešnog računa",
   "legal.cookies.exportLinkOutcome.life": "Do zatvaranja kartice, odjave ili nove poveznice",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Svaku poruku e-pošte čita čovjek, a odgovaramo na rumunjskom i engleskom.",
   "legal.contact.ways": "Načini da nam se obratite",

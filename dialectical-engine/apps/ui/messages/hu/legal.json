@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Megjegyzi, melyik letöltési hivatkozással kapcsolatos üzenetet kell megjeleníteni ezen a lapon.",
   "legal.cookies.exportPending.life": "A lap bezárásáig, kijelentkezésig, új hivatkozásig, az első sikeres letöltésig vagy érvénytelen hivatkozásra vagy téves fiókra vonatkozó eredményig",
   "legal.cookies.exportLinkOutcome.life": "A lap bezárásáig, kijelentkezésig vagy új hivatkozásig",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Minden e-mailt ember olvas el, és románul vagy angolul válaszolunk.",
   "legal.contact.ways": "Elérhetőségeink",

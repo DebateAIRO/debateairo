@@ -17,7 +17,7 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
  * question and an AI suggests questions back; several AIs read it when the person asks for the paths; and those calls count in
  * the allowance (the calls made before a debate started are taken back out when it stops on our side and cannot be
  * continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
- * its debate starts, Delete or the account's closing; and the browser tab keeps the question's words and the boxes of digs not started. Section 2 has a row for
+ * its debate starts, Delete or the account's closing; and the browser tab keeps the question's words and the boxes of digs not started, and, on the way to Google for a sign-in, what was about to be sent. Section 2 has a row for
  * it and a paragraph on Next, and section 7 has a row that names section 2's. English is pinned word for word; the
  * translations are checked by their structure, and the Register gives the two jobs before a debate starts to the
  * companies that do them.
@@ -25,12 +25,13 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
 
 const root = process.cwd();
 
-/** Section 2's paragraph on Next, all but its last sentence, in English. */
+/** Section 2's paragraph on Next, all but its last two sentences, in English. */
 const NEXT_SENTENCE =
   "When you press Next, an AI checks your question and an AI suggests a few questions back to you. When you ask for the paths, several AIs, usually from several companies, read your question and the answers to suggest what to look into; if you change your answers and ask for the paths again, they read them again. If you skip the questions, an AI suggests them and assumes the answers when you press Start. The calls that suggest questions, or suggest or join paths, count in your allowance, even if you never start. The calls that check your question and find its language count too, unless our check refuses the question. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls made before it started back out, together with the debate's own calls. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds what the AIs answered in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.";
 
-/** The paragraph's last sentence: what the tab keeps. */
+/** The paragraph's last two sentences: what the tab keeps, and what it keeps on the way to Google for a sign-in. */
 const TAB_SENTENCE = "Your question's words, and what you see and write in a dig's box before you start it, are also kept in this browser tab until you close it or sign out; we cannot read them there.";
+const TRIP_SENTENCE = "If you go to Google to sign in again, what you were about to send is kept in this tab for that trip only, for at most 30 minutes, and is cleared when you are signed in again, or when you cancel on our page.";
 
 /** English: section 2's row. */
 const SAVED_ROW =
@@ -209,7 +210,7 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     const kept = savedRetentionRow(next, "en");
     expect(row).toBe(SAVED_ROW);
     expect(kept).toBe(SAVED_RETENTION_ROW);
-    expect(nextParagraph(next, "en")).toBe(`${NEXT_SENTENCE} ${TAB_SENTENCE}`);
+    expect(nextParagraph(next, "en")).toBe(`${NEXT_SENTENCE} ${TAB_SENTENCE} ${TRIP_SENTENCE}`);
     // The browser tab keeps the words and the dig boxes only.
     expect(text).not.toMatch(/site update/u);
     // Up to 20, and nothing goes without you.
@@ -243,19 +244,19 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
 
     // The paragraph on Next: as many sentences as the English, the first two unchanged since they were approved.
     const said = sentencesOf(nextParagraph(next, code));
-    expect(said, `${code}: the paragraph's sentences`).toHaveLength(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE}`).length);
+    expect(said, `${code}: the paragraph's sentences`).toHaveLength(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE} ${TRIP_SENTENCE}`).length);
     expect(said.join(gap), `${code}: one gap between the sentences`).toBe(nextParagraph(next, code));
     expect(sha256Of(`${said[0]!}${gap}${said[1]!}`), `${code}: the first two sentences, unchanged`).toBe(FIRST_TWO_SENTENCES[code]);
-    // The sentence before the last names the 10 minutes and section 2's row; the tab sentence is last.
-    expect(said.at(-2), `${code}: the sentence before the last names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
-    expect(said.at(-2), `${code}: the sentence before the last names section 2's row`).toContain(category[0]!.slice(2, -2));
-    expect(said.at(-1), `${code}: the last sentence is the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
+    // The third sentence from the end names the 10 minutes and section 2's row; the two about the tab are last.
+    expect(said.at(-3), `${code}: the third sentence from the end names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
+    expect(said.at(-3), `${code}: the third sentence from the end names section 2's row`).toContain(category[0]!.slice(2, -2));
+    for (const last of said.slice(-2)) expect(last, `${code}: the last two sentences are the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
     expect(text, `${code}: no line says "after a site update"`).not.toContain(SITE_UPDATE_CLAUSE[code]!);
 
     if (code !== "en") {
       expect(row, `${code}: section 2's row is translated`).not.toBe(SAVED_ROW);
       expect(kept, `${code}: section 7's row is translated`).not.toBe(SAVED_RETENTION_ROW);
-      expect(said.slice(2).join(gap), `${code}: the sentences after the first two are translated`).not.toBe(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE}`).slice(2).join(" "));
+      expect(said.slice(2).join(gap), `${code}: the sentences after the first two are translated`).not.toBe(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE} ${TRIP_SENTENCE}`).slice(2).join(" "));
     }
   });
 });

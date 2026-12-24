@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Recuerda qué mensaje sobre el enlace de descarga debe mostrarse en esta pestaña.",
   "legal.cookies.exportPending.life": "Hasta cerrar la pestaña, cerrar sesión, abrir un enlace nuevo, completar la primera descarga o recibir un resultado de enlace no válido o cuenta incorrecta",
   "legal.cookies.exportLinkOutcome.life": "Hasta cerrar la pestaña, cerrar sesión o abrir un enlace nuevo",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Una persona lee cada correo electrónico y respondemos en rumano y en inglés.",
   "legal.contact.ways": "Formas de contactarnos",

@@ -211,7 +211,7 @@
   "legal.cookies.exportLinkOutcome.purpose": "Mengingat pesan tautan unduhan yang perlu ditampilkan di tab ini.",
   "legal.cookies.exportPending.life": "Hingga tab ditutup, keluar, tautan baru dibuka, unduhan pertama berhasil, atau muncul hasil tautan tidak valid atau akun yang salah",
   "legal.cookies.exportLinkOutcome.life": "Hingga tab ditutup, keluar, atau tautan baru dibuka",
-  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else.",
+  "legal.cookies.v4Kept.purpose": "Keeps, for this tab, your question's words and what you see and write in a dig's box before you start it, with your account's identifier so that they are shown to no one else. If you go to Google to sign in again, it also keeps what you were about to send, for at most 30 minutes.",
   "legal.cookies.v4Kept.life": "Until you close the tab or sign out",
   "legal.contact.lead": "Setiap email dibaca oleh manusia, dan kami menjawab dalam bahasa Rumania dan bahasa Inggris.",
   "legal.contact.ways": "Cara menghubungi kami",
