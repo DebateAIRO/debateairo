@@ -526,22 +526,30 @@ describe("synthesis check core", () => {
       expect(f.lines).toContainEqual(line("SYNTHESIS_CHECK_SECOND_BACKUP_ANSWERED", "TRANSPORT_FAILED"));
     });
 
-    it("a debate deleted before the first call, between two sends or before a backup: no call after that, and no spend recorded for one not sent", async () => {
+    it("a debate deleted before the first call, between two sends, before a backup or before the answer: no call after that, no spend for one not sent, and no failure said", async () => {
       const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
-      for (const [sends, expected, failureCode] of [[0, [0, 0, 0], "DEADLINE"], [1, [1, 0, 0], "ANSWER_NOT_JSON"], [2, [2, 0, 0], "ANSWER_NOT_JSON"],
-        [3, [2, 1, 0], "ANSWER_NOT_JSON"], [99, [2, 1, 1], null]] as const) {
+      for (const [sends, expected] of [[0, [0, 0, 0]], [1, [1, 0, 0]], [2, [2, 0, 0]], [3, [2, 1, 0]], [4, [2, 1, 1]], [99, [2, 1, 1]]] as const) {
+        const total = expected[0] + expected[1] + expected[2], gone = sends !== 99;
         const f = withBackups(["not json", "not json"], [["not json"], ["clear"]]);
         const sent = () => [f.first.length, f.backups[0]!.length, f.backups[1]!.length];
         const result = await runSynthesisCheck({ ...f.deps, mayStillSend: async (run) => { expect(run).toBe("run-1"); return sent().reduce((sum, one) => sum + one, 0) < sends; } }, f.input);
-        expect(result.outcome, String(sends)).toEqual(failureCode === null ? { verdict: "CLEAR", categories: [] } : { verdict: "UNAVAILABLE", categories: [], failureCode });
+        expect(result.debateGone, String(sends)).toBe(gone ? true : undefined);
+        expect(result.outcome.verdict, String(sends)).toBe(gone ? "UNAVAILABLE" : "CLEAR");
         expect(sent(), String(sends)).toEqual(expected);
-        expect(result.callCount).toBe(expected[0] + expected[1] + expected[2]);
-        expect(f.records).toHaveLength(expected[0] + expected[1] + expected[2]);
-        expect(f.lines.filter((said) => said.event === "SYNTHESIS_CHECK_STOPPED")).toHaveLength(failureCode === null ? 0 : 1);
+        expect([result.callCount, f.records.length]).toEqual([total, total]);
+        expect(f.lines.filter((said) => said.event === "SYNTHESIS_CHECK_STOPPED").map((said) => said.code)).toEqual(gone ? ["PRIVATE_CONTENT_ERASED"] : []);
+        if (gone) expect(f.lines.map((said) => said.event)).not.toContain("SYNTHESIS_CHECK");
       }
+    });
+
+    it("a verdict that comes back after the debate was deleted is none, and one whose deletion cannot be read is sent nowhere", async () => {
+      const { runSynthesisCheck } = await import("../../apps/api/src/synthesis-check/check.js");
+      const answered = withBackups(["clear"], []);
+      expect(await runSynthesisCheck({ ...answered.deps, mayStillSend: async () => answered.first.length === 0 }, answered.input)).toMatchObject({ debateGone: true, callCount: 1 });
       const unread = withBackups(["clear"], []);
-      expect(await runSynthesisCheck({ ...unread.deps, mayStillSend: async () => { throw new Error("the database is away"); } }, unread.input))
-        .toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "DEADLINE" }, callCount: 0 });
+      const result = await runSynthesisCheck({ ...unread.deps, mayStillSend: async () => { throw new Error("the database is away"); } }, unread.input);
+      expect(result).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "UNEXPECTED" }, callCount: 0 });
+      expect(result.debateGone).toBeUndefined();
       expect(unread.first).toHaveLength(0);
     });
 

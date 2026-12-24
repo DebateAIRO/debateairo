@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
-  ContractHttpError, savedQuestionDocFits, type ContractClient, type SavedQuestionDoc, type SavedQuestionSummary
+  ContractHttpError, personHalfOf, savedQuestionDocFits, type ContractClient, type SavedQuestionDoc, type SavedQuestionSummary
 } from "@debateai/contract";
 import { focusIsLost } from "../focusGuard.js";
+import { signInHasEnded } from "../signInEnded.js";
 import { DIG_UNDO_MS } from "./digUndo.js";
 import { SAVE_PAUSE_MS } from "./savedQuestion.js";
 
@@ -32,7 +33,7 @@ export type SaveStop = "ELSEWHERE" | "SIGNED_OUT" | "OFF" | "FULL";
 function failureOf(error: unknown): Readonly<{ stop: SaveStop }> | Readonly<{ retryOnline: boolean }> {
   if (!(error instanceof ContractHttpError)) return { retryOnline: false };
   const code = error.serverCode;
-  if (error.status === 401) return { stop: "SIGNED_OUT" };
+  if (error.status === 401 || signInHasEnded(error)) return { stop: "SIGNED_OUT" };
   if (error.status === 404 || code === "SAVED_QUESTION_REVISION") return { stop: "ELSEWHERE" };
   if (code === "SAVED_QUESTIONS_FULL") return { stop: "FULL" };
   if (code === "SAVED_QUESTIONS_OFF" || code === "SAVED_QUESTION_INVALID" || code === "SAVED_QUESTION_TOO_LARGE"
@@ -49,6 +50,15 @@ function failureOf(error: unknown): Readonly<{ stop: SaveStop }> | Readonly<{ re
  */
 const ADOPTED_IN_A_ROW = 12;
 
+/**
+ * The page's own half of a document, as text, to compare: without what the server writes there by itself (personHalfOf). Undefined where
+ * there is none.
+ */
+export function pageHalfText(doc: unknown): string | undefined {
+  const page = (doc as Readonly<{ page?: unknown }> | null)?.page;
+  return typeof page === "object" && page !== null ? JSON.stringify(personHalfOf(page as SavedQuestionDoc["page"])) : undefined;
+}
+
 type Wanted = Readonly<{ doc: SavedQuestionDoc; text: string }>;
 
 export function useSavedQuestion(input: Readonly<{
@@ -58,7 +68,7 @@ export function useSavedQuestion(input: Readonly<{
   /** The revision the page read with `savedId` when it took the question from the account (Pick up, a reload); null otherwise. */
   revision?: number | null;
   /**
-   * With a question taken from the account: the page's own half of it as read (its JSON), so the page can tell a copy the server
+   * With a question taken from the account: the page's own half of it as read (pageHalfText), so the page can tell a copy the server
    * completed by itself (a reading the AIs finished) from one another window changed. Null: the copy is to be read anew, so whatever the
    * page holds next is a change to send. Undefined: as null, except that the page's first document is what the account holds.
    */
@@ -70,7 +80,9 @@ export function useSavedQuestion(input: Readonly<{
   immediate: number;
   client: ContractClient;
   onSavedId(id: string): void;
-}>): Readonly<{ state: SaveState; stopped: SaveStop | null; flush(): Promise<"SAVED" | "NOT_SAVED"> }> {
+}>): Readonly<{ state: SaveState; stopped: SaveStop | null; flush(): Promise<"SAVED" | "NOT_SAVED">;
+  /** The document the account holds now, as text; null: none known. */
+  keptText(): string | null }> {
   const latest = useRef(input);
   latest.current = input;
   const [state, setState] = useState<SaveState>("OFF");
@@ -150,7 +162,7 @@ export function useSavedQuestion(input: Readonly<{
       box.id = written.id;
       box.revision = written.revision;
       box.landed = wanted.text;
-      box.landedPage = JSON.stringify(wanted.doc.page);
+      box.landedPage = pageHalfText(wanted.doc) ?? null;
       box.adopted = 0;
       if (id === null) latest.current.onSavedId(written.id);
       if (box.again) send();
@@ -167,7 +179,7 @@ export function useSavedQuestion(input: Readonly<{
         box.flight = client.readSavedQuestion(id).then((read) => {
           if (box.generation !== generation) return;
           box.flight = null;
-          if (JSON.stringify((read.doc as Readonly<{ page?: unknown }> | null)?.page) !== known) {
+          if (pageHalfText(read.doc) !== known) {
             failed({ stop: "ELSEWHERE" });
             return;
           }
@@ -274,6 +286,20 @@ export function useSavedQuestion(input: Readonly<{
     return () => window.removeEventListener("online", up);
   }, [send]);
 
+  // Signed in again on this page: saving goes on with what the page holds now. Said by another event of the session, one save finds out.
+  useEffect(() => {
+    const back = (): void => {
+      const box = held.current;
+      if (box.stopped !== "SIGNED_OUT") return;
+      box.stopped = null;
+      setStopped(null);
+      if (box.enabled && box.wanted !== null) send();
+      else setState(box.id === null ? "IDLE" : "SAVED");
+    };
+    window.addEventListener("debateai:session-changed", back);
+    return () => window.removeEventListener("debateai:session-changed", back);
+  }, [send]);
+
   // Leaving the page sends nothing more (a change still waiting is what the leave question is about).
   useEffect(() => () => {
     clearTimer();
@@ -301,7 +327,9 @@ export function useSavedQuestion(input: Readonly<{
     return box.stopped === null && box.id !== null && (box.wanted === null || box.wanted.text === box.landed) ? "SAVED" : "NOT_SAVED";
   }, [send, clearTimer]);
 
-  return { state, stopped, flush };
+  const keptText = useCallback((): string | null => held.current.landed, []);
+
+  return { state, stopped, flush, keptText };
 }
 
 /** Task 76f: a saved question the account no longer holds (deleted, started, or its key gone) answers 404. */

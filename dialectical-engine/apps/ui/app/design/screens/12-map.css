@@ -92,6 +92,8 @@
 .mp-pFoot .tabs{align-self:flex-start;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
 .mp-pFoot .tab.on{background:var(--ink);color:var(--surface);box-shadow:none}
 .mp-go{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+/* a failed dig's "try again" says what it starts and takes: on a narrow phone, or in a longer language, its words wrap inside the button */
+.btn.m4DigFailedRetry{max-width:100%;height:auto;min-height:44px;padding-block:6px;white-space:normal;text-align:center}
 .mp-run{--c1:380px}
 .mp-run .mp-tree{grid-template-columns:var(--c1) minmax(0,440px)}
 .mp-run .mp-heads{grid-template-columns:var(--c1) minmax(0,440px)}
@@ -822,6 +824,15 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
    still never covers more than three quarters of the window and always leaves 64 px of page under the pinned where-bar,
    and past that it scrolls as before */
 .mp-sStackPhone:has(.mp-sKeep){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
+/* what became of several digs of one press can ask for an answer (start with one company, or later): cut to that room, its buttons
+   would be out of sight above a bar that offers the same press again. The stack grows by what the note needs, within the same
+   three quarters of the window, and the note keeps the bar's 67 px and the 10 px above it out of its own height: past that its words
+   scroll inside it, and Close stays */
+.mp-sStackPhone:has(.toast.mp-sPress){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
+.mp-sStackPhone .toast.mp-sPress{max-height:max(120px,calc(min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)) - 77px));max-height:max(120px,calc(min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)) - 77px))}
+/* a note in its Undo seconds, and while it is being sent, says what it takes and that it starts: cut to that room, the end of it would be
+   out of sight for the only seconds it is there. The stack grows by what the note needs in the same way; what does not fit scrolls */
+.mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending)){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
 /* the report's strip opened in the bar shows whole */
 .mp-sStackPhone:has(.m4RepStrip-bottom){max-height:85vh;max-height:85dvh}
 .mp-sStackTop{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px var(--gut) 0;overflow-y:auto;overscroll-behavior:contain}
@@ -833,10 +844,13 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
    button's reason line sit under the notes and still add their own height. Not while the report's strip, which sits up
    here, is open: it shows whole */
 .mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)}
+/* the same while the box shows: for those seconds the notes are not held to that budget */
+.mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending)):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:none}
 .mp-sStackPhone .mp-sNotes,.mp-sStackPhone .mp-sNotesItem,.mp-sStackPhone .toast.mp-sToast,.mp-sStackPhone .mp-sPicksCleared{width:100%;max-width:none}
 .mp-sBar{flex:none;display:flex;align-items:center;gap:8px;padding:10px var(--gut) 12px}
 .mp-sBar > .btn.out:first-child{flex:none}
-.mp-sBar > .btn.grow{flex:1 1 0;min-width:0;white-space:normal;text-align:center}
+/* the bar's one job on two or three lines, on a narrow phone or in a longer language, makes its button taller, never runs out of it */
+.mp-sBar > .btn.grow{flex:1 1 0;min-width:0;height:auto;min-height:44px;padding-block:6px;white-space:normal;text-align:center}
 .mp-sBarStatus{min-width:0}
 .mp-sPausedJob{flex:1 1 auto;min-width:0}
 .mp-sPausedJob > .btn{flex:1 1 auto;min-width:0}
@@ -946,3 +960,48 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .m4LiveBar{flex:none;display:inline-block;width:72px;height:6px;border-radius:3px;background:var(--line);vertical-align:2px;overflow:hidden}
 .m4LiveBar i{display:block;height:100%;background:var(--ink)}
 .m4LiveShare[data-live-share="over"] .m4LiveBar i{background:var(--bad)}
+/* the lines of the thing the person asked for (components/v4/V4EndGame.tsx). Code makes the amount column: each
+   row is a name and an amount in two cells, the amount at the line's end; its track is capped so a long amount never squeezes the name,
+   and the '*' of an amount no path argued has a track of one width on every row, so amounts line up with or without it. Every line, name and amount breaks anywhere it must, so a
+   long word or a long amount wraps at phone width and nothing is cut; a list item keeps the line breaks it was written with. */
+.m4ResultWarn{margin:0;padding:10px 12px;border:1px solid var(--line-strong);border-inline-start:3px solid var(--bad);border-radius:6px;font-weight:600;color:var(--ink)}
+.m4ResultHead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;min-width:0}
+.m4ResultTitle{margin:0}
+.m4ResultFold{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:start;cursor:pointer}
+.m4ResultFold[aria-expanded="true"] svg{transform:rotate(180deg)}
+.m4ResultBasis{margin:0;min-width:0;overflow-wrap:anywhere}
+.m4ResultBody{display:flex;flex-direction:column;gap:14px;min-width:0}
+.m4ResultBody:empty{display:none}
+.m4ResultPart{display:flex;flex-direction:column;gap:6px;min-width:0}
+.m4ResultPartTitle{margin:0;font-size:1rem;font-weight:600;line-height:1.4;color:var(--ink)}
+.m4ResultLines,.m4ResultItems{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;min-width:0}
+.m4ResultLine{line-height:1.5;color:var(--ink)}
+.m4ResultRow{display:grid;grid-template-columns:minmax(0,1fr) fit-content(60%) 1.25ch;align-items:baseline;border-bottom:1px dotted var(--line)}
+.m4ResultName{padding-inline-end:12px}
+.m4ResultAmount{text-align:end;font-variant-numeric:tabular-nums}
+.m4ResultMark{padding-inline-start:2px}
+.m4ResultWrap{min-width:0;overflow-wrap:anywhere}
+.m4ResultLabel{margin:0;font-size:.875rem;font-weight:600;line-height:1.4;color:var(--text-2)}
+.m4ResultList{display:flex;flex-direction:column;gap:4px;min-width:0}
+.m4ResultItem{margin:0;line-height:1.5;white-space:pre-line}
+.m4ResultNote{margin:0}
+/* the end game (components/v4/V4EndGame.tsx): the thing the person asked for, in the answer's place, drawn with the lines
+   above; a line's mark stands under it, in the page's own direction, so it never squeezes the name or the amount. */
+.m4EndGameAsked{margin:0;overflow-wrap:anywhere;color:var(--text-2)}
+.m4EndGame{display:flex;flex-direction:column;gap:14px;min-width:0}
+.m4EndGameTitle{font-size:1.5rem;line-height:1.25}
+.m4EndGameTitle .m4ResultFold{min-height:44px}
+.m4EndGameBasis,.m4EndGameSite{min-width:0;text-align:start}
+.m4EndGameMark{display:block;font-weight:600;color:var(--text-2);text-align:start;overflow-wrap:anywhere}
+.m4ResultRow > .m4EndGameMark{grid-column:1 / -1}
+.m4EndGameSection{gap:10px}
+@media (max-width:759px){.btn.sm.m4EndGameAll{min-height:44px}}
+.m4EndGameItems{gap:12px}
+/* what a path decides and what it settled, on its card, and the paths of a debate whose answer could not be written */
+.m4PathDecides{display:block;overflow-wrap:anywhere}
+.card.mp-cb > .m4PathSettled{padding:0 18px 16px}
+.m4PathSettledList{margin:4px 0 0;overflow-wrap:anywhere}
+.m4FailedPaths ul{list-style:none;margin:0;padding:0}
+.m4FailedPaths ul.m4PathSettledList{list-style:disc;padding-inline-start:18px}
+/* the warning line on the dark answer card */
+.slab .m4ResultWarn{border-color:var(--slab-line);border-inline-start-color:var(--bad);color:var(--slab-ink)}

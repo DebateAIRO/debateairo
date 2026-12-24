@@ -347,7 +347,7 @@ describe("what the delete answers", () => {
     const { host, onDeleted } = await shown(client);
     await deleteIt(host);
     expect(dialog()!.getAttribute("data-delete-private-step")).toBe("CONFIRM");
-    expect(dialog()!.querySelector("[data-delete-private-ran-out]")?.textContent)
+    expect(dialog()!.querySelector("[data-confirmation-ran-out]")?.textContent)
       .toBe("Your security confirmation is good for five minutes, and it ran out. Confirm once more and we go on.");
     expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
     expect(onDeleted).not.toHaveBeenCalled();
@@ -377,7 +377,7 @@ describe("what the delete answers", () => {
       const { host, onDeleted } = await shown(client);
       await deleteIt(host);
       expect(dialog()!.getAttribute("data-delete-private-step")).toBe("CONFIRM");
-      expect(dialog()!.querySelector("[data-delete-private-ran-out]")).toBeNull();
+      expect(dialog()!.querySelector("[data-confirmation-ran-out]")).toBeNull();
       expect(client.deletePrivateDebate).toHaveBeenCalledTimes(1);
       expect(onDeleted).not.toHaveBeenCalled();
     });

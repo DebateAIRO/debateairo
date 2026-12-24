@@ -4,19 +4,19 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0285, a person's Delete is a request the site keeps and finishes by itself (expand; migrations/lineage/README.md "A person's Delete is a
- * request the site keeps (0285)"): the schema debate_deletion with three tables (a debate's request, the runs that go with it, the pressed
+ * 0294, a person's Delete is a request the site keeps and finishes by itself (expand; migrations/lineage/README.md "A person's Delete is a
+ * request the site keeps (0294)"): the schema debate_deletion with three tables (a debate's request, the runs that go with it, the pressed
  * Delete of a kept question; ids, codes and times only) and twenty-two functions: the press, the pass and the list of what is due on the erasure
  * login; "is it leaving" and the publish's own look on the runtime; the person's reads and the kept question's press and Undo on the API's
  * billing role; the marks, the alarm's count and the kept questions' pass on the cross-account marker; and the eight the others call. No
  * CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql:
  * its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0285_debate_deletion_request.sql";
-const VERSION = "debate-deletion-request-forward0285-v1";
-const MANIFEST_PATH = "lineage/debate-deletion-request-forward0285.json";
+const NAME = "0294_debate_deletion_request.sql";
+const VERSION = "debate-deletion-request-forward0294-v1";
+const MANIFEST_PATH = "lineage/debate-deletion-request-forward0294.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0279_waiting_run_handover.sql";
+const PREVIOUS = "0282_right_now_counts.sql";
 /** The twenty-two functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
@@ -45,7 +45,7 @@ const FUNCTIONS: readonly string[] = [
 /** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
 const TABLES: readonly string[] = ["debate_deletion.request", "debate_deletion.member", "debate_deletion.question_request"];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0285_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0294_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -77,7 +77,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ functions, tables, schema }));
 }
 
-export async function loadForward0285(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0294(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

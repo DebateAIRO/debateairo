@@ -47,6 +47,35 @@ describe("a judge that is down is no cost loop", () => {
     expect(calls()).toBe(3);
   });
 
+  it("a debate deleted while it was checked holds back nobody else's check, and does not end a wait either", async () => {
+    const gone: PublicationCheckResult = { outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED", debate_gone: true };
+    const { gated, calls, pass } = world([gone, down, gone, down]);
+    expect(await gated.check(request)).toEqual(gone);
+    expect(gated.resting()).toBe(false);
+    await gated.check(request);
+    expect([calls(), gated.resting()]).toEqual([2, true]);
+    pass(60_000);
+    expect(await gated.check(request)).toEqual(gone);
+    // The wait after the next failure is the doubled one: the deleted debate was no answer of the judge.
+    await gated.check(request);
+    pass(119_000);
+    expect(gated.resting()).toBe(true);
+  });
+
+  it("a check that called no judge says so, so its caller never takes the wait for a judge that ran out of time", async () => {
+    const { gated } = world([down]);
+    expect(await gated.check(request)).toEqual(down);
+    expect(await gated.check(request)).toEqual({ ...down, not_asked: true });
+    let clock = 0;
+    const failing: PublicationContentCheck = { check: async () => down };
+    const turns = checksInTurn(backedOffContentCheck(failing, { now: () => clock }), { now: () => clock });
+    const [first, second] = await turns.pass(async () => [await turns.check.check(request), await turns.check.check({ ...request, runId: "another" })]);
+    expect(first).toEqual(down);
+    expect(second).toEqual({ ...down, not_asked: true });
+    clock += 1;
+    expect(await turns.pass(() => turns.check.check(request))).toEqual({ ...down, not_asked: true });
+  });
+
   it("a check that throws counts as down", async () => {
     let calls = 0;
     let clock = 0;

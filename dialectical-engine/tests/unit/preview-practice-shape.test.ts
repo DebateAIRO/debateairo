@@ -18,6 +18,7 @@ import {
   parseDebateShapePolicy,
   resolveDebateShape,
   resolveDebateShapeV2,
+  withEndGamePolicy,
   type RegisterPublicationRow
 } from "@debateai/register";
 import { buildPreviewSourceRowsV2 } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
@@ -228,7 +229,8 @@ describe("practice debate shape: the throwaway register version", () => {
     expect([next.addedKeys, next.changedKeys]).toEqual([[DEBATE_SHAPE_POLICY_ROW_KEY], []]);
     expect(next.rows).toHaveLength(base.length + 1);
     expect(JSON.parse(next.rows.find((entry) => entry.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText))
-      .toEqual(JSON.parse(debateShapePolicyRow(debateShapePolicyStartValues(), PRACTICE_SHAPE_SOURCE_REF).valueJsonText));
+      // Final review B-I1 (completion round): the kit publishes a given policy with the result policy.
+      .toEqual(JSON.parse(debateShapePolicyRow(withEndGamePolicy(debateShapePolicyStartValues()), PRACTICE_SHAPE_SOURCE_REF).valueJsonText));
   });
 
   it("--register-next --hosted-billing with --shape-policy: kit v3's next version carries the row, as the plan's --debate-shape (D-REGNEXT, hosted)", async () => {
@@ -255,7 +257,7 @@ describe("practice debate shape: the throwaway register version", () => {
     expect(next.addedKeys).toEqual([...without.addedKeys, DEBATE_SHAPE_POLICY_ROW_KEY].sort());
     expect(next.changedKeys).toEqual(without.changedKeys);
     expect(JSON.parse(next.rows.find((entry) => entry.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText))
-      .toEqual(JSON.parse(debateShapePolicyRow(policy, PRACTICE_SHAPE_SOURCE_REF).valueJsonText));
+      .toEqual(JSON.parse(debateShapePolicyRow(withEndGamePolicy(policy), PRACTICE_SHAPE_SOURCE_REF).valueJsonText));
     const server = composePreviewSnapshotV3({
       sourceRows: await buildPreviewSourceRowsV3(await loadBootstrapRegister(), runtime, hosted, { checker: "glm" }, "on", null, policy),
       baseRows: base, baseRegisterVersion: "12", baseSnapshotSha256: next.baseSnapshotSha256

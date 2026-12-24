@@ -1170,6 +1170,20 @@ describe("publishing waits for its checks (0237)", () => {
     await api.close();
   });
 
+  it("a debate deleted while its publication check runs answers as any deleted debate does: 404, no wait opened, nothing published", async () => {
+    const wait = waitFake();
+    const judge = createPartJudgeStub({});
+    const check = createPublicationContentCheck({ judge: () => judge, recorder: { record: async () => { throw new Error("a record of a debate that is gone"); } },
+      clock: () => new Date("2026-09-29T12:00:00.000Z"), deadlineMs: D, mayStillSend: async () => false });
+    const { api, publish, counts } = routeApi({ publicationContentCheck: check, publishWaits: wait.waits });
+    const response = await publish();
+    expect([response.statusCode, response.json()]).toEqual([404, { error: "RUN_NOT_FOUND" }]);
+    expect(judge.packets).toHaveLength(0);
+    expect(wait.opened).toEqual([]);
+    expect(counts.publish).toBe(0);
+    await api.close();
+  });
+
   it("a verdict is never waited on: a refusal, a flag and a removal answer as before, and an allowed check publishes at its first try", async () => {
     const refusing = waitFake();
     const blocked = routeApi({ publicationContentCheck: contentCheck(createPartJudgeStub(BLOCK_TERMS)).check, publishWaits: refusing.waits });

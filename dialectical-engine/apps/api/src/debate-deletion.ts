@@ -11,7 +11,7 @@ import type { AskApplication } from "./index.js";
 import type { AuthenticatedSession } from "./sessions.js";
 
 /**
- * A person's Delete as the API carries it (migration 0285): the press is kept, a first pass starts at once, and the API's own timer brings
+ * A person's Delete as the API carries it (migration 0294): the press is kept, a first pass starts at once, and the API's own timer brings
  * every request to its end, so nothing depends on the page that pressed. From the press on the debate and its digs are found by no route
  * and stand in no list: `withoutLeavingDebates` for the reads, `registerLeavingDoor` for everything asked of a run by its id.
  */

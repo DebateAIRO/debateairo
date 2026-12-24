@@ -15,7 +15,7 @@ const KEYS = {
   notOffered: "v4.deletePrivate.notOffered",
   legacy: "v4.deletePrivate.legacy",
   unconfirmed: "v4.deletePrivate.unconfirmed",
-  ranOut: "v4.deletePrivate.ranOut",
+  ranOut: "v4.signInAgain.confirmationRanOut",
   /** Make public pressed on a debate the person deleted on another page. */
   cannotPublish: "v4.makePublic.deleted"
 } as const;

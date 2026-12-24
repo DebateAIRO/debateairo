@@ -3,7 +3,7 @@ import type { AuthSourceContext } from "./identity.js";
 import type { PrivateRunErasureCoordinator } from "./account-erasure.js";
 
 /**
- * A person's Delete, kept as a request the site finishes by itself (migration 0285), through its definers only:
+ * A person's Delete, kept as a request the site finishes by itself (migration 0294), through its definers only:
  *  - on the erasure login: the press, one pass over a request, and the list of what is due (`PostgresDebateDeletionRepository`);
  *  - on the runtime login: whether a run is leaving, asked by whoever is about to work on a debate (`runIsLeaving`), and the same
  *    question under the debate's row lock inside the publishing statement (`publishUnlessLeaving`);

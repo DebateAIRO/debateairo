@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { codesCardDone, codesCardDue, hostCodesCard, oweCodesCard } from "../../apps/ui/lib/codesCardLater.js";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
@@ -233,6 +234,27 @@ describe("a failed debate", () => {
 });
 
 describe("after a delete", () => {
+  it("a recovery-codes card owed from a sign-in made during it is answered first; the page says the debate is deleted meanwhile", async () => {
+    const stopHosting = hostCodesCard();
+    try {
+      scene.remove = () => { oweCodesCard(); return Promise.resolve({ status: "CLEANED" }); };
+      const leavePage = vi.fn();
+      await mountMap(1600, crypto.randomUUID(), null, "background", null, leavePage);
+      await press(opener()!);
+      await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+      await press(named(publicEnglish["public.publication.permanentlyDelete"]));
+      await press(named("Confirm it is you"));
+      await settle(5000);
+      expect(page().querySelector("[data-deleted-here=\"DONE\"]")).not.toBeNull();
+      expect(codesCardDue()).toBe(true);
+      expect(leavePage).not.toHaveBeenCalled();
+      await act(async () => { codesCardDone(); });
+      expect(leavePage).toHaveBeenCalledExactlyOnceWith("/debates?maps=all&deleted=1");
+    } finally {
+      stopHosting();
+    }
+  });
+
   it("gone within the press: none of the debate is drawn again, and the page replaces itself with the list", async () => {
     const leavePage = vi.fn();
     const runId = await mountMap(1600, crypto.randomUUID(), null, "background", null, leavePage);

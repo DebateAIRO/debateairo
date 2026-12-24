@@ -626,7 +626,7 @@ describe("the carry-on's ports in buildApi: a private debate's closings are 0133
         reopen: async () => { calls.push("reopen"); return "REOPENED"; }
       },
       owns: async (ownerRef, runId) => ownerRef === OWNER && runId === ROOT,
-      openRootContent: async (_root, items) => items.map(() => null)
+      openRootContent: async (_root, items) => items.map(() => null), readReportEndGames: async () => new Map(), readAdviceLine: async () => null
     };
     let claims = 0;
     const api = buildApi({

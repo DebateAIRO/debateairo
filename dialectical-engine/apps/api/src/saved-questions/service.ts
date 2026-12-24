@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import {
-  CRISIS_SUPPORT_OFFERED, PurposeAnswerSchema, QuestionLanguageChoiceSchema, SAVED_QUESTION_LIMITS, WEB_CONTRACT_LIMITS, SENSITIVE_DATA_CONSENT_REQUIRED, START_PATHS_STALE, SavedQuestionCreateSchema,
-  SavedQuestionDocSchema, SavedQuestionSaveSchema, crisisCheckOverlong, detectCrisis, savedQuestionDocFits, savedQuestionOwnWords, savedQuestionTitleOf,
+  CRISIS_SUPPORT_OFFERED, PurposeAnswerSchema, QuestionLanguageChoiceSchema, SAVED_QUESTION_LIMITS, SENSITIVE_DATA_CONSENT_REQUIRED, START_PATHS_STALE, SavedQuestionCreateSchema,
+  SavedQuestionDocSchema, SavedQuestionSaveSchema, crisisCheckOverlong, detectCrisis, savedClarifyOf, savedQuestionDocFits, savedQuestionFromPage,
+  savedQuestionFromStore, savedQuestionOwnWords, savedQuestionTitleOf, savedQuestionToStore,
   START_STEP_LIMITS, startListNosOfMenu, type AskClarifyResponse, type PurposeAnswer, type QuestionLanguageChoice, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
   type SavedQuestionRefusal, type SavedQuestionWritten, type SignedStartList, type SignedStartMenu, type StartStepNoneReason
 } from "@debateai/contract";
@@ -13,11 +15,11 @@ import { TypedDomainError } from "@debateai/kernel";
 import { PREVIEW_TEAM_ONLY } from "@debateai/providers";
 import type { DebateShapePlanKey } from "@debateai/register";
 import {
-  startQuestionHashOf, startRefQuestionOf, startRefVersionOf, startTryRefOfCheck, verifyStartCheck, verifyStartList, verifyStartMenu, type StartRefCheck,
+  startBoxHashOf, startBoxHashOfRef, startQuestionHashOf, startRefQuestionOf, startRefVersionOf, startTryRefOfCheck, verifyStartCheck, verifyStartList, verifyStartMenu, type StartRefCheck,
   type StartStepKey
 } from "../start-step/signing.js";
 import type { MapAngle } from "@debateai/map";
-import type { StartListsKept, StartListsSoFar } from "../start-step/step.js";
+import type { StartKeptOf, StartListsKept, StartListsSoFar } from "../start-step/step.js";
 import type { SavedQuestionStore, SavedQuestionWrite } from "./store.js";
 
 /**
@@ -77,9 +79,11 @@ export interface SavedQuestionService {
   finish(caller: SavedQuestionCaller, binding: SavedQuestionBinding, finished: SavedQuestionFinished, id?: string): Promise<"KEPT" | "NOTHING">;
   /**
    * How far the reading of these very words at this level has come, as this person's kept copy holds it; null: no such copy, or one that
-   * no longer verifies on today's plan. `id`: the one copy to look at, where that is known. Never throws.
+   * no longer verifies on today's plan. `id`: the one copy to look at, where that is known. `of`: the reading that asks, by its try and
+   * the box material of its paths. The account may keep these words more than once: a copy of another try or of other answers is then
+   * passed over, and one that does not say its answers yet is taken only when no copy says these. Never throws.
    */
-  keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>, id?: string):
+  keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string; of?: StartKeptOf }>, id?: string):
     Promise<StartListsKept | null>;
   /**
    * The readings that stopped before their end and may be taken up now, told by the mark beside each one's key alone: no question is opened,
@@ -119,9 +123,12 @@ export class SavedQuestionUnwritableError extends Error {
   }
 }
 
-/** What a reading that stopped was asked with, as its copy holds it. `clarifyMissing`: its clarifying questions had not come either. */
+/**
+ * What a reading that stopped was asked with, as its copy holds it: the check it is written under, and the question box and the answers the
+ * person asked these paths for.
+ */
 export type InterruptedReading = Readonly<{ readLine: string; readingLevel: SavedQuestionDoc["reading"]["reading_level"];
-  choice: QuestionLanguageChoice | null; clarifyMissing: boolean }>;
+  choice: QuestionLanguageChoice | null; checkRef: string; askedFor: Readonly<{ line: string; answers: readonly PurposeAnswer[] }> }>;
 
 /** A reading its mark says has stopped, whose it is, and how often it was taken up with no AI to be reached. */
 export type StoppedReading = Readonly<{ id: string; ownerRef: string; tries: number }>;
@@ -213,10 +220,43 @@ function toFinish(reading: SavedQuestionDoc["reading"]): boolean {
   return reading.menu === null && reading.unfinished !== undefined && !(reading.unfinished.lists_ended && reading.late_lists.length === 0);
 }
 
-/** The reading as a page may send it: what only the server writes is left out. */
-function fromPage(doc: SavedQuestionDoc): SavedQuestionDoc {
-  const { unfinished: _server, ...reading } = doc.reading;
-  return { ...doc, reading };
+/** The question box and the answers the page last asked its paths for, as it keeps them (savedQuestion.ts in the page). */
+const PageListsForSchema = z.object({ line: z.string().min(1), answers: z.array(PurposeAnswerSchema) }).passthrough();
+/** The box material the server's own half of a copy is of: what its lists or its paths were signed for, else what they were asked for. */
+function boxOfReading(key: StartStepKey, reading: SavedQuestionDoc["reading"]): string | null {
+  const signed = reading.menu?.ref ?? reading.late_lists[0]?.ref;
+  if (signed !== undefined) return startBoxHashOfRef(key, signed);
+  const asked = reading.asked_for;
+  return asked === undefined ? null : startBoxHashOf(asked.line, asked.answers);
+}
+/**
+ * The box material a copy is for: the server's half when it holds something of a reading, else what the page last asked for (its
+ * `lists_for`); null: no paths were asked for yet ("Show me the paths" was not pressed), or the copy does not say.
+ */
+function boxOfCopy(key: StartStepKey, doc: SavedQuestionDoc): string | null {
+  const signed = boxOfReading(key, doc.reading);
+  if (signed !== null) return signed;
+  const asked = PageListsForSchema.safeParse((doc.page as Readonly<{ lists_for?: unknown }>).lists_for);
+  return asked.success ? startBoxHashOf(asked.data.line, asked.data.answers) : null;
+}
+/**
+ * Whether the page's own half says what its paths were asked for. The server writes nothing in that half but `kept_clarify` (withKeptClarify),
+ * which a page leaves out when it compares: an open page would take anything else for another window's change.
+ */
+const pageSaysAskedFor = (doc: SavedQuestionDoc): boolean => (doc.page as Readonly<{ lists_for?: unknown }>).lists_for !== undefined;
+/** `doc` with a clarifying reply kept whole beside its reading (`kept_clarify`); as it is where there is none to keep. */
+function withKeptClarify(doc: SavedQuestionDoc, whole: AskClarifyResponse | undefined): SavedQuestionDoc {
+  return whole === undefined ? doc : { ...doc, page: { ...doc.page, kept_clarify: whole } };
+}
+
+/** Whether a copy holds a clarifying reply of the AI: one the release before can only read as "no questions" stands beside it, whole. */
+const holdsReply = (doc: SavedQuestionDoc): boolean => doc.reading.clarify?.source === "AI" || doc.page.kept_clarify !== undefined;
+/**
+ * The clarifying half of a page's save: the page's own, but where it has none, or has "no questions" (what a failed call leaves on a page
+ * opened before an upload) while the copy holds the AI's reply, the copy's.
+ */
+function clarifyOf(sent: SavedQuestionDoc, kept: SavedQuestionDoc): SavedQuestionDoc["reading"]["clarify"] {
+  return sent.reading.clarify === null || (!holdsReply(sent) && holdsReply(kept)) ? kept.reading.clarify : sent.reading.clarify;
 }
 
 /** A copy the page saves at the same moment moves its revision on; it is read again and completed as it then is, at most this often. */
@@ -227,51 +267,68 @@ const FINISH_TRIES = 4;
  * beside the menu for the page to put together (at most what the wire carries), and until there is a menu the copy also holds what the
  * lists still missing are written from; a menu is taken when there is none yet, or as a later revision of the one there. With lists and no
  * menu yet the reading is unfinished (LEFT_EARLY), whatever the page last heard; a page from before opens such a copy as it always did.
+ * Paths written again for other answers are of the same check and try, so what is given is also held to the box material (`b`) the copy is
+ * for: lists written for one set of answers never stand beside another's. A copy that does not say what it is for is UNSAID, unless `unsaidToo`.
  */
-function finishedReading(key: StartStepKey, ownerScope: string, reading: SavedQuestionDoc["reading"], finished: SavedQuestionFinished, now: Date):
-  SavedQuestionDoc["reading"] | null {
+function finishedReading(key: StartStepKey, ownerScope: string, copy: SavedQuestionDoc, finished: SavedQuestionFinished, now: Date, unsaidToo: boolean):
+  SavedQuestionDoc["reading"] | "UNSAID" | null {
+  const { reading } = copy;
   if (reading.read_line !== finished.readLine) return null;
-  if (finished.kind === "CLARIFY") return reading.clarify !== null ? null : { ...reading, clarify: finished.clarify };
+  if (finished.kind === "CLARIFY") return holdsReply(copy) ? null : { ...reading, clarify: savedClarifyOf(finished.clarify).clarify };
   const tried = startTryRefOfCheck(key, ownerScope, finished.checkRef);
   if (tried === null || startTryRefOfCheck(key, ownerScope, reading.check.ref) !== tried || reading.reading_level !== finished.readingLevel) return null;
-  const { none_reason: _missing, unfinished: _unfinished, ...rest } = reading;
+  const box = finished.kind === "MENU" ? startBoxHashOfRef(key, finished.menu.ref) : startBoxHashOf(finished.askedFor.line, finished.askedFor.answers);
+  const copyBox = boxOfCopy(key, copy);
+  if (copyBox === null && !unsaidToo) return "UNSAID";
+  if (copyBox !== null && copyBox !== box) return null;
+  const { none_reason: _missing, unfinished: _unfinished, asked_for: askedBefore, ...rest } = reading;
   if (finished.kind === "MENU") {
     const { menu } = finished;
     const before = reading.menu;
     if (before !== null && (before.menu.menu_id !== menu.menu.menu_id || before.menu.revision >= menu.menu.revision)) return null;
     const held = new Set(startListNosOfMenu(menu.menu));
-    return { ...rest, menu, late_lists: reading.late_lists.filter((one) => !held.has(one.list.list_no)), end: before === null ? "LEFT_EARLY" : reading.end };
+    // A page that went right after "Show me the paths" had not saved what the lists were asked for: the copy goes on saying it.
+    const askedFor = pageSaysAskedFor(copy) ? undefined : askedBefore;
+    return { ...rest, menu, late_lists: reading.late_lists.filter((one) => !held.has(one.list.list_no)), end: before === null ? "LEFT_EARLY" : reading.end,
+      ...(askedFor === undefined ? {} : { asked_for: askedFor }) };
   }
   const before = reading.unfinished;
   const unfinished = reading.menu !== null ? undefined : {
     angles: finished.angles.length === 0 ? before?.angles ?? []
       : finished.angles.map((angle) => ({ angle_id: angle.angleId, kind: angle.kind, label: angle.label, focus: angle.focus })),
     lists_ended: finished.ended, ...(finished.failed.length === 0 ? {} : { lists_failed: [...finished.failed] }), at: now.toISOString() };
+  const soFar = unfinished === undefined ? {}
+    : { unfinished, asked_for: { line: finished.askedFor.line, answers: finished.askedFor.answers.map((answer) => ({ ...answer })) } };
   const further = unfinished !== undefined && (before === undefined || unfinished.lists_ended !== before.lists_ended
     || (unfinished.lists_failed ?? []).join() !== (before.lists_failed ?? []).join()
     || (unfinished.angles.length > 0 && before.angles.length === 0) || now.getTime() - Date.parse(before.at) >= HEARD_AGAIN_MS);
   if (finished.lists.length === 0) {
     if (finished.noneReason !== null && reading.end === "LEFT_EARLY" && reading.menu === null && reading.late_lists.length === 0) {
-      return { ...reading, ...(unfinished === undefined ? {} : { unfinished }), end: "NONE", none_reason: finished.noneReason };
+      return { ...reading, ...soFar, end: "NONE", none_reason: finished.noneReason };
     }
-    return further ? { ...reading, unfinished } : null;
+    return further ? { ...reading, ...soFar } : null;
   }
   const there = new Set([...(reading.menu === null ? [] : startListNosOfMenu(reading.menu.menu)), ...reading.late_lists.map((one) => one.list.list_no)]);
   const fresh = finished.lists.filter((one) => !there.has(one.list.list_no)).slice(0, Math.max(0, START_STEP_LIMITS.lateListsMax - reading.late_lists.length));
-  if (fresh.length === 0) return further ? { ...reading, unfinished } : null;
+  if (fresh.length === 0) return further ? { ...reading, ...soFar } : null;
   return reading.menu !== null ? { ...reading, late_lists: [...reading.late_lists, ...fresh] }
-    : { ...rest, late_lists: [...reading.late_lists, ...fresh], ...(unfinished === undefined ? {} : { unfinished }), end: "LEFT_EARLY" };
+    : { ...rest, late_lists: [...reading.late_lists, ...fresh], ...soFar, end: "LEFT_EARLY" };
 }
 
 /**
  * The reading a page saves, with whatever the copy already holds of the same reading and the page does not: a page that lost its
  * connection saves the person's next change without the lists the server kept meanwhile, and they must not go with it. Another reading of
- * the words (another try, line or level) replaces the one there whole.
+ * the words (another try, line or level, or paths asked for again with other answers) replaces the one there whole.
  */
-function withWhatIsThere(key: StartStepKey, ownerScope: string, mine: SavedQuestionDoc["reading"], there: SavedQuestionDoc["reading"]): SavedQuestionDoc["reading"] {
+function withWhatIsThere(key: StartStepKey, ownerScope: string, sent: SavedQuestionDoc, kept: SavedQuestionDoc): SavedQuestionDoc["reading"] {
+  const { reading: mine } = sent;
+  const { reading: there } = kept;
   const tried = startTryRefOfCheck(key, ownerScope, mine.check.ref);
   if (tried === null || startTryRefOfCheck(key, ownerScope, there.check.ref) !== tried || mine.read_line !== there.read_line
     || mine.reading_level !== there.reading_level) return mine;
+  const box = boxOfCopy(key, sent);
+  const boxThere = boxOfCopy(key, kept);
+  if (box !== null && boxThere !== null && box !== boxThere) return { ...mine, clarify: clarifyOf(sent, kept) };
   const sameMenu = mine.menu === null || there.menu === null || mine.menu.menu.menu_id === there.menu.menu.menu_id;
   if (!sameMenu) return mine;
   const later = there.menu !== null && (mine.menu === null || there.menu.menu.revision > mine.menu.menu.revision);
@@ -281,17 +338,10 @@ function withWhatIsThere(key: StartStepKey, ownerScope: string, mine: SavedQuest
   const { none_reason: reason, ...rest } = mine;
   const waits = menu === null ? lists.size > 0 : mine.menu === null;
   const unfinished = menu === null ? there.unfinished : undefined;
-  return { ...rest, clarify: mine.clarify ?? there.clarify, menu, late_lists: [...lists.values()].slice(0, START_STEP_LIMITS.lateListsMax),
-    end: waits ? "LEFT_EARLY" : mine.end, ...(waits || reason === undefined ? {} : { none_reason: reason }), ...(unfinished === undefined ? {} : { unfinished }) };
-}
-
-/** The answers a page's half holds, as the lists are put together with (one line each, an empty one left out). */
-function answersOf(page: SavedQuestionDoc["page"]): readonly PurposeAnswer[] {
-  const line = (text: string): string => text.replace(/\s+/gu, " ").trim().slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
-  return page.sent_goal.answers.flatMap((given) => {
-    const answer = PurposeAnswerSchema.safeParse({ question: line(given.question), answer: line(given.answer) });
-    return answer.success ? [answer.data] : [];
-  }).slice(0, WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2);
+  const askedFor = menu === null || !pageSaysAskedFor(sent) ? there.asked_for : undefined;
+  return { ...rest, clarify: clarifyOf(sent, kept), menu, late_lists: [...lists.values()].slice(0, START_STEP_LIMITS.lateListsMax),
+    end: waits ? "LEFT_EARLY" : mine.end, ...(waits || reason === undefined ? {} : { none_reason: reason }), ...(unfinished === undefined ? {} : { unfinished }),
+    ...(askedFor === undefined ? {} : { asked_for: askedFor }) };
 }
 
 export function createSavedQuestionService(deps: SavedQuestionServiceDeps): SavedQuestionService {
@@ -386,7 +436,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     const shape = first ? SavedQuestionCreateSchema.safeParse(body) : SavedQuestionSaveSchema.safeParse(body);
     if (!shape.success) return refused("MALFORMED_REQUEST");
     // The document as received: what is stored, and what is measured (a parse is a check, never the stored value).
-    const raw = fromPage((body as Readonly<{ doc: SavedQuestionDoc }>).doc);
+    const raw = savedQuestionFromPage((body as Readonly<{ doc: SavedQuestionDoc }>).doc);
     const parsed = shape.data.doc;
     if (savedQuestionDocFits(raw) !== "FITS") return refused("SAVED_QUESTION_TOO_LARGE");
     // Only the person's own words. Each text is held to the check's cap for one text (a text that spells past it is answered as
@@ -402,12 +452,12 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     return Object.freeze({ raw, parsed, revision });
   }
 
-  /** Step 9: both parts sealed under the question's own key; the title as its UTF-8 text (at most 300 code units), the content as sent. */
+  /** Step 9: both parts sealed under the question's own key; the title as its UTF-8 text (at most 300 code units), the content as sent (savedQuestionToStore). */
   function sealed(key: Uint8Array, id: string, caller: SavedQuestionCaller, raw: SavedQuestionDoc, parsed: Parsed):
     Readonly<{ title: CryptoEnvelope; content: CryptoEnvelope }> {
     return Object.freeze({
       title: encrypt(key, Buffer.from(savedQuestionTitleOf(parsed), "utf8"), savedQuestionAad("title", id, caller.ownerRef)),
-      content: encrypt(key, Buffer.from(JSON.stringify(raw), "utf8"), savedQuestionAad("content", id, caller.ownerRef))
+      content: encrypt(key, Buffer.from(JSON.stringify(savedQuestionToStore(raw)), "utf8"), savedQuestionAad("content", id, caller.ownerRef))
     });
   }
 
@@ -460,7 +510,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     const own = await keyOf(caller, id);
     if (typeof own === "string") return null;
     try {
-      const raw = JSON.parse(opened(own, row.content, "content", id, caller)) as SavedQuestionDoc;
+      const raw = savedQuestionFromStore(JSON.parse(opened(own, row.content, "content", id, caller))) as SavedQuestionDoc;
       return SavedQuestionDocSchema.safeParse(raw).success ? Object.freeze({ revision: row.revision, raw }) : null;
     } finally {
       own.fill(0);
@@ -475,7 +525,9 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     const there = await openedDoc(caller, id).catch(() => null);
     // Another revision: the save itself is refused.
     if (there === null || there.revision !== revision) return sent;
-    const whole: SavedQuestionDoc = { ...raw, reading: withWhatIsThere(key, binding.ownerScope, raw.reading, there.raw.reading) };
+    const reading = withWhatIsThere(key, binding.ownerScope, raw, there.raw);
+    // Questions taken from the copy come with the whole reply that stands beside them there.
+    const whole = withKeptClarify({ ...raw, reading }, reading.clarify !== raw.reading.clarify ? there.raw.page.kept_clarify : undefined);
     const checked = SavedQuestionDocSchema.safeParse(whole);
     if (!checked.success || savedQuestionDocFits(whole) !== "FITS") return sent;
     try {
@@ -487,19 +539,23 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
     return { raw: whole, parsed: checked.data };
   }
 
-  /** One kept copy completed with what the AIs finished: KEPT, not this copy's (OTHER), or saved by the page meanwhile (AGAIN). */
+  /**
+   * One kept copy completed with what the AIs finished: KEPT, not this copy's (OTHER), saved by the page meanwhile (AGAIN), or of the same
+   * reading and silent on the answers its paths are for (UNSAID, unless `unsaidToo`).
+   */
   async function finishOne(key: StartStepKey, caller: SavedQuestionCaller, binding: SavedQuestionBinding, id: string,
-    finished: SavedQuestionFinished): Promise<"KEPT" | "OTHER" | "AGAIN"> {
+    finished: SavedQuestionFinished, unsaidToo: boolean): Promise<"KEPT" | "OTHER" | "AGAIN" | "UNSAID"> {
     const row = await store.read(caller.ownerRef, id);
     if (row === null || row.content === null) return "OTHER";
     const own = await keyOf(caller, id);
     if (typeof own === "string") return "OTHER";
     try {
-      const raw = JSON.parse(opened(own, row.content, "content", id, caller)) as SavedQuestionDoc;
+      const raw = savedQuestionFromStore(JSON.parse(opened(own, row.content, "content", id, caller))) as SavedQuestionDoc;
       if (!SavedQuestionDocSchema.safeParse(raw).success) return "OTHER";
-      const reading = finishedReading(key, binding.ownerScope, raw.reading, finished, clock());
+      const reading = finishedReading(key, binding.ownerScope, raw, finished, clock(), unsaidToo);
       if (reading === null) return "OTHER";
-      const doc: SavedQuestionDoc = { ...raw, reading };
+      if (reading === "UNSAID") return reading;
+      const doc = withKeptClarify({ ...raw, reading }, finished.kind === "CLARIFY" ? savedClarifyOf(finished.clarify).kept_clarify : undefined);
       const parsed = SavedQuestionDocSchema.safeParse(doc);
       if (!parsed.success || savedQuestionDocFits(doc) !== "FITS") return "OTHER";
       // The same proof a save asks for: this person's one reading, signed by this server.
@@ -518,15 +574,20 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
   }
 
   return Object.freeze({
-    async keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string }>, only?: string):
+    async keptReading(caller: SavedQuestionCaller, binding: SavedQuestionBinding, asked: Readonly<{ readLine: string; readingLevel: string; of?: StartKeptOf }>, only?: string):
       Promise<StartListsKept | null> {
       const { key } = deps;
       if (key === undefined) return null;
+      const { of } = asked;
+      let unsaid: StartListsKept | null = null;
       try {
         for (const id of await copiesOf(caller, only)) {
           const held = await openedDoc(caller, id).catch(() => null);
           const reading = held?.raw.reading;
           if (held === null || reading === undefined || reading.read_line !== asked.readLine || reading.reading_level !== asked.readingLevel) continue;
+          if (of !== undefined && startTryRefOfCheck(key, binding.ownerScope, reading.check.ref) !== of.tryRef) continue;
+          const boxHash = boxOfCopy(key, held.raw);
+          if (of !== undefined && (boxHash === null ? unsaid !== null : boxHash !== of.boxHash)) continue;
           try {
             if (readingOf(key, binding, SavedQuestionDocSchema.parse(held.raw).reading) !== "READY") continue;
           } catch (error) {
@@ -534,14 +595,16 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
             throw error;
           }
           const angles = (reading.unfinished?.angles ?? []).map((angle): MapAngle => ({ angleId: angle.angle_id, kind: angle.kind, label: angle.label, focus: angle.focus }));
-          return Object.freeze({ checkRef: reading.check.ref, menu: reading.menu !== null, angles: angles.length === 0 ? null : angles,
+          const kept = Object.freeze({ checkRef: reading.check.ref, menu: reading.menu !== null, angles: angles.length === 0 ? null : angles,
             lists: reading.menu === null ? reading.late_lists : [], ended: reading.unfinished?.lists_ended ?? false,
-            failed: reading.unfinished?.lists_failed ?? [], answers: answersOf(held.raw.page) });
+            failed: reading.unfinished?.lists_failed ?? [], boxHash, begun: boxOfReading(key, reading) !== null });
+          if (of === undefined || boxHash !== null) return kept;
+          unsaid = kept;
         }
       } catch {
         deps.report("api.saved_question.kept_reading_failed");
       }
-      return null;
+      return unsaid;
     },
 
     async stopped(now: Date, look: boolean): Promise<Readonly<{ due: readonly StoppedReading[]; waiting: boolean }>> {
@@ -602,6 +665,9 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         }
         if (held === null || !toFinish(held.raw.reading)) return nothing();
         const { reading } = held.raw;
+        // A copy of the release before does not say what its paths were asked for: the person's own Next goes on with it.
+        const askedFor = reading.asked_for;
+        if (askedFor === undefined) return nothing();
         const heardAt = Date.parse(reading.unfinished!.at);
         if (now.getTime() - heardAt < STOPPED_READING.quietMs) {
           // Unless another server has just taken it.
@@ -631,7 +697,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         const choice = QuestionLanguageChoiceSchema.safeParse({ ...(held.raw.page as Readonly<{ choice?: object }>).choice,
           ...(original === undefined ? {} : { original_question_line: original }) });
         return Object.freeze({ readLine: reading.read_line, readingLevel: reading.reading_level, choice: choice.success ? choice.data : null,
-          clarifyMissing: reading.clarify === null });
+          checkRef: reading.check.ref, askedFor });
       });
     },
 
@@ -653,16 +719,21 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         deps.report("api.saved_question.finish_failed");
         return "NOTHING";
       }
-      for (const id of copies) {
-        // One copy that cannot be read never keeps another from being completed.
-        try {
-          for (let tries = 0; tries < FINISH_TRIES; tries += 1) {
-            const outcome = await finishOne(deps.key, caller, binding, id, finished);
-            if (outcome === "KEPT") return "KEPT";
-            if (outcome === "OTHER") break;
+      // First the copies that are for these very answers, whichever is newer; only then those that do not say what they are for.
+      const unsaid: string[] = [];
+      for (const [ids, unsaidToo] of [[copies, false], [unsaid, true]] as const) {
+        for (const id of ids) {
+          // One copy that cannot be read never keeps another from being completed.
+          try {
+            for (let tries = 0; tries < FINISH_TRIES; tries += 1) {
+              const outcome = await finishOne(deps.key, caller, binding, id, finished, unsaidToo);
+              if (outcome === "KEPT") return "KEPT";
+              if (outcome === "UNSAID") unsaid.push(id);
+              if (outcome !== "AGAIN") break;
+            }
+          } catch {
+            deps.report("api.saved_question.finish_failed", id);
           }
-        } catch {
-          deps.report("api.saved_question.finish_failed", id);
         }
       }
       return "NOTHING";
@@ -762,8 +833,8 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
       } finally {
         key.fill(0);
       }
-      // Sent as stored: the page checks it; a parse here only decides the state (a document of another shape needs a new reading).
-      const doc: unknown = JSON.parse(text);
+      // Sent as stored, with the server's own part in the reading: the page checks it; a parse here only decides the state (a document of another shape needs a new reading).
+      const doc = savedQuestionFromStore(JSON.parse(text));
       const parsed = SavedQuestionDocSchema.safeParse(doc);
       let state: SavedQuestionRead["state"] = "NEEDS_READING";
       if (parsed.success) {

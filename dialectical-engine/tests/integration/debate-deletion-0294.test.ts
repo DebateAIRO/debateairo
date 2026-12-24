@@ -1,5 +1,5 @@
-// tests/integration/debate-deletion-0285.test.ts
-// A person's Delete as a request the site keeps and finishes (0285), on real PostgreSQL with a real key store: what the press keeps in
+// tests/integration/debate-deletion-0294.test.ts
+// A person's Delete as a request the site keeps and finishes (0294), on real PostgreSQL with a real key store: what the press keeps in
 // each state a debate can be in, what goes with it, that one of a Delete and a start, a publish or a Continue wins from two connections,
 // a server that stops half way, one run that cannot go yet, the kept question, the marks an open page is told by, and who may call what.
 import { randomUUID } from "node:crypto";
@@ -475,7 +475,7 @@ describe("who may call what", () => {
     await expect(world.pools.runtime.query("SELECT * FROM debate_deletion.request")).rejects.toThrow(/permission denied/u);
   }, 60_000);
   it("the step applied again changes nothing", async () => {
-    const sql = await readFile(new URL("../../migrations/0285_debate_deletion_request.sql", import.meta.url), "utf8");
+    const sql = await readFile(new URL("../../migrations/0294_debate_deletion_request.sql", import.meta.url), "utf8");
     const digest = async () => (await world.database.pool.query("SELECT string_agg(md5(pg_get_functiondef(p.oid))||coalesce(p.proacl::text,''),',' ORDER BY p.oid::regprocedure::text) AS d FROM pg_proc p WHERE p.pronamespace='debate_deletion'::regnamespace")).rows[0]!.d;
     const before = await digest();
     await world.inTransaction((client) => client.query(sql));

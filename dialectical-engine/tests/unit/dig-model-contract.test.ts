@@ -384,8 +384,10 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // DELETE /v1/account/private-copies/{id}, POST …/digs/{run_id}/retry.
     // The list of a person's private copies (0264): GET /v1/account/private-copies.
     // Apple's form-post return left with Apple sign-in: POST /v1/auth/social/apple/callback.
+    // Intent first (plan 2026-12-21, Task 5): the check at Next as its own call, POST /v1/asks/paths/check.
     // The line an open page keeps: GET /v1/public/debates/{id}/live, GET /v1/live.
-    // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 282.
-    expect(contractInventory.routes).toHaveLength(282);
+    // What is going on right now (0282): GET /v1/admin/right-now.
+    // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 284.
+    expect(contractInventory.routes).toHaveLength(284);
   });
 });

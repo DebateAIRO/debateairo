@@ -1,14 +1,22 @@
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
 import { inflateSync } from "node:zlib";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, InvestigationReportVersionSchema, REPORT_GRAPHIC_KIND_NAMES, type Answer, type InvestigationReports, type ReportGraphic, type ReportGraphicKind, type RunTotals, type Session } from "@debateai/contract";
+import { ContractHttpError, EndGameSchema, InvestigationReportVersionSchema, REPORT_GRAPHIC_KIND_NAMES, type Answer, type CorrectedEndGame, type EndGame, type InvestigationReports, type ReportGraphic, type ReportGraphicKind, type RunTotals, type Session } from "@debateai/contract";
 import { GET, HEAD } from "../../apps/ui/app/debates/[id]/report/pdf/route.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/ui/lib/aiDisclosure.js";
 import { loadNamespace } from "../../apps/ui/lib/i18n/server.js";
-import { buildInvestigationReportPdfModel, type FinishedInvestigationReport } from "../../apps/ui/lib/report/investigationReportModel.js";
+import { buildInvestigationReportPdfModel, type FinishedInvestigationReport, type InvestigationReportPdfModel } from "../../apps/ui/lib/report/investigationReportModel.js";
 import { oneCompanyReportPaths } from "../../apps/ui/lib/v4/trust.js";
 import { InvestigationReportDocument } from "../../apps/ui/lib/report/InvestigationReportDocument.js";
 import { loadReportCatalogs, REPORT_UNPRINTABLE_LOCALES, withTotalsWords, type ReportCatalogs } from "../../apps/ui/lib/report/reportLanguage.js";
 import { renderInvestigationReportPdf } from "../../apps/ui/lib/report/renderReport.js";
+import { v4EndGameOf } from "../../apps/ui/lib/v4/endGameModel.js";
+import { REPORT_FONT_FACES, reportFaces } from "../../apps/ui/lib/report/reportFonts.js";
+import { reportPrintedText } from "../../apps/ui/lib/report/reportLayout.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
 import {
   handleInvestigationReportHeadRequest, handleInvestigationReportRequest, type InvestigationReportReader, type InvestigationReportRequestInput
 } from "../../apps/ui/lib/report/reportRoute.js";
@@ -377,19 +385,357 @@ describe("what the report's PDF prints", () => {
   }, 120_000);
 
   it("holds nothing the version does not: no score, no number but its version and date", () => {
-    const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words), catalogs: english });
+    // A version whose answer is the thing asked for. Its headings and lines are the one exemption (a recipe's amounts are its own words);
+    // every other string it prints (the labels, the pages, the open points, the reasons, what was set aside, the note) is held to the rule.
+    const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, { end_game: NO_DIGIT_OUTSIDE_PARTS }), catalogs: english });
+    expect(model.endGame!.rows.some((line) => /[0-9]/u.test(`${line.name}${line.amount ?? ""}`))).toBe(true);
     const strings: string[] = [];
     const visit = (value: unknown): void => {
       if (typeof value === "string") strings.push(value);
       else if (typeof value === "object" && value !== null) Object.values(value).forEach(visit);
     };
     // The only numbers beside the version and date: a point's sources' places in the list.
-    visit({ ...model, versionLine: null, footer: null, metadataSubject: null, sources: { ...model.sources, items: model.sources!.items.map((source) => ({ ...source, link: null, number: null })) },
+    visit({ ...model, versionLine: null, footer: null, metadataSubject: null, endGame: { ...model.endGame!, rows: null }, sources: { ...model.sources, items: model.sources!.items.map((source) => ({ ...source, link: null, number: null })) },
       paths: { ...model.paths, items: model.paths!.items.map((path) => ({ ...path, points: path.points.map((point) => ({ ...point, marks: null })) })) } });
     const printed = strings.join("\n");
     expect(printed).toContain(words.answer);
+    for (const shown of ["You asked for: a complete recipe you can bake", "Builds on: A home panettone and flourguild.example", "What could still change it", "Why this version", "Set aside, and why", "What checking changed"]) expect(printed).toContain(shown);
     expect(printed).not.toMatch(/[0-9%]/u);
     expect(printed).not.toMatch(/score|ladder|round|lineage|judge/iu);
+  });
+});
+
+const lineOf = (text: string, over: Partial<EndGame["parts"][number]["lines"][number]> = {}): EndGame["parts"][number]["lines"][number] =>
+  ({ text, state: "SETTLED", other: null, why: null, unargued_amount: false, ...over });
+/** An end game with a digit only in its parts (the "no number" pin's one exemption); "Salt: 4 g" is the line no path argued. */
+const NO_DIGIT_OUTSIDE_PARTS: EndGame = EndGameSchema.parse({
+  asked_for: "a complete recipe you can bake",
+  title: "Two-day panettone",
+  parts: [
+    { heading: "First dough, at 26 °C", lines: [lineOf("Strong flour ........ 250 g"), lineOf("Salt: 4 g", { state: "NOT_ARGUED", unargued_amount: true }),
+      lineOf("Mix the flour and the water")] },
+    { heading: null, lines: [lineOf("170 °C for about 50 minutes", { state: "STILL_OPEN", other: "a cooler oven, for longer" }), lineOf("Rest it upside down", { state: "STILL_OPEN" })] }
+  ],
+  choices: [{ choice: "The slow rise", why: "It keeps longer." }],
+  reasons: { why_this_version: "It rises in a home oven.", stands_against: "A richer dough tastes better.", what_next: "Bake a small one first." },
+  open: [
+    { text: "The oven's heat", mark: "STILL_OPEN", would_change: "The crust." },
+    { text: "Whether a hand mixer is enough", mark: "NOT_CHECKED", would_change: null },
+    { text: "A starter keeps it longer", mark: "SETTLED_LEFT_OUT", would_change: null },
+    { text: "A glaze on top", mark: "FOUND_LEFT_OUT", would_change: null }
+  ],
+  set_aside: [{ what: "A quick dough", why: "It dries out.", reason: null }, { what: "A long page on flour", why: null, reason: "NOT_READ_IN_FULL" }],
+  checking_changed: "The butter was lowered after an objection.",
+  builds_on: [
+    { title: "A home panettone", site: "bakery.example", link: "https://bakery.example/panettone" },
+    { title: null, site: "flourguild.example", link: null }
+  ],
+  harm: true
+});
+/** The same thing with these lines alone, nothing open, nothing set aside, no page named, no warning. */
+const withLines = (heading: string | null, lines: readonly string[]): EndGame => EndGameSchema.parse({
+  ...NO_DIGIT_OUTSIDE_PARTS, parts: [{ heading, lines: lines.map((text) => lineOf(text)) }], choices: [], open: [], set_aside: [], checking_changed: null, builds_on: [], harm: false
+});
+const NOTES = Object.freeze({
+  ownKnowledge: "Written from the AIs' own knowledge. No sources were checked.",
+  amounts: "Some amounts come from the AI that wrote the answer and were not argued in the debate."
+});
+/** The digest of today's model, taken from the code before this change. */
+const TODAY_MODEL = "cb9ce8b844d104d10c85c8c395fb0afee5675aea8c1c686dcad37029f73752da";
+const PRINTED_LANGUAGES = Object.freeze(["en", "ro", "he"] as const);
+
+/** What a report's own faces cannot print of its model's words: each face the report sets text in, asked for every character of it. */
+const fontkit = createRequire(resolve(import.meta.dirname, "../../apps/ui/package.json"))("fontkit") as { openSync(path: string): { hasGlyphForCodePoint(point: number): boolean } };
+function uncoveredCharacters(model: InvestigationReportPdfModel): string[] {
+  const text = reportPrintedText(model);
+  const { body } = reportFaces(model.language, text);
+  const files = body.map((family) => REPORT_FONT_FACES[family].find((face) => face.fontWeight === 400 && face.fontStyle === "normal")!.file)
+    .map((file) => fontkit.openSync(resolve(import.meta.dirname, "../../apps/ui/assets/fonts", file)));
+  return [...new Set(text)].filter((character) => character !== "\n" && !files.some((file) => file.hasGlyphForCodePoint(character.codePointAt(0)!)));
+}
+
+type Drawn = Readonly<{ type: string; style: Record<string, unknown>; texts: string[]; children: Drawn[] }>;
+/** The document as react-pdf receives it: every component of ours called, down to its VIEWs and TEXTs, each with its style flattened. */
+function drawn(node: unknown): Drawn[] {
+  if (node === null || node === undefined || typeof node === "boolean") return [];
+  if (typeof node === "string" || typeof node === "number") return [{ type: "#text", style: {}, texts: [String(node)], children: [] }];
+  if (Array.isArray(node)) return node.flatMap(drawn);
+  const element = node as { type: unknown; props: Record<string, unknown> };
+  if (typeof element.type === "function") return drawn((element.type as (props: unknown) => unknown)(element.props));
+  if (typeof element.type !== "string") return drawn(element.props.children);
+  const flatStyle = (style: unknown): Record<string, unknown> => Array.isArray(style) ? Object.assign({}, ...style.map(flatStyle)) : (style ?? {}) as Record<string, unknown>;
+  const children = drawn(element.props.children);
+  return [{ type: element.type, style: flatStyle(element.props.style), texts: children.flatMap((child) => child.texts), children }];
+}
+const all = (nodes: Drawn[]): Drawn[] => nodes.flatMap((node) => [node, ...all(node.children)]);
+/** Every TEXT's words, in the order the page prints them. */
+const printedTexts = (nodes: Drawn[]): string[] => all(nodes).filter((node) => node.type === "TEXT" && node.texts.length > 0).map((node) => node.texts.join(""));
+
+describe("the thing the person asked for prints first", () => {
+  let english: ReportCatalogs;
+  beforeAll(async () => { english = await catalogsOf("en"); });
+  const words = { answer: "The whole debate points to rush hour.", path: "Partly: it helps at rush hour.", note: "Winter ridership falls." };
+  type Holds = Readonly<{ end_game?: EndGame | CorrectedEndGame; advice_line?: true }>;
+  const modelOf = (holds: Holds, catalogs = english, text = words) =>
+    buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(text, holds), catalogs });
+  const printed = (model: InvestigationReportPdfModel) => printedTexts(drawn(InvestigationReportDocument({ model })));
+
+  it("the model holds every string it prints: the site's words in the report's language, a row as a name and an amount, each mark from the structure", async () => {
+    expect(modelOf({ end_game: NO_DIGIT_OUTSIDE_PARTS }).endGame).toEqual({
+      askedFor: "You asked for: a complete recipe you can bake",
+      warning: ADVICE,
+      title: "Two-day panettone",
+      basis: "Builds on: A home panettone and flourguild.example",
+      rows: [
+        { heading: true, name: "First dough, at 26 °C", amount: null, star: false, mark: null },
+        { heading: false, name: "Strong flour", amount: "250 g", star: false, mark: null },
+        { heading: false, name: "Salt", amount: "4 g", star: true, mark: "not argued in this debate" },
+        { heading: false, name: "Mix the flour and the water", amount: null, star: false, mark: null },
+        { heading: false, name: "170 °C for about 50 minutes", amount: null, star: false, mark: "still open: or a cooler oven, for longer" },
+        { heading: false, name: "Rest it upside down", amount: null, star: false, mark: "still open" }
+      ],
+      correctedNote: null,
+      amountsNote: `* ${NOTES.amounts}`,
+      couldChange: { title: "What could still change it", items: [
+        { text: "The oven's heat", mark: "still open" }, { text: "Whether a hand mixer is enough", mark: "Not checked in this debate" },
+        { text: "A starter keeps it longer", mark: "Settled in the debate, not in the answer" }, { text: "A glaze on top", mark: "Found in the debate, not used in the answer" }] },
+      why: { title: "Why this version", reasons: ["It rises in a home oven.", "A richer dough tastes better.", "Bake a small one first."],
+        choices: [{ choice: "The slow rise", why: "It keeps longer." }],
+        checkingChanged: { title: "What checking changed", text: "The butter was lowered after an objection." } },
+      setAside: { title: "Set aside, and why", items: [{ what: "A quick dough", why: "It dries out." }, { what: "A long page on flour", why: "not read in full" }] },
+      details: []
+    });
+    // Written from the AIs' own knowledge; nothing said of the pages; no harm, no amount unargued, no empty heading.
+    const own = modelOf({ end_game: { ...withLines(null, ["Flour: 500 g"]), builds_on: null } }).endGame!;
+    expect(own).toMatchObject({ basis: NOTES.ownKnowledge, warning: null, amountsNote: null, couldChange: null, setAside: null });
+    expect(own.why!.checkingChanged).toBeNull();
+    expect(modelOf({ end_game: withLines(null, ["Flour: 500 g"]) }).endGame!.basis).toBeNull();
+    // The pages are joined as the report's language joins a list; the PDF links none of them.
+    expect(modelOf({ end_game: NO_DIGIT_OUTSIDE_PARTS }, await catalogsOf("ro")).endGame!.basis).toBe("Se bazează pe: A home panettone și flourguild.example");
+    expect(JSON.stringify(modelOf({ end_game: NO_DIGIT_OUTSIDE_PARTS }).endGame)).not.toContain("https://");
+    // Every line of a long one: a page never folds.
+    expect(modelOf({ end_game: END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame }).endGame!.rows).toHaveLength(31);
+  });
+
+  it("a version without one: today's model and pages, with no end game and no warning line", () => {
+    const without = modelOf({});
+    expect(without).toMatchObject({ endGame: null, adviceLine: null });
+    expect(Object.keys(without)).toEqual(["language", "documentTitle", "metadataSubject", "footer", "notAdvice", "eyebrow", "question", "versionLine", "disclosure",
+      "webNote", "shortened", "endGame", "adviceLine", "pointsTo", "graphics", "totals", "wouldChange", "paths", "howItWent", "stillOpen", "sources"]);
+    const { endGame: _none, adviceLine: _line, ...today } = without;
+    // TODAY: the model of this same version before the end game was drawn, its `result` (null) left out.
+    expect(createHash("sha256").update(JSON.stringify(today)).digest("hex")).toBe(TODAY_MODEL);
+    for (const holds of [{ end_game: NO_DIGIT_OUTSIDE_PARTS }, { end_game: correctedGame(true) }, { advice_line: true }] as const) {
+      const { endGame: _some, adviceLine: _words, ...rest } = modelOf(holds);
+      expect(rest).toEqual(today);
+    }
+  });
+
+  it("the pages, in the debate page's order: the thing, what could change it, why, what was set aside, the paths, the story, the sources", () => {
+    const model = modelOf({ end_game: NO_DIGIT_OUTSIDE_PARTS });
+    const pages = printed(model);
+    const start = pages.indexOf("You asked for: a complete recipe you can bake");
+    expect(start).toBe(pages.indexOf(model.disclosure) + 1);
+    const end = pages.indexOf(model.paths!.title);
+    expect(pages.slice(start, end)).toEqual([
+      "You asked for: a complete recipe you can bake", ADVICE, "Two-day panettone", "Builds on: A home panettone and flourguild.example",
+      "First dough, at 26 °C", "Strong flour", "250 g", "Salt", "4 g", "*", "not argued in this debate", "Mix the flour and the water",
+      "170 °C for about 50 minutes", "still open: or a cooler oven, for longer", "Rest it upside down", "still open", `* ${NOTES.amounts}`,
+      "What could still change it", "•", "The oven's heat", "still open", "•", "Whether a hand mixer is enough", "Not checked in this debate",
+      "•", "A starter keeps it longer", "Settled in the debate, not in the answer", "•", "A glaze on top", "Found in the debate, not used in the answer",
+      "Why this version", "It rises in a home oven.", "A richer dough tastes better.", "Bake a small one first.", "The slow rise", "It keeps longer.",
+      "What checking changed", "The butter was lowered after an objection.", words.answer,
+      "Set aside, and why", "A quick dough", "It dries out.", "A long page on flour", "not read in full"
+    ]);
+    // Then the paths, the story (its short answer first) and the sources, each once.
+    const order = [model.paths!.title, model.pointsTo.title, model.wouldChange!.title, model.howItWent!.title, model.stillOpen!.title, model.sources!.title];
+    const places = order.map((title) => pages.indexOf(title));
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(pages[pages.indexOf(model.pointsTo.title) + 1]).toBe(words.path);
+    expect(pages.filter((text) => text === model.pointsTo.title)).toHaveLength(1);
+    // A row is a name at the start and its amount at the end, the amount read left to right.
+    const row = all(drawn(InvestigationReportDocument({ model }))).find((node) => node.type === "VIEW" && node.texts.join("") === "Strong flour250 g")!;
+    expect(row.style.flexDirection).toBe("row");
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction ?? null]))
+      .toEqual([["Strong flour", null], ["250 g", "ltr"]]);
+  });
+
+  it("one with no story still prints its own text, and no heading over nothing", () => {
+    const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, { end_game: NO_DIGIT_OUTSIDE_PARTS, story: null }), catalogs: english });
+    const pages = printed(model);
+    expect(pages).toContain(words.answer);
+    expect(pages).not.toContain(model.pointsTo.title);
+  });
+
+  for (const harm of [true, false]) {
+    it(`one the team corrected: their plain lines and what says so, nothing of a structure (harm ${String(harm)})`, async () => {
+      const model = modelOf({ end_game: correctedGame(harm) });
+      expect(model.adviceLine).toBeNull();
+      expect(model.endGame).toEqual({
+        askedFor: null, warning: harm ? ADVICE : null, title: null, basis: null,
+        rows: ["Panettone for a home oven", "Butter: 160 g", "Bake it at 165 °C"].map((name) => ({ heading: false, name, amount: null, star: false, mark: null })),
+        correctedNote: "Corrected by our team", amountsNote: null, couldChange: null, why: null, setAside: null, details: ["The lower heat is safer for the middle."]
+      });
+      const pages = printed(model);
+      const start = pages.indexOf(model.disclosure) + 1;
+      expect(pages.slice(start, pages.indexOf(model.pointsTo.title) + 2)).toEqual([...(harm ? [ADVICE] : []),
+        "Panettone for a home oven", "Butter: 160 g", "Bake it at 165 °C", "Corrected by our team", "The lower heat is safer for the middle.", model.pointsTo.title, words.path]);
+      expect(pages.join("\n")).not.toMatch(/You asked for|still open:|Why this version|own knowledge/u);
+      const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words, { end_game: correctedGame(harm) }), catalogs: english });
+      expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+    }, 120_000);
+  }
+
+  it("only its reasons corrected: the thing as it was written, the shorter reasons", () => {
+    const pages = printed(modelOf({ end_game: reasonsCorrectedGame() }));
+    expect(pages).toContain("Butter: 180 g");
+    expect(pages[pages.indexOf("Corrected by our team") + 1]).toBe("Shorter reasons.");
+  });
+
+  it("an ordinary answer to a question that could harm: today's pages and the one warning line, above what the debate points to", () => {
+    const model = modelOf({ advice_line: true });
+    expect(model).toMatchObject({ endGame: null, adviceLine: ADVICE });
+    const pages = printed(model);
+    const at = pages.indexOf(ADVICE);
+    expect(pages[at + 1]).toBe(model.pointsTo.title);
+    expect(pages.filter((_, index) => index !== at)).toEqual(printed(modelOf({})));
+    expect(printed(modelOf({}))).not.toContain(ADVICE);
+  });
+
+  it("no character of any of the three is left without a glyph, in Hebrew too", async () => {
+    const hebrew = END_GAME_SCENES.find((scene) => scene.key === "HEBREW")!.endGame;
+    const text = { answer: "הדיון כולו מצביע על שעות העומס.", path: "חלקית: עוזר בשעות העומס.", note: "בחורף מספר הנוסעים יורד בחצי." };
+    for (const language of PRINTED_LANGUAGES) {
+      const catalogs = await catalogsOf(language);
+      for (const holds of [{ end_game: language === "he" ? hebrew : NO_DIGIT_OUTSIDE_PARTS }, { end_game: correctedGame(true) }, { advice_line: true }] as const) {
+        expect(uncoveredCharacters(modelOf(holds, catalogs, language === "he" ? text : words)), `${language} ${Object.keys(holds)[0]!}`).toEqual([]);
+      }
+    }
+    // The whole Hebrew one draws, each of its pages with no empty box.
+    const pdf = await renderInvestigationReportPdf({ question: "האם צריך מזח שני?", version: versionWith(text, { end_game: hebrew }), catalogs: await catalogsOf("he") });
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+  }, 120_000);
+
+  it("Hebrew: the line `500 g קמח` keeps its amount one left-to-right piece, its row runs from the right, and the whole PDF draws", async () => {
+    const hebrew = await catalogsOf("he");
+    const game = withLines("בצק", ["500 g קמח", "מים: 350 g"]);
+    const text = { answer: "הדיון כולו מצביע על שעות העומס.", path: "חלקית: עוזר בשעות העומס.", note: "בחורף מספר הנוסעים יורד בחצי." };
+    const model = modelOf({ end_game: game }, hebrew, text);
+    expect(model.endGame!.rows.slice(1)).toEqual([{ heading: false, name: "500 g קמח", amount: null, star: false, mark: null },
+      { heading: false, name: "מים", amount: "350 g", star: false, mark: null }]);
+    const nodes = all(drawn(InvestigationReportDocument({ model })));
+    const line = nodes.find((node) => node.type === "VIEW" && node.texts.join("") === "500 gקמח")!;
+    // The base direction is the document's language, never the line's first character (a digit and a Latin unit).
+    expect(line.style.flexDirection).toBe("row-reverse");
+    expect(line.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]))
+      .toEqual([["500 g", "ltr"], ["קמח", "rtl"]]);
+    const row = nodes.find((node) => node.type === "VIEW" && node.texts.join("") === "מים350 g")!;
+    expect(row.style.flexDirection).toBe("row-reverse");
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]))
+      .toEqual([["מים", "rtl"], ["350 g", "ltr"]]);
+    const pdf = await renderInvestigationReportPdf({ question: "האם צריך מזח שני?", version: versionWith(text, { end_game: game }), catalogs: hebrew });
+    expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+  }, 120_000);
+
+  it("C-I2: Hebrew `מים: 350 גרם` isolates only its number left to right; the native unit and a short sentence read right to left", async () => {
+    const hebrew = await catalogsOf("he");
+    const game = withLines("בצק", ["מים: 350 גרם", "אפייה: 45 דקות בתנור חם", "מלח: 10 g"]);
+    const text = { answer: "הדיון כולו מצביע על שעות העומס.", path: "חלקית: עוזר בשעות העומס.", note: "בחורף מספר הנוסעים יורד בחצי." };
+    const nodes = all(drawn(InvestigationReportDocument({ model: modelOf({ end_game: game }, hebrew, text) })));
+    const texts = (node: Drawn) => node.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]);
+    for (const [name, number, rest] of [["מים", "350", "גרם"], ["אפייה", "45", "דקות בתנור חם"]] as const) {
+      // The line's own VIEW, the innermost one with its words (a part's first line also stands in the VIEW that keeps it with its heading).
+      const row = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === `${name}${number}${rest}`).at(-1)!;
+      expect(row.style.flexDirection, name).toBe("row-reverse");
+      expect(texts(row), name).toEqual([[name, "rtl"]]);
+      // The amount's cell: its number one left-to-right piece, then the rest in the report's direction, running from the right.
+      const amount = row.children.find((child) => child.type === "VIEW" && child.texts.join("") === `${number}${rest}`)!;
+      expect(amount.style.flexDirection, name).toBe("row-reverse");
+      expect(texts(amount), name).toEqual([[number, "ltr"], [rest, "rtl"]]);
+    }
+    // An amount that is all number and Latin unit stays one piece, as before.
+    const salt = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === "מלח10 g").at(-1)!;
+    expect(texts(salt)).toEqual([["מלח", "rtl"], ["10 g", "ltr"]]);
+    const pdf = await renderInvestigationReportPdf({ question: "האם צריך מזח שני?", version: versionWith(text, { end_game: game }), catalogs: hebrew });
+    expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+  }, 120_000);
+
+  it("C-I2 (completion): in a Hebrew PDF a range, a fraction, a time or a decimal keeps only its number left to right, in a row and a plain line", async () => {
+    const hebrew = await catalogsOf("he");
+    const cases = [
+      ["20-25 דקות", "20-25", "דקות"], ["20–25 דקות", "20–25", "דקות"], ["1½ כוס", "1½", "כוס"], ["1/2 כוס", "1/2", "כוס"],
+      ["½ כוס", "½", "כוס"], ["9:30 בבוקר", "9:30", "בבוקר"], [".5 קג", ".5", "קג"], ["1,5 ק״ג", "1,5", "ק״ג"], ["~200 גרם", "~200", "גרם"]
+    ] as const;
+    const lines = cases.flatMap(([amount], at) => [`שורה${String(at)}: ${amount}`, `${amount} לפי הטעם${String(at)}`]);
+    const game = withLines("בצק", lines);
+    const text = { answer: "הדיון כולו מצביע על שעות העומס.", path: "חלקית: עוזר בשעות העומס.", note: "בחורף מספר הנוסעים יורד בחצי." };
+    const nodes = all(drawn(InvestigationReportDocument({ model: modelOf({ end_game: game }, hebrew, text) })));
+    const texts = (node: Drawn) => node.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction]);
+    cases.forEach(([amount, number, rest], at) => {
+      const name = `שורה${String(at)}`;
+      const row = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === `${name}${number}${rest}`).at(-1)!;
+      expect(row, amount).toBeDefined();
+      expect(texts(row), amount).toEqual([[name, "rtl"]]);
+      const cell = row.children.find((child) => child.type === "VIEW" && child.texts.join("") === `${number}${rest}`)!;
+      expect(cell.style.flexDirection, amount).toBe("row-reverse");
+      expect(texts(cell), amount).toEqual([[number, "ltr"], [rest, "rtl"]]);
+      const words = `${rest} לפי הטעם${String(at)}`;
+      const plain = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === `${number}${words}`).at(-1)!;
+      expect(plain, amount).toBeDefined();
+      expect(texts(plain), amount).toEqual([[number, "ltr"], [words, "rtl"]]);
+    });
+  });
+
+  it("C-I2 (completion): an English PDF keeps these amounts one left-to-right text and its plain lines as before", () => {
+    const model = modelOf({ end_game: withLines(null, ["Bake: 20-25 minutes", "20–25 minutes in the oven"]) });
+    const nodes = all(drawn(InvestigationReportDocument({ model })));
+    const row = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === "Bake20-25 minutes").at(-1)!;
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction ?? null]))
+      .toEqual([["Bake", null], ["20-25 minutes", "ltr"]]);
+    const plain = nodes.filter((node) => node.type === "VIEW" && node.texts.join("") === "20–25 minutes in the oven").at(-1)!;
+    expect(plain.children.filter((child) => child.type === "TEXT").map((child) => child.texts.join(""))).toEqual(["20–25 minutes in the oven"]);
+  });
+
+  it("C-M1: the PDF lays out rows by the page's own rule: an instruction after a colon is one line, an amount after a colon a row", () => {
+    const lines = ["Step 2: bake 20 min", "Autumn term: older pupils start at 9:30", "Flour: 500 g", "Butter: ~200 g", "Eggs: 3"];
+    const model = modelOf({ end_game: withLines(null, lines) });
+    expect(model.endGame!.rows.map((line) => [line.name, line.amount])).toEqual([["Step 2: bake 20 min", null], ["Autumn term: older pupils start at 9:30", null],
+      ["Flour", "500 g"], ["Butter", "~200 g"], ["Eggs", "3"]]);
+    // The same lines on the page: the same rows (one function, lib/v4/endGameModel.ts resultRowOf).
+    const page = v4EndGameOf(withLines(null, lines), "en", {})!;
+    expect(page.parts[0]!.lines.map((line) => line.row === null ? null : line.row.amount)).toEqual([null, null, "500 g", "~200 g", "3"]);
+  });
+
+  it("C-I2: an English row whose amount has words after its number prints as before, one left-to-right text", () => {
+    const model = modelOf({ end_game: withLines(null, ["Eggs ..... 2 large, beaten"]) });
+    const row = all(drawn(InvestigationReportDocument({ model }))).filter((node) => node.type === "VIEW" && node.texts.join("") === "Eggs2 large, beaten").at(-1)!;
+    expect(row.children.filter((child) => child.type === "VIEW" && child.texts.length > 0)).toEqual([]);
+    expect(row.children.filter((child) => child.type === "TEXT").map((child) => [child.texts.join(""), child.style.direction ?? null]))
+      .toEqual([["Eggs", null], ["2 large, beaten", "ltr"]]);
+  });
+
+  it("a mark of the site's stands on its own line under its line, in the report's direction", async () => {
+    const game = { ...withLines("בצק", ["מים: 350 גרם"]), parts: [{ heading: null, lines: [lineOf("מים: 350 גרם", { state: "STILL_OPEN", other: "400 גרם" })] }] };
+    const catalogs = await catalogsOf("he");
+    const model = modelOf({ end_game: game }, catalogs);
+    const mark = model.endGame!.rows[0]!.mark!;
+    expect(mark).toContain("400 גרם");
+    const node = all(drawn(InvestigationReportDocument({ model }))).find((one) => one.type === "TEXT" && one.texts.join("") === mark)!;
+    expect(node.style.direction).toBe("rtl");
+  });
+
+  it("an English PDF with the whole of it draws, no empty box, and links only its source", async () => {
+    const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words, { end_game: NO_DIGIT_OUTSIDE_PARTS }), catalogs: english });
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+    expect(pdf.toString("latin1").match(/\/URI \(/gu)).toHaveLength(1);
+  }, 120_000);
+
+  it("an Arabic report with one is still refused", async () => {
+    const catalogs = { locale: "ar", publicCatalog: {}, composeCatalog: {}, metadataCatalog: {} } as unknown as ReportCatalogs;
+    await expect(renderInvestigationReportPdf({ question: "هل نحتاج إلى رصيف ثانٍ؟", version: versionWith(words, { end_game: NO_DIGIT_OUTSIDE_PARTS }), catalogs }))
+      .rejects.toThrow("REPORT_LOCALE_UNSUPPORTED");
   });
 });
 
@@ -470,6 +816,24 @@ describe("GET and HEAD /debates/{id}/report/pdf", () => {
     expect(rendered!.version.report_version).toBe(2);
     expect(rendered!.version.answer.segments).toEqual(["Newest answer."]);
   });
+
+  it("the current version's own: the thing the person asked for, whole; with the advice line alone, the warning and no such thing", async () => {
+    const recipe = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+    const text = { answer: "Newest answer.", path: "New path.", note: "New." };
+    const madeOf = async (holds: Partial<FinishedInvestigationReport>): Promise<InvestigationReportPdfModel> => {
+      let model: InvestigationReportPdfModel | null = null;
+      const client = () => reader({ readInvestigation: async () => reports({ versions: [versionWith(text, { report_version: 1 }), versionWith(text, holds)] }) });
+      const response = await handleInvestigationReportRequest(input({ client, render: async (made) => { model = buildInvestigationReportPdfModel(made); return renderInvestigationReportPdf(made); } }));
+      expect(response.status).toBe(200);
+      expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString("latin1")).toBe("%PDF-");
+      return model!;
+    };
+    const thing = await madeOf({ end_game: recipe });
+    expect(thing.endGame).toMatchObject({ title: recipe.title });
+    expect(thing.endGame!.rows).toHaveLength(31);
+    expect(thing.adviceLine).toBeNull();
+    expect(await madeOf({ advice_line: true })).toMatchObject({ endGame: null, adviceLine: ADVICE });
+  }, 120_000);
 
   it("r2-13: tells the PDF whether the first debate ran on Free", async () => {
     const madeWith: boolean[] = [];

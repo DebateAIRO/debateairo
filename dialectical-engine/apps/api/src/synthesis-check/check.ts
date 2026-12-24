@@ -1,6 +1,6 @@
 import { type SynthesisCheckFailureCode, type SynthesisCheckOutcome } from "../../../../packages/contract/src/synthesis-check.js";
 import { buildFramedPrompt } from "../../../../packages/providers/src/prompt-frame.js";
-import { answeredInTime, isJudgeIdentifier } from "../publication-check/check.js";
+import { askedInTime, isJudgeIdentifier } from "../publication-check/check.js";
 import { judgeCallValue } from "../publication-check/verdict.js";
 import { synthesisCheckContract } from "./policy.js";
 import { type SynthesisCheckPort, SynthesisCheckFailure } from "./transport.js";
@@ -54,7 +54,7 @@ export type SynthesisCheckDeps = Readonly<{
   backups?: readonly SynthesisCheckPort[];
   deadlineMs: number;
   dayPot?: { ceilingMicros: number; spentMicros(day: string): number | Promise<number> };
-  /** Whether this debate may still be sent to an AI, asked before every send: not once its person has asked to delete it. */
+  /** Whether this debate still has its private content, asked before every send and before the check answers: not once its person deleted it. */
   mayStillSend?: (runId: string) => Promise<boolean>;
   recordSpend(entry: SpendEntry): Promise<void>;
   priceOf(model: string): { inputUsdPerM: string | number; outputUsdPerM: string | number } | null;
@@ -77,6 +77,8 @@ export type SynthesisCheckResult = Readonly<{
   modelId: string | null;
   /** The calls sent: none, one, two when a second send was made, and one more for each backup asked. */
   callCount: SynthesisCheckCallCount;
+  /** The debate was deleted while it was checked: `outcome` says nothing of it, and nothing about it may be kept or decided. */
+  debateGone?: true;
 }>;
 
 async function withinDeadline(port: SynthesisCheckPort, packet: Parameters<SynthesisCheckPort["complete"]>[0]["packet"], signal: AbortSignal) {
@@ -98,6 +100,11 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
   const result = (outcome: SynthesisCheckOutcome): SynthesisCheckResult => {
     log("SYNTHESIS_CHECK", outcome.verdict === "UNAVAILABLE" ? outcome.failureCode : "COMPLETE");
     return { outcome, modelProviderRef: named?.providerRef ?? null, modelId: named?.modelId ?? null, callCount };
+  };
+  /** The debate was deleted: no line says that a check failed, and what was sent stays counted. */
+  const stopped = (): SynthesisCheckResult => {
+    log("SYNTHESIS_CHECK_STOPPED", "PRIVATE_CONTENT_ERASED");
+    return { outcome: unavailableOutcome("UNEXPECTED"), modelProviderRef: named?.providerRef ?? null, modelId: named?.modelId ?? null, callCount, debateGone: true };
   };
   const unavailable = (code: SynthesisCheckFailureCode): SynthesisCheckResult => result(unavailableOutcome(code));
 
@@ -172,20 +179,26 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
      */
     const dayPotRefuses = async (): Promise<boolean> => {
       const pot = deps.dayPot;
-      return pot !== undefined && !await answeredInTime(signal, async () => await pot.spentMicros(chargedOn) < pot.ceilingMicros);
+      if (pot === undefined) return false;
+      if (signal.aborted) return true;
+      let onAbort = () => {};
+      const timeUp = new Promise<boolean>(resolve => {
+        onAbort = () => resolve(true);
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      const read = (async () => await pot.spentMicros(chargedOn) >= pot.ceilingMicros)().catch(() => true);
+      try { return await Promise.race([read, timeUp]); }
+      finally { signal.removeEventListener("abort", onAbort); }
     };
-    /** The debate is being deleted: nothing more of it is sent, and nothing is recorded as spent for what was not. Said once. */
-    let stopped = false;
+    /** The debate was deleted: asked no more. One that could not be read stops that send alone. */
+    let gone = false;
     const debateStays = async (): Promise<boolean> => {
-      if (stopped) return false;
-      const stays = deps.mayStillSend === undefined || await answeredInTime(signal, () => deps.mayStillSend!(input.runId));
-      if (!stays && !signal.aborted) {
-        stopped = true;
-        log("SYNTHESIS_CHECK_STOPPED", "DEADLINE");
-      }
-      return stays;
+      if (gone || deps.mayStillSend === undefined) return !gone;
+      const stays = await askedInTime(signal, () => deps.mayStillSend!(input.runId));
+      if (stays === false) gone = true;
+      return stays === true;
     };
-    /** Whether one more send may go out at all: time left, room in the day pot, and a debate its person has not deleted. */
+    /** Whether one more send may go out at all: time left, room in the day pot, and a debate that was not deleted. */
     const mayStillSend = async (): Promise<boolean> => !signal.aborted && !(await dayPotRefuses()) && await debateStays() && !signal.aborted;
 
     const firstAi: Priced = { port, price };
@@ -194,13 +207,13 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
       const backupPrice = isJudgeIdentifier(backup.providerRef) && isJudgeIdentifier(backup.modelId) ? deps.priceOf(backup.modelId) : null;
       return backupPrice === null ? null : { port: backup, price: backupPrice };
     });
-    if (!await debateStays()) return unavailable("DEADLINE");
+    if (!await debateStays()) return gone ? stopped() : unavailable(signal.aborted ? "DEADLINE" : "UNEXPECTED");
     let last = await send(firstAi);
     // One AI call that ends badly must not stop the person's task: a failure a second send may cure is sent once more to the same
     // AI, with the same packet, inside the same deadline, when the day pot still has room. Otherwise the first send's end stands.
     // A first send the gate refused because its slots stayed full for its whole slot wait goes to the first backup instead, when
     // there is one: sent to the same gate again it would most likely wait that long again, and leave the backup no time.
-    if (last.failure === null) return result(last.outcome);
+    if (last.failure === null) return await debateStays() || !gone ? result(last.outcome) : stopped();
     if (last.again && !(last.slotsFull && backups.some(backup => backup !== null)) && await mayStillSend()) {
       const firstFailure = last.failure;
       last = await send(firstAi);
@@ -221,6 +234,8 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
       if (last.failure === null) answeredByBackup = backupsAsked;
       backupsAsked++;
     }
+    // Asked once more: a send that was already on its way when the debate was deleted decides nothing about it.
+    if (!await debateStays() && gone) return stopped();
     if (backupsAfter !== null) {
       log(answeredByBackup === 0 ? "SYNTHESIS_CHECK_FIRST_BACKUP_ANSWERED" : answeredByBackup === 1 ? "SYNTHESIS_CHECK_SECOND_BACKUP_ANSWERED"
         : "SYNTHESIS_CHECK_BACKUPS_FAILED", backupsAfter);

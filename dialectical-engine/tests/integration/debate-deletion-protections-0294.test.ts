@@ -1,5 +1,5 @@
-// tests/integration/debate-deletion-protections-0285.test.ts
-// What a person's kept Delete (0285) must never do: leave a dig half deleted when its debate goes by another road (the end-of-debate check,
+// tests/integration/debate-deletion-protections-0294.test.ts
+// What a person's kept Delete (0294) must never do: leave a dig half deleted when its debate goes by another road (the end-of-debate check,
 // the release before's own Delete, a debate that went public), keep an account from closing, refuse a press because somebody holds the
 // debate, or take a run that is not the person's own private one.
 import { randomBytes, randomUUID } from "node:crypto";
@@ -376,7 +376,7 @@ describe("what a Delete never takes", () => {
 
 describe("the right to end a kept Make public, with two owners in the database", () => {
   it("the step refuses to apply, by name, when its owner may not call that function; given the right it applies and the Delete ends the Make public", async () => {
-    const sql = await readFile(new URL("../../migrations/0285_debate_deletion_request.sql", import.meta.url), "utf8");
+    const sql = await readFile(new URL("../../migrations/0294_debate_deletion_request.sql", import.meta.url), "utf8");
     const [stepOwner, otherOwner] = [`step_owner_${randomBytes(5).toString("hex")}`, `other_owner_${randomBytes(5).toString("hex")}`];
     const run = randomUUID();
     const client = await world.database.pool.connect();

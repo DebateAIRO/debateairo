@@ -4,11 +4,14 @@ import { describe, expect, it } from "vitest";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import {
   AnswerDigSchema, AnswerPathRewritesSchema, AnswerSchema, AnswerWebSchema, AskParentSchema, AskRoomResponseSchema, AskRequestSchema,
-  AnswerIndexSchema, AskRoomQuerySchema, BillingUsageResponseSchema, cutQuoteAtWordEdge, DebateInvestigationSchema, DIG_LEVEL_MAX, DigSuggestionSchema,
+  AnswerIndexSchema, AskRoomQuerySchema, BillingUsageResponseSchema, cutQuoteAtWordEdge, DebateInvestigationSchema, DIG_LEVEL_MAX, EndGameSchema, DigSuggestionSchema,
   InvestigationReportsSchema, MonthPauseSchema, NodeSchema, PathRewriteSchema, RunProjectionSchema, UsageBorrowSchema, WebOtherPageSchema, WebPathSchema,
   WebSourceSchema
 } from "../../packages/contract/src/index.js";
-import { createSeed, SEED_NODE_IDS } from "../../tools/v4-mock-api/seed.js";
+import {
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf, endGameSceneInvestigation, SEED_NODE_IDS
+} from "../../tools/v4-mock-api/seed.js";
+import { resultRowOf, v4EndGameOf } from "../../apps/ui/lib/v4/endGameModel.js";
 import {
   answerDraftProblems, contractOrDraft, cutQuote, DraftAnswerWebSchema, DraftAskParentSchema, DraftDigSuggestionSchema,
   DraftInvestigationSchema, DraftOtherPageSchema, DraftRoomPartSchema, DraftSourceSchema, DraftWebPathSchema,
@@ -18,7 +21,7 @@ import {
   DraftShareScopeSchema
 } from "../../tools/v4-mock-api/web-draft.js";
 import {
-  borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_FINISHED_AT, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, SEEDED_NEW_DIGS
+  borrowNotice, DEEPEST_DIG, DIG_ANSWERS, DIG_FINISHED_AT, DIG_RUNS, mainAnswerAt, monthPause, PATH_REWRITES, reportVersionBody, SEEDED_NEW_DIGS, servedReportVersion
 } from "../../tools/v4-mock-api/rewrite-seed.js";
 import { WEB_CASES, type WebCase } from "../../tools/v4-mock-api/web-seed.js";
 import { digProgressAt, DraftDigProgressSchema, LIVE_MODES, LIVE_STEPS_NO_WEB, LIVE_STEPS_WEB } from "../../tools/v4-mock-api/live-seed.js";
@@ -1144,5 +1147,144 @@ describe("V4 mock API: one path per path sent at Start, filling in one by one (T
     expect(readme).toContain("`branches.ts`");
     for (const scene of ["#slowfill", "#pathfailed", "#carryon", "#reportwaits"]) expect(readme, scene).toContain(`\`${scene}\``);
     expect(readme).toContain("## One path per path sent at Start (V4 start step, Task 81)");
+  });
+
+  it("intent first (Task 9): Start takes the outcome answer as the page sends it from the mock's reply, its result mark and brief in the purpose lines", async () => {
+    const S = await startStep();
+    const B = await branches();
+    const C = await contract();
+    const reply = C.AskClarifyResponseSchema.parse(S.mockClarify({ question_line: QUESTION, with_outcome: true }).body);
+    if (reply.source !== "AI" || reply.outcome === undefined) throw new Error("the outcome question");
+    const at = reply.outcome.briefs.findIndex((brief) => brief !== null);
+    const result = { question: reply.outcome.text, answer: reply.outcome.answers[at]!, result: true, brief: reply.outcome.briefs[at]! };
+    const { startPaths } = await sentFromMenu();
+    const checkRef = S.mockStartListsScript(QUESTION, "PLUS").find((one) => one.event.event === "check")!.event as Loose;
+    const ask = C.AskRequestSchema.parse({ question_line: QUESTION, risk_tier: "standard", tier_source: "MACHINE_DEFAULT",
+      tier_provenance_ref: "test:v4-mock-api", composition_budget_tier: "medium", depth_params: { depth: 1, answerLength: "short" },
+      decision_scope: "personal", as_of: "2026-12-21T10:00:00.000Z", steering_presets: [], plan_tier: "premium", steering_annotations: [],
+      site_language: "en", start_check: { ref: checkRef.data.check_ref }, start_paths: startPaths, purpose_lines: { answers: [result] } });
+    expect(ask.purpose_lines?.answers?.[0]).toEqual(result);
+    expect(S.startAskRefusal({ ask, newQuestion: true, plan: "PLUS" })).toBeNull();
+    expect(RunProjectionSchema.parse(await readAt(B.mockPathRunOf(ask), 0)).branches!.paths).toHaveLength(3);
+  });
+});
+
+describe("V4 mock API: the debates whose answer is the thing asked for (the end game)", () => {
+  const endGameOf = (key: string) => END_GAME_SCENES.find((one) => one.key === key)!;
+
+  it("every scene is a whole answer the contract takes, its paths and all, and the page's model draws it", () => {
+    expect(END_GAME_SCENES.map((one) => one.key)).toEqual(["RECIPE", "FREE_HEALTH", "HEBREW", "DUG"]);
+    const refs = [...END_GAME_SCENES, END_GAME_FAILED].map((one) => one.runRef);
+    expect(new Set(refs).size).toBe(refs.length);
+    for (const one of END_GAME_SCENES) {
+      const parsed = AnswerSchema.safeParse(endGameAnswerOf(seed, one));
+      expect(parsed.success, `${one.key}: ${JSON.stringify(parsed.error?.issues)}`).toBe(true);
+      expect(parsed.data!.end_game, one.key).toEqual(one.endGame);
+      expect(parsed.data!.branches!.paths.map((path) => path.outcome?.settled), one.key).toEqual(one.paths.map((path) => path.settled));
+      expect(v4EndGameOf(parsed.data!.end_game, one.language?.tag, {})!.lang, one.key).toBe(one.language?.tag);
+      expect(buildV4Map({ runId: one.runRef, answer: parsed.data!, story: null }).paths, one.key).toHaveLength(one.paths.length);
+      expect(JSON.stringify(one)).not.toMatch(/https?:\/\/(?![a-z.-]+\.example\/)/u);
+    }
+  });
+
+  it("the paid recipe has 31 rows, every mark and every kind of open point; the Free health plan the warning and no page", () => {
+    const recipe = endGameOf("RECIPE").endGame;
+    const lines = recipe.parts.flatMap((part) => part.lines);
+    expect(lines.length + recipe.parts.filter((part) => part.heading !== null).length).toBe(31);
+    expect(new Set(lines.map((line) => line.state))).toEqual(new Set(["SETTLED", "STILL_OPEN", "NOT_ARGUED"]));
+    expect(lines.filter((line) => line.unargued_amount)).toHaveLength(2);
+    expect(new Set(recipe.open.map((item) => item.mark)).size).toBe(4);
+    expect(new Set(recipe.set_aside.map((item) => item.reason))).toEqual(new Set([null, "NOT_READ_IN_FULL"]));
+    expect(endGameOf("FREE_HEALTH")).toMatchObject({ web: "FREE", endGame: { harm: true, builds_on: null } });
+    expect(endGameOf("HEBREW").language).toEqual({ tag: "he", name: "Hebrew" });
+    const dug = endGameAnswerOf(seed, endGameOf("DUG")) as Loose;
+    expect(dug.main_answer.current.version).toBe(1);
+    expect(dug.path_rewrites.paths[0].position_ref).toBe(endGameOf("DUG").dug!.path_id);
+  });
+
+  it("they say what the runner says (apps/runner/src/end-game-checks.ts finishEndGame): an open line's point carries its reason, nothing says what it would change", () => {
+    const asked = askedEndGameOf({ answers: [{ answer: "a plan", result: true }] }, "PAID")!;
+    for (const [key, endGame] of [...END_GAME_SCENES.map((one) => [one.key, one.endGame] as const), ["ASKED", asked] as const]) {
+      const lines = endGame.parts.flatMap((part) => part.lines);
+      const open = lines.filter((line) => line.state === "STILL_OPEN");
+      expect(open.length, key).toBeGreaterThan(0);
+      expect(endGame.open.slice(0, open.length), key).toEqual(open.map((line) =>
+        ({ text: `${line.text}${line.other === null ? "" : ` (${line.other})`} — ${line.why!}`, mark: "STILL_OPEN", would_change: null })));
+      expect(open.every((line) => line.why !== null), key).toBe(true);
+      expect(endGame.open.every((item) => item.would_change === null), key).toBe(true);
+      // A settled line with an amount nothing holds is stored as not argued, and a line not argued marks its amount.
+      for (const line of lines.filter((one) => one.unargued_amount)) expect(line.state, `${key}: ${line.text}`).not.toBe("SETTLED");
+      for (const line of lines.filter((one) => one.state === "NOT_ARGUED")) expect(line.unargued_amount, `${key}: ${line.text}`).toBe(/\p{Nd}/u.test(line.text));
+    }
+  });
+
+  it("the recipe and the Hebrew loaf are served a finished report whose version carries the thing asked for; the other two have none", () => {
+    // What GET /v1/runs/{id}/investigation serves for each scene, made by the stand-in's own helpers (server.ts opens each scene's
+    // investigation with endGameSceneInvestigation and serves each closing with servedReportVersion, from the run it seeded).
+    const served = (one: (typeof END_GAME_SCENES)[number]) => {
+      const opened = endGameSceneInvestigation(one);
+      const versions = opened.closings.map((closing) => servedReportVersion(closing, { free: one.web === "FREE", arabic: false, end_game: one.endGame }));
+      return InvestigationReportsSchema.parse({
+        investigation_id: "1a1a1a1a-1111-4111-8111-111111111111", root_run_id: one.runRef, state: opened.state, digs: 0, versions,
+        current: opened.closings.filter((closing) => closing.report === "READY").at(-1)?.report_version ?? null
+      });
+    };
+    for (const key of ["RECIPE", "HEBREW"]) {
+      const read = served(endGameOf(key));
+      expect(read, key).toMatchObject({ state: "CLOSED", current: 1, versions: [{ state: "READY", end_game: endGameOf(key).endGame }] });
+      expect(Date.parse((read.versions[0] as Readonly<{ written_at: string }>).written_at), key).toBeGreaterThan(Date.parse(endGameOf(key).settledAt));
+    }
+    for (const key of ["FREE_HEALTH", "DUG"]) expect(served(endGameOf(key)), key).toMatchObject({ state: "OPEN", current: null, versions: [] });
+    // An ordinary debate is served its report as before; one that could harm, with the advice line; a closing being written or failed carries neither.
+    const ready = { report_version: 1, closed_at: "2026-10-28T09:00:00.000Z", report: "READY" } as const;
+    const plain = servedReportVersion(ready, { free: false, arabic: false });
+    expect(plain).toEqual(reportVersionBody({ version: 1, closedAt: ready.closed_at, writtenAt: ready.closed_at, free: false, arabic: false }));
+    for (const key of ["end_game", "advice_line"]) expect(plain).not.toHaveProperty(key);
+    expect(servedReportVersion(ready, { free: false, arabic: false, advice_line: true })).toEqual({ ...plain, advice_line: true });
+    for (const report of ["WRITING", "FAILED"] as const) {
+      expect(servedReportVersion({ ...ready, report }, { free: false, arabic: false, end_game: endGameOf("RECIPE").endGame }), report).not.toHaveProperty("end_game");
+    }
+  });
+
+  it("the debate whose writing failed keeps its paths and what they settled, as the API's run read does", () => {
+    const run = RunProjectionSchema.parse(endGameFailedRunOf());
+    expect([run.state, run.terminal_reason, run.continuable, run.answer_step]).toEqual(["FAILED", "RUNNER_EXECUTION_FAILED:END_GAME_WRITE_FAILED", true, undefined]);
+    expect(run.branches!.paths.map((path) => path.outcome?.settled)).toEqual(END_GAME_FAILED.paths.map((path) => path.settled));
+  });
+
+  it("server.ts serves them, check.ts reads them, and the README names each address", () => {
+    const read = (file: string) => readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api", file), "utf8");
+    expect(read("server.ts")).toContain("for (const scene of END_GAME_SCENES) {");
+    expect(read("server.ts")).toContain("run.runRef === END_GAME_FAILED.runRef ? endGameFailedRunPart() : {}");
+    expect(read("check.ts")).toContain("await step(`the debate whose answer is the thing asked for (${scene.key})`");
+    for (const one of [...END_GAME_SCENES, END_GAME_FAILED]) expect(read("README.md"), one.runRef).toContain(`\`${one.runRef}\``);
+  });
+});
+
+describe("a new question whose answers ask for a thing gets the mock's made-up end game", () => {
+  const THING = { question: "What should the answer give you?", answer: "A plan I can follow", assumed: true, result: true,
+    brief: "Every step in order, with who does it and by when." };
+
+  it("passes the contract and names what was asked for; Free's is written from the AIs' own knowledge; the harm mark rides it; none without such an answer", () => {
+    const paid = EndGameSchema.parse(askedEndGameOf({ answers: [THING] }, "PAID"));
+    expect(paid.asked_for).toBe("A plan I can follow");
+    expect(paid.builds_on).toHaveLength(1);
+    expect(paid.harm).toBe(false);
+    const free = EndGameSchema.parse(askedEndGameOf({ answers: [THING], harm: true }, "FREE"));
+    expect(free.builds_on).toBeNull();
+    expect(free.harm).toBe(true);
+    expect(askedEndGameOf({ answers: [{ answer: "The north." }] }, "PAID")).toBeNull();
+    expect(askedEndGameOf(undefined, "PAID")).toBeNull();
+    const answer = AnswerSchema.parse({ ...seed.answer({ answerId: "aaaab500-0000-4000-8000-0000000000ff", runRef: "b5000000-0000-4000-8000-0000000000ff",
+      question: "Q?", askedAt: "2026-12-21T10:00:00.000Z", servedAt: "2026-12-21T10:10:00.000Z", web: "PAID" }), end_game: paid });
+    expect(answer.end_game).toEqual(paid);
+  });
+
+  it("server.ts gives it to a new question only (never a dig), from the answers sent at Start, and says when it is written and checked", () => {
+    const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
+    expect(server).toContain("const newQuestion = parent === null && publicParent === undefined;");
+    expect(server).toContain("const askedEndGame = newQuestion ? askedEndGameOf(startLines, web) : null;");
+    expect(server).toContain("if (askedEndGame !== null) run.answer.end_game = askedEndGame;");
+    expect(server).toContain('answer_step: ');
   });
 });

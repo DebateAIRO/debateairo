@@ -15,7 +15,7 @@ import { startTestDatabase, type TestDatabase } from "./testDatabase.js";
 import { apiTestPools, provisionRlsLogins, type ApiTestPools } from "./rls-logins.js";
 
 /**
- * People with encrypted debates and digs on a real database and a real key store, and the pieces that delete them (0285), for the
+ * People with encrypted debates and digs on a real database and a real key store, and the pieces that delete them (0294), for the
  * suites that press Delete. Everything the site writes is written by its own code; a row only a definer may write is put in place by the
  * harness's superuser with triggers and keys off for that row alone.
  */
