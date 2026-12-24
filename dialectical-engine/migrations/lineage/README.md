@@ -5696,7 +5696,9 @@ waited an hour, once a day while it lasts, and once that it is over if an email 
 - `core.claim_work_alarm_notice(kind, at)` and `core.settle_work_alarm_notice(claim, at, sent)`, new: the one email its caller must send now,
   handed to one caller. An email known to have failed is handed out again (five times in all); one whose sender stopped in between is not,
   because it may have gone out.
-- `core.read_waiting_line_counts(at)`, new, read only: what waits in 0083's line for anything but its own person, by reason. A run that waits
+- `core.read_waiting_line_counts(at)`, new, read only: what waits in the line for anything but its own person, by reason. What waits for busy
+  AIs it takes from `core.count_ais_wait`, the line's own count, and the line from `core.run_in_line_v`, both looked up at each call: until
+  the step that makes them is there, it reads 0123's `core.run_waiting_v` and nothing waits for AIs. A run that waits
   for its own person (PERSON) is left out, and so is one whose funding is held while its person's account is under a security hold. A run that
   waited for its own person first counts from the first other reason after that, not from when it entered the line.
 - A new kind of waiting work needs no step: it calls the same functions with its own kind. The times are the caller's too

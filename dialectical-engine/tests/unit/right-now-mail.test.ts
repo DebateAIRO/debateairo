@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderMail } from "@debateai/mail-templates";
-import { alarmFactsOf, allClearMail, dailyMail, earlyLimitMail, oneHourMail, sendAlarmMail, sendRightNowMail, tenMinutesMail, type AlarmFacts, type RightNowMail } from "../../apps/api/src/right-now-mail.js";
+import { alarmFactsOf, allClearMail, dailyMail, earlyLimitMail, heldBySiteMail, oneHourMail, sendAlarmMail, sendRightNowMail, tenMinutesMail, type AlarmFacts, type RightNowWords } from "../../apps/api/src/right-now-mail.js";
 import { rightNowLineUpOf } from "../../apps/api/src/right-now-writer.js";
 import { AFTERNOON_GATES, FULL, MODEL_OF, NEXT_MIDNIGHT, ROSTER, SEARCH, SLOW, WELL, afternoonFacts, afternoonGates, at } from "../support/rightNowAfternoon.js";
 
@@ -11,7 +11,7 @@ import { AFTERNOON_GATES, FULL, MODEL_OF, NEXT_MIDNIGHT, ROSTER, SEARCH, SLOW, W
 const APP = "https://dezbatere.ro";
 const lineUp = rightNowLineUpOf(afternoonGates(() => at("14:10")), { free: ROSTER, premium: ROSTER });
 const factsAt = (clock: string): AlarmFacts => alarmFactsOf(afternoonFacts(clock), lineUp, at(clock), NEXT_MIDNIGHT);
-const rendered = async (mail: RightNowMail) => {
+const rendered = async (mail: RightNowWords) => {
   const sent: { to: string; templateId: string; locale: string; params: Readonly<Record<string, string>> }[] = [];
   await sendRightNowMail({ sendTemplated: async (message) => { sent.push(message as never); } }, "team-mailbox@example.test", mail);
   expect(sent.map(({ to, templateId, locale }) => [to, templateId, locale])).toEqual([["team-mailbox@example.test", "AI_LINE_NOTICE", "en"]]);
@@ -102,6 +102,21 @@ describe("the one-hour email, 14:58", () => {
     const changed: AlarmFacts = { ...facts, changes: [...facts.changes, { at: at("14:30").toISOString(), kind: "ANSWERING_AGAIN", company: SLOW, reason: null, still_answering: [SLOW, WELL], email: null, until: null }] };
     expect(JSON.stringify(oneHourMail(changed, APP).blocks)).toContain("14:30: Anthropic answers again.");
     expect(JSON.stringify(oneHourMail(changed, APP).blocks)).not.toContain("Nothing has changed");
+  });
+});
+
+describe("the email about what our own site makes wait", () => {
+  const waiting = { debates: 3, digs: 1, people: 2, oldestMinutes: 10 };
+  it("says who waits, for how long, and that it is not for AIs", async () => {
+    const mail = await rendered(heldBySiteMail(waiting, true, APP));
+    expect(mail.subject).toBe("4 waiting: held by our own site");
+    expect(body(mail.text)).toBe(["4 waiting: held by our own site",
+      "3 debates and 1 dig are waiting, from 2 people. The oldest has waited 10 minutes. They do not wait for AIs: our own site holds them, because its limit for the day is reached or all its places are taken.", LINK].join("\n\n"));
+  });
+  it("names no cause when another one than those two is among them, and speaks of one as one", async () => {
+    const said = async (counts: AlarmFacts["waiting"], usual: boolean) => body((await rendered(heldBySiteMail(counts, usual, APP))).text).split("\n\n")[1];
+    expect(await said({ ...waiting, oldestMinutes: 65 }, false)).toBe("3 debates and 1 dig are waiting, from 2 people. The oldest has waited one hour and 5 minutes. They do not wait for AIs: our own site holds them.");
+    expect(await said({ debates: 0, digs: 1, people: 1, oldestMinutes: 12 }, true)).toBe("1 dig is waiting, from 1 person. The oldest has waited 12 minutes. It does not wait for AIs: our own site holds it, because its limit for the day is reached or all its places are taken.");
   });
 });
 

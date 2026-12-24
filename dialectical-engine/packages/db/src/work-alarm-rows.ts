@@ -13,7 +13,7 @@ export type WorkAlarmLook = Readonly<{ kind: string; at: Date; items: number; ol
 export type WorkAlarmSeen = Readonly<{ raised: WorkAlarmLevel | null; closed: boolean }>;
 export type WorkAlarmClaim = Readonly<{ claimId: string; level: WorkAlarmLevel }>;
 /** What waits in line for one reason that is not its own person's: busy AIs, or the site itself (`SITE`, `SITE_BUSY`, `SWITCHING`, `NONE`, `OTHER`). */
-export type WaitingLineCount = Readonly<{ reason: string; debates: number; digs: number; people: number; oldestSince: Date; runId: string }>;
+export type WaitingLineCount = Readonly<{ reason: string; debates: number; digs: number; people: number; oldestSince: Date; runId: string | null }>;
 
 const LEVELS: ReadonlySet<unknown> = new Set(["TEN_MINUTES", "ONE_HOUR", "DAILY", "ALL_CLEAR"]);
 const invalid = (): never => { throw new TypeError("WORK_ALARM_ANSWER_INVALID"); };
@@ -36,7 +36,7 @@ export class PostgresWorkAlarmRepository {
     const rows: unknown = await this.#one("SELECT core.read_waiting_line_counts($1) AS value", [at]);
     if (!Array.isArray(rows)) return invalid();
     return Object.freeze(rows.map((row: Record<string, unknown>) => Object.freeze({ reason: textOf(row.reason), debates: wholeOf(row.debates),
-      digs: wholeOf(row.digs), people: wholeOf(row.people), oldestSince: instantOf(row.oldest_since), runId: textOf(row.run_id) })));
+      digs: wholeOf(row.digs), people: wholeOf(row.people), oldestSince: instantOf(row.oldest_since), runId: row.run_id === null ? null : textOf(row.run_id) })));
   }
 
   /** One look at a kind of waiting work: at most one caller of the same moment is told that a level was raised. */

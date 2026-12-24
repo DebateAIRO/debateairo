@@ -255,17 +255,44 @@ describe("the real waiting line", () => {
 
     const raised: unknown[] = [];
     let minute = 12;
-    const alarms = new WorkAlarms({ repository: rows, sources: [...waitingLineSources({ readLine: (now) => rows.waitingLine(now),
-      waitingForAis: async () => ({ debates: 1, digs: 0, people: 1, oldest_seconds: 60 * (minute - 5) }) })],
+    const alarms = new WorkAlarms({ repository: rows, sources: [...waitingLineSources({ readLine: (now) => rows.waitingLine(now) })],
     diagnosticOf: (error) => String(error), clock: () => at(minute), raise: (_alarm, facts) => { raised.push(facts); }, log: (line) => { throw new Error(line); } });
     await alarms.pass();
     minute = 16;
     await alarms.pass();
     expect(raised).toEqual([
-      { code: "DEBATES_HELD_BY_SITE", level: "TEN_MINUTES", items: 5, oldestMinutes: 12, since: at(0).toISOString(), runId: oldest },
-      { code: "DEBATES_WAITING", level: "TEN_MINUTES", items: 1, oldestMinutes: 11, since: at(5).toISOString() }
+      { code: "DEBATES_HELD_BY_SITE", level: "TEN_MINUTES", items: 5, oldestMinutes: 12, since: at(0).toISOString(), runId: oldest }
     ]);
     expect(await everything()).toBe(before);
+  });
+
+  it("counts what waits for busy AIs as the line itself does, from when it began to, and once", async () => {
+    // Three weeks in line for its person's quota; then its turn comes, and the AIs are away. Another waits for the site beside it.
+    const debate = await waitingRun(at(-3 * 7 * 24 * 60), "PERSON", "ana");
+    await waitingRun(at(2), "SITE", "ion");
+    const [line, later] = [await rows.waitingLine(at(7)), await rows.waitingLine(at(9))];
+    expect(line).not.toEqual([]);
+    const real = (await database.pool.query<{ here: boolean }>("SELECT to_regprocedure('core.count_ais_wait(timestamptz)') IS NOT NULL AS here")).rows[0]!.here;
+    if (real) await pools.system.query("SELECT core.record_run_ais_wait($1,'BUSY',$2)", [debate, at(0)]);
+    else await database.pool.query(`CREATE FUNCTION core.run_waits_for_ais(p_run_id uuid) RETURNS text LANGUAGE sql STABLE AS $$ SELECT CASE WHEN p_run_id = '${debate}'::uuid THEN 'BUSY' END $$;
+      CREATE FUNCTION core.count_ais_wait(p_at timestamptz) RETURNS TABLE (debates integer, digs integer, people integer, oldest_seconds integer) LANGUAGE sql STABLE AS
+        $$ SELECT 1, 0, 1, floor(extract(epoch FROM p_at - '${at(0).toISOString()}'::timestamptz))::integer WHERE p_at >= '${at(0).toISOString()}'::timestamptz $$;
+      CREATE VIEW core.run_in_line_v WITH (security_invoker = true) AS SELECT * FROM core.run_waiting_v`);
+    try {
+      const ais = { reason: "AIS", debates: 1, digs: 0, people: 1, oldestSince: at(0), runId: null };
+      expect(await rows.waitingLine(at(7))).toEqual([ais, ...line]);
+      const raised: unknown[] = [];
+      let minute = 5;
+      const alarms = new WorkAlarms({ repository: rows, sources: [...waitingLineSources({ readLine: (now) => rows.waitingLine(now) })],
+        diagnosticOf: (error) => String(error), clock: () => at(minute), raise: (_alarm, facts) => { raised.push([minute, facts?.code, facts?.level, facts?.items]); }, log: (line) => { throw new Error(line); } });
+      for (; minute <= 61; minute += 1) await alarms.pass();
+      expect(raised.filter((one) => (one as unknown[])[1] === "DEBATES_WAITING")).toEqual([[10, "DEBATES_WAITING", "TEN_MINUTES", 1], [60, "DEBATES_WAITING", "ONE_HOUR", 1]]);
+      // Whatever the line's own reason says beside it, a debate that waits for AIs is not counted a second time as the site's.
+      await because(debate, "SITE", at(8));
+      expect(await rows.waitingLine(at(9))).toEqual([ais, ...later]);
+    } finally {
+      if (!real) await database.pool.query("DROP VIEW core.run_in_line_v; DROP FUNCTION core.count_ais_wait(timestamptz); DROP FUNCTION core.run_waits_for_ais(uuid)");
+    }
   });
 });
 

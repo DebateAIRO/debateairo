@@ -298,6 +298,8 @@ import { installStartupResourceOwner } from "./startup-resource-owner.js";
 import { PostgresAskAdmissionGate, PostgresReleaseStateReader, ReleaseWatcher, settingsVersionPassed, siteCapBootLine } from "./release-state.js";
 import { gatedInterval, gatedTrigger } from "./release-loops.js";
 import { WorkAlarms, waitingLineSources } from "./work-alarms.js";
+import { alarmMailForAis, alarmMailForSite } from "./work-alarm-mail.js";
+import { nextBucharestMidnight } from "./preview-budget-estimate.js";
 import { PostgresEvaluatorDevMenuRepository } from "@debateai/evaluator";
 import { RecoveryStartService } from "./recovery.js";
 import {
@@ -2821,9 +2823,15 @@ let rightNowLoop: Readonly<{ stop(): void }> | undefined;
 api.addHook("onClose", async () => rightNowLoop?.stop());
 // The team hears of work that waits too long (0295, ./work-alarms.ts): one look at each source, every whole minute while this release is
 // current, on the pool outside any request (the system login). It reads counts, asks no AI and changes nothing that waits.
+const alarmMailbox = environment.LATE_WORK_NOTICE_TO === undefined ? undefined : { channel: failedTaskMail, to: environment.LATE_WORK_NOTICE_TO, publicAppUrl: environment.PUBLIC_APP_URL };
+const mailForAis = rightNowLineUp === undefined || alarmMailbox === undefined ? undefined : alarmMailForAis({
+  ...alarmMailbox, repository: new PostgresRightNowRepository(pool), lineUp: rightNowLineUp, resetsAt: nextBucharestMidnight,
+  notNoted: (error) => console.error(JSON.stringify({ event: "api.right_now.mail_note_failed", diagnostic: apiOperationalErrorDiagnostic(error) }))
+});
 const workAlarmRows = new PostgresWorkAlarmRepository(pool);
 const workAlarms = new WorkAlarms({ repository: workAlarmRows, diagnosticOf: apiOperationalErrorDiagnostic,
-  sources: [...waitingLineSources({ readLine: (now) => workAlarmRows.waitingLine(now) })] });
+  sources: [...waitingLineSources({ readLine: (now) => workAlarmRows.waitingLine(now), ...(mailForAis === undefined ? {} : { mailForAis }),
+    ...(alarmMailbox === undefined ? {} : { mailForSite: alarmMailForSite(alarmMailbox) }) })] });
 const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error("[WORK_ALARMS_PENDING]"));
 let workAlarmLoop: Readonly<{ stop(): void }> | undefined;
 api.addHook("onClose", async () => workAlarmLoop?.stop());

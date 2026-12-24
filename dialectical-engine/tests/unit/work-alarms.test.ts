@@ -102,21 +102,21 @@ describe("the waiting line's two sources", () => {
   it("puts busy AIs in one and everything the site itself holds back in the other, each with its own oldest", async () => {
     const seen = await lookAt(waitingLineSources({ readLine: async () => [row("AIS", 14, 1, 2, "ais"), row("NONE", 2, 1, 0, "none"), row("SITE", 33, 1, 0, "site"), row("SITE_BUSY", 21, 2, 1, "busy"), row("SWITCHING", 1, 0, 1, "switch")] }));
     expect(seen).toEqual({
-      DEBATES_WAITING: { items: 3, debates: 1, digs: 2, people: 1, oldestSince: ago(14), runId: "ais" },
-      DEBATES_HELD_BY_SITE: { items: 6, debates: 4, digs: 2, people: 4, oldestSince: ago(33), runId: "site" }
+      DEBATES_WAITING: { items: 3, debates: 1, digs: 2, people: 1, oldestSince: ago(14), runId: "ais", usual: false },
+      DEBATES_HELD_BY_SITE: { items: 6, debates: 4, digs: 2, people: 4, oldestSince: ago(33), runId: "site", usual: false }
     });
   });
 
   it("an empty line is nothing in both", async () => {
-    const nothing = { items: 0, debates: 0, digs: 0, people: 0, oldestSince: null, runId: null };
-    expect(await lookAt(waitingLineSources({ readLine: async () => [], waitingForAis: async () => ({ debates: 0, digs: 0, people: 0, oldest_seconds: null }) })))
+    const nothing = { items: 0, debates: 0, digs: 0, people: 0, oldestSince: null, runId: null, usual: true };
+    expect(await lookAt(waitingLineSources({ readLine: async () => [] })))
       .toEqual({ DEBATES_WAITING: nothing, DEBATES_HELD_BY_SITE: nothing });
   });
 
-  it("the count handed in for busy AIs is used in place of the line's own", async () => {
-    const seen = await lookAt(waitingLineSources({ readLine: async () => [row("AIS", 90, 9, 9, "line")], waitingForAis: async (now) => { expect(now).toBe(NOW); return { debates: 4, digs: 2, people: 5, oldest_seconds: 720 }; } }));
-    expect(seen.DEBATES_WAITING).toEqual({ items: 6, debates: 4, digs: 2, people: 5, oldestSince: ago(12), runId: null });
-    expect(seen.DEBATES_HELD_BY_SITE).toMatchObject({ items: 0 });
+  it("says of the site's own holds whether its usual reasons are all there is", async () => {
+    const usual = async (...rows: WaitingLineCount[]) => (await lookAt(waitingLineSources({ readLine: async () => rows }))).DEBATES_HELD_BY_SITE;
+    expect(await usual(row("SITE", 33, 1, 0, "a"), row("SITE_BUSY", 21, 2, 1, "b"), row("AIS", 50, 1, 0, "c"))).toMatchObject({ items: 4, usual: true });
+    for (const reason of ["SWITCHING", "NONE", "OTHER"]) expect(await usual(row("SITE", 33, 1, 0, "a"), row(reason, 1, 1, 0, "b")), reason).toMatchObject({ items: 2, usual: false });
   });
 
   it("each email goes to its own source only", async () => {
@@ -125,5 +125,16 @@ describe("the waiting line's two sources", () => {
     await (await ais!.look(NOW)).mail!("TEN_MINUTES");
     expect(mails).toEqual([["AIS", "TEN_MINUTES", expect.objectContaining({ items: 1, debates: 1 })]]);
     expect((await site!.look(NOW)).mail).toBeNull();
+  });
+
+  it("the site's own holds are mailed while something waits, and no email is asked for when it is over", async () => {
+    let waits = true;
+    const levels: WorkAlarmLevel[] = [];
+    const [ais, site] = waitingLineSources({ readLine: async () => waits ? [row("SITE", 11, 1, 0, "site")] : [], mailForAis: async () => undefined, mailForSite: async (level) => { levels.push(level); } });
+    await (await site!.look(NOW)).mail!("TEN_MINUTES");
+    waits = false;
+    expect(levels).toEqual(["TEN_MINUTES"]);
+    expect((await site!.look(NOW)).mail).toBeNull();
+    expect((await ais!.look(NOW)).mail).not.toBeNull();
   });
 });

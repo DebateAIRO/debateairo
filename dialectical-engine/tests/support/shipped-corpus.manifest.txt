@@ -337,6 +337,7 @@ apps/api/src/unfinished-signup-expiry.ts
 apps/api/src/verification-email.ts
 apps/api/src/waiting-handover.ts
 apps/api/src/web-researched.ts
+apps/api/src/work-alarm-mail.ts
 apps/api/src/work-alarms.ts
 apps/evaluator-worker/src/index.ts
 apps/observation-agent/src/core/custody.ts

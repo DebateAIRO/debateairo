@@ -462,3 +462,6 @@ tests/integration/start-checks-a-sent-answer.test.ts
 tests/integration/waiting-alarms-0295.test.ts
 # The same alarms while the work in line meets an upload, one undone and a second one: one wait, from its own beginning.
 tests/integration/waiting-alarms-handover.test.ts
+# The alarm and the team's emails as one: ten minutes, one hour and the all clear once each from two processes, one that is refused, one that
+# cannot be listed, and the site's own holds under their own words. No AI is asked anything and no mail program starts. Under a minute.
+tests/integration/work-alarm-mail.test.ts

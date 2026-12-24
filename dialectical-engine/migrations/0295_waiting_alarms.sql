@@ -191,25 +191,40 @@ END
 $$;
 
 -- 4. The waiting line's own counts -----------------------------------------------------------------------------------------------------
--- [{reason, debates, digs, people, oldest_since, run_id}] of what waits in 0083's line at p_at for anything but its own person: SITE (the
--- site's day is used up, or the line ahead), SITE_BUSY (every place is taken), SWITCHING (a release switch), AIS (busy AIs, once the line can
--- say so), NONE (no reason written yet), OTHER. run_id is the one that has waited longest. Left out: a run that waits for its own person
--- (PERSON), and one whose funding is held while its person's account is under a security hold, which the line passes over as well. A run waits
--- since it entered the line; one that waited for its own person first, since the first other reason written after that, so that days in line
--- for a quota never read as a wait of the site's. Reads only.
+-- [{reason, debates, digs, people, oldest_since, run_id}] of what waits in line at p_at for anything but its own person: SITE (the site's day
+-- is used up, or the line ahead), SITE_BUSY (every place is taken), SWITCHING (a release switch), NONE (no reason written yet), OTHER, and
+-- AIS (busy AIs). run_id is the one that has waited longest; AIS has none. Left out: a run that waits for its own person (PERSON), and one
+-- whose funding is held while its person's account is under a security hold, which the line passes over as well. A run waits since it entered
+-- the line; one that waited for its own person first, since the first other reason written after that, so that days in line for a quota never
+-- read as a wait of the site's.
+-- The line keeps a run that waits for AIs as one that waits for its own person, so that it holds nobody else back. What it really waits for,
+-- since when, and which started runs are back in line, are another step's to say (core.count_ais_wait, core.run_waits_for_ais,
+-- core.run_in_line_v): looked up at each call, so this count is the line's own from the moment that step is there. Before it, none is AIS.
+-- Reads only.
 CREATE OR REPLACE FUNCTION core.read_waiting_line_counts(p_at timestamptz) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_line jsonb;
+  v_for_ais jsonb := '[]';
 BEGIN
   IF p_at IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='WORK_ALARM_INPUT_INVALID'; END IF;
-  RETURN (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', counted.reason, 'debates', counted.debates, 'digs', counted.digs,
+  IF pg_catalog.to_regprocedure('core.count_ais_wait(timestamptz)') IS NULL THEN
+    SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(wait)) INTO v_line FROM core.run_waiting_v AS wait;
+  ELSE
+    SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(wait)) INTO v_line FROM core.run_in_line_v AS wait WHERE core.run_waits_for_ais(wait.run_id) IS NULL;
+    SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', 'AIS', 'debates', ais.debates, 'digs', ais.digs, 'people', ais.people,
+        'oldest_since', p_at - ais.oldest_seconds * interval '1 second', 'run_id', NULL)), '[]') INTO v_for_ais
+      FROM core.count_ais_wait(p_at) AS ais WHERE ais.debates + ais.digs > 0;
+  END IF;
+  RETURN v_for_ais || (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', counted.reason, 'debates', counted.debates, 'digs', counted.digs,
       'people', counted.people, 'oldest_since', counted.oldest_since, 'run_id', counted.run_id) ORDER BY counted.reason), '[]'::jsonb)
     FROM (SELECT line.reason, pg_catalog.count(*) FILTER (WHERE NOT line.dig) AS debates, pg_catalog.count(*) FILTER (WHERE line.dig) AS digs,
         pg_catalog.count(DISTINCT line.person) AS people, pg_catalog.min(line.since) AS oldest_since,
         (pg_catalog.array_agg(line.run_id ORDER BY line.since, line.run_id))[1] AS run_id
       FROM (SELECT wait.run_id, held.since, COALESCE(identity.run_is_dig(wait.run_id), false) AS dig,
           COALESCE(wait.owner_ref::text, wait.legacy_asker_id) AS person,
-          CASE WHEN wait.waits_for IS NULL THEN 'NONE' WHEN wait.waits_for IN ('AIS','SITE','SITE_BUSY','SWITCHING') THEN wait.waits_for ELSE 'OTHER' END AS reason
-        FROM core.run_waiting_v AS wait
+          CASE WHEN wait.waits_for IS NULL THEN 'NONE' WHEN wait.waits_for IN ('SITE','SITE_BUSY','SWITCHING') THEN wait.waits_for ELSE 'OTHER' END AS reason
+        FROM pg_catalog.jsonb_to_recordset(v_line) AS wait(run_id uuid, waiting_since timestamptz, owner_ref uuid, legacy_asker_id text, waits_for text)
         LEFT JOIN LATERAL (SELECT reason.recorded_at, reason.reason_id FROM core.run_wait_reason AS reason
           WHERE reason.run_id = wait.run_id AND reason.waits_for = 'PERSON' ORDER BY reason.recorded_at DESC, reason.reason_id DESC LIMIT 1) AS person ON true
         CROSS JOIN LATERAL (SELECT CASE WHEN person.reason_id IS NULL THEN wait.waiting_since ELSE (SELECT pg_catalog.min(reason.evaluated_at)

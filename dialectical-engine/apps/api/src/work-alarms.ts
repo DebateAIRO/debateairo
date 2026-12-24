@@ -22,14 +22,17 @@ export type WorkAlarmSource<W extends WaitingWork = WaitingWork> = Readonly<{
   waiting: (now: Date) => Promise<W>;
   /** Sends the team's email of this level; it throws when no email went out, and is then asked again later. */
   mail?: (level: WorkAlarmLevel, waiting: W, now: Date) => Promise<void>;
+  /** There are no words to say that it is over: the end is still recorded and listed, and no email is sent for it. */
+  noAllClear?: boolean;
 }>;
 /** Keeps each source's own counts typed inside it, so that a list may hold sources of different counts. */
 export type AnyWorkAlarmSource = Readonly<{ kind: WorkAlarmKind; look: (now: Date) => Promise<Readonly<{ waiting: WaitingWork; mail: ((level: WorkAlarmLevel) => Promise<void>) | null }>> }>;
 export function workAlarmSource<W extends WaitingWork>(source: WorkAlarmSource<W>): AnyWorkAlarmSource {
-  const { kind, mail } = source;
+  const { kind, mail, noAllClear = false } = source;
   return Object.freeze({ kind, look: async (now: Date) => {
     const waiting = await source.waiting(now);
-    return { waiting, mail: mail === undefined ? null : (level: WorkAlarmLevel) => mail(level, waiting, now) };
+    // An all clear is owed only while nothing waits, and nothing else is then.
+    return { waiting, mail: mail === undefined || (noAllClear && waiting.items === 0) ? null : (level: WorkAlarmLevel) => mail(level, waiting, now) };
   } });
 }
 
@@ -94,15 +97,14 @@ export class WorkAlarms {
 
 /** The debates and digs in line, as the emails say them. */
 export type WaitingDebates = WaitingWork & Readonly<{ debates: number; digs: number; people: number }>;
-/** The count of what waits for busy AIs, in the shape the counts of each minute take it too. */
-export type WaitingForAisCount = Readonly<{ debates: number; digs: number; people: number; oldest_seconds: number | null }>;
+/** `usual`: every one of them waits because the site's day is used up or all its places are taken, and for no other reason of the site's. */
+export type HeldBySite = WaitingDebates & Readonly<{ usual: boolean }>;
 
-const NOTHING: WaitingDebates = Object.freeze({ items: 0, oldestSince: null, runId: null, debates: 0, digs: 0, people: 0 });
+const NOTHING: HeldBySite = Object.freeze({ items: 0, oldestSince: null, runId: null, debates: 0, digs: 0, people: 0, usual: true });
 
 /**
- * The waiting line's two sources.
- *   DEBATES_WAITING       waits for busy AIs: the runs the line itself marks so (reason AIS), or, once it is handed in, the count of the code
- *                         that puts debates back in line for them. That count wins, because such a run can read PERSON in the line.
+ * The waiting line's two sources, both from the database's one count of the line.
+ *   DEBATES_WAITING       waits for busy AIs (AIS), as the line itself counts them; none before the step that lets a debate wait for them.
  *   DEBATES_HELD_BY_SITE  waits for the site itself: its day is used up or the line ahead (SITE), every place is taken (SITE_BUSY),
  *                         another release takes over (SWITCHING), or nobody has written why (NONE).
  * A debate that waits for its own person's quota or places (PERSON) is no alarm: the line leaves it out. Both count a wait from when it began
@@ -110,23 +112,19 @@ const NOTHING: WaitingDebates = Object.freeze({ items: 0, oldestSince: null, run
  */
 export function waitingLineSources(input: Readonly<{
   readLine: (now: Date) => Promise<readonly WaitingLineCount[]>;
-  waitingForAis?: (now: Date) => Promise<WaitingForAisCount>;
   mailForAis?: WorkAlarmSource<WaitingDebates>["mail"];
-  mailForSite?: WorkAlarmSource<WaitingDebates>["mail"];
+  /** Has no words for the all clear, so none is asked of it. */
+  mailForSite?: WorkAlarmSource<HeldBySite>["mail"];
 }>): readonly AnyWorkAlarmSource[] {
-  const { waitingForAis, mailForAis, mailForSite } = input;
-  const counted = async (now: Date, forAis: boolean): Promise<WaitingDebates> =>
-    (await input.readLine(now)).filter((row) => (row.reason === "AIS") === forAis).reduce<WaitingDebates>((sum, row) => {
+  const counted = async (now: Date, forAis: boolean): Promise<HeldBySite> =>
+    (await input.readLine(now)).filter((row) => (row.reason === "AIS") === forAis).reduce<HeldBySite>((sum, row) => {
       const older = sum.oldestSince === null || row.oldestSince < sum.oldestSince;
       return { items: sum.items + row.debates + row.digs, debates: sum.debates + row.debates, digs: sum.digs + row.digs, people: sum.people + row.people,
-        oldestSince: older ? row.oldestSince : sum.oldestSince, runId: older ? row.runId : sum.runId };
+        oldestSince: older ? row.oldestSince : sum.oldestSince, runId: older ? row.runId : sum.runId, usual: sum.usual && (row.reason === "SITE" || row.reason === "SITE_BUSY") };
     }, NOTHING);
-  const forAis = waitingForAis === undefined ? (now: Date) => counted(now, true) : async (now: Date): Promise<WaitingDebates> => {
-    const { debates, digs, people, oldest_seconds: seconds } = await waitingForAis(now);
-    return debates + digs === 0 ? NOTHING : { items: debates + digs, debates, digs, people, runId: null, oldestSince: new Date(now.getTime() - (seconds ?? 0) * 1000) };
-  };
+  const { mailForAis, mailForSite } = input;
   return Object.freeze([
-    workAlarmSource({ kind: "DEBATES_WAITING", waiting: forAis, ...(mailForAis === undefined ? {} : { mail: mailForAis }) }),
-    workAlarmSource({ kind: "DEBATES_HELD_BY_SITE", waiting: (now) => counted(now, false), ...(mailForSite === undefined ? {} : { mail: mailForSite }) })
+    workAlarmSource<WaitingDebates>({ kind: "DEBATES_WAITING", waiting: (now) => counted(now, true), ...(mailForAis === undefined ? {} : { mail: mailForAis }) }),
+    workAlarmSource<HeldBySite>({ kind: "DEBATES_HELD_BY_SITE", waiting: (now) => counted(now, false), noAllClear: true, ...(mailForSite === undefined ? {} : { mail: mailForSite }) })
   ]);
 }

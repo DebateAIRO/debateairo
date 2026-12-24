@@ -707,7 +707,7 @@
   "staff.failedTaskDoor.fact.parse": "Read as",
   "staff.failedTaskDoor.close": "Close",
   "staff.teamAlarms.title": "Team alarms",
-  "staff.teamAlarms.hint": "Times one of our own checks let paid work go on in a softer way. Codes and ids only.",
+  "staff.teamAlarms.hint": "Times one of our own checks let paid work go on in a softer way, or work waited too long. Codes and ids only.",
   "staff.teamAlarms.empty": "No alarms in the last {days} days.",
   "staff.teamAlarms.emptyToday": "No alarms today.",
   "staff.teamAlarms.counted": "{count} more {alarm} alarms that day were counted, not listed.",
