@@ -162,6 +162,17 @@ describe("a dig on a card under a public debate's main question", () => {
       expect(await of(["w", "o:0", "o:1", "o:2"], true)).toEqual({ kind: "MALFORMED", reason: "FREE_PICKS_OVER" });
     });
 
+    it("an open point's own name among them, which only the server ever makes: no card of theirs, so refused before a card is read or a check is bought", async () => {
+      const words = "The two paths disagree on the rise: 12 or 18 hours.";
+      const page = { ...PAGE, end_game: publicEndGame({ open: [{ text: words, mark: "STILL_OPEN", would_change: null }] }) } as PublicDebate;
+      const place = publicOpenPointPlaceOf(words);
+      const { ports, asked } = portsOf(page);
+      for (const places of [["w", place], [place, "o:0"]]) {
+        expect(await admitPublicDig({ parent: parentAt(places), free: false }, { ...ports, linkedCards: true }), places.join()).toEqual({ kind: "NEEDS_A_PATH" });
+      }
+      expect(asked).toEqual([]);
+    });
+
     it("are refused as before where the site does not offer linking, and no card's state is read; the site's own switch offers it", async () => {
       const { ports, asked } = portsOf(PAGE);
       expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, { ...ports, linkedCards: false })).toEqual({ kind: "NEEDS_A_PATH" });

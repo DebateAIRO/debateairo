@@ -999,8 +999,9 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
 
   async function admitLinkedCards(): Promise<PublicDigAdmission> {
     const named = new Set(parent.places);
-    // Several places of which one is no card, a pick on a card the dig does not name, or a dig under a contribution: no one path to add.
-    if (named.size < 2 || parent.dig_ref !== undefined || ![...places].every((one) => named.has(one) && publicAddedPathRefOf(one) !== null)) {
+    // Several places of which one is no card (an open point's own name is none, as above), a pick on a card the dig does not name, or a dig
+    // under a contribution: no one path to add.
+    if (named.size < 2 || parent.dig_ref !== undefined || ![...places].every((one) => named.has(one) && !PUBLIC_OPEN_POINT_PLACE.test(one) && publicAddedPathRefOf(one) !== null)) {
       return Object.freeze({ kind: "NEEDS_A_PATH" });
     }
     if (named.size > LINKED_PUBLIC_CARDS_MAX) return Object.freeze({ kind: "NEEDS_A_PATH" });
