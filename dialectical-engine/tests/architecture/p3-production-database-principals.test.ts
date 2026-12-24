@@ -2685,6 +2685,15 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_data_export_worker",
   "source": "migrations/0297_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid)"]
+},
+// 0298: the team's alarms about work that waits too long, on the cross-account marker (the API's system login); the two tables are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0298_waiting_alarms.sql",
+  "grants": ["EXECUTE ON FUNCTION core.work_alarm_look(text,timestamptz,integer,timestamptz,uuid,interval,interval,interval,interval)",
+    "EXECUTE ON FUNCTION core.claim_work_alarm_notice(text,timestamptz)",
+    "EXECUTE ON FUNCTION core.settle_work_alarm_notice(uuid,timestamptz,boolean)",
+    "EXECUTE ON FUNCTION core.read_waiting_line_counts(timestamptz)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4742,6 +4751,20 @@ it("discloses exactly 0297's grants and takes none back: the cards' hold, join a
     "GRANT EXECUTE ON FUNCTION identity.read_public_cards(uuid) TO debateai_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid) TO debateai_billing_runtime;"]);
   expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0298's grants and takes none back: the alarms' four functions to the cross-account marker alone, no table to any login", async () => {
+  const SOURCE = "migrations/0298_waiting_alarms.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toHaveLength(4);
+  expect([...sql.matchAll(/^\s*GRANT\b/gmu)]).toHaveLength(4);
+  expect(actual.every((statement) => /^GRANT EXECUTE ON FUNCTION .+ TO debateai_rls_all_accounts;$/u.test(statement))).toBe(true);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

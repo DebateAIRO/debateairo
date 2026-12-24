@@ -37,7 +37,8 @@ export const ONE_COMPANY_WORDS = Object.freeze({
   until: (reset: string): string => `have to wait until ${reset}, when the limit starts again, or start with one company`
 });
 
-export type RightNowMail = Readonly<{ kind: RightNowMailKind; subject: string; headline: string; blocks: readonly NoticeBlock[] }>;
+export type RightNowWords = Readonly<{ subject: string; headline: string; blocks: readonly NoticeBlock[] }>;
+export type RightNowMail = RightNowWords & Readonly<{ kind: RightNowMailKind }>;
 
 export type AlarmCompany = Readonly<{
   name: string;
@@ -416,6 +417,32 @@ export function allClearMail(facts: AlarmFacts, publicAppUrl: string): RightNowM
   };
 }
 
+/**
+ * The email about debates and digs that our own site makes wait, at ten minutes, at an hour and each further day. `usual`: all of them wait
+ * because the day's limit is reached or every place is taken; for any other reason of the site's the mail does not name a cause.
+ */
+export function heldBySiteMail(waiting: AlarmFacts["waiting"], usual: boolean, publicAppUrl: string): RightNowWords {
+  const total = waiting.debates + waiting.digs, one = total === 1;
+  const kinds = list([...(waiting.debates > 0 ? [many(waiting.debates, "debate")] : []), ...(waiting.digs > 0 ? [many(waiting.digs, "dig")] : [])]);
+  const title = `${total} waiting: held by our own site`;
+  return { subject: title, headline: title, blocks: [
+    paragraph({ bold: kinds }, ` ${one ? "is" : "are"} waiting, from ${many(waiting.people, "person", "people")}.`,
+      ...(waiting.oldestMinutes === null ? [] : [" The oldest has waited ", { bold: lasting(waiting.oldestMinutes) }, "."]),
+      ` ${one ? "It does" : "They do"} not wait for AIs: our own site holds ${one ? "it" : "them"}${usual ? ", because its limit for the day is reached or all its places are taken" : ""}.`),
+    button(publicAppUrl)
+  ] };
+}
+
+/** The one email when our own site holds nothing any more. The length is between the two times as they are shown. */
+export function nothingHeldMail(line: Readonly<{ from: Date; to: Date; most: number }>, now: Date, publicAppUrl: string): RightNowWords {
+  const minuteOf = (at: Date): number => Math.floor(at.getTime() / MINUTE);
+  const title = "All clear: nothing is held by our own site any more";
+  return { subject: title, headline: title, blocks: [
+    paragraph(`No debate and no dig is held by our own site now. The line lasted ${lasting(Math.max(1, minuteOf(line.to) - minuteOf(line.from)))}, from ${moment(line.from, now)} to ${moment(line.to, now)}. At most ${line.most} waited at once.`),
+    button(publicAppUrl)
+  ] };
+}
+
 /** The early email: a company's gate has used 80% of its limit for the day. */
 export function earlyLimitMail(facts: AlarmFacts, company: GateName, publicAppUrl: string): RightNowMail {
   const own = facts.companies.find((candidate) => candidate.company === company);
@@ -471,7 +498,7 @@ export function earlyLimitMail(facts: AlarmFacts, company: GateName, publicAppUr
 }
 
 /** Hands one of these mails to the site's own mail program, for the team's mailbox. */
-export async function sendRightNowMail(channel: Pick<TemplatedMailChannel, "sendTemplated">, to: string, mail: RightNowMail): Promise<void> {
+export async function sendRightNowMail(channel: Pick<TemplatedMailChannel, "sendTemplated">, to: string, mail: RightNowWords): Promise<void> {
   await channel.sendTemplated({ to, templateId: "AI_LINE_NOTICE", locale: "en", messageId: randomUUID(),
     params: { subject: mail.subject, headline: mail.headline, body: JSON.stringify(mail.blocks) } });
 }

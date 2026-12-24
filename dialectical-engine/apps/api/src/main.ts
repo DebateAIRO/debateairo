@@ -124,6 +124,7 @@ import { RightNowWriter, gateOfEveryRef, rightNowGateReadsOf, rightNowLineUpOf }
 import { createTeamAlarmRowWriter, decryptLeasedContentForRun, PostgresFailedTaskDoorRepository, PostgresTeamAlarmsStaffRepository, prepareLeasedContentEncryptionForRun } from "@debateai/db";
 import { PostgresAiCostRepository, PostgresAiProblemsRepository, PostgresGateReopenRepository, PostgresToolsUnlockRepository, PostgresFailedDigStepsRepository, PostgresPublicFlagRepository, PostgresPublicReviewRepository, PostgresTeamLimitRepository, PostgresPreviewBuyerRepository, PostgresRecoveryPermitRepository, PostgresRecoveryPermitStaffRepository, AcceptanceRepository, AccountErasureCoordinator, API_DATABASE_POOLS, BillingJobQueries, BillingRepository, assertAccountErasureDatabaseRole, assertContentProvisionDatabaseRole, assertPublicationCleanupDatabaseRole, assertPublicationDatabaseRoleSeparation, assertSupportDatabaseRole, assertSupportKeyCoverage, configureContentEncryption, createPool, createSupportControlPlanePool, EntitlementRepository, PostgresInternalAllowanceRepository, PostgresAccountErasureRepository, PostgresAuthenticationRiskSignalRepository, PostgresEmailChangeRepository, PostgresIdentityRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository, PostgresRecoveryStartRepository, PostgresSessionRepository, PostgresStaffPrerequisiteProducer, PostgresStaffRepository, PostgresSupportShredRepository, PrivateRunErasureCoordinator, ProviderProbeRepository, RunWaitRepository, ServeDisclosureRepository, PostgresThreatReportRepository, SynthesisCheckErasureCoordinator, PostgresSynthesisCheckErasureRepository, PostgresCheckDeletedPublicPageRepository } from "@debateai/db";
 import { recordSpendWaiver } from "@debateai/db";
+import { PostgresWorkAlarmRepository } from "@debateai/db";
 import { crossAccount, crossAccountPool, outsideRequestScope, setCrossAccountTarget } from "@debateai/db";
 import { PostgresRegistrationCountryReader } from "@debateai/db";
 import { PostgresPublicDebateUpvoteRepository } from "@debateai/db";
@@ -299,6 +300,9 @@ import { assertPreviewAsksOpenBoot, previewAsksOpenBootLine, previewListedBuyers
 import { installStartupResourceOwner } from "./startup-resource-owner.js";
 import { PostgresAskAdmissionGate, PostgresReleaseStateReader, ReleaseWatcher, settingsVersionPassed, siteCapBootLine } from "./release-state.js";
 import { gatedInterval, gatedTrigger } from "./release-loops.js";
+import { WorkAlarms, waitingLineSources } from "./work-alarms.js";
+import { alarmMailForAis, alarmMailForSite } from "./work-alarm-mail.js";
+import { nextBucharestMidnight } from "./preview-budget-estimate.js";
 import { PostgresEvaluatorDevMenuRepository } from "@debateai/evaluator";
 import { RecoveryStartService } from "./recovery.js";
 import {
@@ -2857,6 +2861,20 @@ const rightNowWriter = rightNowGates === undefined || rightNowLineUp === undefin
 const triggerRightNow = createSingleFlightErasureReconciler(async () => { await rightNowWriter?.pass(); }, () => console.error("[RIGHT_NOW_COUNTS_PENDING]"));
 let rightNowLoop: Readonly<{ stop(): void }> | undefined;
 api.addHook("onClose", async () => rightNowLoop?.stop());
+// The team hears of work that waits too long (0298, ./work-alarms.ts): one look at each source, every whole minute while this release is
+// current, on the pool outside any request (the system login). It reads counts, asks no AI and changes nothing that waits.
+const alarmMailbox = environment.LATE_WORK_NOTICE_TO === undefined ? undefined : { channel: failedTaskMail, to: environment.LATE_WORK_NOTICE_TO, publicAppUrl: environment.PUBLIC_APP_URL };
+const mailForAis = rightNowLineUp === undefined || alarmMailbox === undefined ? undefined : alarmMailForAis({
+  ...alarmMailbox, repository: new PostgresRightNowRepository(pool), lineUp: rightNowLineUp, resetsAt: nextBucharestMidnight,
+  notNoted: (error) => console.error(JSON.stringify({ event: "api.right_now.mail_note_failed", diagnostic: apiOperationalErrorDiagnostic(error) }))
+});
+const workAlarmRows = new PostgresWorkAlarmRepository(pool);
+const workAlarms = new WorkAlarms({ repository: workAlarmRows, diagnosticOf: apiOperationalErrorDiagnostic,
+  sources: [...waitingLineSources({ readLine: (now) => workAlarmRows.waitingLine(now), ...(mailForAis === undefined ? {} : { mailForAis }),
+    ...(alarmMailbox === undefined ? {} : { mailForSite: alarmMailForSite(alarmMailbox) }) })] });
+const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error("[WORK_ALARMS_PENDING]"));
+let workAlarmLoop: Readonly<{ stop(): void }> | undefined;
+api.addHook("onClose", async () => workAlarmLoop?.stop());
 // Side-by-side spec §4 (plan C7 review): the release listener unsubscribes FIRST on close. Fastify runs onClose hooks
 // last-in-first-out, so an onClose here would run after every stop below; preClose runs before all of them, so no
 // one-shot pass can start a runtime the hooks below have already stopped.
@@ -2995,6 +3013,7 @@ if (askRoom !== undefined) askWaker = everyWholeMinute(gatedTrigger(releaseWatch
 carryOnLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerCarryOn));
 if (rightNowWriter !== undefined) rightNowLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerRightNow));
 startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));
+workAlarmLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerWorkAlarms));
 // Decision 13: what allowed contributions wrote goes on the public page, and a finished Free debate goes public. Single-flight, gated: rows are claimed by what they already say, so an overlap at a
 // switch copies nothing twice.
 if (publications !== undefined) {

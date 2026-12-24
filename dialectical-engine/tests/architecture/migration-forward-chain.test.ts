@@ -5834,6 +5834,61 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
+  it("chains the team's alarms about work that waits too long 0298 after 0297 as an expand step of two tables and four functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0298_waiting_alarms.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0297_linked_public_cards.sql", "0298_waiting_alarms.sql"]);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/waiting-alarms-forward0298.json")).toString("utf8"))).toEqual({
+      version: "waiting-alarms-forward0298-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: "0297_linked_public_cards.sql", manifestSha256: sha256(await bytesOf("lineage/linked-public-cards-forward0297.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0298_waiting_alarms.sql", sha256: sha256(await bytesOf("0298_waiting_alarms.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/waiting-alarms-forward0298.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierSha256).toBe(previous.verifierSha256);
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    // Two tables and four functions no earlier migration names; it writes its own two tables and nothing else, and drops and alters nothing.
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    const tables = ["core.work_alarm", "core.work_alarm_notice"];
+    const functions = ["core.work_alarm_look", "core.claim_work_alarm_notice", "core.settle_work_alarm_notice", "core.read_waiting_line_counts"];
+    expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+) \(/gmu)].map((match) => match[1])).toEqual(tables);
+    expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1])).toEqual(functions);
+    expect(statements).not.toMatch(/\bCREATE (?:SCHEMA|TRIGGER|POLICY|VIEW)\b|\bDROP\b|\bALTER\b/u);
+    expect(new Set([...statements.matchAll(/\b(?:INSERT INTO|UPDATE|DELETE FROM) ((?:core|identity|billing|staff|ledger|serve)\.[a-z_]+)/gu)].map((match) => match[1]))).toEqual(new Set(tables));
+    for (const name of names.slice(0, at)) {
+      const earlier = (await bytesOf(name)).toString("utf8");
+      for (const added of ["core.work_alarm", ...functions]) expect(earlier, `${name} ${added}`).not.toContain(added);
+    }
+    const loader = await readFile(new URL("migration-forward0298.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0297_linked_public_cards.sql";');
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const heading = "## The team hears of work that waits too long (0298)";
+    const section = readme.slice(readme.indexOf(heading));
+    expect(section.startsWith(heading)).toBe(true);
+    for (const needle of ["0297", "linked-public-cards-forward0297.json", "0298_waiting_alarms.sql", "waiting-alarms-forward0298.json",
+      "packages/db/src/migration-forward0298.ts", "MIGRATION_FORWARD0298_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      ...tables, ...functions, "WAITING_ALARMS_0298_DRIFT", "WAITING_ALARMS_OWNER_UNABLE", "tests/integration/waiting-alarms-0298.test.ts"
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and the team hears of work that waits too long \(0298, below\) the one hundred and seventy-fourth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0298_waiting_alarms.sql") {
+      expect(flat).toContain("(0298, below) the one hundred and seventy-fourth. A step is added");
+      for (const needle of ["(after 0298: 0298, `waiting-alarms-forward0298.json`, and", "0131 to 0298 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
   it("chains a private copy's material by review revision 0266 after 0265 as a drained step that keeps 0130's verifier, declares its two amendments, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);

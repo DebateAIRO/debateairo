@@ -4850,6 +4850,16 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid)"
       ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0298_waiting_alarms.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION core.work_alarm_look(text,timestamptz,integer,timestamptz,uuid,interval,interval,interval,interval)",
+        "EXECUTE ON FUNCTION core.claim_work_alarm_notice(text,timestamptz)",
+        "EXECUTE ON FUNCTION core.settle_work_alarm_notice(uuid,timestamptz,boolean)",
+        "EXECUTE ON FUNCTION core.read_waiting_line_counts(timestamptz)"
+      ]
     }
   ],
   "privilegeRevocations": [
