@@ -83,6 +83,7 @@ it("a dig that waits for its AIs says so on its card, as a dig", async () => {
   await mount();
   expect(host!.querySelector("[data-wait-word]")!.textContent).toBe("Waiting");
   expect(host!.querySelector("[data-wait-for-ais]")!.textContent).toBe(v4["v4.wait.ais.dig.busy"]);
+  expect(host!.textContent).toContain(v4["v4.finishedMail.tick"]);
 });
 
 /** The stops as a person reads them (screen-reader words included). */

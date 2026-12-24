@@ -510,7 +510,7 @@ export type DigView = Readonly<{
    * (the contract's `keeps_failing`: two continues of it failed again), so its panel offers nothing more, only its line and the report.
    */
   keepsFailing?: true;
-  /** Migration 0257: with `keepsFailing`, its person ticked "Email me when it has finished" and the email waits (the contract's `finished_mail`). */
+  /** Migration 0257: with `keepsFailing`, or while it waits for AIs, its person ticked "Email me when it has finished" and the email waits (the contract's `finished_mail`). */
   finishedMail?: true;
   /**
    * Migration 0261: FAILED, and the team ended it (or it ended by itself; the contract's `ended`): it can never go on, so its panel says so

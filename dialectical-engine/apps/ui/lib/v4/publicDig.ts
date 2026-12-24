@@ -152,7 +152,7 @@ export function resetPublicDigs(): void {
 
 export type PublicDigProgress =
   /** Still running (or waiting, or paused): stop 1 open. `wait` is the run's one state word. */
-  | Readonly<{ kind: "RUNNING"; wait: WaitState }>
+  | Readonly<{ kind: "RUNNING"; wait: WaitState; /** While it waits for AIs: whether its person ticked the email. */ finishedMail?: boolean }>
   /** The dig is done; the AI check on it runs: stop 2 open. */
   | Readonly<{ kind: "CHECKING" }>
   /** It changed the public page: the path's text after it (null: the server has not given the new text yet). */
@@ -267,7 +267,7 @@ export async function readPublicDigProgress(childRunId: string, before: string, 
     throw failure;
   }
   if (run.state === "FAILED") return { kind: takenBack(run.terminal_reason) ? "TAKEN_BACK" : "FAILED" };
-  if (run.state !== "SETTLED") return { kind: "RUNNING", wait: waitStateOfRun(run) };
+  if (run.state !== "SETTLED") return { kind: "RUNNING", wait: waitStateOfRun(run), ...(run.waits_for_ais === undefined ? {} : { finishedMail: run.finished_mail === true }) };
   try {
     return progressOfAnswer(await client.readRunAnswer(childRunId), before);
   } catch (failure) {

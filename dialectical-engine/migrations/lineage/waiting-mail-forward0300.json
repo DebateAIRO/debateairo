@@ -1,0 +1,18 @@
+{
+  "version": "waiting-mail-forward0300-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0294_waiting_for_ais.sql",
+    "manifestSha256": "182b00e88b6da20262aaa07b1d3ef6c81f930331f0405b36908fc59a39286c60",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0300_waiting_mail.sql",
+    "sha256": "f43965f124bd51b45dc84d885d1ab88bf8eff0a7c076323ea1fc6c6e3fdb874b"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

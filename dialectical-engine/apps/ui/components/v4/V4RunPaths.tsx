@@ -1,6 +1,7 @@
 "use client";
 
 import { V4CancelWaiting } from "./V4CancelWaiting";
+import { V4FinishedMailTick } from "./V4FinishedMailTick";
 import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import type { ReactNode } from "react";
 import type { CarryOnPart, RunProjection } from "@debateai/contract";
@@ -106,6 +107,8 @@ export function V4RunRoot(props: Readonly<{
           catalog={catalog}
           locale={locale}
         >
+          {run.waits_for_ais !== undefined
+            ? <V4FinishedMailTick runId={run.run_ref} initial={run.finished_mail === true} catalog={catalog} /> : null}
           {run.state === "WAITING" && props.onCancelOutcome !== undefined
             ? <V4CancelWaiting runId={run.run_ref} onOutcome={props.onCancelOutcome} catalog={catalog} /> : null}
         </V4WaitCard>

@@ -2346,6 +2346,8 @@ export interface ApiOptions {
   readonly finishedMail?: Readonly<{
     read(ownerRef: string, runId: string): Promise<boolean>;
     wish(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<"ON" | "OFF" | "NOT_FAILED" | "NOT_OWNED">;
+    /** Migration 0300: the same tick on a debate or dig that waits for AIs. Absent: only a failed one takes it. */
+    wishWaiting?(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<"ON" | "OFF" | "NOT_WAITING" | "NOT_OWNED">;
   }>;
   /**
    * R22 W5-1: the final report over an investigation (./investigation-report.ts): 0136's reports read, 0133's open, close
@@ -7173,6 +7175,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : RunProjectionSchema.parse({ ...run, ...(share === null ? {} : { quota_share_basis_points: share }), ...expectedMember,
           ...(ownWork === null ? {} : { quota_own_work_basis_points: ownWork }) }));
     }
+    if (run.waits_for_ais !== undefined) {
+      // 0300: while it waits for AIs, whether its person ticked the email; nothing when it cannot be read.
+      const mailWaits = ownerRef === undefined || options.finishedMail?.wishWaiting === undefined ? false
+        : await options.finishedMail.read(ownerRef, runId).catch(() => false);
+      return reply.send(expected === null && !mailWaits ? run : RunProjectionSchema.parse({ ...run, ...expectedMember, ...(mailWaits ? { finished_mail: true } : {}) }));
+    }
     // While it runs: what its own work used so far (the scope the expected figure predicts), read afresh, beside what was expected.
     // Read only for a debate that was shown a figure, so a debate asked before the figure was stored costs no more reads than before.
     const soFar = expected === null || ownerRef === undefined || options.runQuotaOwnWork === undefined ? null
@@ -7560,7 +7568,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // Migration 0257: "Email me when it has finished", offered only where Continue no longer is (the FAILED read's `keeps_failing`, the
   // rule ./run-continue.ts shares), ticked or unticked inside the person's own request in the language of the page. Another account's
   // debate is the closed 404; a debate that is not keeping failing now is 409 FINISHED_MAIL_NOT_OFFERED (nothing written); an untick
-  // is always allowed.
+  // is always allowed. Migration 0300: offered too while it waits for AIs, by the database's own look at it.
   api.post<{ Params: { id: string } }>("/v1/runs/:id/finished-mail", credentialRoutePolicy("POST /v1/runs/{id}/finished-mail"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.finishedMail === undefined || options.failedRunContinue === undefined) {
@@ -7568,13 +7576,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     const body = FinishedMailRequestSchema.safeParse(request.body ?? {});
     if (!body.success) return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    const wish = { ownerRef: target.ownerRef, runId: target.runId, mailLocale: catalogLocaleOf(sourceFor(request).mailLocale), on: body.data.on };
+    const waiting = await options.finishedMail.wishWaiting?.(wish) ?? "NOT_WAITING";
+    if (waiting === "ON" || waiting === "OFF") return reply.send(FinishedMailResponseSchema.parse({ on: waiting === "ON" }));
+    if (waiting === "NOT_OWNED") return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     if (body.data.on) {
       const mark = await readFailedRunMark(target, { store: options.failedRunContinue.store,
         ...(options.runHandover === undefined ? {} : { handover: options.runHandover }) });
       if (mark !== "KEEPS_FAILING") return reply.status(409).send({ error: "FINISHED_MAIL_NOT_OFFERED", message: "FINISHED_MAIL_NOT_OFFERED" });
     }
-    const wished = await options.finishedMail.wish({ ownerRef: target.ownerRef, runId: target.runId,
-      mailLocale: catalogLocaleOf(sourceFor(request).mailLocale), on: body.data.on });
+    const wished = await options.finishedMail.wish(wish);
     switch (wished) {
       case "ON": return reply.send(FinishedMailResponseSchema.parse({ on: true }));
       case "OFF": return reply.send(FinishedMailResponseSchema.parse({ on: false }));

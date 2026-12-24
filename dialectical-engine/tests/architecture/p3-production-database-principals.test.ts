@@ -2682,6 +2682,17 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_runtime",
   "source": "migrations/0294_waiting_for_ais.sql",
   "grants": ["EXECUTE ON FUNCTION core.provider_absent_since(text)"]
+},
+// 0300: the email of a debate or dig that waits: the tick on the API's login, the two of its sweep on the system login.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0300_waiting_mail.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.follow_waiting_mails()", "EXECUTE ON FUNCTION identity.claim_unstarted_mails(integer)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0300_waiting_mail.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.wish_waiting_mail(uuid,uuid,text,boolean)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4744,6 +4755,20 @@ it("discloses exactly 0294's grants and takes none back: the writer, the count a
     "GRANT EXECUTE ON FUNCTION identity.read_served_questions(integer) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION identity.take_back_waiting_run(uuid,uuid) TO debateai_billing_runtime;",
     "GRANT SELECT ON core.run_in_line_v TO debateai_billing_runtime;"
+  ]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0300's grants and takes none back: the tick to the API's login, the sweep's two to the system login alone", async () => {
+  const SOURCE = "migrations/0300_waiting_mail.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const actual = [...(await readFile(SOURCE, "utf8")).matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  expect(actual).toEqual(manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort());
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.claim_unstarted_mails(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.follow_waiting_mails() TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.wish_waiting_mail(uuid,uuid,text,boolean) TO debateai_billing_runtime;"
   ]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });

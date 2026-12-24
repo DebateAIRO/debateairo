@@ -2656,7 +2656,8 @@ const api = buildApi({
   runReadyBy: runReadyByOf(new PostgresOwnRunReadyKindSource(pool), new RecentRunsReadyEstimator({ samples: new PostgresExpectedReadySampleSource(pool) })),
   // 0257: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
-    wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
+    wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input),
+    wishWaiting: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wishWaiting(input) },
   // 0293: Cancel on a debate or a dig that waits, inside the person's own request.
   waitingRunCancel: waitingRuns,
   failedRunContinue: {
@@ -2834,6 +2835,9 @@ const failedTaskSweepTimer = startFailedTaskSweeps({
   ends: { repository: new PostgresWaitingReopenRepository(pool) },
   endedMail: new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(pool), users: dekStore, channel: failedTaskMail,
     appUrl: environment.PUBLIC_APP_URL }, "ENDED"),
+  // 0300: the email that a debate or dig its person was waiting for could not start.
+  unstartedMail: new FinishedMailReconciler({ repository: new PostgresFinishedMailSweepRepository(pool), users: dekStore, channel: failedTaskMail,
+    appUrl: environment.PUBLIC_APP_URL }, "NOT_STARTED"),
   ...(environment.LATE_WORK_NOTICE_TO === undefined ? {} : { support: { repository: new PostgresRunFailureMailRepository(pool), mail: failedTaskMail,
     publicAppUrl: environment.PUBLIC_APP_URL, to: environment.LATE_WORK_NOTICE_TO } }),
   retire: new PostgresRunFailureMailRepository(pool)

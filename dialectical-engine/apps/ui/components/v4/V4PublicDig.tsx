@@ -1,6 +1,7 @@
 "use client";
 
 import { V4CancelWaiting } from "./V4CancelWaiting";
+import { V4FinishedMailTick } from "./V4FinishedMailTick";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useId, useState } from "react";
 import type { DigSuggestion } from "@debateai/contract";
@@ -304,6 +305,8 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       {runningWait !== null ? (
         <V4WaitCard variant="inline" dig state={runningWait} startedAt={dig.startedAt} catalog={catalog} locale={locale}>
           <Stops progress={progress} check={check} catalog={catalog} />
+          {progress?.kind === "RUNNING" && progress.finishedMail !== undefined
+            ? <V4FinishedMailTick runId={dig.childRunId} initial={progress.finishedMail} catalog={catalog} /> : null}
           {runningWait.kind === "WAITING" || runningWait.kind === "WAITING_OWN"
             ? <V4CancelWaiting runId={dig.childRunId} onOutcome={read} catalog={catalog} /> : null}
           <p className="sm t2" data-public-dig-result-here="">{t(catalog, "v4.public.digCard.resultShowsHere")}</p>

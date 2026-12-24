@@ -4,7 +4,7 @@ import { exhaustive, teamAlarmLine, type StaffContext } from "@debateai/kernel";
 import type { FailedTaskEndReason, FailedTaskEndResponse, FailedTaskItem, FailedTaskReopenResponse, FailedTasksPage } from "@debateai/contract";
 import { decrypt, type CryptoEnvelope, type ReadableUserDekStore } from "@debateai/crypto";
 import type {
-  FailedRunEnded, FailedRunFacts, FailedRunReopened, FailedTaskListed, FinishedMailClaim, FinishedMailOutcome, PostgresFailedTasksStaffRepository,
+  FailedRunEnded, FailedRunFacts, FailedRunReopened, FailedTaskListed, FinishedMailClaim, FinishedMailOutcome, UnstartedMailClaim, PostgresFailedTasksStaffRepository,
   PostgresFinishedMailSweepRepository, PostgresRunFailureMailRepository, PostgresWaitingReopenRepository, RunFailureMailClaim, SkippedTurnListed
 } from "@debateai/db";
 import { isSingleDeliverableRecipient, type TemplatedMailChannel } from "./mail-channel.js";
@@ -491,8 +491,21 @@ export function finishedMailParams(input: Readonly<{ appUrl: string; debateRunId
   return { debateUrl: new URL(`/debates/${encodeURIComponent(input.debateRunId)}`, input.appUrl).toString(), dig: input.dig ? "true" : "false" };
 }
 
+/** Why a debate or dig that waited could not start, as its email says it: the template's flags by set-up code. Any other code: a problem on our side. */
+const NOT_STARTED_REASONS: Readonly<Partial<Record<RunSetupCode, string>>> = Object.freeze({
+  PLAN_CHANGED: "planEnded", CHOICE_UNAVAILABLE: "choiceGone", FUNDING_ENDED: "fundingEnded",
+  PUBLIC_DIG_UNDER_REVIEW: "underReview", PUBLIC_DIG_NOT_PUBLIC: "notPublic", PUBLIC_DIG_PARENT_GONE: "digGone"
+});
+
+/** Migration 0300: the params of the email that it could not start. */
+export function notStartedMailParams(input: Readonly<{ appUrl: string; debateRunId: string; dig: boolean; code: string }>): Record<string, string> {
+  const why = NOT_STARTED_REASONS[input.code as RunSetupCode];
+  return { ...finishedMailParams(input), ...Object.fromEntries(Object.values(NOT_STARTED_REASONS).map((flag) => [flag, flag === why ? "true" : "false"])) };
+}
+
 export type FinishedMailPorts = Readonly<{
-  repository: Pick<PostgresFinishedMailSweepRepository, "claim" | "read" | "complete"> & Partial<Pick<PostgresFinishedMailSweepRepository, "claimEnded">>;
+  repository: Pick<PostgresFinishedMailSweepRepository, "claim" | "read" | "complete">
+    & Partial<Pick<PostgresFinishedMailSweepRepository, "claimEnded" | "claimUnstarted">>;
   users: Pick<ReadableUserDekStore, "load">;
   channel: Pick<TemplatedMailChannel, "sendTemplated">;
   /** The site's public address (https), the link's origin. */
@@ -506,15 +519,16 @@ export type FinishedMailPorts = Readonly<{
  * language of the page where it was ticked, and settled. A send that fails waits 2, 4, 8 … minutes and is given up after eight tries.
  * A debate that fails again sends nothing: the tick waits. No word of the debate is in the mail. Logs carry fixed codes only.
  * Migration 0261 (`kind` ENDED): the same, for each tick whose debate or dig was ended, with the email that it cannot be continued.
+ * Migration 0300 (`kind` NOT_STARTED): the same, for each tick whose debate or dig was closed while it waited, with why it could not start.
  */
 export class FinishedMailReconciler {
-  constructor(private readonly ports: FinishedMailPorts, private readonly kind: "FINISHED" | "ENDED" = "FINISHED") {}
+  constructor(private readonly ports: FinishedMailPorts, private readonly kind: "FINISHED" | "ENDED" | "NOT_STARTED" = "FINISHED") {}
 
   async reconcile(limit = 10): Promise<number> {
     const log = this.ports.log ?? console.error;
     let sent = 0;
-    const claims = this.kind === "FINISHED" ? await this.ports.repository.claim(limit)
-      : this.ports.repository.claimEnded === undefined ? [] : await this.ports.repository.claimEnded(limit);
+    const claims: readonly (FinishedMailClaim | UnstartedMailClaim)[] = this.kind === "FINISHED" ? await this.ports.repository.claim(limit)
+      : (this.kind === "ENDED" ? await this.ports.repository.claimEnded?.(limit) : await this.ports.repository.claimUnstarted?.(limit)) ?? [];
     for (const claim of claims) {
       let outcome: FinishedMailOutcome;
       try { outcome = await this.send(claim); } catch { outcome = "RETRY"; }
@@ -527,7 +541,7 @@ export class FinishedMailReconciler {
     return sent;
   }
 
-  private async send(claim: FinishedMailClaim): Promise<FinishedMailOutcome> {
+  private async send(claim: FinishedMailClaim | UnstartedMailClaim): Promise<FinishedMailOutcome> {
     const wish = await this.ports.repository.read(claim);
     if (wish === null) return "DROPPED";
     let dek: Buffer | undefined, plain: Buffer | undefined;
@@ -536,10 +550,10 @@ export class FinishedMailReconciler {
       plain = decrypt(dek, wish.emailCiphertext as CryptoEnvelope, ["identity", "user.email_ciphertext", wish.userId, "run:none", wish.userId, `user-dek:${wish.userId}`, "1"]);
       const recipient = plain.toString("utf8");
       if (!isSingleDeliverableRecipient(recipient)) return "DROPPED";
-      await this.ports.channel.sendTemplated({
-        to: recipient, templateId: this.kind === "FINISHED" ? "RUN_FINISHED" : "RUN_ENDED", locale: wish.mailLocale, messageId: claim.wishId,
-        params: finishedMailParams({ appUrl: this.ports.appUrl, debateRunId: wish.debateRunId, dig: wish.dig })
-      });
+      const about = { appUrl: this.ports.appUrl, debateRunId: wish.debateRunId, dig: wish.dig };
+      await this.ports.channel.sendTemplated({ to: recipient, locale: wish.mailLocale, messageId: claim.wishId,
+        ...("code" in claim ? { templateId: "RUN_NOT_STARTED" as const, params: notStartedMailParams({ ...about, dig: claim.isDig, code: claim.code }) }
+          : { templateId: this.kind === "FINISHED" ? "RUN_FINISHED" as const : "RUN_ENDED" as const, params: finishedMailParams(about) }) });
       return "SENT";
     } finally {
       plain?.fill(0);
@@ -561,6 +575,11 @@ export type FailedTaskSweepInputs = Readonly<{
   ends?: Parameters<typeof endWaitingRuns>[0];
   /** 0261: the email that it cannot be continued (a FinishedMailReconciler of kind ENDED); absent, none is sent. */
   endedMail?: FinishedMailReconciler;
+  /**
+   * 0300: the email that it could not start (kind NOT_STARTED); absent, none is sent. Before the finished email, for it takes the ticks along with
+   * the debates that were admitted again.
+   */
+  unstartedMail?: FinishedMailReconciler;
   /** The support email; absent without a support mailbox (LATE_WORK_NOTICE_TO): nothing is sent, the team page still lists the failure. */
   support?: Parameters<typeof drainRunFailureMail>[0];
   retire: Pick<PostgresRunFailureMailRepository, "retire">;
@@ -574,6 +593,7 @@ export type FailedTaskSweepInputs = Readonly<{
 export async function sweepFailedTasksOnce(inputs: FailedTaskSweepInputs, pass: number): Promise<void> {
   await drainWaitingReopens(inputs.waiting).catch(() => { console.error("[FAILED_RUN_REOPEN_SWEEP_FAILED]"); });
   if (inputs.ends !== undefined) await endWaitingRuns(inputs.ends).catch(() => { console.error("[FAILED_RUN_END_SWEEP_FAILED]"); });
+  if (inputs.unstartedMail !== undefined) await inputs.unstartedMail.reconcile().catch(() => { console.error("[NOT_STARTED_MAIL_SWEEP_FAILED]"); });
   await inputs.finished.reconcile().catch(() => { console.error("[FINISHED_MAIL_SWEEP_FAILED]"); });
   if (inputs.endedMail !== undefined) await inputs.endedMail.reconcile().catch(() => { console.error("[ENDED_MAIL_SWEEP_FAILED]"); });
   if (inputs.support !== undefined) await drainRunFailureMail(inputs.support).catch(() => { console.error("[RUN_FAILURE_MAIL_SWEEP_FAILED]"); });

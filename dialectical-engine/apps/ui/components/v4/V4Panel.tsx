@@ -1,6 +1,7 @@
 "use client";
 
 import { V4CancelWaiting } from "./V4CancelWaiting";
+import { V4FinishedMailTick } from "./V4FinishedMailTick";
 import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -1630,6 +1631,8 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
             </span>
           </p>
         )}
+        {dig.waitsForAis !== undefined
+          ? <V4FinishedMailTick key={`mail-${dig.link.childRunId}`} runId={dig.link.childRunId} initial={dig.finishedMail === true} catalog={panel.catalog} /> : null}
         {pause === null && dig.state === "WAITING" && panel.onDigCancelOutcome !== undefined
           ? <V4CancelWaiting key={dig.link.childRunId} runId={dig.link.childRunId} catalog={panel.catalog}
             onOutcome={(outcome) => panel.onDigCancelOutcome?.(dig.link.childRunId, outcome)} />

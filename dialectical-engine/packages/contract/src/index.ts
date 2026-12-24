@@ -1245,7 +1245,8 @@ export const RunProjectionSchema = z.object({
   // continuable but two continues of it already failed again, so Continue is no longer offered and the page says it keeps failing. Never
   // beside `continuable`; absent for any other reason it cannot continue.
   keeps_failing: z.literal(true).optional(),
-  // Migration 0257, last: with `keeps_failing` only, true when its person ticked "Email me when it has finished" and the email waits.
+  // Migration 0257, last: with `keeps_failing`, or while it waits for AIs (0300), true when its person ticked "Email me when it has finished"
+  // and the email waits.
   finished_mail: z.literal(true).optional(),
   // Migration 0261, last: true when the team ended this FAILED debate or dig (or it ended by itself): it can never go on, and the site took
   // over its AI calls. Never beside `continuable`, `keeps_failing` or `finished_mail`.
@@ -1299,8 +1300,8 @@ export const RunProjectionSchema = z.object({
   if (run.continuable !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", path: ["continuable"], message: "only a failed debate continues where it stopped" });
   }
-  if (run.finished_mail !== undefined && run.keeps_failing === undefined) {
-    context.addIssue({ code: "custom", path: ["finished_mail"], message: "only a debate that keeps failing has the email tick" });
+  if (run.finished_mail !== undefined && run.keeps_failing === undefined && run.waits_for_ais === undefined) {
+    context.addIssue({ code: "custom", path: ["finished_mail"], message: "only a debate that keeps failing or waits for AIs has the email tick" });
   }
   if (run.ended !== undefined && (run.state !== "FAILED" || run.continuable !== undefined || run.keeps_failing !== undefined
     || run.finished_mail !== undefined)) {
