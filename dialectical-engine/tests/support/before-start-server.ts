@@ -98,8 +98,13 @@ function countingGates(): StandInGates & Readonly<{ counts: Record<Provider, num
 }
 
 export const CLARIFY_WHEN = "Until when?";
+export const CLARIFY_OUTCOME = "What should the answer give you?";
 
 export async function beforeStartServer(options: Readonly<{
+  /** The clarifying AI also writes the outcome question (CLARIFY_OUTCOME), asked under the real sealed instruction. */
+  outcome?: boolean;
+  /** The clarifying calls one person may make (made up; ample when not given). */
+  clarifyLimits?: Readonly<{ perHour: number; perDay: number }>;
   /** false: a server from before the kept copy was finished by itself. */
   finishesKept?: boolean; identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
@@ -121,6 +126,7 @@ export async function beforeStartServer(options: Readonly<{
   const standIns = countingGates();
   const gates = options.gates ?? standIns;
   let unanswered = 0;
+  let clarifyCharged = 0;
   const answered = (kind: AiKind): Promise<void> => {
     const waiting = held.get(kind);
     return waiting === undefined ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve); });
@@ -163,10 +169,10 @@ export async function beforeStartServer(options: Readonly<{
     questionCheck: { check: async () => ({ outcome: "PASS" as const }) } });
   let running = fresh();
   /** One step for the API, over whichever process answers now. */
-  const step: ReturnType<typeof fresh> = { route: running.route, lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
+  const step: ReturnType<typeof fresh> = { route: running.route, check: (...given) => running.check(...given), lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
     combine: (...given) => running.combine(...given), resume: (...given) => running.resume(...given), copyMade: (...given) => { running.copyMade(...given); },
     fit: (...given) => running.fit(...given), asks: (...given) => running.asks(...given) };
-  const freshClarify = () => createAskClarify({ limits: { perHour: 50, perDay: 100 },
+  const freshClarify = () => createAskClarify({ limits: options.clarifyLimits ?? { perHour: 50, perDay: 100 },
     transportFor: (onUsage) => async ({ packet }) => {
       if (outOfReach.has("CLARIFY") || outOfReach.has("anthropic")) {
         unanswered += 1;
@@ -178,9 +184,12 @@ export async function beforeStartServer(options: Readonly<{
       await gates.sent("anthropic", HAIKU, true);
       await onUsage({ inputTokens: 100, outputTokens: 50, projected: false });
       return JSON.stringify({ questions: [{ text: CLARIFY_WHEN, answers: ["Up to 2030", "Up to 2050"] }],
-        purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] } });
+        purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] },
+        ...(options.outcome === true ? { outcome: { text: CLARIFY_OUTCOME, answers: ["A complete plan", "A judgement with its reasons"],
+          sentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."],
+          briefs: ["The plan names every step, in order.", null] } } : {}) });
     },
-    reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined, sealed: [] });
+    reserve: async () => undefined, record: async () => { clarifyCharged += 1; }, clock: () => new Date(), report: () => undefined, ...(options.outcome === true ? {} : { sealed: [] }) });
   let clarifying = freshClarify();
   const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
   const { digs } = options;
@@ -294,6 +303,8 @@ export async function beforeStartServer(options: Readonly<{
     /** The count of each stand-in gate: calls that never reached its vendor, with no answer in between. */
     counts: standIns.counts,
     owners, opens, account, outOfReach, unanswered: (): number => unanswered, maria, key, store, keys, step, service, api, reports, fetchAs,
+    /** The clarifying calls that were charged to a person. */
+    clarifyCharged: (): number => clarifyCharged,
     /** How many times an AI was asked, of one kind or of all. */
     asked: (kind?: AiKind): number => asked.filter((one) => kind === undefined || one.kind === kind).length,
     /** What the AIs of one kind were given to read, all of them together. */

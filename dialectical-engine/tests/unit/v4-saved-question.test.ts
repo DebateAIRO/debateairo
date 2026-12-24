@@ -13,7 +13,7 @@ import {
 } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { keptOfSaved, SAVE_PAUSE_MS, savedDocOf, withUndoTrimmed } from "../../apps/ui/lib/v4/savedQuestion.js";
-import { startKeptOf, type V4StartKept, type V4StartReading, type V4StartWritten } from "../../apps/ui/lib/v4/startKept.js";
+import { startKeptOf, type V4StartKept, type V4StartListsFor, type V4StartReading, type V4StartWritten } from "../../apps/ui/lib/v4/startKept.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 /*
@@ -55,7 +55,7 @@ function keptOf(plan: PathPlan = shapedPlan(), over: Partial<V4StartKept> = {}):
 function readingOf(over: Partial<V4StartReading> = {}): V4StartReading {
   return {
     check: { ref: "chk.sig" }, menu: signedMenu(NUCLEAR_MENU), lateLists: [signedList(3)], end: "READY", checkedLine: Q,
-    readingLevel: "background", language: { code: "en", name: "English" }, seats: 4, ...over
+    readingLevel: "background", language: { code: "en", name: "English" }, seats: 4, listsAsked: true, listsFor: null, ...over
   };
 }
 
@@ -266,5 +266,43 @@ describe("withUndoTrimmed (saved-questions spec §3.14: the oldest Undo steps go
     const rest = { ...REST, box: { text: "y".repeat(PAGE_MAX), placed: [] } };
     expect(withUndoTrimmed(base, PAGE_MAX, rest)).toBeNull();
     expect(withUndoTrimmed({ ...base, undo: [bigStep("CHANGE", 1_000, base)] }, PAGE_MAX, rest)).toBeNull();
+  });
+});
+
+describe("the material the lists were asked for (intent first, Task 7 review)", () => {
+  const ANSWER = { question: "Until when?", answer: "Up to 2050." };
+
+  it("a page that went right after its press had saved neither: what the server kept of that reading says the lists were asked, and for what", () => {
+    const pressed = keptOf(pathPlanFromMenu(NUCLEAR_MENU, 5, false), { menu: null, lateLists: [], end: "LEFT_EARLY", listsAsked: false, listsFor: null });
+    const saved = savedDocOf({ kept: { ...pressed, plan: { ...pressed.plan, paths: [], more: [] } }, reading: readingOf({ menu: null, lateLists: [], end: "LEFT_EARLY", listsAsked: false }) });
+    expect(keptOfSaved(saved)).toMatchObject({ listsAsked: false });
+    const askedFor = { line: Q, answers: [ANSWER] };
+    const unfinished = { angles: [], lists_ended: false, at: "2026-12-23T10:00:00.000Z" };
+    const kept: SavedQuestionDoc = { ...saved, reading: { ...saved.reading, late_lists: [signedList(1)], unfinished, asked_for: askedFor } };
+    expect(SavedQuestionDocSchema.safeParse(kept).success).toBe(true);
+    expect(keptOfSaved(kept)).toMatchObject({ listsAsked: true, listsFor: askedFor, menu: null });
+    // The paths came since, with no page there.
+    const landed: SavedQuestionDoc = { ...saved, reading: { ...saved.reading, menu: signedMenu(NUCLEAR_MENU), asked_for: askedFor } };
+    expect(SavedQuestionDocSchema.safeParse(landed).success).toBe(true);
+    expect(keptOfSaved(landed)).toMatchObject({ listsAsked: true, listsFor: askedFor });
+  });
+
+  it("a kept step 2 with whole material opens as asked, with it", () => {
+    const back = startKeptOf(keptOf(shapedPlan(), { listsAsked: true, listsFor: { line: Q, answers: [ANSWER] } }))!;
+    expect(back.listsAsked).toBe(true);
+    expect(back.listsFor).toEqual({ line: Q, answers: [ANSWER] });
+    expect(back.menu).not.toBeNull();
+  });
+
+  it("damaged answers in it: the step 2 opens as not asked yet (so the button asks again), with no menu or lists of that material", () => {
+    for (const answers of [[{ question: "Until when?" }], [{ ...ANSWER, brief: "A brief with no result." }], [null], [{ ...ANSWER, extra: 1 }]]) {
+      const back = startKeptOf(keptOf(shapedPlan(), { listsAsked: true, listsFor: { line: Q, answers } as unknown as V4StartListsFor }));
+      expect(back).not.toBeNull();
+      expect(back!.listsAsked).toBe(false);
+      expect(back!.listsFor).toBeNull();
+      expect(back!.menu).toBeNull();
+      expect(back!.lateLists).toEqual([]);
+      expect(back!.end).toBe("LEFT_EARLY");
+    }
   });
 });

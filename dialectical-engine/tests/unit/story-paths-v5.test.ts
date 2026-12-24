@@ -4,10 +4,11 @@
 // from version 5's words and forms), one `short.paths` entry per path in the person's order, node refs from the points only, a
 // material that keeps its shared fields first and fits the 100,000-token line by bytes and by the real count, and one fence
 // for every round of one story. Without paths the story is today's, byte for byte. All data is made up.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { PathOutcome, StoryBody, StoryFate, TrustWord } from "@debateai/contract";
+import type { EndGame, PathOutcome, StoryBody, StoryFate, TrustWord } from "@debateai/contract";
 import type { Pool } from "@debateai/db";
 import {
   READER_SENTENCE_STORY_CHECKER, READER_SENTENCE_WRITING, TEAM_ALARM_KIND, TEXT_NOT_IN_QUESTION_LANGUAGE, TypedDomainError, WEB_WRITER_SENTENCES, questionLanguageFromRun,
@@ -24,7 +25,7 @@ import {
   PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, STORYTELLER_V4_CONTRACT_ID, STORY_CHECKER_V4_CONTRACT_ID, STORY_NOT_CHECKED_RESERVATION, STORY_SERVED_NOT_CHECKED,
   STORY_PATHS_CHECK_CRITERIA, STORY_PATHS_CHECK_V5_ANSWER_FORM, STORY_PATHS_ISSUES, STORY_PATHS_LADDER,
   STORY_PATHS_INPUT_OVER_LIMIT, STORY_PATHS_LIMITS, STORY_PATHS_V5_ANSWER_FORM, StoryPathsCheckVerdictSchema, StoryWriter, loadStoryPack,
-  resolveStoryPackDir, storyLengthField, storyPathsGuard, storyPathsIssues, storyPathsMaterial, storyPathsPointsOf, type StoryNodeEnrichment,
+  endGameText, resolveStoryPackDir, storyLengthField, storyPathsGuard, storyPathsIssues, storyPathsMaterial, storyPathsPointsOf, storyPathsStoryIndex, type StoryNodeEnrichment,
   type StoryPathsInput,
   type StoryPathsMaterialInput, type StoryRecordInput, type StorySnapshotNode, type StoryWriteInput, type StoryWriterDependencies
 } from "@debateai/story";
@@ -38,7 +39,7 @@ import {
 import { toChartsPromptMaterial } from "../../packages/story/src/material.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import { closingRandomBytes } from "../../apps/runner/src/investigation-close.js";
-import { buildStoryRunSnapshot, storyPathsPointsOfRun, type StorySnapshotSource } from "../../apps/runner/src/story-snapshot.js";
+import { buildStoryRunSnapshot, storyPathsInputOf, storyPathsPointsOfRun, type StorySnapshotSource } from "../../apps/runner/src/story-snapshot.js";
 import { fitStoryPathsToTokenLine } from "../../apps/runner/src/token-line.js";
 
 const PACK = loadStoryPack(resolveStoryPackDir({ env: {}, moduleUrl: import.meta.url }));
@@ -241,8 +242,10 @@ describe("the two contracts", () => {
     const sealed = engineSealedContracts().map((contract) => contract.contractId);
     for (const contract of PATH_STORY_ASKED) expect(sealed, contract.contractId).toContain(contract.contractId);
     expect(sealed).toContain("story.paths.v6");
-    // The report's graphics and the report's story v4 follow it, last.
-    expect(sealed.slice(-3)).toEqual(["story.paths.v7", "report.graphic.v1", "report.story.v4"]);
+    // The report's graphics and the report's story v4 follow it; then intent first, part 2's 26 (a result debate's wordings), then the
+    // end game's twelve (stage 1), last.
+    expect(sealed.slice(-41, -38)).toEqual(["story.paths.v7", "report.graphic.v1", "report.story.v4"]);
+    expect(sealed.at(-13)).toBe("path.outcome-check.result.v1");
     for (const id of ["story.paths.v5", "story.paths-check.v5"]) expect(sealed, id).not.toContain(id);
     expect(PATH_STORY_ASKED.map((contract) => contract.answerForm)).toEqual([STORY_PATHS_V5_ANSWER_FORM, STORY_PATHS_CHECK_V5_ANSWER_FORM]);
   });
@@ -799,6 +802,12 @@ describe("the runner's snapshot", () => {
     resolveProvider: () => ({ provider, providerRef: "provider:a" }), stepLease: (use) => use(),
     costFallback: async ({ planned, request, call }) => ({ result: await call(planned, request), servedBy: planned }),
     ...overrides
+  });
+
+  it("hands the thing the person asked for on with node ids cleared, and without one adds nothing", () => {
+    const built = buildStoryRunSnapshot(source({ paths: { ...PATHS, answerAskedFor: `It rests on ${nodeId(9)}.` } }));
+    expect(built.paths?.answerAskedFor).toBe("It rests on (a point).");
+    expect(Object.hasOwn(buildStoryRunSnapshot(source({ paths: PATHS })).paths!, "answerAskedFor")).toBe(false);
   });
 
   it("hands the paths on with their step and fence source, node ids cleared from their texts; without paths, neither", () => {
@@ -1370,5 +1379,83 @@ describe("a path story whose checker the 100K line kept from the draft", () => {
     vi.restoreAllMocks();
     expect(world.calls).toEqual([["STORY:STORYTELLER:1", STORYTELLER], ["STORY:CHECKER:1", CHECKER], ["STORY:CHECKER:1:BACKUP", COUNTED]]);
     expect(inserted[0]).toMatchObject({ outcome: "READY_WITH_RESERVATION", reservation: STORY_NOT_CHECKED_RESERVATION, checkerLineage: null });
+  });
+});
+
+/* ----------------------------------------------------------------- intent first, part 3a, Task 5: the result */
+
+/** A framed packet as one hash, its fence and canary named in their place. */
+function storyPacketHash(packet: PromptPacket): string {
+  const frame = readPromptFrame({ messages: packet.messages.slice(0, 2) });
+  const text = JSON.stringify(packet.messages).split(frame.fence).join("<FENCE>").split(frame.canary).join("<CANARY>");
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+describe("Task 5: no result, today's story packets (decision 9, Review Focus 2)", () => {
+  // Captured on f153ba54f, before Task 5 changed anything: the storyteller, the check that finds it misleading, round 2's storyteller
+  // and its check.
+  const TODAY = ["2a0719b8fb66cdb2329b46c456834476c1e177c5982b5de9ea164b6d4557c561",
+    "2af0fc50b1b3d6c9aaf83f22f8b83636ff6bcc8514faa28cc7f2bffa17780dad", "ea656dfc4f0ce9313a265fc308ea935da48fb29ecc48454d51a5ce4a5e604aee",
+    "2af0fc50b1b3d6c9aaf83f22f8b83636ff6bcc8514faa28cc7f2bffa17780dad"];
+
+  it("a path story with no result sends its four packets byte for byte as before", async () => {
+    const { provider, calls } = scripted(answering([CHECK_MISLEADING]));
+    await harness(provider).writer.writeAfterSettle({ ...PATH_RUN, randomBytes: closingRandomBytes(SEED) });
+    expect(calls.map(contractOf)).toEqual([STORY_PATHS_V7_CONTRACT_ID, STORY_PATHS_CHECK_V6_CONTRACT_ID, STORY_PATHS_V7_CONTRACT_ID,
+      STORY_PATHS_CHECK_V6_CONTRACT_ID]);
+    expect(calls.map((request) => storyPacketHash(request.packet))).toEqual(TODAY);
+  });
+});
+
+describe("the story of a debate that asks for a thing", () => {
+  const THING = "One large panettone\nDough\nFlour: 500 g\nButter: 180 g, in three stages\n\nStill argued:\nHow long the second rise takes HELD_UP";
+  const WITH_THING: StoryWriteInput = { ...PATH_RUN, paths: { ...PATHS, answerAskedFor: THING }, randomBytes: closingRandomBytes(SEED) };
+  const answering = (request: ProviderCallRequest): string =>
+    contractOf(request) === "story.paths.end-game.v1" ? storyV5() : CHECK_SATISFIED;
+
+  it("asks story.paths.end-game.v1 with `answer_asked_for` right after main_answer, in the check's shared fields too; the check stays story.paths-check.v6", async () => {
+    const { provider, calls } = scripted(answering);
+    const { writer, inserted: stored } = harness(provider);
+    await writer.writeAfterSettle(WITH_THING);
+    expect(calls.map(contractOf)).toEqual(["story.paths.end-game.v1", STORY_PATHS_CHECK_V6_CONTRACT_ID]);
+    const [teller, check] = calls as [ProviderCallRequest, ProviderCallRequest];
+    const shared = ["question_line", "main_answer", "answer_asked_for", "paths", "points", "also_raised", "length"];
+    expect(names(teller)).toEqual(shared);
+    expect(names(check)).toEqual([...shared, "candidate_story"]);
+    expect(fieldOf(teller, "answer_asked_for")).toBe(THING);
+    expect([teller.sharedFirstFieldCount, check.sharedFirstFieldCount]).toEqual([7, 7]);
+    expect(teller.packet.messages[0]!.content.startsWith(`${STORY_PATHS_V7_INSTRUCTION}\n\n`)).toBe(true);
+    expect(stored[0]).toMatchObject({ outcome: "READY" });
+  });
+
+  it("its own words are the debate's own: a code token it uses is not refused in the story", () => {
+    const input: StoryPathsMaterialInput = { ...materialOf(PATH_RUN, new Set()), answerAskedFor: THING };
+    const index = storyPathsStoryIndex(input, storyPathsMaterial(input), new Set([PACK.defaultShape]), PACK.defaultShape);
+    expect(index.engineTokens.has("HELD_UP")).toBe(false);
+    const today = materialOf(PATH_RUN, new Set());
+    expect(storyPathsStoryIndex(today, storyPathsMaterial(today), new Set([PACK.defaultShape]), PACK.defaultShape).engineTokens.has("HELD_UP")).toBe(true);
+  });
+
+
+  it("storyPathsInputOf carries the end game as other AIs read it, its title first, and nothing when there is none", () => {
+    const set = { paths: [] } as unknown as Parameters<typeof storyPathsInputOf>[0]["set"];
+    const endGame: EndGame = { asked_for: "A complete recipe", title: "One large panettone",
+      parts: [{ heading: "Dough", lines: [{ text: "Flour: 500 g", state: "SETTLED", other: null, why: null, unargued_amount: false }] }], choices: [],
+      reasons: { why_this_version: "It stays soft.", stands_against: "", what_next: "Buy strong flour." }, open: [], set_aside: [],
+      checking_changed: null, builds_on: null, harm: false };
+    const of = (over: Partial<Parameters<typeof storyPathsInputOf>[0]>) =>
+      storyPathsInputOf({ set, outcomes: new Map(), mainAnswer: ["Yes."], mainTrust: null, gap: null, ...over });
+    expect(of({ endGame }).answerAskedFor).toBe(endGameText(endGame));
+    expect(of({ endGame }).answerAskedFor!.split("\n")[0]).toBe("One large panettone");
+    expect(Object.hasOwn(of({ endGame: null }), "answerAskedFor")).toBe(false);
+    expect(Object.hasOwn(of({}), "answerAskedFor")).toBe(false);
+  });
+
+  it("the runner's fit counts it: the counted packet is its contract with its field", async () => {
+    const counted: string[] = [];
+    const count: TokenCounter = async ({ packet }) => { const frame = readPromptFrame(packet); counted.push(frame.contractId);
+      expect(frame.fields.map((entry) => entry.name)).toContain("answer_asked_for"); return 1_000; };
+    await fitStoryPathsToTokenLine({ ...CJK_SEVEN, answerAskedFor: CJK.repeat(200) }, count, () => undefined);
+    expect(counted[0]).toBe("story.paths.end-game.v1");
   });
 });

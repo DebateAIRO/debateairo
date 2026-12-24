@@ -1,6 +1,8 @@
 import {
+  PurposeAnswerSchema,
   START_STEP_NONE_REASONS,
   type AskClarifyResponse,
+  type PurposeAnswer,
   type QuestionLanguageChoice,
   type SignedStartList,
   type SignedStartMenu,
@@ -29,6 +31,12 @@ export type V4StartEnd = "READY" | "NONE" | "LEFT_EARLY";
 export type V4StartWritten = Readonly<{ members: string; title: string; question: string; combineRef: string }>;
 
 /**
+ * Intent first (plan 2026-12-21, Task 7): the box material the lists were asked for when the person pressed "Show me the paths":
+ * the question box's line as it stood and every answer sent with it (the ticked ones and the assumed ones), as posted.
+ */
+export type V4StartListsFor = Readonly<{ line: string; answers: readonly PurposeAnswer[] }>;
+
+/**
  * The try a question's reading is: one random id per question, made by the page at Next and kept with the question (in the tab's own
  * history entry until the account keeps it, then in the kept copy), so a reload, or the same words typed again, go on under the same
  * one. `at`: when its AIs were last asked, by this device's clock (0: not known).
@@ -55,6 +63,9 @@ export const START_JOIN_WITHIN_MS = 540_000;
  * questions as shown, so they come back without a call (null: none had come). `lists`: only the signed lists the menu does not
  * hold; `lateLists`: the late lists not merged yet. `plan` holds its Undo steps; a reading with no list keeps an empty one.
  * Task 76m: `written`, the AI's combined words of the reading, oldest first, also those of a combine undone since (absent: none).
+ * Intent first (Task 7): `listsAsked`, whether "Show me the paths" had been pressed (false: the check passed and no list was asked,
+ * so step 2 opens with the button and posts nothing; absent, a step 2 kept before the button: true), and `listsFor`, the material
+ * the lists were asked for (absent or null: none known).
  */
 export type V4StartKept = Readonly<{
   v: 1;
@@ -73,6 +84,8 @@ export type V4StartKept = Readonly<{
   mode: DigMode;
   carryOn: boolean;
   written?: readonly V4StartWritten[];
+  listsAsked?: boolean;
+  listsFor?: V4StartListsFor | null;
   /** Absent in a copy kept before questions carried a try. */
   tried?: V4StartTry;
   choice?: V4StartChoice;
@@ -87,7 +100,8 @@ export type V4StartLanguage = Extract<StartListsEvent, { event: "check" }>["data
  * The reading the server signed, as useStartPaths holds it once the check passed (Task 76f saves it beside the page's own
  * state): the check, the menu, every signed list the menu does not hold, how it ended (with the missing list's reason), the
  * line the check read, the level the lists were read at, and the check event's language and seats (null when the reading came
- * back from a kept step 2, which holds neither).
+ * back from a kept step 2, which holds neither). Intent first (Task 7): whether the lists were asked ("Show me the paths"), and the
+ * material they were asked for (null: not asked, or not known).
  */
 export type V4StartReading = Readonly<{
   check: StartCheck;
@@ -99,6 +113,8 @@ export type V4StartReading = Readonly<{
   readingLevel: ReadingLevel;
   language: V4StartLanguage | null;
   seats: number | null;
+  listsAsked: boolean;
+  listsFor: V4StartListsFor | null;
   choice?: V4StartChoice;
 }>;
 
@@ -127,12 +143,14 @@ export function startJoinable(kept: V4StartKept, now: number): boolean {
 /**
  * How a kept reading goes on as it is opened; null: as it was kept. `pressed`: the person pressed Next on its words, the only thing that
  * ever asks an AI; a reload or Pick up only shows what is there or listens to what is still being written. `readable`: its references
- * still hold on today's plan.
+ * still hold on today's plan. Intent first: a step 2 whose lists were never asked opens as it was kept, at "Show me the paths"; and only a
+ * copy that holds the words and answers its lists were asked for can go on (one kept by the release before: read anew at Next).
  */
 export function startGoOnOf(kept: V4StartKept, input: Readonly<{ pressed: boolean; readable: boolean; now: number }>): V4StartGoOn | null {
   if (!input.readable) return input.pressed ? "AGAIN" : null;
-  if (kept.end === "READY") return null;
+  if (kept.listsAsked === false || kept.end === "READY") return null;
   if (kept.menu !== null) return "LAND";
+  if (kept.listsFor === undefined || kept.listsFor === null) return input.pressed ? "AGAIN" : null;
   if (input.pressed) return "ASK";
   // TRANSPORT: the page lost its connection, which says nothing about the AIs.
   if (kept.end === "NONE" && kept.noneReason !== "TRANSPORT") return null;
@@ -196,7 +214,20 @@ export function startKeptOf(value: unknown): V4StartKept | null {
   if (typeof kept.width !== "number" || !Number.isSafeInteger(kept.width) || kept.width < 1) return null;
   if (!MODES.has(kept.mode) || typeof kept.carryOn !== "boolean") return null;
   if (kept.written !== undefined && (!Array.isArray(kept.written) || !kept.written.every(writtenWords))) return null;
+  if (kept.listsAsked !== undefined && typeof kept.listsAsked !== "boolean") return null;
+  // Intent first (Task 7 review): damaged material the lists were asked for is a step 2 whose lists were not asked yet: it opens at
+  // "Show me the paths" (a new press asks them again) instead of failing later at a merge that cannot read its answers.
+  if (kept.listsFor !== undefined && kept.listsFor !== null && !listsForWords(kept.listsFor)) {
+    return { ...(value as V4StartKept), menu: null, lists: [], lateLists: [], end: "LEFT_EARLY", listsAsked: false, listsFor: null };
+  }
   return value as V4StartKept;
+}
+
+/** Intent first (Task 7): the material the lists were asked for, its line words and each answer one the contract reads. */
+function listsForWords(value: unknown): boolean {
+  const held = recordOf(value);
+  return held !== null && words(held.line) && Array.isArray(held.answers)
+    && held.answers.every((answer: unknown) => PurposeAnswerSchema.safeParse(answer).success);
 }
 
 /** Task 76m: one entry of the AI's combined words, every member a text. */

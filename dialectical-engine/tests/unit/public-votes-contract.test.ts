@@ -57,8 +57,8 @@ describe("upvotes on public debates: the contract", () => {
 
   it("the public page carries an optional count too (owner, 30 Nov 2026): a whole number from zero, last, and nothing about a person", () => {
     const page = seedPublicDebates()[0]!;
-    // Before what the digs gave back, which the API works out at each read too.
-    expect(Object.keys(PublicDebateSchema.shape).slice(-3)).toEqual(["vote_count", "dug_cards", "open_now"]);
+    // Before what the digs gave back, which the API works out at each read too, and the end game with its advice line, last.
+    expect(Object.keys(PublicDebateSchema.shape).slice(-5)).toEqual(["vote_count", "dug_cards", "open_now", "end_game", "advice_line"]);
     expect("vote_count" in PublicDebateSchema.parse(page)).toBe(false);
     expect(PublicDebateSchema.parse({ ...page, vote_count: 0 }).vote_count).toBe(0);
     expect(PublicDebateSchema.parse({ ...page, vote_count: 12345 }).vote_count).toBe(12345);

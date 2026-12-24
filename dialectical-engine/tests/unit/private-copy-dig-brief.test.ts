@@ -19,6 +19,7 @@ import { signBriefCandidatePaths, type AskStartHandOver } from "../../apps/api/s
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
 import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, signDigBriefWords } from "../../apps/api/src/start-step/signing.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
+import { pageForDigOver } from "../support/page-for-dig.js";
 
 /** The copy's own digs' receipt read (their one-company fact, apps/api private-copy.ts): no receipt here, so each reads as several companies. */
 const NO_RECEIPT_POOL = { query: async () => ({ rows: [] }) } as never;
@@ -154,6 +155,7 @@ function apiOver(setup: Setup = {}) {
       asOfAdded.push(added);
       return ref === PUBLIC_REF ? COPY_VIEW : null;
     }),
+    readPublicPageForDig: watch("readPublicPageForDig", pageForDigOver(() => ports)),
     isUnderReview: watch("isUnderReview", async () => setup.hidden === true)
   };
   const api = buildApi({
