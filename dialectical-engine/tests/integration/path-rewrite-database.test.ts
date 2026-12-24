@@ -7,12 +7,13 @@
 // path ends the turn FAILED and the next dig of the path writes; the erasure forgets a dig's picks. Data is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { StoryBodySchema } from "@debateai/contract";
+import { EndGameSchema, NotebookSchema, PathSettlesSchema, StoryBodySchema, settledItemsOf, type PathId } from "@debateai/contract";
 import {
-  configureContentEncryption, contentCipherFor, createPool, migrate, PostgresDigPicksRepository, PostgresDigPicksRunnerRepository,
-  PostgresInvestigationRepository, type Pool
+  configureContentEncryption, contentCipherFor, createPool, decryptContentForRun, migrate, PostgresDigPicksRepository, PostgresDigPicksRunnerRepository,
+  PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresStartPathsStore, withRunContentLease, type Pool
 } from "@debateai/db";
 import { createPostgresProviderGateway } from "@debateai/runner";
+import { ServeRepository } from "@debateai/serve";
 import { StoryRepository } from "@debateai/story";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import {
@@ -25,7 +26,8 @@ import { persistTerminalRun } from "../support/settledRun.js";
 import {
   createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner
 } from "../support/storyEncryptedOwner.js";
-import { SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
+import { SETTLES_FIXTURE, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
+import { SATISFIED, contractIdOf, digSnapshot, fieldsOf, fittingRewrite, inTheSameWords, pathOf } from "../support/path-rewrite-world.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
 let database: TestDatabase;
@@ -88,8 +90,8 @@ async function parentDebate(story = true): Promise<Readonly<{ parent: string; an
 }
 
 /** A dig of the parent, joined at start with its picks kept (the asks route's two steps), then settled. */
-async function settledDig(parent: string, position: string): Promise<Readonly<{ dig: string; workItemId: string }>> {
-  const dig = await createEncryptedStoryRun(database.pool, owner, "Would winter ridership fill a second pier?");
+async function settledDig(parent: string, position: string, askContract?: Readonly<Record<string, unknown>>): Promise<Readonly<{ dig: string; workItemId: string }>> {
+  const dig = await createEncryptedStoryRun(database.pool, owner, "Would winter ridership fill a second pier?", undefined, askContract === undefined ? {} : { askContract });
   expect(await new PostgresInvestigationRepository(api).join({ ownerRef: owner.ownerRef, parentRunId: parent, childRunId: dig,
     places: [`path:${position}`], mode: "quick" })).toMatchObject({ outcome: "JOINED", digLevel: 1 });
   expect(await new PostgresDigPicksRepository(api).record({ ownerRef: owner.ownerRef, runId: dig, parentRunId: parent, positionRef: position,
@@ -98,6 +100,9 @@ async function settledDig(parent: string, position: string): Promise<Readonly<{ 
   const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: dig, fixtureKey: randomUUID(), factBundle: FACTS });
   return { dig, workItemId };
 }
+
+/** A rewrite in items that changes nothing, with the verdict on the person's own view its picks ask for. */
+const inItems = (packet: PromptPacket): string => inTheSameWords(packet, undefined, { view: (JSON.parse(fittingRewrite(packet)) as { view: unknown }).view });
 
 /** Haiku and GLM through the REAL gateway on the runner's login, each vendor a scripted fetch that reads what it was sent. */
 function vendors() {
@@ -108,7 +113,7 @@ function vendors() {
       const packet = { messages: (JSON.parse(String(init?.body)) as { messages: PromptPacket["messages"] }).messages };
       sent[name].push(packet);
       return new Response(JSON.stringify({ id: `${name}-${String(sent[name].length)}`, model,
-        choices: [{ message: { content: isChecker(packet) ? SATISFIED : fittingRewrite(packet) }, finish_reason: "stop" }],
+        choices: [{ message: { content: contractIdOf(packet).includes("checker") ? SATISFIED : contractIdOf(packet).includes("end-game") ? inItems(packet) : fittingRewrite(packet) }, finish_reason: "stop" }],
         usage: { prompt_tokens: 10, completion_tokens: 20 } }));
     }
   });
@@ -246,5 +251,64 @@ describe("W3-7 the path rewrite on the database", () => {
     expect((await erasure.query<{ rows: number }>("SELECT identity.forget_erased_debate_dig_picks($1) AS rows", [dig])).rows[0]!.rows).toBe(4);
     expect((await erasure.query<{ rows: number }>("SELECT identity.forget_erased_debate_dig_picks($1) AS rows", [dig])).rows[0]!.rows).toBe(0);
     expect(Number((await database.pool.query("SELECT count(*) AS n FROM identity.dig_pick WHERE run_id = $1", [dig])).rows[0].n)).toBe(0);
+  });
+});
+
+describe("the end game, stage 2, Task 26b · a marked dig's rewrite, on the real stores", () => {
+  const POINT_TEXT = "Whether the pier pays for itself in winter.";
+  const NOTEBOOK = NotebookSchema.parse({ v: 1, entries: [{ ref: "N7", kind: "SETTLED", status: "SETTLED", path_id: "b1", path: "Butter", text: POINT_TEXT, attack: null,
+    page: null, reason: null, node_ids: [] }], rests_on: [{ part: 0, line: 0, refs: ["N7"] }], written: null });
+  const END_GAME = EndGameSchema.parse({ asked_for: "A recipe I can bake", title: "Panettone at home",
+    parts: [{ heading: null, lines: [{ text: "Flour: 500 g", state: "SETTLED", other: null, why: null, unargued_amount: false }] }], choices: [],
+    reasons: { why_this_version: "It keeps what the paths settled.", stands_against: "", what_next: "Bake it once." }, open: [], set_aside: [],
+    checking_changed: null, builds_on: null, harm: false });
+
+  /** A path debate whose first path settled the fixture's items, with its notebook, settled. */
+  async function pathDebate(): Promise<string> {
+    const parent = await createEncryptedStoryRun(database.pool, owner, QUESTION);
+    expect(await new PostgresStartPathsStore(runner).recordStartPaths({ runId: parent, source: "RUN_BUILT", width: 2, chosenBy: "AIS", carryOnToReport: false, menu: null,
+      paths: (["Butter", "Oven"] as const).map((title, at) => ({ pathId: `b${String(at + 1)}` as PathId, pathNo: at + 1, author: "AI_SUGGESTION" as const, title,
+        question: `What about the ${title.toLowerCase()}?`, viewpoints: [{ viewpointId: null, pickNo: null, title, question: `What about the ${title.toLowerCase()}?`, own: false }], ownWords: [] })) }))
+      .toBe("RECORDED");
+    const results = new PostgresPathResultsRepository(runner);
+    expect(await results.recordPathOutcome({ runId: parent, pathId: "b1", outcome: settlingOutcomeFixture() })).toBe("RECORDED");
+    expect(await results.recordPathOutcome({ runId: parent, pathId: "b2", outcome: outcomeFixture("READY") })).toBe("RECORDED");
+    expect(await results.recordEndGame({ runId: parent, version: "first", endGame: END_GAME, notebook: NOTEBOOK })).toBe("RECORDED");
+    await persistTerminalRun({ pool: database.pool, runId: parent, fixtureKey: randomUUID(), factBundle: FACTS });
+    return parent;
+  }
+  const storedOf = async (dig: string): Promise<Record<string, unknown>> => {
+    const row = (await database.pool.query<{ rewrite_id: string; content_ciphertext: never }>("SELECT rewrite_id::text AS rewrite_id, content_ciphertext FROM identity.path_rewrite WHERE run_id = $1", [dig])).rows[0]!;
+    return (await withRunContentLease(runner, [dig], () => decryptContentForRun<Record<string, unknown> | null>(runner, dig, "identity.path_rewrite", row.rewrite_id, row.content_ciphertext, null)))!;
+  };
+  const itemsShown = async (parent: string) =>
+    (await new ServeRepository(api).readRunAnswerProjection(parent, { ownerRef: owner.ownerRef, legacyAskerId: null }))!.branches!.paths[0]!.settled_items;
+
+  it("reads the path's items, the other paths and the notebook's entry; keeps the items; the next dig and the path's card read them from the row", async () => {
+    const parent = await pathDebate();
+    const team = vendors();
+    const rewrite = composed(team.members);
+    const first = await settledDig(parent, "b1", { audience: "story-test", dig_run: true, dig_end_game: { version: "first", ref: "N7" } });
+    expect(await runDigPathRewrite(rewrite.settings, snapshotOf(first.dig, first.workItemId, team.members))).toBe(true);
+    const packet = team.sent.haiku[0]!;
+    expect([team.sent.haiku[0]!, team.sent.glm[0]!].map(contractIdOf)).toEqual(["path-rewrite.writer.end-game.v1", "path-rewrite.checker.end-game.v1"]);
+    expect(pathOf(packet).items!.map((one) => one.item)).toEqual(SETTLES_FIXTURE.items.map((one) => one.item));
+    expect(JSON.parse(fieldsOf(packet).get("dug")!)).toEqual({ kind: "a point under a path", text: POINT_TEXT });
+    expect(JSON.parse(fieldsOf(packet).get("other_paths")!)).toEqual([{ id: "b2", title: "Oven", question: "What about the oven?" }]);
+    const settles = PathSettlesSchema.parse((await storedOf(first.dig)).settles);
+    expect(settles.items).toEqual(SETTLES_FIXTURE.items);
+    expect(settles.not_taken.slice(0, 1)).toEqual(SETTLES_FIXTURE.not_taken);
+    expect(await itemsShown(parent)).toEqual(settledItemsOf(settles));
+
+    // A dig started while the switch was off is written as before; its path's card shows no items, and the next marked dig still finds them.
+    const unmarked = await settledDig(parent, "b1");
+    await runDigPathRewrite(rewrite.settings, snapshotOf(unmarked.dig, unmarked.workItemId, team.members));
+    expect(await storedOf(unmarked.dig)).not.toHaveProperty("settles");
+    expect(await itemsShown(parent)).toBeUndefined();
+    const next = await settledDig(parent, "b1", { audience: "story-test", dig_run: true, dig_end_game: { version: null, ref: null } });
+    await runDigPathRewrite(rewrite.settings, snapshotOf(next.dig, next.workItemId, team.members));
+    const asked = team.sent.haiku.filter((one) => contractIdOf(one) === "path-rewrite.writer.end-game.v1");
+    expect(asked).toHaveLength(2);
+    expect(pathOf(asked[1]!).items!.map((one) => one.item)).toEqual(settles.items.map((one) => one.item));
   });
 });

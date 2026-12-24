@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { EndGameSchema, NotebookSchema, endGamePlainTexts, type EndGame, type Notebook, type NotebookEntry, type PathOutcome } from "@debateai/contract";
 import { webExtractTextRef } from "@debateai/db";
-import { TypedDomainError, type PathId } from "@debateai/kernel";
+import { PATH_RESULT_LIMITS, TypedDomainError, type PathId } from "@debateai/kernel";
 import {
   ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
 } from "@debateai/providers";
@@ -28,6 +28,7 @@ import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, type PathsDossierPath } f
 import { pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewritePoint, type PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
 import { debateWebPacks, type WebPack, type WebPackPage } from "../../apps/runner/src/web-packs.js";
+import { WIDEST_ITEMS } from "../support/gate-later-steps.js";
 
 /* ----------------------------------------------------------------- the debate */
 
@@ -392,6 +393,23 @@ describe("endGameMaterialOf", () => {
     expect(await materialOf({ paths })).toBeNull();
     const { input } = copyOf({ over: { paths } });
     expect((await fitDossierToTokenLine(pathsDossierInput(input), undefined, () => undefined)).kind).toBe("BUILT");
+  });
+
+  it("three paths that each settle the most a path may still fit, every item in the notebook; six do not", async () => {
+    expect([WIDEST_ITEMS.length, WIDEST_ITEMS.join("\n").length]).toEqual([PATH_RESULT_LIMITS.settlesItemsMax, PATH_RESULT_LIMITS.settledMaxChars - 1]);
+    const settled = async (count: number) => {
+      const logged: [string, Record<string, unknown>][] = [];
+      const built = await materialOf({ paths: wide(count, LATIN, 1, 300).map((one) => ({ ...one, outcome: settling(WIDEST_ITEMS.join("\n")) })),
+        log: (event, detail) => { logged.push([event, detail]); } });
+      return { built, logged };
+    };
+    const three = await settled(3);
+    expect(three.built!.notebook.entries.filter((entry) => entry.kind === "SETTLED").map((entry) => entry.text)).toEqual([1, 2, 3].flatMap(() => WIDEST_ITEMS));
+    for (const item of WIDEST_ITEMS) expect(fieldOf(three.built, "notebook").split(item)).toHaveLength(4);
+    expect(three.logged.map(([event]) => event)).toEqual(["END_GAME_GAP_ROOM_GIVEN_UP"]);
+    const six = await settled(6);
+    expect(six.built).toBeNull();
+    expect(six.logged.map(([event]) => event)).toEqual(["END_GAME_MATERIAL_TOO_LARGE"]);
   });
 
   it("says of every example either that it was found, and gives its text, or that it was set aside", async () => {

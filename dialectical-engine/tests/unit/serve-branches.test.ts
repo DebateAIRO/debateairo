@@ -14,7 +14,7 @@ import {
   answerBranchesOf, branchStateOf, postgresBranchReadPorts, readAnswerBranches, webPathRootsOfBranches, webPathsAtRoots,
   type BranchReadPorts
 } from "@debateai/serve";
-import { outcomeFixture } from "../support/branchesFixture.js";
+import { SETTLED_ITEMS_FIXTURE, SETTLES_FIXTURE, SETTLES_MEMBERS, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
 
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
 const READY = outcomeFixture("READY", { trust: "SURE" });
@@ -113,6 +113,40 @@ describe("the paths of a path debate", () => {
     expect(branches.paths[2]!.viewpoints).toEqual([{ title: null, question: "What happens to the jobs in Cernavodă?", own: true }]);
     expect(branches.paths.flatMap((path) => path.viewpoints.map((viewpoint) => Object.keys(viewpoint))))
       .toEqual(Array(4).fill(["title", "question", "own"]));
+  });
+});
+
+describe("a path that settled its items (the end game, stage 2)", () => {
+  const SETTLING = settlingOutcomeFixture();
+  const { settles: _settles, ...shown } = SETTLING;
+
+  it("carries them beside its outcome, last: each with its text, whether it is open and its other side, and nothing else of them", () => {
+    for (const phase of ["RUN", "ANSWER"] as const) {
+      const branches = answerBranchesOf({ set: SET, roots: ROOTS, outcomes: outcomesOf([["b1", SETTLING], ["b2", FAILED], ["b3", FAILED]]), gap: null, phase });
+      const [first, second] = branches.paths;
+      expect(first!.settled_items).toEqual(SETTLED_ITEMS_FIXTURE);
+      expect(Object.keys(first!).slice(-2)).toEqual(["outcome", "settled_items"]);
+      expect(first!.outcome).toEqual(shown);
+      expect(first!.outcome!.settled).toBe("Butter: 180 g (200 g)\nYeast: 7 g (?)\nSalt: 8 g");
+      expect(second).not.toHaveProperty("settled_items");
+      const text = JSON.stringify(branches);
+      expect(text).not.toMatch(SETTLES_MEMBERS);
+      expect(text).not.toContain(SETTLES_FIXTURE.not_taken[0]!.why);
+      expect(AnswerBranchesSchema.parse(branches)).toEqual(branches);
+    }
+  });
+
+  it("a path whose items were not kept, and a path that settled none in items, say its text as before", () => {
+    const branches = answerBranchesOf({ set: SET, roots: ROOTS, outcomes: outcomesOf([["b1", outcomeFixture("READY", { settled: "Salt: 8 g" })], ["b2", READY], ["b3", FAILED]]),
+      gap: null, phase: "ANSWER" });
+    expect(branches.paths.map((path) => Object.keys(path).at(-1))).toEqual(["outcome", "outcome", "outcome"]);
+    expect(branches.paths[0]!.outcome!.settled).toBe("Salt: 8 g");
+  });
+
+  it("a path that settled nothing carries an empty list, and its one line stays its text", () => {
+    const nothing = settlingOutcomeFixture({ items: [], not_taken: [], nothing_settled: "The arguing gave no amount." });
+    const [path] = answerBranchesOf({ set: SET, roots: ROOTS, outcomes: outcomesOf([["b1", nothing]]), gap: null, phase: "RUN" }).paths;
+    expect(path).toMatchObject({ settled_items: [], outcome: { settled: "The arguing gave no amount." } });
   });
 });
 

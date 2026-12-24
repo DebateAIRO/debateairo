@@ -1039,6 +1039,15 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
       PATH_OUTCOME_VIEW_UNEXPECTED: "The earlier answer gives a view, but the material gives none of the person's own words, so view is null.",
       PATH_OUTCOME_REF_IN_PROSE: "A text of the earlier answer that a reader sees names the ref of a point or of a page (such as P3 or W2): "
         + "refs stand only in rests_on, and a text says in plain words what a point says.",
+      // The end game, stage 2, Task 24 (approved 23 December): L35's three, L38, L39 and L40.
+      PATH_SETTLES_POINT_NAMED_TWICE: "The earlier answer names the same point both in the rests_on of an item and in not_taken: name it in one of them only.",
+      PATH_SETTLES_PATH_UNKNOWN: "The earlier answer names a path that is not in other_paths: copy the id from other_paths, or write null.",
+      PATH_SETTLES_NOTHING_SETTLED_PAIRING: "nothing_settled is null when items has an entry, and one line when items is empty.",
+      PATH_SETTLES_OTHER_WITHOUT_DISPUTE: "The earlier answer gives other for an item whose disputed is false: write null there, or set disputed to true.",
+      PATH_SETTLES_REF_UNKNOWN: "The earlier answer names, for an item or in not_taken, something that is not the ref of a point it may name: copy the "
+        + "refs exactly from the points the material gives.",
+      PATH_SETTLES_REF_IN_TEXT: "A text of the earlier answer that a reader sees names a ref of the material (such as P3 or W2): refs stand only in the "
+        + "members made for them, and a text says in plain words what a point says.",
       PATH_REWRITE_NO_SENTENCE_RESTS_ON_THE_MATERIAL: "No sentence of the earlier answer's what_changed rests only on refs the material "
         + "gives: each sentence's rests_on names at least one point ref given in path or dig_paths, and nothing else.",
       PATH_REWRITE_VIEW_PRESENCE: "The earlier answer's view does not match the picks: view is an object exactly when a pick is marked "
@@ -1086,7 +1095,7 @@ describe("LG-A — the structure-repair contract and the follow-up sentences", (
         + "path's own question.",
       START_FIT_UNKNOWN_KEY: "The earlier answer's fits names a key that was not shown."
     });
-    expect(Object.keys(CONTENT_FOLLOW_UP_SENTENCES)).toHaveLength(77);
+    expect(Object.keys(CONTENT_FOLLOW_UP_SENTENCES)).toHaveLength(83);
   });
 });
 

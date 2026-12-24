@@ -172,26 +172,29 @@ describe("a path's answer so far: a backup writer of another company", () => {
   });
 });
 
+/** `gateway` as the lost copy used it: every call, answered or failed, goes into the run's record. */
+const recordingOver = (gateway: ProviderGateway, recorded: RecordedAttempt[]): ProviderGateway => ({ async call(request) {
+  const at = recorded.length + 1;
+  const base = { callSiteKey: request.callSiteKey, actorRef: request.providerRef, ledgerEntryRef: `ledger-${String(at)}`, thinkingLevel: null,
+    contractHash: request.contractHash, promptFingerprint: canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages) };
+  try {
+    const result = await gateway.call(request);
+    recorded.push(Object.freeze({ ...base, outcome: "OK", rawArtifactRef: `raw-${String(at)}`,
+      artifact: { rawText: JSON.stringify({ id: `reply-${String(at)}`, model: "test", choices: [{ message: { content: result.content }, finish_reason: "stop" }] }),
+        provider: "openai-compatible-http", modelId: "test", maker: "test", modelVersion: null, thinkingTokens: null, attempt: 1 } }));
+    return result;
+  } catch (error) {
+    recorded.push(Object.freeze({ ...base, outcome: "FAILED", rawArtifactRef: null, artifact: null }));
+    throw error;
+  }
+} });
+
 describe("a resumed copy keeps the backup an earlier copy got answered", () => {
   it("after an upload that sorts another backup first: the earlier one keeps its place, its answer is handed back, nothing is bought twice", async () => {
     // The lost copy: Haiku refused; DeepSeek, first in its order, wrote; GLM checked. Every answer is in the run's record.
     const recorded: RecordedAttempt[] = [];
     const lost = scripted(byRole((ref) => (ref === HAIKU.providerRef ? REFUSED : written(`${ref}'s answer.`))));
-    const recording: ProviderGateway = { async call(request) {
-      const at = recorded.length + 1;
-      const base = { callSiteKey: request.callSiteKey, actorRef: request.providerRef, ledgerEntryRef: `ledger-${String(at)}`, thinkingLevel: null,
-        contractHash: request.contractHash, promptFingerprint: canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages) };
-      try {
-        const result = await lost.gateway.call(request);
-        recorded.push(Object.freeze({ ...base, outcome: "OK", rawArtifactRef: `raw-${String(at)}`,
-          artifact: { rawText: JSON.stringify({ id: `reply-${String(at)}`, model: "test", choices: [{ message: { content: result.content }, finish_reason: "stop" }] }),
-            provider: "openai-compatible-http", modelId: "test", maker: "test", modelVersion: null, thinkingTokens: null, attempt: 1 } }));
-        return result;
-      } catch (error) {
-        recorded.push(Object.freeze({ ...base, outcome: "FAILED", rawArtifactRef: null, artifact: null }));
-        throw error;
-      }
-    } };
+    const recording = recordingOver(lost.gateway, recorded);
     expect((await runPathOutcomeFor(jobOf(recording, [DEEPSEEK, MIMO]).job, PATH.pathId)).text?.line).toBe("ref-deepseek's answer.");
 
     /**
@@ -226,5 +229,49 @@ describe("a resumed copy keeps the backup an earlier copy got answered", () => {
     const { job } = jobOf(gateway, [DEEPSEEK, MIMO], GLM_TWIN.providerRef);
     expect((await runPathOutcomeFor(job, PATH.pathId)).text?.line).toBe("Haiku's answer.");
     expect(sendsOf(requests)).toEqual(["PATH_OUTCOME:WRITER:1:1 ref-haiku", "PATH_OUTCOME:CHECKER:1:1 ref-glm"]);
+  });
+});
+
+/** The end game, stage 2, Task 24: a first write that skips an objection is sent back once, at the same key. Nothing paid for is bought again. */
+describe("a resumed copy of a path whose first write was sent back", () => {
+  const objected = Object.freeze({ ...PATH, points: [...PATH.points, Object.freeze({ id: "n1-2", text: "Winter ridership falls by half.", onId: null, side: "against" as const,
+    trust: "SURE" as const, disputed: false })] });
+  const settling = (line: string, over: Record<string, unknown> = {}): string => JSON.stringify({ ...JSON.parse(written(line)) as object,
+    items: [{ item: "Berths: 2", rests_on: ["P1"], disputed: false, other: null }], not_taken: [], nothing_settled: null, ...over });
+  const NAMED = settling("The second answer.", { not_taken: [{ point: "P2", what: "Closing in winter", why: "The rush hour stays.", path: null }] });
+  const jobWith = (gateway: ProviderGateway, backups?: Parameters<typeof jobOf>[1]) => ({ ...jobOf(gateway, backups).job, paths: [objected], result: true });
+  /** The first write skips the objection, the one sent back names it; HAIKU's are refused when a backup is to write. */
+  const answers = (refusedRef?: string): Answer => (request) => request.role === "EVALUATOR" ? SATISFIED : request.providerRef === refusedRef ? REFUSED
+    : request.packet.messages.length > 2 ? NAMED : settling("The first answer.");
+
+  it("both replies in the record: read back, no call, the same outcome; only the first in it: the second alone is bought", async () => {
+    const recorded: RecordedAttempt[] = [];
+    const outcome = await runPathOutcomeFor(jobWith(recordingOver(scripted(answers()).gateway, recorded)), PATH.pathId);
+    expect(outcome).toMatchObject({ state: "READY", text: { line: "The second answer." }, settles: { not_taken: [{ point: "n1-2" }] } });
+    expect(recorded.map((call) => call.callSiteKey)).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1"]);
+    for (const [kept, bought] of [[3, []], [2, ["PATH_OUTCOME:CHECKER:1:1 ref-glm"]], [1, ["PATH_OUTCOME:WRITER:1:1 ref-haiku", "PATH_OUTCOME:CHECKER:1:1 ref-glm"]]] as const) {
+      const sent = scripted(answers());
+      const gateway = replayingGateway(createReplayBook({ calls: recordedCalls(recorded.slice(0, kept)), earlierNodes: [] }), sent.gateway);
+      expect(await runPathOutcomeFor(jobWith(gateway), PATH.pathId)).toEqual(outcome);
+      expect(sendsOf(sent.requests), String(kept)).toEqual(bought);
+    }
+  });
+
+  it("a backup writer's first write is sent back to the backup, on its own attempts", async () => {
+    const run = scripted(answers(HAIKU.providerRef));
+    expect((await runPathOutcomeFor(jobWith(run.gateway, [DEEPSEEK]), PATH.pathId)).text?.line).toBe("The second answer.");
+    expect(sendsOf(run.requests)).toEqual(["PATH_OUTCOME:WRITER:1:1 ref-haiku", "PATH_OUTCOME:WRITER:1:1 ref-deepseek", "PATH_OUTCOME:WRITER:1:1 ref-deepseek",
+      "PATH_OUTCOME:CHECKER:1:1 ref-glm"]);
+    expect(run.requests.map((request) => request.attemptScope)).toEqual([undefined, "actor", "actor", undefined]);
+  });
+
+  it("a record of the release before (its reply in the old form, asked with other words): written again under the new form, once", async () => {
+    const recorded: RecordedAttempt[] = [];
+    // What the release before asked and got: today's packet stands in for its own, whose bytes are as different from the new one's.
+    await runPathOutcomeFor({ ...jobOf(recordingOver(scripted(byRole(() => written("The old answer."))).gateway, recorded), undefined).job, paths: [objected] }, PATH.pathId);
+    const sent = scripted(answers());
+    const gateway = replayingGateway(createReplayBook({ calls: recordedCalls(recorded), earlierNodes: [] }), sent.gateway);
+    expect((await runPathOutcomeFor(jobWith(gateway), PATH.pathId)).text?.line).toBe("The second answer.");
+    expect(sendsOf(sent.requests)).toEqual(["PATH_OUTCOME:WRITER:1:1 ref-haiku", "PATH_OUTCOME:WRITER:1:1 ref-haiku", "PATH_OUTCOME:CHECKER:1:1 ref-glm"]);
   });
 });

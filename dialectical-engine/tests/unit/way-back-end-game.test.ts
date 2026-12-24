@@ -20,7 +20,7 @@ import {
 } from "@debateai/register";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
-import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
+import { SETTLES_FIXTURE, branchFixture, branchesFixture, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
 import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
 
 /** A shape's structure, as zod describes it (as tests/unit/way-back-release-reads-public-copies.test.ts digests it). */
@@ -129,6 +129,26 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stor
     const branches = branchesFixture([branchFixture(1, { outcome: row as never }), branchFixture(2)]);
     expect(wayBack.AnswerBranchesSchema.safeParse(branches).success).toBe(true);
     expect(wayBack.AnswerBranchesSchema.safeParse(branchesFixture([branchFixture(1, { outcome: settled })])).success).toBe(false);
+  });
+
+  it("with the items a path settled beside its text, the same: without the two it is the release before's row, with either it is refused", () => {
+    const settling = settlingOutcomeFixture();
+    const { settled: _settled, settles: _settles, ...row } = settling;
+    expect(wayBack.PathOutcomeSchema.safeParse(row).success).toBe(true);
+    expect(wayBack.PathOutcomeSchema.safeParse(settling).success).toBe(false);
+    expect(wayBack.PathOutcomeSchema.safeParse({ ...row, settles: settling.settles }).success).toBe(false);
+  });
+});
+
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: a path a dig rewrote in items`, () => {
+  it("is read there as the same row without them: the page's text and the climb's", () => {
+    const row = { text: { line: "Bake it slowly.", summary: "It holds its shape.", fate: "HELD_UP" }, what_changed: ["Less butter."], view_reason: null,
+      dig_paths: [{ position_ref: "b1", line: "Less butter holds.", fate: "HELD_UP" }], rests_on: ["n1"], result: "NARROWED", basis: "REASONING", settled: "170 g is enough." };
+    const inItems = JSON.parse(JSON.stringify({ ...row, settles: SETTLES_FIXTURE })) as unknown;
+    expect(wayBack.storedText(row)).toMatchObject({ text: row.text, result: { result: "NARROWED", settled: "170 g is enough." } });
+    expect(wayBack.storedText(inItems)).toEqual(wayBack.storedText(row));
+    expect(wayBack.storedPathTextOf(inItems)).toEqual(row.text);
+    expect(wayBack.storedPathTextOf(row)).toEqual(row.text);
   });
 });
 

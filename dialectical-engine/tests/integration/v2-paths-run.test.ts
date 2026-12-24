@@ -44,7 +44,7 @@ import { STORY_BACKUP_USED } from "@debateai/story";
 import { stubJudgement } from "../support/preview-gate-stubs.js";
 // Task 54d: the path story's charts and tables, through the runner.
 import { STORY_CHARTS_CALL_SITE_KEY } from "@debateai/story";
-import { laterStepContent } from "../support/gate-later-steps.js";
+import { WIDEST_ITEMS, laterStepContent, settlesOfLines } from "../support/gate-later-steps.js";
 // The end game, stage 1: the answer is what the person asked for; a debate that failed is retried and carried on.
 import { WorkItemRepository } from "@debateai/battery";
 import { TypedDomainError } from "@debateai/kernel";
@@ -1254,7 +1254,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
    */
   const FORGOTTEN = "Butter: 180 g";
   const settling = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_OUTCOME_WRITER" ? null
-    : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object, settled: `Flour: 500 g\n${FORGOTTEN}` }) };
+    : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object, ...settlesOfLines(["Flour: 500 g", FORGOTTEN]) }) };
   type Told = Readonly<{ ref: string; kind: string; status: string; text: string }>;
   const notebookOfRequest = (request: GateRequest): Told[] => JSON.parse(materialOf(request).fields.find((entry) => entry.name === "notebook")!.content) as Told[];
   const CHECK_GAP = "The answer never says how long the dough rests.";
@@ -1629,13 +1629,12 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect((await servedTexts(run.result.answerId)).length).toBeGreaterThan(0);
   }, 900_000);
 
-  /** Every path settles hundreds of short lines: a notebook that no cut brings under the size line, while the ordinary answer's material fits. */
+  /** Six paths that each settle the most a path may: a notebook that no cut brings under the size line, while the ordinary answer's material fits. */
   const tooWide = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_OUTCOME_WRITER" ? null
-    : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object,
-      settled: Array.from({ length: 300 }, (_, at) => `Item ${String(at)}: ${String(at + 1)} g`).join("\n") }) };
+    : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object, ...settlesOfLines(WIDEST_ITEMS) }) };
 
   it("a debate too wide for the end game gets the ordinary answer: its calls, keys, contracts and money, no part stored, the story told of none, the advice line kept; a lost copy decides the same", async () => {
-    const options: PathsDebateOptions = { label: "end-game-too-wide", owner: own(), endGameAttackers: 2, before: tooWide, money: chargedMoney(),
+    const options: PathsDebateOptions = { label: "end-game-too-wide", owner: own(), paths: 6, endGameAttackers: 2, before: tooWide, money: chargedMoney(),
       purposeLines: { ...RESULT_LINES, harm: true } as PurposeLines };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     const step = () => new ServeRepository(database.pool).readRunAnswerStep(debate.runId, { ownerRef: own().ownerRef, legacyAskerId: null });
@@ -1655,12 +1654,15 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     // The answer written before the loss is read back, never bought again: exactly today's calls, on today's keys and contracts.
     expect(await answerKeys(debate.runId)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK"]);
     expect(requests.filter((request) => TODAY.some(([kind]) => kind === request.kind)).map((request) => [request.kind, materialOf(request).contractId])).toEqual(TODAY);
-    // Its gap round alone names the end game, by that one instruction: it was asked before the arguing, for what the person asked for (stage 2, Task 23).
+    // Its gap round names the end game, by that one instruction: it was asked before the arguing, for what the person asked for (stage 2, Task 23).
+    // Each path's answer so far is asked as in any debate that asks for a thing (Task 24); the answer and the story as in one that does not.
     const GAP = "map.gap-paths.end-game.v1";
     expect(requests.filter((request) => request.kind === "PATH_GAP").map((request) => materialOf(request).contractId)).toEqual([GAP, GAP]);
     for (const request of requests.filter(({ kind }) => kind !== "STORY_CHARTS")) {
       const body = JSON.stringify(request.body);
-      expect(request.kind === "PATH_GAP" ? body.replaceAll(GAP, "") : body, request.kind).not.toMatch(/end-game\.|answer_asked_for/u);
+      const rest = request.kind === "PATH_GAP" ? body.replaceAll(GAP, "")
+        : request.kind.startsWith("PATH_OUTCOME_") ? body.replace(/path\.outcome(-check)?\.end-game\.v1/gu, "") : body;
+      expect(rest, request.kind).not.toMatch(/end-game\.|answer_asked_for/u);
     }
     expect(await parts(debate.runId)).toEqual([]);
     // Its money: the answer's own, all the person's, in the phase that was held back for the answer; the attackers' share is never touched.
@@ -1872,7 +1874,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     const book = await withRunContentLease(database.pool, [other.runId], () => readReplayBook(database.pool, other.runId, PATHS_MAIN_ANSWER_SUBJECT));
     expect([ordinaryAnswerOnRecord(book), endGameAnsweredBy(book, { contractHash: engineContractHash(), notebookHash: null })((key) => key === "COMPOSER:SYNTHESIZER:INITIAL:1").length]).toEqual([false, 1]);
     // This copy finds the debate too wide; the other copy's end game is stored while its ordinary answer is checked.
-    const options: PathsDebateOptions = { label: "end-game-meanwhile", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES };
+    const options: PathsDebateOptions = { label: "end-game-meanwhile", owner: own(), paths: 6, endGameAttackers: 2, purposeLines: RESULT_LINES };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     let stored: Promise<unknown> | null = null;
     const waiting = new (class extends PostgresPathResultsRepository {
@@ -1897,7 +1899,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
   it("an end game stored while an ordinary answer is on record too: the next copy reads it first, buys no call of the answer and serves it", async () => {
     const other = await recipeRun("end-game-both-on-record-other", { before: faultless });
     const theirs = (await storedEndGame(other.runId))!;
-    const options: PathsDebateOptions = { label: "end-game-both-on-record", owner: own(), endGameAttackers: 2, purposeLines: RESULT_LINES, before: tooWide };
+    const options: PathsDebateOptions = { label: "end-game-both-on-record", owner: own(), paths: 6, endGameAttackers: 2, purposeLines: RESULT_LINES, before: tooWide };
     const { debate } = await admittedPathsRun(harness, database.pool, options);
     // One copy is lost after it bought the ordinary answer's writing; another stored its end game and was lost too.
     const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
@@ -1905,6 +1907,7 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
       return request;
     } });
     expect(await endedWith(lost.composed, debate.workItemId), "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    expect(lost.gates.requests.filter((request) => ["END_GAME_WRITE", "REPORT_ANSWER"].includes(request.kind)).map((request) => request.kind)).toEqual(["REPORT_ANSWER"]);
     expect(await repository().recordEndGame({ runId: debate.runId, version: "first", endGame: theirs, notebook: (await storedNotebook(other.runId))! })).toBe("RECORDED");
     await lapse(debate.workItemId);
     const before = await answerKeys(debate.runId);

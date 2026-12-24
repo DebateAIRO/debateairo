@@ -334,6 +334,13 @@ const pathOutcomePacket = (ownWords: readonly string[]): PromptPacket => {
     path: { ...PATH_OUTCOME_PATH, ownWords }, readingLevel: "plain", language: { name: "English", tag: "en" } });
   return buildFramedPrompt({ contract: built.contracts.writer, material: built.fields }).packet;
 };
+/** The end game, stage 2, Task 24: a result debate's writer also reads the other paths' titles and questions, a person's own among them. */
+const pathOutcomeOfOthersPacket = (question: string): PromptPacket => {
+  const built = pathOutcomeMaterial({ question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null },
+    path: PATH_OUTCOME_PATH, readingLevel: "plain", language: { name: "English", tag: "en" }, result: true,
+    otherPaths: [{ pathId: "b1", title: PATH_OUTCOME_PATH.title, question: PATH_OUTCOME_PATH.question }, { pathId: "b2", title: "Fares", question }] });
+  return buildFramedPrompt({ contract: built.contracts.writer, material: built.fields }).packet;
+};
 const storyPathsInputWith = (line: string): StoryPathsMaterialInput => ({
   paths: [{ pathId: "b1", title: "Running costs", question: "What would the tram cost to run each year?", author: "AI_SUGGESTION", ownWords: [],
     outcome: { state: "READY", text: { line, summary: "The running costs fit the budget.", fate: "HELD_UP" }, what_changed: [], view: null,
@@ -1043,6 +1050,11 @@ const HAND_OFFS = [
     render: (attack: string): readonly PromptPacket[] => [pathOutcomePacket([attack])]
   },
   {
+    name: "paths:outcome (other_paths)",
+    payloadIn: "other_paths",
+    render: (attack: string): readonly PromptPacket[] => [pathOutcomeOfOthersPacket(attack)]
+  },
+  {
     name: "paths:story (paths)",
     payloadIn: "paths",
     render: (attack: string): readonly PromptPacket[] => [storyPathsPacket(attack)]
@@ -1147,8 +1159,9 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // The end game, stage 2 (Tasks 21 and 22, package halves): 48 -> 52 and 35 -> 37, with a reply's path_answer and `wanted` in the
     // review, the single panel and the grouped panel (both field names are new). Task 23's package half: 52 -> 53, `wanted` in the gap round
     // (no new field name).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(53);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(37);
+    // The end game, stage 2 (Task 24): joined, 53 -> 54 and 37 -> 38, a result debate's answer so far reading the other paths (other_paths, a new field name).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(54);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(38);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1156,7 +1169,7 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("language:"))).toHaveLength(1);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("map:"))).toHaveLength(8);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("start:"))).toHaveLength(5);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(5);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(6);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
   });
 

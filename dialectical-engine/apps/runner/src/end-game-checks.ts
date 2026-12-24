@@ -1,5 +1,5 @@
 import type { EndGame, Notebook, NotebookEntry } from "@debateai/contract";
-import type { EndGameDraft, EndGameGapKind } from "@debateai/story";
+import type { EarlierItems, EndGameDraft, EndGameGapKind, PathSettlesDraft } from "@debateai/story";
 import { amountRunsOf } from "./result-amounts.js";
 
 /**
@@ -66,7 +66,7 @@ export function itemOf(line: string): Item | null {
 }
 
 /** A text as names are compared: one form of each character, no upper or lower case, no dot leaders, single spaces. */
-const nameForm = (text: string): string =>
+export const nameForm = (text: string): string =>
   text.normalize("NFKC").toUpperCase().toLowerCase().replace(/\.{3,}/gu, " ").replace(/\s+/gu, " ").trim();
 const isDigitAt = (text: string, at: number): boolean => /^\p{Nd}$/u.test(text.charAt(at));
 
@@ -81,6 +81,105 @@ function holdsName(text: string, name: string): boolean {
     if (!cutsNumber) return true;
   }
   return false;
+}
+
+const APOSTROPHES = /[\u2018\u2019\u201B\u02BC]/gu;
+const DASHES = /[\u2010-\u2015\u2212]/gu;
+const COMMAS = /[\u060C\u3001]/gu;
+const END_SIGNS = /[\s.,;:!\u2026\u3002\u061B\u06D4\u0964\u0965\u0589\u17D4\u104B\u1362]+$/u;
+/** A settled item as two versions of it are compared: as names are, with one form of apostrophe, dash and comma, and without the signs a text ends on. */
+export const itemForm = (text: string): string =>
+  nameForm(text).replace(APOSTROPHES, "'").replace(DASHES, "-").replace(COMMAS, ",").replace(END_SIGNS, "");
+
+const WORD_SEGMENTER = new Intl.Segmenter("und", { granularity: "word" });
+/** A text's words in any language, in order: the host's own word breaks, a text with no spaces included. */
+export function textWordsOf(text: string): readonly string[] {
+  const words: string[] = [];
+  for (const segment of WORD_SEGMENTER.segment(text.normalize("NFKC").toLocaleLowerCase("und"))) {
+    if (segment.isWordLike === true) words.push(segment.segment);
+  }
+  return words;
+}
+
+/* A settled item as it is looked for in a later reply: its name, without its list marker; the same with the number before it, which may tell two
+   items of one name apart; and what stands before its colon or its dots, whether or not an amount follows. */
+const itemNameOf = (text: string): string => itemForm(itemOf(text)?.name ?? leadOf(text).rest);
+const numberedItemNameOf = (text: string): string => {
+  const { number } = leadOf(text);
+  return number === null ? itemNameOf(text) : itemForm(numberedText(number, itemNameOf(text)));
+};
+const labelOf = (text: string): string | null => {
+  const { rest } = leadOf(text);
+  const name = (LEADER.exec(rest) ?? COLON.exec(rest))?.[1]?.trim() ?? "";
+  return name === "" ? null : itemForm(name);
+};
+const NUMBERS = /[~≈<>±]?\p{Nd}+(?:[.,:/⁄]\p{Nd}+)*/gu;
+
+/** Whether both are "NAME: AMOUNT" with the same name and the same amounts, each amount with the same unit where both give one. */
+export function sameNameAndAmounts(one: string, other: string): boolean {
+  const [left, right] = [itemOf(one), itemOf(other)];
+  if (left === null || right === null || left.amounts.length === 0 || itemForm(left.name) !== itemForm(right.name)
+    || left.amounts.length !== right.amounts.length || left.amounts.some((amount, at) => amount !== right.amounts[at])) return false;
+  // Past the shared name, one says the other's words and perhaps more ("180 g", "180 g, melted"), so "1 kg" is not "1 cup".
+  const [short, long] = [amountWordsOf(one), amountWordsOf(other)].sort((a, b) => a.length - b.length) as [readonly string[], readonly string[]];
+  return short.every((word, at) => word === long[at]);
+}
+const amountWordsOf = (text: string): readonly string[] => {
+  const words = textWordsOf(leadOf(text).rest.replace(/(\p{Nd})(?=\p{L})/gu, "$1 "));
+  return words.slice(words.findIndex((word) => /\p{Nd}/u.test(word)));
+};
+
+/** Of the words an item is told by, how many the item that takes its place must hold too: two of three. */
+const SHARED_WORDS_LEAST = 2 / 3;
+/** The words an item is told by: not its figures, nor the word right after one, which is mostly a unit ("180 g", "30 minutes"). */
+function tellingWordsOf(text: string): ReadonlySet<string> {
+  const words = textWordsOf(text.replace(/(\p{Nd})(?=\p{L})/gu, "$1 "));
+  const isFigure = (word: string | undefined): boolean => word !== undefined && /\p{Nd}/u.test(word);
+  return new Set(words.filter((word, at) => !isFigure(word) && !isFigure(words[at - 1])));
+}
+/** Whether `now` may be `before` changed: it holds most of its words; of two items with an amount only one of name and amount may have changed. */
+function mayBeChanged(before: string, now: string): boolean {
+  const [was, is] = [itemOf(before), itemOf(now)];
+  if (was !== null && is !== null && was.amounts.join() !== is.amounts.join()) return false;
+  const [sought, held] = [tellingWordsOf(before), new Set(textWordsOf(now))];
+  return sought.size > 0 && [...sought].filter((word) => held.has(word)).length >= sought.size * SHARED_WORDS_LEAST;
+}
+
+/**
+ * WHERE EACH ITEM A PATH HELD STANDS IN A LATER REPLY (`EarlierItems.placesIn`), each item of the reply answering for one of them at most. An
+ * item is found by its text (`itemForm`), else by its name ("Butter: 170 g" is "Butter: 180 g" changed; "Butter: none" too). One with no amount
+ * after its name ("Bake 30 minutes at 230 °C") has no name apart from its words, so there an item with the same words and other numbers is the
+ * same one changed, only when it rests on a point of the dig (`digRefs`), as a changed item must. NOT_TAKEN: a refusal says the whole item, or
+ * its name with the same amounts; a refusal of the bare name, or of another amount, is about something else. Last, when one item alone is still
+ * missing and one item alone that is new rests on a point of the dig, the new one is the missing one changed, if it holds most of its words.
+ * Anything less sure is null, so that at worst an item stands twice and never goes unnoticed.
+ */
+export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], draft: PathSettlesDraft, digRefs: ReadonlySet<string>): ReturnType<EarlierItems["placesIn"]> {
+  const places: (number | "NOT_TAKEN" | null)[] = earlier.map(() => null);
+  const free = new Set(draft.items.keys());
+  const restsOnTheDig = (index: number): boolean => draft.items[index]!.rests_on.some((ref) => digRefs.has(ref));
+  const find = (same: (before: string, now: string) => boolean, may: (index: number) => boolean = () => true): void => {
+    earlier.forEach((one, at) => {
+      if (places[at] !== null) return;
+      const found = [...free].find((index) => may(index) && same(one.item, draft.items[index]!.item));
+      if (found === undefined) return;
+      free.delete(found);
+      places[at] = found;
+    });
+  };
+  const by = (form: (text: string) => string | null) => (before: string, now: string): boolean => form(before) !== null && form(before) === form(now);
+  find(by(itemForm));
+  find(by(numberedItemNameOf));
+  find(by(itemNameOf));
+  find((before, now) => (itemOf(before) !== null || itemOf(now) !== null) && by(labelOf)(before, now));
+  find(by((text) => itemForm(text).replace(NUMBERS, "#")), restsOnTheDig);
+  earlier.forEach((one, at) => {
+    if (places[at] === null && draft.not_taken.some((refusal) => itemForm(refusal.what) === itemForm(one.item) || sameNameAndAmounts(refusal.what, one.item))) places[at] = "NOT_TAKEN";
+  });
+  const missing = places.flatMap((place, at) => (place === null ? [at] : []));
+  const changed = [...free].filter(restsOnTheDig);
+  if (missing.length === 1 && changed.length === 1 && mayBeChanged(earlier[missing[0]!]!.item, draft.items[changed[0]!]!.item)) places[missing[0]!] = changed[0]!;
+  return Object.freeze(places);
 }
 
 /** `runs` with each of `taken` left out once. */

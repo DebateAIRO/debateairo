@@ -8,8 +8,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  DIG_MODEL_LIMITS, EndGameSchema, NotebookSchema, PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, WEB_CONTRACT_LIMITS,
-  type EndGame, type Notebook, type PathGapRound, type PathOutcome
+  DIG_MODEL_LIMITS, EndGameSchema, NotebookSchema, PATH_RESULT_LIMITS, PathGapRoundSchema, PathOutcomeSchema, PathSettlesSchema, WEB_CONTRACT_LIMITS,
+  settledTextOf, settlesBytesOf, type EndGame, type Notebook, type PathGapRound, type PathId, type PathOutcome, type PathSettles
 } from "@debateai/contract";
 import {
   PATH_RESULT_CARRIERS, PostgresPathResultsRepository, configureContentEncryption, contentCipherFor, createPool,
@@ -545,6 +545,81 @@ describe("the way back: a result debate's parts (0280's core.path_result_part)",
       AS sealed, to_jsonb(p)::text AS plain FROM core.path_result_part AS p WHERE run_id = $1`, [runId])).rows;
     expect(parts.map((row) => [row.part, row.sealed])).toEqual([[settledPartOf("b1"), true]]);
     for (const word of ["Flour", "Harbour"]) expect(parts[0]!.plain, word).not.toContain(word);
+  });
+
+  /** What a path of this debate settled item by item, and its outcome with its text beside them. */
+  const SETTLES: PathSettles = PathSettlesSchema.parse({
+    items: [{ item: "Harbour butter: 180 g", rests_on: ["pt01"], disputed: true, other: "200 g" }, { item: "Flour: 500 g", rests_on: [], disputed: false, other: null }],
+    not_taken: [{ point: "pt02", what: "Dredging first", why: "The crews need the pier in winter.", path_id: "b2" }], nothing_settled: null
+  });
+  const settling = (settles: PathSettles): PathOutcome => PathOutcomeSchema.parse({ ...WHOLE, settled: settledTextOf(settles), settles });
+  const openedPart = async (runId: string, part: string): Promise<unknown> => {
+    const parts = (await runner.query<{ parts: Array<{ part: string; content: never }> }>("SELECT core.read_path_result_parts($1,'settled') AS parts", [runId])).rows[0]!.parts;
+    const leased = await prepareLeasedContentEncryptionForRun(runner, runId);
+    try { return decryptLeasedContentForRun<unknown>(leased, PATH_RESULT_CARRIERS.part, part, parts.find((one) => one.part === part)!.content, null); } finally { await leased.close(); }
+  };
+
+  it("an outcome with its items: they are kept beside its text in its one part, 0160's row holds neither and the release before reads it; both are read back", async () => {
+    const runId = await encrypted();
+    const outcome = settling(SETTLES);
+    expect(await store.recordPathOutcome({ runId, pathId: "b1", outcome })).toBe("RECORDED");
+    expect(await store.recordPathOutcome({ runId, pathId: "b2", outcome: SETTLED_READY })).toBe("RECORDED");
+    expect(await store.readPathOutcomes(runId)).toEqual(new Map([["b1", outcome], ["b2", SETTLED_READY]]));
+    const old = await oldReaderOutcomes(runId);
+    expect(old).toEqual(new Map([["b1", WHOLE], ["b2", WHOLE]]));
+    expect(Object.keys(old.get("b1") as object)).toEqual(["state", "text", "what_changed", "view", "trust", "rests_on"]);
+    expect(wayBack.PathOutcomeSchema.safeParse(old.get("b1")).success).toBe(true);
+    // One part per path, its text said the same in both; a path with no items writes the very part stage 1 writes.
+    expect(JSON.stringify(await openedPart(runId, settledPartOf("b1")))).toBe(JSON.stringify({ settled: outcome.settled, settles: outcome.settles }));
+    expect(JSON.stringify(await openedPart(runId, settledPartOf("b2")))).toBe(JSON.stringify({ settled: SETTLED }));
+    const plain = (await database.pool.query<{ plain: string }>("SELECT to_jsonb(p)::text AS plain FROM core.path_result_part AS p WHERE run_id = $1", [runId])).rows;
+    for (const row of plain) for (const word of ["Flour", "Harbour", "Dredging", "crews"]) expect(row.plain, word).not.toContain(word);
+  });
+
+  it("items whose text is not the outcome's own are refused and nothing is written", async () => {
+    const runId = await encrypted();
+    const { settled: _settled, ...withoutText } = settling(SETTLES);
+    for (const outcome of [{ ...settling(SETTLES), settled: "another text" }, withoutText as PathOutcome]) {
+      await expect(store.recordPathOutcome({ runId, pathId: "b1", outcome })).rejects.toMatchObject({ code: "PATH_SETTLES_TEXT_MOVED" });
+    }
+    expect(await store.readPathOutcomes(runId)).toEqual(new Map());
+  });
+
+  it("stored items that do not read, or say another text, are left out and logged by their part's name; the text beside them stays", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const runId = await encrypted();
+      const settled = settledTextOf(SETTLES);
+      const damaged = [{ ...SETTLES, items: "not a list" }, null, { ...SETTLES, items: SETTLES.items.slice(1) }];
+      for (const [at, settles] of damaged.entries()) {
+        const pathId = `b${String(at + 1)}` as PathId;
+        const row = await withRunContentLease(runner, [runId], () => encryptAttestedContentForRun(runner, runId, PATH_RESULT_CARRIERS.outcome, pathId, WHOLE));
+        expect(await raw("SELECT core.record_path_outcome($1,$2,$3,$4::jsonb,$5) AS outcome", [runId, pathId, WHOLE.state, JSON.stringify(row!.envelope), row!.attestation]))
+          .toEqual({ outcome: "RECORDED" });
+        expect(await recordPart(runId, settledPartOf(pathId), await sealPart(runId, settledPartOf(pathId), { settled, settles }))).toEqual({ outcome: "RECORDED" });
+      }
+      expect(await store.readPathOutcomes(runId)).toEqual(new Map(damaged.map((_, at) => [`b${String(at + 1)}`, { ...WHOLE, settled }])));
+      expect(warned.mock.calls.map((call) => JSON.parse(String(call[0])) as unknown))
+        .toEqual(damaged.map((_, at) => ({ kind: "END_GAME_PART_UNREAD", run_id: runId, part: `settled:b${String(at + 1)}` })));
+    } finally { warned.mockRestore(); }
+  });
+
+  it("the largest items the form takes, in a three-byte script, are stored and read back whole", async () => {
+    const runId = await encrypted();
+    // Sixty items over the whole text's room, then refusals up to the part's own size line.
+    const item = widest(Math.floor(PATH_RESULT_LIMITS.settledMaxChars / PATH_RESULT_LIMITS.settlesItemsMax) - 1);
+    const items = Array.from({ length: PATH_RESULT_LIMITS.settlesItemsMax }, () => ({ item, rests_on: [randomUUID()], disputed: false, other: null }));
+    const refusal = (whyChars: number) => ({ point: randomUUID(), what: widest(PATH_RESULT_LIMITS.settlesWhatMaxChars), why: widest(whyChars), path_id: "b2" as PathId });
+    const of = (count: number, lastWhy: number): PathSettles => ({ items, nothing_settled: null,
+      not_taken: Array.from({ length: count }, (_, at) => refusal(at === count - 1 ? lastWhy : PATH_RESULT_LIMITS.settlesWhyMaxChars)) });
+    let count = 1;
+    while (settlesBytesOf(of(count + 1, 1)) <= PATH_RESULT_LIMITS.settlesMaxBytes) count += 1;
+    const why = Math.min(PATH_RESULT_LIMITS.settlesWhyMaxChars, 1 + Math.floor((PATH_RESULT_LIMITS.settlesMaxBytes - settlesBytesOf(of(count, 1))) / 3));
+    const settles = PathSettlesSchema.parse(of(count, why));
+    expect(settlesBytesOf(settles)).toBeGreaterThan(PATH_RESULT_LIMITS.settlesMaxBytes - 1_000);
+    const outcome = settling(settles);
+    expect(await store.recordPathOutcome({ runId, pathId: "b8", outcome })).toBe("RECORDED");
+    expect((await store.readPathOutcomes(runId)).get("b8")).toEqual(outcome);
   });
 
   it("no part is written when the path's row is not (ALREADY), and a debate with no result writes none", async () => {

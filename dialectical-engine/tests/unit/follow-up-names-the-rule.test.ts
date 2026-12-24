@@ -21,7 +21,7 @@ import {
   isContentFollowUpReason, parsePreviewProviderTestConfig, previewTargetGatewayControls, readPromptFrame, refusalIssueCodes, schemaFailureLocator,
   withPreviewProviderCallPolicy, type PreviewBudgetExecution, type ProviderCallRequest
 } from "@debateai/providers";
-import { PATH_OUTCOME_REPLY_ISSUES, PATH_REWRITE_REPLY_ISSUES, REPORT_REPLY_ISSUES, STORY_REPLY_CODES } from "@debateai/story";
+import { PATH_OUTCOME_REPLY_ISSUES, PATH_REWRITE_REPLY_ISSUES, PATH_SETTLES_REPLY_ISSUES, REPORT_REPLY_ISSUES, STORY_REPLY_CODES } from "@debateai/story";
 import { COMPOSED_CITATION_REJECTIONS } from "../../apps/runner/src/index.js";
 import { WEB_PREPICK_IDS_UNKNOWN } from "../../apps/runner/src/web-step.js";
 import { rootZeroMapMaterialChars, rootZeroRepairRequestBytes } from "../../apps/runner/src/map-stage.js";
@@ -31,6 +31,7 @@ const STEP_CODES: Readonly<Record<string, readonly string[]>> = {
   "the map and the step before Start": MAP_REPLY_CODES,
   "the story and its checker": STORY_REPLY_CODES,
   "a path's answer so far": Object.values(PATH_OUTCOME_REPLY_ISSUES),
+  "what a path settles, item by item": Object.values(PATH_SETTLES_REPLY_ISSUES),
   "a dig's rewrite and a climb's": Object.values(PATH_REWRITE_REPLY_ISSUES),
   "the reports and the main answer's update": Object.values(REPORT_REPLY_ISSUES),
   "the classic answer writer's citations and numbers": COMPOSED_CITATION_REJECTIONS,
@@ -64,7 +65,7 @@ describe("every rule a step's check can refuse a reply under has a follow-up sen
 
   it("no sentence quotes the AI: each is a fixed text the door reads back byte for byte", () => {
     for (const sentence of Object.values(CONTENT_FOLLOW_UP_SENTENCES)) {
-      expect(sentence).toMatch(/^The earlier answer|^Part of the earlier answer|^A text of the earlier answer|^An entry of the earlier answer|^No sentence of the earlier answer/u);
+      expect(sentence).toMatch(/^The earlier answer|^Part of the earlier answer|^A text of the earlier answer|^An entry of the earlier answer|^No sentence of the earlier answer|^nothing_settled is null when items has an entry, and one line when items is empty\.$/u);
       expect(isContentFollowUpReason(sentence)).toBe(true);
     }
   });
