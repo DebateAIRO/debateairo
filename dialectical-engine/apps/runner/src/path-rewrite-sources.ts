@@ -366,12 +366,17 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
     return version === undefined ? 1 : Number(version.answer_version);
   };
 
-  /** The finished rows of path `positionRef` up to `baseId` that a private dig may read, newest first; a base no longer on the line: none is after it. */
+  /**
+   * The finished rows of path `positionRef` up to `baseId` that a private dig may read, newest first; a base no longer on the line: none is after
+   * it. The own-page rule is asked of the whole line, as it wants it (a closed or refused row says what a later one rests on); the line is cut after.
+   */
   const rowsUpTo = async (parentRunId: string, positionRef: string, baseId: string): Promise<readonly PathLineEntry[]> => {
-    const line = ((await tree.readLine(parentRunId)) ?? []).filter((entry) => entry.position_ref === positionRef && entry.entry_id !== null
+    const whole = (await tree.readLine(parentRunId)) ?? [];
+    const own = new Set(await ownPageLineOf(pool, parentRunId, whole));
+    const line = whole.filter((entry) => entry.position_ref === positionRef && entry.entry_id !== null
       && (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && !entry.held && !entry.hidden);
     const at = line.findIndex((entry) => entry.entry_id!.toLowerCase() === baseId.toLowerCase());
-    return [...await ownPageLineOf(pool, parentRunId, at === -1 ? line : line.slice(0, at + 1))].reverse();
+    return (at === -1 ? line : line.slice(0, at + 1)).filter((entry) => own.has(entry)).reverse();
   };
   /** What path `positionRef` settles on `line` (`rowsUpTo`), and the debate's other paths. Each row opens under its own dig's key. */
   const itemsOf = async (parentRunId: string, positionRef: string, line: readonly PathLineEntry[]): Promise<Pick<PathRewriteParentPath, "settles" | "otherPaths">> => {
