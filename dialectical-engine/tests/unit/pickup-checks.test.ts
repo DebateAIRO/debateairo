@@ -119,6 +119,14 @@ describe("a debate that is picked up", () => {
     expect(asked).toEqual([DEEPSEEK, DEEPSEEK, MIMO]);
   });
 
+  it("loses two at a gate at most, though another call was answered there in the minute and the count began again", async () => {
+    const { checks, away, asked, minute, said } = world();
+    for (const ref of [DEEPSEEK, MIMO, GLM]) away.add(ref);
+    minute.then = async () => { await gates.call("deepinfra", previewModelRowForRef(DEEPSEEK)!.model, true); await settled(); };
+    expect(said(await checks.panel([DEEPSEEK, MIMO, GLM]))).toEqual({ [DEEPSEEK]: "ABSENT", [MIMO]: "ABSENT", [GLM]: "NOT_ASKED" });
+    expect(asked).toEqual([DEEPSEEK, MIMO]);
+  });
+
   it("pickups that want the same AI at the same moment share one question, a lost one too; the next pickup asks again", async () => {
     const { checks, asked, away, count, said } = world();
     const three = () => Promise.all([checks.panel([DEEPSEEK]), checks.panel([DEEPSEEK]), checks.one(DEEPSEEK)]);
