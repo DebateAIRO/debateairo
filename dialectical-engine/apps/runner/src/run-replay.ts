@@ -402,9 +402,10 @@ export interface ReplayBook {
    * the earlier call's charged attempt ids, settled now (the site takes them over), or null. `spoiled`: a replay taken for this request whose
    * recorded content could not be read (that call is the one bought again). Review (wave 16): with them, every earlier copy's charged
    * attempts at the same call (any seat, any member) that never got an answer. And what the answer bought now stands in the place of, so the
-   * person pays for one: see WHAT GOES WITH A CALL BOUGHT AGAIN (`createReplayBook`).
+   * person pays for one: see WHAT GOES WITH A CALL BOUGHT AGAIN (`createReplayBook`). `failedTriesStay` (a dig's path level): answered calls
+   * alone, a call that never got an answer stays charged.
    */
-  takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string }>, spoiled: TakenReplay | null): readonly string[] | null;
+  takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string }>, spoiled: TakenReplay | null, failedTriesStay?: boolean): readonly string[] | null;
   /**
    * This copy made `request` again (answered) and an earlier copy's answer at the same call was a reader's saved reply our own passage sweep
    * took (`CallCredit.wiped`): that earlier call is settled now, as the person's one purchase (nothing of it is waived), and true is returned:
@@ -550,11 +551,11 @@ export function createReplayBook(input: Readonly<{
    *  - the reviews and single grades of each point so lost, by any AI;
    *  - the structure repairs of all of these and of the call itself.
    */
-  const takeWhatGoesWith = (request: Readonly<{ callSiteKey: string; providerRef: string }>, taken: CallCredit[]): void => {
+  const takeWhatGoesWith = (request: Readonly<{ callSiteKey: string; providerRef: string }>, taken: CallCredit[], failedTriesStay: boolean): void => {
     const take = (goes: (credit: CallCredit, place: string) => boolean): void => {
       for (let at = credits.length - 1; at >= 0; at -= 1) {
         const credit = credits[at]!;
-        if (!credit.wiped && goes(credit, placeOf(credit.callSiteKey, credit.actorRef))) taken.unshift(...credits.splice(at, 1));
+        if (!credit.wiped && (credit.answered || !failedTriesStay) && goes(credit, placeOf(credit.callSiteKey, credit.actorRef))) taken.unshift(...credits.splice(at, 1));
       }
     };
     const repairedOf = (credit: CallCredit): string | null => credit.callSiteKey.startsWith(STRUCTURE_REPAIR_KEY_PREFIX)
@@ -680,13 +681,13 @@ export function createReplayBook(input: Readonly<{
       const repair = replay.copy === undefined ? -1 : credits.findIndex((credit) => credit.ledgerEntryRefs.includes(replay.copy!.ledgerEntryRef));
       if (repair >= 0) credits.splice(repair, 1);
     },
-    takeRedo(request, spoiled) {
+    takeRedo(request, spoiled, failedTriesStay = false) {
       let index = spoiled === null ? -1 : creditIndexOf(spoiled);
       if (index < 0) {
         const atSite = (credit: CallCredit) => credit.callSiteKey === request.callSiteKey && credit.actorRef === request.providerRef;
         // A call that never got an answer first, then one whose answer no longer answers this request.
-        index = credits.findIndex((credit) => atSite(credit) && !credit.answered);
-        if (index < 0) index = credits.findIndex(atSite);
+        index = failedTriesStay ? -1 : credits.findIndex((credit) => atSite(credit) && !credit.answered);
+        if (index < 0) index = credits.findIndex((credit) => atSite(credit) && (credit.answered || !failedTriesStay));
       }
       const taken = index < 0 ? [] : credits.splice(index, 1);
       // Independent review (wave 16): the call is answered now, so what earlier copies were charged at it and never got answered is the
@@ -695,10 +696,10 @@ export function createReplayBook(input: Readonly<{
       const base = seatBaseCallSiteKey(request.callSiteKey);
       for (let at = credits.length - 1; at >= 0; at -= 1) {
         const credit = credits[at]!;
-        if (credit.answered || seatBaseCallSiteKey(credit.callSiteKey) !== base) continue;
+        if (credit.answered || failedTriesStay || seatBaseCallSiteKey(credit.callSiteKey) !== base) continue;
         taken.unshift(...credits.splice(at, 1));
       }
-      takeWhatGoesWith(request, taken);
+      takeWhatGoesWith(request, taken, failedTriesStay);
       dropAnswersOf(taken);
       const attemptIds = taken.flatMap((credit) => credit.attemptIds);
       return attemptIds.length === 0 ? null : Object.freeze(attemptIds);
@@ -838,7 +839,9 @@ export function replayingGateway(
    * because our passage sweep took the saved reply an earlier copy was answered with (`ReplayBook.takeWiped`): the person keeps paying for the
    * first answer only, and nothing of the call made again counts in their month. Absent: such a call is bought again as `waiveCalls` reads it.
    */
-  waiveMadeAgain?: (runId: string, subjectItemId: string, callSiteKey: string, heldAttemptIds: readonly string[]) => Promise<void>
+  waiveMadeAgain?: (runId: string, subjectItemId: string, callSiteKey: string, heldAttemptIds: readonly string[]) => Promise<void>,
+  /** `waiveCalls` takes answered calls alone (`takeRedo`): a dig's path level, whose failed tries stay charged to the dig (path-climb.ts). */
+  failedTriesStay = false
 ): ProviderGateway {
   /**
    * A call asked anew. When this copy sent the same prompt before and got no answer (a lost send of the same fingerprint),
@@ -884,7 +887,7 @@ export function replayingGateway(
       await waiveMade();
       throw error;
     }
-    const earlier = waiveCalls === undefined ? null : book.takeRedo?.(request, spoiled) ?? null;
+    const earlier = waiveCalls === undefined ? null : book.takeRedo?.(request, spoiled, failedTriesStay) ?? null;
     if (earlier !== null && earlier.length > 0 && request.runId !== null) {
       try {
         await waiveCalls!(request.runId, earlier);

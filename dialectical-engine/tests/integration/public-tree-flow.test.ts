@@ -6525,6 +6525,29 @@ describe("another attempt at a dig's last step (0196)", () => {
     expect(await outcomeOf(run)).toBe("ALLOWED");
   });
 
+  it("a path level's draft that can no longer be read back is written again: the old writing is the site's, the checks that failed stay the person's", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const debate = await publishedDebate(ana);
+    let unusable = true;
+    const world = vendors({ rewriteCheckUnusable: () => unusable });
+    const run = await dig(dan, debate, world);
+    await sweepPublicTree({ ...world.composed.publicTree, staleMs: 0, now: later(25 * 60 * 60_000) });
+    expect(await rowsOf(run)).toEqual([{ attempt: 1, outcome: "FAILED", failure_code: "PATH_REWRITE_CHECK_UNAVAILABLE" }]);
+    // The words the draft was asked with are gone, so its answer can be handed back to nobody.
+    await database.pool.query(`BEGIN; SET LOCAL session_replication_role = replica;
+      DELETE FROM ledger.call_prompt AS prompt USING ledger.ledger_entry AS entry
+       WHERE entry.attempt_id = prompt.attempt_id AND entry.run_id = '${run}' AND entry.call_site_key LIKE 'PATH_CLIMB:WRITER:%'; COMMIT`);
+    unusable = false;
+    const { openAttemptsAfterRelease } = await import("../../apps/runner/src/public-contribution.js");
+    await openAttemptsAfterRelease({ ...world.composed.publicTree, releaseKey: "r2-fix-0005", now: later(26 * 60 * 60_000) });
+    await sweepPublicTree({ ...world.composed.publicTree, staleMs: 0, now: later(26 * 60 * 60_000) });
+    expect((await rowsOf(run)).at(-1)).toEqual({ attempt: 2, outcome: "READY", failure_code: null });
+    expect(writerCalls(world)).toBe(2);
+    expect((await database.pool.query<{ key: string }>(`SELECT entry.call_site_key AS key FROM ledger.model_spend_call_waiver AS waiver
+      JOIN ledger.ledger_entry AS entry ON entry.attempt_id = waiver.attempt_id AND entry.run_id = waiver.run_id AND entry.action_kind = 'MODEL_CALL'
+      WHERE waiver.run_id=$1`, [run])).rows.map((row) => row.key)).toEqual(["PATH_CLIMB:WRITER:1"]);
+  });
+
   it("a main answer that failed for good: the release sweep opens a CLIMB attempt; the climb is walked again, free, and the answer gets a version of its own; the attempt ends FINISHED", async () => {
     const [ana, dan] = [await account(), await account()];
     const debate = await publishedDebate(ana);

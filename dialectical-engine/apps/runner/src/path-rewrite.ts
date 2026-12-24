@@ -252,6 +252,8 @@ export type PathRewriteRunnerSettings = Readonly<{
   checkerRoleRef: string;
   /** The dig's recorded rewrite calls, for a rewrite run again after its runner stopped; absent: nothing replayed. */
   replayBookOf?: (runId: string, workItemId: string | readonly string[]) => Promise<ReplayBook>;
+  /** An answered call of these steps bought again: the earlier one's charge is the site's (0165). A try that got no answer stays charged. */
+  waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>;
   /**
    * The subjects the dig's run already has rewrite calls under: its work item's and each later try's (run-replay.ts `readTrySubjects`).
    * A try asks under a subject of its own (dig-retry.ts `trySubjectOf`) and replays every call an earlier try got answered, free: a
@@ -774,7 +776,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   const lease = job.lease;
   const book = compose.book;
   const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
-    const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
+    const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, settings.waiveCalls, undefined, true);
     return lease(() => gateway.call(request));
   };
   const questionLine = dig.question.line;
@@ -954,7 +956,7 @@ export async function owedDigSuggestions(settings: PathRewriteRunnerSettings, ro
     log("DIG_SUGGESTIONS_OWED", { runId: digRunId });
     return owedSuggestionsOf(await suggest(Object.freeze({ digRunId, workItemId: stored.workItemId, level: dig.level, free: dig.free,
       question: dig.question, digPaths: stored.digPaths, whatChanged: Object.freeze([...whatChanged]), writer, log, askAgain, now,
-      send: (maker: StoryRoleMaker, request: ProviderCallRequest) => (book === null ? maker.provider : replayingGateway(book, maker.provider)).call(request) })));
+      send: (maker: StoryRoleMaker, request: ProviderCallRequest) => (book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, settings.waiveCalls, undefined, true)).call(request) })));
   } catch (error) {
     log("DIG_SUGGESTIONS_OWED_FAILED", { runId: digRunId, code: codeOf(error) });
     return null;
@@ -997,7 +999,7 @@ export async function runFirstDebateSuggestions(settings: PathRewriteRunnerSetti
       language: null, wouldChangeIt: facts.wouldChangeIt, writer, log,
       paths: pathRoots === undefined ? pathRewriteDigPathsOf(input, enrichment) : pathRewriteDigPathsOfRoots(input, enrichment, new Map(), pathRoots),
       send: (maker, request) => {
-        const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
+        const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, settings.waiveCalls, undefined, true);
         return lease(() => gateway.call(request));
       } }), first.store, settings.contractHash ?? engineContractHash());
   } catch (error) {

@@ -774,7 +774,7 @@ describe("what an answer bought again stands in the place of is the site's too",
   const paid = (id: string, callSiteKey: string, actorRef: string, text = "old words", over: Partial<RecordedAttempt> = {}): RecordedAttempt =>
     attempt({ callSiteKey, actorRef, outcome: "OK", promptFingerprint: fp(text), attemptId: id, rawArtifactRef: `reply-${id}`, artifact: artifact("{}"), ...over });
   /** One later copy over that record; `points`: the points saved from a reply. */
-  function copyOver(record: readonly RecordedAttempt[], points: Readonly<Record<string, string>> = {}) {
+  function copyOver(record: readonly RecordedAttempt[], points: Readonly<Record<string, string>> = {}, failedTriesStay = false) {
     const book = createReplayBook({ calls: recordedCalls(record), credits: callCreditsOf(record),
       earlierNodes: Object.entries(points).map(([nodeId, provenanceRef]) => ({ nodeId, provenanceRef })) });
     const given: string[] = [];
@@ -785,7 +785,7 @@ describe("what an answer bought again stands in the place of is the site's too",
       bought.push(`${call.callSiteKey} ${call.providerRef}`);
       return { rawArtifactRef: `new-${String(bought.length)}`, ledgerEntryRef: "fresh", content: "{}", provider: "openai-compatible-http",
         model: "vendor/model-1", maker: "vendor", modelVersion: "vendor/model-1" };
-    } }, () => undefined, false, async (_runId, ids) => { given.push(...ids); });
+    } }, () => undefined, false, async (_runId, ids) => { given.push(...ids); }, undefined, failedTriesStay);
     return {
       book, given, bought,
       ask: (callSiteKey: string, providerRef: string, text = "new words") => gateway.call({ ...request(callSiteKey, text), providerRef }),
@@ -984,6 +984,18 @@ describe("what an answer bought again stands in the place of is the site's too",
       paid("again-check", "PATH_OUTCOME:CHECKER:1:2:BACKUP", CAZ_AI), paid("path-11", "PATH_OUTCOME:CHECKER:11:1", BEN_AI)]);
     await copy.ask("PATH_OUTCOME:WRITER:1:1", DAN_AI);
     expect(copy.left()).toEqual(["path-11"]);
+  });
+
+  it("where failed tries stay (a dig's path level): an answered call bought again is the site's, a try that got no answer the person's", async () => {
+    const record = [paid("write", "PATH_CLIMB:WRITER:1", ANA_AI), attempt({ callSiteKey: "PATH_CLIMB:CHECKER:1", actorRef: BEN_AI, outcome: "INVALID", promptFingerprint: "c", attemptId: "check-cut" }),
+      attempt({ callSiteKey: "PATH_CLIMB:CHECKER:1:BACKUP", actorRef: CAZ_AI, outcome: "INVALID", promptFingerprint: "c", attemptId: "backup-cut" })];
+    for (const [stay, left] of [[true, ["check-cut", "backup-cut"]], [false, []]] as const) {
+      const copy = copyOver(record, {}, stay);
+      await copy.ask("PATH_CLIMB:WRITER:1", ANA_AI);
+      await copy.failing("PATH_CLIMB:CHECKER:1", BEN_AI);
+      await copy.ask("PATH_CLIMB:CHECKER:1:BACKUP", CAZ_AI);
+      expect(copy.left()).toEqual(left);
+    }
   });
 
   it("a deeper point whose place is not asked again stays charged; nothing is taken at the end", async () => {

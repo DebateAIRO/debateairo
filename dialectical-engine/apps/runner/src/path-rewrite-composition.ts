@@ -14,7 +14,7 @@ import { copyDigReader, heldDigOnSettle, sweepHeldCopies } from "./held-copy-dig
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import { closedRowsOf, ownPageLineOf } from "./own-page-rows.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
-import { readReplayBook, readTrySubjects } from "./run-replay.js";
+import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
 
 /**
@@ -129,6 +129,7 @@ export function composePathRewrite(input: Readonly<{
     writerRoleRef,
     checkerRoleRef,
     replayBookOf: (runId: string, workItemId: string | readonly string[]) => readReplayBook(pool, runId, workItemId),
+    waiveCalls: (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(pool, runId, attemptIds).then(() => undefined),
     trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
     // 0197: a private dig's later attempts (0196's rows), and the same tries kept for later as the climb's.
     attemptsOf: (digRunId: string) => new PostgresDigAttemptRunnerRepository(pool).read(digRunId),
