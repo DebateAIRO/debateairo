@@ -149,8 +149,10 @@ export function registerLeavingDoor(api: FastifyInstance, deletions: Pick<Debate
     if (route !== "/v1/runs/:id" && !route.startsWith("/v1/runs/:id/")) return;
     const runId = z.uuid().safeParse((request.params as Readonly<{ id?: unknown }>).id);
     if (!runId.success || !await deletions.isLeaving(runId.data)) return;
-    // Only the person who deleted it is told so; for anybody else it is a debate that is not there.
-    if (route === "/v1/runs/:id/publish" && await deletions.read({ runId: runId.data, authenticated: request.authenticatedSession }) !== null) {
+    // Only the person who deleted it is told so. For anybody else the route's own words stand: a debate that is not there, or, to the owner
+    // of one our check deleted, that it did; it reads nothing of an erased debate and publishes none (`publish_may_go_on`).
+    if (route === "/v1/runs/:id/publish") {
+      if (await deletions.read({ runId: runId.data, authenticated: request.authenticatedSession }) === null) return;
       return reply.status(409).send({ error: DEBATE_DELETED, message: DEBATE_DELETED });
     }
     return reply.status(404).send({ error: route === "/v1/runs/:id/answer" ? "ANSWER_NOT_SERVED" : "RUN_NOT_FOUND" });

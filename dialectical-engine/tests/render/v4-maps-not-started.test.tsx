@@ -234,7 +234,7 @@ describe("Delete on My questions (the ask page's: the shared Undo note and its w
     await wait(DIG_UNDO_MS - 1);
     expect(note()).not.toBeNull();
     await wait(1);
-    expect(host!.textContent).not.toContain("is not deleted yet");
+    expect(host!.textContent).not.toContain("We couldn't start deleting yet");
     expect(listed()).toEqual([C.question]);
     expect(note()).toBeNull();
     await wait(20_000);
@@ -369,12 +369,12 @@ describe("Delete on My questions (the ask page's: the shared Undo note and its w
     const tries = deletes().length;
     expect(tries).toBeGreaterThan(2);
     expect(listed()).toEqual([C.question]);
-    expect(host!.textContent).toContain(`“${B.question}” is not deleted yet. We keep trying while this page is open.`);
+    expect(host!.textContent).toContain("We couldn't start deleting yet. We keep trying; this line updates by itself.");
     net.answer = (call) => call.method === "DELETE" && call.path.endsWith(C.id)
       ? net.json(404, { error: "SAVED_QUESTION_GONE", message: "SAVED_QUESTION_GONE" }) : undefined;
     await wait(15_000);
     expect(deletes()).toHaveLength(tries + 1);
-    expect(host!.textContent).not.toContain("is not deleted yet");
+    expect(host!.textContent).not.toContain("We couldn't start deleting yet");
     await click(buttonNamed("Delete", lineOf(C.question))!);
     await wait(DIG_UNDO_MS);
     expect(deletes()).toHaveLength(tries + 2);

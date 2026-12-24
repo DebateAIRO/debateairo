@@ -33,8 +33,8 @@ function stateLine(state: DeletionState, dig: boolean, catalog: MessageCatalog):
 
 /** Over a debate that is still being deleted: that it is, not that there is something left to do. */
 function heading(over: boolean, dig: boolean, catalog: MessageCatalog, publicCatalog: MessageCatalog): string {
-  if (dig) return t(catalog, "v4.deleteDig.heading");
-  return over ? t(publicCatalog, "public.publication.deleteHeading") : t(catalog, "v4.deletePrivate.beingDeletedTitle");
+  if (over) return dig ? t(catalog, "v4.deleteDig.heading") : t(publicCatalog, "public.publication.deleteHeading");
+  return t(catalog, dig ? "v4.deleteDig.beingDeletedTitle" : "v4.deletePrivate.beingDeletedTitle");
 }
 
 export function V4DeletionState({ runId, initial, dig = false, onDone, catalog, publicCatalog = publicEnglish, client = contractClient,

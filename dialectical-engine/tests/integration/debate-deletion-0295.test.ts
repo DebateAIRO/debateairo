@@ -557,6 +557,12 @@ describe("the person's data export", () => {
       { run_id: done, asked_at: expect.any(String), state: "DONE", finished_at: expect.any(String) },
       { run_id: busy, asked_at: expect.any(String), state: "MARKING", finished_at: null }]);
     expect(await read(...await leased(nils))).toEqual([]);
+    // The note is taken away after its 30 days; the erasure's own record still tells of the Delete, once and with its time.
+    const [first] = await read(...mine);
+    await world.asSuperuser("UPDATE debate_deletion.request SET asked_at=asked_at-interval '31 days',finished_at=finished_at-interval '31 days',closed_at=now()-interval '31 days' WHERE run_id=$1", [done]);
+    expect(await new PostgresDeletionPassRepository(world.pools.system).retire(500)).toBe(1);
+    const [later, second, ...rest] = await read(...mine);
+    expect([later, second?.run_id, rest]).toEqual([{ run_id: done, asked_at: first!.asked_at, state: "DONE", finished_at: expect.any(String) }, busy, []]);
     await expect(read(mine[0], randomUUID())).rejects.toThrow();
     await expect(world.pools.runtime.query("SELECT debate_deletion.read_data_export($1,$2)", [...mine])).rejects.toThrow(/permission denied/u);
     await free();

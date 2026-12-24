@@ -109,8 +109,8 @@ CREATE INDEX IF NOT EXISTS debate_deletion_question_owner ON debate_deletion.que
 SELECT core.install_truncate_guard('debate_deletion.question_request');
 
 -- 2. Is this run leaving -----------------------------------------------------------------------------------------------------------------
--- True for every run a request names, from the press on, and for every run its person's Delete has marked, for good: when the request's own
--- note is taken away, the erasure's record answers. True as well for a run made from one of them that no pass has found
+-- True for every run a request names, from the press on, for every run its person's Delete has marked, and for every run that is erased,
+-- whoever erased it, for good: when the request's own note is taken away, the erasure's records answer. True as well for a run made from one of them that no pass has found
 -- yet: a dig whose place under its debate was written a moment after the press, or a waiting run's new row; not when the debate turned out
 -- to be public, for then only what was already marked of it goes. A signed-in page may link any two of its own debates (0131), so a link
 -- counts only for a run that carries a dig's own mark.
@@ -119,6 +119,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT p_run_id IS NOT NULL AND (
     EXISTS (SELECT 1 FROM debate_deletion.member AS mine WHERE mine.run_id = p_run_id)
     OR EXISTS (SELECT 1 FROM identity.private_erasure_audit_binding AS marked WHERE marked.run_id = p_run_id)
+    OR EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = p_run_id)
     OR EXISTS (SELECT 1 FROM (
         SELECT binding.carry_on_parent_run_id AS run_id FROM identity.run_execution_binding AS binding WHERE binding.run_id = p_run_id
         UNION ALL SELECT binding.readmitted_from_run_id FROM identity.run_execution_binding AS binding WHERE binding.run_id = p_run_id
@@ -765,20 +766,31 @@ END
 $$;
 
 -- 9. The person's data export (the export worker, behind 0128's lease gate) -----------------------------------------------------------------
--- The leased export's account (0128's gate refuses a wrong worker or lease): each Delete it asked for whose note is still kept, oldest first,
--- and an empty list when there is none. Which debate, when it was asked, how far it got and when it was finished; never the session, the
--- confirmation, the tries or a code.
+-- The leased export's account (0128's gate refuses a wrong worker or lease): each Delete it asked for, oldest first, and an empty list when
+-- there is none. The ones whose note is gone, or that were asked for before there were notes, come from the erasure's own record, one for each
+-- confirmation, under the debate it was given for. Which debate, when it was asked, how far it got and when it was finished; never the session,
+-- the confirmation, the tries or a code.
 CREATE OR REPLACE FUNCTION debate_deletion.read_data_export(p_export_id uuid, p_worker uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_user uuid;
 BEGIN
   v_user := identity.data_export_lease_user(p_export_id, p_worker);
-  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', request.run_id, 'asked_at', request.asked_at,
-      'state', debate_deletion.state_of(request.marked_at, request.finished_at, request.last_code), 'finished_at', request.finished_at)
-      ORDER BY request.asked_at, request.run_id)
-    FROM debate_deletion.request AS request JOIN identity."user" AS account ON account.owner_ref = request.owner_ref
-    WHERE account.user_id = v_user), '[]'::jsonb);
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', asked.run_id, 'asked_at', asked.asked_at,
+      'state', asked.state, 'finished_at', asked.finished_at) ORDER BY asked.asked_at, asked.run_id)
+    FROM (
+      SELECT request.run_id, request.asked_at, debate_deletion.state_of(request.marked_at, request.finished_at, request.last_code) AS state, request.finished_at
+      FROM debate_deletion.request AS request JOIN identity."user" AS account ON account.owner_ref = request.owner_ref
+      WHERE account.user_id = v_user
+      UNION ALL
+      SELECT step_grant.target_run_id, min(binding.created_at), CASE WHEN bool_and(binding.consumed_at IS NOT NULL) THEN 'DONE' ELSE 'MARKED' END,
+        CASE WHEN bool_and(binding.consumed_at IS NOT NULL) THEN max(binding.consumed_at) END
+      FROM identity.private_erasure_audit_binding AS binding JOIN identity.step_up_grant AS step_grant ON step_grant.step_up_grant_id = binding.grant_id
+      WHERE binding.user_id = v_user
+        AND NOT EXISTS (SELECT 1 FROM debate_deletion.member AS mine WHERE mine.run_id = binding.run_id)
+        AND NOT EXISTS (SELECT 1 FROM debate_deletion.request AS noted WHERE noted.grant_id = binding.grant_id)
+      GROUP BY binding.grant_id, step_grant.target_run_id
+    ) AS asked), '[]'::jsonb);
 END
 $$;
 

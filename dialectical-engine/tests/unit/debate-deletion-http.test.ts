@@ -99,13 +99,18 @@ describe("from the press on", () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
   it("Make public says to its owner that the debate was deleted", async () => {
-    const publish = async (read: DebateDeletionApplication["read"]) => {
-      const response = await harness({ read }).send("POST", `/v1/runs/${GONE}/publish`, { step_up_grant: GRANT });
+    // The route itself: `granted` is whether the confirmation is this person's for this debate.
+    const publish = async (read: DebateDeletionApplication["read"], granted = false) => {
+      const publications = { preflightGrant: async () => granted, auditPreflightDenial: async () => undefined };
+      const synthesisAnswerAccess = { ownerOf: async () => ANA.authenticated.ownerRef, stateOf: async () => "REMOVED", removalNoticeExists: async () => true };
+      const response = await harness({ read }, { publications, synthesisAnswerAccess }).send("POST", `/v1/runs/${GONE}/publish`, { step_up_grant: GRANT });
       return [response.statusCode, response.json<{ error: string }>().error];
     };
     expect(await publish(async () => ({ state: "MARKED", asked_at: "2026-12-23T10:00:00.000Z" }))).toEqual([409, "DEBATE_DELETED"]);
     // Somebody else's debate is one that is not there.
     expect(await publish(async () => null)).toEqual([404, "RUN_NOT_FOUND"]);
+    // One our own check deleted, which its owner never asked to delete, still says that.
+    expect(await publish(async () => null, true)).toEqual([410, "DEBATE_REMOVED_BY_CHECK"]);
   });
   it("another debate's routes go on to their handlers", async () => {
     const { send, called } = harness();

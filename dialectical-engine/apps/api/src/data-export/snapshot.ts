@@ -68,8 +68,8 @@ export const RAW_SECTIONS = [
   // The ends of the person's debates and digs our team could not continue (0261, identity.read_data_export_run_ends): which one, when,
   // by the team or by itself, and the reason's code. Never the staff member.
   "run_ends",
-  // The debates the person asked to delete (0295, debate_deletion.read_data_export), while the note of it is kept: which one, when, how
-  // far it got and when it was finished. No words: those are what was deleted.
+  // The debates the person asked to delete (0295, debate_deletion.read_data_export): which one, when, how far it got and when it was
+  // finished. No words: those are what was deleted.
   "delete_requests",
 ] as const;
 export type RawSection = typeof RAW_SECTIONS[number];
@@ -762,7 +762,7 @@ export async function collectSnapshot(input: {
         // the team (TEAM) or by itself (FIFTH_REOPEN, YEAR), and the reason's code. Its AI calls were all taken out of the quota.
         debates_ended: simple("run_ends").map(({ run_id, ended_at, ended_by, reason }) => ({
           debate_reference: string(run_id), ended_at, ended_by, reason })),
-        // 0295: each debate the person asked to delete, oldest first, for as long as the note of it is kept: which one, when, how far it got
+        // 0295: each debate the person asked to delete, oldest first: which one, when, how far it got
         // (MARKING, MARKED: nobody can read it any more, DONE, or WENT_PUBLIC: it was public, so it stayed) and when it was finished.
         delete_requests: simple("delete_requests").map(({ run_id, asked_at, state, finished_at }) => ({
           debate_reference: string(run_id), asked_at, state, finished_at })),

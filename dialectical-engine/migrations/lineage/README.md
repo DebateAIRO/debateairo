@@ -5803,8 +5803,8 @@ From this step the press is kept first, in one transaction with the person's con
     the kept questions whose moment has come.
   - `debate_deletion.retire(integer)`: across accounts too: the note of a deletion goes 30 days after the deletion was finished. What tells of the
     erasure itself (0040's records) stays as it was, and `is_leaving` and the person's own read answer from it then.
-  - `debate_deletion.read_data_export(uuid,uuid)`: the person's data export, behind 0128's lease: each Delete whose note is still kept, which
-    debate, when, how far it got and when it was finished.
+  - `debate_deletion.read_data_export(uuid,uuid)`: the person's data export, behind 0128's lease: each Delete the person asked for, which debate,
+    when, how far it got and when it was finished; from the erasure's own record where the note is gone.
   - `debate_deletion.find_members(uuid,uuid)`, `debate_deletion.close_work(uuid)`, `debate_deletion.stop_publishing(uuid)`,
     `debate_deletion.mark_run(uuid,boolean)`, `debate_deletion.settle(uuid)`, `debate_deletion.state_of(timestamptz,timestamptz,text)`,
     `debate_deletion.write_down(uuid,uuid[],uuid,uuid,uuid,uuid,timestamptz)`, `debate_deletion.keep_for_the_passes(uuid,uuid,uuid,uuid,text)`: the

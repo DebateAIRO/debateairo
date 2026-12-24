@@ -5211,7 +5211,7 @@ The points, each to be done first:
   - deleting a debate, a dig or a kept question: `v4.deletePrivate.working`, `v4.deletePrivate.marked`,
     `v4.deletePrivate.beingDeletedTitle`, `v4.deletePrivate.publishWaitsToo`, `v4.deletePrivate.stillWorked`,
     `v4.deletePrivate.lost`, `v4.deletePrivate.notStartedYet`, `v4.deletePrivate.switchedOff`, `v4.deletePrivate.wentPublic`,
-    `v4.deleteDig.marked`, `v4.makePublic.deleted`, `v4.saved.deleteTrying`;
+    `v4.deleteDig.marked`, `v4.deleteDig.beingDeletedTitle`, `v4.makePublic.deleted`;
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;

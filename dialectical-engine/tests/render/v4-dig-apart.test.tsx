@@ -270,7 +270,7 @@ describe("after Delete on a dig's short page", () => {
       if (status === "PENDING") {
         // The site is still finishing: said in a dig's words, by itself, until it is gone.
         expect(page().querySelector("[data-deletion-line]")?.textContent).toBe("Deleting…");
-        expect(page().querySelector("[data-deletion-state] h1")?.textContent).toBe("Delete this dig");
+        expect(page().querySelector("[data-deletion-state] h1")?.textContent).toBe("Your dig is being deleted");
         expect(leavePage).not.toHaveBeenCalled();
         scene.deletion = "MARKED";
         await settle(3000);

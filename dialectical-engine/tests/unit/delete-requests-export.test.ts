@@ -1,6 +1,6 @@
 /**
  * The debates a person asked to delete (migration 0295) IN THE DATA EXPORT: account.json's last section, `delete_requests`: which debate,
- * when, how far it got and when it was finished, for as long as the note of it is kept. No words of a debate. Every reference is made up.
+ * when, how far it got and when it was finished. No words of a debate. Every reference is made up.
  */
 import { describe, expect, it } from "vitest";
 import { KEEP_COLUMNS, RAW_SECTIONS, collectSnapshot } from "../../apps/api/src/data-export/snapshot.js";

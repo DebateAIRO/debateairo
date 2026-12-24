@@ -179,7 +179,7 @@ export type ExportSnapshot = Readonly<{
     emails_when_finished: Row[];
     /** 0261: each debate or dig our team ended because it could not continue: which one, when, by whom (a kind, never a person), and why. */
     debates_ended: Row[];
-    /** 0295: each debate the person asked to delete, while the note of it is kept: which one, when, how far it got and when it was finished. */
+    /** 0295: each debate the person asked to delete: which one, when, how far it got and when it was finished. */
     delete_requests: Row[] }>;
   /**
    * 0200: `email_codes`, the emailed sign-in codes' switch as last set (null: never changed); `sign_in_steps`, what signed each

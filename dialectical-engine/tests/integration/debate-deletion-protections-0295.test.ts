@@ -6,8 +6,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  AccountErasureCoordinator, DebateDeletionCoordinator, PostgresAccountErasureRepository, PostgresDeletionPassRepository, PostgresOwnDeletionsRepository,
-  PostgresSynthesisCheckErasureRepository, RunWaitRepository, SynthesisCheckErasureCoordinator, runIsLeaving
+  AccountErasureCoordinator, DebateDeletionCoordinator, PostgresAccountErasureRepository, PostgresDeletionPassRepository,
+  PostgresOwnDeletionsRepository, PostgresSynthesisCheckErasureRepository, runIsLeaving, RunWaitRepository, SynthesisCheckErasureCoordinator
 } from "@debateai/db";
 import { hashToken } from "@debateai/crypto";
 import { PostgresDebateDeletionApplication } from "../../apps/api/src/debate-deletion.js";
@@ -90,6 +90,10 @@ describe("a debate still in use, with a dig that is free", () => {
     await letTheSiteWork(run);
     expect(await states([run, dig])).toEqual(["ERASED", "ERASED"]);
     expect(await request(run)).toMatchObject({ code: null, finished: true });
+    // The check's own deletion leaves no record of a person's Delete: with the note gone too, both are still told as gone.
+    await world.asSuperuser("UPDATE debate_deletion.request SET asked_at=asked_at-interval '31 days',finished_at=finished_at-interval '31 days',closed_at=now()-interval '31 days' WHERE run_id=$1", [run]);
+    expect(await new PostgresDeletionPassRepository(world.pools.system).retire(500)).toBe(1);
+    for (const one of [run, dig]) expect(await runIsLeaving(world.pools.runtime, one)).toBe(true);
     expect(await closeAccount(ana)).toEqual({ last: "CLEANED", person: false });
   }, 180_000);
 

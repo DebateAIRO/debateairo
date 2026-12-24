@@ -31,9 +31,9 @@ export function deleteEndingsOf(v4Catalog: MessageCatalog): DeleteEndings {
 export function deleteEndingLine(end: Exclude<DeleteRunEnd, "DELETED" | "STOPPED">, endings: DeleteEndings | undefined, publicCatalog: MessageCatalog): string {
   const refused = t(publicCatalog, "public.publication.deletionUnauthorized");
   switch (end) {
-    case "KEPT": return endings?.marked ?? t(publicCatalog, "public.publication.deletionPending");
+    case "KEPT": return endings?.marked ?? t(publicCatalog, "public.publication.deletionPendingShort");
     case "WENT_PUBLIC": return endings?.wentPublic ?? t(publicCatalog, "public.publication.mustBePrivate");
-    case "LEGACY": return endings?.legacy ?? t(publicCatalog, "public.publication.legacyRetained");
+    case "LEGACY": return endings?.legacy ?? refused;
     case "NOT_OFFERED": return endings?.notOffered ?? refused;
     case "SWITCHED_OFF": return endings?.switchedOff ?? refused;
     case "UNCONFIRMED": case "NOT_KNOWN": return endings?.unconfirmed ?? refused;

@@ -5,7 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "@debateai/contract";
 import { PublicationControl } from "../../apps/ui/components/PublicationControl.js";
+import { deleteEndingsOf } from "../../apps/ui/lib/v4/deleteEndings.js";
 import pub from "../../apps/ui/messages/en/public.json" with { type: "json" };
+import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { installFocusFixup } from "./kbd-focus-fixup";
 import { guardSettled, pressByKeyboard, startFocusGuard } from "./kbd-guard-harness";
 
@@ -200,6 +202,6 @@ describe("DEB2-6: a refused publish or delete", () => {
     const title = document.querySelector<HTMLElement>('.publicationControl [role="dialog"] h2')!;
     expect(document.activeElement).toBe(title);
     expect(afterHead(title).matches('[role="status"]')).toBe(true);
-    expect(afterHead(title).textContent).toBe(pub["public.publication.legacyRetained"]);
+    expect(afterHead(title).textContent).toBe(v4["v4.deletePrivate.legacy"]);
   });
 });

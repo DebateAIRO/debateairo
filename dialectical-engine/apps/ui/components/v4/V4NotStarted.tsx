@@ -86,7 +86,7 @@ export function V4NotStarted(props: Readonly<{
 
 /**
  * Each Delete waiting out its Undo window (useSavedDeletes), in the shared Undo note ("Deleted “…”", Undo, the shrinking line);
- * a note goes once its window ends. One the site has not taken by then says so, for as long as the page keeps sending it. The same note and the same words on the ask page and on "My questions"; the page
+ * a note goes once its window ends. While the site has not taken one by then, one line says so, for as long as the page keeps sending it. The same note and the same words on the ask page and on "My questions"; the page
  * draws it right after "Not started yet".
  */
 export function V4SavedDeleteNotes(props: Readonly<{
@@ -115,9 +115,7 @@ export function V4SavedDeleteNotes(props: Readonly<{
           confirmedLine={t(catalog, "v4.saved.deleteStill")}
         />
       ))}
-      {props.waiting.filter((one) => one.sent).map((one) => (
-        <Note key={one.item.id} kind="ask" role="status">{t(catalog, "v4.saved.deleteTrying", { question: one.item.question })}</Note>
-      ))}
+      {props.waiting.some((one) => one.sent) ? <Note kind="ask" role="status">{t(catalog, "v4.deletePrivate.notStartedYet")}</Note> : null}
     </>
   );
 }
