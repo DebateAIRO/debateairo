@@ -225,7 +225,7 @@ const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What s
 
 /*
  * The end game × one company: the answer the person asked for is made within the company. Its writer writes and repairs it, another of its
- * models checks it, and on a paid plan its own models attack it, each once: the other models first, then the writer's own on a fresh call, so
+ * models checks it, and on a paid plan its other models attack it, each once; the writer's own does only when it is alone, on a fresh call. So
  * a company of fewer models than the plan's attackers has fewer attackers, and that is no error. A one-company receipt keeps its plan's
  * attackers, 0 to 3; one that holds more (no door writes that) is refused by the receipt's own reader before any call.
  */
@@ -234,7 +234,7 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
   const reply = (body: unknown): GateOverride => ({ content: JSON.stringify(body) });
   const endGameRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("END_GAME_"));
 
-  it("two models of one company, three attackers on the receipt: both models attack, the writer repairs once, the checker reads again, the story is told of it", async () => {
+  it("two models of one company, three attackers on the receipt: only the model that did not write it attacks, the writer repairs once, the checker reads again, the story is told of it", async () => {
     let checks = 0;
     const run = await runPathsDebate(harness, database.pool, options("result", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK,
       endGameAttackers: 3, purposeLines: RESULT_LINES,
@@ -254,11 +254,11 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
     await expectOneCompanyDebate(run, [DS, DS_OLDER]);
     const calls = run.calls.filter((call) => /^(COMPOSER|POST_COMPOSE_R9|ENDGAME|RESULT):/u.test(call.call_site_key));
     expect(calls.map((call) => `${call.call_site_key} ${call.outcome}`).sort()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "COMPOSER:SYNTHESIZER:RETRY:2 OK",
-      "ENDGAME:ATTACK:1 OK", "ENDGAME:ATTACK:2 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK", "POST_COMPOSE_R9:EVALUATOR:2 OK"]);
+      "ENDGAME:ATTACK:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK", "POST_COMPOSE_R9:EVALUATOR:2 OK"]);
     const by = (key: string) => calls.find((call) => call.call_site_key === key)!.actor_ref;
     const [writer, checker] = [by("COMPOSER:SYNTHESIZER:INITIAL:1"), by("POST_COMPOSE_R9:EVALUATOR:1")];
     expect(new Set([writer, checker])).toEqual(new Set([DS, DS_OLDER]));
-    expect([by("COMPOSER:SYNTHESIZER:RETRY:2"), by("POST_COMPOSE_R9:EVALUATOR:2"), by("ENDGAME:ATTACK:1"), by("ENDGAME:ATTACK:2")]).toEqual([writer, checker, checker, writer]);
+    expect([by("COMPOSER:SYNTHESIZER:RETRY:2"), by("POST_COMPOSE_R9:EVALUATOR:2"), by("ENDGAME:ATTACK:1")]).toEqual([writer, checker, checker]);
     // The answer is stored, and the story was told of it by the company's own models.
     const endGame = await new PostgresPathResultsRepository(database.pool).readEndGame(runId, "first");
     expect(endGame).not.toBeNull();
@@ -266,7 +266,7 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
       .find((entry) => entry.name === "answer_asked_for")?.content);
     expect(told.length).toBeGreaterThan(0);
     expect(new Set(told)).toEqual(new Set([endGameText(endGame!)]));
-    expect(endGameRequests(run.gates.requests)).toHaveLength(6);
+    expect(endGameRequests(run.gates.requests)).toHaveLength(5);
   }, 900_000);
 
   it("one model, three attackers on the receipt: one attack, the writer's own model on a fresh call", async () => {
@@ -298,7 +298,7 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
       await neverSure(run);
     }, 900_000);
 
-  it("a backup writer wrote it: that one's model attacks last, and the writer that failed not at all", async () => {
+  it("a backup writer wrote it: neither its model nor the writer that failed attacks, only the other company's AI", async () => {
     let planned: string | null = null;
     const run = await runPathsDebate(harness, database.pool, options("result-backup-writer", { ...TWO_MODELS, otherCheckers: () => [MIMO_AI],
       // The company's gate counts one undelivered call: only a check of a model's own words is still sent there.
@@ -308,16 +308,16 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
         planned ??= request.model;
         return request.model === planned ? { content: "not an answer" } : null;
       } }));
-    expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:1", MIMO_AI.providerRef, "OK"], ["ENDGAME:ATTACK:2", writerOf(run), "OK"]]);
+    expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:1", MIMO_AI.providerRef, "OK"]]);
     await neverSure(run);
   }, 900_000);
 
-  it.each([[1, 1], [4, 0]])("its gate counts %i undelivered call(s) when the attacks start: %i sent, never another model's, and the answer is served", async (unsent, sent) => {
+  it.each([1, 4])("its gate counts %i undelivered call(s) when the attacks start: the other model is not sent there, the writer's own takes no place of it, and the answer is served", async (unsent) => {
     let counted = 0;
     const run = await runPathsDebate(harness, database.pool, options(`result-gate-at-${String(unsent)}`, { ...TWO_MODELS,
       ownChecks: ownCompanyChecksOf(async (gate) => gateStateFor(gate, { unsent: counted })),
       before: (request) => { if (request.kind === "END_GAME_CHECK") counted = unsent; return null; } }));
-    expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:2", writerOf(run), "OK"]].slice(0, sent));
+    expect(attacksOf(run)).toEqual([]);
     expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).not.toBeNull();
     await neverSure(run);
   }, 900_000);

@@ -11772,8 +11772,8 @@ export class WalkingSkeletonRunner {
     };
     /**
      * Who attacks a one-company debate's composed answer, read when it is written and first checked (`writerRef`: who really wrote it): off
-     * that same list, so another company's AIs first, then the company's other models, the writer's own last. Never more than the company has
-     * models: that is what the price shown before Start counts, so an AI of another company takes a place and adds none.
+     * that same list, so another company's AIs first, then the company's other models, the writer's own only when it is alone. Never more
+     * than the company has models: that is what the price shown before Start counts, so an AI of another company takes a place and adds none.
      */
     const oneCompanyAttackersFor = (attack: Readonly<{ count: number; turn: number; answeredBy: AnsweredBy; gateway: ProviderGateway }>): EndGameCall["attackersFor"] =>
       (writerRef, failedRefs) => {
