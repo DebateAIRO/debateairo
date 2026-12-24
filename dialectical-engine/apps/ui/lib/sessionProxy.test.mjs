@@ -236,7 +236,7 @@ test("S04 asks and S02 publish retain their own upstream ceilings; other routes 
   const PUBLISH_CEILING_MS = 145_000;
   assert.ok(PUBLISH_CEILING_MS >= 2 * 60_000 + 20_000);
   const DEFAULT_CEILING_MS = 30_000;
-  const ASK_CEILING_MS = 55_000;
+  const ASK_CEILING_MS = 70_000;
   const only = (values) => { assert.equal(values.length, 1, "exactly one ceiling is armed"); return values[0]; };
   try {
     assert.equal(only(await call("POST", ["v1", "runs", RUN, "publish"])), PUBLISH_CEILING_MS);

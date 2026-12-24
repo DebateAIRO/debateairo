@@ -139,6 +139,7 @@ export async function beforeStartServer(options: Readonly<{
     throw new PreviewGateUnsent();
   });
   let clarifyCharged = 0;
+  let clarifySitePaid = 0;
   const answered = (kind: AiKind): Promise<void> => {
     const waiting = held.get(kind);
     return waiting === undefined ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve); });
@@ -228,7 +229,7 @@ export async function beforeStartServer(options: Readonly<{
           sentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."],
           briefs: ["The plan names every step, in order.", null], ...(options.outcomeAssumed === true ? { assumed: 1 } : {}) } } : {}) });
     },
-    reserve: async () => undefined, record: async () => { clarifyCharged += 1; }, clock: () => new Date(), report: () => undefined, ...(options.outcome === true ? {} : { sealed: [] }) });
+    reserve: async () => undefined, record: async () => { clarifyCharged += 1; }, recordSite: async () => { clarifySitePaid += 1; }, clock: () => new Date(), report: () => undefined, ...(options.outcome === true ? {} : { sealed: [] }) });
   let clarifying = freshClarify();
   const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
   const store = options.from?.store ?? new FakeSavedQuestionStore(() => new Date());
@@ -303,6 +304,8 @@ export async function beforeStartServer(options: Readonly<{
     questionCheck, askClarify, checksAsked: (): number => checksAsked,
     /** The clarifying calls that were charged to a person. */
     clarifyCharged: (): number => clarifyCharged,
+    /** The clarifying calls the site paid for: nobody had their answer. */
+    clarifySitePaid: (): number => clarifySitePaid,
     /** How many times an AI was asked, of one kind or of all. */
     asked: (kind?: AiKind): number => asked.filter((one) => kind === undefined || one.kind === kind).length,
     /** What the AIs of one kind were given to read, all of them together. */

@@ -3,7 +3,7 @@ import {
   type PurposeLines, type StoryFate
 } from "@debateai/contract";
 import {
-  PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PUBLIC_MATERIAL_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository, PostgresPassageRetentionRepository,
+  PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PUBLIC_MATERIAL_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository, PostgresPassageRetentionRepository,
   PostgresPathResultsRepository, PostgresPublicDebateRunnerRepository, PostgresPublicTreeRunnerRepository, PostgresStartPathsStore,
   PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository, RUN_PURPOSE_LINES_CARRIER, RunRepository, WEB_EVIDENCE_CARRIERS, WEB_SHOWN_QUOTE_CARRIER,
   decryptContentForRun, decryptLeasedContentForRun, prepareLeasedContentEncryptionForRun,
@@ -14,6 +14,7 @@ import { readStoryEnrichment } from "@debateai/story";
 import type {
   PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint
 } from "./path-rewrite-material.js";
+import { ownerOfRun } from "./own-page-rows.js";
 import type { PathRewriteDig, PathRewriteSources, PathRewriteStoredInput } from "./path-rewrite.js";
 
 /**
@@ -289,17 +290,6 @@ export async function openPublicMaterial(pool: Pool, materialId: string): Promis
   return PublicMaterialSchema.parse(opened);
 }
 
-/**
- * Who owns the run now: 0037's latest ownership event, a clear id that opens nothing. Null when it has none, or when this
- * login cannot see it; the runner's login sees every account's (debateai_rls_all_accounts).
- */
-async function ownerOfRun(pool: Pool, runId: string): Promise<string | null> {
-  const row = (await pool.query<{ owner_ref: string }>(
-    "SELECT event.owner_ref::text AS owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = $1 ORDER BY event.at_seq DESC LIMIT 1",
-    [runId])).rows[0];
-  return row === undefined ? null : row.owner_ref;
-}
-
 /** What 0135's row keeps of the dig's paths: each extract by its point and label, never its words (decision 7). */
 export function digPathsForStore(digPaths: readonly PathRewriteDigPath[]): Readonly<{ v: number; dig_paths: readonly unknown[] }> {
   return Object.freeze({ v: INPUT_VERSION, dig_paths: digPaths.map((path) =>
@@ -350,26 +340,50 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
   };
 
   /**
+   * What a public dig stored of itself, opened under its own key: its paths (0147's own store, for 0135's is a private dig's), and its own
+   * rewrite's row as it is sealed (0138's line, on the debate it dug); `rewrite` null when it has none to read. Null: no public dig, or it stored nothing.
+   */
+  const publicDigStoredOf = async (runId: string): Promise<Readonly<{ input: unknown; rewrite: unknown }> | null> => {
+    const row = await new PostgresPublicTreeRunnerRepository(pool).readDigInput(runId);
+    const contribution = row === null ? null : await contributions.readContribution(runId);
+    if (row === null || contribution === null) return null;
+    const line = await tree.readLine(contribution.parent_run_id) ?? await new PostgresPublicTreeRunnerRepository(pool).readLine(contribution.parent_run_id) ?? [];
+    const own = line.filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "PUBLIC_DIG" && entry.run_id.toLowerCase() === runId.toLowerCase()
+      && (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION")).at(-1);
+    return withRunContentLease(pool, [runId], async () => Object.freeze({
+      input: await decryptContentForRun<unknown>(pool, runId, PUBLIC_DIG_INPUT_CARRIER, runId.toLowerCase(), row.content, null),
+      rewrite: own === undefined || own.entry_id === null || own.content === null ? null
+        : await decryptContentForRun<unknown>(pool, runId, PATH_UPDATE_CARRIER, own.entry_id, own.content, null) }));
+  };
+  /** What a dig's own rewrite wrote for one of its paths; null when it wrote none that reads. */
+  const writtenLineOf = (opened: unknown, positionRef: string): Readonly<{ line: string; fate: StoryFate }> | null => {
+    const line: unknown = isRecord(opened) && Array.isArray(opened.dig_paths) ? opened.dig_paths.find((candidate: unknown) => isRecord(candidate)
+      && typeof candidate.position_ref === "string" && candidate.position_ref.toLowerCase() === positionRef.toLowerCase()) : undefined;
+    const fate = isRecord(line) ? StoryFateSchema.safeParse(line.fate) : null;
+    return isRecord(line) && typeof line.line === "string" && fate?.success === true ? Object.freeze({ line: line.line, fate: fate.data }) : null;
+  };
+
+  /**
    * R22 decision 1: one path of a dig, for the dig dug from it. Its points and sources are what the dig's settled run gave its own
    * rewrite (0135's stored paths); its line and fate are what that rewrite wrote for it (`dig_paths`). A dig whose own rewrite failed or
    * is still writing has no such line: its answer on that path stands, and its fate is not known. Null: no such path, or nothing stored.
+   * A public dig of the person's own, dug on in private, keeps both in the public tree's store (`publicDigStoredOf`).
    */
   const digPathOf = async (parentRunId: string, positionRef: string): Promise<Readonly<{ answerVersion: number; line: string; fate: StoryFate;
     rewritten: boolean; points: readonly PathRewritePoint[]; extracts: readonly PathRewriteExtract[] }> | null> => {
-    const stored = (await picks.read(parentRunId))?.input?.value;
-    if (stored === undefined || stored === null) return null;
+    const kept = (await picks.read(parentRunId))?.input?.value ?? null;
+    const inPublic = kept === null ? await publicDigStoredOf(parentRunId) : null;
+    const stored = kept ?? inPublic?.input ?? null;
+    if (stored === null) return null;
     const path = storedDigPathsOf(stored).find((candidate) => candidate.positionRef.toLowerCase() === positionRef.toLowerCase());
     if (path === undefined) return null;
     const answerVersion = await answerVersionOf(parentRunId);
     const own = (await digModel.readPathRewrites(parentRunId))?.own ?? null;
-    let written: Readonly<{ line: string; fate: StoryFate }> | null = null;
+    let written = inPublic === null ? null : writtenLineOf(inPublic.rewrite, positionRef);
     if (own !== null && (own.state === "READY" || own.state === "READY_WITH_RESERVATION") && own.rewrite_id !== null) {
       const opened = await withRunContentLease(pool, [parentRunId], () => decryptContentForRun<unknown>(pool, parentRunId,
         PATH_REWRITE_CARRIER, own.rewrite_id!, (own.content ?? null) as CryptoEnvelope | null, null));
-      const line = isRecord(opened) && Array.isArray(opened.dig_paths) ? opened.dig_paths.find((candidate: unknown) => isRecord(candidate)
-        && typeof candidate.position_ref === "string" && candidate.position_ref.toLowerCase() === positionRef.toLowerCase()) as unknown : undefined;
-      const fate = isRecord(line) ? StoryFateSchema.safeParse(line.fate) : null;
-      if (isRecord(line) && typeof line.line === "string" && fate?.success === true) written = Object.freeze({ line: line.line, fate: fate.data });
+      written = writtenLineOf(opened, positionRef);
     }
     return Object.freeze({ answerVersion, line: written?.line ?? path.statement, fate: written?.fate ?? "SET_ASIDE",
       rewritten: written !== null, points: path.points, extracts: path.extracts });

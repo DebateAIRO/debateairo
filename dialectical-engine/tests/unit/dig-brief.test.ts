@@ -17,7 +17,7 @@ import {
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
 import { createDigBrief, readDigBriefReply } from "../../apps/api/src/dig-brief.js";
-import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
+import { briefSourceOfAnswer, briefSourceOfOwnersPublicDig, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 // Intent first, part 2: a result debate's wordings, one block at the end of the seal.
@@ -25,10 +25,11 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
-import { briefLineHash, digBriefLineHashes, newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
+import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
-import { READS_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
+import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
+import { READS_REF, READS_UPDATE_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
@@ -322,13 +323,16 @@ describe("POST /v1/asks/dig-brief", () => {
   const IDENTITY = testHttpIdentity("dig-brief");
   const headers = testSessionHeaders(IDENTITY, true);
   const PARENT = "33333333-3333-4333-8333-333333333333";
-  function apiOver(options: Readonly<{ answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
+  /** `tree`: the public page the named debate is on (absent: it is private). `unreadPage`: the page is read for the admission, then not again. */
+  function apiOver(options: Readonly<{ tree?: Readonly<{ publication_ref: string; dig_update_id: string | null }>; unreadPage?: "GONE" | "FAILS"; answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
     cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string; brief?: Omit<typeof BRIEF, "note_per_candidate"> }> = {}) {
     const seen: DigBriefMaterial[] = [];
+    let ownReads = 0;
+    let pageReads = 0;
     const { answer } = answerWithPath();
     const application = {
       submit: async () => { throw new Error("not reached"); },
-      readRunAnswer: async () => (options.answer === undefined ? answer : options.answer),
+      readRunAnswer: async () => { ownReads += 1; return options.answer === undefined ? answer : options.answer; },
       readRun: async () => { throw new Error("no run read here"); }
     } as unknown as AskApplication;
     const sessions = { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => options.consent ?? "given" };
@@ -336,9 +340,14 @@ describe("POST /v1/asks/dig-brief", () => {
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN,
       digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: options.brief ?? BRIEF }; } },
       publicTree: {
-        readPublicDebate: async () => debate,
+        readPublicDebate: async () => {
+          pageReads += 1;
+          if (pageReads === 1 || options.unreadPage === undefined) return debate;
+          if (options.unreadPage === "FAILS") throw new Error("the page cannot be read just now");
+          return null;
+        },
         tree: {
-          readTreeOfRun: async () => null,
+          readTreeOfRun: async () => options.tree ?? null,
           readDigParent: async () => ({ root_run_id: options.publicRun ?? PARENT, parent_run_id: options.publicRun ?? PARENT, level: 1, writing: false }),
           readCardState: async () => options.cardState ?? "FREE"
         }
@@ -346,7 +355,7 @@ describe("POST /v1/asks/dig-brief", () => {
       ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } }),
       ...(options.startStepKey === undefined ? {} : { startStepKey: options.startStepKey })
     } as never);
-    return { api, seen };
+    return { api, seen, ownReads: () => ownReads };
   }
   const post = (api: ReturnType<typeof buildApi>, payload: unknown, sent: Record<string, string> = headers) =>
     api.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: sent, payload: payload as Record<string, unknown> });
@@ -432,6 +441,77 @@ describe("POST /v1/asks/dig-brief", () => {
     expect(response.json()).toMatchObject({ error: code });
     expect(seen).toEqual([]);
     await api.close();
+  });
+  describe("the owner's own map of a debate that is public", () => {
+    const LEFT_OUT = "Would a slow handover change the outcome?";
+    /** The owner's own answer: the published debate's two paths, with what their private digs and their own versions put in it, each marked. */
+    const own = (): Answer => AnswerSchema.parse({ ...buildFairShapedAnswer({ question_line: "PRIVATE-QUESTION: should I leave the country?",
+      residual_objections: ["PRIVATE-OBJECTION: my brother serves there."], reversal_point: "PRIVATE-TAKEN-OUT: the name the team removed." }),
+    branches: branchesFixture([branchFixture(1, { outcome: outcomeFixture("READY", { text: { line: "PRIVATE-PATH-OUTCOME", summary: "PRIVATE-PATH-OUTCOME", fate: "HELD_UP" } }) }), branchFixture(2)],
+      { more: [{ more_id: "more-kp07", title: "A handover", question: LEFT_OUT, is_new: false }, { more_id: "more-kp08", title: "Another", question: "PRIVATE-OTHER-LEFT-OUT?", is_new: false }] }),
+    path_rewrites: { changed_since: { count: 1, since_report_version: null }, paths: [{ position_ref: "b1",
+      current: { line: "PRIVATE-REWRITE: the recipe uses 180 g.", summary: "PRIVATE-REWRITE", fate: "HELD_UP" },
+      history: [{ rewrite_id: "r1", dig_run_id: "44444444-4444-4444-8444-444444444444", dig_level: 1, dig_finished_at: "2026-11-01T10:00:00.000Z", state: "READY",
+        rewritten_at: "2026-11-01T10:05:00.000Z", changed: true, text: { line: "PRIVATE-REWRITE: the recipe uses 180 g.", summary: "PRIVATE-REWRITE", fate: "HELD_UP" },
+        what_changed: ["PRIVATE-CHANGED: the grams."], fate_before: "HELD_UP", view: null, dig_paths: [] }] }] },
+    main_answer: { current: { version: 2, updated_at: "2026-11-01T10:06:00.000Z", trigger: "PATH_REWRITE", position_ref: "b1", segments: [{ text: "PRIVATE-ANSWER: 180 g." }] },
+      history: [{ version: 2, updated_at: "2026-11-01T10:06:00.000Z", trigger: "PATH_REWRITE", position_ref: "b1", segments: [{ text: "PRIVATE-ANSWER: 180 g." }] }] },
+    open_now: [{ kind: "STILL_OPEN", text: "PRIVATE-OPEN-POINT: which flour?", would_settle: "PRIVATE-WOULD-SETTLE: ask her.", under: "b1", place: "open:b1" }] });
+    const packetOf = (material: DigBriefMaterial): string => JSON.stringify(framedDigBrief(material).messages);
+    const PAGE = { publication_ref: READS_REF, dig_update_id: null };
+
+    it("the owner's dig from a published debate is prepared from the public page: no word of a private dig, of a private version of the answer or of a text the team took out reaches the AI", async () => {
+      for (const [tree, place, says] of [[PAGE, "w", "The conclusion could change"], [PAGE, "path:b1", "security apparatus takes power almost unchanged"],
+        [PAGE, "path:b2", "Signals show the direction"], [PAGE, "p:n3", "local police chief"],
+        [{ ...PAGE, dig_update_id: READS_UPDATE_REF }, "path:b3", "International funds"]] as const) {
+        const { api, seen, ownReads } = apiOver({ tree, answer: own() });
+        const response = await post(api, { parent_run_id: PARENT, place });
+        expect([response.statusCode, response.json()], place).toEqual([200, { source: "AI", brief: BRIEF }]);
+        expect(seen, place).toHaveLength(1);
+        expect(packetOf(seen[0]!), place).not.toContain("PRIVATE-");
+        expect(packetOf(seen[0]!), place).toContain(says);
+        expect(seen[0]!.question, place).toBe("What would happen if the war were lost?");
+        // The own answer is not even opened for a point the page shows.
+        expect(ownReads(), place).toBe(0);
+        await api.close();
+      }
+    });
+    it("a left-out path of the owner's own map brings its own question and nothing else of the own answer", async () => {
+      const { api, seen } = apiOver({ tree: PAGE, answer: own() });
+      expect((await post(api, { parent_run_id: PARENT, place: "more-kp07" })).json()).toEqual({ source: "AI", brief: BRIEF });
+      expect(seen[0]!.point).toEqual({ kind: "LEFT_OUT_PATH", text: LEFT_OUT, under: null });
+      expect(packetOf(seen[0]!)).not.toContain("PRIVATE-");
+      await api.close();
+      const now = new Date("2026-12-02T10:00:00.000Z");
+      const page = briefSourceOfPublic(publicReadsDebate(), null, now)!;
+      expect(briefSourceOfOwnersPublicDig(publicReadsDebate(), null, { id: "more-kp07", question: LEFT_OUT }, now)).toEqual({ ...page, leftOut: [{ id: "more-kp07", question: LEFT_OUT }] });
+      expect(briefSourceOfOwnersPublicDig(publicReadsDebate(), null, null, now)).toEqual(page);
+      // A dig the page does not show has no material, whatever else is known.
+      expect(briefSourceOfOwnersPublicDig(publicReadsDebate(), "f5000000-0000-4000-8000-00000000000f", null, now)).toBeNull();
+    });
+    it.each(["GONE", "FAILS"] as const)("the public page cannot be read: no preparation, and the own answer is not read in its place (%s)", async (unreadPage) => {
+      const { api, seen, ownReads } = apiOver({ tree: PAGE, unreadPage, answer: own() });
+      const response = await post(api, { parent_run_id: PARENT, place: "w" });
+      expect([response.statusCode, response.json(), seen, ownReads()]).toEqual([200, { source: "NONE" }, [], 0]);
+      await api.close();
+    });
+    it("a private debate's dig is prepared from the own answer", async () => {
+      const { api, seen } = apiOver({ answer: own() });
+      expect((await post(api, { parent_run_id: PARENT, place: "path:b1" })).statusCode).toBe(200);
+      expect(seen[0]!.point.text).toBe("PRIVATE-REWRITE: the recipe uses 180 g.");
+      expect(packetOf(seen[0]!)).toContain("PRIVATE-ANSWER: 180 g.");
+      await api.close();
+    });
+    it("the lines signed for such a dig vouch for the page it joins and never that nothing was typed", async () => {
+      const key = newStartStepKey();
+      const { api } = apiOver({ tree: PAGE, answer: own(), startStepKey: key });
+      const answer = DigBriefResponseSchema.parse((await post(api, { parent_run_id: PARENT, place: "w", reads_words_ref: true })).json());
+      await api.close();
+      if (answer.source !== "AI" || answer.words_ref === undefined) throw new Error("a signed brief was expected");
+      const binding = { ownerScope: `owner:${IDENTITY.authenticated.ownerRef}`, parentRunId: PARENT, place: "w", publicationRef: READS_REF };
+      expect(digBriefLineHashes(key, binding, answer.words_ref, new Date())).toEqual(new Set(digBriefLinesOf(BRIEF).map(briefLineHash)));
+      expect(digBriefSlotsOf(key, binding, answer.words_ref, new Date())).toBeNull();
+    });
   });
   it("a debate the person cannot read: 404, nothing read", async () => {
     const { api, seen } = apiOver({ answer: null });

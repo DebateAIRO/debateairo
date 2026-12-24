@@ -6,7 +6,7 @@
 // byte. Code applies the harm rule: on such a question the assumed answer is never one that asks for a thing to be written out. An
 // outcome block code cannot use is dropped and the other questions are kept. Data is made up.
 import { describe, expect, it, vi } from "vitest";
-import type { AskClarifyChargeEntry } from "@debateai/budget";
+import type { AskClarifyChargeEntry, LanguageCheckSpendEntry } from "@debateai/budget";
 import { buildApi, type AskApplication } from "@debateai/api";
 import { AskClarifyResponseSchema } from "@debateai/contract";
 import {
@@ -56,7 +56,7 @@ function gateway(replies: readonly (string | Error)[], sealed?: readonly PromptC
   const packets: PromptPacket[] = [];
   const reports: string[] = [];
   const left = [...replies];
-  const port = createAskClarify({ limits: { perHour: 11, perDay: 22 },
+  const port = createAskClarify({ recordSite: async () => undefined, limits: { perHour: 11, perDay: 22 },
     transportFor: () => async ({ packet }) => {
       packets.push(packet);
       const next = left.shift();
@@ -96,7 +96,7 @@ describe("POST /v1/asks/clarify: the page asks for the outcome question", () => 
     // The phrases live in the sentence's part only, as for every other question.
     expect(response.json().outcome).not.toHaveProperty("phrases");
     expect(response.json()).not.toHaveProperty("harm");
-    expect(reports).toEqual([]);
+    expect(reports).toEqual(["api.ask_clarify.answered:AI"]);
     await api.close();
   });
 
@@ -128,7 +128,7 @@ describe("POST /v1/asks/clarify: the page asks for the outcome question", () => 
     const sent: unknown[] = [];
     const transportFor = askClarifyTransportFor({ kind: "PREVIEW",
       fetch: (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); throw new Error("refused"); }) as typeof fetch })!;
-    const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
+    const port = createAskClarify({ recordSite: async () => undefined, limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
       clock: () => new Date("2026-12-21T10:00:00.000Z"), report: () => undefined,
       sealed: [ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT] });
     await port.read(OWNER, QUESTION, null, null, true);
@@ -149,7 +149,7 @@ describe("POST /v1/asks/clarify: the page asks for the outcome question", () => 
     const response = await post(api, true);
     expect(response.json()).toEqual({ ...QUESTIONS_ONLY, outcome, harm: true });
     expect(response.json().outcome).not.toHaveProperty("assumed");
-    expect(reports).toEqual(["api.ask_clarify.restatement_none:RESTATEMENT_UNUSABLE"]);
+    expect(reports).toEqual(["api.ask_clarify.restatement_none:RESTATEMENT_UNUSABLE", "api.ask_clarify.answered:AI"]);
     await api.close();
   });
 
@@ -168,7 +168,7 @@ describe("POST /v1/asks/clarify: the page asks for the outcome question", () => 
     const response = await post(api, true);
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual(QUESTIONS_ONLY);
-    expect(reports).toEqual(["api.ask_clarify.restatement_none:RESTATEMENT_UNUSABLE"]);
+    expect(reports).toEqual(["api.ask_clarify.restatement_none:RESTATEMENT_UNUSABLE", "api.ask_clarify.answered:AI"]);
     await api.close();
   });
 
@@ -205,27 +205,29 @@ describe("the port: `withOutcome`", () => {
     expect(packets).toHaveLength(2);
   });
 
-  it("the room for the reply grows for version 5 alone; the deadline, the model and the price stay", () => {
+  it("the room for the reply grows for version 5 alone; the limit (the setting's start value), the model and the price stay", () => {
     expect(ASK_CLARIFY_MODEL_SETTINGS.maxOutputTokens).toBe(2_000);
     expect(ASK_CLARIFY_V5_MODEL_SETTINGS).toEqual({ ...ASK_CLARIFY_MODEL_SETTINGS, maxOutputTokens: 2_800 });
-    expect(ASK_CLARIFY_V5_MODEL_SETTINGS.timeoutMs).toBe(8_000);
+    expect(ASK_CLARIFY_V5_MODEL_SETTINGS.timeoutMs).toBe(120_000);
     expect(Object.isFrozen(ASK_CLARIFY_V5_MODEL_SETTINGS)).toBe(true);
   });
 
-  it("hosted: a version 4 call is sent with room for 2 000 tokens and at most charged that; a version 5 call, 2 800", async () => {
+  it("hosted: a version 4 call is sent with room for 2 000 tokens and costs at most that; a version 5 call, 2 800", async () => {
     const sent: unknown[] = [];
-    // The send fails after it began: the person is charged the projected maximum, the call's whole output bound.
+    // The send fails after it began: it may have cost the projected maximum, the call's whole output bound. Nobody had an answer, so it is the site's (Task 4a).
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); throw new Error("connection reset"); });
     try {
       const entries: AskClarifyChargeEntry[] = [];
+      const sites: LanguageCheckSpendEntry[] = [];
       const transportFor = askClarifyTransportFor({ kind: "HOSTED", credential: "sk-ant-api03-ABCDEFGH12345678", recordSpend: async () => undefined,
         beforeSend: async () => null })!;
-      const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined,
+      const port = createAskClarify({ recordSite: async (entry) => { sites.push(entry); }, limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined,
         record: async (entry) => { entries.push(entry); }, clock: () => new Date("2026-12-21T10:00:00.000Z"), report: () => undefined });
       expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
       expect(await port.read(OWNER, QUESTION, null, null, true)).toEqual({ source: "NONE" });
       expect(sent).toEqual([expect.objectContaining({ max_tokens: 2_000 }), expect.objectContaining({ max_tokens: 2_800 })]);
-      expect(entries.map((entry) => entry.outputTokens)).toEqual([2_000, 2_800]);
+      expect(sites.map((entry) => entry.outputTokens)).toEqual([2_000, 2_800]);
+      expect(entries).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -235,7 +237,7 @@ describe("the port: `withOutcome`", () => {
     const sent: unknown[] = [];
     const transportFor = askClarifyTransportFor({ kind: "PREVIEW",
       fetch: (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); throw new Error("refused"); }) as typeof fetch })!;
-    const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
+    const port = createAskClarify({ recordSite: async () => undefined, limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
       clock: () => new Date("2026-12-21T10:00:00.000Z"), report: () => undefined });
     await port.read(OWNER, QUESTION, null);
     await port.read(OWNER, QUESTION, null, null, true);

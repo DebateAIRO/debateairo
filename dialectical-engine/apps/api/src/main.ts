@@ -160,6 +160,8 @@ import {
   readPublicationCheckPolicy,
   readAbuseLimits,
   readQuestionCheckPolicy,
+  readAskClarifyPolicy,
+  askClarifyPolicyStartValues,
   readSupportNoSourceCheckPolicy,
   supportNoSourceCheckPolicyStartValues,
   readRecoveryPolicy,
@@ -180,6 +182,7 @@ import {
   recordLanguageCheckSpend,
   recordQuestionCheckSpend,
   reserveAskClarifyCharge,
+  type LanguageCheckSpendEntry,
   preStartChargeWriterPresent,
   recordPreStartCharge,
   costEnvelopeDay,
@@ -255,7 +258,7 @@ import { gateStatePortsOf } from "./staff/gates.js";
 import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
 import type { FailedTaskSealedValue } from "./staff/failed-task-door.js";
-import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, postgresEndGameReadPorts, readAdviceLine, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
+import { PostgresOwnPageReader, PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, postgresEndGameReadPorts, readAdviceLine, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
 import { ownerSession, readOwnerAnswer } from "./owner-read.js";
 import { SynthesisCheckWorker } from "./synthesis-check/worker.js";
 import type { SynthesisCheckDeps } from "./synthesis-check/check.js";
@@ -802,6 +805,15 @@ const readSupportCredentialOnce = (path: string): string => {
   return value;
 };
 /**
+ * The site's own cost of a call no person pays for (0118's writer), built once for its two users: the fast language check, and a clarifying call
+ * nobody got an answer from. 0171: the writer is the cross-account marker's alone, so each record runs inside the ask's request on its site (X30),
+ * the system login, and the probe asks that login.
+ */
+const siteCheckSpend = Object.freeze({
+  writerPresent: () => languageCheckSpendWriterPresent(crossAccountPool(pool, "X30")),
+  record: (entry: LanguageCheckSpendEntry) => recordLanguageCheckSpend(crossAccountPool(pool, "X30"), entry)
+});
+/**
  * Side-by-side spec §13 (settings changes without an upload), API points 1-3 — THE SITE CONTEXT of the one per-version
  * admission loader (./admission-settings.ts): what follows this release, not a debate (the mode, the declared targets
  * and their prices, the preview's gate part and the env's line-up, the site's money row and band, billing, the stores,
@@ -834,12 +846,7 @@ const admissionSite: AdmissionSiteContext = boot.runSync("admission-site", () =>
       previewGate,
       previewFetch: pressLanguageCheckFetch,
       readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
-      spend: {
-        // 0171: the writer is the cross-account marker's alone, so each check's record runs inside the ask's request on its site (X30),
-        // the system login, and the probe asks that login.
-        writerPresent: () => languageCheckSpendWriterPresent(crossAccountPool(pool, "X30")),
-        record: (entry) => recordLanguageCheckSpend(crossAccountPool(pool, "X30"), entry)
-      },
+      spend: siteCheckSpend,
       daySpentMicros: (day) => new PostgresModelSpendStore(pool).readDaySpentMicros(day),
       // NV-47: the SITE_DAY room's own measure (spend plus counted holds), and the person's count of paid checks.
       siteHeldMicros: (day) => new PostgresModelSpendStore(pool).readSiteCountedHoldsMicros(day),
@@ -869,21 +876,27 @@ const siteAdmission = await loadAdmissionSettings(pool, environment.REGISTER_VER
  * this process keeps. A hosted site with no day ceiling makes no call: nothing here may stop a boot.
  */
 const askClarifyDayCeiling = siteAdmission.costEnvelope?.guardPolicy.dailyCeilingMicros ?? null;
+// Stage 1 repairs (2026-12-24): a clarifying call nobody got an answer from is the site's cost, so its writer is asked for too: without it, no call.
+const askClarifySiteWriter = await boot.run("ask-clarify-site-writer", () => siteCheckSpend.writerPresent());
+// The owner's setting for how long that call may run; absent, its start value (120 s). A row that does not parse refuses the start.
+const askClarifyPolicy = await boot.run("ask-clarify-policy", async () =>
+  (await readAskClarifyPolicy(pool, environment.REGISTER_VERSION)) ?? askClarifyPolicyStartValues());
 const askClarifyWriter = await boot.run("ask-clarify-writer", async () => await askClarifyChargeWriterPresent(crossAccountPool(pool, "X32"))
   && await onOwnConnections(() => askClarifyReservationPresent(pool)));
 // R22 decision 18: the abuse limits are the register's, on the server's own row; a version without it refuses here (ABUSE_LIMITS_UNRESOLVED).
 const abuseLimits = await boot.run("abuse-limits", () => readAbuseLimits(pool, environment.REGISTER_VERSION));
 const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
   limits: abuseLimits.askClarify,
-  transportFor: !askClarifyWriter || (previewGate === undefined && askClarifyDayCeiling === null) ? null : askClarifyTransportFor(await questionLanguageSiteRoute({
+  deadlineMs: askClarifyPolicy.call_limit_ms,
+  transportFor: !askClarifyWriter || !askClarifySiteWriter || (previewGate === undefined && askClarifyDayCeiling === null) ? null : askClarifyTransportFor(await questionLanguageSiteRoute({
     mode: environment.DEPLOYMENT_MODE,
     policy: ASK_CLARIFY_ROUTE_POLICY,
     dayCeilingMicros: askClarifyDayCeiling,
     previewGate,
     previewFetch: pressFetch,
     readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
-    // The route's own recorder goes unused: each call's charge is the person's (`record`, below). The probe above stands for this one.
-    spend: { writerPresent: async () => askClarifyWriter, record: async () => undefined },
+    // The route's own recorder goes unused: each call's charge is the person's or the site's (`record` and `recordSite`, below). The probes above stand for this one.
+    spend: { writerPresent: async () => askClarifyWriter && askClarifySiteWriter, record: async () => undefined },
     daySpentMicros: (day) => new PostgresModelSpendStore(pool).readDaySpentMicros(day),
     // The clarify call's day pot stays what it was: the day's spend alone, without the site's counted holds that the
     // language check's pot adds. Its transport never asks the language check's per-person budget, so none is given.
@@ -892,6 +905,7 @@ const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
     report: (line) => console.error(JSON.stringify(line))
   })),
   record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
+  recordSite: (entry) => siteCheckSpend.record(entry),
   reserve: (entry) => reserveAskClarifyCharge(pool, entry),
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line))
@@ -2560,6 +2574,8 @@ const api = buildApi({
     erase: privateCopyEraseOf({ erasurePool, auditContext: auditContextHasher, runKeys: runKeyStore, publications: publicationCipher }) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
+    // Whether the author's own page holds a private dig of theirs, and so stands still and starts no public dig.
+    ownPage: new PostgresOwnPageReader(pool),
     readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicDebate(publicationRef, read),
     readPublicPageForDig: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicPageForDig(publicationRef, undefined, read),
     readPageMark: (publicationRef: string) => publicReviewRepository.readPageMark(publicationRef),

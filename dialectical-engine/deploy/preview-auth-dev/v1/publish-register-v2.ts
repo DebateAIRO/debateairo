@@ -34,6 +34,8 @@
 // that holds it keeps it unchanged (controller ruling R19: the composer carries it from the base, like a base-owned row).
 // Debate shape (spec 2026-10-12 §3.1): likewise optional; the source carries a debateShapePolicy row only when the operator hands one.
 // Question language (spec 2026-10-13): likewise optional; the source carries a questionLanguagePolicy row only when the operator hands one.
+// The clarifying call's limit (stage 1 repairs, 2026-12-24): likewise optional; the source carries an askClarifyPolicy row only when the caller hands
+// one (the thirteenth builder argument); a carried base row is re-parsed. Absent, the API takes the code's start value.
 // Length guidance (spec 2026-10-15, LG-C): likewise optional; the source carries a lengthGuidancePolicy row only when the operator hands one
 // (the eighth builder argument), re-parsed by the register's own parser; a carried base row is re-parsed too. No 'off' word: the rollback is
 // a version without the row.
@@ -55,6 +57,7 @@ import {
   PANEL_SCORING_POLICY_ROW_KEY, panelScoringPolicyFromValue, panelScoringPolicyRow, type PanelScoringMode,
   DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyRow, debateShapePolicyStartValues, parseDebateShapePolicy, debateShapeInForce, withEndGamePolicy, type DebateShapePolicy,
   QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyRow, parseQuestionLanguagePolicy, type QuestionLanguagePolicy,
+  ASK_CLARIFY_POLICY_ROW_KEY, askClarifyPolicyRow, parseAskClarifyPolicy, type AskClarifyPolicy,
   LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, parseLengthGuidancePolicy, type LengthGuidancePolicy,
   ENGINE_CONTRACT_HASH_ROW_KEY, parseEngineContractHash, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow,
   engineInForce, parseEngineVersionPolicy, type EngineVersionPolicy,
@@ -108,7 +111,7 @@ export const PREVIEW_SOURCE_ROW_KEYS_V2 = Object.freeze([
  * never in PREVIEW_SOURCE_ROW_KEYS_V2's exact closure. A base row with such a key that the source leaves out is
  * carried from the base unchanged (R19: a plan that does not name the value keeps the current one); it is never dropped.
  */
-export const PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2 = Object.freeze([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, PANEL_SCORING_POLICY_ROW_KEY] as const);
+export const PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2 = Object.freeze([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, PANEL_SCORING_POLICY_ROW_KEY, ASK_CLARIFY_POLICY_ROW_KEY] as const);
 
 /** The answer writer: GLM (fixture-a), always. Story roles follow the writer and checker (story-policy.ts). */
 export const PREVIEW_SYNTHESIZER_ROLE_REF = 'preview:fixture-a' as const;
@@ -240,7 +243,7 @@ const sourceKeysReviewed = (keys:readonly string[]) => {
  * The line-up and the seats are checked first, then the rest; all before anything else is built (each policy by the register's own parser, CALL_CONCURRENCY_POLICY_INVALID,
  * DEBATE_SHAPE_POLICY_INVALID, QUESTION_LANGUAGE_POLICY_INVALID or LENGTH_GUIDANCE_POLICY_INVALID).
  */
-export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runtime:RuntimeObservation, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null):Promise<readonly RegisterPublicationRow[]> {
+export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runtime:RuntimeObservation, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null, askClarify:AskClarifyPolicy|null=null):Promise<readonly RegisterPublicationRow[]> {
   // Addition D23: the plan's line-up and seats, before anything else (each refusal its own parser's or rule's).
   const lineUpRows=previewLineUpRows(lineUp);
   const seats=previewAnswerSeatRefs(answerSeats,checker);
@@ -255,6 +258,8 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
   const shapeRows=debateShape===null?[]:[debateShapePolicyRow(debateShape==='off'?{...debateShapePolicyStartValues(),enabled:false}:withEndGamePolicy(debateShape),'docs/superpowers/specs/2026-10-12-debate-shape-design.md; owner 2026-10-12')];
   // Question language (P2L Task 12): the register's own parser refuses a malformed policy here, before any row is built.
   const languageRows=questionLanguage===null?[]:[questionLanguagePolicyRow(questionLanguage,'question-language spec 2026-10-13 (owner rulings L1-L8); owner 2026-10-13')];
+  // The clarifying call's limit: the register's own parser refuses a malformed policy here, before any row is built.
+  const askClarifyRows=askClarify===null?[]:[askClarifyPolicyRow(askClarify,'stage 1 repairs 2026-12-24 (the clarifying call\'s limit); owner 2026-12-23')];
   // Length guidance (LG-C): the register's own parser refuses a malformed policy here, before any row is built.
   const lengthRows=lengthGuidance===null?[]:[lengthGuidancePolicyRow(lengthGuidance,'length guidance spec 2026-10-15 (owner rulings L1-L36); owner 2026-10-15')];
   // Engine redesign (R1d; INTERFACE §1.6): the operator's policy, or no row (the base's is carried). The word 'off' once
@@ -290,6 +295,8 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
     ...shapeRows,
     // Question language (spec 2026-10-13): only when the operator supplied a policy.
     ...languageRows,
+    // The clarifying call's limit (stage 1 repairs, 2026-12-24): only when the caller supplied a policy.
+    ...askClarifyRows,
     // Length guidance (LG-C, spec 2026-10-15 §3.1): only when the operator supplied a policy.
     ...lengthRows,
     // Engine redesign (spec 2026-10-15 §3): only when the operator supplied a policy.
@@ -423,6 +430,7 @@ export function composePreviewSnapshotV2(input:Readonly<{sourceRows:readonly Reg
     if(row.rowKey===PANEL_SCORING_POLICY_ROW_KEY)panelScoringPolicyFromValue(JSON.parse(row.valueJsonText));
     if(row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY)parseDebateShapePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===QUESTION_LANGUAGE_POLICY_ROW_KEY)parseQuestionLanguagePolicy(JSON.parse(row.valueJsonText));
+    if(row.rowKey===ASK_CLARIFY_POLICY_ROW_KEY)parseAskClarifyPolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===LENGTH_GUIDANCE_POLICY_ROW_KEY)parseLengthGuidancePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===ENGINE_VERSION_POLICY_ROW_KEY)parseEngineVersionPolicy(JSON.parse(row.valueJsonText));
     // A carried line-up is sealed again into the new version, so it must also seat no model that may not be seated: one a

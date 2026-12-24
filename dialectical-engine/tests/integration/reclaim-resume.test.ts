@@ -9,8 +9,8 @@
 // Each case admits ONE run into a seed copy of the migrated template (the reviewer turn is hashed off the run id, so the
 // reference and the re-claimed copy must share it), argues it straight through in one copy (the reference), and in
 // another loses the first copy partway (the keep-alive's time limit: `task.signal` aborted, the same abandon as a lost
-// claim), lapses the claim and lets a second copy finish it. Integration suites are skipped by the CI gate: run this
-// file by hand, alone.
+// claim), lapses the claim and lets a second copy finish it. CI runs this file on every change
+// (tests/ci-integration-auth.txt); it needs nothing outside the repository.
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import { PostgresPathResultsRepository, createPool, migrate, type PathResultsStore, type Pool } from "@debateai/db";
