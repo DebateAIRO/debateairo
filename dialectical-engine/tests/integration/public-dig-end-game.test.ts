@@ -179,6 +179,9 @@ function application(): PostgresPublicationApplication {
 }
 const page = async (debate: Debate): Promise<PublicDebate> => (await application().readPublicDebate(debate.ref))!;
 const allowEverything: PublicationContentCheck = { check: async () => ({ outcome: "ALLOW" }) };
+/** Every line marked as one a dig changed, as the owner's own answer will hold it; `linesMarked`: the versions the sweep reads hold it, before anything writes the mark. */
+const markedAll = (game: EndGame): EndGame => ({ ...game, parts: game.parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, changed: true })) })) });
+let linesMarked = false;
 /** The page's own sweep, as main.ts composes it. */
 const pageSweep = () => sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api),
   contentCheck: allowEverything, reportContentCheck: allowEverything,
@@ -187,7 +190,7 @@ const pageSweep = () => sweepPublicPage({ pool: api, page: new PostgresPublicPag
     return publication === null ? null : readPageCounts(api, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
   },
   endGames: {
-    readEndGame: (runId, version) => new PostgresPathResultsRepository(api).readEndGame(runId, version), readNotebook: (runId, version) => new PostgresPathResultsRepository(api).readNotebook(runId, version),
+    readEndGame: async (runId, version) => { const game = await new PostgresPathResultsRepository(api).readEndGame(runId, version); return game === null || !linesMarked ? game : markedAll(game); }, readNotebook: (runId, version) => new PostgresPathResultsRepository(api).readNotebook(runId, version),
     recordPiece: (ref, updateId, content) => new PostgresPublicPageRepository(api).recordUpdateResult(ref, updateId, content),
     changedByReview: async (ref) => (await new PostgresPublicReviewRepository(api).readOverlay(ref))?.changed === true,
     nodeIdsOf: async (ref) => (await application().readPublicDebate(ref, { withOneCompany: false }))?.answer.nodes?.map((one) => one.node_id) ?? null
@@ -684,6 +687,26 @@ describe("a private dig from an open point of one's own published debate runs to
     expect(JSON.stringify([material, by.sent])).not.toContain(PRIVATE_POINT);
     expect(await rowsOf("SELECT 1 FROM identity.investigation_member WHERE run_id=$1", [run])).toEqual([]);
   }, 300_000);
+
+  it("which lines a dig changed is in nothing a signed-out reader's data holds: not as published, not after the author's own dig, not after a visitor's", async () => {
+    const debate = await published({ game: markedAll(GAME) });
+    // The mark is there to leak: in the author's own answer, and in the piece beside the page.
+    expect(JSON.stringify(await results().readEndGame(debate.root, "first"))).toContain('"changed":true');
+    const read = async (title: string) => {
+      const shown = await page(debate);
+      expect(shown.end_game).toMatchObject({ title });
+      expect(JSON.stringify(shown)).not.toContain('"changed"');
+    };
+    linesMarked = true;
+    try {
+      await read(GAME.title);
+      await ownDig(debate, world({ title: "With honey", line: HONEY }), "eg:first:0");
+      await sweeps(world({ title: "Unused" }));
+      await read(GAME.title);
+      await visitorDig(debate, world({ title: "The visitor's loaf" }), { card: "w" });
+      await read("The visitor's loaf");
+    } finally { linesMarked = false; }
+  }, 60_000);
 
   let next = "";
   it("the owner's next private dig goes on from what their own dig found", async () => {
