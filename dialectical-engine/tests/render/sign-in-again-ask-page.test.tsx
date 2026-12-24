@@ -490,7 +490,9 @@ describe("\"Just answer it\" and Start", () => {
     expect(calls("ask")).toHaveLength(1);
   });
 
-  it("before the paths, cancelled: the press is over, so the debate does not start and nothing asks a second time", async () => {
+  it.each([["the API's 401", 401, "SESSION_REQUIRED"], ["the browser holding no session any more", 409, "COOKIE_SESSION_REQUIRED"]])(
+    "before the paths, cancelled (%s): the press is over, so the debate does not start and nothing asks a second time", async (_how, status, code) => {
+    server.refuse = () => new ContractHttpError(status === 401 ? "SESSION_REQUIRED" : "CONFLICT", status, code, code);
     await toChecked();
     holds(null);
     await click(justButton());
@@ -499,6 +501,7 @@ describe("\"Just answer it\" and Start", () => {
     await settle();
     expect(readSignInAgain()).toBeNull();
     expect(calls("ask")).toEqual([]);
+    expect(host!.textContent).toContain(SIGNED_OUT);
     await signsIn();
     expect(calls("ask")).toEqual([]);
     expect(calls("lists")).toHaveLength(1);
