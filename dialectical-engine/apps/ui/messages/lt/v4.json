@@ -871,6 +871,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "Pasirinkite, į ką gilintis",
   "v4.suggest.onePath": "All the cards of a dig come from the same path.",
+  "v4.suggest.eachCard": "Each card you tick is its own path of the dig.",
+  "v4.suggest.oneGroup": "The cards of one dig must all be from one path, or all from under the main question. Each one is its own path.",
   "v4.suggest.otherPath": "Jūsų pasirinkimai yra kitoje kryptyje. Viename gilinimesi galima sujungti pasirinkimus tik iš vienos krypties, todėl, norėdami gilintis čia, juos išvalykite.",
   "v4.suggest.waitingOn": "Jūsų pasirinkimai laukia kryptyje „{path}“.",
   "v4.suggest.goToPicks": "Eiti prie jų",

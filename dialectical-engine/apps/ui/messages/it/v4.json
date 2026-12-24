@@ -862,6 +862,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "Scegli cosa approfondire",
   "v4.suggest.onePath": "All the cards of a dig come from the same path.",
+  "v4.suggest.eachCard": "Each card you tick is its own path of the dig.",
+  "v4.suggest.oneGroup": "The cards of one dig must all be from one path, or all from under the main question. Each one is its own path.",
   "v4.suggest.otherPath": "Le tue scelte sono su un altro percorso. Un approfondimento unisce scelte di un solo percorso, quindi rimuovile per approfondire qui.",
   "v4.suggest.waitingOn": "Le tue scelte sono in attesa su “{path}”.",
   "v4.suggest.goToPicks": "Vai alle scelte",

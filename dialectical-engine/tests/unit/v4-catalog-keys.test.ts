@@ -213,6 +213,8 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.digText.ownView",
   "v4.suggest.heading",
   "v4.suggest.onePath",
+  "v4.suggest.eachCard",
+  "v4.suggest.oneGroup",
   "v4.suggest.otherPath",
   "v4.suggest.full",
   "v4.suggest.cardsFull",

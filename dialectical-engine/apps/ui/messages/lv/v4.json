@@ -857,6 +857,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "Izvēlieties, kur iedziļināties",
   "v4.suggest.onePath": "All the cards of a dig come from the same path.",
+  "v4.suggest.eachCard": "Each card you tick is its own path of the dig.",
+  "v4.suggest.oneGroup": "The cards of one dig must all be from one path, or all from under the main question. Each one is its own path.",
   "v4.suggest.otherPath": "Jūsu izvēles ir citā ceļā. Vienā iedziļināšanās reizē var apvienot izvēles tikai no viena ceļa, tāpēc notīriet tās, lai iedziļinātos šeit.",
   "v4.suggest.waitingOn": "Jūsu izvēles gaida ceļā „{path}”.",
   "v4.suggest.goToPicks": "Pāriet uz tām",

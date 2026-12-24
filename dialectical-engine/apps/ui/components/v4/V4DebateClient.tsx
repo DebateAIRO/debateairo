@@ -2779,6 +2779,7 @@ function V4Debate({
       rest={report.digsRest ? report.restReason : severalOf(picksTarget)?.full ?? digHeld(picksTarget)}
       digNote={digNote(picksTarget)}
       {...(cardsApart && picksTarget.path === null ? { cardsLine: trayDigs === null ? "v4.cards.each" as const : "v4.cards.noLink" as const } : {})}
+      linked={digCards.plan?.paths.some((path) => path.viewpoints.length > 1) === true}
       publicNote={picksNote}
       // Task 62: the main question's own button also digs its "+ N more" picks when it lists every pick.
       withDig={!(panelDigsPicks(shownSelection, draft, rootPanelOpen(view, digs), view.paths)

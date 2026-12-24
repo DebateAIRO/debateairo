@@ -829,6 +829,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "파고들 내용 고르기",
   "v4.suggest.onePath": "All the cards of a dig come from the same path.",
+  "v4.suggest.eachCard": "Each card you tick is its own path of the dig.",
+  "v4.suggest.oneGroup": "The cards of one dig must all be from one path, or all from under the main question. Each one is its own path.",
   "v4.suggest.otherPath": "고른 항목이 다른 경로에 있습니다. 파고들기 한 번에는 한 경로의 항목만 합칠 수 있으니, 여기서 파고들려면 그 항목들을 해제하세요.",
   "v4.suggest.waitingOn": "고른 항목이 “{path}”에서 기다리고 있습니다.",
   "v4.suggest.goToPicks": "그 항목으로 이동",

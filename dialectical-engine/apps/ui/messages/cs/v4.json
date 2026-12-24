@@ -881,6 +881,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "Vyberte, co zkoumat hlouběji",
   "v4.suggest.onePath": "All the cards of a dig come from the same path.",
+  "v4.suggest.eachCard": "Each card you tick is its own path of the dig.",
+  "v4.suggest.oneGroup": "The cards of one dig must all be from one path, or all from under the main question. Each one is its own path.",
   "v4.suggest.otherPath": "Vybrané položky jsou na jiné cestě. Hlubší zkoumání spojuje položky jen z jedné cesty, takže je nejprve vymažte, chcete-li zkoumat zde.",
   "v4.suggest.waitingOn": "Vybrané položky čekají na cestě „{path}“.",
   "v4.suggest.goToPicks": "Přejít k nim",

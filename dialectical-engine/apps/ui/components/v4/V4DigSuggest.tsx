@@ -762,7 +762,7 @@ export function V4DigCompose(props: Readonly<{ path: V4Path; choice: V4DigChoice
   return (
     <section ref={section} className="mp-sec m4PanelSection m4Sugs" aria-labelledby={`v4-sug-${path.id}`}>
       <h3 className="h-sec m4PanelH3" id={`v4-sug-${path.id}`}>{t(catalog, "v4.suggest.heading")}</h3>
-      {list === undefined ? <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.onePath")}</p> : null}
+      {list === undefined ? <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.oneGroup")}</p> : null}
       {choice.planTier === "free" ? (
         <p className="sm mut m4PanelHint">{t(catalog, "v4.suggest.freeCap", { count: picksMax("free") })}</p>
       ) : null}

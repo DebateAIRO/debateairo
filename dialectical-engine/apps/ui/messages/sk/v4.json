@@ -871,6 +871,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "Vyberte, čo prehĺbiť",
   "v4.suggest.onePath": "All the cards of a dig come from the same path.",
+  "v4.suggest.eachCard": "Each card you tick is its own path of the dig.",
+  "v4.suggest.oneGroup": "The cards of one dig must all be from one path, or all from under the main question. Each one is its own path.",
   "v4.suggest.otherPath": "Vaše výbery sú na inej ceste. Prehĺbenie spája výbery len z jednej cesty, preto ich musíte vymazať, ak chcete prehĺbiť tu.",
   "v4.suggest.waitingOn": "Vaše výbery čakajú na ceste „{path}“.",
   "v4.suggest.goToPicks": "Prejsť k nim",

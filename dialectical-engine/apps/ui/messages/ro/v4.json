@@ -865,6 +865,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "Alegeți ce să aprofundați",
   "v4.suggest.onePath": "Toate cardurile unei aprofundări sunt din aceeași cale.",
+  "v4.suggest.eachCard": "Fiecare card bifat este o cale separată a aprofundării.",
+  "v4.suggest.oneGroup": "Cardurile unei aprofundări trebuie să fie toate de pe aceeași cale sau toate de sub întrebarea principală. Fiecare este o cale separată.",
   "v4.suggest.otherPath": "Selecția dumneavoastră se află pe altă cale. O aprofundare combină doar elemente selectate de pe o singură cale, așa că goliți selecția ca să aprofundați aici.",
   "v4.suggest.waitingOn": "Selecția dumneavoastră vă așteaptă pe calea „{path}”.",
   "v4.suggest.goToPicks": "Mergeți la selecție",

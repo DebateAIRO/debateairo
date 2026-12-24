@@ -829,6 +829,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "选择要深挖的内容",
   "v4.suggest.onePath": "All the cards of a dig come from the same path.",
+  "v4.suggest.eachCard": "Each card you tick is its own path of the dig.",
+  "v4.suggest.oneGroup": "The cards of one dig must all be from one path, or all from under the main question. Each one is its own path.",
   "v4.suggest.otherPath": "您选中的内容在另一条路径上。一次深挖只能合并同一条路径上的所选内容，因此要在这里深挖，请先清除它们。",
   "v4.suggest.waitingOn": "您选中的内容正在“{path}”上等待。",
   "v4.suggest.goToPicks": "前往查看",

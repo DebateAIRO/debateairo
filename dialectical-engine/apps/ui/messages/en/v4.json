@@ -846,6 +846,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "Choose what to dig",
   "v4.suggest.onePath": "All the cards of a dig come from the same path.",
+  "v4.suggest.eachCard": "Each card you tick is its own path of the dig.",
+  "v4.suggest.oneGroup": "The cards of one dig must all be from one path, or all from under the main question. Each one is its own path.",
   "v4.suggest.otherPath": "Your picks are on another path. A dig combines picks from one path only, so clear them to dig here.",
   "v4.suggest.waitingOn": "Your picks are waiting on “{path}”.",
   "v4.suggest.goToPicks": "Go to them",

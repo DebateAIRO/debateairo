@@ -829,6 +829,8 @@
   "v4.digText.ownView": "My own view, to be checked and not taken as a finding: {text}",
   "v4.suggest.heading": "掘り下げる内容を選ぶ",
   "v4.suggest.onePath": "All the cards of a dig come from the same path.",
+  "v4.suggest.eachCard": "Each card you tick is its own path of the dig.",
+  "v4.suggest.oneGroup": "The cards of one dig must all be from one path, or all from under the main question. Each one is its own path.",
   "v4.suggest.otherPath": "選んだ項目は別の道筋にあります。1回の掘り下げでまとめられるのは1つの道筋の項目だけなので、ここを掘り下げるには選んだ項目をクリアしてください。",
   "v4.suggest.waitingOn": "選んだ項目は「{path}」で待っています。",
   "v4.suggest.goToPicks": "そこへ移動",
