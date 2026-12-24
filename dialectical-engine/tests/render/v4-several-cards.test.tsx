@@ -278,7 +278,7 @@ describe("one press", () => {
     await mount();
     await tick("o:0", "o:2", "w");
     expect(startButton()!.textContent).toBe("Start 3 digs");
-    expect(find("[data-several-no-link]")!.textContent).toBe("Cards under the main question of a public debate can't be linked yet. Each one adds its own path.");
+    expect(find("[data-several-no-link]")!.textContent).toBe("Each card under the main question of a public debate adds its own path.");
     await click(startButton());
     expect(lane.ensureConsent).toHaveBeenCalledTimes(1);
     expect(notes()).toHaveLength(1);

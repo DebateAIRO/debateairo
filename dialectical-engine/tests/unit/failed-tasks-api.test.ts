@@ -352,11 +352,11 @@ describe("the person's \"it could not start\" mail", () => {
   const mail = (code: string, dig: boolean, locale = "en") =>
     renderTemplatedMail("RUN_NOT_STARTED", locale, notStartedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig, code }));
   it("says that it could not start, and the one reason, for a debate and for a dig", () => {
-    const reasons = [["PLAN_CHANGED", "Your paid plan ended or was paused while it waited. You can ask the question again.", "Your paid plan ended or was paused while it waited. You can ask the question again."],
+    const reasons = [["PLAN_CHANGED", "Your paid plan ended or was paused while it waited. You can start it again.", "Your paid plan ended or was paused while it waited. You can start it again."],
       ["CHOICE_UNAVAILABLE", "one of the options you chose is no longer offered", "one of the options it used is no longer offered"],
       ["FUNDING_ENDED", "The quota the team gave you for this waiting debate has ended.", "The quota the team gave you"],
       ["PUBLIC_DIG_UNDER_REVIEW", "under review", "This debate is under review, so it can't be dug for now."],
-      ["PUBLIC_DIG_NOT_PUBLIC", "no longer public", "This debate is no longer public, so it can't be dug."],
+      ["PUBLIC_DIG_NOT_PUBLIC", "stopped being public", "This debate stopped being public while your dig waited. You can dig again."],
       ["PUBLIC_DIG_PARENT_GONE", "no longer on this page", "The dig you wanted to continue from is no longer on this page."],
       ["WORK_QUEUE", "Something went wrong on our side before this debate began.", "Something went wrong on our side before this dig began."]] as const;
     for (const [code, ofDebate, ofDig] of reasons) {
@@ -523,7 +523,7 @@ describe("0261: the email that it cannot be continued", () => {
     const mail = renderTemplatedMail("RUN_ENDED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
     expect(mail.subject).toBe("Your debate can't be continued");
     expect(mail.text).toContain("Unfortunately, the debate you asked us about cannot continue due to a problem on our side, but don't worry, we're working on "
-      + "fixing it, and nothing has been taken from your quota. You can ask the question again from its page; that starts a new debate.");
+      + "fixing it, and this debate does not count in your quota. You can ask the question again from its page; that starts a new debate.");
     expect(mail.text).toContain("Open it on the site");
     expect(mail.text).toContain(`https://dezbatere.ro/debates/${RUN}`);
     const romanian = renderTemplatedMail("RUN_ENDED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
@@ -533,7 +533,7 @@ describe("0261: the email that it cannot be continued", () => {
     const dig = renderTemplatedMail("RUN_ENDED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true }));
     expect(dig.subject).toBe("Your dig can't be continued");
     expect(dig.text).toContain("Unfortunately, the dig you asked us about cannot continue due to a problem on our side, but don't worry, we're working on "
-      + "fixing it, and nothing has been taken from your quota. You can still write your report; it uses everything that finished.");
+      + "fixing it, and this dig does not count in your quota. You can still write your report; it uses everything that finished.");
     expect(dig.text).not.toContain("starts a new debate");
   });
 });

@@ -415,7 +415,7 @@ describe("refusals in plain words", () => {
   it("a dig the person starts on their own map of a public debate: the server's plain reason, never the coordinator sentence", () => {
     const own = (failure: unknown, room: never | null = null) => ownMapPublicDigRefusalWords(failure, CATALOG, room, "en");
     expect(CATALOG["v4.nest.publicQuestionNotYet"]).toBe(
-      "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.");
+      "On a public debate, a dig under the main question takes one card, or several that you link, and only cards the page shows, so this dig wasn't started.");
     expect(own(refusal(400, "PUBLIC_DIG_NEEDS_A_PATH"))).toBe(CATALOG["v4.nest.publicQuestionNotYet"]);
     // A card someone is digging, or one already dug: the owner's map does not show the path it added, the public page does.
     expect(own(refusal(409, "PUBLIC_DIG_CARD_DIGGING"))).toBe(CATALOG["v4.nest.publicCardDigging"]);

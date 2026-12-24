@@ -1398,7 +1398,7 @@ describe("migration 0257: after two continues that fail, the dig's and the debat
 const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<string, string>>>> = Object.freeze({
  en: {
   "v4.nest.publicQuestionNotYet":
-    "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
+    "On a public debate, a dig under the main question takes one card, or several that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.public.refusal.underReview":
     "This debate is under review, so it can't be dug for now.",
   "v4.public.refusal.notPublic":
@@ -1430,7 +1430,7 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
  },
  ro: {
   "v4.nest.publicQuestionNotYet":
-    "Pe o dezbatere publică, o aprofundare de sub întrebarea principală cuprinde un singur card sau cel mult patru carduri pe care le legați, și doar carduri pe care pagina le arată, așa că această aprofundare nu a pornit.",
+    "Pe o dezbatere publică, o aprofundare de sub întrebarea principală cuprinde un singur card sau mai multe carduri pe care le legați, și doar carduri pe care pagina le arată, așa că această aprofundare nu a pornit.",
   "v4.public.refusal.underReview":
     "Această dezbatere este în curs de examinare, așa că deocamdată nu poate fi aprofundată.",
   "v4.public.refusal.notPublic":

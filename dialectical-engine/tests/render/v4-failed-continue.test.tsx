@@ -517,8 +517,8 @@ describe("a question that keeps failing after two continues (Task 57m)", () => {
  * place of the team line, offers no tick, no line about what continuing pays and no quota line beside it; a question's way on is "Ask this
  * again" again, and its person may delete it there. A dig's own page says the dig's sentence.
  */
-const ENDED_DEBATE = "Unfortunately, this debate cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and nothing has been taken from your quota.";
-const ENDED_DIG = "Unfortunately, this dig cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and nothing has been taken from your quota. You can still write your report; it uses everything that finished.";
+const ENDED_DEBATE = "Unfortunately, this debate cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and this debate does not count in your quota.";
+const ENDED_DIG = "Unfortunately, this dig cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and this dig does not count in your quota. You can still write your report; it uses everything that finished.";
 
 describe("a question or a dig the team ended (0261)", () => {
   it("has the owner's sentences, word for word, in the catalogue", () => {
