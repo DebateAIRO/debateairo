@@ -1832,6 +1832,7 @@ packages/db/src/release-state.ts
 packages/db/src/remembered-device.ts
 packages/db/src/ai-work-reading.ts
 packages/db/src/migration-forward0276.ts
+packages/db/src/migration-forward0297.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
 packages/db/src/right-now-rows.ts

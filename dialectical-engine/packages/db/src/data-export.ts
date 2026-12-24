@@ -185,6 +185,8 @@ const WORKER_FUNCTIONS = [
   "held_copy.read_data_export(uuid,uuid)",
   // How each round of a copy's dig ended, the owner's re-opens and the strays (0262): wired, into debates.json beside each dig (digs.ts).
   "held_copy.read_data_export_way_out(uuid,uuid)",
+  // The other cards of a dig made of several cards of a public debate (0297): wired, into debates.json beside its contribution (digs.ts).
+  "identity.read_data_export_linked_cards(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
   "identity.fail_data_export(uuid,uuid,text)",
   "identity.sweep_data_exports()",
@@ -217,7 +219,7 @@ export async function assertDataExportDatabaseRoles(requestPool: Pool, workerPoo
     const [request, worker] = await Promise.all([roleWitness(requestPool), roleWitness(workerPool)]);
     if (request === undefined || worker === undefined || request.principal === worker.principal
       || !request.authorization_member || request.worker_member || request.request_count !== 4 || request.worker_count !== 0
-      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 38
+      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 39
       || request.privileged || worker.privileged) {
       throw new TypeError("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
     }
@@ -247,7 +249,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
   async readRaw(exportId: string, workerId: string): Promise<RawExportRows> {
     const row = (await this.pool.query<{ snapshot: RawExportRows; threat_reports: unknown; page_memory: Record<string, unknown> | null;
       web_evidence: unknown; investigations: Record<string, unknown> | null; passage_retention: Readonly<{ web_shown_quotes?: unknown }> | null; ask_clarify_calls: unknown; pre_start_calls: unknown; public_flags: unknown; moderation: unknown; saved_questions: unknown; public_debate_upvotes: unknown; dig_attempts: unknown; report_mail_wishes: unknown; email_sign_in: Readonly<{ email_code_setting?: unknown; sign_in_steps?: unknown }> | null; new_passkeys: unknown; remembered_devices: unknown; improve_setting: unknown; publish_waits: unknown; help_chats: unknown; finished_mail_wishes: unknown; run_ends: unknown;
-      dig_model: unknown; dig_picks: unknown; public_debates: unknown; public_tree: unknown; tree_updates: unknown; held_copies: unknown; held_copy_ends: unknown }>(
+      dig_model: unknown; dig_picks: unknown; public_debates: unknown; public_tree: unknown; tree_updates: unknown; held_copies: unknown; held_copy_ends: unknown; linked_cards: unknown }>(
       "SELECT identity.read_data_export_snapshot_v2($1,$2) snapshot, identity.read_data_export_threat_reports($1,$2) threat_reports, "
         + "identity.read_data_export_page_memory($1,$2) page_memory, identity.read_data_export_web_evidence($1,$2) web_evidence, "
         + "identity.read_data_export_investigations($1,$2) investigations, identity.read_data_export_passage_retention($1,$2) passage_retention, identity.read_data_export_ask_clarify($1,$2) ask_clarify_calls, "
@@ -261,7 +263,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
         + "identity.read_data_export_dig_model($1,$2) dig_model, identity.read_data_export_dig_picks($1,$2) dig_picks, "
         + "identity.read_data_export_public_debates($1,$2) public_debates, identity.read_data_export_public_tree($1,$2) public_tree, "
         + "identity.read_data_export_tree_updates($1,$2) tree_updates, held_copy.read_data_export($1,$2) held_copies, "
-        + "held_copy.read_data_export_way_out($1,$2) held_copy_ends",
+        + "held_copy.read_data_export_way_out($1,$2) held_copy_ends, identity.read_data_export_linked_cards($1,$2) linked_cards",
       [exportId, workerId])).rows[0]!;
     // 0131's reader answers {page_reading_level, debate_visits, dig_links}; a missing member stays missing, so the
     // snapshot's exact-section check refuses the export rather than leaving the records out.
@@ -276,7 +278,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
       help_chats: row.help_chats, finished_mail_wishes: row.finished_mail_wishes, run_ends: row.run_ends,
       // A dig's records: each reader's whole object, its members checked where the archive arranges them (digs.ts).
       dig_model: row.dig_model, dig_picks: row.dig_picks, public_debates: row.public_debates, public_tree: row.public_tree, tree_updates: row.tree_updates,
-      held_copies: row.held_copies, held_copy_ends: row.held_copy_ends,
+      held_copies: row.held_copies, held_copy_ends: row.held_copy_ends, linked_cards: row.linked_cards,
       // 0200's reader answers {email_code_setting, sign_in_steps}; a missing member stays missing, so the export is refused.
       ...("email_code_setting" in emailSignIn ? { email_code_setting: emailSignIn.email_code_setting } : {}),
       ...("sign_in_steps" in emailSignIn ? { sign_in_steps: emailSignIn.sign_in_steps } : {}),

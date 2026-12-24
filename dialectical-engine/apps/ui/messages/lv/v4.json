@@ -790,7 +790,7 @@
   "v4.nest.tooDeep": "Tas būtu dziļāk par 10 līmeņiem, tāpēc tas netika sākts. No jūsu kvotas nekas netika izmantots.",
   "v4.nest.picksOnePath": "Jūsu izvēles ir dažādos ceļos, tāpēc šī iedziļināšanās netika sākta. Vienā iedziļināšanās reizē var apvienot izvēles tikai no viena ceļa. No jūsu kvotas nekas netika izmantots.",
   "v4.nest.freePicksMax": "Bezmaksas plānā vienā iedziļināšanās reizē var apvienot līdz {count} izvēlēm, tāpēc šī iedziļināšanās netika sākta. No jūsu kvotas nekas netika izmantots.",
-  "v4.nest.publicQuestionNotYet": "Publiskās debatēs iedziļināšanās zem galvenā jautājuma vienlaikus aptver tikai vienu kartīti un tikai tādu, ko rāda lapa, tāpēc šī iedziļināšanās netika sākta. No jūsu kvotas nekas netika izmantots.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Kāds jau iedziļinās šajā kartītē publiskajās debatēs, tāpēc šī iedziļināšanās netika sākta. No jūsu kvotas nekas netika izmantots.",
   "v4.nest.publicCardDug": "Šajā kartītē jau ir veikta iedziļināšanās, un no tās radušais ceļš ir debašu publiskajā lapā: iedziļinieties šajā ceļā tur. No jūsu kvotas nekas netika izmantots.",
   "v4.digPage.lookedInto": "Šajā iedziļināšanās reizē tika pētīts: {picks}",

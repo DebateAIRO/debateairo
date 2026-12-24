@@ -431,6 +431,13 @@ describe("cards under the main question of the person's own public debate, where
     expect(flat(page())).not.toMatch(/cards together|\{count\}/u);
   });
 
+  it("its author's account is gone and the read keeps the count: from how many cards it was made is still said", async () => {
+    stage.changes = changes({ added_paths: [{ position_ref: "added:more-kp01", line: "Prices fell.", summary: "In short.", fate: "HELD_UP", added_on: "2026-12-24", added_by: null,
+      joined_count: 3 } as OwnerPublicChanges["added_paths"][number]], dug_cards: [{ place: M1, position_ref: "added:more-kp01" }] });
+    await mount();
+    expect(flat(page())).toContain(word("v4.public.addedPathGone.linked", { date: formatDate("en", "2026-12-24T00:00:00.000Z", { dateStyle: "long", timeZone: "UTC" }), count: 3 }));
+  });
+
   it("on a private debate the same cards stay one dig, with a path for each", async () => {
     stage.public = false;
     await mount();

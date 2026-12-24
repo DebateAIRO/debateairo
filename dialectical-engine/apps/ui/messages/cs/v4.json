@@ -810,7 +810,7 @@
   "v4.nest.tooDeep": "Tohle by šlo hlouběji než 10 úrovní, proto se to nespustilo. Z vaší kvóty se nic nevyčerpalo.",
   "v4.nest.picksOnePath": "Vybrané položky jsou na různých cestách, proto se toto hlubší zkoumání nespustilo. Hlubší zkoumání spojuje vybrané položky jen z jedné cesty. Z vaší kvóty se nic nevyčerpalo.",
   "v4.nest.freePicksMax": "V plánu Zdarma je počet položek, které jedno hlubší zkoumání spojí, omezen na {count}, proto se toto zkoumání nespustilo. Z vaší kvóty se nic nevyčerpalo.",
-  "v4.nest.publicQuestionNotYet": "Ve veřejné debatě zahrnuje hlubší zkoumání pod hlavní otázkou vždy jen jednu kartu, a to jen kartu, kterou stránka zobrazuje, proto se toto hlubší zkoumání nespustilo. Z vaší kvóty se nic nevyčerpalo.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Tuto kartu už někdo ve veřejné debatě hlouběji zkoumá, proto se toto hlubší zkoumání nespustilo. Z vaší kvóty se nic nevyčerpalo.",
   "v4.nest.publicCardDug": "U této karty už hlubší zkoumání proběhlo a cesta, kterou přidalo, je na veřejné stránce debaty: spusťte hlubší zkoumání této cesty tam. Z vaší kvóty se nic nevyčerpalo.",
   "v4.digPage.lookedInto": "Toto hlubší zkoumání prozkoumalo: {picks}",

@@ -2079,7 +2079,7 @@ function startPublicCheck(run: MockRun, parent: any, question: string, settleAt:
       const ref = cards.length > 1 ? C.publicAddedPathRefOf(cards[0]!) : null;
       if (ref !== null) {
         const row = contributionOf(ref, null, randomUUID(), iso(Date.now()).slice(0, 10), parent.picks?.[0]?.text ?? "");
-        page.contributions = [...(page.contributions ?? []), { ...row, added_path: true, joined_cards: cards }];
+        page.contributions = [...(page.contributions ?? []), { ...row, added_path: true, joined_cards: cards, joined_count: cards.length }];
         page.dug_cards = [...(page.dug_cards ?? []), ...cards.map((place) => ({ place, position_ref: ref }))];
       }
       answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: null };
@@ -3205,7 +3205,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const joined = (ref: string): any => (shown.contributions ?? []).find((one: any) => one.position_ref === ref && one.joined_cards !== undefined)?.joined_cards;
       return sendJson(req, res, 200, { ...changes,
-        added_paths: changes.added_paths.map((path) => (joined(path.position_ref) === undefined ? path : { ...path, joined_cards: joined(path.position_ref) })),
+        added_paths: changes.added_paths.map((path) => (joined(path.position_ref) === undefined ? path : { ...path, joined_cards: joined(path.position_ref), joined_count: joined(path.position_ref).length })),
         ...(shown.dug_cards === undefined ? {} : { dug_cards: shown.dug_cards }), held_cards: heldPublicCards(shown),
         ...(publicCardsMode === "NO_LINK" ? {} : { cards_link: true }) }, C.OwnerPublicChangesSchema);
     }

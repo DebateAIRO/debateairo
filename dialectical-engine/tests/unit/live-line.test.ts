@@ -13,7 +13,7 @@ const ION = "account-ion";
 
 /** The marks as a map the test writes in, and every read counted. */
 function world() {
-  const pages = new Map<string, { state: "SHOWN" | "HELD"; mark: string }>();
+  const pages = new Map<string, { state: "SHOWN" | "HELD"; mark: string; cards?: string }>();
   const lists = new Map<string, string>();
   const debates = new Map<string, { ownerRef: string; mark: string; publicationRef: string | null }>();
   const sessions = new Map<string, { ownerRef: string }>();
@@ -25,7 +25,7 @@ function world() {
       reads.pages += 1;
       asked.pages = refs;
       if (broken.looks) throw Object.assign(new Error("away"), { code: "ECONNREFUSED" });
-      return refs.flatMap((publicationRef) => { const row = pages.get(publicationRef); return row === undefined ? [] : [{ publicationRef, ...row }]; });
+      return refs.flatMap((publicationRef) => { const row = pages.get(publicationRef); return row === undefined ? [] : [{ publicationRef, cards: "none", ...row }]; });
     },
     ownMarks: async (owners) => {
       reads.lists += 1;
@@ -195,7 +195,7 @@ describe("the loop", () => {
     w.pages.set("a", { state: "SHOWN", mark: "2" });
     const before = a.reader.text;
     await pass(2_000);
-    const token = liveTokenOf({ p: livePart(KEY, "p", "a", "2") });
+    const token = liveTokenOf({ p: livePart(KEY, "p", "a", "2"), c: livePart(KEY, "c", "a", "none") });
     expect(a.reader.text.slice(before.length)).toBe(`event: PAGE\nid: ${token}\ndata: {"spread_ms":0}\n\n`);
     expect(eventsOf(b.reader.text)).toEqual([]);
     await pass(10_000);
@@ -215,9 +215,10 @@ describe("the loop", () => {
     const before = reader.text.length;
     await pass(2_000);
     const part = { d: (mark: string) => livePart(KEY, "d", "run", mark), p: (mark: string) => livePart(KEY, "p", "a", mark), l: (mark: string) => livePart(KEY, "l", ANA, mark) };
+    const cards = livePart(KEY, "c", "a", "none");
     expect(reader.text.slice(before)).toBe([
-      `event: DEBATE\nid: ${part.d("2")}.${part.p("1")}.${part.l("1")}`, `event: PAGE\nid: ${part.d("2")}.${part.p("2")}.${part.l("1")}`,
-      `event: LIST\nid: ${part.d("2")}.${part.p("2")}.${part.l("2")}`].map((frame) => `${frame}\ndata: {"spread_ms":0}\n\n`).join(""));
+      `event: DEBATE\nid: ${part.d("2")}.${part.p("1")}.${cards}.${part.l("1")}`, `event: PAGE\nid: ${part.d("2")}.${part.p("2")}.${cards}.${part.l("1")}`,
+      `event: LIST\nid: ${part.d("2")}.${part.p("2")}.${cards}.${part.l("2")}`].map((frame) => `${frame}\ndata: {"spread_ms":0}\n\n`).join(""));
   });
 
   it("an own debate that becomes public or private says so once, and its public page is watched from then on", async () => {
@@ -319,7 +320,7 @@ describe("the loop", () => {
     w.lists.set(ANA, "1");
     const { engine } = engineOn(w.source);
     const token = await engine.publicToken("a", 500);
-    expect(token).toBe(livePart(KEY, "p", "a", "1"));
+    expect(token).toBe(liveTokenOf({ p: livePart(KEY, "p", "a", "1"), c: livePart(KEY, "c", "a", "none") }));
     const calm = await openLine(engine, { ownerRef: ANA, publicationRef: "a" }, token!);
     expect(eventsOf(calm.reader.text)).toEqual([]);
     const known = lastToken(calm.reader.text);
@@ -334,6 +335,38 @@ describe("the loop", () => {
     expect(back.header).toBe(known);
     expect(lastToken(back.reader.text)).toBe(liveTokenOf(back.view.parts));
     expect(eventsOf((await openLine(other, { ownerRef: ANA, publicationRef: "a" }, "made.up")).reader.text)).toEqual([]);
+  });
+
+  it("a card taken or freed is told by itself (CARDS), to the lines on that debate alone, whoever they are and whichever page they are on", async () => {
+    const w = world();
+    w.pages.set("a", { state: "SHOWN", mark: "1" });
+    w.pages.set("b", { state: "SHOWN", mark: "1" });
+    w.debates.set("run", { ownerRef: ANA, mark: "1", publicationRef: "a" });
+    const { engine } = engineOn(w.source);
+    const reading = await openLine(engine, { ownerRef: null, publicationRef: "a" });
+    const own = await openLine(engine, ownDebate(ANA, "run"));
+    const other = await openLine(engine, { ownerRef: null, publicationRef: "b" });
+    w.pages.set("a", { state: "SHOWN", mark: "1", cards: "one held" });
+    await pass(2_000);
+    expect([reading, own, other].map((line) => eventsOf(line.reader.text))).toEqual([["CARDS"], ["CARDS"], []]);
+    expect(lastToken(reading.reader.text)).toBe(liveTokenOf({ p: livePart(KEY, "p", "a", "1"), c: livePart(KEY, "c", "a", "one held") }));
+    // The card's path lands: both move, and each is told once.
+    w.pages.set("a", { state: "SHOWN", mark: "2", cards: "none" });
+    await pass(2_000);
+    expect(eventsOf(reading.reader.text)).toEqual(["CARDS", "PAGE", "CARDS"]);
+    await pass(10_000);
+    expect(eventsOf(reading.reader.text)).toHaveLength(3);
+  });
+
+  it("a page back with a token of a release that told no cards is not told of cards it did not ask about, and is from then on", async () => {
+    const w = world();
+    w.pages.set("a", { state: "SHOWN", mark: "1", cards: "one held" });
+    const { engine } = engineOn(w.source);
+    const back = await openLine(engine, { ownerRef: null, publicationRef: "a" }, livePart(KEY, "p", "a", "1"));
+    expect(eventsOf(back.reader.text)).toEqual([]);
+    w.pages.set("a", { state: "SHOWN", mark: "1", cards: "none" });
+    await pass(2_000);
+    expect(eventsOf(back.reader.text)).toEqual(["CARDS"]);
   });
 
   it("costs the same few reads however many lines are open", async () => {

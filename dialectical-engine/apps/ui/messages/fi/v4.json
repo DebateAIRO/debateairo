@@ -780,7 +780,7 @@
   "v4.nest.tooDeep": "Tämä menisi syvemmälle kuin 10 tasoa, joten sitä ei aloitettu. Kiintiöstäsi ei käytetty mitään.",
   "v4.nest.picksOnePath": "Valintasi ovat eri poluilla, joten tätä syväluotausta ei aloitettu. Syväluotaus yhdistää valintoja vain yhdeltä polulta. Kiintiöstäsi ei käytetty mitään.",
   "v4.nest.freePicksMax": "Maksuttomassa tilauksessa syväluotaus yhdistää enintään {count} valintaa, joten tätä syväluotausta ei aloitettu. Kiintiöstäsi ei käytetty mitään.",
-  "v4.nest.publicQuestionNotYet": "Julkisessa väittelyssä pääkysymyksen alla oleva syväluotaus koskee yhtä korttia kerrallaan, ja vain korttia, joka näkyy sivulla, joten tätä syväluotausta ei aloitettu. Kiintiöstäsi ei käytetty mitään.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Joku syventää jo tätä korttia julkisessa väittelyssä, joten tätä syväluotausta ei aloitettu. Kiintiöstäsi ei käytetty mitään.",
   "v4.nest.publicCardDug": "Tätä korttia on jo syvennetty, ja siitä syntynyt polku on väittelyn julkisella sivulla: syvennä sitä polkua siellä. Kiintiöstäsi ei käytetty mitään.",
   "v4.digPage.lookedInto": "Tämä syväluotaus tutki: {picks}",

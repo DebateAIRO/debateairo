@@ -780,7 +780,7 @@
   "v4.nest.tooDeep": "See läheks sügavamale kui 10 taset, seega seda ei alustatud. Teie kvoodist ei kulunud midagi.",
   "v4.nest.picksOnePath": "Teie valikud on eri suundadel, seega seda süvauuringut ei alustatud. Süvauuring ühendab valikuid ainult ühest suunast. Teie kvoodist ei kulunud midagi.",
   "v4.nest.freePicksMax": "Tasuta paketis ühendab süvauuring kuni {count} valikut, seega seda süvauuringut ei alustatud. Teie kvoodist ei kulunud midagi.",
-  "v4.nest.publicQuestionNotYet": "Avalikus väitluses hõlmab süvauuring põhiküsimuse all korraga ainult üht kasti ja ainult sellist, mida leht näitab, seega seda süvauuringut ei alustatud. Teie kvoodist ei kulunud midagi.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Keegi juba süveneb avalikus väitluses sellesse kasti, seega seda süvauuringut ei alustatud. Teie kvoodist ei kulunud midagi.",
   "v4.nest.publicCardDug": "Selle kasti kohta on juba tehtud süvauuring ja sellest tekkinud suund on väitluse avalikul lehel: süvenege seal sellesse suunda. Teie kvoodist ei kulunud midagi.",
   "v4.digPage.lookedInto": "See süvauuring uuris: {picks}",

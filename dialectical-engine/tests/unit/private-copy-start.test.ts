@@ -83,6 +83,8 @@ type Setup = Readonly<{
   reserve?: string; newer?: readonly string[]; joinThrowsOnce?: true; checkRefuses?: true;
   /** A throw after the reservation: from the question check, or from `submit` before any run is made. */
   checkThrows?: true; submitThrows?: true;
+  /** Several cards may be linked into one dig of the page. */
+  linkedCards?: true;
   /** The give-back fails with a code, or answers only after a while (the reply must wait for it). */
   releaseFails?: true; releaseSlow?: true;
 }>;
@@ -179,6 +181,7 @@ function apiOver(setup: Setup = {}) {
       pool: {} as never,
       tree: {
         readDigParent: async (ref: string) => ref === PUBLIC_REF ? { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: setup.level ?? 1, writing: false } : null,
+        readCards: async () => ({ taken: new Map(), arriving: new Set(), joined: new Map() }),
         readTreeOfRun: async (runId: string) => setup.parentInPublicTree === true && runId === HELD_RUN
           ? { publication_ref: PUBLIC_REF, dig_update_id: setup.parentUnderDig ?? null } : null,
         join: async (input: unknown) => { stored.push(["publicJoin", input]); return { outcome: "JOINED" as const, digLevel: 1 }; },
@@ -196,6 +199,7 @@ function apiOver(setup: Setup = {}) {
     publicFlags: { repository: { readTarget: async (ref: string) => ref === PUBLIC_REF ? PUBLIC_ROOT : null } },
     ...(setup.digModel.endGames === undefined ? {} : { askRoom: { readRoom: async (question: RoomQuestion) => { roomAsked.push(question);
       return { room: "FITS", scope: null, resetsAt: null, waitingRunRef: null, planId: "PLUS" }; } } }) }),
+    ...(setup.linkedCards === undefined ? {} : { linkedPublicCards: true }),
     ...(setup.wired === false ? {} : { privateCopy: watched(ports) })
   } as never);
   const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
@@ -245,6 +249,17 @@ describe("a dig asked to be kept private on a public debate (keep_private)", () 
     expect(kinds.indexOf("readOwnTextRevision")).toBeLessThan(kinds.lastIndexOf("readPublicDebate"));
     expect(h.named("readOwnTextRevision")).toEqual([[RUN_ID]]);
     expect((h.named("recordMaterial")[0] as unknown[])[2]).toBe(4);
+    await h.api.close();
+  });
+
+  it("several linked cards are not kept on a copy, which keeps one card of a dig: refused before anything is reserved, started or charged; one card is kept as before", async () => {
+    const page = pageWith();
+    const now = { ...page, answer: { ...page.answer, residual_objections: ["Winter storms close the pier."] } };
+    const h = apiOver({ linkedCards: true, now });
+    const refused = await h.post(keepPrivate({}, { places: ["w", "o:0"], picks: undefined }));
+    expect([refused.statusCode, refused.json()]).toEqual([400, { error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }]);
+    expect([h.submitted, h.calls, h.named("reserveDig"), h.named("publicJoin")]).toEqual([[], [], [], []]);
+    expect((await h.post(keepPrivate({}, { places: ["w"], picks: undefined }))).statusCode).toBe(202);
     await h.api.close();
   });
 

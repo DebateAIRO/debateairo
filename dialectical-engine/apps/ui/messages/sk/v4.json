@@ -800,7 +800,7 @@
   "v4.nest.tooDeep": "Toto by išlo hlbšie ako 10 úrovní, preto sa nespustilo. Z vašej kvóty sa nič nespotrebovalo.",
   "v4.nest.picksOnePath": "Vaše výbery sú na rôznych cestách, preto sa toto prehĺbenie nespustilo. Prehĺbenie spája výbery len z jednej cesty. Z vašej kvóty sa nič nespotrebovalo.",
   "v4.nest.freePicksMax": "V bezplatnom programe je limit výberov na jedno prehĺbenie {count}, preto sa toto prehĺbenie nespustilo. Z vašej kvóty sa nič nespotrebovalo.",
-  "v4.nest.publicQuestionNotYet": "Vo verejnej debate zahŕňa prehĺbenie pod hlavnou otázkou vždy len jednu kartu, a to len kartu, ktorú stránka zobrazuje, preto sa toto prehĺbenie nespustilo. Z vašej kvóty sa nič nespotrebovalo.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Túto kartu už niekto vo verejnej debate prehlbuje, preto sa toto prehĺbenie nespustilo. Z vašej kvóty sa nič nespotrebovalo.",
   "v4.nest.publicCardDug": "Táto karta už bola prehĺbená a cesta, ktorá z toho vznikla, je na verejnej stránke debaty: prehĺbte tam túto cestu. Z vašej kvóty sa nič nespotrebovalo.",
   "v4.digPage.lookedInto": "Toto prehĺbenie skúmalo: {picks}",

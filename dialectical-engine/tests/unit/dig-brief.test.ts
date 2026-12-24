@@ -383,7 +383,7 @@ describe("POST /v1/asks/dig-brief", () => {
         tree: {
           readTreeOfRun: async () => null,
           readDigParent: async () => ({ root_run_id: options.publicRun ?? PARENT, parent_run_id: options.publicRun ?? PARENT, level: 1, writing: false }),
-          readCardState: async () => options.cardState ?? "FREE"
+          readCards: async () => ({ taken: new Map(options.cardState === undefined ? [] : ["added:w", "added:o:0", "added:o:1", "added:more-kp07"].map((card) => [card, options.cardState])), arriving: new Set(), joined: new Map() })
         }
       },
       ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } }),
