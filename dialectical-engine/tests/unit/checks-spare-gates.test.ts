@@ -55,6 +55,14 @@ const during = async <T>(work: Promise<T>): Promise<T> => {
 const passes = (milliseconds: number): Promise<void> => during(new Promise((resolve) => { setTimeout(resolve, milliseconds); }));
 /** Longer than a gate's answer may be old. */
 const settled = (): Promise<void> => passes(1_150);
+/** The gate's server: every ten seconds it looks whether its own call is due, and that call takes a while. */
+const looksByItself = (firstLook: number, takes: number, reached = true): void => {
+  const look = (): void => {
+    setTimeout(() => { void answered(gates.ownCall("deepinfra", reached)).catch(() => undefined); }, takes);
+    setTimeout(look, 10_000);
+  };
+  setTimeout(look, firstLook);
+};
 type ReadGate = (gate: string) => Promise<ReturnType<typeof gateStateFor>>;
 
 let gates: ReturnType<typeof realGates>;
@@ -230,7 +238,7 @@ describe("a company that cannot be reached", () => {
   });
 
   // The gate counts two then, and from there on it is left alone: the check of the healthy AI is not sent, and whoever asked for it goes to the next AI.
-  it("the news of its neighbour's loss takes longer than the next check waits: two are lost, and an AI in good standing waits its minute for an answered call, then is not sent", async () => {
+  it("the news of its neighbour's loss takes longer than the next check waits: two are lost, and an AI in good standing waits a minute and a half for an answered call, then is not sent", async () => {
     for (const [answeredMeanwhile, end] of [[false, "NOT_SENT"], [true, "ANSWERED"]] as const) {
       const { ask, beside, sent, most } = world({ down: true, newsAfter: 260 });
       const asked = Date.now();
@@ -240,10 +248,33 @@ describe("a company that cannot be reached", () => {
       expect([sent.length, most()]).toEqual([2, 2]);
       if (answeredMeanwhile) expect(await during(ask(WRITING, beside))).toBe("ANSWERED");
       expect(await during(here)).toEqual([end, end]);
-      if (!answeredMeanwhile) expect([sent.length, Math.round((Date.now() - asked) / 1_000)]).toEqual([2, 61]);
+      if (!answeredMeanwhile) expect([sent.length, Math.round((Date.now() - asked) / 1_000)]).toEqual([2, 91]);
       await during(Promise.all(away));
       gates.close();
     }
+  });
+
+  // The gate makes that call 60 seconds after the loss at the earliest, looks for it every ten, and it may take some seconds: 85 at the latest here.
+  it.each([[0, 1], [5_000, 6], [9_900, 15]])("nobody writes at a gate that counts two, and it clears the count itself (first look after %i ms, answered in %i s): ten checks of an AI in good standing all go then", async (firstLook, takes) => {
+    const { ask, beside, sent } = world({ down: true });
+    expect(await during(ask())).toBe("NOT_REACHED");
+    const lostAt = Date.now();
+    looksByItself(firstLook, takes * 1_000);
+    const held = Promise.all(Array.from({ length: 10 }, () => ask(CHECK, beside)));
+    await passes(MINUTE);
+    // A minute would be too short: the count is still two, and none has been sent.
+    expect([sent.length, (await gates.figures("deepinfra")).count]).toEqual([2, 2]);
+    expect(await during(held)).toEqual(Array(10).fill("ANSWERED"));
+    expect([sent.length, Date.now() - lostAt]).toEqual([12, 90_000]);
+  });
+
+  it("the gate's own call is not answered either: the ten checks end unsent a minute and a half after the loss, none later", async () => {
+    const { ask, beside, sent } = world({ down: true });
+    expect(await during(ask())).toBe("NOT_REACHED");
+    const lostAt = Date.now();
+    looksByItself(0, 1_000, false);
+    expect(await during(Promise.all(Array.from({ length: 10 }, () => ask(CHECK, beside))))).toEqual(Array(10).fill("NOT_SENT"));
+    expect([sent.length, Date.now() - lostAt, await during(ask(CHECK, beside)), Date.now() - lostAt]).toEqual([2, 90_000, "NOT_SENT", 90_000]);
   });
 
   it("two companies behind one gate are away at once: never a fifth in a row", async () => {
