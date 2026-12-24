@@ -250,6 +250,21 @@ describe("\"Write the paths again for your new answers\"", () => {
     expect(server.lists).toHaveLength(1);
   });
 
+  it("what a press takes away is said before the button, and read with it; gone once the paths are being written, and when there is nothing to write again", async () => {
+    const over = (): Element | null => host!.querySelector(".a4StartAgainOver");
+    await ready();
+    expect(over()).toBeNull();
+    await click(north());
+    expect(over()!.textContent).toBe("The list starts over. Only the paths you wrote stay.");
+    expect(over()!.compareDocumentPosition(againButton()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.getElementById(againButton()!.getAttribute("aria-describedby")!)).toBe(over());
+    await click(againButton()!);
+    expect(over()).toBeNull();
+    await emitLists(list(1), cut(1));
+    await answerMerge(AGAIN_MENU);
+    expect(over()).toBeNull();
+  });
+
   it("its press asks the lists again with the new box and answers; the old list and Start work meanwhile; the new list replaces it", async () => {
     await writingAgain();
     const input = server.lists[1]!.input;

@@ -1279,6 +1279,7 @@
   "v4.start.ticked.overLine.other": "Your plan allows up to {max}. To start, untick {count} or link some together.",
   "v4.start.ticked.written.other": "{count} joined paths are written when you start. That counts on your quota.",
   "v4.start.ticked.writesFirst": "First, an AI writes the joined path.",
+  "v4.start.ticked.startsOver": "The list starts over. Only the paths you wrote stay.",
   "v4.start.carryOn": "让 AI 一直进行到报告，无需再问我",
   "v4.start.readyNote": "您的路径已准备好 ↓",
   "v4.start.options": "选项",

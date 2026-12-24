@@ -1279,6 +1279,7 @@
   "v4.start.ticked.overLine.other": "Your plan allows up to {max}. To start, untick {count} or link some together.",
   "v4.start.ticked.written.other": "{count} joined paths are written when you start. That counts on your quota.",
   "v4.start.ticked.writesFirst": "First, an AI writes the joined path.",
+  "v4.start.ticked.startsOver": "The list starts over. Only the paths you wrote stay.",
   "v4.start.carryOn": "묻지 않고 AI들이 보고서까지 계속 진행하게 하기",
   "v4.start.readyNote": "경로가 준비되었습니다 ↓",
   "v4.start.options": "옵션",
