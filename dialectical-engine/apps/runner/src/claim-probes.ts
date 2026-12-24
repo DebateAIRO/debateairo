@@ -7,21 +7,29 @@
  * A restart picks up many debates at the same moment, so the pickups that want the same AI then share ONE question, its resend after a minute
  * included: each by itself would use up a try.
  *
+ * A question is sent only while one of the debates that want it still has its private content: asked first, before the gate's count, and once
+ * more when it is about to leave.
+ *
  * The rule reads each gate's count through the gate book (gate-book.ts), which knows what this process lost before the gate's own answer
  * shows it, and when. A question waits out the moment after a check left for the same gate, as the checks wait for it, and
  * it tells the book what it met.
  */
 import { createPersonGates, providerCallGateUnsent, type PersonGatePort, type PreviewGateName, type PreviewGateState } from "@debateai/providers";
+import { TypedDomainError } from "@debateai/kernel";
 import type { GateBook } from "./gate-book.js";
+import { DEBATE_DELETED } from "./own-company-checks.js";
 
 /** Well over the time between a gate's count and this runner's news of it. */
 const MOMENT_MS = 1_000;
 
+/** Whether a debate still has its private content. */
+export type DebateStays = () => Promise<boolean>;
+
 export interface ClaimProbes {
-  /** `observe`'s answer, shared with everybody who asked for this AI while it is under way. */
-  shared<T>(providerRef: string, observe: () => Promise<T>): Promise<T>;
-  /** The fetch of one question to an AI behind `gate`: let through, or ended with nothing sent. */
-  fetchAt(gate: PreviewGateName, fetchImplementation: typeof fetch): typeof fetch;
+  /** `observe`'s answer, shared with everybody who asked for this AI while it is under way. `stays`: whether the debate that asks was not deleted. */
+  shared<T>(providerRef: string, stays: DebateStays, observe: (wanted: DebateStays) => Promise<T>): Promise<T>;
+  /** The fetch of one question to an AI behind `gate`: let through, or ended with nothing sent. `wanted`: whether a debate still wants it. */
+  fetchAt(gate: PreviewGateName, fetchImplementation: typeof fetch, wanted: DebateStays): typeof fetch;
 }
 
 export function createClaimProbes(input: Readonly<{
@@ -34,7 +42,7 @@ export function createClaimProbes(input: Readonly<{
   now?: () => number;
 }>): ClaimProbes {
   const { book } = input;
-  const underWay = new Map<string, Promise<unknown>>();
+  const underWay = new Map<string, Readonly<{ answer: Promise<unknown>; wantedBy: DebateStays[] }>>();
   /** The gate's answer, once it counts all that was lost here and nothing left for it within the last moment: that may be lost beside this one. */
   const stateOf = async (gate: PreviewGateName): Promise<PreviewGateState> => {
     for (;;) {
@@ -48,26 +56,41 @@ export function createClaimProbes(input: Readonly<{
     [gate, Object.freeze({ state: () => stateOf(gate as PreviewGateName), places, lostAt: () => book.lostAt(gate) })]))),
   input.pause, input.now, input.mayTryLast === undefined ? {} : { mayTryLast: input.mayTryLast });
   return Object.freeze({
-    shared: <T>(providerRef: string, observe: () => Promise<T>): Promise<T> => {
+    shared: <T>(providerRef: string, stays: DebateStays, observe: (wanted: DebateStays) => Promise<T>): Promise<T> => {
       const known = underWay.get(providerRef);
-      if (known !== undefined) return known as Promise<T>;
-      const mine = observe().finally(() => { underWay.delete(providerRef); });
-      underWay.set(providerRef, mine);
-      return mine;
-    },
-    fetchAt: (gate: PreviewGateName, fetchImplementation: typeof fetch): typeof fetch => (asked, init) => gates.send(gate, async () => {
-      const place = book.take(gate, MOMENT_MS);
-      const leftAt = book.tick();
-      try {
-        const response = await fetchImplementation(asked, init);
-        if (response.ok) book.answered(gate, leftAt);
-        return response;
-      } catch (error) {
-        if (providerCallGateUnsent(error)) book.lost(gate, error);
-        throw error;
-      } finally {
-        place();
+      if (known !== undefined) {
+        known.wantedBy.push(stays);
+        return known.answer as Promise<T>;
       }
-    }, init?.signal ?? undefined)
+      const wantedBy = [stays];
+      const wanted = async (): Promise<boolean> => {
+        for (const one of wantedBy) if (await one().catch(() => false)) return true;
+        return false;
+      };
+      const answer = observe(wanted).finally(() => { underWay.delete(providerRef); });
+      underWay.set(providerRef, { answer, wantedBy });
+      return answer;
+    },
+    fetchAt: (gate: PreviewGateName, fetchImplementation: typeof fetch, wanted: DebateStays): typeof fetch => async (asked, init) => {
+      const stillWanted = async (): Promise<void> => {
+        if (!(await wanted())) throw new TypedDomainError(DEBATE_DELETED, "No debate that is still there wants this question");
+      };
+      await stillWanted();
+      return gates.send(gate, async () => {
+        const place = book.take(gate, MOMENT_MS);
+        try {
+          await stillWanted();
+          const leftAt = book.tick();
+          const response = await fetchImplementation(asked, init);
+          if (response.ok) book.answered(gate, leftAt);
+          return response;
+        } catch (error) {
+          if (providerCallGateUnsent(error)) book.lost(gate, error);
+          throw error;
+        } finally {
+          place();
+        }
+      }, init?.signal ?? undefined);
+    }
   });
 }

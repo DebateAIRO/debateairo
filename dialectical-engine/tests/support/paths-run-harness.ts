@@ -167,6 +167,8 @@ export type PathsDebateOptions = Readonly<{
   ownChecks?: OwnCompanyChecks;
   /** The runner's rule that no check closes a gate, one for every debate of a runner; absent, checks are made as any other call. */
   checksSpareGates?: ChecksSpareGates;
+  /** Runs before each AI is asked at the pickup whether it answers. */
+  atPickup?: (providerRef: string) => Promise<void>;
   /** No rotation pin: the debate's answer roles are the register's own refs (a one-company debate never has one). */
   noRotation?: true;
   /** Each model's claim probes in turn (the stubs' `probeScripts`: UNBILLED makes the member absent at the claim); absent, all OK. */
@@ -271,6 +273,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
       typeof options.otherCheckers === "function" ? otherCompanyCheckersOf(options.otherCheckers) : options.otherCheckers }),
     ...(options.ownChecks === undefined ? {} : { oneCompanyOwnChecks: options.ownChecks }),
     ...(options.checksSpareGates === undefined ? {} : { checksSpareGates: options.checksSpareGates }),
+    ...(options.atPickup === undefined ? {} : { atPickup: options.atPickup }),
     ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });

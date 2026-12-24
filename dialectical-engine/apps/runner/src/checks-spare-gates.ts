@@ -15,6 +15,7 @@
  *    reply already paid for would be lost: it waits a minute for each try.
  *  - A check that was not delivered is sent once more at most, and only as such a try.
  * A gate that cannot be read is counted from what was lost here (gate-book.ts). One that is not open refuses by itself, and counts nothing.
+ * Before any of this, and after every wait, it asks whether its debate is still there: a deleted one sends no check and waits for nothing.
  * A check that is not sent ends as this AI's failure (`checkNotSent`), or with the failure it met first: whoever asked moves on to the next AI.
  *
  * Calls that write are sent as before, whatever the count: nobody else can write them, and an answered one is what brings the count
@@ -28,7 +29,7 @@ import {
 } from "@debateai/providers";
 import { leavesWhileTheDebateRuns, type CallSubjectResolver } from "./call-lane-gateway.js";
 import type { GateBook } from "./gate-book.js";
-import { checkNotSent } from "./own-company-checks.js";
+import { checkNotSent, debateStillThere } from "./own-company-checks.js";
 
 /** How long after its last undelivered call an AI gets its next try: after the first, the second, and every later one. */
 const TRY_AFTER_MS: readonly number[] = Object.freeze([60_000, 300_000, 900_000]);
@@ -68,6 +69,8 @@ export interface ChecksSpareGates {
 export function createChecksSpareGates(input: Readonly<{
   subjects: CallSubjectResolver;
   book: GateBook;
+  /** Whether a debate still has its private content: asked before its check reads the gate's count, and again after every wait. */
+  stays?: (runId: string) => Promise<boolean>;
   sleep?: (milliseconds: number) => Promise<void>;
   now?: () => number;
 }>): ChecksSpareGates {
@@ -82,10 +85,11 @@ export function createChecksSpareGates(input: Readonly<{
 
   type Next = Readonly<{ place: (() => void) | null }> | Readonly<{ after: Promise<void>; minute?: Readonly<{ of: number; rest: number }> }>;
   /** A place for one check of an AI, once it may leave; null: it is not sent. */
-  const placeAt = async (gate: string, model: string, rescues: boolean): Promise<(() => void) | null> => {
+  const placeAt = async (gate: string, model: string, rescues: boolean, stillThere: () => Promise<void>): Promise<(() => void) | null> => {
     /** The loss whose wait this check is in, or has behind it. */
     let waited: Minute | null = null;
     for (;;) {
+      await stillThere();
       const next = await book.look(gate, (seen): Next => {
         if (seen.state !== null && (seen.state.state !== "active" || !seen.state.windowOpen)) return { place: () => undefined };
         if (seen.unsettled) return { after: seen.changed };
@@ -151,8 +155,10 @@ export function createChecksSpareGates(input: Readonly<{
       if (request.undeliveredOnce === true || request.singleSend === true || !isCheckingCall(request)) return send(asked, request);
       const rescues = request.callSiteKey.startsWith(STRUCTURE_REPAIR_CALL_SITE_PREFIX);
       const once = Object.freeze({ ...request, undeliveredOnce: true as const });
+      const { runId } = request;
+      const stillThere = (): Promise<void> => debateStillThere(runId === null || input.stays === undefined ? undefined : () => input.stays!(runId), providerRef);
       const sendInPlace = async (failedBefore: unknown): Promise<ProviderCallResult> => {
-        const place = await placeAt(gate, model, rescues);
+        const place = await placeAt(gate, model, rescues, stillThere);
         if (place === null) throw failedBefore ?? checkNotSent(providerRef);
         try {
           return await send(waitedFor, once);

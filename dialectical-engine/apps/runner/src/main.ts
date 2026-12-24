@@ -10,7 +10,8 @@ import {
 } from "@debateai/crypto";
 import {
   configureContentEncryption, createPool, PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository,
-  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository
+  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository,
+  privateContentStays
 } from "@debateai/db";
 import { createTeamAlarmRowWriter, startTeamAlarmRetirement } from "@debateai/db";
 import { MemoryRepository } from "@debateai/memory";
@@ -367,7 +368,7 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
 // Preview only: ONE count of each gate for the whole process, and every check of every debate and of the work after it held to it.
 const gateBook = previewGate === undefined ? null : createGateBook({ readGate: previewGateStateReader(previewGate) });
 const checksSpareGates = previewGate === undefined || gateBook === null ? null
-  : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook });
+  : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook, stays: (runId) => privateContentStays(pool, runId) });
 /** Whether this release is on its way out, as its last read said: the release in front then has the gates' last tries. */
 const releaseDrains = createReleaseDrainReading();
 /** Preview only: the small calls of every pickup, by the rule of a person's press and on the same count (claim-probes.ts). */
@@ -514,19 +515,19 @@ const investigationClose = investigationCloseComposed === undefined ? undefined 
  * keeps the LAST observation (the runner records it). Pickups at the same moment share it, and it leaves by the gate's own count
  * (claim-probes.ts). Off the preview: one probe, exactly as before.
  */
-function observeClaimTarget(target: (typeof providerTargets)[number]) {
+function observeClaimTarget(target: (typeof providerTargets)[number], stays: () => Promise<boolean>) {
   // R1: a probe is a model call through the gate too (its 60-second resend included): counted until it settles.
   const leave = modelCalls.enter();
   const gate = previewModelRowForRef(target.providerRef)?.provider ?? null;
-  const observe = () => observeClaimTimeTarget({
+  const observe = (wanted: () => Promise<boolean>) => observeClaimTimeTarget({
     preview: previewGate !== undefined,
     target,
     timeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
     ...(previewGate === undefined ? {} : previewProbeControls(target)),
-    fetchImplementation: claimProbes === null || gate === null ? previewFetch : claimProbes.fetchAt(gate, previewFetch),
+    fetchImplementation: claimProbes === null || gate === null ? previewFetch : claimProbes.fetchAt(gate, previewFetch, wanted),
     clock: () => new Date()
   });
-  return (claimProbes === null ? observe() : claimProbes.shared(target.providerRef, observe)).finally(leave);
+  return (claimProbes === null ? observe(stays) : claimProbes.shared(target.providerRef, stays, observe)).finally(leave);
 }
 // Side-by-side spec §3: every work repository this process builds serves only this release's work items (claims,
 // renewals, the start-up re-send, failure writes), and its failure writes land only under this worker's live claim.
@@ -592,7 +593,7 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   // asks for one no-hold check at claim, so no freshness window is consulted.
   // A member with no configured target is ABSENT with the reason the runner
   // already understands, never a silent pass.
-  claimTimeProbe: async (member) => {
+  claimTimeProbe: async (member, stays) => {
     const target = providerTargets.find((candidate) => candidate.providerRef === member.provider_ref);
     if (target === undefined) {
       return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
@@ -600,7 +601,7 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
     // OBSERVE only. The runner persists the claim-time verdict itself in both
     // arms (DR-182), so a persisting probe here would write the same re-probe
     // twice under two evidence refs — codex r1 B1.
-    const observation = await observeClaimTarget(target);
+    const observation = await observeClaimTarget(target, stays);
     return {
       state: observation.state,
       modelId: observation.modelId,
@@ -637,14 +638,14 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   // DEBATEAI_BODY_COST_FALLBACK lines, named here so the shipped wiring says
   // where they go.
   costSubstitutions: { log: logBodyCostFallback },
-  claimTimeSynthesisRoleProbe: async (providerRef) => {
+  claimTimeSynthesisRoleProbe: async (providerRef, stays) => {
     const target = providerTargets.find((candidate) => candidate.providerRef === providerRef);
     if (target === undefined) {
       return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
     }
     // The same target probe validates the configured model identity. The runner
     // persists this observation separately from the selected debate panel.
-    const observation = await observeClaimTarget(target);
+    const observation = await observeClaimTarget(target, stays);
     return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
   },
   // Role rotation, Task 11: a sealed answer role stands in for an unavailable pinned member only when the debate's

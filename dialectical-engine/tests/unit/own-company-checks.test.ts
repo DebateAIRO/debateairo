@@ -87,6 +87,15 @@ describe("a debate its person deleted", () => {
     expect([await waiting, sent]).toEqual(["ANSWERED", ["A", "A"]]);
   }, 20_000);
 
+  it("does not wait out the minute of another debate's second try", async () => {
+    const minute = new Promise<void>(() => undefined);
+    const { book, ask, sent } = world(new Set(["A"]), { sleep: () => minute });
+    void ask(inDebate(book, async () => true, "A"), "A", check("A"));
+    await vi.waitFor(() => { expect(sent).toEqual(["A"]); });
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    expect(await ask(inDebate(book, async () => false, "A"), "A", check("A"))).toContain(GONE);
+  }, 5_000);
+
   it("one that cannot be read stops that check alone, as one not sent", async () => {
     const { book, ask, sent } = world(new Set());
     let reads = 0;

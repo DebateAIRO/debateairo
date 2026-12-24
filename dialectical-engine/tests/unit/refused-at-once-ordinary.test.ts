@@ -74,14 +74,15 @@ describe("the small calls of many pickups at the same moment", () => {
     const maker = previewModelRowForRef(ref)!.maker;
     return [ref, parseProviderDiscoveryTargets(JSON.stringify([previewTargetJsonRow(ref)]), [{ providerRef: ref, maker }])[0]!];
   }));
+  const THERE = async () => true;
   /** One pickup asks each of its AIs in turn, as the runner does; `held`: by the runner's rule, or as they come. */
   const pickups = (gate: TrialGate, many: number, after: number, ais: number, held: boolean, book = createGateBook({ readGate: () => gate.readGate() })): Promise<unknown> => {
     const probes = createClaimProbes({ book, gates: { deepinfra: { places: async () => 10 } } });
     const observe = (ref: string) => {
       const fetchOf: typeof fetch = async () => { await gate.call(modelOf(ref), false, after).catch(() => { throw new PreviewGateUnsent(); }); return new Response("{}"); };
-      const ask = () => observeClaimTimeTarget({ preview: true, target: TARGETS[ref]!, timeoutMs: 60_000, clock: () => new Date(), sleep,
-        fetchImplementation: held ? probes.fetchAt("deepinfra", fetchOf) : fetchOf });
-      return held ? probes.shared(ref, ask) : ask();
+      const ask = (wanted: () => Promise<boolean>) => observeClaimTimeTarget({ preview: true, target: TARGETS[ref]!, timeoutMs: 60_000, clock: () => new Date(), sleep,
+        fetchImplementation: held ? probes.fetchAt("deepinfra", fetchOf, wanted) : fetchOf });
+      return held ? probes.shared(ref, THERE, ask) : ask(THERE);
     };
     return Promise.all(Array.from({ length: many }, async (_, n) => { for (let k = 0; k < ais; k += 1) await observe(REFS[(n + k) % ais]!); }));
   };

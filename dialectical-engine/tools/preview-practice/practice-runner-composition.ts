@@ -41,7 +41,8 @@
  */
 import type { Pool } from "pg";
 import {
-  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository
+  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository,
+  privateContentStays
 } from "@debateai/db";
 import { createTerminalActivationEvaluator, WorkItemRepository } from "@debateai/battery";
 import { TypedDomainError } from "@debateai/kernel";
@@ -355,6 +356,7 @@ export async function composePracticeRunner(input: Readonly<{
     ...(input.sockets.openai === undefined ? {} : { openai_budget_socket: input.sockets.openai }) });
   const gateBook = createGateBook({ readGate: previewGateStateReader(forwarded) });
   const checksSpareGates = createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook,
+    stays: (runId) => privateContentStays(pool, runId),
     ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
   const claimProbes = createClaimProbes({ book: gateBook, gates: personGatePortsOf(forwarded) });
   const targetGateways = new Map(providerTargets.map((target) =>
@@ -408,15 +410,15 @@ export async function composePracticeRunner(input: Readonly<{
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
     priceOf: (providerRef) => closingPrices.get(providerRef) ?? null,
     settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
-  function observeClaimTarget(target: (typeof providerTargets)[number]) {
+  function observeClaimTarget(target: (typeof providerTargets)[number], stays: () => Promise<boolean>) {
     const gate = previewModelRowForRef(target.providerRef)?.provider ?? null;
-    return claimProbes.shared(target.providerRef, () => observeClaimTimeTarget({
+    return claimProbes.shared(target.providerRef, stays, (wanted) => observeClaimTimeTarget({
       preview: true,
       ...(input.sleep === undefined ? {} : { sleep: input.sleep }),
       target,
       timeoutMs: PREVIEW_GLM_DEADLINE_MS,
       ...previewProbeControls(target),
-      fetchImplementation: gate === null ? previewFetch : claimProbes.fetchAt(gate, previewFetch),
+      fetchImplementation: gate === null ? previewFetch : claimProbes.fetchAt(gate, previewFetch, wanted),
       clock: () => new Date()
     }));
   }
@@ -450,12 +452,12 @@ export async function composePracticeRunner(input: Readonly<{
     propagationNumberKind: environment.PROPAGATION_NUMBER_KIND,
     propagationProducer: environment.PROPAGATION_PRODUCER,
     resolveTerminalActivations: createTerminalActivationEvaluator(pool),
-    claimTimeProbe: async (member) => {
+    claimTimeProbe: async (member, stays) => {
       const target = providerTargets.find((candidate) => candidate.providerRef === member.provider_ref);
       if (target === undefined) {
         return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
       }
-      const observation = await observeClaimTarget(target);
+      const observation = await observeClaimTarget(target, stays);
       return {
         state: observation.state,
         modelId: observation.modelId,
@@ -472,12 +474,12 @@ export async function composePracticeRunner(input: Readonly<{
     bodyCostFallback: envelopeBand !== null,
     serveDisclosure: { log: logServeDisclosure },
     costSubstitutions: { log: logBodyCostFallback },
-    claimTimeSynthesisRoleProbe: async (providerRef) => {
+    claimTimeSynthesisRoleProbe: async (providerRef, stays) => {
       const target = providerTargets.find((candidate) => candidate.providerRef === providerRef);
       if (target === undefined) {
         return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
       }
-      const observation = await observeClaimTarget(target);
+      const observation = await observeClaimTarget(target, stays);
       return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
     },
     // Run resilience (spec docs/superpowers/specs/2026-10-12-preview-run-resilience-design.md; ruling R-c), as main.ts

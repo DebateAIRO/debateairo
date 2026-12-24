@@ -349,7 +349,7 @@ describe('the real readiness seam', () => {
     expect(source).toContain('(target) => countModelCalls(\n    withStructureRepair(targetGateways.get(target.providerRef)!, structureRepairRoute), modelCalls));');
     const probe = source.slice(source.indexOf('function observeClaimTarget('), source.indexOf('const workFence ='));
     expect(probe).toContain('const leave = modelCalls.enter();');
-    expect(probe).toContain('return (claimProbes === null ? observe() : claimProbes.shared(target.providerRef, observe)).finally(leave);');
+    expect(probe).toContain('return (claimProbes === null ? observe(stays) : claimProbes.shared(target.providerRef, stays, observe)).finally(leave);');
     expect(source.slice(source.indexOf('startRunnerRetirement({'))).toContain('calls: modelCalls,');
   });
 });

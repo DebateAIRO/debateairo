@@ -32,7 +32,7 @@ let gates: ReturnType<typeof realGates>;
 afterEach(() => { gates?.close(); });
 
 /** `faster`: how many of the rule's seconds pass in one of ours; the settling second is always a real one, so under 50 the rule's minute outlasts it. `newsAfter`: how long the runner hears later of what its gate counted. */
-function world(over: { down?: boolean; faster?: number; readGate?: ReadGate; newsAfter?: number; sleep?: (ms: number) => Promise<void> } = {}) {
+function world(over: { down?: boolean; faster?: number; readGate?: ReadGate; newsAfter?: number; sleep?: (ms: number) => Promise<void>; stays?: (runId: string) => Promise<boolean> } = {}) {
   gates = realGates();
   const faster = over.faster ?? 1;
   const company = { down: over.down ?? false, beside: false };
@@ -42,7 +42,7 @@ function world(over: { down?: boolean; faster?: number; readGate?: ReadGate; new
   let most = 0;
   const now = () => Date.now() * faster;
   const book = createGateBook({ readGate: over.readGate ?? gates.readGate, now });
-  const guard = createChecksSpareGates({ subjects, book, now, sleep: over.sleep ?? (async (ms) => {
+  const guard = createChecksSpareGates({ subjects, book, now, ...(over.stays === undefined ? {} : { stays: over.stays }), sleep: over.sleep ?? (async (ms) => {
     waits.push(ms);
     await new Promise((resolve) => { setTimeout(resolve, ms / faster); });
   }) });
@@ -94,6 +94,35 @@ describe("a gate that counts nothing", () => {
     await settled();
     expect([sent.length, most()]).toEqual([1, 1]);
     void ends;
+  });
+});
+
+describe("a debate its person deleted", () => {
+  const OF_RUN = { ...CHECK, runId: "run-1" } as ProviderCallRequest;
+
+  it("sends no check, and neither reads a gate nor waits for one, whatever the gate counts", async () => {
+    let read = 0;
+    const { ask, sent, waits } = world({ stays: async () => false, readGate: async () => { read += 1; return gateStateFor("deepinfra", { unsent: 2 }); } });
+    expect([await ask(OF_RUN), sent, waits, read]).toEqual(["PRIVATE_CONTENT_ERASED", [], [], 0]);
+  });
+
+  it("deleted while its check waits for the minute after a loss: it is not sent again", async () => {
+    let there = true;
+    let over = (): void => undefined;
+    const minute = new Promise<void>((resolve) => { over = resolve; });
+    const { ask, sent, company } = world({ down: true, stays: async () => there, sleep: () => minute });
+    const asked = ask(OF_RUN);
+    await settled();
+    there = false;
+    company.down = false;
+    over();
+    expect([await asked, sent.length]).toEqual(["PRIVATE_CONTENT_ERASED", 1]);
+  });
+
+  it("one that cannot be read stops that check alone, as one not sent; a call of no debate is not asked about", async () => {
+    let reads = 0;
+    const { ask, sent } = world({ stays: async (runId) => { expect(runId).toBe("run-1"); reads += 1; if (reads === 1) throw new Error("no database"); return true; } });
+    expect([await ask(OF_RUN), await ask(OF_RUN), await ask({ ...CHECK, runId: null } as ProviderCallRequest), sent.length]).toEqual(["NOT_SENT", "ANSWERED", "ANSWERED", 2]);
   });
 });
 

@@ -41,9 +41,11 @@ export const ownCompanyChecksOf = (readGate: (gate: string) => Promise<PreviewGa
   sleep: (milliseconds: number) => Promise<void> = async () => undefined, now: () => number = Date.now): OwnCompanyChecks =>
   createOwnCompanyChecks({ subjects, readGate, sleep, now });
 
-/** The runner's rule that no check closes a gate, one per process, over gates `readGate` reads; its waits are not waited. `now`: its clock. */
-export const checksSpareGatesOf = (readGate: (gate: string) => Promise<PreviewGateState>, now: () => number = Date.now): ChecksSpareGates =>
-  createChecksSpareGates({ subjects, book: createGateBook({ readGate, now }), now, sleep: async () => undefined });
+/** The runner's rule that no check closes a gate, one per process, over gates `readGate` reads; its waits are not waited. `now`: its clock.
+ * `stays`: whether a debate was not deleted. */
+export const checksSpareGatesOf = (readGate: (gate: string) => Promise<PreviewGateState>, now: () => number = Date.now,
+  stays?: (runId: string) => Promise<boolean>): ChecksSpareGates =>
+  createChecksSpareGates({ subjects, book: createGateBook({ readGate, now }), now, ...(stays === undefined ? {} : { stays }), sleep: async () => undefined });
 
 export function realGates() {
   const worker = spawn("/usr/bin/python3", [resolve("tests/support/other_company_gates_worker.py")], { stdio: ["pipe", "pipe", "pipe"],

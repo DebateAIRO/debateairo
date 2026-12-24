@@ -91,7 +91,7 @@ describe("C1 — the node-review catch tells three outcomes apart", () => {
   });
 
   it("rethrows what it always rethrew, untouched", () => {
-    for (const code of ["CALL_BUDGET_EXHAUSTED", "PRODUCER_GRADING_FORBIDDEN"]) {
+    for (const code of ["PRIVATE_CONTENT_ERASED", "CALL_BUDGET_EXHAUSTED", "PRODUCER_GRADING_FORBIDDEN"]) {
       expect(reviewFailureOutcome(new TypedDomainError(code, "x"))).toEqual({ kind: "RETHROW" });
     }
   });

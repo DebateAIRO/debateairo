@@ -376,7 +376,7 @@ import {
 import { holdRunPassages, passageRecordedRequest, releaseRunPassages } from "./passage-record.js";
 import { isMonthPausedStop, RUN_MONTH_PAUSED } from "./month-pause.js";
 import { neverAsked, OTHER_COMPANY_NOT_ASKED, type OtherCompanyCheckers } from "./other-company-checkers.js";
-import { CHECK_NOT_SENT_LEDGER_REF, checkNotDelivered, type OwnCompanyChecks } from "./own-company-checks.js";
+import { CHECK_NOT_SENT_LEDGER_REF, DEBATE_DELETED, checkNotDelivered, debateStillThere, type OwnCompanyChecks } from "./own-company-checks.js";
 import {
   alarmOwnErrorSkip, createOwnErrorSkipBook, isOwnErrorStepStop, ownErrorSkipsOneAi, saveFailureSkipsOneTurn, seatPlaceOf, type OwnErrorSkipStep,
   type OwnErrorStepCover, type OwnErrorTurnRecord, type OwnErrorTurnSkip
@@ -3053,14 +3053,14 @@ export interface WalkingSkeletonSettings {
   }>;
   readonly critique?: RunnerCritiqueSettings;
   readonly additionalMakers?: readonly RunnerCritiqueSettings[];
-  /** DR-182 VROW-5: one immediate, no-hold health check at work-item claim. */
-  readonly claimTimeProbe?: (member: DiscoveredPanelMember) => Promise<{
+  /** DR-182 VROW-5: one immediate, no-hold health check at work-item claim. `stays`: whether the debate still has its private content. */
+  readonly claimTimeProbe?: (member: DiscoveredPanelMember, stays: () => Promise<boolean>) => Promise<{
     readonly state: "HEALTHY" | "ABSENT";
     readonly modelId: string | null;
     readonly failureCode: string | null;
   }>;
   /** Probe sealed synthesis identities outside the selected plan's debate panel. */
-  readonly claimTimeSynthesisRoleProbe?: (providerRef: string) => Promise<{
+  readonly claimTimeSynthesisRoleProbe?: (providerRef: string, stays: () => Promise<boolean>) => Promise<{
     readonly state: "HEALTHY" | "ABSENT";
     readonly modelId: string | null;
     readonly failureCode: string | null;
@@ -6739,6 +6739,16 @@ export class WalkingSkeletonRunner {
       return finalWriterRef !== null && /^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey)
         ? { writerRef: finalWriterRef, writerIsLast: true } : null;
     }, () => privateContentStays(this.pool, run.runId));
+    /** One small call of the pickup, for a debate that is still there: once its person deleted it no AI is asked, and the pickup ends. */
+    const askedAtPickup = async <T>(providerRef: string, ask: (stays: () => Promise<boolean>) => Promise<T>): Promise<T> => {
+      const stays = (): Promise<boolean> => privateContentStays(this.pool, run.runId);
+      await debateStillThere(stays, providerRef);
+      const seen = await ask(stays);
+      // Deleted while this AI was asked: the next one is not. An answer that came stands when this cannot be read.
+      await debateStillThere(() => stays().catch(() => true), providerRef);
+      return seen;
+    };
+    const debateGone = (error: unknown): boolean => error instanceof TypedDomainError && error.code === DEBATE_DELETED;
     const ownPanelRefs = new Set(ownChecks === null ? [] : run.discoveredPanel.map((member) => member.provider_ref));
     const guardedMaker = <T extends ConfiguredSeatMaker>(maker: T): T => {
       if (ownChecks === null || !ownPanelRefs.has(maker.providerRef)) return maker;
@@ -6760,7 +6770,7 @@ export class WalkingSkeletonRunner {
       let failureCode: string | null = configured === undefined ? "CLAIM_GATEWAY_UNRESOLVED" : null;
       if (configured !== undefined && settings.claimTimeProbe !== undefined) {
         try {
-          const probe = await settings.claimTimeProbe(member);
+          const probe = await askedAtPickup(member.provider_ref, (stays) => settings.claimTimeProbe!(member, stays));
           state = probe.state;
           modelId = probe.modelId;
           failureCode = probe.failureCode;
@@ -6771,6 +6781,7 @@ export class WalkingSkeletonRunner {
             failureCode = "CLAIM_MODEL_IDENTITY_CHANGED";
           }
         } catch (error) {
+          if (debateGone(error)) throw error;
           state = "ABSENT";
           modelId = null;
           failureCode = error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED";
@@ -6954,8 +6965,9 @@ export class WalkingSkeletonRunner {
           readonly failureCode: string | null;
         };
         try {
-          observation = await settings.claimTimeSynthesisRoleProbe(candidate.providerRef);
+          observation = await askedAtPickup(candidate.providerRef, (stays) => settings.claimTimeSynthesisRoleProbe!(candidate.providerRef, stays));
         } catch (error) {
+          if (debateGone(error)) throw error;
           observation = {
             state: "ABSENT", modelId: null,
             failureCode: error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED"
@@ -7152,8 +7164,9 @@ export class WalkingSkeletonRunner {
       }
       let observation;
       try {
-        observation = await settings.claimTimeSynthesisRoleProbe(roleRef);
+        observation = await askedAtPickup(roleRef, (stays) => settings.claimTimeSynthesisRoleProbe!(roleRef, stays));
       } catch (error) {
+        if (debateGone(error)) throw error;
         observation = {
           state: "ABSENT" as const, modelId: null,
           failureCode: error instanceof TypedDomainError ? error.code : "CLAIM_PROVIDER_PROBE_FAILED"

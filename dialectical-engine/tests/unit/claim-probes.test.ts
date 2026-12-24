@@ -7,6 +7,7 @@ import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { gateStateFor } from "../support/other-company-gates.js";
 
 const GATE = "deepinfra";
+const THERE = async (): Promise<boolean> => true;
 const [, SECOND, THIRD] = PERSON_GATE.tryAfterMs;
 /** One gate and its count, on a clock moved by hand; `inFlight`: calls of others that are out. */
 function world(unsent: number, inFlight = 0) {
@@ -17,9 +18,9 @@ function world(unsent: number, inFlight = 0) {
   const sent: string[] = [];
   const probes = createClaimProbes({ book, gates: { [GATE]: { places: async () => 10 } }, mayTryLast: () => gate.lastTry, pause: async (ms) => { now += ms; }, now: () => now });
   const lose = async (): Promise<Response> => { gate.unsent += 1; throw new PreviewGateUnsent(); };
-  const ask = (name: string, answer: () => Promise<Response> = async () => { gate.unsent = 0; return new Response("{}"); }) =>
-    probes.fetchAt(GATE, async () => { sent.push(name); return answer(); })("http://gate.test").then(() => "ANSWERED", (error: unknown) =>
-      error instanceof PersonGateHeld ? "HELD" : error instanceof PreviewGateUnsent ? "LOST" : "OTHER");
+  const ask = (name: string, answer: () => Promise<Response> = async () => { gate.unsent = 0; return new Response("{}"); }, stays = THERE) =>
+    probes.fetchAt(GATE, async () => { sent.push(name); return answer(); }, stays)("http://gate.test").then(() => "ANSWERED", (error: unknown) =>
+      error instanceof PersonGateHeld ? "HELD" : error instanceof PreviewGateUnsent ? "LOST" : (error as { code?: string }).code ?? "OTHER");
   return { gate, book, probes, sent, ask, lose, later: (ms: number) => { now += ms; } };
 }
 
@@ -29,19 +30,19 @@ describe("the small calls of a pickup", () => {
     let asked = 0;
     let answer = (): void => undefined;
     const observe = () => { asked += 1; return new Promise<number>((resolve) => { answer = () => { resolve(asked); }; }); };
-    const first = [probes.shared("a", observe), probes.shared("a", observe), probes.shared("a", observe)];
+    const first = [probes.shared("a", THERE, observe), probes.shared("a", THERE, observe), probes.shared("a", THERE, observe)];
     expect(asked).toBe(1);
     answer();
     expect(await Promise.all(first)).toEqual([1, 1, 1]);
-    const next = probes.shared("a", observe);
+    const next = probes.shared("a", THERE, observe);
     answer();
     expect(await next).toBe(2);
   });
 
   it("one that failed is not kept for the next pickup", async () => {
     const { probes } = world(0);
-    await expect(probes.shared("a", async () => { throw new Error("lost"); })).rejects.toThrow("lost");
-    expect(await probes.shared("a", async () => "answered")).toBe("answered");
+    await expect(probes.shared("a", THERE, async () => { throw new Error("lost"); })).rejects.toThrow("lost");
+    expect(await probes.shared("a", THERE, async () => "answered")).toBe("answered");
   });
 
   it("tries as a person's press does: at one at once, at two after two minutes, at three after half an hour, at four never", async () => {
@@ -77,6 +78,32 @@ describe("the small calls of a pickup", () => {
     gate.lastTry = true;
     expect(await ask("in front again")).toBe("ANSWERED");
   }, 60_000);
+
+  it("a deleted debate asks nothing and does not wait, also one deleted while its question waited", async () => {
+    const { book, sent, ask } = world(0);
+    const over = book.take(GATE, 60_000);
+    expect(await ask("deleted", undefined, async () => false)).toBe("PRIVATE_CONTENT_ERASED");
+    let there = true;
+    const asked = ask("deleted meanwhile", undefined, async () => there);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    there = false;
+    over();
+    expect([await asked, sent]).toEqual(["PRIVATE_CONTENT_ERASED", []]);
+  });
+
+  it("a question two pickups share is wanted while either debate is still there", async () => {
+    const { probes } = world(0);
+    const there = { a: false, b: true };
+    let wantedNow: () => Promise<boolean> = THERE;
+    let end = (): void => undefined;
+    const observe = (wanted: () => Promise<boolean>) => { wantedNow = wanted; return new Promise<void>((resolve) => { end = resolve; }); };
+    const both = [probes.shared("a", async () => there.a, observe), probes.shared("a", async () => there.b, observe)];
+    expect(await wantedNow()).toBe(true);
+    there.b = false;
+    expect(await wantedNow()).toBe(false);
+    end();
+    await Promise.all(both);
+  });
 
   it("waits out the moment after a check left for the same gate", async () => {
     const { book, sent, ask } = world(0);
