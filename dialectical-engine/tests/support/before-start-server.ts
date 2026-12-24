@@ -18,7 +18,7 @@ import {
   PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
   type ProviderDiscoveryTarget
 } from "@debateai/providers";
-import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
+import { debateShapePolicyStartValues, debateShapeStartStepStartValues, withEndGamePolicy } from "@debateai/register";
 import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
 import type { CheckCharges } from "../../apps/api/src/check-charge.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
@@ -276,8 +276,9 @@ export async function beforeStartServer(options: Readonly<{
   const service = createSavedQuestionService({ store, keys, key, ...(options.waiting === undefined ? {} : { waiting: options.waiting }), report: (code: string) => { reports.push(code); } });
   const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
+  // Settings under which a debate writes the thing a person asks for: the outcome question is asked only under them.
   const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false,
-    ...(options.takesStart === true ? { debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } } : {}) });
+    debateShapePolicy: withEndGamePolicy({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }) });
   const api = buildApi({
     application: { readRunAnswer: async () => null, ...(options.takesStart === true ? { linkPreStartTry: async () => 0,
       submit: async (ask: AskRequest) => { started.push(ask); return { run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" as const }; } } : {}),

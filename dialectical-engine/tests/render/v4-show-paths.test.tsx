@@ -159,7 +159,8 @@ const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonEle
 const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const justLink = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
-const showButton = (): HTMLButtonElement | undefined => buttonNamed(SHOW, host!);
+/** The button under the questions; the bar's big button says the same while nobody has asked for the paths (`startButton`). */
+const showButton = (): HTMLButtonElement | undefined => host!.querySelector<HTMLButtonElement>(".a4ReadShowPathsBtn") ?? undefined;
 /** The paths Start would look into. */
 const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>("[data-pick-row]")].filter((row) => row.querySelector(".pk-num") !== null);
 
@@ -187,7 +188,7 @@ async function checked(): Promise<HTMLDivElement> {
 }
 
 describe("Next asks the check only; the paths wait for \"Show me the paths\"", () => {
-  it("after Next: the check is asked once and no list; the button sits at the bottom of the questions; Start waits with 'Paths coming…'", async () => {
+  it("after Next: the check is asked once and no list; the button sits at the bottom of the questions; the bar's big button asks for them too", async () => {
     const page = await mount();
     await click(nextButton());
     expect(server.checks).toHaveLength(1);
@@ -201,10 +202,30 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     expect(questions.contains(button!)).toBe(true);
     const lastBlock = [...questions.querySelectorAll('.a4AskBlock[role="group"]')].at(-1)!;
     expect(lastBlock.compareDocumentPosition(button!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(startButton().textContent).toBe("Paths coming…");
-    expect(startButton().disabled).toBe(true);
+    // Nothing is on its way, so nothing says so.
+    expect(host!.textContent).not.toContain("Paths coming…");
+    expect(startButton().textContent).toBe(SHOW);
+    expect(startButton().disabled).toBe(false);
     // No path is being written yet: the card "What we'll look into" shows nothing.
     expect(page.querySelector(".a4StartCard")).toBeNull();
+  });
+
+  it("with the box emptied, the big button still says Show me the paths but cannot be pressed, and nothing is asked", async () => {
+    await checked();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, false]);
+    const ownWords = buttonNamed("Use my words instead", host!);
+    if (ownWords !== undefined) await click(ownWords);
+    const box = host!.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, true]);
+    expect(showButton()!.disabled).toBe(true);
+    await click(startButton());
+    expect(server.lists).toHaveLength(0);
+    expect(server.createDebate).not.toHaveBeenCalled();
   });
 
   it("tick one answer, press the button: the lists are asked once with the box and the answers (the assumed outcome one too); the menu lands", async () => {
@@ -228,6 +249,18 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     expect(rows()).toHaveLength(5);
     expect(startButton().disabled).toBe(false);
     expect(server.checks).toHaveLength(1);
+  });
+
+  it("the bar's big button does what the one under the questions does: it asks for the paths once, starts nothing, and only then says they are coming", async () => {
+    await checked();
+    await click(startButton());
+    expect(server.lists).toHaveLength(1);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(showButton()).toBeUndefined();
+    expect(startButton().textContent).toBe("Paths coming…");
+    expect(startButton().disabled).toBe(true);
+    await click(startButton());
+    expect(server.lists).toHaveLength(1);
   });
 
   it("an answer changed after the press: nothing is asked again, and the merge reads the answers the lists were asked for", async () => {
@@ -396,7 +429,8 @@ describe("a kept step 2 remembers whether the lists were asked", () => {
     expect(server.checks).toHaveLength(0);
     expect(server.lists).toHaveLength(0);
     expect(showButton()).toBeDefined();
-    expect(startButton().disabled).toBe(true);
+    expect(startButton().textContent).toBe(SHOW);
+    expect(startButton().disabled).toBe(false);
     await click(showButton()!);
     expect(server.checks).toHaveLength(0);
     expect(server.lists).toHaveLength(1);
@@ -453,8 +487,11 @@ describe("review of Task 7", () => {
     await click(nextButton());
     await emitCheck(CHECK, DONE);
     expect(showButton()).toBeUndefined();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, true]);
     await click(justLink());
     expect(server.lists).toHaveLength(0);
+    // The press asked for the paths, so they are coming: the bar says so, and offers no second way to ask.
+    expect([startButton().textContent, startButton().disabled]).toEqual(["Paths coming…", true]);
     await act(async () => { reply.resolve(AI); });
     await settle();
     expect(server.lists).toHaveLength(1);

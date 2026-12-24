@@ -83,7 +83,7 @@ writing, so they take a few minutes each. `ui-build` refuses a folder that alrea
 | `operator-digest --source <file>` | prints `operatorManifestSha256` (the shared function the launchers use) and the operator file count |
 | `launch-plan --service api\|ui\|runner --slot A\|B --from <existing plan> --root <release root> --source-manifest <file> [--ui-build <file>] --native-attestation <file> --out <dir>/<service>-launch.json` | new launch plan: release fields from the manifests, the ports from the slot (A: website 3100, API 3101; B: 3200, 3201; never from `--from`), the env file `/etc/debateai-v3-preview/auth-dev-v1/<service>-<label>.env` of the release the root names (`--root` ends in `-<label>-<service>`), everything else from `--from`; for `--service runner` the API plan may be `--from` (identity from the runner OS account, `runner-<label>.env` custody); `validateLaunchPlan` before writing |
 | `native-plan --operation apply-and-plan\|verify --from <existing native plan> --source-manifest <candidate api manifest> --out <file>` | new native plan for a candidate API root; `verify` carries the `approval` of `--from` over unchanged; the reviewed `validateNativePlan` before writing |
-| `native-plan --operation plan --from <live verify plan> --source-manifest <candidate api manifest> [--checker glm\|deepseek --deepseek-enabled-on-gate yes] [--role-rotation on\|off] [--call-concurrency '<JSON object>'] [--debate-shape off\|'<JSON object>'] [--question-language '<JSON object>'] [--length-guidance '<JSON object>'] [--engine-version '<JSON object>'] [--line-up <file>] [--answer-seats '<JSON object>'] [--panel-scoring per-path\|per-argument] --out <file>` | register publication, step 1: the base is the publication the preview runs now (`approval.publication` of the live verify plan: its version and snapshot hash, never typed); no approval. The answer checker stays GLM unless `--checker deepseek` is given together with `--deepseek-enabled-on-gate yes` (your statement that the gate's GO switches DeepSeek on). Role rotation stays on unless `--role-rotation off` is given: the rotation row is then published disabled (the preview's rollback for rotation; a later plan without the flag switches it back on, and its delta shows that row changing). `--call-concurrency` sets the call-concurrency row as one JSON object; without it the current value is kept, or there is no row if the base has none (see "Publishing the call-concurrency row" below). `--hosted-billing '<JSON object>'` composes a HOSTED version with publish kit v3 from the owner's billing switch, ceilings and room-read budget (see "Hosted preview with NETOPIA sandbox billing" below); a plan from a hosted base needs it (`HOSTED_BILLING_REQUIRED`). `publish` carries the plan's choices; `verify` and `apply-and-plan` carry `--from`'s hosted inputs. `--debate-shape` sets the debate shape row. `off` publishes it disabled: the start values with `enabled: false`, so the API asks today's shape, and a runner on that version still finishes the debates admitted with the shape. A JSON object (the whole policy, with its kind) publishes that policy; the register's own parser checks it on the server before any row is built. Without the option the current row is kept, or there is none. `--question-language` sets the optional `questionLanguagePolicy` row (the policy without its `kind`; `deploy/vps/register/README.md`); `"fastCheck": null` in it switches the fast language check off. Before anything is sealed the kit asks the API's own question-language boot refusals while the debate shape is in force (a reserved prompt-frame token in the instruction, a fast-check model the preview gate does not list). Without the option the base's row is kept, or there is none (the code's start values). Length guidance (LG-C) is optional: `--length-guidance '<JSON object>'` carries the whole policy, with its `kind`; use `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/length-policy-start.json)"` for the owners' start values (the preview practice's start file). Every option value must be one line: the tool refuses a value with any control character, a line break or a tab included (`ARGUMENTS_REFUSED` naming the flag; R22, 2 November 2026: the start files are written over many lines, so `cat` alone is refused). The policy is about 4-5 KB, inside the native plan's 32 KiB limit. There is no `off` word: a version without the row is the rollback. Left out, the base's length-guidance row is kept as it is, or none. Only `plan` takes the flag; `publish` carries the plan's choice. `--engine-version` sets the numbers of the `engineVersionPolicy` row: `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/engine-policy-start.json)"` for the owners' start values. There is no `off` word: the kit refuses a version without the engine row in force (`engine-row-required`). The row needs the length row beside it, and the debate shape on. Left out, the base's engine row is kept as it is. Only `plan` takes the flag; `publish` carries the plan's choice. The line-up and the answer seats (side-by-side spec §13 addition D23) are optional too. `--line-up <file>` names a root-owned 0644 JSON file in the artifacts folder holding the plan member that `dialectical-engine/tools/preview-practice/check-thinking-levels.ts --print-line-up --settings <api.env>` prints (`{"lineUp":{…}}`), or the bare line-up (`free_model_ids`, `premium_model_ids`, `thinking_levels`); it seals the `previewLineUpPolicy` row. Left out, the base's line-up row is kept as it is, or none (the env's line-up). `--answer-seats '{"writer":"preview:…","checker":"preview:…"}'` (optional `storyteller` and `storyChecker`, which otherwise follow the writer and the checker) chooses the four answer seats from the reviewed preview refs; never beside `--checker` (one way to set the checker), never with the writer as its own checker, and never with the storyteller as its own story checker (a seat left out counts as the seat it follows: storyteller → writer, story checker → checker). Left out, the seats are today's. Only `plan` takes these two flags; `publish` carries the plan's choices. |
+| `native-plan --operation plan --from <live verify plan> --source-manifest <candidate api manifest> [--checker glm\|deepseek --deepseek-enabled-on-gate yes] [--role-rotation on\|off] [--call-concurrency '<JSON object>'] [--debate-shape off\|'<JSON object>'] [--question-language '<JSON object>'] [--length-guidance '<JSON object>'] [--engine-version '<JSON object>'] [--line-up <file>] [--answer-seats '<JSON object>'] [--panel-scoring per-path\|per-argument] [--end-game on\|off] --out <file>` | register publication, step 1: the base is the publication the preview runs now (`approval.publication` of the live verify plan: its version and snapshot hash, never typed); no approval. The answer checker stays GLM unless `--checker deepseek` is given together with `--deepseek-enabled-on-gate yes` (your statement that the gate's GO switches DeepSeek on). Role rotation stays on unless `--role-rotation off` is given: the rotation row is then published disabled (the preview's rollback for rotation; a later plan without the flag switches it back on, and its delta shows that row changing). `--call-concurrency` sets the call-concurrency row as one JSON object; without it the current value is kept, or there is no row if the base has none (see "Publishing the call-concurrency row" below). `--hosted-billing '<JSON object>'` composes a HOSTED version with publish kit v3 from the owner's billing switch, ceilings and room-read budget (see "Hosted preview with NETOPIA sandbox billing" below); a plan from a hosted base needs it (`HOSTED_BILLING_REQUIRED`). `publish` carries the plan's choices; `verify` and `apply-and-plan` carry `--from`'s hosted inputs. `--debate-shape` sets the debate shape row. `off` publishes it disabled: the start values with `enabled: false`, so the API asks today's shape, and a runner on that version still finishes the debates admitted with the shape. `--end-game` switches results on or off in that row; without it they stay as the base has them (see "The result policy in the upload's own settings version" below). A JSON object (the whole policy, with its kind) publishes that policy; the register's own parser checks it on the server before any row is built. Without the option the current row is kept, or there is none. `--question-language` sets the optional `questionLanguagePolicy` row (the policy without its `kind`; `deploy/vps/register/README.md`); `"fastCheck": null` in it switches the fast language check off. Before anything is sealed the kit asks the API's own question-language boot refusals while the debate shape is in force (a reserved prompt-frame token in the instruction, a fast-check model the preview gate does not list). Without the option the base's row is kept, or there is none (the code's start values). Length guidance (LG-C) is optional: `--length-guidance '<JSON object>'` carries the whole policy, with its `kind`; use `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/length-policy-start.json)"` for the owners' start values (the preview practice's start file). Every option value must be one line: the tool refuses a value with any control character, a line break or a tab included (`ARGUMENTS_REFUSED` naming the flag; R22, 2 November 2026: the start files are written over many lines, so `cat` alone is refused). The policy is about 4-5 KB, inside the native plan's 32 KiB limit. There is no `off` word: a version without the row is the rollback. Left out, the base's length-guidance row is kept as it is, or none. Only `plan` takes the flag; `publish` carries the plan's choice. `--engine-version` sets the numbers of the `engineVersionPolicy` row: `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/engine-policy-start.json)"` for the owners' start values. There is no `off` word: the kit refuses a version without the engine row in force (`engine-row-required`). The row needs the length row beside it, and the debate shape on. Left out, the base's engine row is kept as it is. Only `plan` takes the flag; `publish` carries the plan's choice. The line-up and the answer seats (side-by-side spec §13 addition D23) are optional too. `--line-up <file>` names a root-owned 0644 JSON file in the artifacts folder holding the plan member that `dialectical-engine/tools/preview-practice/check-thinking-levels.ts --print-line-up --settings <api.env>` prints (`{"lineUp":{…}}`), or the bare line-up (`free_model_ids`, `premium_model_ids`, `thinking_levels`); it seals the `previewLineUpPolicy` row. Left out, the base's line-up row is kept as it is, or none (the env's line-up). `--answer-seats '{"writer":"preview:…","checker":"preview:…"}'` (optional `storyteller` and `storyChecker`, which otherwise follow the writer and the checker) chooses the four answer seats from the reviewed preview refs; never beside `--checker` (one way to set the checker), never with the writer as its own checker, and never with the storyteller as its own story checker (a seat left out counts as the seat it follows: storyteller → writer, story checker → checker). Left out, the seats are today's. Only `plan` takes these two flags; `publish` carries the plan's choices. |
 | `native-plan --operation publish --from <the plan above> --proposal <what the native operator printed for it> --source-manifest <same manifest> --out <file>` | step 2, after the owner reviewed the proposal: re-hashes every value the proposal shows and its `deltaSha256`, checks it belongs to that plan (release, operator digest, base), copies the approval from it, picks a fresh `publicationId`, and prints the approval it wrote |
 | `native-plan --operation verify --from <the publish plan> --publication <what the native operator printed for publish> --source-manifest <manifest> --out <file>` | step 3: the verify plan for the NEW publication (same id, base and snapshot as the publish plan) |
 | `launch-plan … --publication <what the native operator printed for publish>` | launch plans that carry the new publication instead of the old plan's; the `--native-attestation` proof must already name it |
@@ -2094,7 +2094,7 @@ hosted kit must leave alone:
 
 ```sh
 jq -r '.delta[] | "\(.change) \(.rowKey) (\(.reason))\n  old: \(.oldValueJsonText)\n  new: \(.newValueJsonText)"' "$ART/register-proposal.json"
-jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | def resultonly: .rowKey == "debateShapePolicy" and .change == "changed" and ((.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($o | type) == "object" and ($n | type) == "object" and ((($n | keys) - ($o | keys)) as $add | (($add - ["mapStepBounds"]) == ["endGameAttackers"] and ($n.endGameAttackers | type) == "object" and ($n | del(.endGameAttackers) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == $o) or ($add == ["endGame"] and $n.endGame == false and ($n | del(.endGame)) == $o))); ([.delta[] | select(resultonly)] | if length == 0 then empty else "debateShapePolicy: only the result policy added (this release'"'"'s code, or the owner'"'"'s results switch): no stop; ENDGAMEPOLICY reads it" end), ([.delta[] | select(.rowKey as $k | $w | index($k)) | select(resultonly | not) | .rowKey] | if length == 0 then "WATCH_LIST_ABSENT" else "STOP: " + join(" ") end)' "$ART/register-proposal.json"
+jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | def resultonly: .rowKey == "debateShapePolicy" and .change == "changed" and ((.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($o | type) == "object" and ($n | type) == "object" and ((($n | keys) - ($o | keys)) as $add | (($add - ["mapStepBounds"]) == ["endGameAttackers"] and ($n.endGameAttackers | type) == "object" and ($n | del(.endGameAttackers) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == $o) or ($add == ["endGame"] and $n.endGame == false and ($n | del(.endGame)) == $o))); ([.delta[] | select(resultonly)] | if length == 0 then empty else "debateShapePolicy: only the result policy added (ENDGAME on, or the owner'"'"'s results switch): no stop; ENDGAMEPOLICY reads it" end), ([.delta[] | select(.rowKey as $k | $w | index($k)) | select(resultonly | not) | .rowKey] | if length == 0 then "WATCH_LIST_ABSENT" else "STOP: " + join(" ") end)' "$ART/register-proposal.json"
 ```
 
 - Expect exactly the rows this release's code moves, as the release's own notes list them, plus
@@ -2102,8 +2102,8 @@ jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelop
 - The second line must print `WATCH_LIST_ABSENT`. A row on that list is there only by an owner decision for this
   release (for example `lengthGuidancePolicy` with `--length-guidance`). Anything else: stop. One change of a watched
   row is never a stop, and it is the only one: the debate shape row gaining exactly the result policy (`endGameAttackers`,
-  written by the code of the release that builds results; `mapStepBounds` may come beside it when the active row was
-  written without it), or exactly the owner's `"endGame": false`. Then a line before it says `debateShapePolicy: only
+  written when SB3's `ENDGAME` is `on`; `mapStepBounds` may come beside it when the active row was written without it), or
+  exactly the owner's `"endGame": false`. Then a line before it says `debateShapePolicy: only
   the result policy added …`, the row is left off the watch line, and ENDGAMEPOLICY (after SB3) reads it. The same row
   with anything else changed (the start step too, for example) stays on the watch line.
 - R19's delta, on base 16:
@@ -2779,10 +2779,11 @@ CC=''                                                      # call-concurrency JS
 LG=''                                                      # length-guidance JSON on one line (jq -c, or tr -d '\n\r\t' < a file), or empty
 SHAPE=''                                                   # debate-shape JSON on one line (as LG), or off, or empty
 PANEL=''                                                   # per-path or per-argument (grouped panel scoring; the way back), or empty
+ENDGAME=''                                                 # on or off: switches results on or off ("The result policy in the upload's own settings version"), or empty: as the active version has them
 cmp -s "$S/native-plan.before.json" "$NP" || { echo "SV1_NOT_DONE: the live verify plan moved since SV0"; exit 1; }
 [ "$(jq -cS '{billing,dailyCeilingMicros,askRoomReads,teamFunding}' <<<"$HB")" = "$(jq -cS '.hostedBilling | {billing,dailyCeilingMicros,askRoomReads,teamFunding}' "$FROM")" ] || { echo "SV1_NOT_DONE: HB changes a site rule (billing, the day's ceiling, the room-read budget or team funding): only perRunCeilingMicros may change"; exit 1; }
 [ ! -e "$SART/native-plan-plan.json" ] && [ ! -e "$SART/register-proposal.json" ] || { echo "SV1_NOT_DONE: an earlier plan or proposal exists in $SART (look first)"; exit 1; }
-rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} ${CC:+--call-concurrency "$CC"} ${LG:+--length-guidance "$LG"} ${SHAPE:+--debate-shape "$SHAPE"} --out "$SART/native-plan-plan.json" || { echo "SV1_NOT_DONE: the release tool refused the plan"; exit 1; }
+rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${ENDGAME:+--end-game "$ENDGAME"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} ${CC:+--call-concurrency "$CC"} ${LG:+--length-guidance "$LG"} ${SHAPE:+--debate-shape "$SHAPE"} --out "$SART/native-plan-plan.json" || { echo "SV1_NOT_DONE: the release tool refused the plan"; exit 1; }
 put "$SART/native-plan-plan.json" || { put "$S/native-plan.before.json"; echo "SV1_NOT_DONE: put of the plan failed (the verify plan is back)"; exit 1; }
 OUT=$(nat "$SART/register-proposal.json"); echo "nat: $OUT"
 put "$S/native-plan.before.json" || { echo "SV1_NOT_DONE: PUT THE VERIFY PLAN BACK BY HAND: put \"$S/native-plan.before.json\""; exit 1; }
@@ -3341,7 +3342,7 @@ echo "api-$LABEL.env and runner-$LABEL.env: sockets-only (the line-up lives in t
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# T+1 only, after SB10, before SB11: both halves of the new release dry-boot its own site version (no AI call).
+# T+1, and an upload with ENDGAME='on': after SB10, before SB11: both halves of the new release dry-boot its own site version (no AI call).
 V=$(cat "$S/new-register-version")
 RC=0; OUT=$(lc settings-version.mjs check "$LABEL" "$V" 2>&1) || RC=$?
 printf '%s\n' "$OUT" > "$S/settings-check-site-$V.json"
@@ -3435,11 +3436,11 @@ In the order the upload meets them:
 | after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every installed gate on this release's gate code (on the upload that brings the OpenAI gate, before SB2: "The OpenAI gate: the upload that brings it") | GATESBEFORE first, then GATES4 |
 | SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate) |
-| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section) |
+| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section, and LINELOOK, at the end) |
 | once the old release is retired (right after DR6 on the drained path; SB14's receipt side by side), on the owner's yes, once | the Amazon gate taken off the server ("Taking the Amazon gate off the server") | AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS |
 
 From the upload that removes the retired steps' settings on, two more steps sit among these: RETIRED_ENV right after
-BEDROCK_ENV, and REMOVALSCHECK right after AMAZONROWS, last before the yes ("The retired steps' settings and the older
+BEDROCK_ENV, and REMOVALSCHECK right after AMAZONROWS, then LINELOOK, before the yes ("The retired steps' settings and the older
 grading", after this section). On the upload that brings the OpenAI gate, OPENAI_ENV comes right after RETIRED_ENV ("The
 OpenAI gate: the upload that brings it").
 
@@ -3797,7 +3798,7 @@ runs, so what you may do depends on the name:
   with the code's own refusal in brackets): no yes; stop and ask.
 
 Then GATELIVE and AMAZONROWS (below), then REMOVALSCHECK ("The retired steps' settings and the older grading", after
-this section). Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.
+this section) and LINELOOK ("What Caddy writes about readers", at the end). Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`.
 
 **What GATEREADY checks, and what only DR5 and DR6 can show.** Before DR5 every `lc` command runs the running release's
 tools. So GATEREADY asks the same questions as this release's tools, with plain commands and with this release's own
@@ -3860,7 +3861,7 @@ whose `activate` went wrong in piece 1 answers `window open false`, or no answer
 redeploy, restart or `activate` a gate now.
 
 **AMAZONROWS: no sealed version seats or plans Amazon's Luna** (read-only, before the yes, after GATEREADY and
-GATELIVE, and before REMOVALSCHECK). The new code no longer knows Amazon's Luna (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`). It accepts
+GATELIVE, and before REMOVALSCHECK and LINELOOK). The new code no longer knows Amazon's Luna (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`). It accepts
 a sealed register version that lists it only in `configuredProviderSet` and `providerFamilyMap` (it seats nothing there).
 A sealed version that names it in any other row (its line-up policy, a role, a seat or a thinking-table entry) would
 not load in the new code: the site's settings version and the base are refused at SB3 already, but a debate or a retry
@@ -3918,7 +3919,7 @@ On the owner's yes, once, after the upload that carries this change, and in this
 2. **During the upload:** LUNAROW before the practice (SB2), BEDROCK_ENV right after SB5 (on the drained path, after
    DR1 and the steps that add lines), then GATEREADY, GATELIVE and AMAZONROWS before the yes, as above (and, from the
    upload that removes the retired steps' settings on, RETIRED_ENV right after BEDROCK_ENV and REMOVALSCHECK right after
-   AMAZONROWS, last before the yes, and on the upload that brings the OpenAI gate, OPENAI_ENV right after RETIRED_ENV).
+   AMAZONROWS, then LINELOOK, before the yes, and on the upload that brings the OpenAI gate, OPENAI_ENV right after RETIRED_ENV).
    The new release
    starts without the Amazon gate; the Amazon gate stays installed and running, unused.
 3. **Wait until the old release is retired.** On the drained path (the one MAIN-SITE.md part 2 prescribes for this
@@ -4061,7 +4062,7 @@ In the order the upload meets them:
 | When | What | Its check |
 |---|---|---|
 | right after BEDROCK_ENV (SB5; on the drained path, after DR1 and the steps that add lines) | the six retired lines out of the new release's runner file | RETIRED_ENV |
-| right after AMAZONROWS, last before the owner's yes (SB6; on the drained path, the yes before DR2) | the new runner file's key names against the new runner's own key list; the engine row and the length row of the settings version new debates use; no debate of the older grading waiting or running | REMOVALSCHECK |
+| right after AMAZONROWS, before LINELOOK and the owner's yes (SB6; on the drained path, the yes before DR2) | the new runner file's key names against the new runner's own key list; the engine row and the length row of the settings version new debates use; no debate of the older grading waiting or running | REMOVALSCHECK |
 
 **RETIRED_ENV, right after BEDROCK_ENV.** Same form as BEDROCK_ENV. First it checks, changing nothing: the names file
 names a new release that is not the old one; the new runner file is there, and the new runner is not running; the old
@@ -4123,7 +4124,7 @@ run prints `no retired line in it, nothing to take out (nothing changed)`, then 
 left …` and `RETIRED_ENV_DONE`. After `RETIRED_ENV_NOT_DONE`: ask. Never put a kept copy back by hand: a copy taken
 before a later step's line would take that line out again.
 
-**REMOVALSCHECK, right after AMAZONROWS, last before the yes** (read-only). It has two parts and one `_DONE` line.
+**REMOVALSCHECK, right after AMAZONROWS, before LINELOOK and the yes** (read-only). It has two parts and one `_DONE` line.
 - **The runner file's keys.** It gives the key names of the new `runner-<LABEL>.env`, never a value, to the new
   runner's own key list (`RUNNER_ENVIRONMENT_KEYS` in the staged runner folder `$CRUN`): the list its launcher refuses
   by at DR6 (SB11 side by side). It prints the keys that release does not know, the keys it requires that are missing,
@@ -4141,7 +4142,7 @@ before a later step's line would take that line out again.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# REMOVALSCHECK: read-only, right after AMAZONROWS, last before the owner's yes. The new runner-<LABEL>.env's key names held to the new runner's own key list (its launcher's rule); the settings version new debates use has its engine row in force and its length row; no debate of the older grading waits or runs. Prints key names, a version number and counts; never a value.
+# REMOVALSCHECK: read-only, right after AMAZONROWS, before LINELOOK and the owner's yes. The new runner-<LABEL>.env's key names held to the new runner's own key list (its launcher's rule); the settings version new debates use has its engine row in force and its length row; no debate of the older grading waits or runs. Prints key names, a version number and counts; never a value.
 [ -n "${LABEL:-}" ] && [ -n "${OLABEL:-}" ] && [ -n "${E:-}" ] && [ -n "${CRUN:-}" ] || { echo "REMOVALSCHECK_NOT_DONE: the names file did not set LABEL, OLABEL, E and CRUN: ask"; exit 1; }
 RF=$E/runner-$LABEL.env; RD=$CRUN/dialectical-engine
 BAD=''; bad() { echo "BAD ($1): $2"; case " $BAD " in *" $1 "*) ;; *) BAD="$BAD $1";; esac; }
@@ -4262,7 +4263,7 @@ In the order the upload meets them:
 | SB3 | `LINEUP="$ART/line-up.json"` | SB3; the owner reads the delta |
 | SB4 | the gate files reviewed (`GRR`) and the changed lifecycle files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1), after BEDROCK_ENV and RETIRED_ENV | OPENAI_ENV: `openai_budget_socket` and Luna's OpenAI address in the new release's api and runner files | OPENAI_ENV |
-| right before the owner's yes (SB6; on the drained path, the yes before DR2) | PRECHECK, then GATEREADY (it reads the OpenAI gate and its two lines in the files), GATELIVE (it asks the OpenAI gate as the new API will), AMAZONROWS and REMOVALSCHECK, each to its `_DONE` line | PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK |
+| right before the owner's yes (SB6; on the drained path, the yes before DR2) | PRECHECK, then GATEREADY (it reads the OpenAI gate and its two lines in the files), GATELIVE (it asks the OpenAI gate as the new API will), AMAZONROWS, REMOVALSCHECK and LINELOOK, each to its `_DONE` line | PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK |
 | right after the switch and the owner's test debate | NanoGPT out of use, by the owner | NANOGPT_OFF; later the key at NanoGPT |
 
 None of it runs from SB3 to the switch except OPENAI_ENV, which changes only the new release's own files. Piece 1 and the
@@ -5106,39 +5107,50 @@ way back.
 **In plain words.** From this release, when a person asks for a thing (a recipe, a plan), the main answer is that thing
 itself. This guide calls it the result. Before a person sees it, other AIs look for faults in it: the testers.
 It is on only under a settings version whose debate shape row carries the result policy, the member `endGameAttackers`
-(how many testers, per plan). The release's code writes it into every settings
-version it publishes, with its own start values (Free 0, Plus 2, Pro 3, Max 3, Premium 3): nobody types it. So
-SB3's proposal shows `debateShapePolicy` among `changedKeys` with `endGameAttackers` added, on the first upload with
-this release (and on every later one whose active version still lacks it); SB3's watched-row line and A9's watch
-line say so (see "The watched rows, in words" under SB3). A version sealed before this release is never changed:
-under it, results stay off, and every debate is as before. Results come on for new asks at the switch (SB13; on the
-drained path, DR6), when the upload's own version becomes the active one. The settings check (`check-version`) says
-`END_GAME_OFF_UNDER_THIS_VERSION` on a `DEBATEAI_SETTINGS_WARNING` line for a version with no result policy: a note,
-never a failure.
+(how many testers, per plan). One word at the publish step decides it, `--end-game`:
 
-**The owner's own choices, kept by every publish.**
-- **Results off, and kept off:** the member `"endGame": false` in the debate shape row. Under it no debate builds a
-  result, whatever the testers say (they are kept for later); the price, the start, the receipt and the runner are as
-  before this release. A publish never takes it out, and never adds the start values beside it. Set it with SV1's
-  `SHAPE` ("Changing debate settings without an upload"): the whole row as the active version has it, plus
-  `"endGame": false`. Taking the member out again (the row without it) switches results back on. The settings check
-  then says `END_GAME_OFF_BY_OWNER_SETTING`: a note, never a failure. Only `false` is accepted.
-- **Other tester counts:** `endGameAttackers` with each plan's own number (0 to 3), set the same way. A publish keeps them.
-  Under 0 testers a result is still built and checked, only not tested: to switch results off, use
-  `"endGame": false`.
+- **no word** (`ENDGAME=''`): the new version's debate shape row is as the active version has it. A site without results
+  stays without them; a site with them keeps them. So the first upload with this release comes up with results OFF unless
+  `ENDGAME` says `on`.
+- **`on`**: the row gains the result policy with this release's start values (Free 0, Plus 2, Pro 3, Max 3, Premium 3), or
+  keeps the testers it already names. It also takes the owner's `"endGame": false` out. The native operator refuses it when
+  the version has no debate shape in force (no `debateShapePolicy` row, or one with `"enabled": false`). The screen does not
+  give that reason: it shows `PREVIEW_NATIVE_OPERATION_REFUSED`, the line of every refusal without words of its own, then
+  `nat: exit 1` and SB3's or SV1's `NOT_DONE` line. Then look at the active version's debate shape row first. Nothing has
+  changed.
+- **`off`**: the row loses the result policy (and `"endGame": false`), and is again the row from before this release, member
+  for member. The owner's own tester counts go with it: after a later `on` the start values are back, unless `SHAPE` names
+  others.
+
+**Switching results on or off never needs an upload, and no gate is touched.** Both are "Changing debate settings without
+an upload": SV0, SV1 with `ENDGAME='on'` (or `off`), the owner reads the one changed row, SV2, SV3, the owner's fresh yes,
+SV4, SV5. The instructions of the new AI calls are in the release's own code, the same whether results are on or off, and
+no gate file holds them. SV3 also checks that one debate at the widest choice still fits each spending gate's daily pot: a
+debate with results costs more, so `GATE_POT_BELOW_ONE_DEBATE` can stop the switch, and nothing has changed then. Off again
+is the same with `ENDGAME='off'`, or, when nothing else changed since, SV6 back to the version before.
+
+The settings check (`check-version`) says `END_GAME_OFF_UNDER_THIS_VERSION` on a `DEBATEAI_SETTINGS_WARNING` line for a
+version with no result policy: a note, never a failure.
+
+**Two finer choices in the row itself**, set with SV1's `SHAPE` (the whole row as the active version has it, with the
+member added) and kept by every publish that is given no word:
+- **`"endGame": false`** switches results off and keeps the tester counts for later. The release before this one cannot read
+  a row with this member, so `ENDGAME='off'` is the better way while a way back to that release may be needed. The settings
+  check then says `END_GAME_OFF_BY_OWNER_SETTING`: a note, never a failure. Only `false` is accepted.
+- **Other tester counts:** `endGameAttackers` with each plan's own number (0 to 3). Under 0 testers a result is still built
+  and checked, only not tested: to switch results off, use `ENDGAME='off'`.
 
 **What switching results off does, and does not do.** It stops only new ones: a debate started after the switch gets an
 ordinary answer. A debate that has a result keeps it, and a dig on it still writes the whole answer again and is
 priced for that, whichever way the switch stands. A question that waited in line during the change keeps the side it
 was asked on.
-- **The first upload with this release comes up with results on:** the upload's own version carries the policy, and no
-  step of the upload can say off. Off comes only after the upload, with "Changing debate settings without an upload".
-- **The switch does not reach the ask screen.** With results off it still asks what the answer should give and may offer
-  a thing, such as a complete recipe. The person who picks it then gets an ordinary answer, and nothing tells them so.
+- **The ask screen follows the settings.** With results off, the site does not ask "What should the answer give you?": the
+  person gets the other questions, as before this release. A question that somebody kept before Start while results were on
+  still shows that question when it is opened again, and gets an ordinary answer.
 
 | When | What | Its check |
 |---|---|---|
-| after SB3, before SB4 | ENDGAMEPOLICY: what the upload's version does with results: on (this release's values or the owner's counts), off by the owner's setting, or no debate shape in force | `ENDGAMEPOLICY_DONE` |
+| after SB3, before SB4 | ENDGAMEPOLICY: what the upload's version does with results: on (this release's values or the owner's counts), off (not switched on, or by the owner's setting), or no debate shape in force | `ENDGAMEPOLICY_DONE` |
 
 ### ENDGAMEPOLICY. The result policy in the upload's version (after SB3)
 
@@ -5148,7 +5160,7 @@ release's code, never typed). The site does not change.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# ENDGAMEPOLICY: what the upload's own settings version does with results: on (this release's start values, printed by its code, or the owner's own counts), off by the owner's setting, or no debate shape in force. The site does not change.
+# ENDGAMEPOLICY: what the upload's own settings version does with results: on (this release's start values, printed by its code, or the owner's own counts), off (not switched on, or by the owner's setting), or no debate shape in force. The site does not change.
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
 AV=$(cat "$S/active-before")
 [ -s "$ART/register-proposal.json" ] || { echo "ENDGAMEPOLICY_NOT_DONE: no proposal $ART/register-proposal.json (SB3 first)"; exit 1; }
@@ -5159,29 +5171,61 @@ if [ -n "$NEW" ]; then ROW=$(jq -r . <<<"$NEW") || { echo "ENDGAMEPOLICY_NOT_DON
 if [ -z "$ROW" ] || ! jq -e '(has("enabled") | not) or .enabled == true' <<<"$ROW" > /dev/null 2>&1; then echo "results: off under the upload's version (no debate shape in force; from the $FROMWHERE)"; echo ENDGAMEPOLICY_DONE; exit 0; fi
 if jq -e '.endGame == false' <<<"$ROW" > /dev/null 2>&1; then echo "results: off by the owner's setting under the upload's version (kept by every publish; from the $FROMWHERE)"; echo ENDGAMEPOLICY_DONE; exit 0; fi
 RT=$(jq -cS '.endGameAttackers // empty' <<<"$ROW" 2>/dev/null) || { echo "ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) is unreadable: ask"; exit 1; }
-[ -n "$RT" ] || { echo "ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) carries no result policy, and no owner's setting switches results off: ask"; exit 1; }
+[ -n "$RT" ] || { echo "results: off under the upload's version (not switched on: ENDGAME was not on; from the $FROMWHERE)"; echo ENDGAMEPOLICY_DONE; exit 0; }
 jq -e 'keys == ["free","max","plus","premium","pro"] and all(.[]; type == "number" and . >= 0 and . <= 3)' <<<"$RT" > /dev/null || { echo "ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) names testers that are not one count per plan from 0 to 3: ask"; exit 1; }
 if [ "$RT" = "$(jq -cS . <<<"$RV")" ]; then WHOSE="this release's start values"; else WHOSE="the owner's own counts"; fi
 echo "results: on under the upload's version from the switch (SB13 or DR6; testers per plan $(jq -r '[.free, .plus, .pro, .max, .premium] | "Free \(.[0]), Plus \(.[1]), Pro \(.[2]), Max \(.[3]), Premium \(.[4])"' <<<"$RT"), $WHOSE; from the $FROMWHERE)"
 echo ENDGAMEPOLICY_DONE
 ```
 
-What to expect: `results: on under the upload's version from the switch …`, then `ENDGAMEPOLICY_DONE`. `results: off …`
-(no debate shape in force, or off by the owner's setting) is no stop either. `ENDGAMEPOLICY_NOT_DONE` changed nothing:
-run again after a database line; otherwise ask.
+What to expect: with `ENDGAME=''` on a site without results, `results: off under the upload's version (not switched on …)`;
+with `ENDGAME='on'`, `results: on under the upload's version from the switch …`; then `ENDGAMEPOLICY_DONE`. The line must
+say what the owner decided: when it does not, stop, SB3b, then SB3 again with the right word. `ENDGAMEPOLICY_NOT_DONE`
+changed nothing: run again after a database line; otherwise ask.
 
-**Its way back.** Results go off again with the owner's setting (`"endGame": false`, above), in a settings change
-without an upload. A way back to the release before has an order of its own: no new questions first, then WBCOUNT, then
-WB2 ("Side-by-side release", the way back).
+**Its way back.** Results go off again in a settings change without an upload (above). A way back to the release before has
+an order of its own: no new questions first, then WBCOUNT, then WB2 ("Side-by-side release", the way back). While results
+were never on, no debate that builds a result exists, so WBCOUNT counts only the debates of one company's AIs. Those start
+with results off too, and until the last of them ends the release before refuses every new question after a way back.
 
 ### Before the first upload with results
 
 **The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner's
-written yes for that upload, given after every point below is done.** An upload of anything else from the shared branch
-carries this work too. So until that yes, no upload is made from a commit that holds it. A commit holds it when its
-`migrations` folder has `0280_path_result.sql`.
+written yes for that upload, given after every point below is done, with no exception but those named here.** An upload of
+anything else from the shared branch carries this work too. So until that yes, no upload is made from a commit that holds
+it. A commit holds it when its `migrations` folder has `0280_path_result.sql`.
 
-The points, each to be done first:
+**On an upload with results on (`ENDGAME='on'`), every point of the list is done first,** the pages of the new answer in (c)
+included. There are two exceptions, only while nobody but the team uses the site:
+- (b) may follow the upload. It is then the first thing done after it, before anybody outside the team is let in.
+- (d) may be a rehearsal with made-up debates, on both releases, in place of a copy of the site's database. One debate
+  paused at a person's month limit and one failed debate are still part of it.
+
+Once the site is open to others, (b) and (d) are both due in full before an upload with results on. The owner's yes for the
+upload says in words that results come on with it. What the operator types and reads there, beside the ordinary steps:
+1. **SB3** with `ENDGAME='on'`. It prints `watched row debateShapePolicy (changed): members added [endGameAttackers],
+   removed [], changed []` (SB3's text says which other members may stand among the added ones).
+2. **ENDGAMEPOLICY**, after SB3 and before SB4. It prints `results: on under the upload's version from the switch (SB13 or
+   DR6; testers per plan Free 0, Plus 2, Pro 3, Max 3, Premium 3), this release's start values; from the proposal)`. With
+   any other `results:` line: stop, SB3b, then SB3 again.
+3. **The check of the upload's own version,** after SB10 and before SB11: the block of SITECHECK in "The first upload with
+   this change (T+1)". A debate with a result costs more, and this is the only step before the switch that asks whether
+   one debate at the widest choice still fits each spending gate's daily pot. It must say `verdict PASS`. With
+   `GATE_POT_BELOW_ONE_DEBATE` or `GATE_POT_UNANSWERED`: stop, nothing of the new release has started: ask.
+4. **SB13b's test debate asks for a thing** (a recipe, a plan). The site asks "What should the answer give you?" before
+   Start, and the finished debate shows that thing as its answer.
+
+**An upload that leaves results off (`ENDGAME=''`)** still brings the code, the two database steps and the new ask screen, so
+it needs that yes as well. Only two things in the list are about results alone: point (b), and in point (c) the pages of the
+new answer itself. The owner may leave these two open for such an upload, and only for such an upload, by name, in the
+same yes. They are then due before results are switched on: SV1 with `ENDGAME='on'` does not run without the owner's written
+yes, given after them.
+Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one
+company's AIs, a private copy), (d), (e), (f), (g) and (h). The lines in (f) came with other work, and people meet them with
+results off too. Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with
+results off as well.
+
+The points, each to be done first but for the exceptions above:
 
 - **(a) Change the privacy page's words, and have the owner approve them.** Its present sentence about when a question is
   sent ("When you press Next, several AIs, …") becomes untrue with this upload: at Next one AI reads the question, and
@@ -5192,8 +5236,11 @@ The points, each to be done first:
   (Hebrew or Arabic).
 - **(d) Rehearse this upload and the way back once** on a copy of the site's database, with the real release before,
   including one debate paused at a person's month limit and one failed debate.
-- **(e) Check which release is live that day.** The way-back proof holds for release `835a6d892` only
-  (`tests/unit/way-back-end-game.test.ts`). When another release is live, the proof is made again for that one first.
+- **(e) Check which release is live that day.** The way-back proof (`tests/unit/way-back-end-game.test.ts`) holds for release
+  r49 (`78fcd1745`), the live one on 24 December 2026: what this release stores is read there by that release's own rules.
+  What it cannot read is said under "What people see while the release before is live" ("Side-by-side release", the way
+  back). Other tests name `835a6d892`: that is a later state of the shared branch, which was never live. When another
+  release than r49 is live, the proof is made again for that one first.
 - **(f) Translate the lines still in English, and have the owner read the Romanian lines.** The end game's own lines
   (the result, its notes, and the same in the report, the PDF and on the public page) are in all 35 languages of the site.
   The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
@@ -5214,15 +5261,19 @@ The points, each to be done first:
   - what a failed debate took of the quota: `v4.debate.failedSomeTaken`, `v4.failed.continueCounts`;
   - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
-- **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
+- **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
-  Two of them concern the operator on the day:
-  - *Going back while a debate is paused at a month limit.* WBCOUNT counts such a debate, so its count may not reach 0 for
-    weeks: the debate stays open until its person's month starts again. "None runs longer than seven hours" does not hold
-    for it. What to do then is the owner's decision: ask before going back.
-  - *A failed debate of the new kind must NOT be continued while the release before serves,* not by its person and not by
-    the team. That release may open it again, cannot read its cost record, and fails it again. Two such failures end its
-    chance to continue for good, also after the new release is back. List these debates before going back, and tell the team.
+  Each is closed first, but for two that no change closes before this upload. The operator and the owner read these two
+  before the upload, and the operator follows them if the site goes back:
+  - *Going back while a debate is paused at a month limit.* WBCOUNT counts such a debate when it builds a result or is argued
+    by the AIs of one company, so its count may not reach 0 for weeks. Waiting does not help: only the debate's person ends
+    the pause, by pressing Continue, which works from the start of their next month or once their month has room again. A new
+    month alone does not end it, and neither does the forced stop of a release that retires. WBCOUNT prints these debates
+    apart. What to do then is the owner's decision: ask before going back.
+  - *A failed debate of the new kind, or of one company's AIs, must NOT be continued while the release before serves,* not by
+    its person and not by the team. That release may open it again, cannot read its cost record, and fails it again; until
+    then it refuses every new question on the site. Two such failures end its chance to continue for good, also after the
+    new release is back. WBCOUNT lists these debates: read its list before going back, and tell the team.
 - **(h) Run the database tests of the migration chain whole on the head that is uploaded,** because GitHub does not run them:
   `tests/integration/migration-database-ahead.test.ts`, `tests/integration/forward-chain-replay-verifiers.test.ts` and
   `tests/integration/migration-per-step.test.ts`.
@@ -6508,6 +6559,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB5c | only the first upload with NV-03 (or after going back to a release without it): the UI-to-API proof in the new release's api and ui files | up | nothing to undo (unused files; the ones before are in `$S`) |
 | SB5d | only when NETOPIA's logo id is first set or changes (or after going back to a release without it): the line in the new release's ui file | up | nothing to undo (an unused file; the one before is in `$S`) |
 | SB5e | only at an upload that names `teamFunding` in SB3's `NEWNUM` (team funding on, other limits, off): team funding's eight lines in the new release's api file, or none | up | nothing to undo (an unused file; the one before is in `$S`) |
+| LINELOOK | read-only: Caddy writes nothing down about readers (see "What Caddy writes about readers") | up | nothing changes |
 | SB6 | the owner's fresh yes | up | – |
 | MT1, PM2, MT2 | only the first upload that lists the marks: Caddy's rule (see "Payment marks: the files and Caddy's rule") | up (one Caddy restart, about a second) | PM2 puts the old Caddyfile back itself |
 | SB7 | the online backup | up | nothing to undo |
@@ -6517,6 +6569,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB11 | the new runner | up | WB1 |
 | SB12 | the new API and website, not ready | up | WB1 |
 | SB13 | the switch | up | WB2 |
+| LINELOOK, once more | read-only, after a closed tab: Caddy still writes nothing down about readers | up | – |
 | SB13b | the team member's test debate runs on the new release (read-only) | up | WB2 |
 | LOGOCHECK | only in an upload whose SB5d ran: NETOPIA's logo on the new release (read-only) | up | – |
 | SB13c | on the Mac: the PR that makes `tests/n1-baseline.json` name the new release | up | – (the next upload needs it) |
@@ -6819,10 +6872,12 @@ NEWNUM=''                                                 # the numbers this upl
 LIMITS=''                                                 # only with billingPlans in NEWNUM: the plans whose limits change, up or down (read "What a change does to the people who already have a plan" below first), e.g. 'PLUS PRO'; else empty
 STARTSTEP=''                                              # yes: this upload switches the step before Start on (SHAPEON ran first); else empty
 PANEL=''                                                  # per-path: this upload switches grouped panel scoring on (see "Grouped panel scoring"); per-argument: back to one call per argument; empty: the base's row kept, or none
+ENDGAME=''                                                # on: this upload comes up with results on (the owner's written yes first: "Before the first upload with results"); empty: results as the active version has them, off on the first upload
 REG0=$(cat "$S/register-before"); AV=$(cat "$S/active-before"); OSITE=${OKEY%%-*}; OSITE=${OSITE#r}
 [ "$(jq -r .billing <<<"$HB_ON")" = on ] || { echo "SB3_NOT_DONE: HB_ON is not the billing-on JSON (hosted-billing-v1.json does not read as JSON: put its last good copy back)"; exit 1; }
 cmp -s "$S/native-plan.before.json" "$ONP" || { echo "SB3_NOT_DONE: the old release's verify plan moved since SB1"; exit 1; }
 [ ! -e "$NP" ] || { echo "SB3_NOT_DONE: $NP exists (look first)"; exit 1; }
+case "$ENDGAME" in ''|on) ;; *) echo "SB3_NOT_DONE: ENDGAME is on or empty (off is a settings change without an upload)"; exit 1;; esac
 [ ! -e "$ART/native-plan-plan.json" ] && [ ! -e "$ART/register-proposal.json" ] && [ ! -e "$ART/site-inputs.json" ] || { echo "SB3_NOT_DONE: an earlier plan, proposal or numbers record exists (look first; SB3b sets them aside)"; exit 1; }
 case "$STARTSTEP" in '') [ ! -e "$S/shape-on.json" ] || { echo "SB3_NOT_DONE: SHAPEON's row exists but STARTSTEP is empty: set STARTSTEP=yes, or move $S/shape-on.json aside first"; exit 1; }; SHAPE='';; yes) [ -s "$S/shape-on.json" ] && [ "$(wc -l < "$S/shape-on.json")" -eq 1 ] || { echo "SB3_NOT_DONE: STARTSTEP is yes but $S/shape-on.json is not SHAPEON's one-line row (SHAPEON first)"; exit 1; }; SHAPE=$(cat "$S/shape-on.json");; *) echo "SB3_NOT_DONE: STARTSTEP is yes or empty"; exit 1;; esac
 # The base is the active settings version (kit v3): the old release's own verify plan while that is its site version,
@@ -6850,7 +6905,7 @@ else
 fi
 SEATS=$(jq -c '.answerSeats // empty' "$CP"); ROT=$(jq -r '.roleRotation // empty' "$CP"); DS=$(jq -r 'if .answerSeats == null and .checkerChoice.checker == "deepseek" then "yes" else empty end' "$CP")
 echo "active settings version $AV; numbers taken from the file: ${NEWNUM:-none}; plans named in LIMITS: ${LIMITS:-none}; checker $([ -n "$DS" ] && echo deepseek || echo "${SEATS:-glm}"); rotation ${ROT:-on}"
-rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${SHAPE:+--debate-shape "$SHAPE"} ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} --out "$ART/native-plan-plan.json" || { echo "SB3_NOT_DONE: the release tool refused the plan"; exit 1; }
+rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${SHAPE:+--debate-shape "$SHAPE"} ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${ENDGAME:+--end-game "$ENDGAME"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} --out "$ART/native-plan-plan.json" || { echo "SB3_NOT_DONE: the release tool refused the plan"; exit 1; }
 [ "$(jq -r .operation "$ART/native-plan-plan.json")" = plan ] && [ "$(jq -r '.hostedBilling.billing // "none"' "$ART/native-plan-plan.json")" = on ] && [ "$(jq -r .sourceRoot "$ART/native-plan-plan.json")" = "$CAPI" ] || { echo "SB3_NOT_DONE: the plan is not this release's billing-on plan"; exit 1; }
 put "$ART/native-plan-plan.json" || { echo "SB3_NOT_DONE: put of the plan failed"; exit 1; }
 OUT=$(nat "$ART/register-proposal.json"); echo "nat: $OUT"
@@ -6859,6 +6914,8 @@ OUT=$(nat "$ART/register-proposal.json"); echo "nat: $OUT"
 # The proposal is made from the database's own rows. Member by member, the numbers it changes there must be exactly
 # the inputs NEWNUM names: no more (the plan's numbers were not the database's) and no fewer (a change did not take).
 jq -e --argjson n "$NAMED" 'def pair(k): ([.delta[] | select(.rowKey == k)][0]) as $d | if $d == null then null else [($d.oldValueJsonText // "null" | fromjson), ($d.newValueJsonText | fromjson)] end; def moved(k; f): pair(k) as $v | ($v != null and (($v[0] | f) != ($v[1] | f))); {perRunCeilingMicros: moved("costEnvelopePolicy"; .per_run_ceiling_micros?), dailyCeilingMicros: moved("costEnvelopePolicy"; .daily_ceiling_micros?), askRoomReads: moved("admissionPolicy"; .ask_room_reads?), billingPlans: moved("billingPlans"; .), abuseLimits: moved("abuseLimits"; .), teamFunding: ([.delta[] | select(.reason == "owner-team-funding-input" and (.rowKey | IN("productRolePolicy", "staffAccessPolicy", "internalAllowancePolicy")))] | length > 0)} | [to_entries[] | select(.value) | .key] | sort == ($n | sort)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the numbers the proposal changes are not exactly the inputs NEWNUM names ($NAMED): the live plan's numbers are not the database's, or a named change did not take: ask (SB3b sets this plan aside)"; exit 1; }
+# Results come on, or go off, only as ENDGAME says: with it empty the row may neither gain nor lose the result policy or the owner's switch.
+[ "$ENDGAME" = on ] || jq -e '[.delta[] | select(.rowKey == "debateShapePolicy")] | all(.[]; (.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($n.endGameAttackers == $o.endGameAttackers) and ($n.endGame == $o.endGame))' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the proposal changes results although ENDGAME is empty: ask (SB3b sets this plan aside)"; exit 1; }
 if [ -n "$SHAPE" ]; then jq -e --argjson s "$(jq -c .startStep <<<"$SHAPE")" '[.delta[] | select(.rowKey == "debateShapePolicy")] | length == 1 and (.[0] | (.oldValueJsonText | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($n | del(.startStep) | del(.endGameAttackers) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == ($o | del(.endGameAttackers)) and $n.startStep == $s)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the debate shape row changes more than the start step: ask (SB3b sets this plan aside)"; exit 1; }; echo "debate shape: only the start step added"; fi
 # Every changed row of A9's watch list, in words: member names and counts only, never a value.
 jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | .delta[] | select(.rowKey as $k | $w | index($k)) | (.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText // "null" | fromjson) as $n | "watched row \(.rowKey) (\(.change)): " + (if ($o | type) == "object" and ($n | type) == "object" then "members added [" + ((($n | keys) - ($o | keys)) | join(",")) + "], removed [" + ((($o | keys) - ($n | keys)) | join(",")) + "], changed [" + ([$o | keys[] | select(. as $k | ($n | has($k)) and $n[$k] != $o[$k])] | map(. as $k | if ($o[$k] | type) == "array" and ($n[$k] | type) == "array" then "\($k): +\(($n[$k] - $o[$k]) | length) -\(($o[$k] - $n[$k]) | length)" else $k end) | join(", ")) + "]" else "the whole value" end)' "$ART/register-proposal.json" || { echo "SB3_NOT_DONE: the watched rows could not be read from the proposal: ask (SB3b sets this plan aside)"; exit 1; }
@@ -6910,14 +6967,13 @@ same upload that moves a watched row names it here, with how it changes. A `watc
 row` line then comes only from such a change or from the owner's own choices (`NEWNUM`, `LIMITS`, `STARTSTEP`). With
 none of them, SB3 prints no such line and A9's watch line is `WATCH_LIST_ABSENT`.
 
-On the first upload with the release that builds results (the thing a person asked for), its own code moves one
-watched row: `watched row debateShapePolicy (changed): members added [endGameAttackers], removed [], changed []` (with
-`mapStepBounds` among the added members when the active row was written without it, and `startStep` too when
-`STARTSTEP` is `yes`). That is the result policy ("The result policy in the upload's own settings version"). A9's watch
+On an upload with `ENDGAME='on'` one more watched row moves: `watched row debateShapePolicy (changed): members added
+[endGameAttackers], removed [], changed []` (with `mapStepBounds` among the added members when the active row was
+written without it, and `startStep` too when `STARTSTEP` is `yes`). With `ENDGAME=''` no such line comes, and SB3 stops
+if the proposal changes results all the same. That is the result policy ("The result policy in the upload's own settings version"). A9's watch
 line takes that change alone, or the owner's `"endGame": false` alone, as no stop: it prints `debateShapePolicy: only
 the result policy added …` before it and leaves the row off. Any other change of that row stays a stop, as above.
-After SB3, run ENDGAMEPOLICY from that section before SB4: it says whether results come on, stay off by the owner's
-setting, or stop the upload.
+After SB3, run ENDGAMEPOLICY from that section before SB4: it says whether results come on or stay off.
 
 **The expected changed rows.** The practice (SB2) prints the rows the next version changes and adds, in its line
 `practising on this code's next version`. SB3's `changedKeys` and `addedKeys` must be the same rows, plus
@@ -7605,6 +7661,9 @@ Right before SB7, fresh in the live chat; SB7 to SB13 run on it. It names:
   yes);
 - the Caddy payment-marks rule (PM2), when this upload adds it.
 
+It comes after `LINELOOK_DONE` ("What Caddy writes about readers"), and says so, with what LINELOOK printed about old
+lines.
+
 For example: "Yes, upload r21 to the test site side by side: take the online backup, apply migrations 0126 and 0127,
 publish register 19 with delta 3c4d…, start `<commit>` as `r19-<12 hex>` in slot B and switch to it."
 
@@ -7918,6 +7977,7 @@ grep -qxF "Wants=debateai-preview-api@$LABEL.service debateai-preview-ui@$LABEL.
 echo SB13_DONE
 ```
 
+LINELOOK runs once more now, after a closed tab ("What Caddy writes about readers").
 Then a team member starts one short test debate on the site, and SB13b checks that it runs on the new release.
 
 ### SB13b. The team member's test debate runs on the new release
@@ -8491,7 +8551,7 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 |---|---|
 | before SB10's stage | nothing of the new release runs: stop here. Migrations already applied stay (each is expand-only, and the old release runs beside them with its database-ahead pin). |
 | SB10 (staged) to SB12, or SB13 refused before its write (`SWITCH_PRECONDITION_FAILED`, `RELEASE_SWITCH_CONFLICT`) | WB1: the new release goes away |
-| after SB13 (the new release is current) | no new questions first (PWON, then ASKS_CLOSE), then WBCOUNT (no debate still running that the old release may not read), then WB2: the old release serves again; then open again. The order is below |
+| after SB13 (the new release is current) | no new questions first (PWON, then ASKS_CLOSE), then WBCOUNT (no debate still running, or paused, that the old release may not read), then WB2: the old release serves again; then open again. The order is below |
 | SB13 said `SWITCH_REVERTED` | read the new website's `/readyz` reasons (with reason `WEBSITE_NOT_READY` the line names them in `websiteReasons`), fix, then WB3 (retry) |
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
@@ -8500,9 +8560,9 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 `deploy/preview-auth-dev/v1/MAIN-SITE.md` (parts 8.4, 6.3, 6.1 and 8); the others are below.
 
 1. **PWON: the site password is on.** It works at any time, during an upload too. From here strangers cannot ask, and
-   the team asks nothing until step 5 is done. If the site already asks for the password, PWON still closes the NETOPIA
-   review window (MAIN-SITE.md 5.8) if it is open, and sets the copies kept by an earlier opening aside; the password
-   itself stays as it is. Write down whether the review window was open.
+   the team asks nothing until step 5 is done, but for the one question of step 4. If the site already asks for the
+   password, PWON still closes the NETOPIA review window (MAIN-SITE.md 5.8) if it is open, and sets the copies kept by
+   an earlier opening aside; the password itself stays as it is. Write down whether the review window was open.
 2. **ASKS_CLOSE: only the team can start debates.** Skip it if questions were never opened to others. It ends the
    questions of people outside the team that still wait in line: they are shown as "not started". First make the first
    line of MAIN-SITE.md's names file name this upload's names file. While the old release still finishes its own
@@ -8515,9 +8575,18 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
    again. Otherwise go on: a question can wait for weeks, until its person's month starts again, and when the new release
    cannot start debates, nothing in the line starts at all. What can happen: a question in line starts by itself, whatever
    the password, and it can be one for a thing. If one that the old release cannot read starts while WB2 runs, that
-   release refuses every new question until the debate ends (seven hours at most; nothing is lost). So run WBCOUNT again
+   release refuses every new question until the debate ends. A debate that keeps running ends within seven hours; one that
+   stops at its person's month limit ends only after that person presses Continue. Nothing is lost. So run WBCOUNT again
    just before step 4: then only the minutes WB2 takes are left.
-4. **WB2: the old release serves again.**
+   **When WBCOUNT stops because of a paused debate, waiting does not help.** Ask the owner, who decides: put the fault
+   right on the new release instead, wait for that person to continue, or go back knowing that the site refuses every new
+   question until then. And read WBCOUNT's list of failed debates: nobody presses Continue on one of them while the old
+   release serves.
+4. **WB2: the old release serves again.** A gate that is switched off stays off: do not run its `activate` for this. WB2 asks
+   the old release whether it needs that gate, and refuses, with nothing changed, when it does ("A gate with a switch of its
+   own" says what each reason means). Right after `WB2_DONE`, someone of the team asks one question, to see that the site
+   takes it. If the site answers "A model this debate needs cannot be reached right now. Please try again in a minute.", run
+   WBCOUNT again: it says how many debates cause it, and which of them are paused.
 5. **Open again,** as it was before step 1. First make the first line of MAIN-SITE.md's names file name the old release's
    names file. The steps below refuse until the new release has finished its debates and is `RETIRED`; the site stays
    behind the password until then.
@@ -8539,10 +8608,21 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
   The thing itself (the recipe, the plan) is not shown there until the new release serves again; "Read the whole answer"
   opens the longer story of the debate. Only when there is no summary, or when a dig has written the answer again, does
   the whole text stand there, as plain paragraphs, one for each line.
-- **The public page** shows the summary too, and the whole text under "Read the whole answer".
+- **The public page** shows the summary too, and the whole text under "Read the whole answer". The public page of a debate
+  argued by the AIs of one company does not open at all (below).
 - An answer about health, law or money is shown without the advice line.
-- A report of a debate argued by the AIs of one company may read as a report that could not be written, because that
-  release does not know the new grey mark on its points.
+- **Some reports and public pages made by the new release cannot be read there,** with results off too, because that release
+  refuses stored content with a member it does not know. Nothing is lost: all of them are back when the new release serves
+  again.
+  - **Two kinds of private report read there as "This report could not be written. You can write it again.":** one whose PDF
+    has a graphic (this release picks them for a private debate's report, when one fits), and one of a debate argued by the
+    AIs of one company, when a point has the new grey mark.
+  - **The public page of a debate argued by the AIs of one company cannot be opened there, and is not in the public list.**
+    A visitor reads "This was made by a newer version of the site. Reload the page, or try again in a few minutes."
+    Reloading does not help until the new release serves again.
+  - **A public report with the grey mark is missing from its page,** without a word.
+  - **What to tell people who ask:** the report or the page is kept and comes back by itself. Do not press "Write it again"
+    meanwhile: it writes a new report, which is charged.
 - A question that still waits in line and starts there starts as an ordinary debate, when it asked for a thing or is about
   health, law or money. That release cannot read any of the answers saved beside such a question. What the person ticked
   or typed is still in the question's own words. What the AIs assumed, what the person cares about most, the wish for a
@@ -8619,30 +8699,40 @@ cost records are new to it (`FORMULAS_NEW_TO_THIS_RELEASE`; every one of them is
 which debates its estimate holds. It also counts every unfinished debate argued by the AIs of one company, because a
 release from before those debates cannot read their cost record either; when the old release already knows them, that
 wait is not needed. And it prints how many questions wait in line, from the database's own list, which both releases
-share: that number is a note and stops nothing (step 3 above). It only reads. A debate stops when 60 minutes pass without
-a finished AI call, and none runs longer than seven hours. With no such debate left: WB2. Otherwise wait and run it again;
-do not go back while one is running.
+share: that number is a note and stops nothing (step 3 above). It only reads. A running debate stops when 60 minutes pass without
+a finished AI call, and none runs longer than seven hours. **A debate paused at its person's month limit is not running, and
+has no such end:** only its person's own Continue ends the pause; a new month alone does not, and neither does the forced
+stop of a release that retires. So the step prints the paused ones apart, with their ids, and stops with a line of its own:
+then do not wait, ask the owner. It also lists the failed debates of these kinds. They stop nothing, but nobody presses
+Continue on one while the release before serves. With no such debate running or paused: WB2. While one runs, wait and run it
+again; do not go back.
 
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# WBCOUNT: before WB2, no unfinished debate builds a result or is one company's (the release before may not read its cost record, so its API would refuse every new question until it ends). Questions in line are a note alone. It only reads.
+# WBCOUNT: before WB2, no unfinished debate builds a result or is one company's (the release before may not read its cost record, so its API would refuse every new question until it ends). Those paused at their person's month limit are printed apart: waiting does not end a pause. Questions in line and failed debates are notes alone. It only reads.
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
 F=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { FORMULAS_NEW_TO_THIS_RELEASE as names } from "./packages/register/src/debate-shape-v2.ts"; if (names.length === 0 || !names.every((name) => /^[A-Za-z0-9.-]+$/u.test(name))) process.exit(3); console.log(names.map((name) => "\u0027" + name + "\u0027").join(", "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: this release's code did not print the names of its new cost records: ask"; exit 1; }
-HELD=$(cd "$OCAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_UNFINISHED_RUNS_SQL as q } from "./apps/api/src/preview-budget-estimate.ts"; const held = q.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, ""); if (held === q || !held.includes("$1::boolean") || !held.includes("$2::integer")) process.exit(3); console.log(held.replaceAll("$1::boolean", "true").replaceAll("$2::integer", "3600").replace(/\s+/gu, " "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: the release before's code did not print which debates its estimate holds: ask"; exit 1; }
+HELD=$(cd "$OCAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_UNFINISHED_RUNS_SQL as q } from "./apps/api/src/preview-budget-estimate.ts"; const held = q.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, ""); if (held === q || !held.includes("$1::boolean") || !held.includes("$2::integer") || !/^\s*SELECT\s+run\./u.test(held) || !/\sFROM core\.run AS run\s/u.test(held)) process.exit(3); console.log(held.replace(/^\s*SELECT\s/u, "SELECT run.run_id AS held_run, ").replaceAll("$1::boolean", "true").replaceAll("$2::integer", "3600").replace(/\s+/gu, " "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: the release before's code did not print which debates its estimate holds: ask"; exit 1; }
 W=$(psqlq "SELECT count(*) FROM core.run_waiting_v") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
-N=$(psqlq "SELECT count(*) FROM ($HELD) AS held WHERE held.envelope_basis->>'formula_version' IN ($F) OR held.envelope_basis->'one_company' = 'true'::jsonb") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
-[[ $W =~ ^[0-9]+$ && $N =~ ^[0-9]+$ ]] || { echo "WBCOUNT_NOT_DONE: a count is unreadable ($W, $N): ask"; exit 1; }
+C=$(psqlq "SELECT count(*) FILTER (WHERE NOT one.paused)||' '||count(*) FILTER (WHERE one.paused)||' '||coalesce(string_agg(one.held_run::text, ',' ORDER BY one.held_run) FILTER (WHERE one.paused), '-') FROM (SELECT held.held_run, coalesce((SELECT event.kind = 'PAUSED' FROM identity.run_pause_event AS event WHERE event.run_id = held.held_run ORDER BY event.event_no DESC LIMIT 1), false) AS paused FROM ($HELD) AS held WHERE held.envelope_basis->>'formula_version' IN ($F) OR held.envelope_basis->'one_company' = 'true'::jsonb) AS one") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
+X=$(psqlq "SELECT count(*)||' '||coalesce(string_agg(run.run_id::text, ',' ORDER BY run.run_id), '-') FROM core.run AS run WHERE (run.envelope_basis->>'formula_version' IN ($F) OR run.envelope_basis->'one_company' = 'true'::jsonb) AND EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = run.run_id AND work.state = 'FAILED')") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
+read -r N P PIDS <<<"$C"; read -r B BIDS <<<"$X"
+[[ $W =~ ^[0-9]+$ && $N =~ ^[0-9]+$ && $P =~ ^[0-9]+$ && $B =~ ^[0-9]+$ ]] || { echo "WBCOUNT_NOT_DONE: a count is unreadable ($W, $C, $X): ask"; exit 1; }
 echo "questions waiting in line: $W"
 echo "debates that the release before may not read and are still running: $N"
-[ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again (none runs longer than seven hours); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
+echo "debates that the release before may not read and are paused at their person's month limit: $P$([ "$P" = 0 ] || echo " ($PIDS)")"
+[ "$B" = 0 ] || echo "note: $B failed debate(s) that the release before may not read; nobody presses Continue on one while it serves: $BIDS"
+[ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again (one that keeps running ends within seven hours); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
+[ "$P" = 0 ] || { echo "WBCOUNT_NOT_DONE: $P debate(s) that the release before may not read are paused at their person's month limit: waiting does not end a pause, only that person's Continue does. Do not go back: ask the owner. Gone back anyway: every new question is refused until those debates are continued and end; nothing is lost"; exit 1; }
 [ "$W" = 0 ] || echo "note: $W question(s) wait in line; one may start by itself while WB2 runs. If the old release cannot read it, every new question is refused until that debate ends; nothing is lost"
 echo WBCOUNT_DONE
 ```
 
 The `3600` is the release before's own story window (`PREVIEW_STORY_HOLD_WINDOW_SECONDS` in its
 `apps/api/src/preview-budget-estimate.ts`, which its estimate passes as `$2`). If WB2 already ran while such a debate was
-unfinished: nothing to undo; new questions start again by themselves once it ends (this step, run then, prints 0).
+unfinished: nothing to undo; new questions start again by themselves once it ends (this step, run then, says how many are
+left, and which are paused: those end only after their person's Continue).
 
 **WB2: after the switch.** `rollback --to <old> --from <new>` turns off the old release's stale backstop and check
 timers, stages it again, starts its runner first (in database-ahead mode, from its lock pin), then its API and its
@@ -8737,7 +8827,7 @@ UI-to-API proof on this path, run SB5c right after DR1. To set or change NETOPIA
 right after DR1. To turn team funding on or off, or change its limits, on this path, run SB5e right after DR1. The first time the marks are listed, MT1, PM2 and MT2 ("Payment marks: the files and Caddy's rule")
 go after DR1 and SB5b, before DR2. Run BEDROCK_ENV (piece 3) right after DR1 too, and GATEREADY right before the yes
 before DR2 ("The Amazon Bedrock gate: removed, and the steps every upload keeps", which also says what runs between SB2
-and SB3, and at SB4). Run RETIRED_ENV right after BEDROCK_ENV, and REMOVALSCHECK last before the yes ("The retired
+and SB3, and at SB4). Run RETIRED_ENV right after BEDROCK_ENV, then REMOVALSCHECK and LINELOOK last before the yes ("The retired
 steps' settings and the older grading"); "The order before the yes", below, gives the whole order. On the upload
 that brings the OpenAI gate, its section says what runs before SB2 (piece 1 with README-openai.md's install step 3a,
 ALERTLIVE, the OpenAI gate's install, key and probe, LINEUPOPENAI, and OPENAIROW in the practice), and adds two steps:
@@ -8750,10 +8840,10 @@ upload that carries them, right after DR1 and in this order: FENCEDIR (H11 step 
 SB5c (the proof copies and lines), H11 step 2 (the fence line); then BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV (on the upload that brings the OpenAI gate), SB5d (when NETOPIA's logo id is first set or changes), SB5e (when SB3's `NEWNUM` names `teamFunding`) and
 MAIN-SITE.md's UNFINISHED. BEDROCK_ENV, RETIRED_ENV and OPENAI_ENV each compare
 their file with the copy they take when they run, so they come after the three that add lines. Last, in this order and
-right before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS and
-REMOVALSCHECK ("The Amazon Bedrock gate: removed, and the steps every upload keeps", and "The retired steps' settings
-and the older grading"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
-H11 step 3's `INITIALISED` line.
+right before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK
+and LINELOOK ("The Amazon Bedrock gate: removed, and the steps every upload keeps", "The retired steps' settings
+and the older grading", and "What Caddy writes about readers"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
+H11 step 3's `INITIALISED` line, and LINELOOK runs once more.
 
 **How the downtime steps run.** DR2 to DR6, SWAP, the repair blocks below (DBBACK, DR4AGAIN, DR5RESUME, LATELINES,
 DR6AGAIN, DR6TAIL), rbD-A and rbD-B run as MAIN-SITE.md's detached run ("How to run a server step"): the step goes on
@@ -8764,15 +8854,15 @@ is "stop and ask".
 
 **The owner's yes, fresh in the live chat right before DR2.** It names the downtime, the cold copy, the migrations by
 number (and which one is not expand-only), the publish with its delta hash, and the new commit with its release key.
-It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`, and
-says so. On the upload that switches the step before Start on, it also names the debate shape row in the delta (the
+It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`, and
+says so. When LINELOOK printed `OLD LINES`, the owner has its numbers and days before this yes. On the upload that switches the step before Start on, it also names the debate shape row in the delta (the
 start step added, nothing else), the Anthropic gate's four calls at once, and MAIN-SITE.md's count of unfinished
 sign-ups. On the upload that brings the OpenAI gate, it also names whether Luna comes through OpenAI (its probe passed)
 or the upload goes on without Luna ("If OpenAI's probe fails"), and the notice to OpenAI as a new recipient as that
 section says.
 When this upload adds the Caddy payment-marks rule, the yes before DR2 names PM2 too, and comes before MT1.
 When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice and the dated
-Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same five lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`. When
+Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same six lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`. When
 someone outside the team already has an account then, ask before that yes ("The providers page").
 When SB3's `NEWNUM` is not empty, the yes before DR2 names the inputs it names; and, with plans in `LIMITS`, those
 plans, and for each one whose limit goes lower or is said to have changed either that nobody holds it or the date the
@@ -8785,6 +8875,7 @@ once more) is for before that yes, and never after DR4 or DR5.
 | FENCEDIR, SB5c, H11 step 2 | only the first upload that carries them: the fence folder and drop-in, the proof copies, the proof and fence lines | up | nothing to undo (unused files; the ones before are in `$S`) | – |
 | MT1, PM2, MT2 | only the first upload that lists the marks: Caddy's rule (see "Payment marks: the files and Caddy's rule") | up (one Caddy restart, about a second) | PM2 puts the old Caddyfile back itself | – |
 | PRECHECK | read-only: what the new release, the migrations and the way back need | up | nothing changes | – |
+| LINELOOK | read-only: Caddy writes nothing down about readers (see "What Caddy writes about readers") | up | nothing changes | – |
 | DR2 | wait for nothing open or waiting; stop the old website and API, then the old runner (nothing open) and the backup timer | **down** | rbD-A | – |
 | DR3 | cold copy | down | rbD-A | DBBACK |
 | DR4 | migrations | down | **only the cold copy: rbD-B** | DR4AGAIN (only the cases DR4 names) |
@@ -8792,6 +8883,7 @@ once more) is for before that yes, and never after DR4 or DR5.
 | DR5 | publish, verify plan, first proof, launch plans, pins, drop-ins, stage | down | rbD-B | DR5RESUME |
 | DR6 | the new runner, API and website; the switch with the old pair stopped; the old release marked retired (the downtime ends) | up | rbD-B | DR6AGAIN first, then LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK, as MAIN-SITE.md's stage table names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL |
 | AFTERDR6 | read-only: the state after the switch | up | – | – |
+| LINELOOK, once more | read-only, after a closed tab: Caddy still writes nothing down about readers | up | – | – |
 | AGAINSAME | only for a second attempt with the same names file, after rbD-A or rbD-B | up | nothing to undo (files move into `$S`) | – |
 
 **Once real payments are on** (`PREVIEW_LIVE_PAYMENTS` in the API file: `deploy/preview-auth-dev/v1/MAIN-SITE.md` part
@@ -8840,12 +8932,12 @@ echo DR1_DONE
 
 The first release that carries NV-07 also needs H11 step 2 after this step and before DR5. On the first upload that
 carries the proof and the fence, the order after DR1 is FENCEDIR (H11 step 1), SB5c, H11 step 2, then BEDROCK_ENV,
-RETIRED_ENV, OPENAI_ENV on the upload that brings the OpenAI gate, and SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK ("The
+RETIRED_ENV, OPENAI_ENV on the upload that brings the OpenAI gate, and SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK ("The
 order before the yes", above).
 
 #### PRECHECK. Everything that can be read with the site up, right before the yes
 
-It only reads, and it runs right before GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK, after every step that writes the new release's env
+It only reads, and it runs right before GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK, after every step that writes the new release's env
 files. It asks, with the site still up, what DR2 to DR6 and the way back will need: the three new env files (root's
 `0640`, no key twice) and the old release's files as SB1 copied them; the UI-to-API proof lines and copies (SB5c); the
 fence line, folder and drop-in (FENCEDIR, H11 step 2), read for the upload it is: on the first upload with the fence
@@ -8874,7 +8966,7 @@ counts, `same`, `DIFFERENT` and states, never a value or a path of a key.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# PRECHECK: read-only, right before GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
+# PRECHECK: read-only, right before GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
 A=$E/api-$LABEL.env; U=$E/ui-$LABEL.env; PRF=/etc/debateai-v3-preview/ui-api-proof; FENCE=/var/lib/debateai-v3-preview/api/restore-fence/fence; PGP=/var/lib/postgresql/18
 for SVC in api ui runner; do [ -f "$E/$SVC-$LABEL.env" ] || { echo "PRECHECK_NOT_DONE: $SVC-$LABEL.env does not exist (DR1 first)"; exit 1; }; done
 BAD=''; bad() { echo "BAD ($1): $2"; case " $BAD " in *" $1 "*) ;; *) BAD="$BAD $1";; esac; }
@@ -9438,7 +9530,8 @@ echo DR6_DONE
 ```
 
 Right after `DR6_DONE`: on the upload that switches the step before Start on, STEPCHECK ("The step before Start,
-switched on in the upload"); then AFTERDR6 (below). Then a team member signs in to the site (the site password is on and
+switched on in the upload"); then AFTERDR6 (below); then LINELOOK once more, after a closed tab ("What Caddy writes about
+readers"). Then a team member signs in to the site (the site password is on and
 the asks are closed) and starts one short test debate; on the upload that switches the step on, it goes through the
 step: Next, the card "What we'll look into" with its paths, "Start investigating", and the 5-second Undo left to pass.
 The team member gives the debate's id (the last part of its page's address). Then SB13b (the team member's test debate),
@@ -9803,13 +9896,13 @@ fi
 put "$ART/native-plan-plan.json" || { echo "AGAINSAME_NOT_DONE: put of SB3's plan failed (the first attempt's files are in $D): ask"; exit 1; }
 cmp -s "$ART/native-plan-plan.json" "$NP" || { echo "AGAINSAME_NOT_DONE: this release's native-plan file is not SB3's plan: ask"; exit 1; }
 echo "the first attempt's files: $D; SB3's plan is in place; env files $([ "$ENVAGAIN" = yes ] && echo "moved too: DR1 next" || echo kept)"
-echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2"
+echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK, a new yes, DR2"
 echo AGAINSAME_DONE
 ```
 
 What to expect: the line naming the folder, the line naming what comes next, then `AGAINSAME_DONE`. The yes before
-DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and
-`REMOVALSCHECK_DONE`. SWAP of the second attempt
+DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE`
+and `LINELOOK_DONE`. SWAP of the second attempt
 says `OPERATOR_FOLDER_ALREADY_THIS_RELEASE` when rbD-B left this release's tools in place: never skip SWAP by hand.
 
 **A second attempt with a new number** (a new SB1, for example with a fixed commit) needs no AGAINSAME: it has its own
@@ -9996,3 +10089,79 @@ the mark shows (one PM1 copied in). If it does not show, stop here, before SB7 (
 `https://v3-preview.dezbatere.ro/payment-marks/amex.svg` answers 404 from the website: any other path under
 `/payment-marks/` goes on to the website as before. The footer shows the marks only from the switch to a release whose
 ui file names them (SB5b).
+
+### What Caddy writes about readers
+
+**In plain words.** An open debate page keeps a line to the site, so that it learns at once when something changed. The
+line ends when the reader closes the tab, and Caddy, left to its own habits, writes a line at that moment: the reader's
+IP address, the line's address with the debate's id in it, and the browser. The same happens when any page is cut while
+it loads, and when no website answers. The site keeps no list of who read which debate, so none of that may be written.
+
+This server's Caddyfile, as recorded, has `log { output discard }` in its global options: that throws away every line
+Caddy would write, its own errors too. No site in the file has a `log` of its own. `caddy-slots.mjs` and every step that
+changes the Caddyfile leave those lines as they are. LINELOOK reads that this is so on the server. It changes nothing
+and restarts nothing. It prints counts and days, never a line of the journal and never the file it read (which holds the
+site password's hash).
+
+**When.** At every upload, twice:
+1. Last before the owner's yes (SB6, or the yes before DR2), right after REMOVALSCHECK.
+2. Once more after the switch (after SB13, or after AFTERDR6): open a public debate in a browser, close the tab, wait ten
+   seconds, run it. This is the only run that follows a real closed tab.
+
+On `LINELOOK_NOT_DONE` before the yes: no yes; ask. After the switch: ask at once; the site stays up.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# LINELOOK: read-only. Caddy runs on the live Caddyfile, throws away every line it would write, and has written no reader's address since it started. Prints counts and days; never a line of the journal, never what Caddy read out of its file.
+AD=$(cad adapt --config "$C" --adapter caddyfile 2>/dev/null) || { echo "LINELOOK_NOT_DONE: Caddy could not read the live Caddyfile: ask"; exit 1; }
+LG=$(jq -er '[(.logging.logs // {}) | to_entries[] | "\(.key) \(.value.writer.output // "journal")"] | join(", ")' <<<"$AD" 2>/dev/null) && AL=$(jq -er '[.apps.http.servers[] | select(has("logs"))] | length' <<<"$AD" 2>/dev/null) || { echo "LINELOOK_NOT_DONE: what Caddy read out of its file is not a web server's settings: ask"; exit 1; }
+echo "Caddy's lines go to: ${LG:-journal}; servers with an access log: $AL"
+[ "$LG" = "default discard" ] && [ "$AL" = 0 ] || { echo "LINELOOK_NOT_DONE: the live Caddyfile does not throw Caddy's lines away, so it would write who read which debate: ask"; exit 1; }
+# Whether Caddy runs and has started since the live Caddyfile was last written (the same line as in MAIN-SITE.md's HEALTH1).
+cnew() { local v s; [ "$(systemctl is-active caddy || true)" = active ] || return 1; v=$(systemctl show -p ActiveEnterTimestamp --value caddy 2>/dev/null || true); [ -n "$v" ] && [ "$v" != n/a ] || return 1; s=$(date -d "$v" +%s 2>/dev/null) || return 1; [ "$s" -ge "$(stat -c %Y "$C")" ]; }
+cnew || { echo "LINELOOK_NOT_DONE: Caddy does not run, or has not started since the live Caddyfile was written, so it may run an older file: ask"; exit 1; }
+# The file the running Caddy was started with, from its own command line.
+MP=$(systemctl show -p MainPID --value caddy); PA=$(ps -ww -o args= -p "$MP" 2>/dev/null) || PA=''
+[[ "$PA " == *"$C "* ]] || { echo "LINELOOK_NOT_DONE: the running Caddy was not started with $C: ask"; exit 1; }
+# One line of counts from the journal, read for two minutes at most: lines; the first day; lines with a reader's address; of those, with a debate's or another record's id; lines that hold the edge secret; then the days of all lines so counted, each with its number.
+readers() {
+  timeout 120 journalctl "$@" --no-pager -o short-iso 2>/dev/null | awk '
+    /^-- / { next }
+    { t++; day = substr($1, 1, 10); if (first == "") first = day; hit = 0 }
+    /"(remote_ip|client_ip)"/ { n++; hit = 1; if ($0 ~ /[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]-/) d++ }
+    /"X-Debateai-Edge-Secret"/ { s++; hit = 1 }
+    hit { if (!(day in on)) order[++k] = day; on[day]++ }
+    END { printf "%d %s %d %d %d", t, (first == "" ? "-" : first), n, d, s; for (i = 1; i <= k; i++) printf "%s%s (%d)", (i == 1 ? " " : ", "), order[i], on[order[i]]; print "" }'
+}
+IV=$(systemctl show -p InvocationID --value caddy); [ -n "$IV" ] || { echo "LINELOOK_NOT_DONE: Caddy's current start has no id: ask"; exit 1; }
+NOW=$(readers "_SYSTEMD_INVOCATION_ID=$IV") && ALL=$(readers -u caddy) || { echo "LINELOOK_NOT_DONE: the journal could not be read within two minutes: ask"; exit 1; }
+read -r _ _ N0 _ S0 _ <<<"$NOW"; read -r T1 F1 N1 D1 S1 DAYS <<<"$ALL"
+[ "$T1" -gt 0 ] || { echo "LINELOOK_NOT_DONE: the journal holds no line of Caddy at all, not even its start, so nothing was looked at: ask"; exit 1; }
+echo "since Caddy's last start: lines with a reader's address $N0, with the edge secret $S0"
+echo "in all the journal keeps of Caddy ($T1 lines, from $F1 on): with a reader's address $N1; of those with a debate's or another record's id $D1; with the edge secret $S1"
+[ "$N0" = 0 ] && [ "$S0" = 0 ] || { echo "LINELOOK_NOT_DONE: Caddy wrote readers' addresses or the edge secret since its last start: ask"; exit 1; }
+if [ "$N1" = 0 ] && [ "$S1" = 0 ]; then echo "old lines: none"; else echo "OLD LINES, the owner decides (below LINELOOK in the guide): from $DAYS"; fi
+echo LINELOOK_DONE
+```
+
+**Old lines.** `OLD LINES` means Caddy wrote readers' addresses, or the edge secret, before its last start. Today's
+settings did not write them, so LINELOOK does not stop on them, but nobody may pass over them: give the owner the three
+numbers and the days, in the live chat, before his yes. How long this server's journal keeps lines is not recorded
+anywhere in these guides (the 90 days in `deploy/vps/README.md` §8 belong to that kit), so do not say that they go by
+themselves. No step here removes them. What he can choose:
+- **Leave them.** They stay until the journal drops them, at a day we cannot name. Until then the server holds a record
+  of who opened which debate, which the Privacy Policy does not describe, and the breach runbook's table (addresses only
+  as one-way digests) is not the whole truth.
+- **Give the journal a time limit**, so that the last of them goes on a day we can name. It then holds for every
+  service's lines: what is older than the limit is gone for looking into a fault or a breach too.
+- **Have them removed now.** The journal gives up whole files by age, never single lines, so the other services' lines of
+  those days, and of every day before them, go with them. It cannot be undone.
+- **When the edge secret is among them:** whoever can read the journal and reach the website's port on the server could
+  pass for any address. A new secret ends that, whatever he chooses about the lines.
+
+Each choice but the first is a change on the server: ask for its own reviewed step.
+
+What the team can still see without Caddy's lines: the API's journal counts the open lines (`api.live_lines.open`:
+visitors and signed in, no names), the refused ones by reason (`api.live_line.refused`) and the looks that failed
+(`api.live_lines.look_failed`); whether the site answers is the health watch's and the release check's.
