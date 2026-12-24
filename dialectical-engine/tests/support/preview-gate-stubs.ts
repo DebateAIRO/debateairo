@@ -825,7 +825,7 @@ export async function startPreviewGateStubs(input: Readonly<{
           if (input.silentGates?.includes(provider) === true) { held.push(response); return; }
           const now = stateOf(provider);
           // A state scripted without its trials is that of a gate from before the question about them: it refuses the question, and is asked again without it.
-          if (request.url === "/state" && (sent as { details?: unknown } | null)?.details === true && !("trials" in now)) { json(409, JSON.stringify({ error: "INVALID_REQUEST" })); return; }
+          if (request.url === "/state" && (sent as { details?: unknown } | null)?.details === true && !("trials" in now)) { json(409, JSON.stringify({ error: "PREVIEW_TEST_AUTHORITY_STOPPED" })); return; }
           if (request.url === "/state") { json(200, JSON.stringify(now)); return; }
           const refusal = input.reopenRefusals?.[provider];
           if (refusal !== undefined) { json(409, JSON.stringify({ error: refusal })); return; }
