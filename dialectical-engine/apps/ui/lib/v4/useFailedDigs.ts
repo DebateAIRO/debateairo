@@ -6,7 +6,7 @@ import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { effectiveDigMode } from "./askConfig.js";
 import { sameDigAsked } from "./askText.js";
-import { digRetryOf, dugSince, retryPending, type DigRetry } from "./digRetry.js";
+import { asOneDig, digRetryOf, dugSince, retryPending, type DigRetry } from "./digRetry.js";
 import { addDig, DIG_UNDO_MS, readDigUndo, waitingDigFor, type DigUndoResult } from "./digUndo.js";
 import { digFailureMessage } from "./failedRun.js";
 import { continueStopped, limitLine } from "./money.js";
@@ -84,12 +84,17 @@ export function useFailedDigs(input: Readonly<{
     // each card that no later dig has looked into, never as the one dig the server would refuse. Null: tried again as it was.
     const startsOf = (dig: DigView): readonly DigTarget[] | null => {
       const retry = offerOf(dig);
-      const starts = retry.kind !== "OFFER" || retry.continues === true ? null : digsOf?.(retry.target) ?? null;
+      // Linked cards were one dig with one path, and are tried again as that.
+      const linked = retry.kind === "OFFER" && retry.target.kind === "picks" && retry.target.path === null && retry.target.picks.length > 1 && retry.paths?.paths.length === 1;
+      const starts = linked || retry.kind !== "OFFER" || retry.continues === true ? null : digsOf?.(retry.target) ?? null;
       if (starts === null) return null;
       const dug = dugSince(dig, digs);
       return starts.filter((one) => !placesOf(one).some((place) => dug.has(place)));
     };
-    const retryOf = (dig: DigView): DigRetry => (startsOf(dig)?.length === 0 ? { kind: "RETRIED" } : offerOf(dig));
+    const retryOf = (dig: DigView): DigRetry => {
+      const starts = startsOf(dig);
+      return starts === null ? asOneDig(offerOf(dig)) : starts.length === 0 ? { kind: "RETRIED" } : offerOf(dig);
+    };
     // Task 57i: what the continue's answer makes of the dig's note.
     const continueSend = async (childRunId: string): Promise<DigUndoResult> => {
       const outcome = await continueStopped(childRunId);

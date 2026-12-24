@@ -27,7 +27,7 @@ describe("a public page's place in the site's one Undo list (public-f11)", () =>
     expect(publicDigParentKey(PUBLIC_REF, null)).toBe(`public:${PUBLIC_REF}`);
     expect(publicDigParentKey(PUBLIC_REF, PUBLIC_UPDATE_REF)).toBe(`public:${PUBLIC_REF}/${PUBLIC_UPDATE_REF}`);
     const entry = (phase: DigUndoEntry["phase"], parentRunId = `public:${PUBLIC_REF}`, targetKey = "picks:p-fares"): DigUndoEntry =>
-      ({ id: 1, parentRunId, runIds: [], dig: {} as never, targetKey, sharePercent: null, showMode: false, period: "today", phase, focused: false,
+      ({ id: 1, parentRunId, runIds: [], dig: { target: { kind: "path", path: { id: "p-fares" } } } as never, targetKey, sharePercent: null, showMode: false, period: "today", phase, focused: false,
         slow: false, result: null });
     const path = { ref: "p-fares", digRef: null };
     expect(waitingPublicDig([entry("COUNTING")], PUBLIC_REF, path)?.id).toBe(1);

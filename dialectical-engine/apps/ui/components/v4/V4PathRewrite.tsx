@@ -119,6 +119,10 @@ function cardLine(path: V4Path, digs: readonly DigView[], catalog: MessageCatalo
 export function addedLine(added: NonNullable<V4Path["added"]>, catalog: MessageCatalog, locale: string, own = false): string {
   const date = formatDate(locale, `${added.on}T00:00:00.000Z`, { dateStyle: "long", timeZone: "UTC" });
   if (own) return added.from === undefined ? t(catalog, "v4.privateCopy.addedBy", { date }) : t(catalog, `v4.privateCopy.addedPath.${added.from}`, { date });
+  if (added.cards !== undefined) {
+    return added.by === null ? t(catalog, "v4.public.addedPathGone.linked", { date, count: added.cards })
+      : t(catalog, "v4.public.addedPath.linked", { name: added.by, date, count: added.cards });
+  }
   return added.by === null ? t(catalog, "v4.map.addedOnPublicPage", { date }) : t(catalog, "v4.map.addedOnPublicPageBy", { name: added.by, date });
 }
 

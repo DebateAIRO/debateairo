@@ -17,6 +17,8 @@ import { DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVe
   type DigCheckVersionRefused, type DigCheckVersionRequest, type OwnDigCheck } from "./web.js";
 // The list of the signed-in person's private copies of public debates, for "My questions".
 import { PrivateCopyListSchema, type PrivateCopyList } from "./web.js";
+// A dig on several linked cards is refused with the card that is not free.
+import { PublicCardPlaceSchema } from "./web.js";
 import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
 import {
   InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
@@ -247,6 +249,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
   let waiting: ContractWaitingRefusal | null = null;
   let questionNotStarted: import("./question-check.js").QuestionNotStarted | null = null;
   let passkeyTrustedFrom: string | null = null;
+  let takenCard: string | null = null;
   try {
     const candidate: unknown = await response.json();
     if (response.status === 409) {
@@ -267,6 +270,8 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
       }
       const newPasskey = response.status === 409 ? PasskeyNotYetTrustedSchema.safeParse(body) : null;
       if (newPasskey?.success === true) passkeyTrustedFrom = newPasskey.data.trusted_from;
+      const card = response.status === 409 ? PublicCardPlaceSchema.safeParse(body.card) : null;
+      if (card?.success === true) takenCard = card.data;
       const questionRefusal = response.status === 422 ? QuestionNotStartedSchema.safeParse(body) : null;
       if (questionRefusal?.success === true) {
         questionNotStarted = Object.freeze({ kind: questionRefusal.data.kind, screen: questionRefusal.data.screen,
@@ -284,7 +289,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
     : serverCode ?? serverMessage ?? `Contract request failed with ${response.status}`;
   return new ContractHttpError(
     codeForStatus(response.status), response.status, detail, serverCode, statement, waiting,
-    retryAfterMs(response.headers.get("retry-after")), questionNotStarted, passkeyTrustedFrom
+    retryAfterMs(response.headers.get("retry-after")), questionNotStarted, passkeyTrustedFrom, takenCard
   );
 }
 

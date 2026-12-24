@@ -11,7 +11,7 @@ import {
   combineMembersKey, pathPlanCombineMembers, pathPlanOwnWords, pathPlanReduce, type PathPlan, type PathPlanAction, type PathPlanRefusal,
   type PlanPath
 } from "@/lib/v4/pathPlan";
-import { EMPTY_DRAFT, pickPointsOf, pickRefusal, type V4PlanTier } from "@/lib/v4/suggestions";
+import { EMPTY_DRAFT, pathPicksOf, pickPointsOf, pickRefusal, type V4PlanTier } from "@/lib/v4/suggestions";
 import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick } from "@/lib/v4/types";
 import { START_PAGE_WAITS } from "@/lib/v4/useStartPaths";
 import { startRefusalLine } from "./V4StartCard";
@@ -237,7 +237,7 @@ export function useDigPaths(input: DigPathsInput): DigPaths {
   /** The plan as the person last shaped it (null: as the picks give it). */
   const [shaped, setShaped] = useState<PathPlan | null>(null);
   const [keptApart, setKeptApart] = useState<ReadonlySet<string>>(NO_PAIRS);
-  const pathPicks = useMemo(() => draft.picks.filter((pick) => pick.kind !== "OPEN"), [draft.picks]);
+  const pathPicks = useMemo(() => pathPicksOf(draft.picks), [draft.picks]);
   const empty = pathPicks.length === 0;
   const plan = useMemo((): PathPlan | null => {
     if (!pathsParent || empty) return null;

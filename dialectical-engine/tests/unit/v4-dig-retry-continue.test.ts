@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { stopIsOurs } from "../../apps/api/src/run-continue.js";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import { digTargetQuestions } from "../../apps/ui/lib/v4/askText.js";
-import { digRetryOf } from "../../apps/ui/lib/v4/digRetry.js";
+import { asOneDig, digRetryOf, type DigRetry } from "../../apps/ui/lib/v4/digRetry.js";
 import { loadDigView } from "../../apps/ui/lib/v4/load.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { openPick, placesOf } from "../../apps/ui/lib/v4/suggestions.js";
@@ -52,6 +52,21 @@ describe("a failed dig's read says whether it can continue where it stopped (Tas
     const link = linkOf("d1d1d1d1-0000-4000-8000-000000000001");
     expect(await loadDigView(link, client(run({ continuable: true })))).toMatchObject({ state: "FAILED", continuable: true });
     expect(await loadDigView(link, client(run()))).not.toHaveProperty("continuable");
+  });
+});
+
+describe("a failed dig of more cards than one dig looks into", () => {
+  const cards = (count: number): DigTarget => ({ kind: "picks", path, picks: Array.from({ length: count }, (_, at) => ({ kind: "OWN_VIEW" as const, key: `k${at}`, group: path.id, text: `View ${at}` })) });
+  const offer = (count: number, extra: object = {}): DigRetry => ({ kind: "OFFER", target: cards(count), mode: "quick", ...extra }) as DigRetry;
+  it("offers nothing to press past seven, and what it had at seven", () => {
+    expect(asOneDig(offer(8))).toEqual({ kind: "TOO_MANY_CARDS" });
+    expect(asOneDig(offer(7))).toEqual(offer(7));
+  });
+  it("continues where it stopped, and goes again with the linked paths it had, whatever its cards", () => {
+    expect(asOneDig(offer(9, { continues: true }))).toEqual(offer(9, { continues: true }));
+    const paths = { paths: Array.from({ length: 7 }, () => ({})) };
+    expect(asOneDig(offer(9, { paths }))).toEqual(offer(9, { paths }));
+    expect(asOneDig({ kind: "KEEPS_FAILING" })).toEqual({ kind: "KEEPS_FAILING" });
   });
 });
 
