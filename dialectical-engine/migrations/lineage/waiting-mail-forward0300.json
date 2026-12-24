@@ -3,7 +3,7 @@
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
     "name": "0294_waiting_for_ais.sql",
-    "manifestSha256": "182b00e88b6da20262aaa07b1d3ef6c81f930331f0405b36908fc59a39286c60",
+    "manifestSha256": "a1c8103cec5adba3e04f41bce891054899aa05998ba88a2c9e1debd0322cec2c",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
