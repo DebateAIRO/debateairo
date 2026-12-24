@@ -630,4 +630,26 @@ describe("the charges of a path's scoring follow the group, however it was cut",
     expect(takenBy([paid(partNamed(1), 1), paid(partNamed(2), 2)], partNamed(2), partNamed(1))).toEqual([["a1", "a2"], []]);
     expect(takenBy([paid("PANEL:path:b2:r1:preview:m:part1", 1), paid("PANEL:path:b1:r2:preview:m:part1", 2), paid("PANEL:path:b1:r1:preview:n:part1", 3, { actorRef: "preview:n" })], WHOLE)).toEqual([[]]);
   });
+  // Final review of stage 2, F Minor 1. A part of a group goes back with its group; a group of which nothing is asked anew goes nowhere.
+  it("a group of which nothing is asked anew: every unchanged part is handed back, none bought and none given back, also while another group is graded anew", async () => {
+    const packetOf = (points: string) => buildFramedPrompt({ contract: { contractId: "test.grades.v1", instruction: "Grade the points.", answerForm: "Return JSON." },
+      material: [{ name: "points", content: points }] }).packet;
+    const recorded = (callSiteKey: string, no: number, points: string) => paid(callSiteKey, no, { contractHash: "contract", promptFingerprint: canonicalPromptFingerprint(packetOf(points).messages),
+      artifact: { rawText: openAiReply("{}"), provider: "openai-compatible-http", modelId: "m", maker: "m", modelVersion: null, thinkingTokens: null, attempt: 1 } });
+    const others = ["PANEL:path:b1:r2:preview:m:part1", "PANEL:path:b1:r2:preview:m:part2", "PANEL:path:b2:r1:preview:m:part1"] as const;
+    const attempts = [...[1, 2, 3].map((no) => recorded(partNamed(no), no, `part ${String(no)}`)), ...others.map((name, at) => recorded(name, at + 4, name))];
+    const book = createReplayBook({ calls: recordedCalls(attempts), earlierNodes: [], credits: callCreditsOf(attempts) });
+    const [bought, given]: [string[], string[]] = [[], []];
+    const gateway = replayingGateway(book, { call: async (asked): Promise<ProviderCallResult> => {
+      bought.push(asked.callSiteKey);
+      return { rawArtifactRef: "fresh", ledgerEntryRef: "fresh", content: "{}", provider: "openai-compatible-http", model: "m", maker: "m", modelVersion: "m" };
+    } }, undefined, false, async (_runId, ids) => { given.push(...ids); });
+    const ask = async (callSiteKey: string, points: string): Promise<string> => (await gateway.call({ runId: "00000000-0000-4000-8000-000000000001", subjectItemId: "item", callSiteKey,
+      role: "JUDGE", lane: "served", bound: { maxAttempts: 1, deadlineMs: 1000, tokenCeiling: 100 }, contractHash: "contract", providerRef: "preview:m", packet: packetOf(points) })).ledgerEntryRef;
+    expect([await ask(partNamed(1), "part 1"), bought, given]).toEqual(["l1", [], []]);
+    // The same path's second round reads other points now: that group is asked anew and its two older parts go to the site.
+    expect([await ask(others[0], "other points"), bought, [...given].sort()]).toEqual(["fresh", [others[0]], ["a4", "a5"]]);
+    expect([await ask(partNamed(2), "part 2"), await ask(partNamed(3), "part 3"), await ask(others[2], others[2])]).toEqual(["l2", "l3", "l6"]);
+    expect([bought, [...given].sort(), book.redoCredits]).toEqual([[others[0]], ["a4", "a5"], 0]);
+  });
 });

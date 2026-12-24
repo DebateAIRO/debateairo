@@ -956,7 +956,7 @@ it("a seat's key is the attackers' own (Task 7)", () => {
 describe("a debate that goes on under another release, with an end game's calls on record", () => {
   const OLD_SEAL = "0".repeat(64);
   const STEPS = { WRITE: ["COMPOSER:SYNTHESIZER:INITIAL:1", END_GAME_WRITE_CONTRACT_ID, ANSWER], CHECK: ["POST_COMPOSE_R9:EVALUATOR:1", END_GAME_CHECK_CONTRACT_ID, { gaps: [GAP] }],
-    ATTACK_1: ["ENDGAME:ATTACK:1", END_GAME_ATTACK_CONTRACT_ID, NOTHING], REPAIR: ["COMPOSER:SYNTHESIZER:RETRY:2", END_GAME_REPAIR_CONTRACT_ID, REPAIRED],
+    ATTACK_1: ["ENDGAME:ATTACK:1", END_GAME_ATTACK_CONTRACT_ID, NOTHING], ATTACK_2: ["ENDGAME:ATTACK:2", END_GAME_ATTACK_CONTRACT_ID, NOTHING], REPAIR: ["COMPOSER:SYNTHESIZER:RETRY:2", END_GAME_REPAIR_CONTRACT_ID, REPAIRED],
     CHECK_AGAIN: ["POST_COMPOSE_R9:EVALUATOR:2", END_GAME_CHECK_CONTRACT_ID, { gaps: [] }],
     BACKUP_WRITE: ["COMPOSER:SYNTHESIZER:RETRY:3", END_GAME_WRITE_CONTRACT_ID, ANSWER] } as const;
   type Older = Readonly<Partial<Record<keyof typeof STEPS, string>>>;
@@ -970,6 +970,8 @@ describe("a debate that goes on under another release, with an end game's calls 
   };
   /** One copy of this release over what an older one got answered, composed as the runner composes it. */
   async function runWith(options: Readonly<{ older: Older; now?: number; sameNotebook?: boolean; seal?: string; script?: Says; writer?: string;
+    /** AIs that cannot be asked in this copy: they are on none of its lists. */
+    away?: readonly string[];
     /** The steps another release than `seal`'s asked, with its seal. */
     sealOf?: Readonly<Partial<Record<keyof typeof STEPS, string>>> }>) {
     const team = gatewayOf(options.script ?? says());
@@ -980,7 +982,8 @@ describe("a debate that goes on under another release, with an end game's calls 
     const waived: string[] = [];
     const waiveCalls = async (_runId: string, ids: readonly string[]): Promise<void> => { waived.push(...ids); };
     const gateway = replayingGateway(book, team.gateway, undefined, false, waiveCalls);
-    const members: StoryBackupCandidate[] = Object.keys(COMPANY).map((providerRef) => ({ provider: gateway, providerRef, maker: COMPANY[providerRef]! }));
+    const members: StoryBackupCandidate[] = Object.keys(COMPANY).filter((ref) => options.away?.includes(ref) !== true)
+      .map((providerRef) => ({ provider: gateway, providerRef, maker: COMPANY[providerRef]! }));
     const backups = { candidates: members, makers: members.map(({ providerRef, maker }) => ({ providerRef, maker })) };
     const writer = options.writer ?? WRITER;
     const steered: { turn: number; attackers: (readonly [number, string])[]; hash: string | null }[] = [];
@@ -1075,6 +1078,32 @@ describe("a debate that goes on under another release, with an end game's calls 
     expect(askedOf(bought, "ENDGAME:")).toEqual([`ENDGAME:ATTACK:2 ${WRITER}`]);
     expect(askedOf(bought, "COMPOSER:SYNTHESIZER:INITIAL:1")).toEqual([]);
     expect(waived).not.toContain("old:ATTACK_1");
+  }, 20_000);
+
+  // Final review of stage 2, F Important 3: nobody pays for the two attacks twice.
+  it("nobody could check before the upload, so the two attacks came from others: the check is asked anew, and the attacks on the writing that stands stand with it", async () => {
+    const older = { older: { WRITE: WRITER, ATTACK_1: THIRD, ATTACK_2: FOURTH }, sameNotebook: true } as const;
+    const { bought, waived, steered, served } = await runWith(older);
+    expect([bought, waived]).toEqual([[`POST_COMPOSE_R9:EVALUATOR:1 ${CHECKER}`], []]);
+    expect(steered.attackers).toEqual([[1, THIRD], [2, FOURTH]]);
+    expect([served!.endGame.title, served!.endGame.unchecked]).toEqual([ANSWER.title, undefined]);
+    // The checker is away again: a backup checks, and still nobody attacks a second time.
+    const away = await runWith({ ...older, script: says((key) => (key === "POST_COMPOSE_R9:EVALUATOR:1" ? down() : undefined)) });
+    expect([askedOf(away.bought, "ENDGAME:"), away.waived]).toEqual([[], []]);
+    // What the new check finds is repaired once, beside those same attacks.
+    const mended = await runWith({ ...older, script: says((key) => (key === "POST_COMPOSE_R9:EVALUATOR:1" ? { gaps: [GAP] } : undefined)) });
+    expect(callKeys(mended.bought)).toEqual(["POST_COMPOSE_R9:EVALUATOR:1", "COMPOSER:SYNTHESIZER:RETRY:2", "POST_COMPOSE_R9:EVALUATOR:2"]);
+    expect(mended.waived).toEqual([]);
+  }, 20_000);
+
+  it("only the second attack came back before the upload: the first is asked, and the second is handed back, never bought again", async () => {
+    const { bought, waived } = await runWith({ older: { WRITE: WRITER, CHECK: CHECKER, ATTACK_2: FOURTH }, sameNotebook: true });
+    expect([askedOf(bought, "ENDGAME:"), waived]).toEqual([[`ENDGAME:ATTACK:1 ${CHECKER}`], []]);
+  }, 20_000);
+
+  it("an attacker of before cannot be asked any more, and another AI takes its seat: the person pays one attack a seat, the older one is the site's", async () => {
+    const { bought, waived } = await runWith({ older: { WRITE: WRITER, ATTACK_1: FOURTH, ATTACK_2: THIRD }, sameNotebook: true, away: [FOURTH] });
+    expect([bought, waived]).toEqual([[`POST_COMPOSE_R9:EVALUATOR:1 ${CHECKER}`, `ENDGAME:ATTACK:1 ${CHECKER}`], ["old:ATTACK_1"]]);
   }, 20_000);
 
   /* An answer written anew under the SAME release, beside a repair by the same AI. */

@@ -106,6 +106,10 @@ export interface LostSend {
 
 /** The calls of a debate's answer: its writer's, its checks' and an end game's attackers'; and those that write it again after a dig. */
 const ANSWER_CALL_KEYS = /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME|ANSWER_UPDATE):/u;
+/** Those of them that only read the first debate's answer: its checks and its attacks. Every other one writes, or counts as writing. */
+const ANSWER_READING_KEYS = /^(?:POST_COMPOSE_R9|ENDGAME):/u;
+/** An attack: it reads the writing alone, never a check or another attack. */
+const ATTACK_KEYS = /^ENDGAME:ATTACK:/u;
 
 /** The calls whose words a debate keeps when another copy goes on with it (./run-words.ts): those that argue, judge and look for gaps. */
 export const ARGUING_CALL_KEYS = /^(?:JUDGE(?::|$)|PANEL:|MAP:gap-paths:)/u;
@@ -424,7 +428,7 @@ export interface ReplayBook {
    * This copy is asking the call at `callSiteKey` anew, of the AI `providerRef` (no recorded answer was taken for it). A checker's recorded
    * answer of the same round may then no longer stand under another release's wording: it judged a draft this copy did not keep
    * (`checkedSitesOf`). Nor may a single grade of a point whose place was asked anew: it graded another point. And once a call of the final
-   * answer was asked anew, no older `end-game.` answer stands any more.
+   * answer was asked anew, no older `end-game.` answer stands any more, but for an attack while no writing was asked anew.
    */
   askedAnew?(callSiteKey: string, providerRef?: string): void;
   /**
@@ -527,10 +531,10 @@ const gradedPlaceOf = (named: string): string => named === "root" ? "JUDGE" : na
 /** The places a point is argued at; a review is no such place. */
 const ARGUING_PLACE = /^JUDGE(?::(?!review:)|$)/u;
 /**
- * The places where one AI answers at a time: a path's answer, its check, a point's investigation, a question for the paths' gaps. And every other
- * check of a written text, by its name (`checkedSitesOf`): its planned checker or a backup, never both.
+ * The places where one AI answers at a time: a path's answer, its check, a point's investigation, a question for the paths' gaps, an attacker's
+ * seat. And every other check of a written text, by its name (`checkedSitesOf`): its planned checker or a backup, never both.
  */
-const ONE_ANSWER_PLACE = /^(?:PATH_OUTCOME:(?:WRITER|CHECKER):|VERDICT:investigate:|MAP:gap-paths:)/u;
+const ONE_ANSWER_PLACE = /^(?:PATH_OUTCOME:(?:WRITER|CHECKER):|VERDICT:investigate:|MAP:gap-paths:|ENDGAME:ATTACK:)/u;
 /** The writings of a debate's final answer, the first and after a dig. */
 const FINAL_WRITING = /^(?:COMPOSER:SYNTHESIZER:|ANSWER_UPDATE:ANSWER(?:_ASKED)?:)/u;
 /** The point a review is of, lower case (`JUDGE:review:<point>`, a later catch-up's `JUDGE:review:catch-up:<visit>:<point>`), or null. */
@@ -711,9 +715,16 @@ export function createReplayBook(input: Readonly<{
   let recordedWords: readonly RecordedWords[] = Object.freeze([...(input.recordedWords ?? [])]);
   /**
    * A call of the final answer was asked anew: by this copy, or, seen when this copy reads the answer back, by an earlier copy under this
-   * very seal. From then on no older `end-game.` answer stands: it speaks of a writing ("line L4") that is another one now.
+   * very seal. From then on no older `end-game.` answer stands: it speaks of a writing ("line L4") that is another one now, or of what a
+   * check or an attack found, which is something else now. An attack read the writing alone, so it falls only with a writing
+   * (`finalWritingAskedAnew`): beside a check asked anew it stands, and nobody buys or pays an attack on that writing twice.
    */
   let finalAnswerAskedAnew = false;
+  let finalWritingAskedAnew = false;
+  const finalCallAskedAnew = (callSiteKey: string): void => {
+    finalAnswerAskedAnew = true;
+    if (!ANSWER_READING_KEYS.test(callSiteKey)) finalWritingAskedAnew = true;
+  };
   /** The sites (by seat base) of the final answer whose answer of ANOTHER seal was handed back; and, till it is, by its ledger row. */
   const olderKept = new Set<string>();
   const olderTaken = new Map<string, string>();
@@ -724,10 +735,10 @@ export function createReplayBook(input: Readonly<{
   /**
    * THE FINAL ANSWER: whether an `end-game.` answer of ANOTHER seal may stand for other words now. Only beside the very same notebook, since
    * its entries' names (N9) and a reply's words about them belong together: both notebooks are read and equal, a missing one on either side is
-   * another one. And only while no call of the final answer was asked anew.
+   * another one. And only while no call of the final answer was asked anew; for an attack, no writing of it.
    */
-  const olderEndGameStands = (notebookHash: string | null | undefined, nowHash: string | null | undefined): boolean =>
-    !finalAnswerAskedAnew && typeof notebookHash === "string" && notebookHash === nowHash;
+  const olderEndGameStands = (callSiteKey: string, notebookHash: string | null | undefined, nowHash: string | null | undefined): boolean =>
+    !(ATTACK_KEYS.test(callSiteKey) ? finalWritingAskedAnew : finalAnswerAskedAnew) && typeof notebookHash === "string" && notebookHash === nowHash;
   /** Every recorded writing of an end game: its turn and its seal, nothing of what it says. */
   const writings = input.calls.flatMap((call) => isEndGameWriting(call.callSiteKey, call.attempts.at(-1)?.contractId)
     ? [Object.freeze({ turn: endGameTurnAt(call.callSiteKey), contractHash: hashOf(call) })] : []);
@@ -768,7 +779,7 @@ export function createReplayBook(input: Readonly<{
       if (hash === undefined || hash === request.contractHash) continue;
       const last = call.attempts.at(-1);
       // An ordinary answer's call at the same name keeps the rule above; asked for an end game, one whose instruction cannot be read does not.
-      if (ofEndGame(last?.contractId, request.notebookHash !== undefined) && (!olderEndGameStands(last?.notebookHash, request.notebookHash)
+      if (ofEndGame(last?.contractId, request.notebookHash !== undefined) && (!olderEndGameStands(call.callSiteKey, last?.notebookHash, request.notebookHash)
         || ofEitherWriting(call.callSiteKey, last?.contractId, request.contractHash))) continue;
       const original = originalFingerprintOf(call);
       const replay = original === null ? null : replayOf(call, original);
@@ -914,7 +925,7 @@ export function createReplayBook(input: Readonly<{
       }
       const [call] = pending.splice(found.index, 1);
       if (ANSWER_CALL_KEYS.test(request.callSiteKey)) {
-        if (hashOf(call!) === request.contractHash) finalAnswerAskedAnew = true;
+        if (hashOf(call!) === request.contractHash) finalCallAskedAnew(request.callSiteKey);
         else olderTaken.set(found.replay.accepted.ledgerEntryRef, seatBaseCallSiteKey(request.callSiteKey));
       }
       if (!found.stood) return Object.freeze({ ...found.replay, stood: false, step: null });
@@ -928,13 +939,13 @@ export function createReplayBook(input: Readonly<{
     askedAnew(callSiteKey, providerRef) {
       if (providerRef !== undefined) askedAnewAt.add(askedOf(placeOf(callSiteKey, providerRef), providerRef));
       askedAnew.add(seatBaseCallSiteKey(callSiteKey));
-      if (ANSWER_CALL_KEYS.test(callSiteKey)) finalAnswerAskedAnew = true;
+      if (ANSWER_CALL_KEYS.test(callSiteKey)) finalCallAskedAnew(callSiteKey);
     },
     answeredBy(matches, endGameNow) {
       const counts = (call: RecordedCall): boolean => {
         const last = call.attempts.at(-1);
         return endGameNow === undefined || !ofEndGame(last?.contractId, false) || last?.contractHash === endGameNow.contractHash
-          || (last?.contractHash !== undefined && olderEndGameStands(last.notebookHash, endGameNow.notebookHash)
+          || (last?.contractHash !== undefined && olderEndGameStands(call.callSiteKey, last.notebookHash, endGameNow.notebookHash)
             && !ofEitherWriting(call.callSiteKey, last.contractId, endGameNow.contractHash));
       };
       return Object.freeze([...new Set(pending.filter((call) => matches(call.callSiteKey, call.attempts.at(-1)?.contractId ?? null) && counts(call))

@@ -301,13 +301,14 @@ describe("an answer named by its place stands for its very bytes alone", () => {
 describe("a final answer written under another release stands beside its own notebook alone", () => {
   const [N1, N2] = ["1".repeat(64), "2".repeat(64)] as const;
   const [WRITE, CHECK, ATTACK, UPDATE] = ["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1", "ENDGAME:ATTACK:1", "ANSWER_UPDATE:ANSWER:1"] as const;
+  const [REPAIR, CHECK_AGAIN] = ["COMPOSER:SYNTHESIZER:RETRY:2", "POST_COMPOSE_R9:EVALUATOR:2"] as const;
   /** An end game's call on record. `notebookHash` left out: it was not read. */
   const ofEndGame = (name: string, notebookHash?: string | null, contractHash = OLD, id = "1"): RecordedAttempt =>
     ({ ...answered(name, "a", "old", contractHash, id), contractId: "end-game.write.v1", ...(notebookHash === undefined ? {} : { notebookHash }) });
   const askEndGame = (target: ReplayBook, callSiteKey: string, notebookHash: string | null, fingerprint = "new") =>
     target.take({ callSiteKey, providerRef: "a", fingerprint, contractHash: NEW, notebookHash });
 
-  it.each([WRITE, CHECK, ATTACK, UPDATE])("%s: beside the same notebook it stands, beside another or an unreadable one never", (name) => {
+  it.each([WRITE, CHECK, ATTACK, REPAIR, UPDATE])("%s: beside the same notebook it stands, beside another or an unreadable one never", (name) => {
     expect(askEndGame(book(ofEndGame(name, N1)), name, N1)?.stood).toBe(true);
     expect(askEndGame(book(ofEndGame(name, N1)), name, N2)).toBeNull();
     // Two missing ones are not the same notebook.
@@ -325,6 +326,27 @@ describe("a final answer written under another release stands beside its own not
     const third = book(ofEndGame(CHECK, N1), { ...ofEndGame(WRITE, N1, NEW, "2"), promptFingerprint: "second-copy" });
     expect(askEndGame(third, WRITE, N1, "second-copy")?.stood).toBe(false);
     expect(askEndGame(third, CHECK, N1)).toBeNull();
+  });
+
+  // Final review of stage 2, F Important 3 and Minor 3: what falls away is what may speak of a text that is another one now.
+  it.each([
+    ["the writing", WRITE, []], ["a backup's writing", "COMPOSER:SYNTHESIZER:RETRY:3", []], ["the repair", REPAIR, []],
+    ["the check", CHECK, [ATTACK]], ["a backup's check", `${CHECK}:BACKUP`, [ATTACK]], ["the other attack", "ENDGAME:ATTACK:2", [ATTACK]]
+  ] as const)("%s asked anew, by this copy or by one before it under this seal: an older attack stands while its writing does, no older check or repair ever", (_what, anew, stands) => {
+    const older = [CHECK, ATTACK, REPAIR, CHECK_AGAIN].map((name, at) => ({ ...ofEndGame(name, N1, OLD, String(at + 1)),
+      contractId: name === ATTACK ? "end-game.attack.v1" : name === REPAIR ? "end-game.repair.v1" : "end-game.check.v1" }));
+    const left = (turn: ReplayBook): readonly string[] => older.map((call) => call.callSiteKey)
+      .filter((name) => turn.holds({ callSiteKey: name, providerRef: "a", fingerprint: "new", contractHash: NEW, notebookHash: N1 }));
+    const steering = (turn: ReplayBook): readonly string[] => older.map((call) => call.callSiteKey)
+      .filter((name) => turn.answeredBy((key) => key === name, { contractHash: NEW, notebookHash: N1 }).length > 0);
+    const asked = book(...older);
+    expect(left(asked)).toEqual([CHECK, ATTACK, REPAIR, CHECK_AGAIN]);
+    asked.askedAnew!(anew, "b");
+    expect([left(asked), steering(asked)]).toEqual([stands, stands]);
+    // So in a third copy, which reads the second copy's own answer back.
+    const third = book(...older, { ...answered(anew, "b", "second-copy", NEW, "9"), contractId: "end-game.any.v1", notebookHash: N1 });
+    expect(third.take({ callSiteKey: anew, providerRef: "b", fingerprint: "second-copy", contractHash: NEW, notebookHash: N1 })?.stood).toBe(false);
+    expect([left(third), steering(third)]).toEqual([stands, stands]);
   });
 
   it("two older writings in one turn: a check, an attack or a repair there may be of either, so only a writing stands and only a writing steers", () => {
