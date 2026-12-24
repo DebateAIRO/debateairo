@@ -982,6 +982,62 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     noAiCall();
   });
 
+  it("a paid plan that ends while Start waits for Undo: nothing says that the notice was shown; it stands on the page then, and the next Start says so", async () => {
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    keep(kept);
+    await pickedUp();
+    // As the server does with a Free question that names no notice: held before anything starts.
+    server.createDebate.mockImplementation(async (...sent: unknown[]) => {
+      if (sent[7] === undefined) throw new ContractHttpError("FORBIDDEN", 403, "FREE_PUBLIC_NOTICE_REQUIRED", "FREE_PUBLIC_NOTICE_REQUIRED");
+      return { id: "run-1" };
+    });
+    expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await click(startButton());
+    // The window gets focus while Start can still be undone, and the read names Free.
+    server.roomAnswer = () => Promise.resolve(room({ plan_id: "FREE" }));
+    const reads = server.roomReads;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(server.roomReads).toBeGreaterThan(reads);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await wait(0);
+    vi.useRealTimers();
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")?.textContent).toBe(NEW_DEBATE["newDebate.freePublicNotice"]);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect(server.createDebate.mock.calls[1]![7]).toEqual({ freePublicNotice: true });
+    expect((lane()?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual([...pathPlanToStartPaths(kept.plan)]);
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["at the press"], ["at the send"]] as const)("Start stopped %s for the notice that the debate is public: the keyboard is on the notice", async (stopped) => {
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    if (stopped === "at the press") {
+      const reads = heldReads();
+      await reloaded(kept);
+      startButton().focus();
+      await press(startButton());
+      await reads.answers(room({ plan_id: "FREE" }));
+      expect(server.createDebate).not.toHaveBeenCalled();
+    } else {
+      keep(kept);
+      await pickedUp();
+      server.createDebate.mockRejectedValueOnce(new ContractHttpError("FORBIDDEN", 403, "FREE_PUBLIC_NOTICE_REQUIRED", "FREE_PUBLIC_NOTICE_REQUIRED"));
+      startButton().focus();
+      await press(startButton());
+      expect(server.createDebate).toHaveBeenCalledTimes(1);
+    }
+    const notice = host!.querySelector(".a4StartBar .a4AskPublicNotice");
+    expect(notice).not.toBeNull();
+    expect(document.activeElement).toBe(notice);
+  });
+
   it("a question whose list never came, Start pressed before the room was read once: the saved id and the box for the report go with it", async () => {
     const reads = heldReads();
     await reloaded(keptOf(shapedPlan(), { menu: null, end: "NONE", noneReason: "DEADLINE", lateLists: [] }));
@@ -1020,6 +1076,38 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect(server.createDebate.mock.calls[0]![1]).toMatchObject({ depth: changed === "the depth" ? 1 : 2 });
     expect(lane()!.carryOnToReport).toBe(changed === "the depth" ? true : undefined);
     expect((lane()!.startPaths as { paths: unknown[] }).paths).toHaveLength(5);
+  });
+
+  it("while the plan is checked every path is unticked: that Start sends nothing", async () => {
+    const reads = heldReads();
+    await reloaded();
+    await press(startButton());
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    // The page's own read answers first, and the list is there again.
+    await reads.first(room());
+    for (const key of tickedKeys()) await toggle(key);
+    expect(tickedKeys()).toEqual([]);
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(onStepTwo()).toBe(true);
+  });
+
+  it("while the plan is checked an AI's words for linked paths land: that Start still goes, with the paths the person chose", async () => {
+    const reads = heldReads();
+    await reloaded(keptOf(writingPlan()));
+    await press(startButton());
+    await reads.first(room());
+    await click(document.querySelector<HTMLElement>('[data-pick-act="write"]')!);
+    expect(server.combines).toHaveLength(1);
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    await act(async () => { server.combines[0]!.answer({ source: "AI", title: "Cost and time", question: "What do the plants cost, and by when?", combine_ref: "cmb.sig" }); });
+    await settle();
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await reads.answers(room());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const sent = (lane()!.startPaths as { paths: Array<{ title: string }> }).paths;
+    expect(sent).toHaveLength(writingPlan().paths.length);
+    expect(sent.map((path) => path.title)).toContain("Cost and time");
   });
 
   it("Start pressed after the room could not be read twice, and read at the press, sends the chosen paths", async () => {
