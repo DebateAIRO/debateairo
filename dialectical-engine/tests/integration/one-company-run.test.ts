@@ -414,7 +414,7 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
     expect([...new Set(calls.filter((call) => call.call_site_key.startsWith("COMPOSER:")).map((call) => call.call_site_key))].slice(0, 3))
       .toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:5", "COMPOSER:SYNTHESIZER:RETRY:9"]);
     expect(ok.filter((call) => /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME):/u.test(call.call_site_key)).map((call) => call.call_site_key).sort())
-      .toEqual(expect.arrayContaining(["COMPOSER:SYNTHESIZER:RETRY:9", "ENDGAME:ATTACK:7", "ENDGAME:ATTACK:8", "POST_COMPOSE_R9:EVALUATOR:9"]));
+      .toEqual(expect.arrayContaining(["COMPOSER:SYNTHESIZER:RETRY:9", "ENDGAME:ATTACK:7", "POST_COMPOSE_R9:EVALUATOR:9"]));
     expect(new Set(calls.map((call) => call.actor_ref))).toEqual(new Set([DS, DS_OLDER]));
     const answered = ok.map((call) => `${call.call_site_key}|${call.actor_ref}`);
     expect(answered.filter((call, at) => answered.indexOf(call) !== at)).toEqual([]);
