@@ -29,7 +29,7 @@ import {
 } from "./backup.js";
 import {
   PATH_SETTLES_FRESH_PROSE, PATH_SETTLES_PROSE, PATH_SETTLES_REPLY_ISSUES, objectionLeftOutProblem, objectionsLeftOut, pathSettlesIssues, pathSettlesMembers,
-  pathSettlesTexts, withOneSendBack, type PathSettlesDraft, type PathSettlesIndex, type PathSettlesIssue, type PathSettlesReplyCode
+  pathSettlesTexts, withItemsOfEarlierReply, withOneSendBack, type PathItemPlaces, type PathSettlesDraft, type PathSettlesIndex, type PathSettlesIssue, type PathSettlesReplyCode
 } from "./path-settles.js";
 import { runStoryLoop, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 
@@ -274,9 +274,9 @@ export type PathOutcomeIndex = Readonly<{
   /**
    * A result debate's answer so far: its reply must say what the path settles and what it did not take, checked against these, and its
    * checker may name those members. `direct`: the refs of the points that stand directly on the path against its answer, each to be named by an
-   * item or in not_taken. Absent: today's strict reply and checker (those members are refused).
+   * item or in not_taken; `placesOf`: where a later reply has each item of the earlier one. Absent: today's strict reply and checker (those members are refused).
    */
-  settles?: PathSettlesIndex & Readonly<{ direct: ReadonlySet<string> }>;
+  settles?: PathSettlesIndex & Readonly<{ direct: ReadonlySet<string>; placesOf: PathItemPlaces }>;
   /** The question as asked: a phrase of its own is never taken for talk of how the answer was made (packages/kernel process-talk.ts). */
   questionLine?: string;
 }>;
@@ -519,6 +519,16 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
   }
   /** Who wrote each round's draft: a revision goes to the writer of the draft it revises (the backup, when one wrote it). */
   const draftWriter = new Map<number, string>();
+  /** A later reply of this path with every item of the earlier one it forgot put back, as many as it can hold; the log says which, and which had no room. */
+  const keepingItems = (draft: PathOutcomeDraft, earlier: PathOutcomeDraft, round: number): PathOutcomeDraft => {
+    const settles = call.material.index.settles;
+    const [now, before] = [pathSettlesOfDraft(draft), pathSettlesOfDraft(earlier)];
+    if (settles === undefined || now === null || before === null) return draft;
+    const kept = withItemsOfEarlierReply(now, before, settles.placesOf, (ref) => settles.refs.get(ref));
+    for (const at of kept.putBack) call.log("PATH_OUTCOME_ITEM_PUT_BACK", { round, item: at + 1 });
+    if (kept.noRoom.length > 0) call.log("PATH_OUTCOME_ITEMS_NOT_PUT_BACK", { round, items: kept.noRoom.map((at) => at + 1).join(", ") });
+    return kept.putBack.length === 0 ? draft : Object.freeze({ ...draft, ...kept.draft });
+  };
   const writeOutcome: StoryLoopDependencies<PathOutcomeDraft>["writeStory"] = async ({ round, priorObjection, priorDraft }) => {
     const revision = priorDraft !== null && priorObjection !== null
       ? Object.freeze({ ownDraft: JSON.stringify(priorDraft), problems: priorObjection }) : null;
@@ -541,6 +551,7 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
     /** One write; round 1's first, when it leaves out an objection to the path, is sent back once to the member who wrote it, at the same key. */
     const write = async (writerRef: string) => {
       const first = await writeOnce(writerRef, revision);
+      if (priorDraft !== null) return { ...first, body: keepingItems(first.body, priorDraft, round) };
       const direct = call.material.index.settles?.direct;
       const leftOutOf = (draft: PathOutcomeDraft): readonly string[] => {
         const settles = pathSettlesOfDraft(draft);
@@ -550,11 +561,12 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
       if (leftOut.length === 0) return first;
       let after: number | null = null;
       try {
-        return await withOneSendBack(first, (one) => leftOutOf(one.body).length, async () => {
+        const kept = await withOneSendBack(first, (one) => leftOutOf(one.body).length, async () => {
           const again = await writeOnce(writerRef, { ownDraft: JSON.stringify(first.body), problems: objectionLeftOutProblem(leftOut) });
           after = leftOutOf(again.body).length;
           return again;
         }, call.endsCopy ?? (() => false));
+        return kept === first ? first : { ...kept, body: keepingItems(kept.body, first.body, round) };
       } finally {
         call.log("PATH_OUTCOME_SENT_BACK", { round, before: leftOut.length, after });
       }

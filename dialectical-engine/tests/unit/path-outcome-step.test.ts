@@ -774,7 +774,8 @@ describe("a result debate: the answer so far also says what the path settles, it
       writerBackups: deepseekOf(run.gateway), log: (event, detail) => { logged.push({ event, detail }); }, ...over }), "b1");
     const writer = run.requests.filter(isWriter);
     return { ...run, outcome, writer, calls: writer.length, stored: store.rows.get("b1"),
-      sentBack: logged.filter((entry) => entry.event === "PATH_OUTCOME_SENT_BACK").map((entry) => entry.detail) };
+      sentBack: logged.filter((entry) => entry.event === "PATH_OUTCOME_SENT_BACK").map((entry) => entry.detail),
+      putBack: logged.filter((entry) => /^PATH_OUTCOME_ITEMS?_(?:NOT_)?PUT_BACK$/u.test(entry.event)).map((entry) => entry.detail) };
   }
   /** The draft handed back to its writer, the packet's assistant message, says the path settles exactly this, letter for letter. */
   const draftSaying = (members: Readonly<{ items: unknown; not_taken: unknown; nothing_settled: unknown }>) =>
@@ -848,6 +849,44 @@ describe("a result debate: the answer so far also says what the path settles, it
 
   it("a second reply that is no better, broken or missing never costs the path its first, and never asks a backup writer", async () => {
     const otherSkipping = written({ line: "Another answer.", items: [SALT], not_taken: [], nothing_settled: null });
+  // Final review of stage 2, F Important 1: an AI asked again deals with the steam and forgets the salt.
+  describe("what a later reply forgets of an earlier one is put back by code, as after a dig: disputed, with no other side", () => {
+    const SALT_P1 = { ...SALT, rests_on: ["P1"] };
+    const naming = (items: readonly unknown[], ...refused: unknown[]): string => written({ items, not_taken: refused, nothing_settled: items.length === 0 ? "Nothing the answer can use." : null });
+    const candidateOf = (run: Awaited<ReturnType<typeof outcomeWith>>, at: number) => JSON.parse(fieldsOf(run.requests.filter((request) => !isWriter(request))[at]!.packet).get("answer_so_far")!) as Record<string, unknown>;
+    const settled = (run: Awaited<ReturnType<typeof outcomeWith>>) => [run.outcome.settled, run.outcome.settles!.items.map((one) => [one.item, one.rests_on])];
+
+    it("in the reply it is sent back for: right after the item it followed, resting on what it rested on, and the checker reads it so", async () => {
+      const run = await outcomeWith([naming([BUTTER, SALT_P1]), naming([BUTTER], refusing("P2"))]);
+      expect(run.sentBack).toMatchObject([{ before: 1, after: 0 }]);
+      expect(settled(run)).toEqual(["Butter: 180 g (200 g)\nSalt: 8 g (?)", [["Butter: 180 g", ["n1-1"]], ["Salt: 8 g", ["n1-1"]]]]);
+      expect(run.outcome.settles!.items[1]).toMatchObject({ disputed: true, other: null });
+      expect(run.outcome.settles!.not_taken.map((one) => one.point)).toEqual(["n1-2"]);
+      expect(candidateOf(run, 0).items).toEqual([BUTTER, { ...SALT_P1, disputed: true }]);
+      expect(run.putBack).toEqual([{ runId: RUN, pathId: "b1", round: 1, item: 2 }]);
+      // A reply that settles nothing any more still holds both, and its line that nothing was settled goes.
+      const none = await outcomeWith([naming([BUTTER, SALT]), naming([], refusing("P2"))]);
+      expect([settled(none)[0], none.outcome.settles!.nothing_settled]).toEqual(["Butter: 180 g (200 g)\nSalt: 8 g (?)", null]);
+    }, 20_000);
+
+    it("not what the later reply changed, or gives the reason of; and never on a point the later reply refuses", async () => {
+      const changed = await outcomeWith([naming([BUTTER, SALT]), naming([BUTTER, { ...SALT, item: "Salt: 9 g", rests_on: ["P2"] }])]);
+      expect([settled(changed)[0], changed.putBack]).toEqual(["Butter: 180 g (200 g)\nSalt: 9 g", []]);
+      const refused = await outcomeWith([naming([BUTTER, SALT]), naming([BUTTER], refusing("P2", { what: "Salt: 8 g" }))]);
+      expect([settled(refused)[0], refused.putBack]).toEqual(["Butter: 180 g (200 g)", []]);
+      const point = await outcomeWith([naming([BUTTER, SALT_P1]), naming([{ ...BUTTER, rests_on: [] }], refusing("P2"), refusing("P1"))]);
+      expect(settled(point)[1]).toEqual([["Butter: 180 g", []], ["Salt: 8 g", []]]);
+    }, 20_000);
+
+    it("in the round after the checker's remarks too", async () => {
+      const objection = JSON.stringify({ satisfied: false, problem: "It says the flour too firmly.", part: "items" });
+      const run = await outcomeWith([replyNaming("P2"), naming([SALT], refusing("P2"))], {}, () => objection);
+      expect([run.outcome.state, settled(run)[0]]).toEqual(["READY_WITH_RESERVATION", "Butter: 180 g (200 g)\nSalt: 8 g"]);
+      expect(run.putBack).toEqual([{ runId: RUN, pathId: "b1", round: 2, item: 1 }]);
+      expect(candidateOf(run, 1).items).toEqual([BUTTER, SALT]);
+    }, 20_000);
+  });
+
     const died = new ProviderCallFailedError(new Error("socket hang up"), 3, "FAILED", "ledger:dead");
     const spent = new TypedDomainError("CALL_BUDGET_EXHAUSTED", "path-outcome:b1");
     for (const [second, after] of [[SKIPPING, 1], [otherSkipping, 1], ["This is not an answer so far.", null], [died, null], [spent, null]] as const) {

@@ -124,6 +124,9 @@ type KeptItem = Pick<PathSettlesDraft["items"][number], "item" | "disputed" | "o
 export type EarlierItems = Readonly<{ path: string; items: readonly KeptItem[];
   placesIn: (draft: PathSettlesDraft) => readonly (number | "NOT_TAKEN" | null)[] }>;
 
+/** Where a reply has each of the items an earlier one gave, in their order (`EarlierItems.placesIn`). */
+export type PathItemPlaces = (earlier: readonly Readonly<{ item: string }>[], draft: PathSettlesDraft) => ReturnType<EarlierItems["placesIn"]>;
+
 /** The earlier items (by their place) that a reply neither gives again nor gives the reason of. */
 export function earlierItemsLeftOut(draft: PathSettlesDraft, earlier: EarlierItems): readonly number[] {
   return Object.freeze(earlier.placesIn(draft).flatMap((place, at) => (place === null ? [at] : [])));
@@ -131,22 +134,26 @@ export function earlierItemsLeftOut(draft: PathSettlesDraft, earlier: EarlierIte
 
 /**
  * The reply with the items it left out put back, each right after the earlier item it followed: a path never loses an item because an AI forgot
- * it. A put back item rests on nothing here (what it rested on before is the runner's to give back). They are put back in their order as long as
+ * it. A put back item rests on nothing here (after a dig, what it rested on before is the runner's to give back), or on what `restsOn` gives by its
+ * place, where the earlier reply named its points as this one does. They are put back in their order as long as
  * the whole stays within the limits a path is stored under (`idOf`: each ref's id, which counts there); `noRoom`: the ones that did not fit, by
  * their place. Never a refusal: a rewrite somebody paid for is not lost over it. The same object when nothing was put back.
  */
-export function withEarlierItemsPutBack<D extends PathSettlesDraft>(draft: D, earlier: EarlierItems, idOf: (ref: string) => string | undefined):
+export function withEarlierItemsPutBack<D extends PathSettlesDraft>(draft: D, earlier: EarlierItems, idOf: (ref: string) => string | undefined,
+  restsOn: (at: number) => readonly string[] = () => []):
   Readonly<{ draft: D; putBack: readonly number[]; noRoom: readonly number[] }> {
   const places = earlier.placesIn(draft);
   const wholeWith = (chosen: readonly number[]): D => {
-    const after = new Map<number, KeptItem[]>();
+    const after = new Map<number, PathSettlesDraft["items"][number][]>();
     let last = -1;
     places.forEach((place, at) => {
       if (typeof place === "number") last = place;
-      else if (chosen.includes(at)) after.set(last, [...after.get(last) ?? [], earlier.items[at]!]);
+      else if (chosen.includes(at)) {
+        const { item, disputed, other } = earlier.items[at]!;
+        after.set(last, [...after.get(last) ?? [], { item, rests_on: restsOn(at), disputed, other }]);
+      }
     });
-    const again = (at: number): PathSettlesDraft["items"] =>
-      (after.get(at) ?? []).map((one) => ({ item: one.item, rests_on: [], disputed: one.disputed, other: one.other }));
+    const again = (at: number): PathSettlesDraft["items"] => after.get(at) ?? [];
     return Object.freeze({ ...draft, items: [...again(-1), ...draft.items.flatMap((one, at) => [one, ...again(at)])], nothing_settled: null });
   };
   const fits = (whole: D): boolean => {
@@ -163,6 +170,19 @@ export function withEarlierItemsPutBack<D extends PathSettlesDraft>(draft: D, ea
     else noRoom.push(at);
   });
   return Object.freeze({ ...kept, noRoom });
+}
+
+/**
+ * A later reply of the same writing (sent back for an objection it skipped, or written again on the checker's remarks) with every item of the
+ * `before` it had to keep: what it neither gives again nor gives the reason of is put back as after a dig, disputed with no other side, since
+ * nobody said why it went. It rests on what it rested on, but for a point this reply says it did not take. `placesOf`: the runner's placing.
+ */
+export function withItemsOfEarlierReply<D extends PathSettlesDraft>(draft: D, before: PathSettlesDraft, placesOf: PathItemPlaces, idOf: (ref: string) => string | undefined):
+  ReturnType<typeof withEarlierItemsPutBack<D>> {
+  const refused = new Set(draft.not_taken.map((one) => one.point));
+  const items = before.items.map((one) => (one.disputed ? one : { ...one, disputed: true, other: null }));
+  return withEarlierItemsPutBack(draft, { path: "", items, placesIn: (reply) => placesOf(before.items, reply) }, idOf,
+    (at) => before.items[at]!.rests_on.filter((ref) => !refused.has(ref)));
 }
 
 /** The members as they are stored: each point by its id (`idOf`, each once in an item), and the path a refusal belongs to as `path_id`. */

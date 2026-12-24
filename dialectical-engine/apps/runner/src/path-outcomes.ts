@@ -14,8 +14,9 @@ import {
 import { PATH_REWRITE_POLICY, pathRunInvestigations, type EngineSettings } from "@debateai/register";
 import {
   PATH_OUTCOME_CHECKER_PROSE, PATH_OUTCOME_PROSE, pathOutcomeContractsFor, pathOutcomeOrdinaryRefWordsOf, pathSettlesOf, pathSettlesOfDraft, writePathOutcome,
-  type PathOutcomeDraft, type PathOutcomeIndex, type StoryCheckerBackups
+  type PathOutcomeDraft, type PathOutcomeIndex, type StoryCheckerBackups, type PathItemPlaces
 } from "@debateai/story";
+import { earlierItemsIn } from "./end-game-checks.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { closingRandomBytes } from "./investigation-close.js";
@@ -252,7 +253,8 @@ function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, strin
       // read from the path as given, since a kept point whose own parent was cut also reads "path" above.
       ...(input.result === true ? { questionLine: question.line, settles: Object.freeze({ refs: new Map(kept.map((point) => [refOf.get(point.id)!, point.id] as const)),
         otherPaths: new Set<string>(others.map((other) => other.pathId)),
-        direct: new Set(kept.flatMap((point) => (point.onId === null && point.side === "against" ? [refOf.get(point.id)!] : []))) }) } : {}) }),
+        direct: new Set(kept.flatMap((point) => (point.onId === null && point.side === "against" ? [refOf.get(point.id)!] : []))),
+        placesOf: ((earlier, draft) => earlierItemsIn(earlier, draft, new Set(refOf.values()))) satisfies PathItemPlaces }) } : {}) }),
     pointsKept: kept.length,
     ladderStep: step,
     bodyBytes,
