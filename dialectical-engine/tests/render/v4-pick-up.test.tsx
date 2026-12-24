@@ -640,6 +640,22 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     noAiCall();
   });
 
+  it("Start refused because one question already waits, on a team's own quota: the next Start is still the team's, at the chosen depth", async () => {
+    server.roomAnswer = () => Promise.resolve(room({ plan_id: null, funding: { kind: "INTERNAL", expires_at: "2099-01-01T00:00:00.000Z" } }));
+    const { paths } = await fourTicked();
+    await refusedForWaiting();
+    await focusRead();
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect((lane()?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    for (const call of server.createDebate.mock.calls) {
+      expect(call[1]).toMatchObject({ plan_tier: "premium", depth: 2 });
+      expect(call[7]).toBeUndefined();
+    }
+    noAiCall();
+  });
+
   it("Start refused because one question already waits, and the room cannot be read after it: the ticked paths stay in sight, while it waits and after", async () => {
     const { ticked } = await fourTicked();
     await refusedForWaiting();

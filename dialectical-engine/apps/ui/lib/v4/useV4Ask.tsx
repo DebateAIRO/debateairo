@@ -703,11 +703,15 @@ export function useV4Ask(input: Readonly<{
       if (classifyRequestFailure("DEBATE_CREATE", exc).kind === "ALREADY_WAITING") {
         const fresh = await readAskRoom(contractClient, askRoomQuery());
         const waiting = fresh === null ? waitingRoomOf(exc) : null;
-        // The room built from the refusal names no start step: it keeps the page's, so the ticked paths stay in sight. After a failed read
-        // only a room of before is left, perhaps another depth's: its widths then, never its shares or times.
-        const before = lastRoom.current?.room.start_step;
-        const step = live.current.room?.start_step ?? (before === undefined ? undefined : { lists: before.lists, widths: before.widths });
-        const shown = waiting === null || step === undefined ? fresh ?? waiting : { ...waiting, start_step: step };
+        // The room built from the refusal names neither a start step nor whose quota it is: it keeps the page's, so the ticked paths stay in
+        // sight and a team's debate stays the team's. After a failed read only a room of before is left, perhaps another depth's: its
+        // widths then, never its shares or times.
+        const held = live.current.room ?? lastRoom.current?.room ?? null;
+        const before = held?.start_step;
+        const step = live.current.room !== null || before === undefined ? before : { lists: before.lists, widths: before.widths };
+        const built: AskRoom | null = waiting === null || held === null || !("funding" in held) ? waiting
+          : { ...waiting, plan_id: null, scope: null, funding: held.funding };
+        const shown = built === null || step === undefined ? fresh ?? built : { ...built, start_step: step };
         setRoom(shown);
         // For a dig the server's own code is reason enough, whatever the room read a moment later says: a public page has no room notice to
         // say it, and on the owner's map this sentence names the same reason as the notice.
