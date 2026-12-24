@@ -31,7 +31,7 @@ type ReadGate = (gate: string) => Promise<ReturnType<typeof gateStateFor>>;
 let gates: ReturnType<typeof realGates>;
 afterEach(() => { gates?.close(); });
 
-/** `faster`: how many of the rule's seconds pass in one of ours. `newsAfter`: how long the runner hears later of what its gate counted. */
+/** `faster`: how many of the rule's seconds pass in one of ours; the settling second is always a real one, so under 50 the rule's minute outlasts it. `newsAfter`: how long the runner hears later of what its gate counted. */
 function world(over: { down?: boolean; faster?: number; readGate?: ReadGate; newsAfter?: number; sleep?: (ms: number) => Promise<void> } = {}) {
   gates = realGates();
   const faster = over.faster ?? 1;
@@ -67,14 +67,14 @@ function world(over: { down?: boolean; faster?: number; readGate?: ReadGate; new
 it("which calls are checks: everything that grades, checks or rescues words, first asked or as a backup; nothing that writes, reads or searches", () => {
   const story = (callSiteKey: string) => isCheckingCall({ callSiteKey, lane: "story" });
   const plain = (callSiteKey: string) => isCheckingCall({ callSiteKey });
-  for (const key of ["JUDGE:review:n1", "JUDGE:review:n1:seat:runnerUp", "PANEL:n1:m1", "MAP:check", "PATH_OUTCOME:CHECKER:1:1", "POST_COMPOSE_R9:EVALUATOR:1",
+  for (const key of ["JUDGE:review:n1", "JUDGE:review:n1:seat:runnerUp", "PANEL:n1:m1", "MAP:check", "VERDICT:judge:1", "VERDICT:investigate:1", "PATH_OUTCOME:CHECKER:1:1", "POST_COMPOSE_R9:EVALUATOR:1",
     `${STRUCTURE_REPAIR_CALL_SITE_PREFIX}JUDGE`]) expect(plain(key), key).toBe(true);
   for (const key of ["STORY:CHECKER:1", "PATH_REWRITE:CHECKER:1", "PATH_CLIMB:CHECKER:1", "INVESTIGATION_REPORT:ANSWER_CHECK:1", "INVESTIGATION_REPORT:STORY_CHECK:1",
-    "ANSWER_UPDATE:ANSWER_CHECK:1", "CONTRIBUTION_CHECK:CHECKER:1"]) expect(story(key), key).toBe(true);
+    "ANSWER_UPDATE:ANSWER_CHECK:1", "PUBLIC_REPORT:ANSWER_CHECK:1", "PUBLIC_REPORT:STORY_CHECK:2", "CONTRIBUTION_CHECK:CHECKER:1"]) expect(story(key), key).toBe(true);
   for (const key of ["JUDGE", "JUDGE:0", "MAP:angles", "MAP:choose", "PATH_OUTCOME:WRITER:1:1", "POST_COMPOSE_R9:SYNTHESIZER:1", "WEB:plan", "WEB:read1:0:0", "START:fit"]) {
     expect(plain(key), key).toBe(false);
   }
-  for (const key of ["STORY:STORYTELLER:1", "PATH_REWRITE:WRITER:1", "PATH_REWRITE:SUGGEST:1", "INVESTIGATION_REPORT:STORY:1", "INVESTIGATION_REPORT:ANSWER:1",
+  for (const key of ["STORY:STORYTELLER:1", "PATH_REWRITE:WRITER:1", "PATH_REWRITE:SUGGEST:1", "PUBLIC_REPORT:ANSWER:1", "PUBLIC_REPORT:STORY:1", "STORY:CHARTS:1", "INVESTIGATION_REPORT:STORY:1", "INVESTIGATION_REPORT:ANSWER:1",
     "INVESTIGATION_REPORT:GRAPHIC:1"]) expect(story(key), key).toBe(false);
 });
 
@@ -142,7 +142,7 @@ describe("a company that cannot be reached", () => {
   }, 20_000);
 
   it("an AI in good standing behind the same gate goes on checking beside one that is away, which is asked again later each time", async () => {
-    const { ask, beside, sent, lost, most } = world({ down: true, faster: 60 });
+    const { ask, beside, sent, lost, most } = world({ down: true, faster: 15 });
     const ends: string[] = [];
     for (let round = 0; round < 6; round += 1) {
       const [away, here] = await Promise.all([Promise.all([ask(), ask()]), Promise.all([ask(CHECK, beside), ask(CHECK, beside)])]);
@@ -152,6 +152,24 @@ describe("a company that cannot be reached", () => {
     // The first two tries come within minutes; from then on it is five minutes, then fifteen.
     expect(ends.slice(4)).toContain("NOT_SENT");
     expect([lost() <= 5, most(), sent.length - lost()]).toEqual([true, 1, 12]);
+  }, 180_000);
+
+  it("while another AI behind its gate is in good standing and the gate counts one, an AI that is away gets no second try", async () => {
+    const { ask, beside, sent, most } = world({ down: true, faster: 15 });
+    expect(await ask(CHECK, beside)).toBe("ANSWERED");
+    expect(await ask()).toBe("NOT_REACHED");
+    expect([sent.length, most()]).toEqual([2, 1]);
+  }, 60_000);
+
+  it("a check of an AI in good standing that meets a count of two waits, and leaves once an answered call that writes brought it back", async () => {
+    const { ask, beside, sent } = world({ down: true, faster: 15 });
+    expect(await ask()).toBe("NOT_REACHED");
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 2 });
+    const held = ask(CHECK, beside);
+    await settled();
+    expect(sent.length).toBe(2);
+    expect(await ask(WRITING, beside)).toBe("ANSWERED");
+    expect([await held, sent.length]).toEqual(["ANSWERED", 4]);
   }, 60_000);
 
   it("two companies behind one gate are away at once: never a fifth in a row", async () => {

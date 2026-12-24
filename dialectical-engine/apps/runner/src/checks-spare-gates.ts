@@ -20,7 +20,7 @@
  * back. They only tell what they met. So does a check that a one-company debate holds back by its own stricter rule (own-company-checks.ts,
  * other-company-checkers.ts): it comes marked as such.
  */
-import { STRUCTURE_REPAIR_CALL_SITE_PREFIX } from "@debateai/kernel";
+import { MAP_CHECK_CALL_SITE_KEY, STRUCTURE_REPAIR_CALL_SITE_PREFIX, reportFamilyCallOf } from "@debateai/kernel";
 import {
   GATE_COUNT, ProviderContentUnacceptedError, previewThinkingStepOf, providerCallGateUnsent,
   type PreviewThinkingStep, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
@@ -42,7 +42,9 @@ const CHECKING_STEPS: ReadonlySet<PreviewThinkingStep> = new Set<PreviewThinking
 /** Whether a call checks or rescues somebody's words, by its call site. */
 export function isCheckingCall(request: Readonly<{ callSiteKey: string; lane?: string }>): boolean {
   // The check of a map's answers has the level of the opening, not a step of its own.
-  if (request.callSiteKey === "MAP:check") return true;
+  if (request.callSiteKey === MAP_CHECK_CALL_SITE_KEY) return true;
+  // The checks of a public debate's report have no step either.
+  if (reportFamilyCallOf(request.callSiteKey, request.lane)?.site === "CHECKER") return true;
   const step = previewThinkingStepOf(request);
   return step !== null && CHECKING_STEPS.has(step);
 }

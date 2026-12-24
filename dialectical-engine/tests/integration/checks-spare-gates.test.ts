@@ -108,6 +108,11 @@ it("the rule for which calls are checks agrees with what the scripted vendors we
   const checks = run.calls.filter((call) => isCheckingCall({ callSiteKey: call.call_site_key, ...(/^STORY:/u.test(call.call_site_key) ? { lane: "story" } : {}) })).length;
   expect(checks).toBeGreaterThan(10);
   expect(seen.asked.filter((call) => CHECKS.test(call.kind)).length).toBe(checks);
+  gates.close();
+  // With every company there the rule changes nothing: the same calls by the same AIs as without it.
+  const without = await debateOf("kinds", { before: counting(() => false).before });
+  const calls = (one: Run) => one.calls.map((call) => `${call.call_site_key.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gu, "id")} ${String(call.actor_ref)} ${call.outcome}`).sort();
+  expect(calls(run)).toEqual(calls(without));
 }, 900_000);
 
 describe("checks that cannot reach their company", () => {
