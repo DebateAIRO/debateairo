@@ -367,6 +367,37 @@ describe("the cards of a path as the ticked list", () => {
     expect(combines).toHaveLength(1);
   });
 
+  it("two joined paths an AI wrote, and the first one's cards unticked: the second still goes with the AI's sign, though its cards' numbers moved", async () => {
+    await mountV2([LAND, COST, BATTERIES, LULLS]);
+    await tick(LAND_TEXT, COST_TEXT, BATTERIES.text, LULLS.text);
+    await link(LAND_TEXT, COST_TEXT);
+    await click(act1("write"));
+    await answerCombine(0);
+    await link(BATTERIES.text, LULLS.text);
+    await click(act1("write", rowOf(BATTERIES.text).closest<HTMLElement>("[data-pick-group]")!));
+    await answerCombine(1, { source: "AI", title: "Second", question: "Second joined?", combine_ref: "second.sign" });
+    expect(combines[1]!.input.members.map((member) => member.pick_no)).toEqual([3, 4]);
+    await click(box(LAND_TEXT));
+    await click(box(COST_TEXT));
+    expect(band().textContent).toContain(CATALOG["v4.pick.byAi"]!);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(sentOf(0).paths).toEqual([{ title: "Second", question: "Second joined?", members: [{ pick_no: 1 }, { pick_no: 2 }], combine_ref: "second.sign" }]);
+    expect(combines).toHaveLength(2);
+  });
+
+  it("joined words the person wrote are asked about before the page is left; an AI's own are not", async () => {
+    const asks = (): boolean => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    await mountV2([LAND, COST]);
+    await tick(LAND_TEXT, COST_TEXT);
+    await link(LAND_TEXT, COST_TEXT);
+    await click(act1("write"));
+    await answerCombine(0);
+    expect(asks()).toBe(false);
+    await typeInto(field("QUESTION"), "My own joined question?");
+    expect(asks()).toBe(true);
+  });
+
   it("digs of two places on their way: each starts under the id its own joined path was asked with, never the other's", async () => {
     await mountV2([LAND, COST]);
     await tick(LAND_TEXT, COST_TEXT);

@@ -15,17 +15,16 @@ vi.mock("@/lib/contractClient", () => ({ contractClient: { startPathCombine: (in
 
 /*
  * A dig's ticked list through random runs of what a person can do (tick, link, take apart, write, type, change a card's wording, tick on
- * the map, add a view, Clear and its Undo, press the dig and undo it), against a stand-in AI that signs its words for the very card
- * numbers it was asked with, as the server does. What must always hold: what is sent is what the list shows; an AI is asked only by a
- * press or at the send, never twice for the same cards once it answered; its signature is sent only where it still stands; the person's
- * words are never replaced.
+ * the map, add a view, Clear and its Undo, press the dig and undo it), against a stand-in AI that signs its words for the texts of the
+ * cards it was asked with, as the server does. What must always hold: what is sent is what the list shows; an AI is asked only by a
+ * press or at the send, never twice for the same cards once it answered; its words always go with its signature, and the signature stands
+ * for the cards sent; the person's words are never replaced.
  */
 
 const PATH = { id: "b1", line: "Path one", open: [], points: [] } as unknown as V4Path;
 const sug = (n: number): DigSuggestion => ({ suggestion_id: `s${n}`, kind: "UNDOCUMENTED", side: null, text: `Question ${n}?`, places: ["path:b1"], points: [`n${Math.floor(n / 2)}`] });
 const OFFERED: readonly V4DigPick[] = Array.from({ length: 10 }, (_, n) => suggestionPick("b1", sug(n)));
-const signed = (members: readonly Readonly<{ pick_no?: number | null | undefined; question: string }>[]): string =>
-  members.map((member) => `${String(member.pick_no)}=${member.question}`).join("&");
+const signed = (members: readonly Readonly<{ question: string }>[]): string => members.map((member) => member.question).sort().join("&");
 const asked = (members: readonly Readonly<{ question: string }>[]): string => members.map((member) => member.question).join("&");
 
 let calls: { input: StartCombineRequest; settle(answer: StartCombineResponse | null): void; done: boolean }[] = [];
@@ -84,7 +83,7 @@ function checkSent(target: DigTarget, paths: StartPaths, rows: ReturnType<typeof
   expect([...numbers].sort((a, b) => a - b)).toEqual(texts.map((_text, at) => at + 1));
   paths.paths.forEach((path, at) => {
     const row = rows[at]!;
-    const members = path.members.map((member) => ({ pick_no: (member as { pick_no: number }).pick_no, question: texts[(member as { pick_no: number }).pick_no - 1]! }));
+    const members = path.members.map((member) => ({ question: texts[(member as { pick_no: number }).pick_no - 1]! }));
     expect(members.map((member) => member.question)).toEqual(row.path.viewpoints.map((viewpoint) => viewpoint.question));
     if (path.combine_ref !== undefined) expect(path.combine_ref).toBe(signed(members));
   });
@@ -180,6 +179,7 @@ async function run(seed: number, tier: V4PlanTier): Promise<Readonly<{ starts: n
       const row = pressed[at]!;
       if (row.path.wording === "PERSON" || row.path.wording === "AI") expect([path.title, path.question]).toEqual([row.path.title, row.path.question]);
       if (row.kind === "LINKED" && path.question.startsWith("All of")) path.combine_ref === undefined ? withoutRef += 1 : withRef += 1;
+      if (row.kind === "LINKED" && row.path.wording === "COMBINED") expect(path.combine_ref).toBeDefined();
       if (row.path.wording === "PERSON" && row.kind === "LINKED") expect(path.combine_ref).toBeUndefined();
     });
     // The very same dig sent again (with one company): the same words, and nobody is asked again.
@@ -217,6 +217,7 @@ describe("a dig's ticked cards through random runs", () => {
     console.info(`${tier}: ${starts} digs sent, ${withRef} joined paths with the AI's signature, ${withoutRef} without it`);
     expect(starts).toBeGreaterThan(100);
     expect(withRef).toBeGreaterThan(20);
+    expect(withoutRef).toBe(0);
   }, 240_000);
 
   it("a page that comes back with its ticks alone has asked nobody, and its cards are ticked and not linked", async () => {

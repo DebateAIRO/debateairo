@@ -5,7 +5,7 @@ import type { StartCombineRequest, StartCombineResponse, StartPaths } from "@deb
 import { contractClient } from "@/lib/contractClient";
 import { asServersKnowIt, digBoxId, digPicksKey, saying } from "./beforeStartId.js";
 import {
-  cardPicksOf, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, numbersHold, type CardNumbers, type DigCardRefusal, type DigPathToWrite
+  cardPicksOf, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, type CardNumbers, type DigCardRefusal, type DigPathToWrite
 } from "./digCardPlan.js";
 import { digPathsMax } from "./digPathPlan.js";
 import {
@@ -282,8 +282,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
         if (one === undefined) return path;
         const answer = answers[place] ?? null;
         if (answer === null) return one.own === null ? path : { ...path, title: one.own.title, question: one.own.question };
-        const named = { ...path, title: answer.title, question: answer.question };
-        return numbersHold(one.path, one.numbers, given.current.get(one.members)) ? { ...named, combine_ref: answer.combineRef } : named;
+        return { ...path, title: answer.title, question: answer.question, combine_ref: answer.combineRef };
       })
     }));
     settledOf.current.set(paths, all);
