@@ -10,7 +10,7 @@ import {
   providerRegister,
   SUPPORT_PROVIDER
 } from "../../apps/ui/lib/legal/pages.js";
-import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, whatTheCheckReads } from "../support/legalText.js";
+import { APPROVED_EN, approvedPlaces, cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, type ApprovedPlaces } from "../support/legalText.js";
 
 /**
  * What the Privacy Policy says happens when you press Next, and about the questions not started yet: one AI reads the
@@ -39,29 +39,6 @@ const SAVED_ROW =
 /** English: section 7's row. */
 const SAVED_RETENTION_ROW =
   "| Questions not started yet | No time limit: until you press Start, delete it on the ask page or close your account | At Start the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
-
-/**
- * What the page says about who reads a question before it starts, as the owner approved it in English and Romanian on
- * 24 December 2026: on Next and the paths (the last two also name joining paths and adding one of your own), and in
- * section 5 what the check that decides whether a debate may start is sent. The other 33 languages show the approved
- * English in these places until they are translated: a true English line rather than an untrue translated one. Everything around them stays in the page's language.
- */
-type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate" | "whatTheCheckReads", string>>;
-const APPROVED_EN: ApprovedPlaces = {
-  firstTwoSentences: "When you press Next, one AI reads your question to ask what you mean. When you ask for the paths, several AIs, usually from several companies, read your question and your answers to suggest what to look into, even if you never start.",
-  tenMinutes: "and our server also holds the AIs' reading in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.",
-  whoReads: "You, and the AIs that read your question when you press Next, when you ask for the paths, and when you join paths or add one of your own",
-  callsBeforeADebate: "(when you press Next, when you ask for the paths, when you join paths or add one of your own, and when you have a report written on a public debate)",
-  whatTheCheckReads: whatTheCheckReads("en")
-};
-const APPROVED_RO: ApprovedPlaces = {
-  firstTwoSentences: "Când apăsați „Mai departe”, o IA vă citește întrebarea ca să vă întrebe la ce vă referiți. Când cereți căile, mai multe IA, de obicei de la mai multe companii, vă citesc întrebarea și răspunsurile pentru a sugera ce merită cercetat, chiar dacă nu porniți niciodată dezbaterea.",
-  tenMinutes: "iar serverul nostru păstrează și citirea făcută de IA în memorie timp de 10 minute, astfel încât, dacă cereți din nou cu aceleași cuvinte și aceleași răspunsuri, nu mai este întrebată nicio IA.",
-  whoReads: "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe”, când cereți căile și când combinați căi sau adăugați propria cale",
-  callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile, când combinați căi sau adăugați propria cale și când cereți scrierea unui raport despre o dezbatere publică)",
-  whatTheCheckReads: whatTheCheckReads("ro")
-};
-const approvedPlaces = (code: string): ApprovedPlaces => (code === "ro" ? APPROVED_RO : APPROVED_EN);
 
 /** Each language's words for "after a site update": the tab sentence once said them, and no line may say them now. */
 const SITE_UPDATE_CLAUSE: Readonly<Record<string, string>> = {

@@ -27,6 +27,7 @@ import {
 import { CONTENT_FOLLOW_UP_SENTENCES, decodeModelJson, schemaFailureLocator } from "@debateai/providers";
 import { STORY_BODY_PROSE, STORY_CHECKER_PROSE } from "@debateai/story";
 import { COMPOSED_PROSE, EVALUATOR_PROSE } from "../../apps/runner/src/index.js";
+import { inItsOwnLanguage } from "../../tools/question-language-tune/english-places.js";
 
 /**
  * REPLY LANGUAGE (2026-10-12). In two preview practice debates on an English question, MiMo-V2.6-Pro answered 10 of
@@ -176,13 +177,13 @@ describe("the real practice replies", () => {
   });
 });
 
-/** Every paragraph of a locale's translated Terms and Privacy Policy, drafting notes ("[...]") left out. */
+/** Every paragraph of a locale's translated Terms and Privacy Policy, drafting notes ("[...]") and the approved English places (ENGLISH_PLACES) left out. */
 function legalParagraphs(locale: string): string[] {
   const files = locale === "en"
     ? ["../../apps/ui/lib/termsOfService.ts", "../../apps/ui/lib/privacyPolicy.ts"]
     : [`../../apps/ui/lib/legal/${locale}/termsOfService.ts`, `../../apps/ui/lib/legal/${locale}/privacyPolicy.ts`];
   return files.flatMap((file) => [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/text: "((?:[^"\\]|\\.)*)"/gu)]
-    .map((match) => JSON.parse(`"${match[1]!}"`) as string)
+    .map((match) => inItsOwnLanguage(locale, JSON.parse(`"${match[1]!}"`) as string))
     .filter((text) => text.length >= 120 && !text.startsWith("[")));
 }
 const LOCALES = ["en", ...readdirSync(new URL("../../apps/ui/lib/legal/", import.meta.url), { withFileTypes: true })

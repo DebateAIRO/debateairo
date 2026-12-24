@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { ENGLISH_PLACES } from "../../tools/question-language-tune/english-places.js";
 
 /**
  * How the legal tests read the Terms of Service and the Privacy Policy: as they are now, straight from
@@ -83,8 +84,32 @@ export const cells = (row: string): string[] => row.split("|").slice(1, -1).map(
 
 /**
  * What the page says the check before a debate starts is sent, as the owner approved it in English and Romanian on
- * 24 December 2026; the other languages show the approved English. The one copy the tests read.
+ * 24 December 2026; the other languages show the approved English, whose
+ * one copy is ENGLISH_PLACES (tools/question-language-tune/english-places.ts).
  */
-const WHAT_THE_CHECK_READS_EN = "we send the question and the text that goes with it — your answers and the answers we assumed for you, each with the question it answers, any paths or points you wrote or changed, any short note our AI wrote about what the result should contain or about the dig, and, for a dig, the question of the debate it digs into and the text it looks into — with nothing that identifies you or your account.";
 const WHAT_THE_CHECK_READS_RO = "trimitem întrebarea și textul care o însoțește — răspunsurile dumneavoastră și răspunsurile pe care le-am presupus pentru dumneavoastră, fiecare împreună cu întrebarea la care răspunde, orice căi sau puncte pe care le-ați scris sau le-ați modificat, orice notă scurtă scrisă de modelul nostru de IA despre ce trebuie să conțină rezultatul sau despre aprofundare și, pentru o aprofundare, întrebarea dezbaterii pe care o aprofundează și textul pe care îl cercetează — fără nimic care să vă identifice pe dumneavoastră sau contul dumneavoastră.";
-export const whatTheCheckReads = (code: string): string => (code === "ro" ? WHAT_THE_CHECK_READS_RO : WHAT_THE_CHECK_READS_EN);
+export const whatTheCheckReads = (code: string): string => (code === "ro" ? WHAT_THE_CHECK_READS_RO : ENGLISH_PLACES.PRIVACY.whatTheCheckReads);
+
+/**
+ * What the page says about who reads a question before it starts, as the owner approved it in English and Romanian on
+ * 24 December 2026: on Next and the paths (the last two also name joining paths and adding one of your own), and in
+ * section 5 what the check that decides whether a debate may start is sent. The other 33 languages show the approved
+ * English in these places until they are translated: a true English line rather than an untrue translated one. Everything around them stays in the page's language.
+ */
+export type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate" | "whatTheCheckReads", string>>;
+export const APPROVED_EN: ApprovedPlaces = ENGLISH_PLACES.PRIVACY;
+const APPROVED_RO: ApprovedPlaces = {
+  firstTwoSentences: "Când apăsați „Mai departe”, o IA vă citește întrebarea ca să vă întrebe la ce vă referiți. Când cereți căile, mai multe IA, de obicei de la mai multe companii, vă citesc întrebarea și răspunsurile pentru a sugera ce merită cercetat, chiar dacă nu porniți niciodată dezbaterea.",
+  tenMinutes: "iar serverul nostru păstrează și citirea făcută de IA în memorie timp de 10 minute, astfel încât, dacă cereți din nou cu aceleași cuvinte și aceleași răspunsuri, nu mai este întrebată nicio IA.",
+  whoReads: "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe”, când cereți căile și când combinați căi sau adăugați propria cale",
+  callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile, când combinați căi sau adăugați propria cale și când cereți scrierea unui raport despre o dezbatere publică)",
+  whatTheCheckReads: whatTheCheckReads("ro")
+};
+export const approvedPlaces = (code: string): ApprovedPlaces => (code === "ro" ? APPROVED_RO : APPROVED_EN);
+
+/**
+ * The Terms, section 9: the one case in which a dig may go public without a check. Approved in English and Romanian on
+ * 24 December 2026; the other languages show the approved English.
+ */
+const ONE_CASE_MAY_HAVE_NO_CHECK_RO = "Într-un singur caz se poate să nu existe verificare: o aprofundare în care nu ați scris nimic de la dumneavoastră și care nu a citit nicio pagină web.";
+export const oneCaseMayHaveNoCheck = (code: string): string => (code === "ro" ? ONE_CASE_MAY_HAVE_NO_CHECK_RO : ENGLISH_PLACES.TERMS.oneCaseMayHaveNoCheck);
