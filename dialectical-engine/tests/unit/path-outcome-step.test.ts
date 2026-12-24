@@ -18,7 +18,7 @@ import {
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type TokenCounter
 } from "@debateai/providers";
 import {
-  PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_WRITER_V2_CONTRACT_ID, writePathOutcome
+  PATH_OUTCOME_CHECKER_CONTRACT_ID, PATH_OUTCOME_REPLY_ISSUES, PATH_OUTCOME_WRITER_V2_CONTRACT_ID, withOneSendBack, writePathOutcome
 } from "@debateai/story";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { endsThisCopy } from "../../apps/runner/src/engine-judging.js";
@@ -776,6 +776,11 @@ describe("a result debate: the answer so far also says what the path settles, it
     return { ...run, outcome, writer, calls: writer.length, stored: store.rows.get("b1"),
       sentBack: logged.filter((entry) => entry.event === "PATH_OUTCOME_SENT_BACK").map((entry) => entry.detail) };
   }
+  /** What the draft handed back to its writer, the packet's assistant message, says the path settles. */
+  const membersSentBack = (request: ProviderCallRequest) => {
+    const { items, not_taken, nothing_settled } = JSON.parse(request.packet.messages[2]!.content) as Record<string, unknown>;
+    return { items, not_taken, nothing_settled };
+  };
   const codesOf = (read: Readonly<{ parseStatus: string; parseError?: string | null }>): readonly string[] =>
     read.parseStatus === "PARSED" ? [] : (JSON.parse(read.parseError!) as { message: string }[]).map((issue) => issue.message);
 
@@ -791,6 +796,14 @@ describe("a result debate: the answer so far also says what the path settles, it
     const candidate = JSON.parse(fieldsOf(run.requests[1]!.packet).get("answer_so_far")!) as Record<string, unknown>;
     expect(Object.keys(candidate)).toEqual(["line", "summary", "items", "not_taken", "nothing_settled", "fate", "what_changed", "view"]);
     expect(candidate).toMatchObject({ items: [BUTTER, SALT], not_taken: [refusing("P2")], nothing_settled: null });
+  });
+
+  it("a reply in today's form, without the members, is asked again; refused twice with no backup writer, FAILED is stored", async () => {
+    const never = team(() => written());
+    const store = memoryStore();
+    expect(await runPathOutcomeFor(jobOf({ gateway: never.gateway, store: store.store, result: true }), "b1")).toEqual(FAILED);
+    expect(never.sent.map((one) => one.key)).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:WRITER:1:1"]);
+    expect(store.rows.get("b1")).toEqual(FAILED);
   });
 
   it("nothing settled: the one line is the path's text", async () => {
@@ -825,6 +838,8 @@ describe("a result debate: the answer so far also says what the path settles, it
     const sent = better.writer[1]!.packet.messages;
     expect(sent.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
     expect(sent.slice(0, 2)).toEqual(better.writer[0]!.packet.messages);
+    // The member reads its own draft again, with what it said the path settles.
+    expect(membersSentBack(better.writer[1]!)).toEqual({ items: [BUTTER, SALT], not_taken: [], nothing_settled: null });
     expect(sent[3]!.content).toContain(L23.replace("{refs}", "P2"));
     expect(better.outcome).toMatchObject({ state: "READY", settles: settlesNaming("n1-2") });
     expect(better.sentBack).toEqual([{ runId: RUN, pathId: "b1", round: 1, before: 1, after: 0 }]);
@@ -865,12 +880,13 @@ describe("a result debate: the answer so far also says what the path settles, it
     const run = await outcomeWith([replyNaming("P2"), SKIPPING], {}, () => objection);
     expect(run.requests.map((request) => request.callSiteKey)).toEqual([
       "PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:2", "PATH_OUTCOME:CHECKER:1:2"]);
+    expect(membersSentBack(run.writer[1]!)).toEqual({ items: [BUTTER, SALT], not_taken: [refusing("P2")], nothing_settled: null });
     expect(run.writer[1]!.packet.messages[3]!.content).toContain("It drops the sugar amount the opening gave.");
     expect(run.outcome).toMatchObject({ state: "READY_WITH_RESERVATION", settles: settlesNaming() });
     expect(run.sentBack).toEqual([]);
   });
 
-  it("a stop that ends this copy while the reply is sent back goes on: nothing is stored", async () => {
+  it("a stop that ends this copy while the reply is sent back goes on: no check is asked, nothing is stored", async () => {
     for (const code of ["RUNNER_CLAIM_LOST", "RUNNER_RETIRING", "RUN_MONTH_PAUSED"]) {
       let writes = 0;
       const run = team(() => { if ((writes += 1) === 2) throw new TypedDomainError(code, "stopped"); return SKIPPING; });
@@ -878,8 +894,29 @@ describe("a result debate: the answer so far also says what the path settles, it
       const copy = pathCopyStops(run.gateway, store.store, endsThisCopy);
       await expect(runPathOutcomeFor(jobOf({ gateway: copy.gateway, store: copy.store, result: true }), "b1")).rejects.toMatchObject({ code });
       expect(store.rows.size).toBe(0);
-      expect(run.requests.filter(isWriter)).toHaveLength(2);
+      // The store would refuse the write after such a stop in any case: what shows that the stop went on is that nobody was asked after it.
+      expect(run.requests.map((request) => request.callSiteKey), code).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:WRITER:1:1"]);
     }
+  });
+
+  it("withOneSendBack: the first when nothing is left out; the second only when it leaves out fewer; an error keeps the first, a stop goes on", async () => {
+    const stop = new Error("this copy must stop");
+    const asked: string[] = [];
+    const sentBack = (first: string, again: string | Error) => withOneSendBack(first, (draft) => draft.length, async () => {
+      asked.push(first);
+      if (again instanceof Error) throw again;
+      return again;
+    }, (error) => error === stop);
+    expect(await sentBack("", "never asked")).toBe("");
+    expect(asked).toEqual([]);
+    expect(await sentBack("ab", "c")).toBe("c");
+    expect(await sentBack("ab", "")).toBe("");
+    expect(await sentBack("ab", "cd")).toBe("ab");
+    expect(await sentBack("ab", "cde")).toBe("ab");
+    expect(await sentBack("ab", new Error("no answer"))).toBe("ab");
+    expect(asked).toHaveLength(5);
+    await expect(sentBack("ab", stop)).rejects.toBe(stop);
+    expect(asked).toHaveLength(6);
   });
 
   it("each way the members can be wrong is refused under its own code and told in its own sentence; a judgement path keeps today's", async () => {
@@ -992,6 +1029,7 @@ describe("a result debate: the answer so far also says what the path settles, it
     const problem = JSON.stringify({ satisfied: false, problem: long("The items drop the second berth the opening gave.", 3900), part: "items" });
     const run = await outcomeWith([JSON.stringify(big)], { paths: [against], readingLevel: "plain" }, () => problem);
     expect(run.outcome.state).toBe("READY_WITH_RESERVATION");
+    expect(run.outcome.settled).toBe(big.items.map((one) => one.item).join("\n"));
     expect(run.sent.map((one) => one.key)).toEqual(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:2", "PATH_OUTCOME:CHECKER:1:2"]);
     for (const one of run.sent) expect(pathRewriteBodyBytes(one.packet), one.key).toBeLessThanOrEqual(LINE);
   });

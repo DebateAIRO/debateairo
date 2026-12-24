@@ -282,6 +282,8 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       return JSON.stringify({ line: prose.outcomeLine, summary: prose.outcomeSummary, fate: "HELD_UP",
         what_changed: [{ text: prose.outcomeChanged, rests_on: ref === undefined ? [] : [ref] }],
         view: list<string>("own_words").length > 0 ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.outcomeView } : null,
+        // Stage 1's result writer (path.outcome.result.v1) says what the path settles as one text.
+        ...(contractId === "path.outcome.result.v1" ? { settled: prose.outcomeSettled } : {}),
         // A result debate's writer (path.outcome.end-game.v1) also says what the path settles, and why it took none of the objections that stand
         // directly on the path; today's strict form has no such members.
         ...(contractId === "path.outcome.end-game.v1" ? { ...settlesOfLines(prose.outcomeSettled.split("\n")),

@@ -318,6 +318,15 @@ describe("the stand-in's default replies pass the code's own readers", () => {
     });
   }
 
+  // The end game, stage 2: stage 1's result writer is asked by no new debate; the stand-in still answers it in its own form, with one text.
+  it("path.outcome.result.v1: today's reply with settled beside it; no other writer's reply has that member", () => {
+    const replyTo = (id: string) => JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chatOf(contractOf(id), builtFields(OUTCOME_MATERIAL.fields)), "en")) as Record<string, unknown>;
+    const today = replyTo("path.outcome.v1");
+    expect(replyTo("path.outcome.result.v1")).toEqual({ ...today, settled: expect.stringMatching(/\S/u) });
+    expect(today).not.toHaveProperty("settled");
+    expect(replyTo("path.outcome.end-game.v1")).not.toHaveProperty("settled");
+  });
+
   // V4 start step (Task 52): not vacuous: the path rows read the reply's language, so the English reply to a Romanian question is refused.
   it.each(["PATH_GAP", "PATH_OUTCOME_WRITER", "STORY_PATHS", "END_GAME_WRITE", "END_GAME_REPAIR"] as const)("%s: the English reply to a Romanian question is refused", (kind) => {
     const row = ROWS.find((candidate) => candidate.kind === kind)!;
