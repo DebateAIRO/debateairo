@@ -17,8 +17,8 @@ import { keptOnTrip, putTripPart, tripPart } from "./v4/tabItem.js";
  *    storage before it does anything, so nothing is ever sent twice, and the server is asked once more who is signed in.
  *  - For the same account the page is put back as it was, and what was pressed goes by itself if the press is recent enough (`goesByItself`);
  *    what needs a confirmation asks for it again. For another account it is destroyed.
- *  - It is gone once the page is back, however the person came back; when they cancel or sign out; and half an hour after they left, when only the
- *    page's address stays, for a late way back. A tab that shows Google's page can clear nothing itself: a page of this site does it as it opens, and
+ *  - It is gone once the page is back with its person signed in, or with anybody else; when they cancel or sign out; and half an hour after they
+ *    left, when only the page's address stays, for a late way back. Back from Google with nobody signed in, it stays for that same half hour. A tab that shows Google's page can clear nothing itself: a page of this site does it as it opens, and
  *    the browser when the tab closes.
  *
  * A part of a page that has something to send, or words of its own, says so with `useSignInTrip` (lib/useSignInTrip.ts, apart because pages
@@ -287,6 +287,11 @@ export function signInTripArrives(readSession: ReadSession = () => contractClien
   if (typeof window === "undefined" || pageIsForSigningIn()) return Promise.resolve(false);
   arriving ??= (async () => {
     const note = noteNow();
+    // Back from Google with no sign-in made: the words stay for the same half hour, for a sign-in from this page; nothing goes by itself then.
+    if (away === null && note !== null && note.back !== true && note.over !== true && await whoIsIn(readSession) === "NOBODY") {
+      put({ ...note, pressedAtMs: 0 });
+      return false;
+    }
     if (away === null) put(null);
     if (note === null || note.back !== true || (note.path !== openedAt && note.path !== pageHere())) return false;
     const who = await whoIsIn(readSession);

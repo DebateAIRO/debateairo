@@ -560,6 +560,42 @@ describe("somebody else, or nobody", () => {
     expect([sent, find<HTMLTextAreaElement>("[data-words]")!.value, aside()]).toEqual([[], "", null]);
   });
 
+  it.each([["ana", ANA, TYPED], ["somebody else", MARIA, ""]] as const)("Back at Google, with nobody signed in: the words wait for a sign-in; then %s comes", async (_who, account, words) => {
+    await ends();
+    await press(google);
+    await open(PAGE, <Page />);
+    expect(aside()).toContain(TYPED);
+    expect(find<HTMLTextAreaElement>("[data-words]")!.value).toBe("");
+    // The person signs in from this page, as from any other.
+    await open("/login", <p>…</p>);
+    expect(await comesBack(account)).toBe(account === ANA ? "BACK" : "OTHER");
+    await act(async () => { await new Promise((done) => setTimeout(done, 1_200)); });
+    if (account === ANA) {
+      expect(find<HTMLTextAreaElement>("[data-words]")!.value).toBe(words);
+      expect(step()).toBe("PRESS_AGAIN");
+    }
+    expect(sent).toEqual([]);
+    expect(aside()).toBeNull();
+    if (account !== ANA) expect(everywhere()).not.toContain("clinic");
+  });
+
+  it("Back at Google: after the same half hour the words are gone all the same, and a page that opens signed in does not keep them", async () => {
+    await ends();
+    await press(google);
+    await open(PAGE, <Page />);
+    const at = Date.now() + 31 * 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(at);
+    await open("/help", <p>…</p>);
+    expect(everywhere()).not.toContain("clinic");
+    vi.restoreAllMocks();
+    await ends();
+    await press(google);
+    await open(PAGE, <Page />);
+    signedIn(ANA);
+    await open(PAGE, <Page />);
+    expect([sent, aside()]).toEqual([[], null]);
+  });
+
   it("the person cancels, or signs out: nothing stays put aside", async () => {
     await ends();
     await press(google);
