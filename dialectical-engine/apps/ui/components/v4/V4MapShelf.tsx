@@ -12,7 +12,7 @@ import { allMapsHref } from "@/lib/v4/allMaps";
 import { readMapShelf, shelfCardHref, shelfDigHref, shelfStateText, type DigLinkCache, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfRead, type ShelfState } from "@/lib/v4/mapShelf";
 import { usePutAway } from "@/lib/v4/pageKept";
 import { useSessionDoubt } from "@/lib/v4/sessionDoubt";
-import { same } from "@/lib/v4/pageRedraw";
+import { same } from "@/lib/v4/same";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel } from "@/lib/v4/types";
 import { useOwnListNews } from "@/lib/v4/useOwnListNews";

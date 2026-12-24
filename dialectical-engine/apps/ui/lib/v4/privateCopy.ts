@@ -9,7 +9,7 @@ import { signInHasEnded } from "../signInEnded.js";
 import { formatDate } from "../i18n/translate.js";
 import { RUN_FAILURE_CODES, RUN_FAILURE_FULL_CODES, runFailureKind, type RunFailureKind } from "../v3/runFailure.js";
 import { isOneCompanyAtPickup } from "./oneCompany.js";
-import { same } from "./pageRedraw.js";
+import { same } from "./same.js";
 import { useOwnListNews } from "./useOwnListNews.js";
 
 /*

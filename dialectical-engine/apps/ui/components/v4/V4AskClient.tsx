@@ -35,7 +35,7 @@ import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { contractClient } from "@/lib/contractClient";
-import { same } from "@/lib/v4/pageRedraw";
+import { same } from "@/lib/v4/same";
 import { usePutAway } from "@/lib/v4/pageKept";
 import { useSessionDoubt } from "@/lib/v4/sessionDoubt";
 import { useOwnListNews } from "@/lib/v4/useOwnListNews";

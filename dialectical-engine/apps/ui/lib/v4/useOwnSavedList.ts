@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SavedQuestionSummary } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
-import { same } from "./pageRedraw.js";
+import { same } from "./same.js";
 import { useOwnListNews } from "./useOwnListNews.js";
 
 /**

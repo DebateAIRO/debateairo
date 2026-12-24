@@ -9,7 +9,9 @@ import type { DigTypedWords } from "./digUndo.js";
 import { keptAs, rememberDrawing, type KeptAs } from "./keptPage.js";
 import { publicStillOpenPlace } from "./publicMap.js";
 import type { ReadOwnerChanges } from "./publicState.js";
-import { keepReadingPlace } from "./readingPlace.js";
+import { keepPageOffset, keepReadingPlace } from "./readingPlace.js";
+import { same } from "./same.js";
+import { changedByOurTeam } from "./teamChange.js";
 import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
 import { wordsLostTo } from "./wordsInBoxes.js";
 
@@ -20,8 +22,9 @@ import { wordsLostTo } from "./wordsInBoxes.js";
  * under an open dig box or dialog, a field with words or focus, or selected text: the new version is held until they are done, and the page
  * keeps what it shows.
  *
- * A debate that was hidden or is no longer public is the exception: it leaves the screen the moment the page knows, whatever is open, and
- * the server's own refusal is enough to know. What a drawing takes away of the person's words is handed over, to be shown to copy.
+ * Two exceptions, whatever is open. A debate that was hidden or is no longer public leaves the screen the moment the page knows, and the
+ * server's own refusal is enough to know. A public debate whose text our team changed is drawn at once: what it said before may not stay.
+ * What a drawing takes away of the person's words is handed over, to be shown to copy.
  */
 
 /**
@@ -88,14 +91,6 @@ export function goneChangeOf(failure: unknown): DigPageChange | null {
 /** What a failed read answers when the debate is not said to be gone. */
 function notDrawn(failure: unknown): PageRedraw {
   return failure instanceof ContractHttpError && (failure.status === 401 || failure.serverCode === "COOKIE_SESSION_REQUIRED") ? NEVER_DRAWN : NOT_DRAWN;
-}
-
-/** Whether two reads say the same: the same values, whatever the order of their members; a member left out is one that is undefined. */
-export function same(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
-  const [one, other] = [a as Record<string, unknown>, b as Record<string, unknown>];
-  return [...new Set([...Object.keys(one), ...Object.keys(other)])].every((key) => same(one[key], other[key]));
 }
 
 /** Why a debate is gone from the page. */
@@ -241,6 +236,22 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
     // Only the open questions the map finds a place for are drawn (publicMap.ts).
     const openPlaces = openPlacesOf(next.open_now?.filter((item) => item.kind === "STILL_OPEN" && publicStillOpenPlace(next, item) !== null));
     const { shown } = latest.current;
+    if (shown !== null && changedByOurTeam(shown, next)) {
+      letGo();
+      // As for everybody who had the page open during the review: the debate goes, with every box, note and unsent dig that could repeat its
+      // old words, and comes back as it is now. Both in one go, so nothing in between is seen.
+      keepPageOffset(() => {
+        show(() => {
+          setGoneNow({ publicRef: at.public_ref, why: "UNDER_REVIEW" });
+          setReadSince(null);
+        });
+        show(() => {
+          setGoneNow(null);
+          setReadSince({ drawn: at, debate: next });
+        });
+      });
+      return order.stand(turn, { kind: "DRAWN", openPlaces });
+    }
     // An upvote alone is no new version for someone who is writing: its count waits for the next read.
     if (shown !== null && same({ ...shown, vote_count: null }, { ...next, vote_count: null }) && (same(shown.vote_count, next.vote_count) || writingOutside(own))) {
       letGo();

@@ -1607,3 +1607,108 @@ describe("a debate whose answer is the thing the person asked for", () => {
     expect(seenOfIt.filter((words) => removed.includes(words))).toEqual([]);
   });
 });
+
+describe("a version our team corrected, while the page missed the review", () => {
+  /** The words that were corrected: the first path's, which the open dig box repeats. */
+  const OLD = "Butter: 180 g";
+  const FIXED = "Butter: 190 g";
+  const saying = (words: string, more: Partial<PublicDebate> = {}): PublicDebate => {
+    const base = page();
+    return { ...base, answer: { ...base.answer, residual_objections: [words, "Drivers were not asked."] }, ...more };
+  };
+  const corrected = (words = FIXED): PublicDebate => saying(words, { changed_after_review: true });
+  const select = async (): Promise<void> => {
+    await act(async () => { document.getSelection()!.selectAllChildren(host.querySelector("h1")!); });
+    expect(document.getSelection()!.toString()).not.toBe("");
+  };
+  afterEach(() => { document.getSelection()?.removeAllRanges(); });
+
+  it("is drawn at once under selected text, and nothing waits for \"Show now\"", async () => {
+    await mount(undefined, saying(OLD));
+    expect(onScreen()).toContain(OLD);
+    await select();
+    await changed(corrected());
+    expect(onScreen()).not.toContain(OLD);
+    expect(onScreen()).toContain(FIXED);
+    expect(line()).toBeNull();
+    expect(host.querySelector("[data-public-note]")).toBeNull();
+  });
+
+  it("an ordinary new version still waits, also on a page that was corrected before", async () => {
+    await mount(undefined, corrected());
+    await select();
+    await changed({ ...corrected(), main_answer_update: { updated_at: "2026-12-20T10:00:00.000Z", segments: [{ text: "Free, but only in towns." }] } });
+    expect(line()?.textContent).toContain(WAITS);
+    expect(onScreen()).not.toContain("Free, but only in towns.");
+  });
+
+  it("a second correction is drawn at once too, and takes the place of a version that waits", async () => {
+    await mount(undefined, corrected(OLD));
+    await select();
+    await changed({ ...corrected(OLD), main_answer_update: { updated_at: "2026-12-20T10:00:00.000Z", segments: [{ text: "Free, but only in towns." }] } });
+    expect(line()).not.toBeNull();
+    await pass(TELL_GAP_MS);
+    await changed(corrected());
+    expect(onScreen()).not.toContain(OLD);
+    expect(onScreen()).toContain(FIXED);
+    expect(line()).toBeNull();
+  });
+
+  it("the words a person is typing are kept to copy, their own part alone, and no field repeats the old ones", async () => {
+    signIn("a", "ana");
+    await mount(undefined, saying(OLD));
+    await click(host.querySelector("[data-several-box='o:0']"));
+    await click(host.querySelector("[data-several-one]"));
+    await write(view(), TYPED);
+    expect(onScreen()).toContain(OLD);
+    await changed(corrected());
+    expect(onScreen()).not.toContain(OLD);
+    expect(box()).toBeNull();
+    expect(kept()).toEqual([TYPED]);
+  });
+
+  it("a dig on the old words that was not sent yet is not sent", async () => {
+    signIn("a", "ana");
+    await mount(undefined, saying(OLD));
+    await click(host.querySelector("[data-several-box='o:0']"));
+    await click(host.querySelector("[data-several-one]"));
+    await startDig();
+    expect(readDigUndo()).toHaveLength(1);
+    await changed(corrected());
+    await pass(DIG_UNDO_MS * 2);
+    expect(lane.submit).not.toHaveBeenCalled();
+    expect(onScreen()).not.toContain(OLD);
+  });
+
+  it("a press the server refuses because of the correction: the page is the corrected one, the reason is said, and the typed words are there to copy", async () => {
+    signIn("a", "ana");
+    await mount(undefined, saying(OLD));
+    await click(host.querySelector("[data-several-box='o:0']"));
+    await click(host.querySelector("[data-several-one]"));
+    await write(view(), TYPED);
+    lane.submit.mockImplementation(async () => ({ kind: "REFUSED", message: "It has changed.", typed: [{ of: "VIEW", text: TYPED }], pageChanged: { cause: "PUBLIC_DIG_POINT_CHANGED" } }));
+    serverHolds = corrected();
+    await startDig();
+    await pass(DIG_UNDO_MS + 1);
+    await flush();
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    expect(onScreen()).toContain(FIXED);
+    expect(onScreen()).not.toContain(OLD);
+    expect(onScreen()).toContain("It has changed.");
+    expect(onScreen()).toContain(TYPED);
+  });
+
+  it("the page stays scrolled where it was, though all of it was taken off in between", async () => {
+    await mount(undefined, saying(OLD));
+    await act(async () => { host.querySelector<HTMLElement>("[data-public-page]")!.focus(); });
+    let top = 900;
+    vi.spyOn(window, "scrollY", "get").mockImplementation(() => top);
+    const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(((to: ScrollToOptions) => { top = to.top!; }) as typeof window.scrollTo);
+    // What had focus went; the page that came back takes it, and the browser goes to its top.
+    vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => { top = 0; });
+    await changed(corrected());
+    expect(onScreen()).toContain(FIXED);
+    expect(scrolled).toHaveBeenCalled();
+    expect(top).toBe(900);
+  });
+});
