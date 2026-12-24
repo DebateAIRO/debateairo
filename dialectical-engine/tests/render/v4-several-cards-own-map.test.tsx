@@ -8,6 +8,8 @@ import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import { quotaChanged } from "../../apps/ui/lib/v4/quotaPulse.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
+import { busyForLoad, holdsOnLeaving } from "../../apps/ui/lib/v3/newVersionLoad.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/end-game-seed.js";
 import { DIG_ANSWERS, DIG_RUNS } from "../../tools/v4-mock-api/rewrite-seed.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
@@ -653,6 +655,22 @@ describe("the box on keeping digs private, for one ticked card and for several",
     expect(flat(tray()!.querySelector(".m4DebTrayPublic"))).toBe(CATALOG["v4.publicMark.addsToPublic"]);
   });
 
+  it("one of the ticked cards, dug alone from its own panel, is not taken for all of them: its own box is unticked, and it goes as that box says", async () => {
+    await mount(1600, { privateCopyOn: true });
+    const own = page().querySelector<HTMLButtonElement>(".m4MapRootLeaves .m4MapOpenMain")!;
+    await tick(0, MORE.length);
+    await click(keepBoxes()[0]!);
+    await click(own);
+    const box = panel().querySelector<HTMLInputElement>("[data-private-copy-keep]")!;
+    expect(box.checked).toBe(false);
+    expect(tray()!.querySelector<HTMLInputElement>("[data-private-copy-keep]")!.checked).toBe(true);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents()).toHaveLength(1);
+    expect(parents()[0]!.places[0]).toMatch(/^(?:w|o:\d+)$/u);
+    expect(parents()[0]).not.toHaveProperty("keep_private");
+  });
+
   it.each([1600, 375] as const)("at %i px every dig of the press asks to be kept private; the page leaves for the copy once, after the last has started", async (width) => {
     const { asked, goTo } = leaving();
     const waiting: ((outcome: V4AskOutcome) => void)[] = [];
@@ -732,6 +750,69 @@ describe("the box on keeping digs private, for one ticked card and for several",
     await advance(100);
     expect(parents()).toStrictEqual([PRIVATE(0), PRIVATE(1), PRIVATE(0), PRIVATE(1)]);
     expect(goTo.mock.calls).toStrictEqual([[COPY]]);
+  });
+});
+
+describe("several digs of one press, sent one after another", () => {
+  /** Each ask waits until the test answers it. */
+  const waitingAsks = (): ((outcome: V4AskOutcome) => void)[] => {
+    const waiting: ((outcome: V4AskOutcome) => void)[] = [];
+    harness.submit.mockImplementation(() => new Promise<V4AskOutcome>((done) => { waiting.push(done); }));
+    return waiting;
+  };
+  const answer = async (done: (outcome: V4AskOutcome) => void, outcome: V4AskOutcome = { kind: "STARTED", runId: crypto.randomUUID() }): Promise<void> => {
+    await act(async () => { done(outcome); await Promise.resolve(); });
+    await advance(50);
+  };
+
+  it.each([1600, 375] as const)("at %i px, where the answer is the thing the person asked for, each ticked card is asked for once, however often the button is pressed", async (width) => {
+    const waiting = waitingAsks();
+    const runId = crypto.randomUUID();
+    harness.answer = AnswerSchema.parse({ ...ownAnswer(runId), end_game: END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame });
+    await mountMap(width, runId);
+    await settle();
+    expect(page().querySelector("section[data-end-game]")).not.toBeNull();
+    const press = async (): Promise<void> => {
+      const button = width === 1600 ? digButton() : page().querySelector<HTMLButtonElement>(".m4StackPhone .m4DebPhoneDig");
+      if (button !== null) await click(button);
+    };
+    await tick(0, 1, MORE.length);
+    await press();
+    await press();
+    await advance(DIG_UNDO_MS + 100);
+    for (const at of [0, 1, 2]) {
+      expect(harness.submit).toHaveBeenCalledTimes(at + 1);
+      await press();
+      await answer(waiting[at]!);
+    }
+    await advance(60_000);
+    const sent = parents();
+    expect(sent).toHaveLength(3);
+    expect(sent.slice(0, 2)).toStrictEqual([LEFT_OUT(0), LEFT_OUT(1)]);
+    expect(sent[2]!.places).toHaveLength(1);
+    expect(sent[2]!.places[0]).toMatch(/^(?:w|o:\d+)$/u);
+    expect(harness.ensureConsent).toHaveBeenCalledTimes(1);
+  });
+
+  it("the page does not load a newer version by itself, nor at a link, until the last of them has its answer", async () => {
+    const waiting = waitingAsks();
+    const held = (): readonly boolean[] => [busyForLoad(), holdsOnLeaving()];
+    await mount();
+    expect(held()).toStrictEqual([false, false]);
+    await tick(0, 1, 2);
+    await click(digButton());
+    expect(held()).toStrictEqual([true, true]);
+    await advance(DIG_UNDO_MS + 100);
+    // Between two of them, and after a refused one, the rest are still to be sent.
+    const answers: readonly V4AskOutcome[] = [{ kind: "STARTED", runId: crypto.randomUUID() }, { kind: "REFUSED", message: "Not this one." }, { kind: "STARTED", runId: crypto.randomUUID() }];
+    for (const [at, outcome] of answers.entries()) {
+      expect(harness.submit).toHaveBeenCalledTimes(at + 1);
+      expect(held()).toStrictEqual([true, true]);
+      await answer(waiting[at]!, outcome);
+    }
+    expect(harness.submit).toHaveBeenCalledTimes(3);
+    // All answered: a link may bring the newer version. The note with the refusal still waits to be read, so nothing loads by itself.
+    expect(held()).toStrictEqual([true, false]);
   });
 });
 
