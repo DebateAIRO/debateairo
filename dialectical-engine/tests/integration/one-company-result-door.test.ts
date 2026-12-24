@@ -12,6 +12,10 @@
 //     settings are switched on, or off again, before it is argued.
 // CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every question is made up.
 import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
@@ -208,7 +212,57 @@ const storedParts = async (runId: string): Promise<number> =>
 const servedOf = async (answerId: string) =>
   (await new ServeRepository(database.pool).readAnswerProjection(answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null }))!;
 
+/** The release guide's step WBCOUNT, its script as written, its paths and its database call replaced: the answers are this database's own. */
+async function countBeforeAWayBack(): Promise<readonly string[]> {
+  const root = resolve(import.meta.dirname, "../..");
+  const guide = readFileSync(join(root, "deploy/preview-release/v1/README.md"), "utf8");
+  const block = guide.split("```sh\n").slice(1).map((part) => part.slice(0, part.indexOf("\n```"))).find((part) => part.includes("\n# WBCOUNT: "))!;
+  const script = block.split("\n").filter((line) => !line.startsWith(". /root/")).join("\n").replace(/^NODE=.*$/mu, 'NODE="$NODE_BIN"');
+  const ask = (answers: readonly string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), "wbcount-"));
+    try {
+      symlinkSync(root, join(dir, "dialectical-engine"));
+      // Each question is kept by its number, and answered with the answer of that number.
+      const out = spawnSync("bash", ["-c", `CAPI="$D"; OCAPI="$D"\npsqlq() { local n; n=$(find "$D" -name 'q*' | wc -l | tr -d ' '); printf '%s' "$1" > "$D/q$n"; printf '%s\\n' "$ANSWERS" | sed -n "$((n + 1))p"; }\n${script}`],
+        { encoding: "utf8", env: { ...process.env, D: dir, NODE_BIN: process.execPath, ANSWERS: answers.join("\n") } });
+      return { lines: out.stdout.trim().split("\n"), queries: readdirSync(dir).filter((name) => /^q\d$/u.test(name)).sort().map((name) => readFileSync(join(dir, name), "utf8")) };
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+  const { queries } = ask(["0", "0 0 -", "0 -"]);
+  expect(queries).toHaveLength(3);
+  const answers: string[] = [];
+  for (const query of queries) answers.push(String(Object.values((await database.pool.query<Record<string, unknown>>(query)).rows[0]!)[0]));
+  return ask(answers).lines;
+}
+
 describe("settings with the end game off", () => {
+  it("the guide's count before a way back: a debate of one company's AIs is counted running, then paused apart by its id, then named among the failed; one of several companies never", async () => {
+    // What earlier cases left behind is counted out by its difference.
+    const read = async () => {
+      const lines = await countBeforeAWayBack();
+      const after = (start: string): string => lines.find((line) => line.startsWith(start))?.slice(start.length) ?? "";
+      return { running: Number(after("debates that the release before may not read and are still running: ")),
+        paused: after("debates that the release before may not read and are paused at their person's month limit: "), failed: after("note: "), last: lines.at(-1)! };
+    };
+    const before = await read();
+    await askThroughTheDoor("free", LINE_UP.free, JUDGEMENT, true, BEFORE);
+    expect(await read()).toEqual(before);
+    const { runId } = (await askThroughTheDoor("free", [DS_REF], JUDGEMENT, true, BEFORE)).debate;
+    const running = await read();
+    expect([running.running, running.paused]).toEqual([before.running + 1, "0"]);
+    expect(running.last).toMatch(/^WBCOUNT_NOT_DONE: \d+ debate\(s\) that the release before may not read are still running/u);
+    expect((await database.pool.query<{ o: string }>("SELECT identity.record_run_pause($1,'MONTH_WALL',clock_timestamp()+interval '1 day',3,1,4000) AS o", [runId])).rows[0]!.o)
+      .toBe("RECORDED");
+    const paused = await read();
+    expect([paused.running, paused.paused]).toEqual([before.running, `1 (${runId})`]);
+    expect((await database.pool.query<{ o: string }>("SELECT identity.resume_paused_run($1,$2) AS o", [owner!.ownerRef, runId])).rows[0]!.o).toBe("RECORDED");
+    expect(await read()).toEqual(running);
+    await database.pool.query("UPDATE core.work_item SET state='FAILED', terminal_reason='TEST:WBCOUNT' WHERE run_id=$1", [runId]);
+    const failed = await read();
+    expect([failed.running, failed.paused]).toEqual([before.running, "0"]);
+    expect(failed.failed).toContain(runId);
+  }, 900_000);
+
   it.each(["free", "premium"] as const)("a wish for a thing on the %s line-up: the receipt, the calls and the answer are those of a debate that asks for a judgement", async (tier) => {
     const [thing, judgement] = [await askThroughTheDoor(tier, LINE_UP[tier], THING, true, BEFORE), await askThroughTheDoor(tier, LINE_UP[tier], JUDGEMENT, true, BEFORE)];
     // The receipt is what the debate is priced and charged by: the same one, member for member.

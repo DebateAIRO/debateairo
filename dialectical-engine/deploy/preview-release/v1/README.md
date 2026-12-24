@@ -5099,7 +5099,10 @@ It is on only under a settings version whose debate shape row carries the result
   `ENDGAME` says `on`.
 - **`on`**: the row gains the result policy with this release's start values (Free 0, Plus 2, Pro 3, Max 3, Premium 3), or
   keeps the testers it already names. It also takes the owner's `"endGame": false` out. The native operator refuses it when
-  the version has no debate shape in force (`end-game-needs-debate-shape`).
+  the version has no debate shape in force (no `debateShapePolicy` row, or one with `"enabled": false`). The screen does not
+  give that reason: it shows `PREVIEW_NATIVE_OPERATION_REFUSED`, the line of every refusal without words of its own, then
+  `nat: exit 1` and SB3's or SV1's `NOT_DONE` line. Then look at the active version's debate shape row first. Nothing has
+  changed.
 - **`off`**: the row loses the result policy (and `"endGame": false`), and is again the row from before this release, member
   for member. The owner's own tester counts go with it: after a later `on` the start values are back, unless `SHAPE` names
   others.
@@ -5167,7 +5170,8 @@ changed nothing: run again after a database line; otherwise ask.
 
 **Its way back.** Results go off again in a settings change without an upload (above). A way back to the release before has
 an order of its own: no new questions first, then WBCOUNT, then WB2 ("Side-by-side release", the way back). While results
-were never on, no debate that builds a result exists, so WBCOUNT counts only the debates of one company's AIs.
+were never on, no debate that builds a result exists, so WBCOUNT counts only the debates of one company's AIs. Those start
+with results off too, and until the last of them ends the release before refuses every new question after a way back.
 
 ### Before the first upload with results
 
@@ -5177,10 +5181,13 @@ carries this work too. So until that yes, no upload is made from a commit that h
 `migrations` folder has `0280_path_result.sql`.
 
 **An upload that leaves results off (`ENDGAME=''`)** still brings the code, the two database steps and the new ask screen, so
-it needs that yes as well. The points that are only about results are (b), the new answer's pages in (c), the first group of
-lines in (f), and in (g) the two faults named there: the owner may leave them open for such an upload, by name, in the same
-yes. They are then due before results are switched on: SV1 with `ENDGAME='on'` does not run without the owner's written yes,
-given after them. Points (a), (d), (e) and (h) are due before the upload either way.
+it needs that yes as well. Only two things in the list are about results alone: point (b), and in point (c) the pages of the
+new answer itself. The owner may leave these two open for such an upload, by name, in the same yes. They are then due before
+results are switched on: SV1 with `ENDGAME='on'` does not run without the owner's written yes, given after them.
+Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one
+company's AIs, a private copy), (d), (e), (f), (g) and (h). The lines in (f) came with other work, and people meet them with
+results off too. Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with
+results off as well.
 
 The points, each to be done first:
 
@@ -5193,9 +5200,11 @@ The points, each to be done first:
   (Hebrew or Arabic).
 - **(d) Rehearse this upload and the way back once** on a copy of the site's database, with the real release before,
   including one debate paused at a person's month limit and one failed debate.
-- **(e) Check which release is live that day.** The way-back proof holds for release r49 (`78fcd1745`), the live one on
-  24 December 2026, and for `835a6d892`: what this release stores is read by the same rules in both
-  (`tests/unit/way-back-end-game.test.ts`). When another release is live, the proof is made again for that one first.
+- **(e) Check which release is live that day.** The way-back proof (`tests/unit/way-back-end-game.test.ts`) holds for release
+  r49 (`78fcd1745`), the live one on 24 December 2026: what this release stores is read there by that release's own rules.
+  What it cannot read is said under "What people see while the release before is live" ("Side-by-side release", the way
+  back). Other tests name `835a6d892`: that is a later state of the shared branch, which was never live. When another
+  release than r49 is live, the proof is made again for that one first.
 - **(f) Translate the lines still in English, and have the owner read the Romanian lines.** The end game's own lines
   (the result, its notes, and the same in the report, the PDF and on the public page) are in all 35 languages of the site.
   The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
@@ -5215,12 +5224,15 @@ The points, each to be done first:
 - **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
   Two of them concern the operator on the day:
-  - *Going back while a debate is paused at a month limit.* WBCOUNT counts such a debate, so its count may not reach 0 for
-    weeks: the debate stays open until its person's month starts again. "None runs longer than seven hours" does not hold
-    for it. What to do then is the owner's decision: ask before going back.
-  - *A failed debate of the new kind must NOT be continued while the release before serves,* not by its person and not by
-    the team. That release may open it again, cannot read its cost record, and fails it again. Two such failures end its
-    chance to continue for good, also after the new release is back. List these debates before going back, and tell the team.
+  - *Going back while a debate is paused at a month limit.* WBCOUNT counts such a debate when it builds a result or is argued
+    by the AIs of one company, so its count may not reach 0 for weeks. Waiting does not help: only the debate's person ends
+    the pause, by pressing Continue, which works from the start of their next month or once their month has room again. A new
+    month alone does not end it, and neither does the forced stop of a release that retires. WBCOUNT prints these debates
+    apart. What to do then is the owner's decision: ask before going back.
+  - *A failed debate of the new kind, or of one company's AIs, must NOT be continued while the release before serves,* not by
+    its person and not by the team. That release may open it again, cannot read its cost record, and fails it again; until
+    then it refuses every new question on the site. Two such failures end its chance to continue for good, also after the
+    new release is back. WBCOUNT lists these debates: read its list before going back, and tell the team.
 - **(h) Run the database tests of the migration chain whole on the head that is uploaded,** because GitHub does not run them:
   `tests/integration/migration-database-ahead.test.ts`, `tests/integration/forward-chain-replay-verifiers.test.ts` and
   `tests/integration/migration-per-step.test.ts`.
@@ -8458,7 +8470,7 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 |---|---|
 | before SB10's stage | nothing of the new release runs: stop here. Migrations already applied stay (each is expand-only, and the old release runs beside them with its database-ahead pin). |
 | SB10 (staged) to SB12, or SB13 refused before its write (`SWITCH_PRECONDITION_FAILED`, `RELEASE_SWITCH_CONFLICT`) | WB1: the new release goes away |
-| after SB13 (the new release is current) | no new questions first (PWON, then ASKS_CLOSE), then WBCOUNT (no debate still running that the old release may not read), then WB2: the old release serves again; then open again. The order is below |
+| after SB13 (the new release is current) | no new questions first (PWON, then ASKS_CLOSE), then WBCOUNT (no debate still running, or paused, that the old release may not read), then WB2: the old release serves again; then open again. The order is below |
 | SB13 said `SWITCH_REVERTED` | read the new website's `/readyz` reasons (with reason `WEBSITE_NOT_READY` the line names them in `websiteReasons`), fix, then WB3 (retry) |
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
@@ -8467,9 +8479,9 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 `deploy/preview-auth-dev/v1/MAIN-SITE.md` (parts 8.4, 6.3, 6.1 and 8); the others are below.
 
 1. **PWON: the site password is on.** It works at any time, during an upload too. From here strangers cannot ask, and
-   the team asks nothing until step 5 is done. If the site already asks for the password, PWON still closes the NETOPIA
-   review window (MAIN-SITE.md 5.8) if it is open, and sets the copies kept by an earlier opening aside; the password
-   itself stays as it is. Write down whether the review window was open.
+   the team asks nothing until step 5 is done, but for the one question of step 4. If the site already asks for the
+   password, PWON still closes the NETOPIA review window (MAIN-SITE.md 5.8) if it is open, and sets the copies kept by
+   an earlier opening aside; the password itself stays as it is. Write down whether the review window was open.
 2. **ASKS_CLOSE: only the team can start debates.** Skip it if questions were never opened to others. It ends the
    questions of people outside the team that still wait in line: they are shown as "not started". First make the first
    line of MAIN-SITE.md's names file name this upload's names file. While the old release still finishes its own
@@ -8482,9 +8494,16 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
    again. Otherwise go on: a question can wait for weeks, until its person's month starts again, and when the new release
    cannot start debates, nothing in the line starts at all. What can happen: a question in line starts by itself, whatever
    the password, and it can be one for a thing. If one that the old release cannot read starts while WB2 runs, that
-   release refuses every new question until the debate ends (seven hours at most; nothing is lost). So run WBCOUNT again
+   release refuses every new question until the debate ends. A debate that keeps running ends within seven hours; one that
+   stops at its person's month limit ends only after that person presses Continue. Nothing is lost. So run WBCOUNT again
    just before step 4: then only the minutes WB2 takes are left.
-4. **WB2: the old release serves again.**
+   **When WBCOUNT stops because of a paused debate, waiting does not help.** Ask the owner, who decides: put the fault
+   right on the new release instead, wait for that person to continue, or go back knowing that the site refuses every new
+   question until then. And read WBCOUNT's list of failed debates: nobody presses Continue on one of them while the old
+   release serves.
+4. **WB2: the old release serves again.** Right after `WB2_DONE`, someone of the team asks one question, to see that the site
+   takes it. If the site answers "A model this debate needs cannot be reached right now. Please try again in a minute.", run
+   WBCOUNT again: it says how many debates cause it, and which of them are paused.
 5. **Open again,** as it was before step 1. First make the first line of MAIN-SITE.md's names file name the old release's
    names file. The steps below refuse until the new release has finished its debates and is `RETIRED`; the site stays
    behind the password until then.
@@ -8508,8 +8527,11 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
   the whole text stand there, as plain paragraphs, one for each line.
 - **The public page** shows the summary too, and the whole text under "Read the whole answer".
 - An answer about health, law or money is shown without the advice line.
-- A report of a debate argued by the AIs of one company may read as a report that could not be written, because that
-  release does not know the new grey mark on its points.
+- **Two kinds of private report read there as "This report could not be written. You can write it again.",** with results off
+  too: one whose PDF has a graphic (this release picks them for a private debate's report, when one fits), and one of a debate
+  argued by the AIs of one company, when a point has the new grey mark. That release refuses a report with a member it does
+  not know. The report is kept, and is there again when the new release serves again. Nobody needs to press "Write it
+  again": it writes a new report, which is charged.
 - A question that still waits in line and starts there starts as an ordinary debate, when it asked for a thing or is about
   health, law or money. That release cannot read any of the answers saved beside such a question. What the person ticked
   or typed is still in the question's own words. What the AIs assumed, what the person cares about most, the wish for a
@@ -8586,30 +8608,40 @@ cost records are new to it (`FORMULAS_NEW_TO_THIS_RELEASE`; every one of them is
 which debates its estimate holds. It also counts every unfinished debate argued by the AIs of one company, because a
 release from before those debates cannot read their cost record either; when the old release already knows them, that
 wait is not needed. And it prints how many questions wait in line, from the database's own list, which both releases
-share: that number is a note and stops nothing (step 3 above). It only reads. A debate stops when 60 minutes pass without
-a finished AI call, and none runs longer than seven hours. With no such debate left: WB2. Otherwise wait and run it again;
-do not go back while one is running.
+share: that number is a note and stops nothing (step 3 above). It only reads. A running debate stops when 60 minutes pass without
+a finished AI call, and none runs longer than seven hours. **A debate paused at its person's month limit is not running, and
+has no such end:** only its person's own Continue ends the pause; a new month alone does not, and neither does the forced
+stop of a release that retires. So the step prints the paused ones apart, with their ids, and stops with a line of its own:
+then do not wait, ask the owner. It also lists the failed debates of these kinds. They stop nothing, but nobody presses
+Continue on one while the release before serves. With no such debate running or paused: WB2. While one runs, wait and run it
+again; do not go back.
 
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# WBCOUNT: before WB2, no unfinished debate builds a result or is one company's (the release before may not read its cost record, so its API would refuse every new question until it ends). Questions in line are a note alone. It only reads.
+# WBCOUNT: before WB2, no unfinished debate builds a result or is one company's (the release before may not read its cost record, so its API would refuse every new question until it ends). Those paused at their person's month limit are printed apart: waiting does not end a pause. Questions in line and failed debates are notes alone. It only reads.
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
 F=$(cd "$CAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { FORMULAS_NEW_TO_THIS_RELEASE as names } from "./packages/register/src/debate-shape-v2.ts"; if (names.length === 0 || !names.every((name) => /^[A-Za-z0-9.-]+$/u.test(name))) process.exit(3); console.log(names.map((name) => "\u0027" + name + "\u0027").join(", "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: this release's code did not print the names of its new cost records: ask"; exit 1; }
-HELD=$(cd "$OCAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_UNFINISHED_RUNS_SQL as q } from "./apps/api/src/preview-budget-estimate.ts"; const held = q.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, ""); if (held === q || !held.includes("$1::boolean") || !held.includes("$2::integer")) process.exit(3); console.log(held.replaceAll("$1::boolean", "true").replaceAll("$2::integer", "3600").replace(/\s+/gu, " "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: the release before's code did not print which debates its estimate holds: ask"; exit 1; }
+HELD=$(cd "$OCAPI/dialectical-engine" && /usr/bin/env -i PATH=/usr/bin:/bin "$NODE" --import ./node_modules/tsx/dist/loader.mjs --input-type=module -e 'import { PREVIEW_UNFINISHED_RUNS_SQL as q } from "./apps/api/src/preview-budget-estimate.ts"; const held = q.replace(/\s+ORDER BY late_try\s+LIMIT \d+\s*$/u, ""); if (held === q || !held.includes("$1::boolean") || !held.includes("$2::integer") || !/^\s*SELECT\s+run\./u.test(held) || !/\sFROM core\.run AS run\s/u.test(held)) process.exit(3); console.log(held.replace(/^\s*SELECT\s/u, "SELECT run.run_id AS held_run, ").replaceAll("$1::boolean", "true").replaceAll("$2::integer", "3600").replace(/\s+/gu, " "));' 2>/dev/null) || { echo "WBCOUNT_NOT_DONE: the release before's code did not print which debates its estimate holds: ask"; exit 1; }
 W=$(psqlq "SELECT count(*) FROM core.run_waiting_v") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
-N=$(psqlq "SELECT count(*) FROM ($HELD) AS held WHERE held.envelope_basis->>'formula_version' IN ($F) OR held.envelope_basis->'one_company' = 'true'::jsonb") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
-[[ $W =~ ^[0-9]+$ && $N =~ ^[0-9]+$ ]] || { echo "WBCOUNT_NOT_DONE: a count is unreadable ($W, $N): ask"; exit 1; }
+C=$(psqlq "SELECT count(*) FILTER (WHERE NOT one.paused)||' '||count(*) FILTER (WHERE one.paused)||' '||coalesce(string_agg(one.held_run::text, ',' ORDER BY one.held_run) FILTER (WHERE one.paused), '-') FROM (SELECT held.held_run, coalesce((SELECT event.kind = 'PAUSED' FROM identity.run_pause_event AS event WHERE event.run_id = held.held_run ORDER BY event.event_no DESC LIMIT 1), false) AS paused FROM ($HELD) AS held WHERE held.envelope_basis->>'formula_version' IN ($F) OR held.envelope_basis->'one_company' = 'true'::jsonb) AS one") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
+X=$(psqlq "SELECT count(*)||' '||coalesce(string_agg(run.run_id::text, ',' ORDER BY run.run_id), '-') FROM core.run AS run WHERE (run.envelope_basis->>'formula_version' IN ($F) OR run.envelope_basis->'one_company' = 'true'::jsonb) AND EXISTS (SELECT 1 FROM core.work_item AS work WHERE work.run_id = run.run_id AND work.state = 'FAILED')") || { echo "WBCOUNT_NOT_DONE: the database did not answer: run this step again; if it fails again, ask"; exit 1; }
+read -r N P PIDS <<<"$C"; read -r B BIDS <<<"$X"
+[[ $W =~ ^[0-9]+$ && $N =~ ^[0-9]+$ && $P =~ ^[0-9]+$ && $B =~ ^[0-9]+$ ]] || { echo "WBCOUNT_NOT_DONE: a count is unreadable ($W, $C, $X): ask"; exit 1; }
 echo "questions waiting in line: $W"
 echo "debates that the release before may not read and are still running: $N"
-[ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again (none runs longer than seven hours); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
+echo "debates that the release before may not read and are paused at their person's month limit: $P$([ "$P" = 0 ] || echo " ($PIDS)")"
+[ "$B" = 0 ] || echo "note: $B failed debate(s) that the release before may not read; nobody presses Continue on one while it serves: $BIDS"
+[ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again (one that keeps running ends within seven hours); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
+[ "$P" = 0 ] || { echo "WBCOUNT_NOT_DONE: $P debate(s) that the release before may not read are paused at their person's month limit: waiting does not end a pause, only that person's Continue does. Do not go back: ask the owner. Gone back anyway: every new question is refused until those debates are continued and end; nothing is lost"; exit 1; }
 [ "$W" = 0 ] || echo "note: $W question(s) wait in line; one may start by itself while WB2 runs. If the old release cannot read it, every new question is refused until that debate ends; nothing is lost"
 echo WBCOUNT_DONE
 ```
 
 The `3600` is the release before's own story window (`PREVIEW_STORY_HOLD_WINDOW_SECONDS` in its
 `apps/api/src/preview-budget-estimate.ts`, which its estimate passes as `$2`). If WB2 already ran while such a debate was
-unfinished: nothing to undo; new questions start again by themselves once it ends (this step, run then, prints 0).
+unfinished: nothing to undo; new questions start again by themselves once it ends (this step, run then, says how many are
+left, and which are paused: those end only after their person's Continue).
 
 **WB2: after the switch.** `rollback --to <old> --from <new>` turns off the old release's stale backstop and check
 timers, stages it again, starts its runner first (in database-ahead mode, from its lock pin), then its API and its
