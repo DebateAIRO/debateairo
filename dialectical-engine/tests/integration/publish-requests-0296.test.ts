@@ -1185,16 +1185,19 @@ describe("0296: beside the release before, the deletion, the pages and the login
     expect(await rowOf(publishing.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
   }, 240_000);
 
-  it("a no that comes after the person asked to delete the debate: the request stays ended as deleted, and the erasure takes the kept no with it", async () => {
+  it("a no written after the person asked to delete the debate: the request stays ended as deleted, and the erasure takes the kept no with it", async () => {
     const run = await askedRun("no-after-delete");
-    const grant = await grantFor(run, "DELETE_PRIVATE_DEBATE");
-    let deleting: Promise<string> | null = null;
-    const askDelete = () => deleting ??= new PostgresDebateDeletionRepository(logins.apiPools().erasure).press({ runId: run.runId, userId: owner.userId, ownerRef: owner.ownerRef,
-      sessionId: run.sessionId, grantTokenHash: hashToken("step-up-grant", grant) }, 2_000);
+    const requests = new PostgresPublishRequestRepository(request);
     const kept = () => database.pool.query("SELECT statement->>'outcome' AS outcome FROM identity.publish_refusal WHERE run_id=$1", [run.runId]).then(({ rows }) => rows);
+    const grant = await grantFor(run, "DELETE_PRIVATE_DEBATE");
     expect(await press(run)).toBe("ASKED");
-    expect(await sweep(BLOCK, { only: run.runId, whileAsked: askDelete })).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
-    expect(await deleting).toBe("KEPT");
+    const taken = (await requests.takeTry(run.runId, 60))!;
+    // The check has said no, and the Delete comes before that no is written.
+    expect(await new PostgresDebateDeletionRepository(logins.apiPools().erasure).press({ runId: run.runId, userId: owner.userId, ownerRef: owner.ownerRef,
+      sessionId: run.sessionId, grantTokenHash: hashToken("step-up-grant", grant) }, 2_000)).toBe("KEPT");
+    expect(await requests.record(run.runId, taken.claimId, { stage: "ENDED", reason: "REFUSED",
+      statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" },
+      refusal: { refused: [{ kind: "QUESTION", refusedFor: ["CONTENT"] }], copyDigest: taken.publicCopyDigest, askedAt: taken.askedAt } })).toBe("NOT_TAKEN");
     expect(await rowOf(run.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
     expect(await kept()).toEqual([{ outcome: "BLOCK" }]);
     await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [run.runId]]]);
