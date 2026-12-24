@@ -17,8 +17,9 @@ import {
   END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameCallSiteKey, endGameLastTryOf, endGameMaterialOf, endGameStoredMeanwhile,
   endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameRunInput, type EndGameServed
 } from "../../apps/runner/src/end-game.js";
-import { contractIdOf, createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
+import { contractIdOf, createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt, type ReplayBook } from "../../apps/runner/src/run-replay.js";
 import { attackerSeats } from "../../apps/runner/src/end-game-seats.js";
+import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import { pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewritePoint, type PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import { fitDossierToTokenLine } from "../../apps/runner/src/token-line.js";
@@ -133,18 +134,19 @@ function storeOf(recordEndGame: "RECORDS" | "ALREADY" | "RUN_ERASED" | Error = "
 
 type Plan = "free" | "plus" | "pro";
 const ATTACKERS: Readonly<Record<Plan, number>> = { free: 0, plus: 2, pro: 3 };
-/** One copy of the run. `book`: what earlier copies got answered. */
-function copyOf(options: Readonly<{ script?: Says; book?: Map<string, string>; plan?: Plan; store?: EndGameRunInput["store"]; over?: Partial<EndGameRunInput>;
+/** One copy of the run. `book`: what earlier copies got answered; `record`: the same as the real replay book holds it, read through it. */
+function copyOf(options: Readonly<{ script?: Says; book?: Map<string, string>; record?: ReplayBook; plan?: Plan; store?: EndGameRunInput["store"]; over?: Partial<EndGameRunInput>;
   now?: number; ofCompany?: Readonly<Record<string, string>> }> = {}) {
   const team = gatewayOf(options.script ?? says(), options.book);
   const logged: string[] = [];
   const waived: string[] = [];
-  const answeredBy = answeredIn(new Map(team.book));
+  const answeredBy = options.record === undefined ? answeredIn(new Map(team.book)) : endGameAnsweredBy(options.record);
+  const gateway = options.record === undefined ? team.gateway : replayingGateway(options.record, team.gateway);
   const turn = endGameTurnOf(answeredBy, options.now ?? 0);
-  const members: StoryBackupCandidate[] = Object.keys(COMPANY).map((providerRef) => ({ provider: team.gateway, providerRef, maker: COMPANY[providerRef]! }));
+  const members: StoryBackupCandidate[] = Object.keys(COMPANY).map((providerRef) => ({ provider: gateway, providerRef, maker: COMPANY[providerRef]! }));
   const backups = { candidates: members, makers: members.map(({ providerRef, maker }) => ({ providerRef, maker })) };
   const input: EndGameRunInput = {
-    runId: RUN, free: options.plan === "free", answerWords: 300, question: QUESTION, paths: PATHS, gateway: team.gateway, tokenCount: undefined,
+    runId: RUN, free: options.plan === "free", answerWords: 300, question: QUESTION, paths: PATHS, gateway, tokenCount: undefined,
     seats: { writer: { providerRef: WRITER, model: "m1", maker: COMPANY[WRITER]! }, checker: { providerRef: CHECKER, model: "m2", maker: COMPANY[CHECKER]! } },
     writerBackups: backups, checkerBackups: backups, log: (event, detail) => { logged.push(JSON.stringify({ event, ...detail })); },
     brief: BRIEF, askedFor: ASKED_FOR, harm: false, gap: null, packs: null, pageLinkOf: async () => null, rootStatements: new Map(),
@@ -234,7 +236,7 @@ describe("who attacks the answer", () => {
 describe("what is on record at the answer's keys", () => {
   /** An earlier copy's book: each answered call as the ledger keeps it, `[key, AI, the contract its prompt names]`. */
   const bookOf = (...held: readonly (readonly [string, string, string | null])[]) => createReplayBook({ earlierNodes: [], calls: recordedCalls(held.map(([callSiteKey, actorRef,
-    contractId], at): RecordedAttempt => ({ callSiteKey, actorRef, contractId, outcome: "OK", ledgerEntryRef: `ledger:${String(at)}`, rawArtifactRef: `raw:${String(at)}`,
+    contractId], at): RecordedAttempt => ({ callSiteKey, actorRef, contractId, contractHash: engineContractHash(), outcome: "OK", ledgerEntryRef: `ledger:${String(at)}`, rawArtifactRef: `raw:${String(at)}`,
     thinkingLevel: null, promptFingerprint: `fp:${String(at)}`, artifact: null }))) });
   const [FIRST, SECOND] = ["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:2"] as const;
   const seated = (book: ReturnType<typeof bookOf>): number => endGameAttackersFor({ turn: 0, oneCompany: false, modelOf: (ref) => ref, count: 2, answeredBy: endGameAnsweredBy(book),
@@ -256,6 +258,70 @@ describe("what is on record at the answer's keys", () => {
     expect(copy.requests.map((request) => contractIdOf(JSON.stringify(request.packet.messages)))).toEqual([END_GAME_WRITE_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID,
       END_GAME_ATTACK_CONTRACT_ID, END_GAME_ATTACK_CONTRACT_ID, END_GAME_REPAIR_CONTRACT_ID, END_GAME_CHECK_CONTRACT_ID]);
     for (const text of [null, "", "not json", "[]"]) expect(contractIdOf(text)).toBeNull();
+  });
+});
+
+// Repairs of stage 1, Task 16: a debate that stopped inside its final answer and goes on under another release's words.
+describe("an end game another release began", () => {
+  const OLDER = "contract:another-release";
+  const [WRITTEN, REPAIR, ATTACK_ONE] = ["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:2", "ENDGAME:ATTACK:1"] as const;
+  const [FIRST_CHECK, BACKUP_CHECK] = ["POST_COMPOSE_R9:EVALUATOR:1", "POST_COMPOSE_R9:EVALUATOR:1:BACKUP"] as const;
+  type Held = readonly [key: string, ref: string, contractId: string, reply: unknown];
+  const OLD_WRITING: Held = [WRITTEN, WRITER, END_GAME_WRITE_CONTRACT_ID, ANSWER];
+  const OLD_REPAIR: Held = [REPAIR, WRITER, END_GAME_REPAIR_CONTRACT_ID, REPAIRED];
+  const OLD_ATTACK: Held = [ATTACK_ONE, THIRD, END_GAME_ATTACK_CONTRACT_ID, NOTHING];
+  /** The real book over those answered calls, each asked in other words than this copy's. `seal`: what they were asked under. */
+  const recordOf = (seal: string, ...held: readonly Held[]): ReplayBook => createReplayBook({ earlierNodes: [], calls: recordedCalls(held.map(([callSiteKey, actorRef,
+    contractId, said], at): RecordedAttempt => ({ callSiteKey, actorRef, contractId, contractHash: seal, outcome: "OK", ledgerEntryRef: `ledger:${String(at)}`,
+    rawArtifactRef: `raw:old:${String(at)}`, thinkingLevel: null, promptFingerprint: `old-words:${String(at)}`, artifact: { rawText: JSON.stringify({ id: "x", model: "m",
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }, choices: [{ message: { role: "assistant", content: JSON.stringify(said) }, finish_reason: "stop" }] }),
+    provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 } }))) });
+  const boughtKeys = (copy: ReturnType<typeof copyOf>): readonly string[] => copy.bought.map((at) => at.split(" ")[0]!);
+
+  it("all writers fail once after an upload: the next try asks them again in its own turn", async () => {
+    const failing = copyOf({ record: recordOf(OLDER, OLD_WRITING), now: 1, script: says((key) => (key.startsWith("COMPOSER:") ? down() : undefined)) });
+    await expect(failing.run()).rejects.toMatchObject({ code: END_GAME_WRITE_FAILED });
+    // The planned writer at turn 1's own name, then the backup writers there: never a name of turn 0.
+    expect(new Set(boughtKeys(failing))).toEqual(new Set(["COMPOSER:SYNTHESIZER:RETRY:5", "COMPOSER:SYNTHESIZER:RETRY:7"]));
+    const next = copyOf({ record: recordOf(OLDER, OLD_WRITING), now: 2 });
+    const served = await next.run();
+    expect(boughtKeys(next)).toEqual(["COMPOSER:SYNTHESIZER:RETRY:9", "POST_COMPOSE_R9:EVALUATOR:9", "ENDGAME:ATTACK:7", "ENDGAME:ATTACK:8"]);
+    expect([served.endGame.title, served.served.checked]).toEqual([ANSWER.title, true]);
+    // The same record under this seal steers as today: the turn whose writer answered goes on.
+    const own = copyOf({ record: recordOf(engineContractHash(), OLD_WRITING), now: 2 });
+    await own.run();
+    expect(boughtKeys(own)[0]).toBe(WRITTEN);
+  });
+
+  it("an old repair on record: every attacker of the plan is asked", async () => {
+    const held = [OLD_WRITING, OLD_REPAIR, OLD_ATTACK] as const;
+    const attacksOf = (copy: ReturnType<typeof copyOf>) => boughtKeys(copy).filter((key) => key.startsWith("ENDGAME:"));
+    const copy = copyOf({ record: recordOf(OLDER, ...held) });
+    await copy.run();
+    expect(attacksOf(copy)).toEqual([ATTACK_ONE, "ENDGAME:ATTACK:2"]);
+    const own = copyOf({ record: recordOf(engineContractHash(), ...held) });
+    await own.run();
+    expect(attacksOf(own)).toEqual([ATTACK_ONE]);
+  });
+
+  it("an old repair without a check on record: the first check is asked, with its backups", async () => {
+    const script = says((key) => (key === FIRST_CHECK ? down() : undefined));
+    const copy = copyOf({ record: recordOf(OLDER, OLD_WRITING, OLD_REPAIR), script });
+    const served = await copy.run();
+    expect(boughtKeys(copy).filter((key) => key.startsWith("POST_COMPOSE_R9:"))).toEqual([FIRST_CHECK, BACKUP_CHECK]);
+    expect(served.served.checked).toBe(true);
+    expect(served.endGame).not.toHaveProperty("unchecked");
+    const own = copyOf({ record: recordOf(engineContractHash(), OLD_WRITING, OLD_REPAIR), script });
+    await own.run();
+    expect(boughtKeys(own).filter((key) => key.startsWith("POST_COMPOSE_R9:"))).toEqual([]);
+  });
+
+  it("a recorded call that names no seal steers nothing", () => {
+    const { contractHash: _seal, ...unsealed } = { contractHash: "", callSiteKey: WRITTEN, actorRef: WRITER, contractId: END_GAME_WRITE_CONTRACT_ID, outcome: "OK",
+      ledgerEntryRef: "ledger", rawArtifactRef: "raw", thinkingLevel: null, promptFingerprint: "words", artifact: null } satisfies RecordedAttempt;
+    const book = createReplayBook({ earlierNodes: [], calls: recordedCalls([unsealed]) });
+    expect([endGameAnsweredBy(book)(() => true), ordinaryAnswerOnRecord(book)]).toEqual([[], false]);
+    expect(endGameAnsweredBy(recordOf(OLDER, OLD_WRITING), OLDER)(() => true)).toEqual([WRITER]);
   });
 });
 

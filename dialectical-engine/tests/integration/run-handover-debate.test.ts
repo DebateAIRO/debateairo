@@ -6,7 +6,10 @@
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { WorkItemRepository } from "@debateai/battery";
 import { CostEnvelopeGuard, PostgresModelSpendStore, type PersonWindow } from "@debateai/budget";
-import { PostgresDigModelRepository, PostgresDigModelRunnerRepository, migrate, recordReleaseEvent, recordReleaseSwitch } from "@debateai/db";
+import {
+  PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresPathResultsRepository, migrate, recordReleaseEvent, recordReleaseSwitch, type PathResultsStore
+} from "@debateai/db";
+import { TypedDomainError } from "@debateai/kernel";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { continuePausedRun, runHandoverOf } from "../../apps/api/src/month-pause.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
@@ -14,6 +17,7 @@ import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import {
   PANEL_REFS, TARGETS, OLDER_RELEASE_HASH as OLD_HASH, olderReleaseWording as oldWording, previewDebateHarness, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
+import { admittedPathsRun, composedPathsRunner, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -152,6 +156,45 @@ function continueIn(scene: Scene) {
   return continuePausedRun({ ownerRef: owner!.ownerRef, runId: scene.debate.runId, now: new Date(scene.wall.second.periodStart.getTime() + 1_000) },
     pauses, { monthHasRoom: async () => true }, undefined, undefined, handover);
 }
+
+// Repairs of stage 1, Task 16: a path's answer is named by its place alone, so under another release it stands only for the same words.
+it("a debate that stopped with a path's answer given and not stored goes on under another seal: the path is written and checked anew, and the person is charged for one writing and one check", async () => {
+  const pool = database.pool;
+  const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(pool), policy: { perRunCeilingMicros: 1_000_000_000,
+    dailyCeilingMicros: Number.MAX_SAFE_INTEGER, serveReserveBasisPoints: 8_000, serveOverrunBasisPoints: 0 }, inFlight: createRunInFlight() });
+  const storySeam: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, recordCall: () => undefined, assertUsageReported: () => undefined };
+  const money: PreviewRunnerMoney = {
+    buildCostEnvelopeSeam: () => (runId, phase, sharedWall) => guard.providerSeam({ runId, price: PRICE, requireReportedUsage: true, phase, sharedWall }),
+    buildStoryCostEnvelopeSeam: () => () => storySeam, providerPrices: new Map(TARGETS.map((target) => [target.providerRef, PRICE]))
+  };
+  const options: PathsDebateOptions = { label: "a path's answer across an upload", owner: owner!, paths: 1, money };
+  const { debate } = await admittedPathsRun(harness, pool, options);
+  /** The path's calls in order: the call, the seal it was asked under, and who pays its try. */
+  const pathCalls = async () => (await pool.query<{ key: string; seal: string; site: boolean }>(
+    `SELECT entry.call_site_key AS key, entry.contract_hash AS seal,
+            EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id) AS site
+       FROM ledger.model_spend AS spend JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+      WHERE spend.run_id=$1 AND entry.action_kind='MODEL_CALL' AND entry.call_site_key LIKE '%PATH_OUTCOME:%' ORDER BY entry.sequence`, [debate.runId])).rows
+    .map((row) => `${row.key} ${row.seal === OLD_HASH ? "old" : "new"} ${row.site ? "site" : "person"}`);
+  const [WRITER, CHECKER] = ["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1"];
+
+  // The first copy, under the older release's words, is lost as it stores the path's answer.
+  const losing = new (class extends PostgresPathResultsRepository {
+    override async recordPathOutcome(): ReturnType<PathResultsStore["recordPathOutcome"]> {
+      throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+    }
+  })(pool);
+  const older = await composedPathsRunner(harness, debate, { ...options, pathResults: losing, reword: oldWording });
+  await expect(older.composed.runner.executeWorkItem(debate.workItemId)).rejects.toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+  expect(await pathCalls()).toEqual([`${WRITER} old person`, `${CHECKER} old person`]);
+
+  await pool.query("UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id=$1", [debate.workItemId]);
+  const next = await composedPathsRunner(harness, debate, options);
+  await harness.completedRun(next.composed, debate, next.gates);
+  expect(next.gates.requests.filter((request) => request.kind.startsWith("PATH_OUTCOME_")).map((request) => request.kind))
+    .toEqual(["PATH_OUTCOME_WRITER", "PATH_OUTCOME_CHECKER"]);
+  expect(await pathCalls()).toEqual([`${WRITER} old site`, `${CHECKER} old site`, `${WRITER} new person`, `${CHECKER} new person`]);
+}, 900_000);
 
 it("a debate paused under one contract hash continues under another: answered calls are not re-sent or re-paid, the rest run under the new wording, one hold", async () => {
   const scene = await pausedUnderReleaseA("handed over whole", { kind: "REVIEW", count: 3 });
