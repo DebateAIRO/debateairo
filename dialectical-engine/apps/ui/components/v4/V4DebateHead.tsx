@@ -47,6 +47,8 @@ export type V4DebateHeadProps = Readonly<{
   votes?: number;
   /** A public debate a review changed in part. */
   changedAfterReview?: boolean;
+  /** A public debate whose owner published a version without some of its details. */
+  detailsTakenOut?: boolean;
   /**
    * Only AIs from one company take part in this debate (the run read's or the public read's `one_company`), so no AI from another company
    * checks it: said while it runs (RUNNING) and once it has finished (DONE), where the changed-after-review line stands. Absent: no line.
@@ -110,6 +112,7 @@ export function V4DebateHead(props: V4DebateHeadProps) {
         )}
         {owner === undefined || owner === null ? null : <div className="stack g8" data-debate-owner="">{owner}</div>}
         {props.changedAfterReview === true ? <p className="sm mut" data-public-changed="">{t(props.catalog, "v4.public.changedAfterReview")}</p> : null}
+        {props.detailsTakenOut === true ? <p className="sm mut" data-public-details-out="">{t(props.catalog, "v4.cleaned.detailsTakenOut")}</p> : null}
         {props.oneCompany === undefined ? null : <V4OneCompanyLine when={props.oneCompany} catalog={props.catalog} />}
         {props.totals ?? null}
         {props.report === undefined || props.report === null ? null : <div className="v4HeadReport" data-debate-report="">{props.report}</div>}

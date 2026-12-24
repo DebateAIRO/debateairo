@@ -213,6 +213,7 @@ function CopyPage({ publicRef, locale, storyLocale, storyCatalog, publicCatalog,
               titleRef={title}
               byline={{ kind: "PUBLISHED", author, at: shown.published_at }}
               changedAfterReview={shown.changed_after_review === true}
+              detailsTakenOut={shown.details_taken_out === true}
               // Only AIs from one company took part (the public read's `one_company`, as on the public page).
               {...(shown.one_company === true ? { oneCompany: "DONE" as const } : {})}
               owner={mark}

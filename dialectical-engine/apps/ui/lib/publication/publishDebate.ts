@@ -1,4 +1,4 @@
-import { ContractHttpError, PUBLISH_ALREADY_PUBLIC, PUBLISH_CONFIRMATION_EXPIRED, type ContractClient, type PublicationRefusalStatement } from "@debateai/contract";
+import { ContractHttpError, PUBLISH_ALREADY_PUBLIC, PUBLISH_CONFIRMATION_EXPIRED, PUBLISH_VERSION_CHANGED, type ContractClient, type PublicationRefusalStatement } from "@debateai/contract";
 import { signInHasEnded } from "../signInEnded.js";
 
 /*
@@ -32,6 +32,8 @@ export type PublishOutcome =
   | Readonly<{ kind: "CONFIRMATION_EXPIRED" }>
   /** The debate is public (409). */
   | Readonly<{ kind: "ALREADY_PUBLIC" }>
+  /** The press was for a cleaned version that is no longer the one the person said yes to (409): nothing was kept. */
+  | Readonly<{ kind: "VERSION_CHANGED" }>
   /** A dig, which is never published (409). */
   | Readonly<{ kind: "DIG" }>
   /** The person's sign-in ended, said before the route's own work: nothing was checked or published. */
@@ -59,14 +61,15 @@ export function publishFailureOf(failure: unknown): PublishFailure {
   if (failure.status === 429 || failure.serverCode === "ADMISSION_RATE_LIMITED") return { kind: "LIMIT", retryAfterMs: failure.retryAfterMs };
   if (failure.serverCode === PUBLISH_CONFIRMATION_EXPIRED) return { kind: "CONFIRMATION_EXPIRED" };
   if (failure.serverCode === PUBLISH_ALREADY_PUBLIC) return { kind: "ALREADY_PUBLIC" };
+  if (failure.serverCode === PUBLISH_VERSION_CHANGED) return { kind: "VERSION_CHANGED" };
   if (failure.status >= 400 && failure.status < 500) return { kind: "UNAUTHORIZED" };
   return { kind: "UNKNOWN" };
 }
 
-/** Presses Publish with a step-up grant for this debate; never throws. */
-export async function publishDebate(client: Pick<ContractClient, "publishRun">, runId: string, grantToken: string): Promise<PublishOutcome> {
+/** Presses Publish with a step-up grant for this debate; never throws. `cleanedVersion`: the contract's `cleaned_version`. */
+export async function publishDebate(client: Pick<ContractClient, "publishRun">, runId: string, grantToken: string, cleanedVersion?: string | null): Promise<PublishOutcome> {
   try {
-    const answer = await client.publishRun(runId, grantToken);
+    const answer = await (cleanedVersion === undefined ? client.publishRun(runId, grantToken) : client.publishRun(runId, grantToken, cleanedVersion));
     return answer.state === "WAITING_FOR_CHECKS" ? { kind: "WAITING" } : { kind: "PUBLISHED", visibility: answer };
   } catch (failure) {
     return publishFailureOf(failure);
