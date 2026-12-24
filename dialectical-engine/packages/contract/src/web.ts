@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BeforeStartIdSchema } from "./before-start.js";
 import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
 import { MENU_PATH_REF_PATTERN } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
@@ -1266,7 +1267,8 @@ export type AskClarifyEarlier = z.infer<typeof AskClarifyEarlierSchema>;
 export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional(),
   with_outcome: z.literal(true).optional(),
   /** Only what is still being written, or was just written, for this line (as StartListsRequestSchema's): no AI is asked for it. */
-  join_only: z.literal(true).optional() }).strict();
+  join_only: z.literal(true).optional(),
+  before_start_id: BeforeStartIdSchema.optional() }).strict();
 export type AskClarifyRequest = z.infer<typeof AskClarifyRequestSchema>;
 
 /**
@@ -1841,7 +1843,9 @@ export const OwnerPublicChangesSchema = z.object({
     added_by: z.string().trim().min(1).nullable(),
     // What the dig that added it gave back (./dig-result.ts): the word that stands where the card stood, what it settled and the
     // narrower point it left open. Absent: added before these were kept.
-    ...DigResultFields
+    ...DigResultFields,
+    // The dig whose result stands here ran on the AIs of one company, as on its contribution on the page. Absent: a dig of several.
+    one_company: z.literal(true).optional()
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax),
   report_older: z.literal(true).optional(),
   // What would change the answer now on the page (./dig-result.ts `openNowOf`): the narrower points the digs left open and the cards no

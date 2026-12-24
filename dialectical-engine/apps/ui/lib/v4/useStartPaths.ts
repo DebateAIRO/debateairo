@@ -31,6 +31,7 @@ import {
 import { contractClient } from "../contractClient.js";
 import { throughSignIn } from "../signInAgain.js";
 import { signInHasEnded } from "../signInEnded.js";
+import { saying } from "./beforeStartId.js";
 import { SHARE_DELTA_SHOW_MS, startPathsShare } from "./money.js";
 import {
   combineMembersKey,
@@ -243,6 +244,8 @@ export type V4StartPathsInput = Readonly<{
   shareRoom?: StartStepRoom | null;
   freePlan: boolean;
   kept?: V4StartKept;
+  /** Which question its check, and so its lists, are asked for (lib/v4/beforeStartId.ts); absent: none is said. */
+  beforeStartId?: string;
   /** Intent first (Task 8): a Start is pressed (its Undo window or its send): a menu written again waits until this is false. */
   holdMenu?: boolean;
   /**
@@ -1144,7 +1147,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
         settleEnd(run, event.data.reason === "DRAINING" ? "DRAINING" : "NO_LISTS");
       }
     };
-    sentByPress(() => contractClient.startPathCheck(request, onCheck, run.controller.signal), {
+    sentByPress(() => contractClient.startPathCheck(saying(request, latest.current.beforeStartId), onCheck, run.controller.signal), {
       stop: () => { clearGiveUp(run); wait?.stop(); }, again: () => { armGiveUp(run); wait?.again(); }
     }).then(() => {
       if (run.controller.signal.aborted || run.posts !== postNo) return;

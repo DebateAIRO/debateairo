@@ -229,7 +229,7 @@
   "v4.debate.askAgainNote": "La tua domanda e le tue scelte restano. L’elenco dei percorsi viene rifatto, il che usa un po’ della tua quota, come ogni nuova domanda.",
   "v4.debate.askAgainNoteQuestion": "La tua domanda resta. L’elenco dei percorsi viene rifatto, il che usa un po’ della tua quota, come ogni nuova domanda.",
   "v4.debate.failedNothingTaken": "Per il tentativo non riuscito non è stato usato nulla della quota.",
-  "v4.debate.failedSomeTaken": "La parte già eseguita ha usato un po’ della tua quota.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Puoi riprovare questo approfondimento dalla mappa.",
   "v4.failed.continue": "Continua da dove si è interrotto",
   "v4.failed.continueLine": "Ciò che è già stato eseguito viene conservato. Continuando si usa la quota solo per ciò che non è ancora stato eseguito.",

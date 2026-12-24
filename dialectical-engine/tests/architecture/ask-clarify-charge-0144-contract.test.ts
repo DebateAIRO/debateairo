@@ -87,7 +87,10 @@ describe("0144: step 2's small AI in the person's quota", () => {
     expect(read("tests/ci-integration-auth.txt").split("\n")).toContain("tests/integration/ask-clarify-charge-database.test.ts");
     // The person's window readers (readOwnerSpentMicros and the money rule's batch reader) and the withdrawal's credit used
     // (readWithdrawalSpend), which counts what a person's windows count.
-    expect(read("packages/budget/src/model-spend.ts").match(/identity\.read_ask_clarify_spent/gu)).toHaveLength(3);
+    // Each asks the one place that says which calls before Start count, which reads this function for the calls before its time.
+    expect(read("packages/budget/src/model-spend.ts").match(/\$\{beforeStartSpentSql\(/gu)).toHaveLength(3);
+    expect(read("packages/budget/src/model-spend.ts")).not.toContain("identity.read_ask_clarify_spent");
+    expect(read("packages/budget/src/before-start-rule.ts").match(/identity\.read_ask_clarify_spent/gu)).toHaveLength(1);
     expect(read("packages/db/src/data-export.ts")).toContain("identity.read_data_export_ask_clarify($1,$2) ask_clarify_calls");
   });
 

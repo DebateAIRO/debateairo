@@ -166,9 +166,9 @@ describe("the box \"Keep this dig private\" on the public page's Dig press", () 
     // ticked (the dig then goes on the copy, whose brief is the only one Start takes for it), then as the page's once it is unticked.
     expect(lane.offer).toHaveBeenCalledTimes(1);
     expect(lane.digBrief.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
-      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true },
-      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true },
-      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true }
+      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true, before_start_id: expect.any(String) },
+      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) },
+      { public_ref: PUBLIC_REF, place: "path:p-fares", reads_words_ref: true, before_start_id: expect.any(String) }
     ]);
   });
 
@@ -398,7 +398,7 @@ describe("the copy's page", () => {
     expect(lane.offer).not.toHaveBeenCalled();
     // The copy's own brief is asked: marked as for the copy, so the server writes it from the copy's text and signs it for the copy.
     expect(lane.digBrief.mock.calls.map((call) => (call as unknown[])[0])).toEqual([{ public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true,
-      reads_words_ref: true }]);
+      reads_words_ref: true, before_start_id: expect.any(String) }]);
     expect(panel().querySelector("[data-dig-brief-start]")).not.toBeNull();
   });
 
@@ -434,9 +434,9 @@ describe("the copy's page", () => {
     // Each place's brief was the copy's: on the debate's own path, on the public dig's path (named by that public dig), and under the person's
     // private finding (named by that dig's own row on the copy). None was ever asked as the public page's.
     expect(lane.digBrief.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
-      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true },
-      { public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns", keep_private: true, reads_words_ref: true },
-      { public_ref: PUBLIC_REF, dig_ref: COPY_DIG_REFS.under, place: "path:p-stops", keep_private: true, reads_words_ref: true }
+      { public_ref: PUBLIC_REF, place: "path:p-fares", keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) },
+      { public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns", keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) },
+      { public_ref: PUBLIC_REF, dig_ref: COPY_DIG_REFS.under, place: "path:p-stops", keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) }
     ]);
   });
 
@@ -487,7 +487,7 @@ describe("the copy's page", () => {
     expect(lane.submit).toHaveBeenCalledTimes(1);
     expect(lane.digBrief).toHaveBeenCalledTimes(2);
     expect((lane.digBrief.mock.calls as unknown[][]).map((call) => call[0])).toEqual([0, 1].map(() => ({ public_ref: PUBLIC_REF, place: "path:p-fares",
-      keep_private: true, reads_words_ref: true })));
+      keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) })));
     expect(panel().querySelector("[data-dig-brief-waiting]")).not.toBeNull();
     expect(panel().textContent).not.toContain(PREPARED_AGAIN);
     expect(panel().querySelector("[data-public-dig] .err")).toBeNull();

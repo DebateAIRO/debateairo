@@ -176,6 +176,14 @@ const STORY_READ_DIAGNOSTIC_SHAPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/u;
 const LIST_READS_AT_ONCE = 4;
 
 /**
+ * Whether the published debate can be one that ran on the AIs of one company, by its own points alone: no two companies wrote them. A
+ * point whose company cannot be read rules nothing out.
+ */
+function mayBeOneCompanys(debate: PublicDebate): boolean {
+  return new Set((debate.answer.nodes ?? []).flatMap((node) => node.maker_lineage?.maker || [])).size < 2;
+}
+
+/**
  * What a failed publish-time story read logs: the error's typed code, or its
  * class name, and never its message, which may carry a query, an id or story
  * text. Anything that is not identifier-shaped logs as UNEXPECTED_ERROR.
@@ -639,8 +647,11 @@ export type PublicPageReader = Readonly<{
 export type PublicPageAsOf = Readonly<{ seq: number; at: string }>;
 /** That page with rows put on top: a person's private copy, as its own digs left it. */
 export type PublicPageView = Readonly<{ asOf: PublicPageAsOf; added: readonly AddedPageUpdate[] }>;
-/** What a read of the page is asked for beside the page: its one-company fact and advice line (true unless said), and what a dig on it starts from. */
-type PublicPageAsked = Readonly<{ withOneCompany?: boolean; forDig?: boolean }>;
+/**
+ * What a read of the page is asked for beside the page: its one-company fact and advice line (true unless said), whether it is for a row of
+ * the list, and what a dig on it starts from.
+ */
+type PublicPageAsked = Readonly<{ withOneCompany?: boolean; listRow?: boolean; forDig?: boolean }>;
 
 /** A snapshot built and not yet published: what it holds, its advice flag, its new reference, when it was made, and the pen name it was made under. */
 type StagedPublication = Readonly<{ publicDebate: PublicDebate; advice: boolean | null; publicationRef: string; occurredAt: Date; pseudonym: string }>;
@@ -817,6 +828,7 @@ export interface PublicationApplication {
       totals?: RunTotals;
       language?: string;
       main_answer_one_company?: true;
+      one_company?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -833,7 +845,7 @@ export type PublicSnapshotReleases = Readonly<{
   readRunReleaseKey(runId: string): Promise<string | null>;
   /**
    * Whether the published debate's own run says only AIs from one company took part (its receipt's `one_company` member), read at
-   * each read and never stored with the page. Absent: never said.
+   * each read of a debate it can be true of (`mayBeOneCompanys`) and never stored with the page. Absent: never said.
    */
   readRunOneCompany?(runId: string): Promise<boolean>;
 }>;
@@ -1233,14 +1245,14 @@ export class PostgresPublicationApplication implements PublicationApplication {
     const digBase = async (asked: boolean): Promise<Readonly<{ forDig?: Readonly<{ hadEndGame: boolean }> }>> => {
       const read = this.publicPage?.runKeepsEndGame;
       if (!forDig) return {};
-      kept ??= read === undefined ? Promise.resolve(null) : this.#runRead<boolean | null>(() => read.call(this.publicPage, runId), null);
+      kept ??= read === undefined ? Promise.resolve(null) : this.#runRead<boolean | null>(() => read.call(this.publicPage, runId)).catch(() => null);
       return { forDig: { hadEndGame: (await kept) ?? asked } };
     };
     // Whether the page's first debate asked for a thing: its own row, in the frame of the run's other facts; only a debate with paths can.
     // Where that cannot be read either, the line is shown (Ruling 37 leans to showing).
     const hadEndGame = async (): Promise<Readonly<{ hadEndGame: boolean; forDig?: Readonly<{ hadEndGame: boolean }> }>> => {
       const read = this.publicPage?.runHasEndGame;
-      const had = !listRow && read !== undefined && snapshot.branches !== undefined ? await this.#runRead<boolean | null>(() => read.call(this.publicPage, runId), null) : false;
+      const had = !listRow && read !== undefined && snapshot.branches !== undefined ? await this.#runRead<boolean | null>(() => read.call(this.publicPage, runId)).catch(() => null) : false;
       return { hadEndGame: had ?? true, ...await digBase(had === true) };
     };
     let prepared: Awaited<ReturnType<PublicationCipher["open"]>> | undefined;
@@ -1620,11 +1632,13 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * `withOneCompany: false`: a reader whose rows carry no one-company fact and no advice line (the list, the page's sweep) reads the page
-   * without asking the published run for either.
+   * `listRow: true`: read for a row of the list, which carries no advice line. What cannot be read for the moment then leaves the row with
+   * what could be (the snapshot alone, no one-company fact), where a page that would show less is not served.
+   * `withOneCompany: false`: a reader that needs neither the one-company fact nor the advice line (the page's sweep) reads the page without
+   * asking the published run for either.
    */
-  async readPublicDebate(publicationRef: string, read?: Readonly<{ withOneCompany?: false; sayUnavailable?: true }>): Promise<PublicDebate | null> {
-    const asked = { withOneCompany: read?.withOneCompany !== false };
+  async readPublicDebate(publicationRef: string, read?: Readonly<{ listRow?: true; withOneCompany?: false; sayUnavailable?: true }>): Promise<PublicDebate | null> {
+    const asked = { withOneCompany: read?.withOneCompany !== false, listRow: read?.listRow === true };
     return (read?.sayUnavailable === true ? await this.#readPublicPageOrSay(publicationRef, null, asked)
       : await this.#readPublicPageOrNull(publicationRef, null, asked))?.debate ?? null;
   }
@@ -1670,7 +1684,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
 
   /** The one read of the page. It rejects with PublicDebateUnavailableError where the page only cannot be read for the moment. */
   async #readPublicPage(publicationRef: string, view: PublicPageView | null,
-    { withOneCompany = true, forDig = false }: PublicPageAsked): Promise<PublicPageForDig | null> {
+    { withOneCompany = true, listRow = false, forDig = false }: PublicPageAsked): Promise<PublicPageForDig | null> {
     return this.repository.withContentLease(publicationRef,async (client) => {
       const snapshot = await this.repository.readPublic(publicationRef, client);
       if (snapshot === null) return null;
@@ -1710,13 +1724,19 @@ export class PostgresPublicationApplication implements PublicationApplication {
       }
       const publicDebate = publicDebateOfStoredCopy(decrypted, snapshot.authorPseudonym);
       if (publicDebate.success) {
-        const page = await this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view, { listRow: !withOneCompany, forDig });
+        const page = await this.#withPage(publicDebate.data, publicationRef, snapshot.runId, view, { listRow: listRow || !withOneCompany, forDig });
         if (page === null) return null;
         const endGameBase = page.endGameBase ?? null;
         // Only AIs from one company took part, as the page shows it (the owner's rule for later digs, "drop the notes"): the published
         // run's own receipt, read at each read and never sealed in a copy, while the page shows no copy of a several-company dig.
-        return { endGameBase, debate: !withOneCompany || page.severalCompanyDigShown || !(await this.#runOneCompany(snapshot.runId)) ? page.debate
-          : PublicDebateSchema.parse({ ...page.debate, one_company: true }) };
+        // It is asked only for a debate it can be true of. When it cannot be read for the moment, that page cannot either: without it
+        // an open page would lose what it says.
+        const oneCompany = withOneCompany && mayBeOneCompanys(publicDebate.data) && !page.severalCompanyDigShown
+          && await this.#runOneCompany(snapshot.runId).catch((error: unknown) => {
+            if (listRow) return false;
+            throw new PublicDebateUnavailableError({ cause: error });
+          });
+        return { endGameBase, debate: oneCompany ? PublicDebateSchema.parse({ ...page.debate, one_company: true }) : page.debate };
       }
       const readKey = await this.#runReleaseKey(snapshot.runId);
       const releaseKey = readKey ?? null;
@@ -1757,26 +1777,26 @@ export class PostgresPublicationApplication implements PublicationApplication {
   }
 
   /**
-   * The snapshot run's release key, or null when none is wired, there is no such run, or the read fails (P5).
-   * Row-level security (X10, merge of security fixes run 3): the run is the author's, another account than the public
-   * reader's, so the read runs in the X10 frame, on the runtime pool's cross-account target; there NV-31's router runs
-   * it on the shared lease's own connection (taken on that target), so the read still holds one connection.
+   * The snapshot run's release key, or null when none is wired or there is no such run (P5). Undefined: the read failed.
    */
-  /** The published run's one-company fact, in the same cross-account frame as its release key; a read that fails says nothing. */
-  async #runOneCompany(runId: string): Promise<boolean> {
-    const read = this.releases?.readRunOneCompany;
-    return read === undefined ? false : this.#runRead(() => read(runId), false);
-  }
-
-  /** Undefined: the read failed. */
   async #runReleaseKey(runId: string): Promise<string | null | undefined> {
     const releases = this.releases;
-    return releases === null ? null : this.#runRead<string | null | undefined>(() => releases.readRunReleaseKey(runId), undefined);
+    return releases === null ? null : this.#runRead(() => releases.readRunReleaseKey(runId)).catch(() => undefined);
   }
 
-  /** One read of the published run's own row (its release key, its one-company fact), in the X10 frame; a read that fails gives `none`. */
-  async #runRead<T>(read: () => Promise<T>, none: T): Promise<T> {
-    return Promise.resolve().then(() => crossAccount("X10", read)).catch(() => none);
+  /** The published run's one-company fact, in the same cross-account frame as its release key. Throws when it cannot be read. */
+  async #runOneCompany(runId: string): Promise<boolean> {
+    const read = this.releases?.readRunOneCompany;
+    return read === undefined ? false : this.#runRead(() => read(runId));
+  }
+
+  /**
+   * One read of the published run's own row. Row-level security (X10, merge of security fixes run 3): the run is the author's, another
+   * account than the public reader's, so the read runs in the X10 frame, on the runtime pool's cross-account target; there NV-31's router
+   * runs it on the shared lease's own connection (taken on that target), so the read still holds one connection.
+   */
+  async #runRead<T>(read: () => Promise<T>): Promise<T> {
+    return crossAccount("X10", read);
   }
 
   async list(limit: number, offset: number, languages?: readonly string[]): Promise<Readonly<{
@@ -1794,6 +1814,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       totals?: RunTotals;
       language?: string;
       main_answer_one_company?: true;
+      one_company?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -1818,8 +1839,8 @@ export class PostgresPublicationApplication implements PublicationApplication {
         const place = next;
         next += 1;
         // Side-by-side C14: a newer release's snapshot is skipped here like an unreadable one; `total` stays the count.
-        // The list's rows carry no one-company fact, so its receipt is not read for them (no query per row for it).
-        debates[place] = await this.readPublicDebate(page.refs[place]!, { withOneCompany: false }).catch((error: unknown) => {
+        // A row says when one company ran its debate, as its page does; the receipt is read only for a debate it can be true of.
+        debates[place] = await this.readPublicDebate(page.refs[place]!, { listRow: true }).catch((error: unknown) => {
           if (error instanceof MadeByNewerReleaseError) return null;
           failed = true;
           throw error;
@@ -1833,9 +1854,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
       if (debate === null) continue;
       // The row's "how sure" mix (owner, 30 Nov 2026), counted from the page just read by the contract's one public rule, the
       // rule the page itself counts with, so the row and its page agree. None for a debate published without its tree.
-      // Counted without the page's one-company fact (the list reads no receipt), and still the page's mix: the rule goes by who
-      // wrote and who checked each point (`checkedBySameCompany`), both named on every published point that was checked (the
-      // database keeps no check whose company is not on record), and reads that fact only for a company that cannot be read.
+      // The page's mix, whatever the debate: the rule goes by who wrote and who checked each point (`checkedBySameCompany`), and asks
+      // whether the debate ran on one company only for a company that cannot be read; the page was then read with that fact, so a point
+      // its own company alone checked is never counted as sure.
       const trust = publicTrustCounts(debate);
       items.push(Object.freeze({
         public_ref: debate.public_ref,
@@ -1856,7 +1877,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
         ...(debate.calls?.totals === undefined ? {} : { totals: debate.calls.totals }),
         ...(page.languageOf?.[publicationRef] === undefined ? {} : { language: page.languageOf[publicationRef] }),
         // The answer the page shows now was rewritten by a dig of one company: from the copy just read, so nothing more is read.
-        ...(debate.main_answer_update?.one_company === true ? { main_answer_one_company: true as const } : {})
+        ...(debate.main_answer_update?.one_company === true ? { main_answer_one_company: true as const } : {}),
+        // The debate itself ran on one company's AIs: the very member its page carries.
+        ...(debate.one_company === true ? { one_company: true as const } : {})
       }));
     }
     return Object.freeze({

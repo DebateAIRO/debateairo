@@ -10,6 +10,7 @@ import {
 } from "./ask-clarify.js";
 import { hostedLanguageCheckPrice, type QuestionLanguagePaidRoute } from "./question-language/boot.js";
 import type { FastCheckTransport } from "./question-language/fast-check.js";
+import type { BeforeStartLinks, MadeFor } from "./start-step/before-start.js";
 import type { FastCheckUsage } from "./question-language/transport.js";
 
 /**
@@ -90,8 +91,11 @@ export type DigBriefFallback = "RATE_LIMITED" | "BUSY" | "DEADLINE" | "TRANSPORT
 export type DigBriefListener = Pick<AskClarifyListener, "listening">;
 
 export interface DigBriefPort {
-  /** `funding`: what funds this person now (the room's answer); a team member's call names its grant. `listener`: it decides who pays (Money). */
-  read(ownerRef: string, material: DigBriefMaterial, funding: FundingBasis | null, listener?: DigBriefListener): Promise<DigBriefResponse>;
+  /**
+   * `funding`: what funds this person now (the room's answer); a team member's call names its grant. `madeFor`: the dig box the call is made
+   * for, recorded with its charge; it changes no brief, and one reused is no call and no charge. `listener`: it decides who pays (Money).
+   */
+  read(ownerRef: string, material: DigBriefMaterial, funding: FundingBasis | null, madeFor: MadeFor, listener?: DigBriefListener): Promise<DigBriefResponse>;
 }
 
 const NONE: DigBriefResponse = Object.freeze({ source: "NONE" });
@@ -168,7 +172,7 @@ async function readWithRecovery(material: DigBriefMaterial, transport: FastCheck
 }
 
 /** A brief still being written, and how one more opening of the same window waits for it. */
-type RunningBrief = Readonly<{ answer: Promise<DigBriefResponse>; join(listener: DigBriefListener | undefined): void }>;
+type RunningBrief = Readonly<{ answer: Promise<DigBriefResponse>; join(listener: DigBriefListener | undefined): void; paidBy: MadeFor }>;
 
 export function createDigBrief(deps: Readonly<{
   /** The register's abuseLimits row for the clarifying call: the same bounds, counted apart. */
@@ -181,6 +185,10 @@ export function createDigBrief(deps: Readonly<{
   recordSite: (entry: LanguageCheckSpendEntry) => Promise<void>;
   /** Before each paid call, on the request's connection: the charge id it will be recorded under, reserved for the person (0171). */
   reserve: (entry: Readonly<{ spendId: string; ownerRef: string }>) => Promise<void>;
+  /** Called as a reading that names its try begins; what it returns, once a call of it has its charge written (start-step/before-start.ts). */
+  making?: BeforeStartLinks["making"];
+  /** Called when a box is given the brief another box's calls paid for: the dig of either takes them. */
+  reused?: BeforeStartLinks["reused"];
   clock: () => Date;
   report: (line: AskClarifyReportLine) => void;
   /** The setting: how long the whole call may run (the register's askClarifyPolicy row; absent, its start value). */
@@ -191,7 +199,7 @@ export function createDigBrief(deps: Readonly<{
   // The call asks with the newest sealed version.
   if (DIG_BRIEF_V2_SEALED_CONTRACTS.at(-1)?.contractId !== DIG_BRIEF_CONTRACT_ID) throw new TypeError("DIG_BRIEF_CONTRACT_NOT_SEALED");
   const cacheKey = randomBytes(32);
-  const cache = new Map<string, Readonly<{ at: number; answer: DigBriefResponse }>>();
+  const cache = new Map<string, Readonly<{ at: number; answer: DigBriefResponse; paidBy: MadeFor }>>();
   const running = new Map<string, RunningBrief>();
   const calls = new Map<string, number[]>();
   const newId = deps.newId ?? randomUUID;
@@ -204,16 +212,17 @@ export function createDigBrief(deps: Readonly<{
     if (RECORD_LATCHING_CODES.has(code) || recordFailures[whose] >= RECORD_FAILURES_IN_A_ROW) recordDown = true;
   };
   /** One try's cost, once: on the person's quota under the id reserved for it, or the site's own (`payer`: the person and what funds them, or null). Never throws. */
-  const charge = async (one: Readonly<{ spendId: string; usage: FastCheckUsage; on: string }>,
+  const charge = async (one: Readonly<{ spendId: string; tryRef: string | null; usage: FastCheckUsage; on: string }>,
     payer: Readonly<{ ownerRef: string; funding: FundingBasis | null }> | null): Promise<void> => {
-    const { spendId, usage, on } = one;
+    const { spendId, tryRef, usage, on } = one;
     try {
       const price = hostedLanguageCheckPrice(DIG_BRIEF_MODEL_SETTINGS.priceMicrosUsdPerMillionTokens, DIG_BRIEF_MODEL_SETTINGS.model, usage.inputTokens);
       const cost = { spendId, chargedOn: on, chargeMicros: languageCheckChargeMicros(usage, price), inputTokens: usage.inputTokens, outputTokens: usage.outputTokens };
       if (payer === null) await deps.recordSite(Object.freeze({ ...cost, providerRef: ASK_CLARIFY_SITE_SPEND_REF }));
       else {
         await deps.record(Object.freeze({ ...cost, ownerRef: payer.ownerRef, providerRef: ASK_CLARIFY_SPEND_REF, grant: payer.funding?.kind === "INTERNAL"
-          ? Object.freeze({ grantId: payer.funding.grantId, grantEventId: payer.funding.grantEventId }) : null }));
+          ? Object.freeze({ grantId: payer.funding.grantId, grantEventId: payer.funding.grantEventId }) : null,
+          tryRef }));
       }
       recordFailures[payer === null ? "site" : "person"] = 0;
     } catch (failure) {
@@ -238,14 +247,17 @@ export function createDigBrief(deps: Readonly<{
     return true;
   };
   const startRead = (transportFor: DigBriefTransportFor, key: string, now: number, ownerRef: string, material: DigBriefMaterial,
-    funding: FundingBasis | null, listener: DigBriefListener | undefined): RunningBrief => {
-    const refused = (code: DigBriefFallback): RunningBrief => Object.freeze({ answer: Promise.resolve(fallback(code)), join: () => undefined });
+    funding: FundingBasis | null, madeFor: MadeFor, listener: DigBriefListener | undefined): RunningBrief => {
+    const refused = (code: DigBriefFallback): RunningBrief => Object.freeze({ answer: Promise.resolve(fallback(code)), join: () => undefined, paidBy: madeFor });
     if (recordDown) return refused("RECORD_DOWN");
     if (running.size >= RUNNING_MAX) return refused("BUSY");
     if (!admitted(ownerRef, now)) return refused("RATE_LIMITED");
+    const { tryRef } = madeFor;
+    // What the person pays of this reading is of the Start that comes while it runs, the second try of an unreadable reply too, also when that begins after it.
+    const written = tryRef === null ? undefined : deps.making?.(tryRef);
     const unsent: { code: "REQUEST_OWNER_MISMATCH" | "RECORD_DOWN" | null } = { code: null };
     /** The step's calls in their order, each with its cost once it is told; `ended`: who pays is decided, and what is told later is the site's. */
-    const tries: { readonly spendId: string; usage: FastCheckUsage | null; on: string }[] = [];
+    const tries: { readonly spendId: string; readonly tryRef: string | null; usage: FastCheckUsage | null; on: string }[] = [];
     let ended = false;
     // Each paid call (the slip order may make two) under its own charge id, reserved before it is sent.
     const transport: FastCheckTransport = async (input) => {
@@ -260,12 +272,12 @@ export function createDigBrief(deps: Readonly<{
         }
         throw failure;
       }
-      const one: (typeof tries)[number] = { spendId, usage: null, on: "" };
+      const one: (typeof tries)[number] = { spendId, tryRef, usage: null, on: "" };
       tries.push(one);
       return transportFor(async (usage) => {
         one.usage = usage;
         one.on = costEnvelopeDay(deps.clock());
-        if (ended) await charge({ spendId, usage, on: one.on }, null);
+        if (ended) await charge({ ...one, usage }, null);
       })(input);
     };
     /** Who pays, once: the person for the try whose brief they got, at the size the vendor named; the site for all the others. */
@@ -273,9 +285,10 @@ export function createDigBrief(deps: Readonly<{
       // The costs told so far, taken in the same moment: one told from here on is recorded where it is told, and none twice.
       ended = true;
       const told = tries.map((one) => ({ ...one }));
-      for (const [at, { spendId, usage, on }] of told.entries()) {
-        if (usage !== null) await charge({ spendId, usage, on }, at === theirs && !usage.projected ? { ownerRef, funding } : null);
+      for (const [at, { usage, ...one }] of told.entries()) {
+        if (usage !== null) await charge({ ...one, usage }, at === theirs && !usage.projected ? { ownerRef, funding } : null);
       }
+      if (theirs !== null) await written?.();
     };
     const startedAt = performance.now();
     const listeners: Readonly<{ one: DigBriefListener | undefined; since: number }>[] = [{ one: listener, since: startedAt }];
@@ -285,7 +298,7 @@ export function createDigBrief(deps: Readonly<{
     const abandoned = new Promise<never>((_resolve, reject) => {
       controller.signal.addEventListener("abort", () => reject(new Error("DIG_BRIEF_DEADLINE")), { once: true });
     });
-    const answered = async (): Promise<DigBriefResponse> => {
+    const readOnce = async (): Promise<DigBriefResponse> => {
       let read: Awaited<ReturnType<typeof readWithRecovery>>;
       try {
         read = await Promise.race([readWithRecovery(material, transport, controller.signal), abandoned]);
@@ -307,28 +320,36 @@ export function createDigBrief(deps: Readonly<{
         || (performance.now() - since < DIG_BRIEF_PAGE_STOPS_MS && one.listening()));
       await settle(received ? read.at : null);
       deps.report({ event: "api.dig_brief.answered", code: "AI", cause: received ? "RECEIVED" : "NOBODY", ms, tries: tries.length });
-      cache.set(key, Object.freeze({ at: deps.clock().getTime(), answer }));
+      cache.set(key, Object.freeze({ at: deps.clock().getTime(), answer, paidBy: { tryRef } }));
       if (cache.size > CACHE.entries) cache.delete(cache.keys().next().value!);
       return answer;
     };
-    return Object.freeze({ answer: answered(), join: (one: DigBriefListener | undefined): void => { listeners.push({ one, since: performance.now() }); } });
+    return Object.freeze({ answer: readOnce(), join: (one: DigBriefListener | undefined): void => { listeners.push({ one, since: performance.now() }); }, paidBy: madeFor });
   };
   return Object.freeze({
-    async read(ownerRef: string, material: DigBriefMaterial, funding: FundingBasis | null, listener?: DigBriefListener): Promise<DigBriefResponse> {
+    async read(ownerRef: string, material: DigBriefMaterial, funding: FundingBasis | null, madeFor: MadeFor, listener?: DigBriefListener): Promise<DigBriefResponse> {
       const transportFor = deps.transportFor;
       if (transportFor === null) return NONE;
       const now = deps.clock().getTime();
       // The same person's same point with the same neighbours, within the cache's time, is the same brief.
       const key = createHash("sha256").update(cacheKey).update(ownerRef).update("\0").update(JSON.stringify(material)).digest("base64url");
       const known = cache.get(key);
-      if (known !== undefined && now - known.at < CACHE.ttlMs) return known.answer;
+      /** The brief of another box (this one's before a reload, say) costs nothing more, and goes with this box's dig as if made for it. */
+      const reused = (paidBy: MadeFor): void => {
+        if (madeFor.tryRef !== null && paidBy.tryRef !== null) deps.reused?.(madeFor.tryRef, paidBy.tryRef);
+      };
+      if (known !== undefined && now - known.at < CACHE.ttlMs) {
+        reused(known.paidBy);
+        return known.answer;
+      }
       cache.delete(key);
       const joined = running.get(key);
       if (joined !== undefined) {
+        reused(joined.paidBy);
         joined.join(listener);
         return joined.answer;
       }
-      const reading = startRead(transportFor, key, now, ownerRef, material, funding, listener);
+      const reading = startRead(transportFor, key, now, ownerRef, material, funding, madeFor, listener);
       running.set(key, reading);
       const over = (): void => { if (running.get(key) === reading) running.delete(key); };
       void reading.answer.then(over, over);

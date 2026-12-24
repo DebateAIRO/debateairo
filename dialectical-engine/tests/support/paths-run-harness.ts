@@ -18,6 +18,9 @@ import type { DebateShapeSettings } from "@debateai/contract";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
 import type { RunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
+import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import type { OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { framedPromptsOf, scriptedShapeAnswers, type ShapePrompt } from "./debate-shape-harness.js";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
@@ -25,6 +28,7 @@ import {
   OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, type AdmittedRun, type PreviewGates, type PreviewRunnerMoney, type previewDebateHarness
 } from "./preview-debate-harness.js";
 import { NEW_GRADING_RUNNER, newGradingReceipt } from "./newGradingSettings.js";
+import { otherCompanyCheckersOf, type NamedForTest } from "./other-company-gates.js";
 import { stubChatBody, type GateOverride, type GateRequest } from "./preview-gate-stubs.js";
 import type { StoryEncryptedOwner } from "./storyEncryptedOwner.js";
 import { perplexity, searchMoney } from "./web-step-world.js";
@@ -158,6 +162,14 @@ export type PathsDebateOptions = Readonly<{
    * member. Absent: a debate of several companies.
    */
   oneCompany?: true;
+  /** The AIs of other companies that head a one-company debate's list of checkers, or the runner's shared setting itself; absent, none. */
+  otherCheckers?: (() => readonly NamedForTest[]) | OtherCompanyCheckers;
+  /** The runner's shared book of the debate's own company's checks; absent, its own over gates that are always open. */
+  ownChecks?: OwnCompanyChecks;
+  /** The runner's rule that no check closes a gate, one for every debate of a runner; absent, checks are made as any other call. */
+  checksSpareGates?: ChecksSpareGates;
+  /** Runs before each AI is asked at the pickup whether it answers. */
+  atPickup?: (providerRef: string) => Promise<void>;
   /** No rotation pin: the debate's answer roles are the register's own refs (a one-company debate never has one). */
   noRotation?: true;
   /** Each model's claim probes in turn (the stubs' `probeScripts`: UNBILLED makes the member absent at the claim); absent, all OK. */
@@ -172,6 +184,8 @@ export type PathsDebateOptions = Readonly<{
   money?: PreviewRunnerMoney;
   /** The release's retirement signal (an upload stops this copy at its next call), as main.ts passes it; absent, the runner never retires. */
   retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
+  /** How long each gate request takes to be answered (milliseconds), so calls overlap; absent, every one is answered at once. */
+  delayMs?: (request: GateRequest) => number;
   /** The path rewrite switched on, as main.ts composes it: a settled dig rewrites its parent's path in its story's place. GLM then answers. */
   pathRewrite?: true;
 }>;
@@ -244,7 +258,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const before = options.before;
   const planSearch = options.web?.planSearch === true;
   const gates = await harness.startGates(options.probeScripts ?? {}, options.gateDebate ?? (options.pathRewrite === true ? { unbilled: [] } : undefined), (request, chat) => before?.(request, chat)
-    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), undefined, undefined,
+    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), options.delayMs, undefined,
   options.enabledModels);
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
   const composed = await harness.previewRunner(gates, "resend", {
@@ -259,6 +273,12 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.finalWriterTier === true ? { gateRemaining: { anthropic: async () => FINAL_WRITER_ROOM } } : {}),
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.reword === undefined ? {} : { reword: options.reword }),
+    ...(options.money === undefined ? {} : { money: options.money }),
+    ...(options.otherCheckers === undefined ? {} : { oneCompanyOtherCheckers:
+      typeof options.otherCheckers === "function" ? otherCompanyCheckersOf(options.otherCheckers) : options.otherCheckers }),
+    ...(options.ownChecks === undefined ? {} : { oneCompanyOwnChecks: options.ownChecks }),
+    ...(options.checksSpareGates === undefined ? {} : { checksSpareGates: options.checksSpareGates }),
+    ...(options.atPickup === undefined ? {} : { atPickup: options.atPickup }),
     ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
     ...(options.retirement === undefined ? {} : { retirement: options.retirement }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})

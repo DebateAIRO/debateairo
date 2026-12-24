@@ -229,7 +229,7 @@
   "v4.debate.askAgainNote": "Jūsu jautājums un izvēles saglabājas. Ceļu saraksts tiek veidots no jauna, un tas, tāpat kā jebkurš jauns jautājums, izmanto nelielu daļu jūsu kvotas.",
   "v4.debate.askAgainNoteQuestion": "Jūsu jautājums saglabājas. Ceļu saraksts tiek veidots no jauna, un tas, tāpat kā jebkurš jauns jautājums, izmanto nelielu daļu jūsu kvotas.",
   "v4.debate.failedNothingTaken": "Par neizdevušos mēģinājumu nekas netika izmantots.",
-  "v4.debate.failedSomeTaken": "Tas, kas paspēja notikt, izmantoja daļu jūsu kvotas.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Šo iedziļināšanos varat mēģināt vēlreiz no kartes.",
   "v4.failed.continue": "Turpināt no vietas, kur apstājās",
   "v4.failed.continueLine": "Tas, kas jau notika, saglabājas. Turpinot jāmaksā tikai par to, kas vēl nav noticis.",

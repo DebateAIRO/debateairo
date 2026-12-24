@@ -103,13 +103,13 @@ describe("the box on the author's own map of their public debate", () => {
     await openPath(PATHS.renew);
     await click(digButton());
     await settle();
-    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew", reads_words_ref: true });
+    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew", reads_words_ref: true, before_start_id: expect.any(String) });
     await click(box()!);
     await settle();
-    expect(harness.briefRequests.at(-1)).toStrictEqual({ public_ref: PUBLIC_REF, place: "path:n-renew", keep_private: true, reads_words_ref: true });
+    expect(harness.briefRequests.at(-1)).toStrictEqual({ public_ref: PUBLIC_REF, place: "path:n-renew", keep_private: true, reads_words_ref: true, before_start_id: expect.any(String) });
     await click(box()!);
     await settle();
-    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew", reads_words_ref: true });
+    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew", reads_words_ref: true, before_start_id: expect.any(String) });
   });
 
   it.each([
@@ -356,7 +356,7 @@ describe("the author's own map of their public debate that holds a private dig",
     expect(stage.offerReads).toBe(0);
     await click(digButton());
     await settle();
-    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew" });
+    expect(harness.briefRequests.at(-1)).toStrictEqual({ parent_run_id: runId, place: "path:n-renew", before_start_id: expect.any(String) });
     saysItsKeys(note(panel()));
   });
 

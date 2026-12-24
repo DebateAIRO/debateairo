@@ -229,7 +229,7 @@
   "v4.debate.askAgainNote": "Your question and your picks are kept. The list of paths is made again, which uses a little of your quota, like any new question.",
   "v4.debate.askAgainNoteQuestion": "Your question is kept. The list of paths is made again, which uses a little of your quota, like any new question.",
   "v4.debate.failedNothingTaken": "Nothing was taken for the failed try.",
-  "v4.debate.failedSomeTaken": "The part that ran used some of your quota.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "You can try this dig again from the map.",
   "v4.failed.continue": "Continue where it stopped",
   "v4.failed.continueLine": "What already ran is kept. Continuing pays only for what has not run yet.",

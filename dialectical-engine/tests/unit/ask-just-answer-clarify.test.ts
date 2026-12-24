@@ -12,9 +12,9 @@ import type { AskClarifyChargeEntry, LanguageCheckSpendEntry } from "@debateai/b
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import type { AskRequest, PurposeAnswer, PurposeLines } from "@debateai/contract";
 import {
-  ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT, ASK_CLARIFY_V5_CONTRACT_ID
+  ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_CONTRACT_ID, ASK_CLARIFY_V4_PROMPT_CONTRACT, ASK_CLARIFY_V5_CONTRACT_ID
 } from "@debateai/judgement";
-import { debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
+import { debateShapePolicyStartValues, debateShapeStartStepStartValues, withEndGamePolicy, type DebateShapePolicy } from "@debateai/register";
 import { readPromptFrame, type PromptContract, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_START_WAIT_MS, askClarifyTransportFor, clarifyForAsk, createAskClarify, type AskClarifyPort } from "../../apps/api/src/ask-clarify.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
@@ -82,12 +82,14 @@ function clarifyOver(replies: readonly Scripted[], options: Readonly<{ deadlineM
 }
 
 const POLICY_ON: DebateShapePolicy = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+/** With the end game: only under it is the outcome question asked. */
+const POLICY_END_GAME: DebateShapePolicy = withEndGamePolicy(debateShapePolicyStartValues());
 const LOCK: QuestionLanguageLock = Object.freeze({
   language: Object.freeze({ code: "en", name: "English" }), source: "ELD_SITE", siteLanguage: "en", rewriteAccepted: false,
   originalQuestionLine: null, trace: Object.freeze({ eld: null, fast: null, contractHash: null }), recordCode: "ELD_SITE", localReason: null
 });
 
-function apiOver(input: Readonly<{ askClarify?: AskClarifyPort; poolEmpty?: boolean; startStep?: boolean; keyOnly?: boolean; checkRefuses?: boolean }> = {}) {
+function apiOver(input: Readonly<{ askClarify?: AskClarifyPort; poolEmpty?: boolean; startStep?: boolean; keyOnly?: boolean; checkRefuses?: boolean; endGameOff?: boolean }> = {}) {
   const checked: string[] = [];
   const stored: unknown[] = [];
   const submitted: unknown[][] = [];
@@ -110,7 +112,8 @@ function apiOver(input: Readonly<{ askClarify?: AskClarifyPort; poolEmpty?: bool
     } } }),
     ...(input.keyOnly === true ? { startStepKey: KEY } : {}),
     ...(input.startStep === true ? { startStepKey: KEY, admissionView: async (): Promise<AdmissionView> => Object.freeze({ registerVersion: 31,
-      debateShapePolicy: POLICY_ON, modelScorecardInForce: false }) } : {})
+      debateShapePolicy: POLICY_ON, modelScorecardInForce: false }) }
+      : { debateShapePolicy: input.endGameOff === true ? POLICY_ON : POLICY_END_GAME })
   } as never);
   const post = (payload: AskRequest, headers: Readonly<Record<string, string>> = HEADERS) =>
     api.inject({ method: "POST", url: "/v1/asks", headers, payload });
@@ -183,7 +186,7 @@ describe("POST /v1/asks: \"Just answer it\" gets the assumed answers", () => {
   it("the person's limit is spent: no call, and the ask stands", async () => {
     const clarify = clarifyOver([JSON.stringify(AI_REPLY), JSON.stringify(AI_REPLY)], { perHour: 1 });
     // The page's own call took the hour's one call, for another wording.
-    expect((await clarify.port.read(OWNER, "Another question about panettone?", null, null, true)).source).toBe("AI");
+    expect((await clarify.port.read(OWNER, "Another question about panettone?", null, { tryRef: null }, null, true)).source).toBe("AI");
     const h = apiOver({ askClarify: clarify.port });
     expect((await h.post(baseAsk())).statusCode).toBe(202);
     expect(clarify.packets).toHaveLength(1);
@@ -193,11 +196,24 @@ describe("POST /v1/asks: \"Just answer it\" gets the assumed answers", () => {
 
   it("a repeat within the cache's time is answered from memory: one call for the page's reading and the Start", async () => {
     const clarify = clarifyOver([JSON.stringify(AI_REPLY)]);
-    expect((await clarify.port.read(OWNER, Q, null, null, true)).source).toBe("AI");
+    expect((await clarify.port.read(OWNER, Q, null, { tryRef: null }, null, true)).source).toBe("AI");
     const h = apiOver({ askClarify: clarify.port });
     expect((await h.post(baseAsk())).statusCode).toBe(202);
     expect(clarify.packets).toHaveLength(1);
     expect((h.submitted[0]![0] as AskRequest).purpose_lines).toEqual(ASSUMED);
+    await h.api.close();
+  });
+
+  it("under settings that write no end game: one version 4 call, and its assumptions with no outcome answer, no wish for a thing and no harm mark", async () => {
+    const clarify = clarifyOver([JSON.stringify({ ...AI_REPLY, harm: true, restatement: "You want to bake a panettone in {1} {purpose}." })]);
+    const h = apiOver({ askClarify: clarify.port, poolEmpty: false, endGameOff: true });
+    const response = await h.post(baseAsk());
+    expect(response.statusCode).toBe(202);
+    expect(clarify.packets).toHaveLength(1);
+    expect(readPromptFrame(clarify.packets[0]!).contractId).toBe(ASK_CLARIFY_V4_CONTRACT_ID);
+    const lines = (h.submitted[0]![0] as AskRequest).purpose_lines;
+    expect(lines).toEqual({ answers: [HOME_OVEN, THIS_WEEKEND] });
+    expect(h.stored).toEqual([[OWNER, RUN_ID, lines]]);
     await h.api.close();
   });
 
@@ -292,7 +308,7 @@ describe("how long a Start waits for the clarifying call (stage 1 repairs, Task 
       } });
     return { port, persons, sites, sends: (): number => sends };
   };
-  const startOver = (port: AskClarifyPort) => clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, signal: new AbortController().signal, port });
+  const startOver = (port: AskClarifyPort) => clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: new AbortController().signal, port, withOutcome: true });
 
   it("a Start stops waiting after 15 seconds, and the call it began is the site's", async () => {
     expect(ASK_CLARIFY_START_WAIT_MS).toBe(15_000);
@@ -322,7 +338,7 @@ describe("how long a Start waits for the clarifying call (stage 1 repairs, Task 
     vi.useFakeTimers();
     try {
       const { port, persons, sites, sends } = slow(40_000);
-      const page = port.read(OWNER, Q, null, null, true, { listening: () => true });
+      const page = port.read(OWNER, Q, null, { tryRef: null }, null, true, { listening: () => true });
       await vi.advanceTimersByTimeAsync(5_000);
       const start = startOver(port);
       await vi.advanceTimersByTimeAsync(15_000);
@@ -414,7 +430,7 @@ describe("clarifyForAsk: the in-process entry", () => {
         const port = createAskClarify({ limits: { perHour: 11, perDay: 22 }, clock: () => new Date(), report: () => undefined, ...(goOnMs === undefined ? {} : { goOnMs }),
           reserve: async () => undefined, record: async () => undefined, recordSite: async () => undefined, transportFor: () => () => new Promise<string>(() => undefined) });
         let ended = false;
-        const reply = clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, signal: new AbortController().signal, port })
+        const reply = clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: new AbortController().signal, port, withOutcome: true })
           .then((answer) => { ended = true; return answer; });
         await vi.advanceTimersByTimeAsync(waits - 1);
         expect(ended).toBe(false);
@@ -430,7 +446,7 @@ describe("clarifyForAsk: the in-process entry", () => {
 
   it("asks with the outcome question (version 5, its own reply limit) and answers the reply", async () => {
     const clarify = clarifyOver([JSON.stringify(AI_REPLY)]);
-    const reply = await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, signal: signal(), port: clarify.port });
+    const reply = await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: signal(), port: clarify.port, withOutcome: true });
     expect(reply?.source).toBe("AI");
     expect(reply?.source === "AI" ? reply.outcome?.assumed : null).toBe(1);
     expect(readPromptFrame(clarify.packets[0]!).contractId).toBe(ASK_CLARIFY_V5_CONTRACT_ID);
@@ -439,25 +455,25 @@ describe("clarifyForAsk: the in-process entry", () => {
       fetch: (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); throw new Error("refused"); }) as typeof fetch })!;
     const port = createAskClarify({ recordSite: async () => undefined, limits: { perHour: 11, perDay: 22 }, transportFor, reserve: async () => undefined, record: async () => undefined,
       clock: () => new Date("2026-12-21T10:00:00.000Z"), report: () => undefined });
-    expect(await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, signal: signal(), port })).toBeNull();
+    expect(await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: signal(), port, withOutcome: true })).toBeNull();
     expect(sent).toEqual([expect.objectContaining({ max_tokens: 2_800 })]);
   });
 
   it("null for NONE (a refusal, a timeout, a failure) and for a port that throws", async () => {
     const timedOut = clarifyOver(["HANG"], { deadlineMs: 20 });
-    expect(await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, signal: signal(), port: timedOut.port })).toBeNull();
+    expect(await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: signal(), port: timedOut.port, withOutcome: true })).toBeNull();
     const throwing: AskClarifyPort = { read: async () => { throw new Error("port down"); } };
-    expect(await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, signal: signal(), port: throwing })).toBeNull();
+    expect(await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: signal(), port: throwing, withOutcome: true })).toBeNull();
   });
 
   it("the signal ends the wait: null at once, and no call when it has ended already", async () => {
     const waiting = clarifyOver(["HANG"], { deadlineMs: 500 });
     const gone = new AbortController();
-    const answer = clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, signal: gone.signal, port: waiting.port });
+    const answer = clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: gone.signal, port: waiting.port, withOutcome: true });
     gone.abort();
     expect(await answer).toBeNull();
     const never = clarifyOver([JSON.stringify(AI_REPLY)]);
-    expect(await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, signal: gone.signal, port: never.port })).toBeNull();
+    expect(await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: gone.signal, port: never.port, withOutcome: true })).toBeNull();
     expect(never.packets).toEqual([]);
   });
 });

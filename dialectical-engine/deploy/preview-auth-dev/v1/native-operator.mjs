@@ -21,6 +21,8 @@ export const DEEPSEEK_CHECKER_CHOICE=Object.freeze({checker:'deepseek',deepseekE
 export const ROLE_ROTATION_OFF='off';
 /** Grouped panel scoring: the two modes a plan may name for the panelScoringPolicy row (none: the base's row kept, or none). */
 export const PANEL_SCORING_CHOICES=Object.freeze(['PER_PATH','PER_ARGUMENT']);
+/** The end game's one word a plan may name (packages/register END_GAME_CHOICES; a unit test pins the two equal). None: the base's debate shape row decides, unchanged. */
+export const END_GAME_CHOICES=Object.freeze(['on','off']);
 /**
  * The operator's optional parallel-calls policy (publish-register-v2.ts buildPreviewSourceRowsV2's fifth argument,
  * spec 2026-10-12 §3.1): exactly perDebate 1..64, perModelPerDebate 1..16 and perModelPerRunner, an object of
@@ -205,7 +207,8 @@ export function validateNativePlan(plan) {
  const seated=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'answerSeats');
  const scored=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'panelScoring');
  const clarified=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'askClarifyPolicy');
- exactKeys(plan,[...NATIVE_PLAN_KEYS,...(scored?['panelScoring']:[]),...(chosen?['checkerChoice']:[]),...(rotation?['roleRotation']:[]),...(concurrency?['callConcurrency']:[]),...(shape?['debateShape']:[]),...(language?['questionLanguage']:[]),...(lengthGuided?['lengthGuidance']:[]),...(engined?['engineVersion']:[]),...(hosted?['hostedBilling']:[]),...(lineUp?['lineUp']:[]),...(seated?['answerSeats']:[]),...(clarified?['askClarifyPolicy']:[])]);
+ const endGame=plan!==null&&typeof plan==='object'&&Object.hasOwn(plan,'endGame');
+ exactKeys(plan,[...NATIVE_PLAN_KEYS,...(endGame?['endGame']:[]),...(scored?['panelScoring']:[]),...(chosen?['checkerChoice']:[]),...(rotation?['roleRotation']:[]),...(concurrency?['callConcurrency']:[]),...(shape?['debateShape']:[]),...(language?['questionLanguage']:[]),...(lengthGuided?['lengthGuidance']:[]),...(engined?['engineVersion']:[]),...(hosted?['hostedBilling']:[]),...(lineUp?['lineUp']:[]),...(seated?['answerSeats']:[]),...(clarified?['askClarifyPolicy']:[])]);
  if(plan.schema!=='preview-auth-dev-native-plan-v1'||!['apply-and-plan','plan','publish','verify'].includes(plan.operation)
   ||!/^\/opt\/debateai-v3-preview\/releases\/auth-dev-candidate-[a-z0-9-]+$/.test(plan.sourceRoot))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  if(chosen){
@@ -248,6 +251,8 @@ export function validateNativePlan(plan) {
  }
  // Grouped panel scoring: the mode word the plan's operator named (the row's own builder checks it again).
  if(scored&&(!PANEL_SCORING_CHOICES.includes(plan.panelScoring)||!['plan','publish'].includes(plan.operation)))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
+ // The end game's one word (the kit's composer applies it to the debate shape row).
+ if(endGame&&(!END_GAME_CHOICES.includes(plan.endGame)||!['plan','publish'].includes(plan.operation)))refuse('PREVIEW_NATIVE_PLAN_REFUSED');
  // Unlike the choices above, every operation may carry it: the release tool carries it from --from, so a release's
  // plans all load kit v3 once a hosted version is the base (only plan and publish compose with it).
  if(hosted)validateHostedBillingChoice(plan.hostedBilling);
@@ -372,7 +377,7 @@ async function composeNextVersion({plan,source,base,hosted,runtimeObservedAt,reg
   const observation={nodeVersion:process.version,pnpmVersion:source.pnpmVersion,sourceRevision:source.sourceRevision,sourceTree:source.sourceTree,operatorSha256:plan.operatorManifestSha256,observedAt:runtimeObservedAt};
   const rows=hosted?await publisher.buildPreviewSourceRowsV3(await register.loadBootstrapRegister(),observation,plan.hostedBilling,plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null,plan.askClarifyPolicy??null)
    :await publisher.buildPreviewSourceRowsV2(await register.loadBootstrapRegister(),{...observation},plan.checkerChoice,plan.roleRotation,plan.callConcurrency??null,plan.debateShape??null,plan.questionLanguage??null,plan.lengthGuidance??null,plan.engineVersion??null,plan.lineUp??null,plan.answerSeats??null,plan.panelScoring??null,plan.askClarifyPolicy??null);
-  const composition={sourceRows:rows,baseRows:base.rows,baseRegisterVersion:base.registerVersion,baseSnapshotSha256:base.snapshotSha256};
+  const composition={sourceRows:rows,baseRows:base.rows,baseRegisterVersion:base.registerVersion,baseSnapshotSha256:base.snapshotSha256,endGame:plan.endGame??null};
   return hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);
 }
 /** The exact refusal verify-native.ts gives a database that lacks a forward step of this source (any number of steps). */

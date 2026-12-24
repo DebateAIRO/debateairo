@@ -229,7 +229,7 @@
   "v4.debate.askAgainNote": "Kysymyksesi ja valintasi säilyvät. Polkuluettelo tehdään uudelleen, mikä käyttää hieman kiintiötäsi kuten mikä tahansa uusi kysymys.",
   "v4.debate.askAgainNoteQuestion": "Kysymyksesi säilyy. Polkuluettelo tehdään uudelleen, mikä käyttää hieman kiintiötäsi kuten mikä tahansa uusi kysymys.",
   "v4.debate.failedNothingTaken": "Epäonnistunut yritys ei vienyt kiintiöstäsi mitään.",
-  "v4.debate.failedSomeTaken": "Se osa, joka ehdittiin tehdä, käytti osan kiintiöstäsi.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Voit yrittää tätä syväluotausta uudelleen kartalta.",
   "v4.failed.continue": "Jatka siitä, mihin se pysähtyi",
   "v4.failed.continueLine": "Jo tehty osa säilyy. Jatkaminen käyttää kiintiötä vain siihen, mitä ei ole vielä tehty.",

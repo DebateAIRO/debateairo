@@ -42,6 +42,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
+import { questionIdOf } from "@/lib/v4/beforeStartId";
 import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
 import {
   answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, GOAL_ANSWERS_MAX,
@@ -209,10 +210,12 @@ function growToWords(field: HTMLTextAreaElement | null): void {
 }
 
 /**
- * Task 76 (spec §2 item 6, chat-start-waits-for-paths): the card's waiting phases, while Start reads "Paths coming…". Intent first
- * (Task 7): CHECKED too, the check passed and no list asked yet ("Show me the paths").
+ * Task 76 (spec §2 item 6, chat-start-waits-for-paths): the card's waiting phases, while Start waits for the paths. Intent first
+ * (Task 7): CHECKED too, the check passed and no list asked yet ("Show me the paths"). What Start reads meanwhile is `barShows`.
  */
 const PATHS_COMING_PHASES: ReadonlySet<string> = new Set(["CHECKING", "LANGUAGE_CHOICE", "CHECKED", "READING", "MERGING"]);
+/** Of those, the ones in which paths are coming only when somebody has asked for them: the question alone is being checked. */
+const BEFORE_LISTS_PHASES: ReadonlySet<string> = new Set(["CHECKING", "LANGUAGE_CHOICE", "CHECKED"]);
 /** Task 76 (read-d3 B): the fly-in falls back to the 1-second highlight of the box with less motion or no animation API. */
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const BOX_HIGHLIGHT_MS = 1_000;
@@ -901,7 +904,7 @@ function V4AskForm({
   // None had come when the person left: they are waited for while the server still has them, and otherwise the page shows none.
   const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? (clarifyGoOn !== null ? undefined : NO_CLARIFY) : undefined;
   const clarify = useAskClarify({ active: step === "read" && clarifyLine !== null, question: clarifyLine ?? "", mayCall: consented, earlier,
-    joinOnly: clarifyGoOn === "JOIN",
+    joinOnly: clarifyGoOn === "JOIN", beforeStartId: questionIdOf(tried),
     ...(clarifySeed === undefined ? {} : { seed: clarifySeed }) });
   // Task 76f: the clarifying reply as the account keeps it. Questions that could not be had (nobody asked, or the call failed or was refused)
   // are kept as not come yet: a late reply still goes into the copy, and the next opening asks once more while no path was asked for. A copy
@@ -1036,7 +1039,7 @@ function V4AskForm({
     // Task 8 review, round 2: signed in again, a write-again's signed-out line goes.
     signedIn: session === "IN",
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
-    ...(restored === null ? {} : { kept: restored })
+    ...(restored === null ? {} : { kept: restored }), beforeStartId: questionIdOf(tried)
   });
   const plan = start.plan;
   // The path being linked, for the list and for the bar under it, while the list shows; and the joined words Start found empty.
@@ -1547,6 +1550,9 @@ function V4AskForm({
       if (start.phase !== "OFF" && start.phase !== "IDLE" && (sending.press !== "quick" || sending.basis === readLine)) {
         handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), readingRan: true };
       }
+      // Which question it is: what was asked for it before Start is given to the debate. Step 1's press of other words starts another one.
+      const question = sending.press !== "quick" || sending.basis === readLine ? questionIdOf(triedRef.current) : undefined;
+      if (question !== undefined) handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), beforeStartId: question };
       const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver,
         { noticeShown: sending.noticeShown });
       if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
@@ -2077,6 +2083,11 @@ function V4AskForm({
     if (justAfterLists === "ASKED" && step === "read" && start.refusal === null && (start.phase === "READING" || start.phase === "MERGING")) return;
     setJustAfterLists(null);
   }, [justAfterLists, barState, start.phase, start.noneLine, start.refusal, step, justWaitsOnLists, justAsksLists]);
+  // "Paths coming…" is said only once somebody asked for paths: "Show me the paths", or "Just answer it", which asks for them itself.
+  // Before that nothing is on its way, so the bar's button is "Show me the paths" too, pressable when the one under the questions is.
+  const pathsNotAsked = barState === "PATHS_COMING" && BEFORE_LISTS_PHASES.has(start.phase) && start.listsFor === null && justAfterLists === null;
+  const barShows: StartBarState = !pathsNotAsked ? barState
+    : start.phase === "CHECKED" && !clarify.waiting && showPathsReady ? "SHOW_PATHS" : "SHOW_PATHS_WAIT";
 
   // Answer Q8: once the paths fit the site's new widest again, the narrowed refusal has nothing more to say.
   const wasNarrowed = useRef(false);
@@ -3065,8 +3076,8 @@ function V4AskForm({
                 noEstimate={sharesRoom !== null && stepTwoTypical === null && start.sharePercent === null}
               />
             )}
-            state={barState}
-            onStart={() => void pressStart("PERSON")}
+            state={barShows}
+            onStart={() => { if (barShows === "SHOW_PATHS" && !helpFirstTwo) void showPaths(); else void pressStart("PERSON"); }}
             justAnswer={{ shown: !start.shaped, ready: barState === "READY" || justWaitsOnLists, onPress: () => { void pressJustAnswer(); } }}
             carryOnOffered={carryOnOffered}
             carryOn={carryOn}

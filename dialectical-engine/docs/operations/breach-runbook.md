@@ -112,10 +112,13 @@ the only way to learn what was reached.
 | A staff account or staff key is in the wrong hands | disable it | `docs/operations/v3-owner-access-runbook.md`, "Containment, outage and replacement" |
 | The server itself is in someone else's hands | shut it down or cut it from the network in the hosting company's control panel | the hosting account |
 
-**Keep the traces before they roll away.** The server's journal keeps 90 days and Caddy's access log is rotated
-(`deploy/vps/README.md` §8). Copy what covers the breach to a safe place off the server before you restart, restore
-or rebuild anything, and note in the record where the copies are. Do not paste personal data from them into the
-record.
+**Keep the traces before they roll away.** The live server's web server (Caddy) is set to write nothing down about
+visitors, on purpose: who opened which page cannot be read back. (LINELOOK in `deploy/preview-release/v1/README.md`
+reads that this is so, and whether older lines are left.) What there is: the server's journal (the API, the website,
+the runner, the AI gates, the database, and one line per outgoing connection), and in the database the security audit
+trail, where addresses are one-way digests. `journalctl | head -n 1` shows how far back the journal goes. Copy what
+covers the breach to a safe place off the server before you restart, restore or rebuild anything, and note in the
+record where the copies are. Do not paste personal data from them into the record.
 
 **Write each step and its time** under "What we did to stop it and limit the harm".
 
@@ -137,6 +140,7 @@ Go through this list and write the answer for each line under "The personal data
 | Public debates | public | always: they are public already. What must stay secret is **who** wrote them: the link between a pseudonym and an account |
 | Billing records (name, address, invoices) | sealed under the records key | only with the records key |
 | Addresses of visitors' computers in the security log | one-way digests | not as addresses, unless the salt was taken too |
+| Addresses of visitors' computers in old lines of the web server, when LINELOOK reports `OLD LINES` | in clear, some beside the page opened | always |
 | Card numbers | never kept by us; the payment company holds them | not from us |
 
 **The keys decide everything.** Rows taken from the live database **without** the key files are unreadable. But some

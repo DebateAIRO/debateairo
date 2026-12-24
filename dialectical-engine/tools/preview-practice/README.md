@@ -185,6 +185,9 @@ own code (`buildPreviewSourceRowsV3`, `composePreviewSnapshotV3`):
   version, as the plan's `--debate-shape '<the same policy as JSON>'` puts it there; give the plan the same policy. The
   new debate shape and the question language then run in hosted mode exactly as in local mode (the runner reads the
   row and its map fingerprint, the ask locks the question's language).
+- The plan's `--end-game on` has no flag of its own here: to practise a version that writes the thing a person asks for,
+  give `--shape-policy` a file whose policy holds `endGameAttackers`. Without it the next version is as the newest one is
+  there, which is what a plan with no `--end-game` publishes.
 - With kit v3 the choices follow the PLAN's defaults, not the newest version's: the answer checker GLM, rotation on,
   the call-concurrency row carried unchanged. Give the practice exactly the flags you will give the plan; where a
   default moves a row away from what the preview runs now, the practice says so (`register-next: the newest version's
@@ -1550,7 +1553,7 @@ searches; the month's `DEBATE` line counts their search fees. `--gate-status-per
 To see an answer that is the very thing a person asks for (a plan, a recipe), add `--wants-thing` to any of these commands:
 the practice person then answers step 2's question about what they want to get with "a plan", in the question's language.
 The version must write such answers, or the run refuses before anything is spent (`PRACTICE_END_GAME_NOT_IN_FORCE`): the
-shape file above does (every version this release publishes gets the same values), SHAPEON's `$P/shape-on.json` may not.
+shape file above does (it holds the values a version published with `--end-game on` gets), SHAPEON's `$P/shape-on.json` may not.
 On Free nobody looks for faults in the answer (its count is 0); on `premium:5` three AIs do. The report's `endGame` block
 (report.md "The answer the person asked for") tells in counts what was written, never its words. When an ordinary answer
 came instead, the run is not proven: `SHAPE_NOT_EXERCISED:END_GAME_NOT_WRITTEN` (`…:END_GAME_UNREAD` when it could not be

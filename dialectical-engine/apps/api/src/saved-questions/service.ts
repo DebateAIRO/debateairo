@@ -640,7 +640,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         if ((await store.save(caller.ownerRef, id, held.revision, parts.title, parts.content)).outcome !== "SAVED") return null;
         await mark(id, { at: now, tries: before.tries, taken: true });
         const original = reading.check.original_question_line;
-        const choice = QuestionLanguageChoiceSchema.safeParse({ ...(held.raw.page as Readonly<{ choice?: object }>).choice,
+        const choice = QuestionLanguageChoiceSchema.safeParse({ ...(held.raw.page as Readonly<{ try?: Readonly<{ choice?: object }> }>).try?.choice,
           ...(original === undefined ? {} : { original_question_line: original }) });
         return Object.freeze({ readLine: reading.read_line, readingLevel: reading.reading_level, choice: choice.success ? choice.data : null,
           checkRef: reading.check.ref, askedFor });

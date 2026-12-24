@@ -21,6 +21,7 @@ import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_SITE_SPEND_REF, ASK_CLARIFY_SPEND_REF, type AskClarifyReportLine } from "../../apps/api/src/ask-clarify.js";
 import { createDigBrief, DIG_BRIEF_PAGE_STOPS_MS, digBriefTransportFor, readDigBriefReply, type DigBriefListener, type DigBriefPort } from "../../apps/api/src/dig-brief.js";
 import { startClientGoneOf } from "../../apps/api/src/start-step/stream.js";
+import { createBeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import * as websiteRoute from "../../apps/ui/app/api/[...path]/route.js";
 import { DIG_BRIEF_PAGE_WAIT_MS, readDigBrief } from "../../apps/ui/lib/v4/digBrief.js";
 import { briefSourceOfAnswer, briefSourceOfOwnersPublicDig, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
@@ -31,7 +32,7 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
-import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
+import { briefLineHash, digBriefLineHashes, digBriefSlotsOf, newStartStepKey, startTryRefOfId, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
@@ -58,10 +59,12 @@ const MATERIAL: DigBriefMaterial = Object.freeze({
 });
 
 function gateway(...replies: readonly (string | Error)[]) {
+  const ended: string[] = [];
   const packets: PromptPacket[] = [];
   const reports: string[] = [];
   const recorded: AskClarifyChargeEntry[] = [];
   const reserved: string[] = [];
+  const reused: string[] = [];
   const left = [...replies];
   const port = createDigBrief({ limits: LIMITS,
     transportFor: (onUsage) => async ({ packet }) => {
@@ -74,10 +77,12 @@ function gateway(...replies: readonly (string | Error)[]) {
     },
     reserve: async (entry) => { reserved.push(entry.spendId); },
     record: async (entry) => { recorded.push(entry); }, recordSite: async () => undefined,
+    making: (tryRef) => async () => { ended.push(`${tryRef[0]!} after ${String(recorded.length)}`); },
+    reused: (tryRef, paidBy) => { reused.push(`${tryRef[0]!} from ${paidBy[0]!}`); },
     clock: () => new Date("2026-12-02T10:00:00.000Z"),
     report: (line) => reports.push(line.code)
   });
-  return { port, packets, reports, recorded, reserved };
+  return { port, packets, reports, recorded, reserved, ended, reused };
 }
 
 describe("the sealed contract", () => {
@@ -163,35 +168,74 @@ describe("the reply", () => {
 describe("the call", () => {
   it("answers the brief, each paid call reserved for the person and charged as the clarifying call is", async () => {
     const { port, packets, recorded, reserved } = gateway(reply(BRIEF));
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "AI", brief: BRIEF });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "AI", brief: BRIEF });
     expect(packets).toHaveLength(1);
     expect(reserved).toHaveLength(1);
     expect(recorded).toMatchObject([{ spendId: reserved[0], ownerRef: OWNER, providerRef: ASK_CLARIFY_SPEND_REF, inputTokens: 1_000, outputTokens: 200, grant: null }]);
   });
   it("asks again once when the reply cannot be read, then gives up with NONE", async () => {
     const twice = gateway("nonsense", reply(BRIEF));
-    expect(await twice.port.read(OWNER, MATERIAL, null)).toEqual({ source: "AI", brief: BRIEF });
+    expect(await twice.port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "AI", brief: BRIEF });
     expect(twice.packets).toHaveLength(2);
     const never = gateway("nonsense", "still nonsense");
-    expect(await never.port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await never.port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(never.reports).toEqual(["UNREADABLE"]);
+  });
+  it("the person's call of a dig box names its try, and says so once its charge is written; the reused brief is charged to nobody", async () => {
+    const box = "b".repeat(64);
+    const twice = gateway("nonsense", reply(BRIEF));
+    await twice.port.read(OWNER, MATERIAL, null, { tryRef: box });
+    // The reply that could not be read is the site's, so one call is the person's, and it is the box's.
+    expect(twice.reserved).toHaveLength(2);
+    expect(twice.recorded.map((entry) => entry.tryRef)).toEqual([box]);
+    expect(twice.ended).toEqual(["b after 1"]);
+    await twice.port.read(OWNER, MATERIAL, null, { tryRef: "c".repeat(64) });
+    expect(twice.recorded).toHaveLength(1);
+    const plain = gateway(reply(BRIEF));
+    await plain.port.read(OWNER, MATERIAL, null, { tryRef: null });
+    expect(plain.recorded[0]!.tryRef).toBeNull();
+    expect(plain.ended).toEqual([]);
+  });
+  it("a brief given to another box, kept or still being written, is charged once and said to be that box's too; a box that names none says nothing", async () => {
+    const [first, reloaded, another] = ["b".repeat(64), "c".repeat(64), "d".repeat(64)];
+    const { port, recorded, reused } = gateway(reply(BRIEF));
+    const [made, joined] = await Promise.all([port.read(OWNER, MATERIAL, null, { tryRef: first }), port.read(OWNER, MATERIAL, null, { tryRef: reloaded })]);
+    expect(joined).toBe(made);
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: another })).toBe(made);
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toBe(made);
+    expect(recorded.map((entry) => entry.tryRef)).toEqual([first]);
+    expect(reused).toEqual(["c from b", "d from b"]);
+  });
+  it("the second try of a brief that could not be read goes with the dig started in between, as its first does", async () => {
+    const box = "b".repeat(64);
+    const given: string[] = [];
+    let charged = 0;
+    const give = (where: string) => async () => { given.push(`${where} after ${String(charged)}`); return 1; };
+    const links = createBeforeStartLinks({ give: give("start"), giveLate: give("late"), report: () => undefined });
+    const left = ["nonsense", reply(BRIEF)];
+    const port = createDigBrief({ limits: LIMITS, making: links.making, reused: links.reused, clock: () => new Date("2026-12-02T10:00:00.000Z"), report: () => undefined,
+      reserve: async () => { if (left.length === 1) await links.started({ ownerRef: OWNER, tryRefs: [box], runId: "r1" }); }, record: async () => { charged += 1; }, recordSite: async () => undefined,
+      transportFor: (onUsage) => async () => { const next = left.shift()!; await onUsage({ inputTokens: 1_000, outputTokens: 200, projected: false }); return next; } });
+    expect((await port.read(OWNER, MATERIAL, null, { tryRef: box })).source).toBe("AI");
+    // At Start nothing is the person's yet (the first call is the site's); after its charge, the second, though that one began when the dig was already there.
+    expect(given).toEqual(["start after 0", "late after 1"]);
   });
   it("a failed call is NONE, never an error", async () => {
     const { port, reports } = gateway(new Error("down"));
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(reports).toEqual(["TRANSPORT"]);
   });
   it("the same person's same point within minutes is the same brief, with no second call; another person's is their own", async () => {
     const { port, packets } = gateway(reply(BRIEF), reply({ ...BRIEF, goal_question: "Another question for someone else?" }));
-    await port.read(OWNER, MATERIAL, null);
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "AI", brief: BRIEF });
+    await port.read(OWNER, MATERIAL, null, { tryRef: null });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "AI", brief: BRIEF });
     expect(packets).toHaveLength(1);
-    expect((await port.read("22222222-2222-4222-8222-222222222222", MATERIAL, null) as { brief: { goal_question: string } }).brief.goal_question)
+    expect((await port.read("22222222-2222-4222-8222-222222222222", MATERIAL, null, { tryRef: null }) as { brief: { goal_question: string } }).brief.goal_question)
       .toBe("Another question for someone else?");
   });
   it("past the person's hourly limit: NONE, and nothing is sent", async () => {
     const { port, packets, reports } = gateway(...Array.from({ length: 6 }, () => reply(BRIEF)));
-    for (let at = 0; at < 4; at += 1) await port.read(OWNER, { ...MATERIAL, question: `${MATERIAL.question} ${String(at)}` }, null);
+    for (let at = 0; at < 4; at += 1) await port.read(OWNER, { ...MATERIAL, question: `${MATERIAL.question} ${String(at)}` }, null, { tryRef: null });
     expect(packets).toHaveLength(3);
     expect(reports).toEqual(["AI", "AI", "AI", "RATE_LIMITED"]);
   });
@@ -199,12 +243,12 @@ describe("the call", () => {
     const packets: PromptPacket[] = [];
     const port = createDigBrief({ limits: LIMITS, transportFor: () => async ({ packet }) => { packets.push(packet); return reply(BRIEF); },
       reserve: async () => { throw new Error("REQUEST_OWNER_MISMATCH"); }, record: async () => undefined, recordSite: async () => undefined, clock: () => new Date(), report: () => undefined });
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(packets).toEqual([]);
   });
   it("a deployment with no paid AI answers NONE", async () => {
     const port = createDigBrief({ limits: LIMITS, transportFor: null, reserve: async () => undefined, record: async () => undefined, recordSite: async () => undefined, clock: () => new Date(), report: () => undefined });
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
   });
 });
 
@@ -264,7 +308,7 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
 
   it("the window still open when the brief comes: the person pays for it once, at its real size", async () => {
     const { port, persons, sites, lines } = stage([{ after: 15_000, text: good }]);
-    expect(await after(port.read(OWNER, MATERIAL, null, here), 15_000)).toEqual(GIVEN);
+    expect(await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, here), 15_000)).toEqual(GIVEN);
     expect(persons).toEqual([expect.objectContaining({ ownerRef: OWNER, spendId: "charge-1", providerRef: ASK_CLARIFY_SPEND_REF, inputTokens: 100, outputTokens: 100 })]);
     expect(sites).toEqual([]);
     expect(lines).toEqual([{ event: "api.dig_brief.answered", code: "AI", cause: "RECEIVED", ms: 15_000, tries: 1 }]);
@@ -272,19 +316,19 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
 
   it("the window was closed before the brief came: the site's; opened again it is there, and nothing is charged", async () => {
     const { port, persons, sites, lines, sends } = stage([{ after: 15_000, text: good }]);
-    await after(port.read(OWNER, MATERIAL, null, gone), 15_000);
+    await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, gone), 15_000);
     expect(persons).toEqual([]);
     expect(sites).toEqual([{ spendId: "charge-1", chargedOn: expect.any(String), chargeMicros: expect.any(Number), providerRef: ASK_CLARIFY_SITE_SPEND_REF, inputTokens: 100, outputTokens: 100 }]);
     expect(lines).toEqual([{ event: "api.dig_brief.answered", code: "AI", cause: "NOBODY", ms: 15_000, tries: 1 }]);
-    expect(await after(port.read(OWNER, MATERIAL, null, here), 60_000)).toEqual(GIVEN);
+    expect(await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, here), 60_000)).toEqual(GIVEN);
     expect([sends(), persons.length, sites.length]).toEqual([1, 0, 1]);
   });
 
   it("closed and opened again while the AI writes: one call, received, the person's", async () => {
     const { port, persons, sites, sends } = stage([{ after: 15_000, text: good }]);
-    const first = port.read(OWNER, MATERIAL, null, gone);
+    const first = port.read(OWNER, MATERIAL, null, { tryRef: null }, gone);
     await vi.advanceTimersByTimeAsync(5_000);
-    const second = port.read(OWNER, MATERIAL, null, here);
+    const second = port.read(OWNER, MATERIAL, null, { tryRef: null }, here);
     expect(await after(Promise.all([first, second]), 10_000)).toEqual([GIVEN, GIVEN]);
     expect([sends(), persons.length, sites.length]).toEqual([1, 1, 0]);
   });
@@ -296,7 +340,7 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
     ["the reply names no usage and cannot be read", [{ after: 1_000, text: "nope", unnamed: true }, { after: 1_000, text: "nope", unnamed: true }]]
   ] as const)("%s: the person's quota is not touched and the site has the cost", async (_what, script) => {
     const { port, persons, sites, sends } = stage(script);
-    expect(await after(port.read(OWNER, MATERIAL, null, here), THE_LIMIT)).toEqual({ source: "NONE" });
+    expect(await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, here), THE_LIMIT)).toEqual({ source: "NONE" });
     expect(persons).toEqual([]);
     expect(sends()).toBe(script.length);
     expect(sites.map((entry) => entry.spendId)).toEqual(script.map((_one, at) => `charge-${String(at + 1)}`));
@@ -309,7 +353,7 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
 
   it("the first reply unreadable, the second good: the first is the site's, the second the person's, both recorded once before the brief is given", async () => {
     const { port, events } = stage([{ after: 1_000, text: "nope" }, { after: 1_000, text: good }]);
-    expect(await after(port.read(OWNER, MATERIAL, null, here), 2_000)).toEqual(GIVEN);
+    expect(await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, here), 2_000)).toEqual(GIVEN);
     expect(events).toEqual(["reserve charge-1", "send", "reserve charge-2", "send", "site charge-1", "person charge-2"]);
   });
 
@@ -320,7 +364,7 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
     const port = createDigBrief({ limits: LIMITS, newId: () => "charge-1", clock: () => new Date(), report: () => undefined, reserve: async () => undefined,
       transportFor: (onUsage) => async () => { tell = () => onUsage({ inputTokens: 100, outputTokens: 100, projected: false }); return new Promise<string>(() => undefined); },
       record: async (entry) => { persons.push(entry); }, recordSite: async (entry) => { sites.push(entry); } });
-    expect(await after(port.read(OWNER, MATERIAL, null, here), THE_LIMIT)).toEqual({ source: "NONE" });
+    expect(await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, here), THE_LIMIT)).toEqual({ source: "NONE" });
     expect(sites).toEqual([]);
     await tell!();
     expect(sites.map((entry) => entry.spendId)).toEqual(["charge-1"]);
@@ -330,7 +374,7 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
   it("the log names the cause and the time, and never a word of the point", async () => {
     const told = async (fails: unknown) => {
       const { port, lines } = stage([{ after: 3_000, fails }]);
-      await after(port.read(OWNER, MATERIAL, null, here), 3_000);
+      await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, here), 3_000);
       return lines;
     };
     const line = (cause: string) => [{ event: "api.dig_brief.none", code: "TRANSPORT", cause, ms: 3_000, tries: 1 }];
@@ -339,10 +383,10 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
     expect(await told(Object.assign(new Error(MATERIAL.point.text), { code: "defeat" }))).toEqual(line("UNKNOWN"));
     expect(await told(Object.assign(new Error(MATERIAL.point.text), { code: "MADE_UP_REFUSAL" }))).toEqual(line("MADE_UP_REFUSAL"));
     const late = stage([{ after: 200_000, text: good }]);
-    await after(late.port.read(OWNER, MATERIAL, null, here), THE_LIMIT);
+    await after(late.port.read(OWNER, MATERIAL, null, { tryRef: null }, here), THE_LIMIT);
     expect(late.lines).toEqual([{ event: "api.dig_brief.none", code: "DEADLINE", ms: THE_LIMIT, tries: 1 }]);
     const unread = stage([{ after: 1_000, text: "nope" }, { after: 1_000, text: "nope" }]);
-    await after(unread.port.read(OWNER, MATERIAL, null, here), 2_000);
+    await after(unread.port.read(OWNER, MATERIAL, null, { tryRef: null }, here), 2_000);
     expect(unread.lines).toEqual([{ event: "api.dig_brief.none", code: "UNREADABLE", ms: 2_000, tries: 2 }]);
     // On the preview the call goes through the guard: one it holds back was never sent, costs nobody, and shows the guard's own code.
     const costs: unknown[] = [];
@@ -351,7 +395,7 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
     const guarded = createDigBrief({ limits: LIMITS, transportFor: digBriefTransportFor({ kind: "PREVIEW", fetch: (async () => { throw heldBack; }) as typeof fetch }),
       reserve: async () => undefined, record: async (entry) => { costs.push(entry); }, recordSite: async (entry) => { costs.push(entry); }, clock: () => new Date(),
       report: (one) => { lines.push(one); } });
-    expect(await guarded.read(OWNER, MATERIAL, null, here)).toEqual({ source: "NONE" });
+    expect(await guarded.read(OWNER, MATERIAL, null, { tryRef: null }, here)).toEqual({ source: "NONE" });
     expect(lines).toEqual([expect.objectContaining({ code: "TRANSPORT", cause: "MADE_UP_HELD_BACK" })]);
     expect(costs).toEqual([]);
   });
@@ -364,17 +408,17 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
 
   it("a brief that takes 60 s is not lost: the site has its cost, and the same dig opened again gets it at once, free", async () => {
     const { port, persons, sites, lines, sends } = stage([{ after: 60_000, text: good }]);
-    await after(port.read(OWNER, MATERIAL, null, pageUntilItStops()), 60_000);
+    await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, pageUntilItStops()), 60_000);
     expect(lines).toEqual([{ event: "api.dig_brief.answered", code: "AI", cause: "NOBODY", ms: 60_000, tries: 1 }]);
-    expect(await port.read(OWNER, MATERIAL, null, pageUntilItStops())).toEqual(GIVEN);
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null }, pageUntilItStops())).toEqual(GIVEN);
     expect([sends(), persons.length, sites.map((entry) => entry.spendId)]).toEqual([1, 0, ["charge-1"]]);
   });
 
   it("opened again while it is still being written: the same call, and the person who then gets it pays for it once", async () => {
     const { port, persons, sites, sends } = stage([{ after: 60_000, text: good }]);
-    const first = port.read(OWNER, MATERIAL, null, pageUntilItStops());
+    const first = port.read(OWNER, MATERIAL, null, { tryRef: null }, pageUntilItStops());
     await vi.advanceTimersByTimeAsync(45_000);
-    const second = port.read(OWNER, MATERIAL, null, pageUntilItStops());
+    const second = port.read(OWNER, MATERIAL, null, { tryRef: null }, pageUntilItStops());
     expect(await after(Promise.all([first, second]), 15_000)).toEqual([GIVEN, GIVEN]);
     expect([sends(), persons.length, sites.length]).toEqual([1, 1, 0]);
   });
@@ -383,17 +427,17 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
     expect(DIG_BRIEF_PAGE_STOPS_MS).toBe(DIG_BRIEF_PAGE_WAIT_MS);
     for (const [ms, whose] of [[DIG_BRIEF_PAGE_WAIT_MS - 1, [1, 0]], [DIG_BRIEF_PAGE_WAIT_MS, [0, 1]]] as const) {
       const { port, persons, sites } = stage([{ after: ms, text: good }]);
-      await after(port.read(OWNER, MATERIAL, null, here), ms);
+      await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, here), ms);
       expect([persons.length, sites.length]).toEqual(whose);
     }
   });
 
   it("nothing within the setting's limit: a failure the site pays for, and the next opening is a new call", async () => {
     const { port, persons, sites, lines, sends } = stage([{ after: 200_000, text: good }, { after: 1_000, text: good }], { deadlineMs: 40_000 });
-    expect(await after(port.read(OWNER, MATERIAL, null, pageUntilItStops()), 40_000)).toEqual({ source: "NONE" });
+    expect(await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, pageUntilItStops()), 40_000)).toEqual({ source: "NONE" });
     expect(lines).toEqual([{ event: "api.dig_brief.none", code: "DEADLINE", ms: 40_000, tries: 1 }]);
     expect([persons.length, sites.length]).toEqual([0, 1]);
-    expect(await after(port.read(OWNER, MATERIAL, null, pageUntilItStops()), 1_000)).toEqual(GIVEN);
+    expect(await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, pageUntilItStops()), 1_000)).toEqual(GIVEN);
     expect([sends(), persons.map((entry) => entry.spendId), sites.length]).toEqual([2, ["charge-2"], 1]);
   });
 
@@ -401,65 +445,65 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
     const other = "22222222-2222-4222-8222-222222222222";
     const theirs = { ...BRIEF, goal_question: "Which kind of defeat would follow from the other person's own call?" };
     const { port, persons, sites, sends } = stage([{ after: 60_000, text: good }, { after: 200_000, text: good }, { after: 1_000, text: reply(theirs) }]);
-    const first = port.read(OWNER, MATERIAL, null, pageUntilItStops());
-    const early = port.read(other, MATERIAL, null, pageUntilItStops());
+    const first = port.read(OWNER, MATERIAL, null, { tryRef: null }, pageUntilItStops());
+    const early = port.read(other, MATERIAL, null, { tryRef: null }, pageUntilItStops());
     await vi.advanceTimersByTimeAsync(THE_LIMIT);
     expect([await first, await early]).toEqual([GIVEN, { source: "NONE" }]);
-    expect(await after(port.read(other, MATERIAL, null, pageUntilItStops()), 1_000)).toEqual({ source: "AI", brief: theirs });
+    expect(await after(port.read(other, MATERIAL, null, { tryRef: null }, pageUntilItStops()), 1_000)).toEqual({ source: "AI", brief: theirs });
     expect([sends(), persons.map((entry) => entry.ownerRef), sites.length]).toEqual([3, [other], 2]);
   });
 
   it("it waits ten minutes from when it came, and then is gone", async () => {
     const { port, sends } = stage([{ after: 100_000, text: good }, { after: 1_000, text: good }]);
-    await after(port.read(OWNER, MATERIAL, null, gone), 100_000);
+    await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, gone), 100_000);
     await vi.advanceTimersByTimeAsync(10 * 60_000 - 1);
-    expect(await port.read(OWNER, MATERIAL, null, here)).toEqual(GIVEN);
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null }, here)).toEqual(GIVEN);
     expect(sends()).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
-    expect(await after(port.read(OWNER, MATERIAL, null, here), 1_000)).toEqual(GIVEN);
+    expect(await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, here), 1_000)).toEqual(GIVEN);
     expect(sends()).toBe(2);
   });
 
   it("the API restarted in between: the brief is gone with its memory, and the next opening is a new call the person pays for once, when they get it", async () => {
     const before = stage([{ after: 60_000, text: good }]);
-    await after(before.port.read(OWNER, MATERIAL, null, pageUntilItStops()), 60_000);
+    await after(before.port.read(OWNER, MATERIAL, null, { tryRef: null }, pageUntilItStops()), 60_000);
     const restarted = stage([{ after: 1_000, text: good }]);
-    expect(await after(restarted.port.read(OWNER, MATERIAL, null, pageUntilItStops()), 1_000)).toEqual(GIVEN);
+    expect(await after(restarted.port.read(OWNER, MATERIAL, null, { tryRef: null }, pageUntilItStops()), 1_000)).toEqual(GIVEN);
     expect([before.persons.length, before.sites.length, restarted.persons.length, restarted.sites.length]).toEqual([0, 1, 1, 0]);
   });
 
   it("at most 2,000 finished briefs are held: past that the oldest goes, and its person's next opening is a new call", async () => {
     const { port, sends } = stage(Array.from({ length: 2_002 }, () => ({ after: 1, text: good })));
-    for (let at = 0; at < 2_001; at += 1) await after(port.read(`person-${String(at)}`, MATERIAL, null, gone), 1);
-    expect(await port.read("person-1", MATERIAL, null, here)).toEqual(GIVEN);
+    for (let at = 0; at < 2_001; at += 1) await after(port.read(`person-${String(at)}`, MATERIAL, null, { tryRef: null }, gone), 1);
+    expect(await port.read("person-1", MATERIAL, null, { tryRef: null }, here)).toEqual(GIVEN);
     expect(sends()).toBe(2_001);
-    expect(await after(port.read("person-0", MATERIAL, null, here), 1)).toEqual(GIVEN);
+    expect(await after(port.read("person-0", MATERIAL, null, { tryRef: null }, here), 1)).toEqual(GIVEN);
     expect(sends()).toBe(2_002);
   });
 
   it("at most 2,000 are being written at once: the next gets the point's own words, with no call and no charge, and a place is free again when one ends", async () => {
     const { port, persons, sites, lines, sends } = stage(Array.from({ length: 2_001 }, () => ({ after: 30_000, text: good })));
-    const waiting = Array.from({ length: 2_000 }, (_one, at) => port.read(`person-${String(at)}`, MATERIAL, null, gone));
+    const waiting = Array.from({ length: 2_000 }, (_one, at) => port.read(`person-${String(at)}`, MATERIAL, null, { tryRef: null }, gone));
     await vi.advanceTimersByTimeAsync(1);
-    expect(await port.read(OWNER, MATERIAL, null, here)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null }, here)).toEqual({ source: "NONE" });
     expect(lines).toEqual([{ event: "api.dig_brief.none", code: "BUSY", ms: 0, tries: 0 }]);
     expect([sends(), persons.length, sites.length]).toEqual([2_000, 0, 0]);
     // One already being written is still joined.
-    waiting.push(port.read("person-7", MATERIAL, null, gone));
+    waiting.push(port.read("person-7", MATERIAL, null, { tryRef: null }, gone));
     await after(Promise.all(waiting), 30_000);
     expect(sends()).toBe(2_000);
-    expect(await after(port.read(OWNER, MATERIAL, null, gone), 30_000)).toEqual(GIVEN);
+    expect(await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, gone), 30_000)).toEqual(GIVEN);
     expect(sends()).toBe(2_001);
   });
 
   it("a site record that fails trips the breaker as the person's does", async () => {
     const fail = { after: 1_000, fails: new Error("down") };
     const latched = stage([fail, fail], { siteFails: Object.assign(new Error("no right"), { code: "42501" }) });
-    for (const question of ["Question 1?", "Question 2?"]) expect(await after(latched.port.read(OWNER, { ...MATERIAL, question }, null, here), 1_000)).toEqual({ source: "NONE" });
+    for (const question of ["Question 1?", "Question 2?"]) expect(await after(latched.port.read(OWNER, { ...MATERIAL, question }, null, { tryRef: null }, here), 1_000)).toEqual({ source: "NONE" });
     expect(latched.sends()).toBe(1);
     expect(latched.lines.map((line) => line.code)).toEqual(["RECORD_DOWN", "TRANSPORT", "RECORD_DOWN"]);
     const down = stage([fail, fail, fail, fail], { siteFails: Object.assign(new Error("terminating connection"), { code: "57P01" }) });
-    for (const at of [1, 2, 3, 4]) await after(down.port.read(OWNER, { ...MATERIAL, question: `Question ${String(at)}?` }, null, here), 1_000);
+    for (const at of [1, 2, 3, 4]) await after(down.port.read(OWNER, { ...MATERIAL, question: `Question ${String(at)}?` }, null, { tryRef: null }, here), 1_000);
     expect(down.sends()).toBe(3);
   });
 });
@@ -591,6 +635,7 @@ describe("POST /v1/asks/dig-brief", () => {
     const seen: DigBriefMaterial[] = [];
     let ownReads = 0;
     let pageReads = 0;
+    const tries: unknown[] = [];
     const { answer } = answerWithPath();
     const application = {
       submit: async () => { throw new Error("not reached"); },
@@ -600,7 +645,7 @@ describe("POST /v1/asks/dig-brief", () => {
     const sessions = { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => options.consent ?? "given" };
     const debate = publicReadsDebate();
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN,
-      digBrief: { read: options.read ?? (async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: options.brief ?? BRIEF }; }) },
+      digBrief: { read: options.read ?? (async (_ownerRef: string, material: DigBriefMaterial, _funding: unknown, { tryRef }: Readonly<{ tryRef: string | null }>) => { seen.push(material); tries.push(tryRef); return { source: "AI" as const, brief: options.brief ?? BRIEF }; }) },
       publicTree: {
         ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
         readPublicDebate: async () => {
@@ -618,7 +663,7 @@ describe("POST /v1/asks/dig-brief", () => {
       ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } }),
       ...(options.startStepKey === undefined ? {} : { startStepKey: options.startStepKey })
     } as never);
-    return { api, seen, ownReads: () => ownReads };
+    return { api, seen, tries, ownReads: () => ownReads };
   }
   const post = (api: ReturnType<typeof buildApi>, payload: unknown, sent: Record<string, string> = headers) =>
     api.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: sent, payload: payload as Record<string, unknown> });
@@ -688,6 +733,18 @@ describe("POST /v1/asks/dig-brief", () => {
     // DigBriefResponseSchema's AI answer as origin/dev ships it: strict, with no `words_ref`.
     const OldResponseSchema = z.object({ source: z.literal("AI"), brief: DigBriefSchema, candidate_paths: z.array(DigBriefCandidatePathSchema).optional() }).strict();
     expect(OldResponseSchema.safeParse(answer).success).toBe(true);
+  });
+  it("a dig box named by its page: the brief is made for that box's own try, on the person's debate and on a public page; none named, none", async () => {
+    const key = newStartStepKey();
+    const { api, tries } = apiOver({ startStepKey: key });
+    const box = "77777777-7777-4777-8777-777777777777";
+    for (const of of [{ parent_run_id: PARENT, place: "w", before_start_id: box }, { public_ref: READS_REF, place: "w", before_start_id: box }, { parent_run_id: PARENT, place: "w" }]) {
+      expect((await post(api, of)).statusCode).toBe(200);
+    }
+    const made = startTryRefOfId(key, { ownerScope: `owner:${IDENTITY.authenticated.ownerRef}`, id: box });
+    expect(tries).toEqual([made, made, null]);
+    expect((await post(api, { parent_run_id: PARENT, place: "w", before_start_id: "w" })).statusCode).toBe(400);
+    await api.close();
   });
   it("a card on a public page: read from the page", async () => {
     const { api, seen } = apiOver();
@@ -803,7 +860,7 @@ describe("POST /v1/asks/dig-brief", () => {
     const sent = new Promise<void>((resolve) => { asked = resolve; });
     let over: () => void = () => undefined;
     const answered = new Promise<void>((resolve) => { over = resolve; });
-    const open = apiOver({ read: async (_ownerRef, _material, _funding, listener) => {
+    const open = apiOver({ read: async (_ownerRef, _material, _funding, _madeFor, listener) => {
       asked();
       await new Promise<void>((resolve) => { write = resolve; });
       heard.push(listener?.listening?.());
@@ -850,9 +907,9 @@ describe("POST /v1/asks/dig-brief", () => {
         return reply(BRIEF);
       },
       record: async (entry) => { persons.push(entry); }, recordSite: async (entry) => { sites.push(entry); } });
-    const open = apiOver({ read: (ownerRef, material, funding, listener) => {
+    const open = apiOver({ read: (ownerRef, material, funding, madeFor, listener) => {
       there = listener!.listening!;
-      return port.read(ownerRef, material, funding, listener);
+      return port.read(ownerRef, material, funding, madeFor, listener);
     } }).api;
     const page = () => readDigBrief({ parent_run_id: PARENT, place: "w" }, new AbortController().signal, async (asked, stop) => {
       const answer = await websiteRoute.POST(new Request("http://web.local/api/v1/asks/dig-brief", { method: "POST", signal: stop,

@@ -89,7 +89,7 @@ describe("what the gateway's reply becomes", () => {
   it.each([0, 1, 2, 3])("%i questions plus the purpose question", async (count) => {
     const questions = Array.from({ length: count }, (_, at) => ({ text: `Which part ${at}?`, answers: ["One", "Two"] }));
     const { port, packets } = gateway(reply({ questions, purpose: PURPOSE }));
-    const answer = await port.read(OWNER, QUESTION, null);
+    const answer = await port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(answer).toEqual({ source: "AI", questions, purpose: PURPOSE });
     expect(AskClarifyResponseSchema.safeParse(answer).success).toBe(true);
     expect(packets).toHaveLength(1);
@@ -102,7 +102,7 @@ describe("what the gateway's reply becomes", () => {
       `Here it is:\n${reply({ questions: [WHERE], purpose: PURPOSE })}`
     ]) {
       const { port, packets } = gateway(slip);
-      expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE], purpose: PURPOSE });
+      expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE], purpose: PURPOSE });
       expect(packets).toHaveLength(1);
     }
     const reading = readAskClarifyReply(reply({
@@ -121,7 +121,7 @@ describe("what the gateway's reply becomes", () => {
 
   it("an unreadable reply is asked again once, by code and path only", async () => {
     const { port, packets } = gateway("not JSON at all", reply({ questions: [], purpose: PURPOSE }));
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [], purpose: PURPOSE });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [], purpose: PURPOSE });
     expect(packets).toHaveLength(2);
     const second = packets[1]!.messages.at(-1)!.content;
     expect(second).toContain("ASK_CLARIFY_REPLY_UNREADABLE");
@@ -130,28 +130,28 @@ describe("what the gateway's reply becomes", () => {
 
   it("no purpose question: asked again once for it", async () => {
     const { port, packets } = gateway(reply({ questions: [WHERE] }), reply({ questions: [WHERE], purpose: PURPOSE }));
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE], purpose: PURPOSE });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE], purpose: PURPOSE });
     expect(packets[1]!.messages.at(-1)!.content).toContain("ASK_CLARIFY_PURPOSE_MISSING");
   });
 
   it("the purpose question still missing after the re-ask: the AI's other questions are kept, whatever the second try did", async () => {
     const twoWithout = gateway(reply({ questions: [WHERE] }), reply({ questions: [WHERE] }));
-    expect(await twoWithout.port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE] });
+    expect(await twoWithout.port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE] });
     const secondBad = gateway(reply({ questions: [WHERE] }), "nope");
-    expect(await secondBad.port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE] });
+    expect(await secondBad.port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE] });
     const secondDown = gateway(reply({ questions: [WHERE] }), new Error("down"));
-    expect(await secondDown.port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE] });
+    expect(await secondDown.port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE] });
     expect(AskClarifyResponseSchema.safeParse({ source: "AI", questions: [] }).success).toBe(false);
   });
 
   it("two bad replies, or a transport failure: no questions, by code, never the words", async () => {
     const bad = gateway("nope", "still nope");
-    expect(await bad.port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
+    expect(await bad.port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(bad.reports).toEqual(["UNREADABLE"]);
     const empty = gateway(reply({ questions: [] }), reply({ questions: [] }));
-    expect(await empty.port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
+    expect(await empty.port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
     const down = gateway(new Error(QUESTION));
-    expect(await down.port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
+    expect(await down.port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(down.reports).toEqual(["TRANSPORT"]);
     expect(JSON.stringify(down.reports)).not.toContain(QUESTION);
   });
@@ -161,7 +161,7 @@ describe("what the gateway's reply becomes", () => {
     try {
       const reports: string[] = [];
       const port = createAskClarify({ recordSite: async () => undefined, limits: ASK_LIMITS, transportFor: () => () => new Promise<string>(() => undefined), reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: (line) => reports.push(line.code) });
-      const pending = port.read(OWNER, QUESTION, null);
+      const pending = port.read(OWNER, QUESTION, null, { tryRef: null });
       await vi.advanceTimersByTimeAsync(ASK_CLARIFY_MODEL_SETTINGS.timeoutMs);
       expect(await pending).toEqual({ source: "NONE" });
       expect(reports).toEqual(["DEADLINE"]);
@@ -172,7 +172,7 @@ describe("what the gateway's reply becomes", () => {
 
   it("no transport (local mode, no key): no questions, nothing sent", async () => {
     const port = createAskClarify({ recordSite: async () => undefined, limits: ASK_LIMITS, transportFor: null, reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined });
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
   });
 });
 
@@ -181,10 +181,10 @@ describe("what one person can spend", () => {
 
   it("the same text again is answered from memory, for that person only", async () => {
     const { port, packets } = gateway(good, reply({ questions: [WHERE], purpose: PURPOSE }));
-    const first = await port.read(OWNER, QUESTION, null);
-    expect(await port.read(OWNER, QUESTION, null)).toEqual(first);
+    const first = await port.read(OWNER, QUESTION, null, { tryRef: null });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual(first);
     expect(packets).toHaveLength(1);
-    expect(await port.read(OTHER_OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE], purpose: PURPOSE });
+    expect(await port.read(OTHER_OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE], purpose: PURPOSE });
     expect(packets).toHaveLength(2);
   });
 
@@ -193,17 +193,17 @@ describe("what one person can spend", () => {
     let calls = 0;
     const reports: string[] = [];
     const port = createAskClarify({ recordSite: async () => undefined, limits: ASK_LIMITS, transportFor: () => async () => { calls += 1; return good; }, reserve: async () => undefined, record: async () => undefined, clock: () => new Date(now), report: (line) => reports.push(line.code) });
-    let last = await port.read(OWNER, "Question number 0?", null);
-    for (let at = 1; last.source === "AI" && at < 500; at += 1) last = await port.read(OWNER, `Question number ${at}?`, null);
+    let last = await port.read(OWNER, "Question number 0?", null, { tryRef: null });
+    for (let at = 1; last.source === "AI" && at < 500; at += 1) last = await port.read(OWNER, `Question number ${at}?`, null, { tryRef: null });
     expect(last).toEqual({ source: "NONE" });
     expect(reports).toEqual([...Array.from({ length: ASK_LIMITS.perHour }, () => ANSWERED).flat(), "RATE_LIMITED"]);
     const spent = calls;
     expect(spent).toBe(ASK_LIMITS.perHour);
-    expect(await port.read(OWNER, "One more question?", null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, "One more question?", null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(calls).toBe(spent);
-    expect((await port.read(OTHER_OWNER, "Question number 0?", null)).source).toBe("AI");
+    expect((await port.read(OTHER_OWNER, "Question number 0?", null, { tryRef: null })).source).toBe("AI");
     now += 3_600_001;
-    expect((await port.read(OWNER, "Later question?", null)).source).toBe("AI");
+    expect((await port.read(OWNER, "Later question?", null, { tryRef: null })).source).toBe("AI");
   });
 
   it("the limits are the ones it is given: one past the hour's falls back, and one past the day's, whatever the hours", async () => {
@@ -212,7 +212,7 @@ describe("what one person can spend", () => {
     let calls = 0;
     const port = createAskClarify({ recordSite: async () => undefined, limits: { perHour: 2, perDay: 3 }, transportFor: () => async () => { calls += 1; return good; }, reserve: async () => undefined, record: async () => undefined,
       clock: () => new Date(now), report: (line) => reports.push(line.code) });
-    const ask = async (text: string) => (await port.read(OWNER, text, null)).source;
+    const ask = async (text: string) => (await port.read(OWNER, text, null, { tryRef: null })).source;
     expect([await ask("First question?"), await ask("Second question?")]).toEqual(["AI", "AI"]);
     expect(await ask("Third question, past the hour's limit?")).toBe("NONE");
     expect(calls).toBe(2);
@@ -241,13 +241,13 @@ describe("what one person can spend", () => {
       },
       reserve: async () => undefined, record: async (entry) => { entries.push(entry); }, report: (line) => reports.push(line.code) });
     for (const calls of [1, 2, 3, 3, 3]) {
-      expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
+      expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
       expect(sends).toBe(calls);
     }
     expect(entries).toEqual([]);
     expect(reports).toEqual(["TRANSPORT", "TRANSPORT", "TRANSPORT", "RATE_LIMITED", "RATE_LIMITED"]);
     down = false;
-    expect((await port.read(OTHER_OWNER, QUESTION, null)).source).toBe("AI");
+    expect((await port.read(OTHER_OWNER, QUESTION, null, { tryRef: null })).source).toBe("AI");
     expect(entries).toHaveLength(1);
   });
 
@@ -270,15 +270,15 @@ describe("what one person can spend", () => {
       let skip: string | null = null;
       const transportFor = askClarifyTransportFor({ kind: "HOSTED", credential: HOSTED_KEY, recordSpend: async () => undefined, beforeSend: async () => skip })!;
       const port = createAskClarify({ recordSite: async () => undefined, limits: ASK_LIMITS, transportFor, reserve: async () => undefined, record: async (entry) => { entries.push(entry); }, clock: () => new Date(), report: () => undefined });
-      expect((await port.read(OWNER, QUESTION, null)).source).toBe("AI");
+      expect((await port.read(OWNER, QUESTION, null, { tryRef: null })).source).toBe("AI");
       expect(entries).toEqual([expect.objectContaining({ ownerRef: OWNER, grant: null, providerRef: ASK_CLARIFY_SPEND_REF, inputTokens: 700, outputTokens: 90 })]);
       expect(entries[0]!.chargeMicros).toBeGreaterThan(0);
       expect(JSON.stringify(entries)).not.toContain("pier");
-      expect((await port.read(OTHER_OWNER, "A question from the team?", GRANT)).source).toBe("AI");
+      expect((await port.read(OTHER_OWNER, "A question from the team?", GRANT, { tryRef: null })).source).toBe("AI");
       expect(entries[1]).toMatchObject({ ownerRef: OTHER_OWNER, grant: { grantId: GRANT.grantId, grantEventId: GRANT.grantEventId } });
       expect(JSON.parse(sent[0]!)).toMatchObject({ model: ASK_CLARIFY_MODEL_SETTINGS.model, max_tokens: ASK_CLARIFY_MODEL_SETTINGS.maxOutputTokens });
       skip = "QUESTION_LANGUAGE_FAST_CHECK_SKIPPED_DAY_POT";
-      expect(await port.read(OWNER, "Another question entirely?", null)).toEqual({ source: "NONE" });
+      expect(await port.read(OWNER, "Another question entirely?", null, { tryRef: null })).toEqual({ source: "NONE" });
       expect(sent).toHaveLength(2);
       expect(entries).toHaveLength(2);
     } finally {
@@ -290,11 +290,11 @@ describe("what one person can spend", () => {
     const entries: AskClarifyChargeEntry[] = [];
     const refusing = askClarifyTransportFor({ kind: "PREVIEW", fetch: (async () => { throw new Error("refused"); }) as typeof fetch })!;
     const refused = createAskClarify({ recordSite: async () => undefined, limits: ASK_LIMITS, transportFor: refusing, reserve: async () => undefined, record: async (entry) => { entries.push(entry); }, clock: () => new Date(), report: () => undefined });
-    expect(await refused.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
+    expect(await refused.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(entries).toEqual([]);
     const counted = askClarifyTransportFor({ kind: "PREVIEW", fetch: (async () => anthropicReply()) as typeof fetch })!;
     const port = createAskClarify({ recordSite: async () => undefined, limits: ASK_LIMITS, transportFor: counted, reserve: async () => undefined, record: async (entry) => { entries.push(entry); }, clock: () => new Date(), report: () => undefined });
-    expect((await port.read(OWNER, QUESTION, null)).source).toBe("AI");
+    expect((await port.read(OWNER, QUESTION, null, { tryRef: null })).source).toBe("AI");
     expect(entries).toEqual([expect.objectContaining({ inputTokens: 700, outputTokens: 90 })]);
   });
 
@@ -302,8 +302,8 @@ describe("what one person can spend", () => {
     let calls = 0;
     const transportFor: AskClarifyTransportFor = (onUsage) => async () => { calls += 1; await onUsage({ inputTokens: 1, outputTokens: 1, projected: false }); return good; };
     const port = createAskClarify({ recordSite: async () => undefined, limits: ASK_LIMITS, transportFor, reserve: async () => undefined, record: async () => { throw Object.assign(new Error("no right"), { code: "42501" }); }, clock: () => new Date(), report: () => undefined });
-    expect((await port.read(OWNER, QUESTION, null)).source).toBe("AI");
-    expect(await port.read(OWNER, "Another question?", null)).toEqual({ source: "NONE" });
+    expect((await port.read(OWNER, QUESTION, null, { tryRef: null })).source).toBe("AI");
+    expect(await port.read(OWNER, "Another question?", null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(calls).toBe(1);
   });
 
@@ -327,7 +327,7 @@ describe("what one person can spend", () => {
 
   it("0171: each paid call's charge is reserved for the person first, while the request's session is live, and recorded under the id reserved", async () => {
     const { port, events } = ledgerOf({ replies: [reply({ questions: [WHERE] }), reply({ questions: [WHERE], purpose: PURPOSE })] });
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE], purpose: PURPOSE });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE], purpose: PURPOSE });
     // The re-ask is a second paid call: a reservation of its own, under a new id. Who pays is decided once, at the end (Task 4a): the first reply was not given, so it is the site's.
     expect(events).toEqual([`reserve charge-1 ${OWNER}`, "send", `reserve charge-2 ${OWNER}`, "send", "site charge-1", `record charge-2 ${OWNER}`]);
   });
@@ -336,33 +336,33 @@ describe("what one person can spend", () => {
     let refuse = true;
     const { port, events, reports } = ledgerOf({ reserve: async () => { if (refuse) throw refusedOwner(); } });
     // More refusals in a row than any breaker counts: each is this request's alone.
-    for (const at of [1, 2, 3, 4]) expect(await port.read(OWNER, `Question ${String(at)}?`, null)).toEqual({ source: "NONE" });
+    for (const at of [1, 2, 3, 4]) expect(await port.read(OWNER, `Question ${String(at)}?`, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(events.filter((event) => event === "send")).toEqual([]);
     expect(reports).toEqual(["REQUEST_OWNER_MISMATCH", "REQUEST_OWNER_MISMATCH", "REQUEST_OWNER_MISMATCH", "REQUEST_OWNER_MISMATCH"]);
     refuse = false;
-    expect((await port.read(OTHER_OWNER, QUESTION, null)).source).toBe("AI");
+    expect((await port.read(OTHER_OWNER, QUESTION, null, { tryRef: null })).source).toBe("AI");
     expect(events.filter((event) => event === "send")).toHaveLength(1);
   });
 
   it("0171: the re-ask's reservation refused: no second paid call, and the first reading, reserved while the session was live and charged, stands", async () => {
     let reservations = 0;
     const { port, events, reports } = ledgerOf({ replies: [reply({ questions: [WHERE] })], reserve: async () => { reservations += 1; if (reservations === 2) throw refusedOwner(); } });
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE] });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE] });
     expect(events).toEqual([`reserve charge-1 ${OWNER}`, "send", `reserve charge-2 ${OWNER}`, `record charge-1 ${OWNER}`]);
     // The refused reservation reports nothing; the lines are the first reading's, which says no sentence.
     expect(reports).toEqual(ANSWERED);
     // Remembered as any reading: the same text costs nothing again.
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE] });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE] });
     expect(events.filter((event) => event === "send")).toHaveLength(1);
     // The breaker is untouched: the next person's call is reserved and sent.
-    expect((await port.read(OTHER_OWNER, QUESTION, null)).source).toBe("AI");
+    expect((await port.read(OTHER_OWNER, QUESTION, null, { tryRef: null })).source).toBe("AI");
     expect(events.filter((event) => event === "send")).toHaveLength(2);
   });
 
   it("0171: the re-ask's reservation refused after a first reply with no question to show: no questions for that request", async () => {
     let reservations = 0;
     const { port, events, reports } = ledgerOf({ replies: ["not json"], reserve: async () => { reservations += 1; if (reservations === 2) throw refusedOwner(); } });
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
     // Paid for and of no use to anybody: the site's.
     expect(events).toEqual([`reserve charge-1 ${OWNER}`, "send", `reserve charge-2 ${OWNER}`, "site charge-1"]);
     expect(reports).toEqual(["REQUEST_OWNER_MISMATCH"]);
@@ -370,12 +370,12 @@ describe("what one person can spend", () => {
 
   it("0171: a reservation that cannot be written for any other reason stops the calls as a record does: at once for a refusal every later one would meet, after three in a row otherwise", async () => {
     const latching = ledgerOf({ reserve: async () => { throw Object.assign(new Error("no such function"), { code: "42883" }); } });
-    expect(await latching.port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
-    expect(await latching.port.read(OTHER_OWNER, "Another question?", null)).toEqual({ source: "NONE" });
+    expect(await latching.port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
+    expect(await latching.port.read(OTHER_OWNER, "Another question?", null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(latching.events).toEqual([`reserve charge-1 ${OWNER}`]);
     expect(latching.reports).toEqual(["RECORD_DOWN", "RECORD_DOWN"]);
     const down = ledgerOf({ reserve: async () => { throw Object.assign(new Error("terminating connection"), { code: "57P01" }); } });
-    for (const at of [1, 2, 3, 4]) expect(await down.port.read(OWNER, `Question ${String(at)}?`, null)).toEqual({ source: "NONE" });
+    for (const at of [1, 2, 3, 4]) expect(await down.port.read(OWNER, `Question ${String(at)}?`, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(down.events.filter((event) => event.startsWith("reserve"))).toHaveLength(3);
     expect(down.events.filter((event) => event === "send")).toEqual([]);
     expect(down.reports).toEqual(["RECORD_DOWN", "RECORD_DOWN", "RECORD_DOWN", "RECORD_DOWN"]);
@@ -387,11 +387,11 @@ describe("what one person can spend", () => {
     let sends = 0;
     const port = createAskClarify({ recordSite: async () => undefined, limits: { perHour: 2, perDay: 3 }, transportFor: () => async () => { sends += 1; return good; },
       reserve: async () => { if (refuse) throw refusedOwner(); }, record: async () => undefined, clock: () => new Date(), report: (line) => reports.push(line.code) });
-    expect(await port.read(OWNER, "First question?", null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, "First question?", null, { tryRef: null })).toEqual({ source: "NONE" });
     refuse = false;
-    expect((await port.read(OWNER, "Second question?", null)).source).toBe("AI");
+    expect((await port.read(OWNER, "Second question?", null, { tryRef: null })).source).toBe("AI");
     // The hour's two are spent, the refused one among them: no third call.
-    expect(await port.read(OWNER, "Third question?", null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, "Third question?", null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(reports).toEqual(["REQUEST_OWNER_MISMATCH", ...ANSWERED, "RATE_LIMITED"]);
     expect(sends).toBe(1);
   });
@@ -400,10 +400,10 @@ describe("what one person can spend", () => {
     const taken = () => Object.assign(new Error("ASK_CLARIFY_CHARGE_TAKEN"), { code: "23505" });
     let refusals = 1;
     const { port, events, reports } = ledgerOf({ reserve: async () => { if (refusals > 0) { refusals -= 1; throw taken(); } } });
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(reports).toEqual(["RECORD_DOWN"]);
     // The next call is reserved and sent: one refusal is not three in a row, and 23505 is no refusal every later reservation would meet.
-    expect((await port.read(OTHER_OWNER, "Another question?", null)).source).toBe("AI");
+    expect((await port.read(OTHER_OWNER, "Another question?", null, { tryRef: null })).source).toBe("AI");
     expect(events.filter((event) => event.startsWith("reserve"))).toHaveLength(2);
     expect(events.filter((event) => event === "send")).toHaveLength(1);
   });
@@ -465,12 +465,12 @@ describe("a clarifying answer is given late too, and only the person who got it 
 
   it("an answer after 40 seconds is given to a page that still listens, and the person pays for it once", async () => {
     const { port, persons, sites, lines, sends } = stage([{ after: 40_000, text: good }]);
-    expect(await after(port.read(OWNER, QUESTION, null, null, false, here), 40_000)).toEqual(GIVEN);
+    expect(await after(port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, here), 40_000)).toEqual(GIVEN);
     expect(persons).toEqual([expect.objectContaining({ ownerRef: OWNER, spendId: "charge-1", providerRef: ASK_CLARIFY_SPEND_REF, inputTokens: 100, outputTokens: 100 })]);
     expect(sites).toEqual([]);
     expect(lines.at(-1)).toEqual({ event: "api.ask_clarify.answered", code: "AI", cause: "RECEIVED", ms: 40_000, tries: 1 });
     // Asked again, it comes from memory: neither a second call nor a second charge.
-    expect(await port.read(OWNER, QUESTION, null, null, false, here)).toEqual(GIVEN);
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, here)).toEqual(GIVEN);
     expect([sends(), persons.length]).toEqual([1, 1]);
   });
 
@@ -478,14 +478,14 @@ describe("a clarifying answer is given late too, and only the person who got it 
     const asked: unknown[] = [];
     const gone = (kept: () => Promise<boolean>): AskClarifyListener => ({ listening: () => false, keep: async (answer) => { asked.push(answer); return kept(); } });
     const kept = stage([{ after: 40_000, text: good }]);
-    expect(await after(kept.port.read(OWNER, QUESTION, null, null, false, gone(async () => true)), 40_000)).toEqual(GIVEN);
+    expect(await after(kept.port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, gone(async () => true)), 40_000)).toEqual(GIVEN);
     expect(asked).toEqual([GIVEN]);
     expect([kept.persons.length, kept.sites.length]).toEqual([1, 0]);
     expect(kept.lines.at(-1)).toMatchObject({ event: "api.ask_clarify.answered", cause: "KEPT" });
     // It has no room for it, or the keeping fails: a no.
     for (const no of [async () => false, async () => { throw new Error("out of reach"); }]) {
       const lost = stage([{ after: 40_000, text: good }]);
-      await after(lost.port.read(OWNER, QUESTION, null, null, false, gone(no)), 40_000);
+      await after(lost.port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, gone(no)), 40_000);
       expect(lost.persons).toEqual([]);
       expect(lost.sites).toEqual([{ spendId: "charge-1", chargedOn: expect.any(String), chargeMicros: expect.any(Number), providerRef: ASK_CLARIFY_SITE_SPEND_REF, inputTokens: 100, outputTokens: 100 }]);
       expect(lost.lines.at(-1)).toMatchObject({ event: "api.ask_clarify.answered", cause: "NOBODY" });
@@ -493,7 +493,7 @@ describe("a clarifying answer is given late too, and only the person who got it 
     // One page left and another came for the same words: received, and the kept question is not asked.
     asked.length = 0;
     const two = stage([{ after: 40_000, text: good }]);
-    const first = two.port.read(OWNER, QUESTION, null, null, false, gone(async () => true));
+    const first = two.port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, gone(async () => true));
     await vi.advanceTimersByTimeAsync(20_000);
     const second = two.port.joined!(OWNER, QUESTION, false, here);
     expect(await after(Promise.all([first, second]), 20_000)).toEqual([GIVEN, GIVEN]);
@@ -508,7 +508,7 @@ describe("a clarifying answer is given late too, and only the person who got it 
     ["the reply names no usage and cannot be read", [{ after: 1_000, text: "nope", unnamed: true }, { after: 1_000, text: "nope", unnamed: true }]]
   ] as const)("%s: the person's quota is not touched and the site has the cost", async (_what, script) => {
     const { port, persons, sites, sends } = stage(script);
-    expect(await after(port.read(OWNER, QUESTION, null, null, false, here), THE_LIMIT)).toEqual({ source: "NONE" });
+    expect(await after(port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, here), THE_LIMIT)).toEqual({ source: "NONE" });
     expect(persons).toEqual([]);
     expect(sends()).toBe(script.length);
     expect(sites.map((entry) => entry.spendId)).toEqual(script.map((_one, at) => `charge-${String(at + 1)}`));
@@ -523,22 +523,22 @@ describe("a clarifying answer is given late too, and only the person who got it 
     const noPurpose = reply({ questions: [WHERE] });
     const payers = (one: ReturnType<typeof stage>) => ({ person: one.persons.map((entry) => entry.spendId), site: one.sites.map((entry) => entry.spendId) });
     const secondGood = stage([{ after: 1_000, text: "nope" }, { after: 1_000, text: good }]);
-    expect(await after(secondGood.port.read(OWNER, QUESTION, null, null, false, here), 2_000)).toEqual(GIVEN);
+    expect(await after(secondGood.port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, here), 2_000)).toEqual(GIVEN);
     expect(payers(secondGood)).toEqual({ person: ["charge-2"], site: ["charge-1"] });
     const secondFailed = stage([{ after: 1_000, text: noPurpose }, { after: 1_000, fails: new Error("down") }]);
-    expect(await after(secondFailed.port.read(OWNER, QUESTION, null, null, false, here), 2_000)).toEqual({ source: "AI", questions: [WHERE] });
+    expect(await after(secondFailed.port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, here), 2_000)).toEqual({ source: "AI", questions: [WHERE] });
     expect(payers(secondFailed)).toEqual({ person: ["charge-1"], site: ["charge-2"] });
     // Why the second try gave nothing, though the first reply is given: an error's own code, never its message; a good second try names none.
     expect(secondFailed.lines.at(-1)).toEqual({ event: "api.ask_clarify.answered", code: "AI", cause: "RECEIVED", second: "UNKNOWN", ms: 2_000, tries: 2 });
     expect(secondGood.lines.at(-1)).not.toHaveProperty("second");
     const coded = stage([{ after: 1_000, text: noPurpose }, { after: 1_000, fails: Object.assign(new Error(QUESTION), { code: "MADE_UP_REFUSAL" }) }]);
-    await after(coded.port.read(OWNER, QUESTION, null, null, false, here), 2_000);
+    await after(coded.port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, here), 2_000);
     expect(coded.lines.at(-1)).toMatchObject({ second: "MADE_UP_REFUSAL" });
     const unread = stage([{ after: 1_000, text: noPurpose }, { after: 1_000, text: "nope" }]);
-    await after(unread.port.read(OWNER, QUESTION, null, null, false, here), 2_000);
+    await after(unread.port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, here), 2_000);
     expect(unread.lines.at(-1)).toMatchObject({ second: "UNREADABLE" });
     const cut = stage([{ after: 30_000, text: noPurpose }, { after: 200_000, text: good }]);
-    expect(await after(cut.port.read(OWNER, QUESTION, null, null, false, here), THE_LIMIT)).toEqual({ source: "AI", questions: [WHERE] });
+    expect(await after(cut.port.read(OWNER, QUESTION, null, { tryRef: null }, null, false, here), THE_LIMIT)).toEqual({ source: "AI", questions: [WHERE] });
     expect(payers(cut)).toEqual({ person: ["charge-1"], site: ["charge-2"] });
     expect(cut.lines.at(-1)).toEqual({ event: "api.ask_clarify.answered", code: "AI", cause: "RECEIVED", second: "DEADLINE", ms: THE_LIMIT, tries: 2 });
   });
@@ -547,11 +547,11 @@ describe("a clarifying answer is given late too, and only the person who got it 
     let started = true;
     const start: AskClarifyListener = { limitMs: ASK_CLARIFY_START_WAIT_MS, listening: () => started };
     const alone = stage([{ after: 40_000, text: good }]);
-    expect(await after(alone.port.read(OWNER, QUESTION, null, null, true, start), ASK_CLARIFY_START_WAIT_MS)).toEqual({ source: "NONE" });
+    expect(await after(alone.port.read(OWNER, QUESTION, null, { tryRef: null }, null, true, start), ASK_CLARIFY_START_WAIT_MS)).toEqual({ source: "NONE" });
     expect([alone.persons.length, alone.sites.length]).toEqual([0, 1]);
     expect(alone.lines.at(-1)).toEqual({ event: "api.ask_clarify.none", code: "DEADLINE", ms: 15_000, tries: 1 });
     const met = stage([{ after: 40_000, text: good }]);
-    const first = met.port.read(OWNER, QUESTION, null, null, true, start);
+    const first = met.port.read(OWNER, QUESTION, null, { tryRef: null }, null, true, start);
     await vi.advanceTimersByTimeAsync(10_000);
     const page = met.port.joined!(OWNER, QUESTION, true, here);
     await vi.advanceTimersByTimeAsync(5_000);
@@ -565,7 +565,7 @@ describe("a clarifying answer is given late too, and only the person who got it 
     const said: AskClarifyReportLine[] = [];
     const told = async (fails: unknown) => {
       const { port, lines } = stage([{ after: 3_000, fails }]);
-      await after(port.read(OWNER, QUESTION, null), 3_000);
+      await after(port.read(OWNER, QUESTION, null, { tryRef: null }), 3_000);
       said.push(...lines);
       return lines;
     };
@@ -583,7 +583,7 @@ describe("a clarifying answer is given late too, and only the person who got it 
     const guarded = createAskClarify({ limits: ASK_LIMITS, transportFor: askClarifyTransportFor({ kind: "PREVIEW", fetch: (async () => { throw heldBack; }) as typeof fetch }),
       reserve: async () => undefined, record: async (entry) => { costs.push(entry); }, recordSite: async (entry) => { costs.push(entry); }, clock: () => new Date(),
       report: (one) => { lines.push(one); } });
-    expect(await guarded.read(OWNER, QUESTION, null)).toEqual({ source: "NONE" });
+    expect(await guarded.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(lines).toEqual([expect.objectContaining({ code: "TRANSPORT", cause: "MADE_UP_HELD_BACK" })]);
     expect(costs).toEqual([]);
   });
@@ -591,11 +591,11 @@ describe("a clarifying answer is given late too, and only the person who got it 
   it("a site record that fails trips the breaker as the person's does", async () => {
     const fail = { after: 1_000, fails: new Error("down") };
     const latched = stage([fail, fail], { siteFails: Object.assign(new Error("no right"), { code: "42501" }) });
-    for (const words of ["Question 1?", "Question 2?"]) expect(await after(latched.port.read(OWNER, words, null), 1_000)).toEqual({ source: "NONE" });
+    for (const words of ["Question 1?", "Question 2?"]) expect(await after(latched.port.read(OWNER, words, null, { tryRef: null }), 1_000)).toEqual({ source: "NONE" });
     expect(latched.sends()).toBe(1);
     expect(latched.lines.map((line) => line.code)).toEqual(["RECORD_DOWN", "TRANSPORT", "RECORD_DOWN"]);
     const down = stage([fail, fail, fail, fail], { siteFails: Object.assign(new Error("terminating connection"), { code: "57P01" }) });
-    for (const at of [1, 2, 3, 4]) await after(down.port.read(OWNER, `Question ${String(at)}?`, null), 1_000);
+    for (const at of [1, 2, 3, 4]) await after(down.port.read(OWNER, `Question ${String(at)}?`, null, { tryRef: null }), 1_000);
     expect(down.sends()).toBe(3);
   });
 

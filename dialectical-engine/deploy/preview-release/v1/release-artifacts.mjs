@@ -25,7 +25,8 @@
 //       [--publication <publish output>] [--checker glm|deepseek --deepseek-enabled-on-gate yes] --out <file>
 //       [--role-rotation on|off] [--call-concurrency '<JSON object>'] [--debate-shape off|'<JSON object>'] [--question-language '<JSON object>']
 //       [--length-guidance '<JSON object>'] [--engine-version '<JSON object>'] [--line-up <line-up file>] [--answer-seats '<JSON object>']
-//       [--hosted-billing '<JSON object>'] [--panel-scoring per-path|per-argument] [--ask-clarify-policy '<JSON object>']
+//       [--hosted-billing '<JSON object>'] [--panel-scoring per-path|per-argument] [--end-game on|off]
+//       [--ask-clarify-policy '<JSON object>']
 //       (--checker, --role-rotation, --call-concurrency and --hosted-billing only with --operation plan; publish carries the plan's choices;
 //        defaults glm, on and the base's call-concurrency row kept as it is (or none); --role-rotation off publishes the rotation row disabled: the preview's rollback;
 //        --call-concurrency '{"perDebate":12,"perModelPerDebate":3,"perModelPerRunner":{"default":50}}' publishes that row;
@@ -43,6 +44,9 @@
 //       (--panel-scoring only with --operation plan; publish carries the plan's choice; default: the base's panelScoringPolicy row
 //        kept as it is, or none, which is one panel call per argument and model; per-path scores a path debate's round in one call
 //        per grading model; per-argument publishes the row back to one call per argument: the way back, no code change)
+//       (--end-game only with --operation plan; publish carries the plan's choice; default: the debate shape row stays as the base
+//        (or --debate-shape) has it, so an answer that is the thing a person asked for never comes on, or goes off, by itself;
+//        on: the version writes such answers; off: it writes none, in a row every earlier release can read)
 //       (--engine-version only with --operation plan; publish carries the plan's choice; default: the base's engine row kept as it is;
 //        no off word: the kit refuses a version without the engine row in force (engine-row-required). The row needs the length row beside it)
 //       (--line-up and --answer-seats only with --operation plan; publish carries the plan's choices (side-by-side spec §13
@@ -177,7 +181,7 @@ const COMMANDS = Object.freeze({
   verify: { required: ['--source'], optional: ['--ui-build'] },
   'operator-digest': { required: ['--source'], optional: [] },
   'launch-plan': { required: ['--service', '--slot', '--from', '--root', '--source-manifest', '--native-attestation', '--out'], optional: ['--ui-build', '--publication'] },
-  'native-plan': { required: ['--operation', '--from', '--source-manifest', '--out'], optional: ['--proposal', '--approved-delta-sha256', '--publication', '--checker', '--deepseek-enabled-on-gate', '--role-rotation', '--call-concurrency', '--debate-shape', '--question-language', '--length-guidance', '--engine-version', '--line-up', '--answer-seats', '--hosted-billing', '--panel-scoring', '--ask-clarify-policy'] },
+  'native-plan': { required: ['--operation', '--from', '--source-manifest', '--out'], optional: ['--proposal', '--approved-delta-sha256', '--publication', '--checker', '--deepseek-enabled-on-gate', '--role-rotation', '--call-concurrency', '--debate-shape', '--question-language', '--length-guidance', '--engine-version', '--line-up', '--answer-seats', '--hosted-billing', '--end-game', '--panel-scoring', '--ask-clarify-policy'] },
   'database-ahead': { required: ['--older-source-manifest', '--newer-source-manifest', '--out'], optional: [] },
   'site-inputs': { required: ['--operation', '--from', '--site'], optional: ['--change', '--limits', '--out'] },
   'team-funding-env': { required: ['--site'], optional: [] }
@@ -539,6 +543,9 @@ async function nativePlanCommand(options, { layout, deps }) {
   // Grouped panel scoring changes only when the operator names a mode for a new `plan` (publish-register-v2.ts builds the row).
   const panelScoringText = options['--panel-scoring'];
   if (panelScoringText !== undefined && (!['per-path', 'per-argument'].includes(panelScoringText) || operation !== 'plan')) refuse('ARGUMENTS_REFUSED', ['--panel-scoring']);
+  // The end game changes only when the operator says on or off for a new `plan` (publish-register-v2.ts sourceRowsWithEndGameChoice).
+  const endGameWord = options['--end-game'];
+  if (endGameWord !== undefined && (!['on', 'off'].includes(endGameWord) || operation !== 'plan')) refuse('ARGUMENTS_REFUSED', ['--end-game']);
   const concurrencyText = options['--call-concurrency'];
   if (concurrencyText !== undefined && operation !== 'plan') refuse('ARGUMENTS_REFUSED', ['--call-concurrency']);
   let concurrencyValue;
@@ -715,6 +722,8 @@ async function nativePlanCommand(options, { layout, deps }) {
     : operation === 'publish' ? from.value.panelScoring : undefined;
   // The same for the clarifying call's two waits: the policy object the plan's operator gave.
   const askClarifyPolicy = operation === 'plan' ? clarifyChoice : operation === 'publish' ? from.value.askClarifyPolicy : undefined;
+  // The same for the end game: the word the plan's operator gave.
+  const endGame = operation === 'plan' ? endGameWord : operation === 'publish' ? from.value.endGame : undefined;
   // The hosted inputs: a new plan's own; every other operation carries the --from plan's, so publish recomposes the
   // approved snapshot and verify and apply-and-plan load kit v3 from a hosted base (neither composes a version).
   const hostedBilling = operation === 'plan' ? hostedChoice : from.value.hostedBilling;
@@ -733,6 +742,7 @@ async function nativePlanCommand(options, { layout, deps }) {
     ...(answerSeats === undefined ? {} : { answerSeats }),
     ...(panelScoring === undefined ? {} : { panelScoring }),
     ...(askClarifyPolicy === undefined ? {} : { askClarifyPolicy }),
+    ...(endGame === undefined ? {} : { endGame }),
     ...(hostedBilling === undefined ? {} : { hostedBilling })
   };
   try { validateNativePlan(plan); } catch { refuse('NATIVE_PLAN_INVALID'); }

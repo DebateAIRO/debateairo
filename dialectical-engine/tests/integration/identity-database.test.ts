@@ -65,6 +65,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "audit_event", "authentication_risk_signal",
       // 0105 backup-email verification, 0106 known-password MFA recovery, 0104 password-only reset.
       "backup_email_control", "backup_email_notice", "backup_email_notice_binding", "backup_email_proof_window", "backup_email_source_window",
+      // 0292: the calls before Start whose ended months stay as they were.
+      "before_start_frozen",
       // 0277: the debate a call before Start was given to, each time it was.
       "before_start_link",
       "channel_binding",

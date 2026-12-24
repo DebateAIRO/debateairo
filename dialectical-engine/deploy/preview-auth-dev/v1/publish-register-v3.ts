@@ -69,7 +69,7 @@ import {
   ENGINE_CONTRACT_HASH_ROW_KEY, parseEngineContractHash, ENGINE_VERSION_POLICY_ROW_KEY, parseEngineVersionPolicy,
   type EngineVersionPolicy, PREVIEW_LINE_UP_POLICY_ROW_KEY, previewLineUpPolicyFromValue,
   PRODUCT_ROLE_POLICY_ROW_KEY, PRODUCT_ROLE_POLICY_REGISTER_ROW, productRolePolicyFromRegisterRows, versionedProductRolePolicyFromRegisterRows,
-  type BootstrapRegister, type CallConcurrencyPolicy, type DebateShapePolicy, type LengthGuidancePolicy, type QuestionLanguagePolicy, type RegisterPublicationRow
+  type BootstrapRegister, type CallConcurrencyPolicy, type DebateShapePolicy, type EndGameChoice, type LengthGuidancePolicy, type QuestionLanguagePolicy, type RegisterPublicationRow
 } from '@debateai/register';
 import type { InternalAllowancePolicy } from '@debateai/kernel';
 import { costEnvelopeGuardPolicy } from '@debateai/budget';
@@ -88,7 +88,7 @@ import { internalAllowancePolicyFromValue } from '../../../packages/register/src
 import { publishPreviewRegister, type RuntimeObservation, type PreviewSnapshot } from './publish-register.js';
 import {
   buildPreviewSourceRowsV2, previewAnswerSeatRefs, previewStorySeatRows, previewDeltaSha256V2, assertPreviewEngineBootRows,
-  PREVIEW_SOURCE_ROW_KEYS_V2, PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2, PREVIEW_BASE_OWNED_KEYS, sourceRowsWithEndGamePolicy,
+  PREVIEW_SOURCE_ROW_KEYS_V2, PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2, PREVIEW_BASE_OWNED_KEYS, sourceRowsWithEndGameChoice,
   type PreviewAnswerSeatsChoice, type PreviewCheckerChoice, type PreviewRoleRotationChoice, type SnapshotDeltaV2
 } from './publish-register-v2.js';
 import { assertBaseIsActive } from './publish-register-base.js';
@@ -438,9 +438,9 @@ export function assertPreviewTeamFundingRows(rows:readonly RegisterPublicationRo
   } catch { fail('team-funding-rows-mixed'); }
 }
 
-export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly RegisterPublicationRow[];baseRows:readonly RegisterPublicationRow[];baseRegisterVersion:string;baseSnapshotSha256:string}>) {
-  // Final review B-I1 (completion round): a carried debate shape row is published with the result policy (v2's rule).
-  const source=canonicalRows(sourceRowsWithEndGamePolicy(input.sourceRows,input.baseRows)),base=canonicalRows(input.baseRows);
+export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly RegisterPublicationRow[];baseRows:readonly RegisterPublicationRow[];baseRegisterVersion:string;baseSnapshotSha256:string;endGame?:EndGameChoice|null}>) {
+  // The end game's one word (v2's rule): none keeps the debate shape row as it is given or carried.
+  const source=canonicalRows(sourceRowsWithEndGameChoice(input.sourceRows,input.baseRows,input.endGame??null)),base=canonicalRows(input.baseRows);
   const baseRegisterVersion=parseRegisterVersionText(input.baseRegisterVersion);
   if(computeRegisterSnapshotSha256(base)!==input.baseSnapshotSha256)fail('base-snapshot');
   const sourceMap=new Map(source.map(row=>[row.rowKey,row])),baseMap=new Map(base.map(row=>[row.rowKey,row]));

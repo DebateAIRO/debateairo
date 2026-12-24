@@ -41,6 +41,8 @@ import {
   SavedQuestionCreateSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionSaveSchema, SavedQuestionWrittenSchema
 } from "./saved-questions.js";
 // The dig brief: what a dig will try to settle, written before it starts.
+export * from "./before-start.js";
+import { BeforeStartIdSchema } from "./before-start.js";
 export * from "./dig-brief.js";
 export * from "./live-line.js";
 import { LiveLineFrameSchema, LiveLineLookSchema } from "./live-line.js";
@@ -353,7 +355,10 @@ export const AskRequestSchema = z.object({
   dig_brief_ref: StartRefSchema.optional(),
   // The page reads a refusal named text by text (QuestionNotStarted `typed_texts`). Absent (an older page): the refusal keeps its older
   // shape. Read only by the refusal's shape: never stored with the run.
-  reads_typed_texts: z.literal(true).optional()
+  reads_typed_texts: z.literal(true).optional(),
+  // The question's or the dig box's own id, the same its small calls before Start were sent with, so they are given to this debate. Read
+  // only by that hand-over: never stored with the run.
+  before_start_id: BeforeStartIdSchema.optional()
   // V4 start step, Task 57f (the owner's 7 Nov answers): Task 57e's `again_of` (a new debate on what a failed question kept) is gone; the
   // same failed debate continues instead (POST /v1/runs/{id}/continue), and changed words are a new question, charged as new.
 }).strict();
@@ -1892,8 +1897,12 @@ export const PublicDebateSummarySchema = z.object({
   // (core.run.argument_language_tag), its first part, `und` when no language could be told. Sent only on a list asked by language.
   language: PublicDebateLanguageSchema.optional(),
   // The answer the page shows now was rewritten by a dig of one company (`PublicDebate.main_answer_update.one_company`, from the page
-  // just read): the row caps its label and answer word as the page does. Last and optional: absent otherwise, and from an earlier API.
-  main_answer_one_company: z.literal(true).optional()
+  // just read): the row caps its label and answer word as the page does. Optional: absent otherwise, and from an earlier API.
+  main_answer_one_company: z.literal(true).optional(),
+  // The debate itself ran on the AIs of one company (the page's own `PublicDebate.one_company`, from the same receipt), whoever wrote the
+  // answer shown now: the row then says no "sure" made from the count of its points. Last and optional: absent otherwise, and from an
+  // earlier API.
+  one_company: z.literal(true).optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 

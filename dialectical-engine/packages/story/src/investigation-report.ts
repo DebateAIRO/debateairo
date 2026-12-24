@@ -1141,7 +1141,8 @@ export type ReportRunCall = Readonly<{
   /**
    * Who may be the backup checker when the checker's call cannot be completed: absent, the backup writer's lists above. A caller
    * with no backup writer (`backupCandidates` empty) may still hand these over. The first of another company than the draft's
-   * writer's and the checker's runs the same check, at the checker's call site with ":BACKUP".
+   * writer's and the checker's runs the same check, at the checker's call site with ":BACKUP". `sameCompany`: a one-company debate's
+   * own list instead, asked in its order.
    */
   checkerBackups?: StoryCheckerBackups;
   /** The most backup checkers one check asks (`storyBackupCheckerOf`'s `limit`); absent, every remaining company in turn. */
@@ -1153,7 +1154,7 @@ export type ReportRunCall = Readonly<{
   writerSpentEarlier?: true;
   /**
    * A one-company debate: the backup writers are that company's, so any of them but the writer and the checker may write
-   * (`runWithBackupWriters`' `sameCompany`). The backup checker keeps its rule (another company), so it has none. Absent: today's rule.
+   * (`runWithBackupWriters`' `sameCompany`). Its backup checkers are only those `checkerBackups` hands over. Absent: today's rule.
    */
   backupSameCompany?: true;
   material: ReportCallMaterial;
@@ -1375,10 +1376,11 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
       verdict: loopVerdict };
   };
   const check = checkWith(call.checker, false);
-  const backups = call.checkerBackups ?? { candidates: call.backupCandidates, makers: call.backupMakers };
+  const backups: StoryCheckerBackups = call.checkerBackups ?? { candidates: call.backupCandidates, makers: call.backupMakers };
   /** The loop's backup checker; `avoidRefs` names the first writer in the backup writer's loop (it has just failed). */
   const backupChecker = (avoidRefs: readonly string[]) => storyBackupCheckerOf<D>({
     candidates: backups.candidates, makers: backups.makers, checkerRef: call.checker.providerRef, avoidRefs,
+    ...(backups.sameCompany === true ? { sameCompany: true } : {}),
     ...(call.checkerBackupLimit === undefined ? {} : { limit: call.checkerBackupLimit }),
     step: `INVESTIGATION_REPORT_${step.checkerSite}`, checkWith: (maker) => checkWith(maker, true), log: call.log
   });

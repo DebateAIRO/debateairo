@@ -229,7 +229,7 @@
   "v4.debate.askAgainNote": "نحتفظ بسؤالك واختياراتك. تُعدّ قائمة المسارات من جديد، وهذا يستهلك قليلًا من حصتك، مثل أي سؤال جديد.",
   "v4.debate.askAgainNoteQuestion": "نحتفظ بسؤالك. تُعدّ قائمة المسارات من جديد، وهذا يستهلك قليلًا من حصتك، مثل أي سؤال جديد.",
   "v4.debate.failedNothingTaken": "لم يُخصم شيء مقابل المحاولة التي فشلت.",
-  "v4.debate.failedSomeTaken": "استهلك الجزء الذي جرى تنفيذه بعضًا من حصتك.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "يمكنك إعادة محاولة هذا التعمّق من الخريطة.",
   "v4.failed.continue": "تابِع من حيث توقف",
   "v4.failed.continueLine": "نحتفظ بما جرى تنفيذه. وعند المتابعة لا تدفع إلا مقابل ما لم يُنفَّذ بعد.",

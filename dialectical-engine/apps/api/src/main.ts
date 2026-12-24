@@ -52,6 +52,7 @@ import {
 import { DIG_BRIEF_ROUTE_POLICY, createDigBrief, digBriefTransportFor } from "./dig-brief.js";
 // V4 start step, Task 31: the step before Start (Tasks 26–30), composed below on the preview route.
 import { createStartCharges } from "./start-step/charge.js";
+import { createBeforeStartLinks } from "./start-step/before-start.js";
 import { startStepKeyFrom } from "./start-step/signing.js";
 import { LiveLineEngine } from "./live/engine.js";
 import { LiveLineSlots, liveLineLimitsFrom } from "./live/limits.js";
@@ -66,7 +67,7 @@ import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
 import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
-import { PERSON_GATE, createPersonGates, personGatePortsOf } from "./start-step/person-gates.js";
+import { PERSON_GATE, createPersonGates, personGatePortsOf } from "@debateai/providers";
 import { createGateCountLog } from "./start-step/gate-count-log.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
@@ -185,6 +186,7 @@ import {
   type LanguageCheckSpendEntry,
   preStartChargeWriterPresent,
   recordPreStartCharge,
+  linkBeforeStartCalls,
   costEnvelopeDay,
   PostgresExpectedReadySampleSource,
   PostgresOwnRunReadyKindSource,
@@ -885,6 +887,15 @@ const askClarifyWriter = await boot.run("ask-clarify-writer", async () => await 
   && await onOwnConnections(() => askClarifyReservationPresent(pool)));
 // R22 decision 18: the abuse limits are the register's, on the server's own row; a version without it refuses here (ABUSE_LIMITS_UNRESOLVED).
 const abuseLimits = await boot.run("abuse-limits", () => readAbuseLimits(pool, environment.REGISTER_VERSION));
+/**
+ * The calls before Start and the Starts they were made for: given on the request's own connection at Start, and, for a call that ends after it,
+ * on the site of the clarifying call's charge (X32), the system login, for its person may have signed out by then.
+ */
+const beforeStart = createBeforeStartLinks({
+  give: (input) => linkBeforeStartCalls(pool, input),
+  giveLate: (input) => linkBeforeStartCalls(crossAccountPool(pool, "X32"), input),
+  report: (line) => console.error(JSON.stringify(line))
+});
 const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
   limits: abuseLimits.askClarify,
   deadlineMs: askClarifyPolicy.call_limit_ms,
@@ -908,6 +919,7 @@ const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
   record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
   recordSite: (entry) => siteCheckSpend.record(entry),
   reserve: (entry) => reserveAskClarifyCharge(pool, entry),
+  making: beforeStart.making,
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line))
 }));
@@ -937,6 +949,8 @@ const digBrief = await boot.run("dig-brief", async () => createDigBrief({
   record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
   recordSite: (entry) => siteCheckSpend.record(entry),
   reserve: (entry) => reserveAskClarifyCharge(pool, entry),
+  making: beforeStart.making,
+  reused: beforeStart.reused,
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line))
 }));
@@ -2478,6 +2492,7 @@ const startStep = createStartStep({
     ? createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets }) : null,
   charges: createStartCharges({
     record: (entry) => recordPreStartCharge(pool, entry),
+    making: beforeStart.making,
     priceOf: (providerRef) => {
       const target = declaredProviderTargets.find((declared) => declared.providerRef === providerRef);
       return target === undefined ? null : previewTargetChargePrice(previewGate !== undefined, target, providerTargetPrice(target));
@@ -2601,6 +2616,7 @@ const api = buildApi({
   // stream opens; without it the four calls answer none OFF). The streams keep START_STEP_TIMING's heartbeat and longest life.
   startStep,
   startStepKey,
+  beforeStart,
   // V4 start step, Task 36: the same chosen paths store the AskApplication holds.
   startPaths,
   // V4 start step, Task 56b (owner answer Q20 B): a public debate's report counts, on this pool (0161 grants them to its billing role),

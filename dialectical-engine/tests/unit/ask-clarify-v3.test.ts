@@ -129,7 +129,7 @@ describe("version 3 (Design Document v2, 16b)", () => {
 describe("the version gate", () => {
   it("as shipped (no list stood in): asks with version 4, read as version 3, and the reply says the question back", async () => {
     const { port, packets, reports } = gateway([JSON.stringify(V3_REPLY)]);
-    const answer = await port.read(OWNER, QUESTION, null);
+    const answer = await port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V4_CONTRACT_ID);
     expect(answer).toEqual({ ...QUESTIONS_ONLY, restatement: RESTATEMENT });
     expect(reports).toEqual(["api.ask_clarify.answered:AI"]);
@@ -137,7 +137,7 @@ describe("the version gate", () => {
 
   it("with version 1 alone on the list: asks with version 1 and reads no sentence, whatever the reply carries", async () => {
     const { port, packets } = gateway([JSON.stringify(V3_REPLY)], [ASK_CLARIFY_PROMPT_CONTRACT]);
-    const answer = await port.read(OWNER, QUESTION, null);
+    const answer = await port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_CONTRACT_ID);
     expect(answer).not.toHaveProperty("restatement");
     expect(answer).not.toHaveProperty("cares");
@@ -145,7 +145,7 @@ describe("the version gate", () => {
 
   it("with version 2 on the sealed list: asks with version 2, whose reply has no sentence", async () => {
     const { port, packets, reports } = gateway([JSON.stringify(V3_REPLY)], [ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V2_DRAFT_CONTRACT]);
-    const answer = await port.read(OWNER, QUESTION, null);
+    const answer = await port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V2_CONTRACT_ID);
     expect(answer).toEqual(QUESTIONS_ONLY);
     expect(reports).toEqual(["api.ask_clarify.answered:AI"]);
@@ -153,7 +153,7 @@ describe("the version gate", () => {
 
   it("with version 3 on a list stood in: asks with version 3, and the reply says the question back", async () => {
     const { port, packets, reports } = gateway([JSON.stringify(V3_REPLY)], [ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT]);
-    const answer = await port.read(OWNER, QUESTION, null);
+    const answer = await port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V3_CONTRACT_ID);
     expect(answer).toEqual({ ...QUESTIONS_ONLY, restatement: RESTATEMENT });
     expect(AskClarifyResponseSchema.parse(answer)).toEqual(answer);
@@ -162,7 +162,7 @@ describe("the version gate", () => {
 
   it("with versions 2 and 3 both on the list: asks with version 3", async () => {
     const { port, packets } = gateway([JSON.stringify(V3_REPLY)], [ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V2_DRAFT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT]);
-    await port.read(OWNER, QUESTION, null);
+    await port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V3_CONTRACT_ID);
   });
 });
@@ -248,7 +248,7 @@ describe("version 3's reader: the AI's sentence becomes the reply's parts", () =
 describe("a sentence the AI got wrong never fails the call", () => {
   it("the questions are answered without it, one content-free line says so, and no second call is made for it", async () => {
     const { port, packets, reports } = gateway([JSON.stringify({ ...V3_REPLY, restatement: "A pier {3}." })]);
-    const answer = await port.read(OWNER, QUESTION, null);
+    const answer = await port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(answer).toEqual(QUESTIONS_ONLY);
     expect(AskClarifyResponseSchema.safeParse(answer).success).toBe(true);
     expect(packets).toHaveLength(1);
@@ -258,14 +258,14 @@ describe("a sentence the AI got wrong never fails the call", () => {
   it("the sentence goes with the reading that is kept: after a re-ask for the purpose question, the second reply's", async () => {
     const first = { questions: V3_REPLY.questions, restatement: "A pier in {1}." };
     const { port, packets } = gateway([JSON.stringify(first), JSON.stringify(V3_REPLY)]);
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ ...QUESTIONS_ONLY, restatement: RESTATEMENT });
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ ...QUESTIONS_ONLY, restatement: RESTATEMENT });
     expect(packets).toHaveLength(2);
   });
 
   it("the re-ask failing: the first reply's questions stand with their own sentence", async () => {
     const first = { questions: V3_REPLY.questions, restatement: "A pier in {1}." };
     const { port } = gateway([JSON.stringify(first), new Error("gateway down")]);
-    expect(await port.read(OWNER, QUESTION, null)).toEqual({ source: "AI", questions: [WHERE, WHEN],
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual({ source: "AI", questions: [WHERE, WHEN],
       restatement: { parts: [{ text: "A pier in " }, { about: 0, phrases: WHERE_PHRASES, assumed: 0 }, { text: "." }] } });
   });
 });

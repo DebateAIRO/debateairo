@@ -24,8 +24,9 @@ import {
   signBriefCandidatePaths, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type AskStartHandOver
 } from "../../apps/api/src/start-paths-at-ask.js";
 import {
-  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startTryRefOfCheck
+  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startTryRefOfCheck, startTryRefOfId
 } from "../../apps/api/src/start-step/signing.js";
+import { createBeforeStartLinks, startFailedWithRun } from "../../apps/api/src/start-step/before-start.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 const KEY = newStartStepKey();
@@ -33,6 +34,9 @@ const IDENTITY = testHttpIdentity("start-paths-ask-route");
 const SCOPE = `owner:${IDENTITY.authenticated.ownerRef}`;
 const HEADERS = testSessionHeaders(IDENTITY, true);
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
+/** The random id a page gives its question or dig box, and a run whose setup failed. */
+const QUESTION_ID = "77777777-7777-4777-8777-777777777777";
+const FAILED_RUN_ID = "88888888-8888-4888-8888-888888888888";
 const PARENT_RUN_ID = "22222222-2222-4222-8222-222222222222";
 const ACTIVE = 31;
 const NOW = new Date("2026-11-04T10:00:00.000Z");
@@ -131,7 +135,7 @@ const PUBLIC_TREE = Object.freeze({
 
 type Over = Readonly<{ view?: AdmissionView | null; outcome?: QuestionCheckOutcome; outcomeOf?: (text: string) => QuestionCheckOutcome;
   key?: "NONE"; dig?: boolean; publicTree?: boolean;
-  suggestions?: Readonly<Record<string, string>>; linkFails?: boolean }>;
+  suggestions?: Readonly<Record<string, string>>; linkFails?: boolean; submitFails?: Error }>;
 function apiOver(over: Over = {}) {
   const checked: string[] = [];
   // What each check was given beside its text: for a dig on a public debate, its typed texts and context.
@@ -141,20 +145,22 @@ function apiOver(over: Over = {}) {
   const linked: unknown[][] = [];
   let consentReads = 0;
   const application = {
-    submit: async (...args: unknown[]) => { submitted.push(args); return { run_ref: RUN_ID, status: "QUEUED" as const }; },
-    readRunAnswer: async () => null,
-    // Task 57c: the try's charges before Start given to the new debate (0165's link).
-    linkPreStartTry: async (...args: unknown[]) => {
-      linked.push(args);
-      if (over.linkFails === true) throw Object.assign(new Error("database down"), { code: "57P01" });
-      return 2;
-    }
+    submit: async (...args: unknown[]) => { submitted.push(args); if (over.submitFails !== undefined) throw over.submitFails; return { run_ref: RUN_ID, status: "QUEUED" as const }; },
+    readRunAnswer: async () => null
   } as unknown as AskApplication;
   const sessions = { ...testSessionApplication([IDENTITY]),
     readSensitiveDataConsent: async () => { consentReads += 1; return "given" as const; } };
+  // The calls before Start given to the new debate.
+  const give = async (input: Readonly<{ ownerRef: string; tryRef: string; runId: string }>) => {
+    linked.push([input.ownerRef, input.tryRef, input.runId]);
+    if (over.linkFails === true) throw Object.assign(new Error("database down"), { code: "57P01" });
+    return 2;
+  };
+  const beforeStart = createBeforeStartLinks({ give, giveLate: give, report: (line) => console.error(JSON.stringify(line)), wait: async () => undefined });
   const api = buildApi({
     application, sessions, allowedOrigin: TEST_APP_ORIGIN,
     questionCheck: { check: async (text: string, ask?: Readonly<{ typed?: unknown }>) => { checked.push(text); typed.push(ask?.typed); return over.outcomeOf?.(text) ?? over.outcome ?? { outcome: "PASS" as const }; } },
+    beforeStart,
     ...(over.key === "NONE" ? {} : { startStepKey: KEY }),
     ...(over.view === null ? {} : { admissionView: async () => over.view ?? viewOf(POLICY_ON) }),
     ...(over.dig === true ? {
@@ -886,7 +892,7 @@ describe("startQuestionCheckText: the one check at Start", () => {
 /*
  * Task 57c (the owner's 5 Nov answer Q20 A and its follow-up: a failed question gives back its path-list charge): once the debate is
  * accepted, it takes the charges before Start of each try this Start names, the question's (its check) and a dig's combine (its parent),
- * so 0165 gives them back if it fails. A link that fails never changes the 202, and its one line names no word.
+ * so they come back if the site stops it. A giving that fails never changes the 202, and its one line names no word.
  */
 describe("the charges before Start go to the new debate (Task 57c)", () => {
   it("a Start from Next: the check's try, linked to the accepted debate once", async () => {
@@ -909,24 +915,63 @@ describe("the charges before Start go to the new debate (Task 57c)", () => {
     await h.api.close();
   });
 
-  it("nothing is linked for today's ask, a refused Start, or where the step does not run", async () => {
+  it("nothing is linked for an ask that names nothing, a refused Start, or where no reference is signed", async () => {
     const h = apiOver();
     expect((await h.post(baseAsk())).statusCode).toBe(202);
-    expect((await h.post(startAsk({}, {}, { planKey: "plus" }))).statusCode).toBe(409);
-    const off = apiOver({ view: viewOf(POLICY_OFF) });
-    expect((await off.post(baseAsk({ start_check: { ref: checkRef() } }))).statusCode).toBe(202);
+    expect((await h.post(startAsk({ before_start_id: QUESTION_ID }, {}, { planKey: "plus" }))).statusCode).toBe(409);
+    const off = apiOver({ key: "NONE" });
+    expect((await off.post(baseAsk({ before_start_id: QUESTION_ID }))).statusCode).toBe(202);
     expect([h.linked, off.linked]).toEqual([[], []]);
     await h.api.close();
     await off.api.close();
   });
 
-  it("a link that fails: still 202, one line with the debate's id and no word", async () => {
+  const named = (ownerRef: string, id: string) => startTryRefOfId(KEY, { ownerScope: `owner:${ownerRef}`, id });
+
+  it("the question's own id: its try first, then the check's when two pages shared one reading, each once; the id is never handed to submit", async () => {
+    const h = apiOver();
+    const owner = IDENTITY.authenticated.ownerRef;
+    expect((await h.post(startAsk({ before_start_id: QUESTION_ID }))).statusCode).toBe(202);
+    expect(h.linked).toEqual([[owner, named(owner, QUESTION_ID), RUN_ID], [owner, startTryRefOfCheck(KEY, SCOPE, checkRef()), RUN_ID]]);
+    expect(h.submitted[0]![0]).not.toHaveProperty("before_start_id");
+    // A question asked with no list at all: its clarifying questions still go to the debate.
+    expect((await h.post(baseAsk({ before_start_id: QUESTION_ID }))).statusCode).toBe(202);
+    expect(h.linked.slice(2)).toEqual([[owner, named(owner, QUESTION_ID), RUN_ID]]);
+    expect((await h.post(baseAsk({ before_start_id: "not an id" } as never))).statusCode).toBe(400);
+    await h.api.close();
+  });
+
+  it("a dig box's own id: that box's try alone, never the parent's other boxes'", async () => {
+    const h = apiOver({ dig: true });
+    const owner = IDENTITY.authenticated.ownerRef;
+    const dig = { parent_run_id: PARENT_RUN_ID, places: [], mode: "quick" as const,
+      picks: [{ kind: "OWN_VIEW" as const, suggestion_id: null, place: "w", text: "I worry about earthquakes near the plants." }] };
+    expect((await h.post(baseAsk({ question_line: `${Q} Dig: the risks.`, parent: dig, before_start_id: QUESTION_ID }))).statusCode).toBe(202);
+    expect(h.linked).toEqual([[owner, named(owner, QUESTION_ID), RUN_ID]]);
+    await h.api.close();
+  });
+
+  it("a Start whose run was made and whose setup failed: its calls go to that run, and the page still gets the error; with no run made, nothing", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const owner = IDENTITY.authenticated.ownerRef;
+    const made = apiOver({ submitFails: startFailedWithRun(new Error("queue down"), FAILED_RUN_ID) });
+    expect((await made.post(startAsk({ before_start_id: QUESTION_ID }))).statusCode).toBe(500);
+    expect(made.linked).toEqual([[owner, named(owner, QUESTION_ID), FAILED_RUN_ID], [owner, startTryRefOfCheck(KEY, SCOPE, checkRef()), FAILED_RUN_ID]]);
+    const none = apiOver({ submitFails: new Error("no run") });
+    expect((await none.post(startAsk({ before_start_id: QUESTION_ID }))).statusCode).toBe(500);
+    expect(none.linked).toEqual([]);
+    error.mockRestore();
+    await made.api.close();
+    await none.api.close();
+  });
+
+  it("a giving that fails is tried three times: still 202, one line with the debate's id and no word", async () => {
     const lines: string[] = [];
     const error = vi.spyOn(console, "error").mockImplementation((line: unknown) => { lines.push(String(line)); });
     const h = apiOver({ linkFails: true });
     const response = await h.post(startAsk());
     expect(response.statusCode).toBe(202);
-    expect(h.linked).toHaveLength(1);
+    expect(h.linked).toHaveLength(3);
     expect(lines.map((line) => JSON.parse(line) as unknown)).toContainEqual({ event: "api.start_step.try_link_failed", run_id: RUN_ID });
     expect(lines.join("\n")).not.toContain("nuclear");
     error.mockRestore();

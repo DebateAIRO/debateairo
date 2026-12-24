@@ -43,9 +43,9 @@ const settle = async (): Promise<void> => { for (let at = 0; at < 10; at += 1) a
 describe("a clarifying read already running is joined", () => {
   it("two reads of the same line by the same person at once: one AI call, one charge, both get the same answer", async () => {
     const { port, packets, charges, answerAll } = heldGateway();
-    const first = port.read(OWNER, QUESTION, null);
+    const first = port.read(OWNER, QUESTION, null, { tryRef: null });
     await settle();
-    const second = port.read(OWNER, QUESTION, null);
+    const second = port.read(OWNER, QUESTION, null, { tryRef: null });
     await settle();
     expect(packets).toHaveLength(1);
     answerAll({ questions: [WHERE], purpose: PURPOSE });
@@ -55,15 +55,15 @@ describe("a clarifying read already running is joined", () => {
     expect(packets).toHaveLength(1);
     expect(charges.map((entry) => entry.ownerRef)).toEqual([OWNER]);
     // The 10-minute keep is unchanged: a third read after both answered is served from memory, with no call.
-    expect(await port.read(OWNER, QUESTION, null)).toEqual(one);
+    expect(await port.read(OWNER, QUESTION, null, { tryRef: null })).toEqual(one);
     expect(packets).toHaveLength(1);
   });
 
   it("another person's read of the same line is never joined: its own call, its own charge", async () => {
     const { port, packets, charges, answerAll } = heldGateway();
-    const mine = port.read(OWNER, QUESTION, null);
+    const mine = port.read(OWNER, QUESTION, null, { tryRef: null });
     await settle();
-    const theirs = port.read(OTHER_OWNER, QUESTION, null);
+    const theirs = port.read(OTHER_OWNER, QUESTION, null, { tryRef: null });
     await settle();
     expect(packets).toHaveLength(2);
     answerAll({ questions: [], purpose: PURPOSE });
@@ -74,8 +74,8 @@ describe("a clarifying read already running is joined", () => {
 
   it("the same person's other line is its own read; a read that ended is no longer joined", async () => {
     const { port, packets, answerAll } = heldGateway();
-    const one = port.read(OWNER, QUESTION, null);
-    const other = port.read(OWNER, "Should the town build a third pier?", null);
+    const one = port.read(OWNER, QUESTION, null, { tryRef: null });
+    const other = port.read(OWNER, "Should the town build a third pier?", null, { tryRef: null });
     await settle();
     expect(packets).toHaveLength(2);
     // A read that found nothing readable is not kept, and once it ended a new read calls again.
@@ -84,7 +84,7 @@ describe("a clarifying read already running is joined", () => {
     answerAll({});
     expect(await one).toEqual({ source: "NONE" });
     expect(await other).toEqual({ source: "NONE" });
-    const again = port.read(OWNER, QUESTION, null);
+    const again = port.read(OWNER, QUESTION, null, { tryRef: null });
     await settle();
     expect(packets.length).toBeGreaterThan(2);
     answerAll({ questions: [], purpose: PURPOSE });

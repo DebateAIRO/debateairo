@@ -179,8 +179,8 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     expect(boxText()).toBe(`${Q2}\n\nOver what time? To 2035.`);
     expect(clarify.requests).toEqual([
       // Intent first (Task 4): every call asks for the outcome question (`with_outcome`).
-      { question_line: Q1, with_outcome: true },
-      { question_line: Q2, earlier: { questions: [OVER, REGION, PURPOSE], answers: [{ question: "Over what time?", answer: "To 2035" }] }, with_outcome: true }
+      { question_line: Q1, with_outcome: true, before_start_id: expect.any(String) },
+      { question_line: Q2, earlier: { questions: [OVER, REGION, PURPOSE], answers: [{ question: "Over what time?", answer: "To 2035" }] }, with_outcome: true, before_start_id: expect.any(String) }
     ]);
   });
 
@@ -288,7 +288,7 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     await atStepTwo();
     await press("To 2035");
     await nextWith(Q1);
-    expect(clarify.requests).toEqual([{ question_line: Q1, with_outcome: true }]);
+    expect(clarify.requests).toEqual([{ question_line: Q1, with_outcome: true, before_start_id: expect.any(String) }]);
     expect(labels()).toEqual(["Over what time?", "Which region?", "What do you want it for?"]);
     expect(pressed("Over what time?")).toEqual(["To 2035"]);
     expect(boxText()).toBe(`${Q1}\n\nOver what time? To 2035.`);
