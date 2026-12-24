@@ -105,8 +105,6 @@
   "v4.ask.leaveUnsaved": "要离开此页面吗？您最近的更改尚未保存。",
   "v4.ask.started": "这个问题已经开始。",
   "v4.ask.openItsMap": "打开它的地图",
-  "v4.ask.siteUpdated": "我们更新了网站。请重新加载以获取最新版本；您的问题和路径会保留。",
-  "v4.ask.siteUpdatedReload": "重新加载",
   "v4.saved.title": "尚未开始",
   "v4.saved.pickUp": "继续",
   "v4.saved.delete": "删除",

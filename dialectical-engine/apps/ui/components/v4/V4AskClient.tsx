@@ -63,7 +63,7 @@ import { assumedAnswersLeft, readParts, withAssumedAnswers, type ReadAbout } fro
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "@/lib/v4/personalDetailsRefusal";
 import { keptOfSaved, savedDocOf, withoutPickUp } from "@/lib/v4/savedQuestion";
 import { readyLineOf, shareMeterOf } from "@/lib/v4/shareMeter";
-import { reloadPage, useSiteVersion } from "@/lib/v4/siteVersion";
+import { useSiteVersion } from "@/lib/v4/siteVersion";
 import { handOffStart } from "@/lib/v4/startHandOff";
 import {
   START_JOIN_WITHIN_MS, closedWords, keptLineOf, sameWords, startGoOnOf, startJoinable, startKeptOf, type V4StartKept, type V4StartReading, type V4StartTry
@@ -83,6 +83,8 @@ import { handOffContinue, sameStoppedWords } from "@/lib/v4/failedRun";
 import type { OneCompanyAsk } from "@/lib/v4/oneCompany";
 import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
+import { useHoldNewVersion, useWordsKeptForNewVersion } from "@/lib/v3/newVersionLoad";
+import { textsOf } from "@/lib/v3/underWay";
 import { pageHalfText, savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
 import { startListsAskAgain, useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
@@ -119,9 +121,9 @@ import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
  * questions and answers. When it lands, an answer it offers again sits under its new question with its sentence untouched, a
  * typed answer keeps its own question's words, and one it no longer offers is set aside where its question was, until "Put it
  * back"; a reading that brings nothing back keeps the earlier questions and answers exactly as they were.
- * V4 start step, Task 76e (owner answer Q8; amended 4 Nov night by owner answer S1 A, read-f3, read-f23): when the site is
- * updated while the page is open, one banner says so at the top, on step 1 and step 2, with Reload, and the card's quiet reload
- * line goes meanwhile; step 1 sends nothing until Next. Step 2 is never written into the tab's history: the account keeps it
+ * When the site is updated while the page is open, the page loads the
+ * new version by itself (lib/v3/newVersionLoad.ts): on step 2 once the account keeps every word on it, on step 1 never while a
+ * question is typed. Step 1 sends nothing until Next. Step 2 is never written into the tab's history: the account keeps it
  * (Task 76f), and the page's restore (restoreStepTwo) opens it exactly as kept, with no clarifying call, no lists and no merge,
  * its questions drawn at once, and the room read fresh (fewer paths allowed now: combine or remove first).
  * V4 start step, Task 76f (owner cards "When saved", "How long", "Where shown"; answers Q1, Q2, Q3, Q8, S1 A, S2 A, S3 A; saved-
@@ -692,8 +694,7 @@ function V4AskForm({
     // typed them (step 2's box, keeping the answers' sentences under them; or step 1's question), and the cursor goes there.
     onAlternative: (text) => { putAlternative(text); }
   });
-  // Task 76e (owner answer Q8): the site updated while the page is open (the room read again every 5 minutes, on focus and on
-  // becoming visible, Task 70b's refreshRoom); its latest room is the start step's, so the new widths reach the card.
+  // The room read again while the page is open (every 5 minutes, on focus and on becoming visible: refreshRoom); its latest room is the start step's, so new widths reach the card.
   // A read that failed only because Start's lines changed (`roomBeforeLines`) takes the card away no more than one of its own does.
   const site = useSiteVersion({ room: ask.room ?? ask.roomBeforeLines ?? null, refresh: ask.refreshRoom });
   // Finding 22 (design C): each depth's room at this level as last read under its own query (none read yet: neither).
@@ -2382,6 +2383,13 @@ function V4AskForm({
     return accountKeeps ? changeUnsaved : stepTwoAtRisk();
   }
   useLeaveSiteGuard(() => stepOneAtRisk() || stepTwoLeaveRisk(), leaving);
+  // An automatic load of a new version of the site waits while the AIs read the question or a press is on its way. On step 2 the words
+  // the account already holds do not hold it: the latest change is saved first, and the page opens step 2 again as it was. Words typed
+  // there and not yet part of the question (a path not added, a rewrite not saved) hold it as anywhere.
+  // A list being written again, and a "Just answer it" that waits for the questions or the paths, are known to this page alone.
+  useHoldNewVersion(busy || nextPress !== "IDLE" || reopening !== null || start.writingAgain || justAfterLists !== null
+    || (step === "read" && ["CHECKING", "LANGUAGE_CHOICE", "READING", "MERGING"].includes(start.phase)));
+  useWordsKeptForNewVersion(step === "read" && accountKeeps, () => textsOf(save.keptText()), async () => await save.flush() === "SAVED");
 
   /**
    * Task 76c: puts step 2's entry (back) on top of this tab's history; the address says only that it is step 2. Task 76f: with the
@@ -2503,28 +2511,6 @@ function V4AskForm({
   );
   const oneCompanyAtStepOne = oneCompany?.sending.press === "quick" ? oneCompanyNotice : null;
   const oneCompanyAtStepTwo = oneCompany !== null && oneCompany.sending.press !== "quick" ? oneCompanyNotice : null;
-  /**
-   * Task 76e: the banner's Reload. Nothing else is sent from the banner. Task 76f (spec §6, risk 12): the latest change goes to the
-   * account first, then the page reloads whatever it answered (the reload reopens the last copy that landed, or, with none kept
-   * yet, Task 76c's rule).
-   */
-  async function reloadForUpdate(): Promise<void> {
-    await save.flush();
-    reloadPage();
-  }
-  // Task 76e (owner answer Q8): while the site is updated, one line at the top of the page, on step 1 and step 2 (draft wording).
-  // It takes no #page-content mark: the mark stays on the step's own root in every state, so a focus the skip link put there
-  // is not dropped when the line comes mid-session (keyboard audit 2026-11-12, wave-3 fix round, A8).
-  const updateBanner = site.updated ? (
-    <div className="note tell a4AskSiteUpdated" role="status">
-      <I.refresh />
-      <p className="t2">
-        {t(catalog, "v4.ask.siteUpdated")}{" "}
-        <button type="button" className="link ak-linkBtn" onClick={() => void reloadForUpdate()}>{t(catalog, "v4.ask.siteUpdatedReload")}</button>
-      </p>
-    </div>
-  ) : null;
-
   // Task 76, step 2's lines. Above the bar (read-f9): the reset line (unless the card already says it) or the room notice, and
   // a refusal at Start, one line each: not while sentence D says it (read-f17), not while the card says a stale reading or the
   // site's new widest (answer Q8).
@@ -2681,7 +2667,6 @@ function V4AskForm({
         <ThreadsHost className="ak-stage" density={0.42}>
           <div ref={stepOne} className="ak-in a4AskMain" id="page-content" tabIndex={-1}>
             <div className="ak-form">
-              {updateBanner}
               {/* Task 76c (choose-f21, answer Q3): the page opened on a started question's entry: one line at the top, with its map. */}
               {startedRun === null ? null : (
                 <p className="sm t2 a4AskStarted" role="status">
@@ -2840,7 +2825,6 @@ function V4AskForm({
           onFocus={(event) => setTextFocused(typesWords(event.target))}
           onBlur={() => setTextFocused(false)}
         >
-          {updateBanner}
           {/* The step's head (10-ask.js head2): the four steps, then the person's question under a small label, with "Edit my
               question" beside it, the way back to step 1 (it does what Back does). The heading follows the box's words. */}
           <div className="stack g32">

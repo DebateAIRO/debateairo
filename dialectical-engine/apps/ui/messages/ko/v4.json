@@ -105,8 +105,6 @@
   "v4.ask.leaveUnsaved": "이 페이지를 나갈까요? 최근 변경 사항이 아직 저장되지 않았습니다.",
   "v4.ask.started": "이 질문이 시작되었습니다.",
   "v4.ask.openItsMap": "맵 열기",
-  "v4.ask.siteUpdated": "사이트가 업데이트되었습니다. 새로고침하면 최신 버전을 사용할 수 있으며, 질문과 경로는 그대로 남습니다.",
-  "v4.ask.siteUpdatedReload": "새로고침",
   "v4.saved.title": "아직 시작하지 않음",
   "v4.saved.pickUp": "이어서 하기",
   "v4.saved.delete": "삭제",

@@ -12,12 +12,11 @@ import {
 } from "@debateai/contract";
 
 /*
- * V4 start step, Task 76e (owner answer Q8 "Your rule, no time limit"; read-f2, choose-f2; amended 4 Nov night by owner answer
- * S1 A and review items read-f3 and read-f23): when the site is updated while the ask page is open, one banner says so, on step
- * 1 and on step 2, with Reload; step 1 sends nothing until Next. Step 2 is
- * never written into the tab's history (S1 A): the account keeps it (Task 76f), and the page's restore opens it exactly as kept
+ * When the site is updated while the ask page is open, the page is never asked to be reloaded (the new version comes by itself:
+ * new-version-by-itself.test.tsx); it reads the room again, and step 1 sends nothing until Next. Step 2 is
+ * never written into the tab's history: the account keeps it, and the page's restore opens it exactly as kept
  * with no AI call, the seeded clarifying questions drawn at once (read-f23). The page, its hooks, the card and the bar are the
- * real ones; only the session, the consent, the header, the server and the page reload are stood in. Every figure and text
+ * real ones; only the session, the consent, the header and the server are stood in. Every figure and text
  * is made up.
  * Intent first (plan 2026-12-21, Task 7): Next posts only the check; the lists wait for "Show me the paths".
  */
@@ -40,8 +39,6 @@ const server = vi.hoisted(() => ({
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "11111111-1111-4111-8111-111111111111" }))
 }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
-/** The full reloads the banner asked for. */
-const reloads = vi.hoisted(() => ({ count: 0 }));
 const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => void): void => {
   signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
 };
@@ -51,10 +48,6 @@ vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
-}));
-vi.mock("@/lib/v4/siteVersion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/siteVersion.js")>()),
-  reloadPage: () => { reloads.count += 1; }
 }));
 // Start waits out its Undo window before the send; here the window is 0 (the window itself: v4-start-undo).
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
@@ -119,7 +112,6 @@ const NEW_DEBATE = messages("newDebate");
 const BILLING = messages("billing");
 
 const Q = START_FIXTURE_QUESTION;
-const UPDATED = "We've updated the site. Reload to get the newest version; your question and your paths stay.";
 const RELOAD_LINE = "Reloading this page reads your question again.";
 const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
 const AI = { source: "AI", questions: [{ text: "Which region?", answers: ["The north.", "The south."] }] } as const satisfies AskClarifyResponse;
@@ -191,7 +183,6 @@ beforeEach(() => {
   server.createDebate.mockReset();
   server.createDebate.mockImplementation(async () => ({ id: "11111111-1111-4111-8111-111111111111" }));
   router.push.mockReset();
-  reloads.count = 0;
   heldRowsSeen = 0;
   window.history.replaceState(null, "", "/debates");
 });
@@ -252,8 +243,8 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
 const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
-const banner = (): HTMLElement | null => [...host!.querySelectorAll<HTMLElement>("[role='status']")]
-  .find((region) => region.textContent?.includes(UPDATED)) ?? null;
+/** Nothing on the page may ask the person to reload it. */
+const asksForReload = (): boolean => /\breload/iu.test(host!.textContent ?? "");
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 
@@ -282,112 +273,56 @@ async function removePath(n: number): Promise<void> {
   await click(remove!);
 }
 
-describe("the update banner (owner answer Q8, splice ruling: either way)", () => {
-  it("31, then 32 after SITE_VERSION_POLL_MS: the banner with Reload on step 1, in a status region", async () => {
+describe("the room is read again while the page is open; the person is never asked to reload", () => {
+  it.each([["an update", 32], ["a way back", 30], ["a site that names no version", undefined]] as const)("%s: step 1 stays as it is, and sends nothing until Next", async (_what, after) => {
     vi.useFakeTimers();
     await mount();
-    expect(banner()).toBeNull();
-    server.roomAnswer = serving(32);
+    server.roomAnswer = serving(after);
     const reads = server.roomReads;
     await wait(SITE_VERSION_POLL_MS - 1_000);
     expect(server.roomReads).toBe(reads);
-    expect(banner()).toBeNull();
     await wait(1_000);
     expect(server.roomReads).toBe(reads + 1);
-    expect(banner()).not.toBeNull();
-    expect(banner()!.getAttribute("role")).toBe("status");
-    expect(buttonNamed("Reload", banner()!)).toBeDefined();
-    expect(onStepTwo()).toBe(false);
-  });
-
-  it("on step 2 too; the card never says a reload reads the question again", async () => {
-    vi.useFakeTimers();
-    await mount();
-    await click(nextButton());
-    await toReady();
-    expect(onStepTwo()).toBe(true);
-    expect(banner()).toBeNull();
-    expect(textCount(RELOAD_LINE)).toBe(0);
-    server.roomAnswer = serving(32);
-    await wait(SITE_VERSION_POLL_MS);
-    expect(banner()).not.toBeNull();
-    expect(textCount(UPDATED)).toBe(1);
-    expect(textCount(RELOAD_LINE)).toBe(0);
-    // The paths and the box stay as they were: nothing is read again.
-    expect(rows()).toHaveLength(5);
-    expect(server.checks).toHaveLength(1);
-    expect(server.lists).toHaveLength(1);
-    expect(server.asked).toEqual([Q]);
-  });
-
-  it("a focus event reads the room, and so does becoming visible", async () => {
-    await mount();
-    const reads = server.roomReads;
-    await focusWindow();
-    expect(server.roomReads).toBe(reads + 1);
-    expect(banner()).toBeNull();
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-    await settle();
-    expect(server.roomReads).toBe(reads + 1);
-    server.roomAnswer = serving(32);
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
-    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
-    await settle();
-    expect(server.roomReads).toBe(reads + 2);
-    expect(banner()).not.toBeNull();
-  });
-
-  it("a way back (32, then 31) shows it too", async () => {
-    server.roomAnswer = serving(32);
-    await mount();
-    expect(banner()).toBeNull();
-    server.roomAnswer = serving(31);
-    await focusWindow();
-    expect(banner()).not.toBeNull();
-  });
-
-  it("a room with no settings_version never shows it, and equal versions never show it", async () => {
-    server.roomAnswer = serving(undefined);
-    await mount();
-    server.roomAnswer = serving(32);
-    await focusWindow();
-    expect(banner()).toBeNull();
-    await act(async () => root?.unmount());
-    host?.remove();
-    server.roomAnswer = serving(31);
-    await mount();
-    server.roomAnswer = serving(undefined);
-    await focusWindow();
-    expect(banner()).toBeNull();
-    await act(async () => root?.unmount());
-    host?.remove();
-    server.roomAnswer = serving(31);
-    await mount();
-    const reads = server.roomReads;
-    for (let read = 0; read < 3; read += 1) await focusWindow();
-    expect(server.roomReads).toBe(reads + 3);
-    expect(banner()).toBeNull();
-  });
-
-  it("on step 1 the banner sends nothing; Next posts as always, one check request and no list", async () => {
-    vi.useFakeTimers();
-    await mount();
-    server.roomAnswer = serving(32);
-    await wait(SITE_VERSION_POLL_MS);
-    expect(banner()).not.toBeNull();
-    await wait(SITE_VERSION_POLL_MS);
+    expect(asksForReload()).toBe(false);
     expect(server.asked).toEqual([]);
     expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
-    expect(server.merges).toEqual([]);
     expect(server.createDebate).not.toHaveBeenCalled();
     await click(nextButton());
     expect(onStepTwo()).toBe(true);
     expect(server.checks).toHaveLength(1);
     expect(server.checks[0]!.input.question_line).toBe(Q);
     expect(server.lists).toEqual([]);
-    expect(banner()).not.toBeNull();
+    expect(asksForReload()).toBe(false);
+  });
+
+  it("step 2: the paths and the box stay as they were, nothing is read by an AI again", async () => {
+    vi.useFakeTimers();
+    await mount();
+    await click(nextButton());
+    await toReady();
+    server.roomAnswer = serving(32);
+    await wait(SITE_VERSION_POLL_MS);
+    expect(asksForReload()).toBe(false);
+    expect(rows()).toHaveLength(5);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toHaveLength(1);
+    expect(server.asked).toEqual([Q]);
+  });
+
+  it("a focus event reads the room, and so does becoming visible; going out of sight does not", async () => {
+    await mount();
+    const reads = server.roomReads;
+    await focusWindow();
+    expect(server.roomReads).toBe(reads + 1);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    expect(server.roomReads).toBe(reads + 1);
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    expect(server.roomReads).toBe(reads + 2);
   });
 
   it("a read of the update check that fails never takes step 2's card away: the paths stay and Start still works", async () => {
@@ -399,23 +334,11 @@ describe("the update banner (owner answer Q8, splice ruling: either way)", () =>
     await focusWindow();
     expect(rows()).toHaveLength(5);
     expect(startButton().disabled).toBe(false);
-    expect(banner()).toBeNull();
     await press(startButton());
     expect((lane()!.startPaths as { paths: unknown[] }).paths).toHaveLength(5);
   });
 
-  it("Reload reloads the page once, and nothing else is sent", async () => {
-    await mount();
-    server.roomAnswer = serving(32);
-    await focusWindow();
-    await click(buttonNamed("Reload", banner()!)!);
-    expect(reloads.count).toBe(1);
-    expect(server.checks).toEqual([]);
-    expect(server.lists).toEqual([]);
-    expect(server.createDebate).not.toHaveBeenCalled();
-  });
-
-  it("the tab's history never holds a kept step 2 (owner answer S1 A), with the banner or after a restore", async () => {
+  it("the tab's history never holds a kept step 2, after an update or a restore", async () => {
     const replaced = vi.spyOn(window.history, "replaceState");
     const pushed = vi.spyOn(window.history, "pushState");
     await mount();
@@ -423,7 +346,6 @@ describe("the update banner (owner answer Q8, splice ruling: either way)", () =>
     await toReady();
     server.roomAnswer = serving(32);
     await focusWindow();
-    expect(banner()).not.toBeNull();
     await act(async () => root?.unmount());
     host?.remove();
     await mount(keptOf());
@@ -496,8 +418,7 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     await removePath(6);
     expect(textCount(NARROWED_5)).toBe(0);
     expect(startButton().disabled).toBe(false);
-    // A picked-up step 2 shows no update banner: it reacts only to an update while the page is open (saved-questions spec §3.10).
-    expect(banner()).toBeNull();
+    expect(asksForReload()).toBe(false);
   });
 
   it("a kept step 2 the page cannot read (another v, a missing member) is ignored: step 1 as Task 76c says, and nothing is asked", async () => {

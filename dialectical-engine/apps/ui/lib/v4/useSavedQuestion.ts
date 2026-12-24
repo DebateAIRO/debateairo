@@ -80,7 +80,9 @@ export function useSavedQuestion(input: Readonly<{
   immediate: number;
   client: ContractClient;
   onSavedId(id: string): void;
-}>): Readonly<{ state: SaveState; stopped: SaveStop | null; flush(): Promise<"SAVED" | "NOT_SAVED"> }> {
+}>): Readonly<{ state: SaveState; stopped: SaveStop | null; flush(): Promise<"SAVED" | "NOT_SAVED">;
+  /** The document the account holds now, as text; null: none known. */
+  keptText(): string | null }> {
   const latest = useRef(input);
   latest.current = input;
   const [state, setState] = useState<SaveState>("OFF");
@@ -325,7 +327,9 @@ export function useSavedQuestion(input: Readonly<{
     return box.stopped === null && box.id !== null && (box.wanted === null || box.wanted.text === box.landed) ? "SAVED" : "NOT_SAVED";
   }, [send, clearTimer]);
 
-  return { state, stopped, flush };
+  const keptText = useCallback((): string | null => held.current.landed, []);
+
+  return { state, stopped, flush, keptText };
 }
 
 /** Task 76f: a saved question the account no longer holds (deleted, started, or its key gone) answers 404. */

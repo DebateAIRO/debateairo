@@ -266,7 +266,7 @@ describe("live stream loop (one open stream, honest back-off)", () => {
     run.stop();
   });
 
-  it("an answer this page cannot read shows the reload note instead of retrying the same event forever (side-by-side C13)", async () => {
+  it("an answer this page cannot read asks for the new version instead of retrying the same event forever (side-by-side C13)", async () => {
     // Page-wide state: nothing before this case may have announced it, or the last assertion would prove nothing.
     expect(newerVersionReason()).toBeNull();
     vi.useFakeTimers({ now: 0 });
@@ -275,8 +275,8 @@ describe("live stream loop (one open stream, honest back-off)", () => {
     expect(run.opened).toEqual([0]);
     expect(run.refreshes).toEqual([]);
     expect(run.statuses.some((status) => status.status === "reconnecting")).toBe(false);
-    expect(newerVersionReason()).toBe("NEWER_BUILD");
-    // Final fix wave W3: the stream is offline for good under the note, not left "connecting".
+    expect(newerVersionReason()).toBe("UNREADABLE");
+    // The stream is offline for good, not left "connecting".
     expect(run.statuses.at(-1)).toEqual({ status: "offline" });
     run.stop();
   });

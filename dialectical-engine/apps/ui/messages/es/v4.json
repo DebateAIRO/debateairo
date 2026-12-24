@@ -105,8 +105,6 @@
   "v4.ask.leaveUnsaved": "¿Salir de esta página? Sus últimos cambios aún no se han guardado.",
   "v4.ask.started": "Esta pregunta ha empezado.",
   "v4.ask.openItsMap": "Abrir su mapa",
-  "v4.ask.siteUpdated": "Hemos actualizado el sitio. Recargue para obtener la versión más reciente; su pregunta y sus caminos se mantienen.",
-  "v4.ask.siteUpdatedReload": "Recargar",
   "v4.saved.title": "Aún no iniciadas",
   "v4.saved.pickUp": "Retomar",
   "v4.saved.delete": "Eliminar",
