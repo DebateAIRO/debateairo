@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ContractClient, DebateDeletion } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -37,12 +37,14 @@ function heading(over: boolean, dig: boolean, catalog: MessageCatalog, publicCat
   return t(catalog, dig ? "v4.deleteDig.beingDeletedTitle" : "v4.deletePrivate.beingDeletedTitle");
 }
 
-export function V4DeletionState({ runId, initial, dig = false, onDone, catalog, publicCatalog = publicEnglish, client = contractClient,
+export function V4DeletionState({ runId, initial, dig = false, above = null, onDone, catalog, publicCatalog = publicEnglish, client = contractClient,
   everyMs = DELETION_READ_MS }: Readonly<{
   runId: string;
   /** Where it stands as this is first shown. */
   initial: DeletionState;
   dig?: boolean;
+  /** What the page holds for the person from before the deletion: over the state, in its column. */
+  above?: ReactNode;
   /** It is gone now: the page leaves for the person's list. Not called for one that was already gone when this was first shown. */
   onDone: () => void;
   catalog: MessageCatalog;
@@ -79,6 +81,7 @@ export function V4DeletionState({ runId, initial, dig = false, onDone, catalog, 
   const line = stateLine(state, dig, catalog);
   return (
     <div className="mp-one mp-mid m4DebCentre" id="page-content" tabIndex={-1} data-deletion-state={state}>
+      {above}
       <Says icon={state === "WENT_PUBLIC" ? "globe" : "trash"} kind={state === "DONE" ? "done" : state === "WENT_PUBLIC" ? "tell" : "pair"} run={!over}
         cls="mid m4Card m4DebStatus" tag="h1" h="h-page"
         title={<span className="m4DebStatusTitle">{heading(over, dig, catalog, publicCatalog)}</span>}

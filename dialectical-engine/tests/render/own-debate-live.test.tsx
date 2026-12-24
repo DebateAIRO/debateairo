@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   answer: null as unknown as (runId: string) => Promise<unknown>,
   visibility: null as unknown as () => unknown,
   changes: null as unknown as () => unknown,
+  /** Where the person's own Delete of it stands, as the server says it. */
+  deletion: null as unknown as () => unknown,
   session: null as unknown as () => Promise<unknown>,
   /** Every read made with the person's session, by name. */
   reads: [] as string[],
@@ -30,6 +32,8 @@ const client = vi.hoisted(() => {
     readRunAnswer: read("answer", (runId: string) => api.answer(runId)),
     readRunVisibility: read("visibility", () => api.visibility()),
     readOwnerPublicChanges: read("changes", () => api.changes()),
+    readDebateDeletion: async () => api.deletion(),
+    deletePrivateDebate: async () => ({ status: "PENDING" }),
     readAccountEmail: read("account", () => ({ pseudonym: null })),
     readPublicDebate: read("public", () => { throw new Error("not read here"); })
   };
@@ -46,6 +50,13 @@ vi.mock("@/lib/contractClient", async (original) => {
   const real = await original<Record<string, unknown> & { contractClient: object }>();
   return { ...real, contractClient: { ...real.contractClient, ...client }, validateSession: () => namesWho(() => client.readSession()) };
 });
+// The security check stands in as one press that confirms (its own tests run the real one).
+vi.mock("@/components/auth/SecurityConfirmation", () => ({
+  SecurityConfirmation: (props: { authorization: object; onConfirmed: (result: unknown) => void }) => (
+    <button type="button" onClick={() => props.onConfirmed({ status: "step_up_complete", csrf_token: "c".repeat(43),
+      step_up_grant: { ...props.authorization, token: "g".repeat(43), expires_at: new Date(Date.now() + 300_000).toISOString() } })}>Confirm it is you</button>
+  )
+}));
 vi.mock("@/lib/loadPageAnew", () => ({ loadPageForAnotherPerson: async () => { api.loads += 1; } }));
 
 import { DocumentTitle } from "../../apps/ui/components/DocumentTitle.js";
@@ -55,6 +66,8 @@ import { signInDialogIsOver, signInDialogOpens } from "../../apps/ui/lib/signInM
 import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
 import { PUBLIC_STAGE_REREAD_MS } from "../../apps/ui/lib/v4/publicState.js";
 import { READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
+import { DELETION_READ_MS } from "../../apps/ui/components/v4/V4DeletionState.js";
+import publicEnglish from "../../apps/ui/messages/en/public.json";
 
 const RUN = "00000000-0000-4000-8000-0000000000a1";
 const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
@@ -93,9 +106,9 @@ function changedAnswer(): Answer {
   return JSON.parse(JSON.stringify(seededAnswer(RUN)).replaceAll(JSON.stringify(oldWords).slice(1, -1), NEW_WORDS)) as Answer;
 }
 /** `handedOver`: the page's server read the debate and handed it over with the page. */
-async function mount(handedOver = false): Promise<void> {
+async function mount(handedOver = false, leavePage?: (href: string) => void): Promise<void> {
   loadedAt(`/debates/${RUN}`);
-  await mountMap(1600, RUN, null, "background", handedOver ? { kind: "SERVED", runId: RUN, answer: harness.answer!, story: harness.story } : null);
+  await mountMap(1600, RUN, null, "background", handedOver ? { kind: "SERVED", runId: RUN, answer: harness.answer!, story: harness.story } : null, leavePage);
   await flush();
   await pass(SETTLE_MS);
   await flush();
@@ -137,6 +150,7 @@ beforeEach(() => {
   api.answer = async () => structuredClone(harness.fresh ?? harness.answer);
   api.visibility = () => privateRun();
   api.changes = () => ({ public_ref: PUBLIC_REF, added_paths: [] });
+  api.deletion = () => notThere();
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
   vi.spyOn(document, "cookie", "set").mockImplementation(() => { cookie = ""; });
@@ -353,6 +367,56 @@ describe("Make public and Delete made elsewhere", () => {
     expect(kept()).toContain(VIEW);
     // They stand above what is left: a person scrolled further down is taken to them.
     expect(scrolledTo.at(-1)).toBe(page().querySelector("[data-words-kept]"));
+    await pass(LINGER_MS + SETTLE_MS);
+    expect(line.openLines).toBe(0);
+  });
+
+  it("the person's own Delete, made on another device: its state is shown with the words being written, and the page does not leave with them", async () => {
+    await mount();
+    await writeAView();
+    api.answer = async () => notThere();
+    harness.loadError = new ContractHttpError("NOT_FOUND", 404, "x", "RUN_NOT_FOUND");
+    let state = "MARKING";
+    api.deletion = () => ({ state, asked_at: "2026-12-24T09:00:00.000Z" });
+    await changed();
+    expect(page().querySelector("[data-deletion-state]")?.getAttribute("data-deletion-state")).toBe("MARKING");
+    expect(text()).not.toContain(oldWords);
+    expect(page().querySelector("[data-deletion-state] [data-words-kept]")?.textContent).toContain(VIEW);
+    expect(scrolledTo.at(-1)).toBe(page().querySelector("[data-words-kept]"));
+    state = "DONE";
+    await pass(DELETION_READ_MS * 2);
+    await flush();
+    expect(page().querySelector("[data-deletion-state]")?.getAttribute("data-deletion-state")).toBe("DONE");
+    expect(page().querySelector("[data-deleted-here]")).toBeNull();
+    expect(kept()).toContain(VIEW);
+  });
+
+  it("the same with nothing being written: the page leaves for the person's list once it is gone", async () => {
+    const left = vi.fn();
+    await mount(false, left);
+    api.answer = async () => notThere();
+    harness.loadError = new ContractHttpError("NOT_FOUND", 404, "x", "RUN_NOT_FOUND");
+    let state = "MARKING";
+    api.deletion = () => ({ state, asked_at: "2026-12-24T09:00:00.000Z" });
+    await changed();
+    expect(kept()).toBe("");
+    state = "DONE";
+    await pass(DELETION_READ_MS * 2);
+    await flush();
+    expect(page().querySelector("[data-deleted-here]")?.getAttribute("data-deleted-here")).toBe("DONE");
+    expect(left).toHaveBeenCalledTimes(1);
+  });
+
+  it("deleted on this page and still being finished: nothing more is listened to", async () => {
+    await mount(false, vi.fn());
+    api.deletion = () => ({ state: "MARKING", asked_at: "2026-12-24T09:00:00.000Z" });
+    expect(line.openLines).toBe(1);
+    await click(page().querySelector<HTMLElement>("[data-delete-private-open]")!);
+    await act(async () => document.querySelector<HTMLInputElement>("[data-delete-private-ack]")!.click());
+    await click(buttonNamed(publicEnglish["public.publication.permanentlyDelete"], document.body));
+    await click(buttonNamed("Confirm it is you", document.body));
+    await flush();
+    expect(page().querySelector("[data-deletion-state]")).not.toBeNull();
     await pass(LINGER_MS + SETTLE_MS);
     expect(line.openLines).toBe(0);
   });

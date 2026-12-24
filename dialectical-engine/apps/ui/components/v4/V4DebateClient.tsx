@@ -1441,7 +1441,9 @@ function V4Debate({
     if (news === "PENDING") setDeleting({ runId: deletedRunId, state: "MARKING", dig: false });
     else setDeletedHere(news);
   }, [deletedRunId]);
-  const onDeletionDone = useCallback((): void => setDeletedHere(deleting?.dig === true ? "DIG_DONE" : "DONE"), [deleting?.dig]);
+  // Words kept from a debate deleted elsewhere are on this page to be copied, so it does not leave with them by itself.
+  const holdsWords = deleting === null && wordsKept.words.length > 0;
+  const onDeletionDone = useCallback((): void => { if (!holdsWords) setDeletedHere(deleting?.dig === true ? "DIG_DONE" : "DONE"); }, [deleting?.dig, holdsWords]);
   // The server has no such debate: it may be one the person asked to delete (this address opened again, or a tab beside the one the press
   // was made in), which the page then says instead of "not found". Null: not asked, or not answered yet.
   const [notFoundBecause, setNotFoundBecause] = useState<Readonly<{ id: string; state: DeletionState | "NONE" }> | null>(null);
@@ -1566,7 +1568,7 @@ function V4Debate({
   useEffect(() => { readMapAgainRef.current = readMapAgain; });
   // What happens to this debate elsewhere (another tab, another device, a dig that lands) shows by itself.
   const { showNow } = useOwnDebateNews({
-    runId: loadProblem === "NOT_FOUND" || deletedHere !== null || removedByCheck !== null ? null : runId,
+    runId: loadProblem === "NOT_FOUND" || deletedHere !== null || deleting !== null || removedByCheck !== null ? null : runId,
     answer: served?.answer ?? null,
     draw: setFreshAnswer,
     // A debate that runs is watched by the reads above; one that had stopped may have been continued elsewhere.
@@ -2423,7 +2425,9 @@ function V4Debate({
     return (
       <div className="mp-stage m4DebPage">
         {heldHeader}
-        <V4DeletionState runId={deletion.runId} initial={deletion.state} dig={deletion.dig} onDone={onDeletionDone} catalog={catalog} publicCatalog={publicCatalog} />
+        {/* Deleted on another device while something was being written here: the words stay to copy, as when the debate is not found. */}
+        <V4DeletionState runId={deletion.runId} initial={deletion.state} dig={deletion.dig} onDone={onDeletionDone} catalog={catalog} publicCatalog={publicCatalog}
+          above={deleting === null ? <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={catalog} /> : null} />
       </div>
     );
   }
