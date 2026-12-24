@@ -116,6 +116,13 @@ const start = async (answer: Answer): Promise<void> => {
   time += 40;
   await gateDoes("finish", { id, answer });
 };
+/** One call of another debate: what the gate's caller reads, OK or why not. */
+const ordinaryCall = async (model: string, answer: Answer): Promise<unknown> => {
+  const id = `ordinary-${String(calls += 1)}`;
+  const refused = await gateDoes("begin", { id, model });
+  time += 40;
+  return refused ?? await gateDoes("finish", { id, answer });
+};
 /** The site's record of a Start that reached nobody, some seconds ago. */
 const startRecord = (): ProviderProbeObservation[] => TARGETS.slice(1).map((target) => ({ probeEvidenceRef: `start:${target.model}:${String(time)}`,
   providerRef: target.providerRef, maker: target.maker, state: "ABSENT" as const, modelId: null, failureCode: PROVIDER_PROBE_UNBILLED_REFUSAL, probedAt: new Date(time - 20_000) }));
@@ -328,24 +335,54 @@ describe("what the gate emails the owner about", () => {
     expect(watch.reachableNow().map((ai) => ai.model)).toEqual(MISSING);
   }, 120_000);
 
-  it("a busy vendor for twenty hours: the looks go on, count nothing toward a halt and cost nothing, and find it once it answers", async () => {
-    await freshGate(0);
-    let vendor: Answer = "busy";
-    const one = runner({ rows: [] }, () => vendor);
-    const watches: ReturningCompanyWatch[] = [];
-    for (let minute = 0; minute <= 20 * 60; minute += 5) {
-      at(minute);
-      if (watches.length < 16) watches.push(one.pickup());
-      for (const watch of watches) watch.reachableNow();
-      await quiet();
+  it("one, two or three busy companies behind a gate for twenty hours, sixteen debates looking: nothing another debate needs is used up", async () => {
+    for (const busy of [1, 2, 3]) {
+      await freshGate(0);
+      const away = MISSING.slice(0, busy);
+      const askedOf: string[] = [];
+      let vendor: Answer = "busy";
+      const one = runner({ rows: [] }, (model) => { askedOf.push(model); return vendor; }, { missing: away });
+      const watches: ReturningCompanyWatch[] = [];
+      let last = 0;
+      for (let minute = 0; minute <= 20 * 60; minute += 5) {
+        at(minute);
+        if (watches.length < 16) watches.push(one.pickup());
+        for (const watch of watches) watch.reachableNow();
+        await quiet();
+        if (minute % 60 === 0) expect(await ordinaryCall(OWN, "ok"), String(minute)).toBe("OK");
+        last = askedOf.length;
+      }
+      const end = await truth();
+      // No failure in a row, no call booked, and none of the refusals took money or one of the day's calls.
+      expect(end).toMatchObject({ state: "active", streak: 0, booked: 0 });
+      expect(end.leftUsd).toBeGreaterThan(32);
+      // Sixteen debates share each look, to the end of the day; the gate itself keeps about two in three from a model it lets rest.
+      expect(end.unbilled).toBeLessThan(busy * 20 * 6);
+      for (const model of away) expect(askedOf.filter((asked) => asked === model).length).toBeLessThanOrEqual(20 * 12 + 1);
+      expect(last).toBeGreaterThan(busy * 20 * 10);
+      // They answer again: any debate's own call goes through once the rest is over, ten minutes at most, and the looks notice them.
+      vendor = "ok";
+      const first = new Map<string, number>();
+      for (let minute = 20 * 60 + 1; minute <= 20 * 60 + 20; minute += 1) {
+        at(minute);
+        for (const model of away) if (!first.has(model) && await ordinaryCall(model, "ok") === "OK") first.set(model, minute - 20 * 60);
+        if (minute % 5 === 0) for (const watch of watches) watch.reachableNow();
+        await quiet();
+      }
+      for (const model of away) expect(first.get(model), model).toBeLessThanOrEqual(11);
+      expect(watches[0]!.reachableNow().map((ai) => ai.model)).toEqual(away);
     }
-    const end = await truth();
-    expect(end).toMatchObject({ state: "active", streak: 0, booked: 0, leftUsd: 33 });
-    // Past the hundred a day at which the owner gets that day's one notice of them.
-    expect(end.unbilled).toBeGreaterThan(100);
-    vendor = "ok";
-    // The gate lets a busy model rest ten minutes at most before it takes a call for it again.
-    for (let minute = 20 * 60 + 5; minute <= 20 * 60 + 40; minute += 5) { at(minute); for (const watch of watches) watch.reachableNow(); await quiet(); }
-    expect(watches[0]!.reachableNow().map((ai) => ai.model)).toEqual(MISSING);
   }, 300_000);
+
+  it("a debate's second try, 45 seconds after a busy company turned it away: made after one refusal, held back by the gate's rest after two together", async () => {
+    await freshGate(0);
+    expect(await ordinaryCall(MISSING[0]!, "ok")).toBe("OK");
+    expect(await ordinaryCall(MISSING[0]!, "busy")).toBe("PROVIDER_REFUSED_UNBILLED");
+    time += 45_000;
+    expect(await ordinaryCall(MISSING[0]!, "ok")).toBe("OK");
+    for (const _check of [1, 2]) expect(await ordinaryCall(MISSING[0]!, "busy")).toBe("PROVIDER_REFUSED_UNBILLED");
+    time += 45_000;
+    expect(await ordinaryCall(MISSING[0]!, "ok")).toBe("MODEL_COOLING");
+    expect(await truth()).toMatchObject({ state: "active", streak: 0, booked: 0 });
+  });
 });
