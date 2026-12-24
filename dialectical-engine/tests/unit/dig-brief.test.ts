@@ -17,6 +17,7 @@ import {
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
 import { createDigBrief, readDigBriefReply } from "../../apps/api/src/dig-brief.js";
+import { createBeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
@@ -56,6 +57,7 @@ function gateway(...replies: readonly (string | Error)[]) {
   const reports: string[] = [];
   const recorded: AskClarifyChargeEntry[] = [];
   const reserved: string[] = [];
+  const reused: string[] = [];
   const left = [...replies];
   const port = createDigBrief({ limits: LIMITS,
     transportFor: (onUsage) => async ({ packet }) => {
@@ -69,10 +71,11 @@ function gateway(...replies: readonly (string | Error)[]) {
     reserve: async (entry) => { reserved.push(entry.spendId); },
     record: async (entry) => { recorded.push(entry); },
     making: (tryRef) => async () => { ended.push(`${tryRef[0]!} after ${String(recorded.length)}`); },
+    reused: (tryRef, paidBy) => { reused.push(`${tryRef[0]!} from ${paidBy[0]!}`); },
     clock: () => new Date("2026-12-02T10:00:00.000Z"),
     report: (line) => reports.push(line.code)
   });
-  return { port, packets, reports, recorded, reserved, ended };
+  return { port, packets, reports, recorded, reserved, ended, reused };
 }
 
 describe("the sealed contract", () => {
@@ -183,6 +186,30 @@ describe("the call", () => {
     await plain.port.read(OWNER, MATERIAL, null, { tryRef: null });
     expect(plain.recorded[0]!.tryRef).toBeNull();
     expect(plain.ended).toEqual([]);
+  });
+  it("a brief given to another box, kept or still being written, is charged once and said to be that box's too; a box that names none says nothing", async () => {
+    const [first, reloaded, another] = ["b".repeat(64), "c".repeat(64), "d".repeat(64)];
+    const { port, recorded, reused } = gateway(reply(BRIEF));
+    const [made, joined] = await Promise.all([port.read(OWNER, MATERIAL, null, { tryRef: first }), port.read(OWNER, MATERIAL, null, { tryRef: reloaded })]);
+    expect(joined).toBe(made);
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: another })).toBe(made);
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toBe(made);
+    expect(recorded.map((entry) => entry.tryRef)).toEqual([first]);
+    expect(reused).toEqual(["c from b", "d from b"]);
+  });
+  it("the second try of a brief that could not be read goes with the dig started in between, as its first does", async () => {
+    const box = "b".repeat(64);
+    const given: string[] = [];
+    let charged = 0;
+    const give = (where: string) => async () => { given.push(`${where} after ${String(charged)}`); return 1; };
+    const links = createBeforeStartLinks({ give: give("start"), giveLate: give("late"), report: () => undefined });
+    const left = ["nonsense", reply(BRIEF)];
+    const port = createDigBrief({ limits: LIMITS, making: links.making, reused: links.reused, clock: () => new Date("2026-12-02T10:00:00.000Z"), report: () => undefined,
+      reserve: async () => { if (left.length === 1) await links.started({ ownerRef: OWNER, tryRefs: [box], runId: "r1" }); }, record: async () => { charged += 1; },
+      transportFor: (onUsage) => async () => { const next = left.shift()!; await onUsage({ inputTokens: 1_000, outputTokens: 200, projected: false }); return next; } });
+    expect((await port.read(OWNER, MATERIAL, null, { tryRef: box })).source).toBe("AI");
+    // At Start its first call; after its charge, its second, though that one began when the dig was already there.
+    expect(given).toEqual(["start after 1", "late after 2"]);
   });
   it("a failed call is NONE, never an error", async () => {
     const { port, reports } = gateway(new Error("down"));

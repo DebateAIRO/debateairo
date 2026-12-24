@@ -22,7 +22,7 @@ async function open() {
   const started: string[][] = [];
   const here = await beforeStartServer({ money: { record: async (entry) => { entries.push(entry); },
     application: { submit: async () => ({ run_ref: RUN, status: "QUEUED" }) } as never,
-    beforeStart: { started: async ({ tryRefs }) => { started.push([...tryRefs]); }, making: (tryRef) => async () => { ended.push(tryRef); } } } });
+    beforeStart: { started: async ({ tryRefs }) => { started.push([...tryRefs]); }, making: (tryRef) => async () => { ended.push(tryRef); }, reused: () => undefined } } });
   server = here;
   const fetchHere = here.fetchAs(here.maria);
   const post = async (path: string, body: unknown): Promise<Response> => fetchHere(`http://127.0.0.1${path}`, { method: "POST",

@@ -165,8 +165,10 @@ export function createDigBrief(deps: Readonly<{
   record: (entry: AskClarifyChargeEntry) => Promise<void>;
   /** Before each paid call, on the request's connection: the charge id it will be recorded under, reserved for the person (0171). */
   reserve: (entry: Readonly<{ spendId: string; ownerRef: string }>) => Promise<void>;
-  /** Called as a paid call that names its try begins; what it returns, once that call's charge is written (start-step/before-start.ts). */
+  /** Called as a reading that names its try begins; what it returns, once a call of it has its charge written (start-step/before-start.ts). */
   making?: BeforeStartLinks["making"];
+  /** Called when a box is given the brief another box's calls paid for: the dig of either takes them. */
+  reused?: BeforeStartLinks["reused"];
   clock: () => Date;
   report: (line: Readonly<{ event: string; code: string }>) => void;
   deadlineMs?: number;
@@ -176,8 +178,8 @@ export function createDigBrief(deps: Readonly<{
   // The call asks with the newest sealed version.
   if (DIG_BRIEF_V2_SEALED_CONTRACTS.at(-1)?.contractId !== DIG_BRIEF_CONTRACT_ID) throw new TypeError("DIG_BRIEF_CONTRACT_NOT_SEALED");
   const cacheKey = randomBytes(32);
-  const cache = new Map<string, Readonly<{ at: number; answer: DigBriefResponse }>>();
-  const running = new Map<string, Promise<DigBriefResponse>>();
+  const cache = new Map<string, Readonly<{ at: number; answer: DigBriefResponse; paidBy: MadeFor }>>();
+  const running = new Map<string, Readonly<{ reading: Promise<DigBriefResponse>; paidBy: MadeFor }>>();
   const calls = new Map<string, number[]>();
   const newId = deps.newId ?? randomUUID;
   let recordDown = false;
@@ -220,11 +222,12 @@ export function createDigBrief(deps: Readonly<{
     funding: FundingBasis | null, { tryRef }: MadeFor): Promise<DigBriefResponse> => {
     if (recordDown) return fallback("RECORD_DOWN");
     if (!admitted(ownerRef, now)) return fallback("RATE_LIMITED");
+    // Every call of this reading is of the Start that comes while it runs, the second try of an unreadable reply too, also when that begins after it.
+    const written = tryRef === null ? undefined : deps.making?.(tryRef);
     const unsent: { code: "REQUEST_OWNER_MISMATCH" | "RECORD_DOWN" | null } = { code: null };
     // Each paid call (the slip order may make two) under its own charge id, reserved before it is sent and charged by it after.
     const transport: FastCheckTransport = async (input) => {
       const spendId = newId();
-      const written = tryRef === null ? undefined : deps.making?.(tryRef);
       try {
         await deps.reserve(Object.freeze({ spendId, ownerRef }));
       } catch (failure) {
@@ -249,7 +252,7 @@ export function createDigBrief(deps: Readonly<{
       const brief = await Promise.race([readWithRecovery(material, transport, controller.signal), abandoned]);
       if (brief === null) return fallback("UNREADABLE");
       const answer: DigBriefResponse = Object.freeze({ source: "AI", brief });
-      cache.set(key, Object.freeze({ at: now, answer }));
+      cache.set(key, Object.freeze({ at: now, answer, paidBy: { tryRef } }));
       if (cache.size > CACHE.entries) cache.delete(cache.keys().next().value!);
       return answer;
     } catch {
@@ -266,13 +269,23 @@ export function createDigBrief(deps: Readonly<{
       // The same person's same point with the same neighbours, within the cache's time, is the same brief.
       const key = createHash("sha256").update(cacheKey).update(ownerRef).update("\0").update(JSON.stringify(material)).digest("base64url");
       const known = cache.get(key);
-      if (known !== undefined && now - known.at < CACHE.ttlMs) return known.answer;
+      /** The brief of another box (this one's before a reload, say) costs nothing more, and goes with this box's dig as if made for it. */
+      const reused = (paidBy: MadeFor): void => {
+        if (madeFor.tryRef !== null && paidBy.tryRef !== null) deps.reused?.(madeFor.tryRef, paidBy.tryRef);
+      };
+      if (known !== undefined && now - known.at < CACHE.ttlMs) {
+        reused(known.paidBy);
+        return known.answer;
+      }
       cache.delete(key);
       const joined = running.get(key);
-      if (joined !== undefined) return joined;
+      if (joined !== undefined) {
+        reused(joined.paidBy);
+        return joined.reading;
+      }
       const reading = readOnce(transportFor, key, now, ownerRef, material, funding, madeFor);
-      running.set(key, reading);
-      const over = (): void => { if (running.get(key) === reading) running.delete(key); };
+      running.set(key, Object.freeze({ reading, paidBy: madeFor }));
+      const over = (): void => { if (running.get(key)?.reading === reading) running.delete(key); };
       void reading.then(over, over);
       return reading;
     }

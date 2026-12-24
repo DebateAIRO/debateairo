@@ -82,7 +82,8 @@ async function site(who: Person) {
   const here = await beforeStartServer({ identities: [who.identity], money: {
     record, reserve: (entry) => reserveAskClarifyCharge(pools.runtime, entry),
     // The process in force, so that `restarted` forgets the book of Starts as a real one does.
-    beforeStart: { started: (input) => inForce.started(input), making: (tryRef) => inForce.making(tryRef) },
+    beforeStart: { started: (input) => inForce.started(input), making: (tryRef) => inForce.making(tryRef),
+      reused: (tryRef, paidBy) => { inForce.reused(tryRef, paidBy); } },
     application: { submit: async (_ask, _session, principal) => {
       expect(principal).toMatchObject({ ownerRef: who.ownerRef });
       const { run, fails } = coming.shift()!;

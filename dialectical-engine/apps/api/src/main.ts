@@ -911,6 +911,7 @@ const digBrief = await boot.run("dig-brief", async () => createDigBrief({
   record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
   reserve: (entry) => reserveAskClarifyCharge(pool, entry),
   making: beforeStart.making,
+  reused: beforeStart.reused,
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line))
 }));

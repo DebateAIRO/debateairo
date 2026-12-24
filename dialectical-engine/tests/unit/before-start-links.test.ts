@@ -59,6 +59,21 @@ describe("the calls before Start and the debate they were made for", () => {
     expect(w.given.at(-1)).toBe("late ana a r2");
   });
 
+  it("the brief another box paid for goes with the dig of the box it was given to, a call of it still running too; no other box's does", async () => {
+    const w = world();
+    const reloaded = "c".repeat(64);
+    const running = w.links.making(QUESTION);
+    w.links.reused(reloaded, QUESTION);
+    w.links.reused(reloaded, QUESTION);
+    w.links.reused(OTHER, OTHER);
+    await w.links.started({ ownerRef: "ana", tryRefs: [OTHER], runId: "r1" });
+    expect(w.given).toEqual(["start ana b r1"]);
+    await w.links.started({ ownerRef: "ana", tryRefs: [reloaded], runId: "r2" });
+    expect(w.given.slice(1)).toEqual(["start ana c r2", "start ana a r2"]);
+    await running();
+    expect(w.given.slice(3)).toEqual(["late ana a r2"]);
+  });
+
   it("a call whose charge is written while the calls are being given is given too", async () => {
     const order: string[] = [];
     let open: () => void = () => undefined;
