@@ -20,8 +20,8 @@ describe("a dig box's id", () => {
     const id = digBoxId(box);
     expect(questionIdOf({ id })).toBe(id);
     expect([digBoxId(box), askedDigBoxId(box)]).toEqual([id, id]);
-    const others = [digBoxKey("run-1", "o:1"), digBoxKey("run-2", "w"), digPicksKey("run-1"), publicDigBoxKey("run-1", "w", false), publicDigBoxKey("run-1", "w", true)];
-    expect(new Set([id, ...others.map(digBoxId)]).size).toBe(6);
+    const others = [digBoxKey("run-1", "o:1"), digBoxKey("run-2", "w"), digPicksKey("run-1"), digPicksKey("run-1", "b2"), publicDigBoxKey("run-1", "w", false), publicDigBoxKey("run-1", "w", true)];
+    expect(new Set([id, ...others.map(digBoxId)]).size).toBe(7);
     dropDigBoxId(box);
     expect(askedDigBoxId(box)).toBeUndefined();
     expect(digBoxId(box)).not.toBe(id);

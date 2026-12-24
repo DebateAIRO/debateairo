@@ -68,10 +68,10 @@ export type DigUndoResult =
    * one company" sends this dig again as it was sent, with the notice's sign, and "Wait for the others" to wait (sendHeldDig).
    * `typed`: what the person typed for it, where its box may be gone from the page: the note then holds it to be copied. A box that is
    * still there takes the refusal over with the words still in it, and the note goes.
-   * `cardTaken`: another dig had already taken the card. `debateGone`: the debate had left its public page, so its words are not repeated.
+   * `cardTaken`: another dig had already taken the card; of several linked cards, `takenCard` is the one: its own `words`, and what the refusal says `without` them. `debateGone`: the debate had left its public page, so its words are not repeated.
    */
   | Readonly<{ kind: "REFUSED"; message: string; briefStale?: true; onPrivateCopy?: true; oneCompany?: OneCompanyAsk; typed?: readonly DigTypedWords[];
-    cardTaken?: CardTaken; debateGone?: true }>
+    cardTaken?: CardTaken; takenCard?: Readonly<{ words: string; without: string }>; debateGone?: true }>
   /** A pop-up took over, or nothing was sent: the note goes quietly. */
   | Readonly<{ kind: "STOPPED" }>;
 
@@ -127,6 +127,8 @@ export type AddDigInput = Readonly<{
   /** A dig pressed on a public page: its reference (see DigUndoEntry.publicRef). */
   publicRef?: string;
   send: (dig: PendingDig) => Promise<DigUndoResult>;
+  /** What the dig waits for before its request goes out (the words of its linked cards). Stopped meanwhile, it is not sent. */
+  before?: () => Promise<unknown>;
   /** The plain line for a send that never answered ("We couldn't start this dig. Please try again."). */
   failedLine: string;
   /**
@@ -143,6 +145,7 @@ export type AddDigInput = Readonly<{
 type Slot = {
   entry: DigUndoEntry;
   send: AddDigInput["send"];
+  before: AddDigInput["before"];
   failedLine: string;
   unconfirmedLine: string;
   alive: () => boolean;
@@ -294,9 +297,13 @@ export function sendHeldDig(id: number, choice: "START" | "WAIT"): void {
 function sendInLine(id: number, slot: Slot): void {
   chain = chain.then(async () => {
     if (slotOf(id) === undefined || slot.entry.phase !== "SENDING") return;
-    slot.out = true;
-    const sent = Promise.resolve()
-      .then(() => slot.send(slot.entry.dig))
+    const goes = (): Promise<DigUndoResult> | null => {
+      if (slotOf(id) === undefined || slot.entry.phase !== "SENDING") return null;
+      slot.out = true;
+      return slot.send(slot.entry.dig);
+    };
+    const sent = (slot.before === undefined ? Promise.resolve() : slot.before().catch(() => undefined))
+      .then(goes)
       .catch((): DigUndoResult => ({ kind: "STOPPED" }));
     for (;;) {
       let watchdog: ReturnType<typeof setTimeout> | undefined;
@@ -306,7 +313,7 @@ function sendInLine(id: number, slot: Slot): void {
       const first = await Promise.race([sent, slowNow]);
       clearTimeout(watchdog);
       if (first !== "SLOW") {
-        settle(id, first);
+        if (first !== null) settle(id, first);
         return;
       }
       // Still on its page: the send keeps its place in the line (nothing is called "couldn't start" while it may still
@@ -317,7 +324,7 @@ function sendInLine(id: number, slot: Slot): void {
     if (slotOf(id) !== undefined) update(id, { phase: "REFUSED", result: { kind: "REFUSED", message: slot.unconfirmedLine } });
     // A late answer still counts when it did start the dig (the map finds it in any case, from the account's records).
     void sent.then((late) => {
-      if (late.kind === "STARTED" && slotOf(id) !== undefined) settle(id, late);
+      if (late?.kind === "STARTED" && slotOf(id) !== undefined) settle(id, late);
     });
   });
 }
@@ -408,6 +415,7 @@ function putDig(input: AddDigInput, batch?: DigUndoEntry["batch"]): number {
   const slot: Slot = {
     entry,
     send: input.send,
+    before: input.before,
     failedLine: input.failedLine,
     unconfirmedLine: input.unconfirmedLine ?? input.failedLine,
     alive: input.alive ?? (() => false),
@@ -450,9 +458,9 @@ export function undoDig(id: number): boolean {
 
 type Refused = Extract<DigUndoResult, Readonly<{ kind: "REFUSED" }>>;
 /** A refusal without the debate's words: of what was typed, only the person's own part. */
-function withoutTheDebate({ typed, ...refused }: Refused): Refused {
+function withoutTheDebate({ typed, takenCard, ...refused }: Refused): Refused {
   const own = onlyTyped(typed ?? []);
-  return { ...refused, debateGone: true, ...(own.length === 0 ? {} : { typed: own }) };
+  return { ...refused, ...(takenCard === undefined ? {} : { message: takenCard.without }), debateGone: true, ...(own.length === 0 ? {} : { typed: own }) };
 }
 /** A dig that will not be sent again, without what it was to look into. */
 const unnamed = ({ mode, sendsAt }: PendingDig): Pick<DigUndoEntry, "dig" | "targetKey"> =>
@@ -524,9 +532,11 @@ export function markDigFocused(id: number): void {
   update(id, { focused: true });
 }
 
-/** The cards of the main question a dig names, by the tray's keys. */
+/** The cards of the main question a dig names, by the tray's keys; on a public page a dig stands at the place of its first card. */
 export function rootCardsOf(target: DigTarget): readonly string[] {
-  if (target.kind === "picks") return target.path === null ? target.picks.map((pick) => pick.key) : [];
+  if (target.kind === "picks") {
+    return target.picks.filter((pick) => target.path === null || (pick.kind === "OPEN" && pick.question.pathId === null)).map((pick) => pick.key);
+  }
   return target.kind === "open" ? target.questions.filter((question) => question.pathId === null).map((question) => `open:${question.id}`) : [];
 }
 

@@ -2,10 +2,12 @@
 
 import type { V4BarJob } from "@/components/v4/V4BottomStack";
 import type { V4DigChoice } from "@/components/v4/V4DigSuggest";
-import { pathTitle } from "@/components/v4/V4MapTree";
+import { pathTitle, undugOpen } from "@/components/v4/V4MapTree";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { V4DigQuota } from "@/lib/v4/digQuota";
-import type { DigTarget, V4DigDraft, V4Map, V4Selection } from "@/lib/v4/types";
+import { cardPicksOf } from "@/lib/v4/digCardPlan";
+import { openPick, suggestionPick, suggestionsByKind } from "@/lib/v4/suggestions";
+import type { DigTarget, DigView, V4DigDraft, V4DigPick, V4Map, V4Selection } from "@/lib/v4/types";
 
 /*
  * The map page's dig pieces that are not wiring (moved out of V4DebateClient.tsx, the wave-2 review of 4 Nov: the page
@@ -27,14 +29,27 @@ export type PhoneTarget = Readonly<{ target: DigTarget; again: boolean }>;
  * the greyed button, its reason and "Add to tray", so the bar still leads there.
  */
 export function phoneBarJob(phone: PhoneTarget, quota: V4DigQuota, catalog: MessageCatalog, onDig: () => void,
-  show: (place: "choices" | "dig") => void, rest: string | null): V4BarJob {
+  show: (place: "choices" | "dig") => void, rest: string | null, note: string | null = null): V4BarJob {
   if (phone.target.kind === "path") return { kind: "choose", label: t(catalog, "v4.dig.chooseWhat"), onChoose: () => show("choices") };
   const share = quota.share(phone.target);
   if (rest !== null) return { kind: "dig", label: quota.label(phone.target), onDig: () => show("dig"), waiting: true, reason: rest };
   if (quota.waitLine !== null) {
     return { kind: "dig", label: quota.label(phone.target), onDig: () => show("dig"), waiting: true, reason: quota.waitLine };
   }
-  return { kind: "dig", label: quota.label(phone.target), onDig, share, place: placeOf(phone.target) };
+  return { kind: "dig", label: quota.label(phone.target), onDig, share, place: placeOf(phone.target), ...(note === null ? {} : { note }) };
+}
+
+/**
+ * The cards of one place that can be ticked for a dig, in the order its panel lists them: a path's open questions, then what its AIs suggest;
+ * for the main question (null), the paths left out before Start (`more`), then its own open questions. A point a dig left open is dug
+ * through its path, so it is no card.
+ */
+export function digCardsAt(map: V4Map, digs: readonly DigView[], more: readonly V4DigPick[], group: string | null): readonly V4DigPick[] {
+  const path = group === null ? null : map.paths.find((candidate) => candidate.id === group);
+  if (path === undefined) return [];
+  const open = undugOpen(path?.open ?? map.open, digs).filter((question) => question.stillOpen === undefined && question.pathId === group).map(openPick);
+  return cardPicksOf(path === null ? [...more, ...open]
+    : [...open, ...suggestionsByKind(path.suggestions ?? []).flatMap((kind) => kind.suggestions.map((suggestion) => suggestionPick(path.id, suggestion)))]);
 }
 
 /** journey-f8: the place a dig button digs, so a share of another place is never shown as a change of this one. */

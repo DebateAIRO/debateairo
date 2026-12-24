@@ -7,6 +7,7 @@ import {
   FREE_DIG_PICKS_MAX,
   START_STEP_LIMITS,
   WEB_CONTRACT_LIMITS,
+  openQuestionPickOf,
   type Answer,
   type AskParent,
   type PublicDigParent,
@@ -102,9 +103,10 @@ export function picksMax(planTier: V4PlanTier): number {
  * Why a pick cannot join the draft: OTHER_PATH (owner Q-D1: the draft holds picks of another path), FULL (the plan's cap
  * is reached; on Free, 3), EMPTY (a text with nothing in it), TOO_LONG (past the contract's 2,000 characters). V4 start step,
  * Task 79 (spec 2026-11-03 §4.4): on a path debate's dig each pick is a path, so its words are a path's question (TOO_LONG past
- * 1,000), and one more path than a dig may look into is PATHS_FULL (lib/v4/digPathPlan.ts says when).
+ * 1,000), and one more path than a dig may look into is PATHS_FULL (lib/v4/digPathPlan.ts says when). CARDS_FULL: the same limit where
+ * the cards cannot be linked, so each of them is a path.
  */
-export type PickRefusal = "OTHER_PATH" | "FULL" | "EMPTY" | "TOO_LONG" | "PATHS_FULL";
+export type PickRefusal = "OTHER_PATH" | "FULL" | "EMPTY" | "TOO_LONG" | "PATHS_FULL" | "CARDS_FULL";
 
 /** Whether a new pick of `group` may join `draft` (null: it may). An empty draft takes a pick of any group. */
 export function pickRefusal(draft: V4DigDraft, group: string | null, planTier: V4PlanTier): PickRefusal | null {
@@ -214,14 +216,15 @@ export function digSuggestionsWithMore(answer: Answer, suggestions: readonly V4D
 /**
  * V4 start step, Task 62: the dig the main question's own button makes of the picks, only when that panel lists every one of
  * them (its open questions, `listed`, and its MORE picks, `mainPicks`); else null (the tray digs them). As digDock.ts's
- * rootPicksTarget, with the MORE picks.
+ * rootPicksTarget, with the MORE picks. `kept`: the panel's list still shows this ticked card, though the map no longer offers it (another
+ * dig took it): the button stays, and says why it rests.
  */
 export function mainQuestionTarget(listed: readonly V4OpenQuestion[], mainPicks: readonly V4DigPick[], draft: V4DigDraft,
-  paths: readonly V4Path[]): DigTarget | null {
+  paths: readonly V4Path[], kept: (key: string) => boolean = () => false): DigTarget | null {
   if (draft.picks.length === 0) return null;
   const open = new Set(listed.map((question) => question.id));
   const more = new Set(mainPicks.flatMap((pick) => (pick.kind === "MORE" ? [pick.key] : [])));
-  const all = draft.picks.every((pick) => (pick.kind === "OPEN" && open.has(pick.question.id)) || (pick.kind === "MORE" && more.has(pick.key)));
+  const all = draft.picks.every((pick) => (pick.kind === "OPEN" && open.has(pick.question.id)) || (pick.kind === "MORE" && more.has(pick.key)) || kept(pick.key));
   return all ? draftTarget(draft, paths) : null;
 }
 
@@ -290,25 +293,42 @@ export function pointDigTarget(question: V4OpenQuestion, path: V4Path | null, an
   chosen: readonly string[]): DigTarget {
   const picked = angles.filter((angle) => chosen.includes(angle.suggestion_id));
   if (path === null || picked.length === 0) return Object.freeze({ kind: "open", questions: Object.freeze([question]) });
-  return Object.freeze({ kind: "picks", path, picks: Object.freeze([openPick(question), ...picked.map((angle) => suggestionPick(path.id, angle))]) });
+  return Object.freeze({ kind: "picks", path, ofPoint: true, picks: Object.freeze([openPick(question), ...picked.map((angle) => suggestionPick(path.id, angle))]) });
 }
 
-/** A point's dig with angles ticked (pointDigTarget's shape): the point first, then only suggestions that rest on it. */
+/** A point's dig with angles ticked (pointDigTarget): the same cards ticked one by one are paths of their own instead. */
 export function isPointDigTarget(target: DigTarget): boolean {
-  if (target.kind !== "picks") return false;
-  const [first, ...rest] = target.picks;
-  const node = first?.kind === "OPEN" ? pointNodeOf(first.question) : null;
-  return node !== null && rest.length > 0
-    && rest.every((pick) => pick.kind === "SUGGESTION" && pick.suggestion.points?.includes(node) === true);
+  return target.kind === "picks" && target.ofPoint === true;
 }
 
 /**
- * How many paths a dig of `target` argues when it goes without paths of its own (the server's rule): one per pick that is not
- * an open question; a dig that names none (a whole path, open questions alone) one, the first of the AIs' list.
+ * An open question as a pick, in the words the server knows it by; null when the server has no such pick for it: it then travels as a
+ * place of the dig, as an open question dug alone does.
+ */
+export function openAsPick(question: V4OpenQuestion): DigPick | null {
+  return openQuestionPickOf({ place: question.stillOpen?.place ?? question.id, text: question.text });
+}
+
+/**
+ * The picks that are each a path of the dig, in pick order: every suggestion, view and left-out path, and, among two or more picks, every
+ * open question too. An open question alone is dug as itself, with its brief.
+ */
+export function pathPicksOf(picks: readonly V4DigPick[]): readonly V4DigPick[] {
+  return picks.filter((pick) => pick.kind !== "OPEN" || (picks.length > 1 && openAsPick(pick.question) !== null));
+}
+
+/** The same of a dig's target: a point's own angles never make the point a path. */
+function pathPicksOfTarget(target: DigTarget): readonly V4DigPick[] {
+  if (target.kind !== "picks") return [];
+  return target.ofPoint === true ? target.picks.filter((pick) => pick.kind !== "OPEN") : pathPicksOf(target.picks);
+}
+
+/**
+ * How many paths a dig of `target` argues when it goes without paths of its own (the server's rule): one per pick sent; a dig
+ * that names none (a whole path, one open question alone) one, the first of the AIs' list.
  */
 export function digPathsOfTarget(target: DigTarget): number {
-  const picks = target.kind === "picks" ? target.picks.filter((pick) => pick.kind !== "OPEN").length : 0;
-  return picks > 0 ? picks : DIG_UNPICKED_PATHS;
+  return pathPicksOfTarget(target).length || DIG_UNPICKED_PATHS;
 }
 
 /** The picks' open questions, in order (the page's pick boxes read these). */
@@ -345,9 +365,9 @@ export function placesOf(target: DigTarget): readonly string[] {
   return Object.freeze([...new Set(all)].filter((place) => DIG_PLACE_PATTERN.test(place)).slice(0, ACCOUNT_MEMORY_LIMITS.digPlacesMax));
 }
 
-/** One pick as the ask sends it: a suggestion with its text as sent (edited or not), or the person's own view. */
+/** One pick as the ask sends it: a suggestion with its text as sent (edited or not), an open question in its own words, or the person's own view. */
 function digPickOf(pick: V4DigPick): DigPick | null {
-  if (pick.kind === "OPEN") return null;
+  if (pick.kind === "OPEN") return openAsPick(pick.question);
   // V4 start step, Task 62: a "+ N more" item is sent as the AIs' words for the main question, at its own place.
   if (pick.kind === "MORE") {
     return { kind: "HELPS_MAIN_QUESTION", suggestion_id: pick.more.id, place: placeOf(pick), text: pick.more.question.trim() };
@@ -357,18 +377,14 @@ function digPickOf(pick: V4DigPick): DigPick | null {
   return { kind: pick.suggestion.kind, suggestion_id: pick.suggestion.suggestion_id, place: placeOf(pick), text };
 }
 
-/** The picks a dig of `target` sends (open questions travel in its places instead). */
+/** The picks a dig of `target` sends (an open question dug alone travels in its places instead). */
 function digPicksOf(target: DigTarget): readonly DigPick[] {
-  return target.kind === "picks"
-    ? target.picks.map(digPickOf).filter((pick): pick is DigPick => pick !== null).slice(0, WEB_CONTRACT_LIMITS.digPicksMax)
-    : [];
+  return pathPicksOfTarget(target).map(digPickOf).filter((pick): pick is DigPick => pick !== null).slice(0, WEB_CONTRACT_LIMITS.digPicksMax);
 }
 
 /** The tray's key of each pick the ask sends (askParentOf's picks, in their order): where a note about the n-th pick belongs. */
 export function digPickKeysOf(target: DigTarget): readonly string[] {
-  return target.kind === "picks"
-    ? target.picks.filter((pick) => digPickOf(pick) !== null).map((pick) => pick.key).slice(0, WEB_CONTRACT_LIMITS.digPicksMax)
-    : [];
+  return pathPicksOfTarget(target).map((pick) => pick.key).slice(0, WEB_CONTRACT_LIMITS.digPicksMax);
 }
 
 /**

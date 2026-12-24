@@ -67,7 +67,13 @@ function SecondControl({ act, label, name, children, plain, onPress }: Readonly<
   );
 }
 
-export type V4PathRowProps = Readonly<{
+/**
+ * What a dig's card has beside its words: what it is, above them; under the card, what can be done with it. `held`: why no dig can take it
+ * now, in place of its tick box; among linked ones it can only be taken out. `lang`: the language of its words, where not the page's.
+ */
+export type RowExtras = Readonly<{ above?: ReactNode; below?: ReactNode; held?: ReactNode; lang?: string }>;
+
+export type V4PathRowProps = RowExtras & Readonly<{
   path: PlanPath;
   n: number | null;
   ticked: boolean;
@@ -84,6 +90,8 @@ export type V4PathRowProps = Readonly<{
   overlap: Readonly<{ title: string; withLinking: boolean }> | null;
   /** Why a press here did nothing, with a way on. */
   note: string | null;
+  /** Its question alone, in full: a card's title is only the start of it. */
+  whole?: boolean;
   catalog: MessageCatalog;
   acts: RowActs;
 }>;
@@ -100,38 +108,44 @@ export function V4PathRow(props: V4PathRowProps) {
     second = <SecondControl act="cancel" plain label={t(catalog, "v4.start.rewrite.cancel")} name={t(catalog, "v4.pick.a11y.cancel", { title })} onPress={acts.cancelLinking}><I.x /></SecondControl>;
   } else if (role === "TARGET") {
     second = <div className="pk-lk pk-lk--here" aria-hidden="true"><span><LinkIcon /></span>{t(catalog, "v4.pick.linkHere")}</div>;
-  } else if (linking === null && linkedOf !== null && linkedOf > 2) {
-    second = <SecondControl act="out" plain label={t(catalog, "v4.pick.takeOut")} name={t(catalog, "v4.pick.a11y.takeOut", { title })} onPress={() => acts.takeOut(key)}><UnlinkIcon /></SecondControl>;
+  } else if (linking === null && linkedOf !== null && (linkedOf > 2 || props.held !== undefined)) {
+    second = <SecondControl act="out" plain label={t(catalog, "v4.pick.takeOut")} name={props.held === undefined ? t(catalog, "v4.pick.a11y.takeOut", { title }) : `${t(catalog, "v4.pick.takeOut")}: ${title}`} onPress={() => acts.takeOut(key)}><UnlinkIcon /></SecondControl>;
   } else if (linking === null && linkedOf === null && ticked && linkable) {
     second = <SecondControl act="link" plain={false} label={t(catalog, "v4.pick.link")} name={t(catalog, "v4.pick.a11y.link", { title })} onPress={() => acts.startLinking(key)}><LinkIcon /></SecondControl>;
   } else if (linking === null && own && !ticked) {
     second = <SecondControl act="remove" plain label={t(catalog, "v4.start.menu.remove")} name={t(catalog, "v4.pick.a11y.remove", { title })} onPress={() => acts.remove(key)}><I.x /></SecondControl>;
   }
   // A question that only says the title again (the person's own words, a pick's) is not said twice.
-  const more = question.trim() === title.trim() ? null : question;
+  const whole = props.whole === true;
+  const more = whole || question.trim() === title.trim() ? null : question;
   const describedBy = [more === null ? null : `${id}d`, overlap === null ? null : `${id}o`].filter((one) => one !== null).join(" ");
+  const words = (
+    <span className="pk-tx">
+      {props.above === undefined ? null : <span className="pk-kind">{props.above}</span>}
+      <span id={`${id}t`} className={whole ? "pk-ti pk-ti--whole" : "pk-ti"} lang={props.lang} dir="auto" data-ai-generated={aiMark(path)}>{whole ? question : title}</span>
+      {more === null ? null : <span id={`${id}d`} className="pk-de" lang={props.lang} dir="auto" data-ai-generated={aiMark(path)}>{more}</span>}
+      {path.tag !== "ADDED_BY_YOU" ? null : <span className="pk-de">{t(catalog, "v4.start.tag.ADDED_BY_YOU")}</span>}
+      {!path.isNew ? null : <span className="pk-de">{t(catalog, "v4.start.tag.new")}</span>}
+      {overlap === null ? null : <span id={`${id}o`} className="pk-ov"><OverlapIcon /><span>{t(catalog, "v4.pick.overlaps", { title: overlap.title })}</span></span>}
+    </span>
+  );
   return (
     <li className={classes.join(" ")} data-pick-row={key}>
       {linkedOf !== null ? null : (
         <div className="pk-gut" aria-hidden="true">{n === null ? null : <span key={n} className="pk-num">{n}</span>}</div>
       )}
       <div className="pk-card">
-        <label className="pk-pick" inert={linking !== null}>
+        {props.held !== undefined ? <div className="pk-pick" data-pick-held={key}><I.clock />{words}</div> : <label className="pk-pick" inert={linking !== null}>
           <input
             type="checkbox" checked={ticked} data-pick-box={key} aria-labelledby={`${id}t`} aria-describedby={describedBy === "" ? undefined : describedBy}
             onChange={(event) => acts.toggle(key, event.target.checked)}
           />
           <span className="pk-box" aria-hidden="true"><I.tick /></span>
-          <span className="pk-tx">
-            <span id={`${id}t`} className="pk-ti" dir="auto" data-ai-generated={aiMark(path)}>{title}</span>
-            {more === null ? null : <span id={`${id}d`} className="pk-de" dir="auto" data-ai-generated={aiMark(path)}>{more}</span>}
-            {path.tag !== "ADDED_BY_YOU" ? null : <span className="pk-de">{t(catalog, "v4.start.tag.ADDED_BY_YOU")}</span>}
-            {!path.isNew ? null : <span className="pk-de">{t(catalog, "v4.start.tag.new")}</span>}
-            {overlap === null ? null : <span id={`${id}o`} className="pk-ov"><OverlapIcon /><span>{t(catalog, "v4.pick.overlaps", { title: overlap.title })}</span></span>}
-          </span>
-        </label>
+          {words}
+        </label>}
         {second}
       </div>
+      {props.below === undefined && props.held === undefined ? null : <div className="pk-below" inert={linking !== null}>{props.held}{props.below}</div>}
       {role !== "TARGET" || linking === null ? null : (
         <LinkTarget rowKey={key} name={title} linking={linking} unticked={!ticked} overlaps={overlap?.withLinking === true} catalog={catalog} acts={acts} />
       )}

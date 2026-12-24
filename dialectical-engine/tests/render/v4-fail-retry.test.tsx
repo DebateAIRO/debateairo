@@ -10,6 +10,7 @@ import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import type { DigRetry } from "../../apps/ui/lib/v4/digRetry.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { rememberSentDig } from "../../apps/ui/lib/v4/useSentDigs.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import type { DigLink, DigView } from "../../apps/ui/lib/v4/types.js";
@@ -234,9 +235,71 @@ describe("a dig that did not finish (wait-f18, dig-f12)", () => {
     harness.roomFor = (query) => ({ dig_share_percent: query.dig_mode === "thorough" ? 33 : 11 }) as AskRoom;
     await mountMap(1600, runId);
     await openDig(PATHS.mix);
-    await click(buttonNamed(CATALOG["v4.digFailed.retry"]!, panel()));
+    // The button says it before the press, and the note repeats it.
+    await click(buttonNamed(`${CATALOG["v4.digFailed.retry"]!}, ${CATALOG["v4.undo.barShare"]!.replace("{percent}", "33")}`, panel()));
     await settle();
     expect(readDigUndo().map((entry) => entry.sharePercent)).toEqual([33]);
+  });
+
+  it("a dig that went with paths of its own says what that many take", async () => {
+    const runId = crypto.randomUUID();
+    const child = crypto.randomUUID();
+    recordDig(runId, child, ["path:n-mix"], "quick");
+    const path = buildV4Map({ runId, answer: seededAnswer(runId), story: seededStory() }).paths.find((one) => one.id === "n-mix")!;
+    rememberSentDig(child, { target: { kind: "path", path }, mode: "quick",
+      paths: { paths: [{}, {}, {}] } as unknown as NonNullable<Parameters<typeof rememberSentDig>[1]["paths"]> });
+    harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix") });
+    harness.room = { dig_share_percent: 11, dig_share_by_paths: [11, 22, 33] } as unknown as AskRoom;
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    expect(panel().querySelector(".m4DigFailedRetry")!.textContent).toBe(`${CATALOG["v4.digFailed.retry"]!}, ${CATALOG["v4.undo.barShare"]!.replace("{percent}", "33")}`);
+  });
+
+  it("an old dig of nine cards: no button, and the page says to tick again", async () => {
+    const runId = crypto.randomUUID();
+    const child = crypto.randomUUID();
+    recordDig(runId, child, ["path:n-mix"], "quick");
+    const path = buildV4Map({ runId, answer: seededAnswer(runId), story: seededStory() }).paths.find((one) => one.id === "n-mix")!;
+    rememberSentDig(child, { mode: "quick", target: { kind: "picks", path,
+      picks: Array.from({ length: 9 }, (_, at) => ({ kind: "OWN_VIEW" as const, key: `k${String(at)}`, group: path.id, text: `View ${String(at)}` })) } });
+    harness.digView = (link) => failedDig(link);
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    expect(panel().querySelector(".m4DigFailedRetry")).toBeNull();
+    expect(panel().querySelector("[data-dig-too-many]")!.textContent).toBe(CATALOG["v4.digFailed.tooManyCards"]);
+    // Continued where it stopped, it starts nothing new: the button is there.
+    await unmountMap();
+    harness.digView = (link) => failedDig(link, { continuable: true });
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    expect(panel().querySelector(".m4DigFailedRetry")).not.toBeNull();
+    expect(panel().querySelector("[data-dig-too-many]")).toBeNull();
+  });
+
+  it("a dig that continues where it stopped says no share: it pays only for what has not run yet", async () => {
+    const runId = crypto.randomUUID();
+    recordDig(runId, crypto.randomUUID(), ["path:n-mix"], "thorough");
+    harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix"), continuable: true });
+    harness.room = { dig_share_percent: 11 } as AskRoom;
+    harness.roomFor = () => ({ dig_share_percent: 33 }) as AskRoom;
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    expect(panel().querySelector(".m4DigFailedRetry")!.textContent).toBe(CATALOG["v4.digFailed.retry"]);
+  });
+
+  it("while new digs wait for a reset, the button rests and says why, as every dig button does", async () => {
+    const runId = crypto.randomUUID();
+    // The dig was a Thorough one: its own depth's figures are known, and still none is said while nothing can start.
+    recordDig(runId, crypto.randomUUID(), ["path:n-mix"], "thorough");
+    harness.digView = (link) => failedDig(link, { questionLine: pathDigQuestion(runId, "n-mix") });
+    harness.roomFor = () => ({ dig_share_percent: 33 }) as AskRoom;
+    harness.room = { room: "FULL", scope: "PERSON_DAY", resets_at: "2026-11-05T08:00:00.000Z", new_starts: "BLOCKED_UNTIL_RESET", dig_share_percent: 11 } as AskRoom;
+    await mountMap(1600, runId);
+    await openDig(PATHS.mix);
+    const retry = panel().querySelector<HTMLButtonElement>(".m4DigFailedRetry")!;
+    expect([retry.textContent, retry.getAttribute("aria-disabled")]).toEqual([CATALOG["v4.digFailed.retry"], "true"]);
+    const time = formatDate("en", "2026-11-05T08:00:00.000Z", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    expect(document.getElementById(retry.getAttribute("aria-describedby")!)!.textContent).toBe(CATALOG["v4.dig.quotaDayUsed"]!.replace("{time}", time));
   });
 
   it("Undo sends nothing; the server's 'nothing taken' is said; a dig of one point whose question its place would not write is offered again with its own question", async () => {

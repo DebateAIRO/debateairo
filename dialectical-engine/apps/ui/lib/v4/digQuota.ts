@@ -119,8 +119,8 @@ export function shareChangeText(before: number, after: number): string | null {
 /**
  * A dig's quote follows the number of paths it argues. Where the room read gives the dig's share for each path count
  * (`dig_share_by_paths`, entry i - 1 for i paths), every dig button reads its own count's entry: the person's picks as the
- * page shaped them (`draftPaths`, for the draft's own target), any other dig one path per pick that is not an open question,
- * a dig that names no pick one path (lib/v4/suggestions.ts digPathsOfTarget). Without that read (no share per count, an R22
+ * page shaped them (`draftPaths`, for the draft's own target), any other dig one path per pick, a dig that names no pick
+ * (a whole path, one open question) one path (lib/v4/suggestions.ts digPathsOfTarget). Without that read (no share per count, an R22
  * debate) or while new digs wait for a reset, the quota's own words stand.
  */
 export function quotaByPaths(input: Readonly<{

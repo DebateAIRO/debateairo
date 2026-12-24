@@ -950,6 +950,7 @@ apps/ui/components/v4/V4DeletePrivate.tsx
 apps/ui/components/v4/V4DeletionState.tsx
 apps/ui/components/v4/V4DigApart.tsx
 apps/ui/components/v4/V4DigBrief.tsx
+apps/ui/components/v4/V4DigCards.tsx
 apps/ui/components/v4/V4DigCheck.tsx
 apps/ui/components/v4/V4DigFailed.tsx
 apps/ui/components/v4/V4DigGaveBack.tsx
@@ -969,6 +970,7 @@ apps/ui/components/v4/V4KeepPrivateBox.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTabs.tsx
 apps/ui/components/v4/V4LevelTrail.tsx
+apps/ui/components/v4/V4LinkedCards.tsx
 apps/ui/components/v4/V4LiveShare.tsx
 apps/ui/components/v4/V4LoadingOutline.tsx
 apps/ui/components/v4/V4MainAnswer.tsx
@@ -1357,6 +1359,7 @@ apps/ui/lib/v4/digApart.ts
 apps/ui/lib/v4/digBrief.ts
 apps/ui/lib/v4/digBriefPlace.ts
 apps/ui/lib/v4/digBriefWide.ts
+apps/ui/lib/v4/digCardPlan.ts
 apps/ui/lib/v4/digCheck.ts
 apps/ui/lib/v4/digDock.ts
 apps/ui/lib/v4/digIndex.ts
@@ -1376,6 +1379,7 @@ apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts
 apps/ui/lib/v4/keptPage.ts
 apps/ui/lib/v4/knownMarks.ts
+apps/ui/lib/v4/linkedCards.ts
 apps/ui/lib/v4/liveLine.ts
 apps/ui/lib/v4/liveReading.ts
 apps/ui/lib/v4/liveTokenHeader.ts
@@ -1440,6 +1444,7 @@ apps/ui/lib/v4/useAskClarify.ts
 apps/ui/lib/v4/useBorrowed.ts
 apps/ui/lib/v4/useBrowserLayoutEffect.ts
 apps/ui/lib/v4/useCardTicks.ts
+apps/ui/lib/v4/useDigCards.ts
 apps/ui/lib/v4/useDigClickCheck.ts
 apps/ui/lib/v4/useDigProgress.ts
 apps/ui/lib/v4/useDigQueue.tsx
@@ -1448,6 +1453,7 @@ apps/ui/lib/v4/useDigsBelow.ts
 apps/ui/lib/v4/useFailedDigs.ts
 apps/ui/lib/v4/useFocusHandOff.ts
 apps/ui/lib/v4/useLeaveGuard.ts
+apps/ui/lib/v4/useLinkedCards.ts
 apps/ui/lib/v4/useLiveChanges.ts
 apps/ui/lib/v4/useMapKeys.ts
 apps/ui/lib/v4/useOncePersonActs.ts
