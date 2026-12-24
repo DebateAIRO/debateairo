@@ -13,7 +13,7 @@ const NAME = "0298_waiting_alarms.sql";
 const VERSION = "waiting-alarms-forward0298-v1";
 const MANIFEST_PATH = "lineage/waiting-alarms-forward0298.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0282_right_now_counts.sql";
+const PREVIOUS = "0293_waiting_run_cancel.sql";
 const TABLES = ["core.work_alarm", "core.work_alarm_notice"] as const;
 /** The functions the step creates, digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS = [
