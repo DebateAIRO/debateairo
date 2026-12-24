@@ -1056,6 +1056,38 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect((lane()!.startPaths as { paths: unknown[] }).paths).toHaveLength(5);
   });
 
+  it("while the plan is checked every path is unticked: that Start sends nothing", async () => {
+    const reads = heldReads();
+    await reloaded();
+    await press(startButton());
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    // The page's own read answers first, and the list is there again.
+    await reads.first(room());
+    for (const key of tickedKeys()) await toggle(key);
+    expect(tickedKeys()).toEqual([]);
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(onStepTwo()).toBe(true);
+  });
+
+  it("while the plan is checked an AI's words for linked paths land: that Start still goes, with the paths the person chose", async () => {
+    const reads = heldReads();
+    await reloaded(keptOf(writingPlan()));
+    await press(startButton());
+    await reads.first(room());
+    await click(document.querySelector<HTMLElement>('[data-pick-act="write"]')!);
+    expect(server.combines).toHaveLength(1);
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    await act(async () => { server.combines[0]!.answer({ source: "AI", title: "Cost and time", question: "What do the plants cost, and by when?", combine_ref: "cmb.sig" }); });
+    await settle();
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await reads.answers(room());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const sent = (lane()!.startPaths as { paths: Array<{ title: string }> }).paths;
+    expect(sent).toHaveLength(writingPlan().paths.length);
+    expect(sent.map((path) => path.title)).toContain("Cost and time");
+  });
+
   it("Start pressed after the room could not be read twice, and read at the press, sends the chosen paths", async () => {
     server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
     const paths = await reloaded();

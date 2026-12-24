@@ -57,7 +57,8 @@ import {
   usedUpLine, type MoneyLine
 } from "@/lib/v4/money";
 import {
-  PATH_PLAN_LIMITS, pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanOwnWords, pathPlanToWrite, type PathPlan
+  PATH_PLAN_LIMITS, pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanMembersKey, pathPlanOwnWords,
+  pathPlanToWrite, type PathPlan
 } from "@/lib/v4/pathPlan";
 import {
   boxChanged, boxDropped, boxLine, boxOf, boxOwnWords, boxPlace, boxRekey, boxRemove, boxTyped, type QuestionBox
@@ -504,6 +505,10 @@ function FreeNotice({ words }: Readonly<{ words: string }>) {
     </div>
   );
 }
+
+/** The ticked paths as the person chose them, for telling whether they changed them: words an AI writes for linked paths are no change. */
+const chosenPathsOf = (plan: PathPlan | null): string => JSON.stringify((plan?.paths ?? []).map((path) =>
+  [path.key, pathPlanMembersKey(path), ...(path.wording === "PERSON" ? [path.title, path.question] : [])]));
 
 export function V4AskClient({
   catalog,
@@ -1359,8 +1364,8 @@ function V4AskForm({
 
   // What a press is made of, as it was at the press and as it is now (planAtPress).
   const madeOf = [step, question, boxWords, goal, mode, carryOn] as const;
-  const madeOfNow = useRef<readonly unknown[]>(madeOf);
-  madeOfNow.current = madeOf;
+  const madeOfNow = useRef<Readonly<{ parts: readonly unknown[]; plan: PathPlan | null }>>({ parts: madeOf, plan });
+  madeOfNow.current = { parts: madeOf, plan };
   /**
    * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED, or not read yet on a page loaded on step 2),
    * a press first reads the room once more, with "Checking your plan…" on what was pressed and nothing waiting. A read that
@@ -1374,7 +1379,8 @@ function V4AskForm({
     setCheckingPlan(press);
     const fresh = await ask.refreshRoom().catch(() => null);
     setCheckingPlan(null);
-    if (madeOf.some((part, at) => part !== madeOfNow.current[at])) return null;
+    const now = madeOfNow.current;
+    if (madeOf.some((part, at) => part !== now.parts[at]) || (press === "start" && plan !== null && chosenPathsOf(plan) !== chosenPathsOf(now.plan))) return null;
     if (fresh === null) {
       setPlanUnknown(true);
       return null;
