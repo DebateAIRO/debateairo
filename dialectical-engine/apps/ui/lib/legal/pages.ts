@@ -159,7 +159,8 @@ export const LEGAL_BROWSER_STORAGE: readonly LegalInventoryItem[] = Object.freez
   { name: "debateai.support.offered.v1", kindKey: "legal.cookies.supportConversation.kind", purposeKey: "legal.cookies.supportOffered.purpose", lifeKey: "legal.cookies.supportConversation.life", recipientKey: "legal.cookies.recipient.browser" },
   { name: "debateai.phone-completion-draft.v1", kindKey: "legal.cookies.supportConversation.kind", purposeKey: "legal.cookies.phoneDraft.purpose", lifeKey: "legal.cookies.phoneDraft.life", recipientKey: "legal.cookies.recipient.browser" },
   { name: "debateai.exportPending", kindKey: "legal.cookies.languageOffer.kind", purposeKey: "legal.cookies.exportPending.purpose", lifeKey: "legal.cookies.exportPending.life", recipientKey: "legal.cookies.recipient.server" },
-  { name: "debateai.exportLinkOutcome", kindKey: "legal.cookies.languageOffer.kind", purposeKey: "legal.cookies.exportLinkOutcome.purpose", lifeKey: "legal.cookies.exportLinkOutcome.life", recipientKey: "legal.cookies.recipient.browser" }
+  { name: "debateai.exportLinkOutcome", kindKey: "legal.cookies.languageOffer.kind", purposeKey: "legal.cookies.exportLinkOutcome.purpose", lifeKey: "legal.cookies.exportLinkOutcome.life", recipientKey: "legal.cookies.recipient.browser" },
+  { name: "debateai.v4.kept", kindKey: "legal.cookies.languageOffer.kind", purposeKey: "legal.cookies.v4Kept.purpose", lifeKey: "legal.cookies.v4Kept.life", recipientKey: "legal.cookies.recipient.browser" }
 ]);
 
 /** All current stored items, cookies first, in the order /cookies and the storage card list them. */
@@ -228,6 +229,13 @@ export type ProviderRegisterEntry = Readonly<{
   /** The ISO date (YYYY-MM-DD) the row was last checked against the provider's terms, or null. */
   checkedOn: string | null;
 }>;
+
+/**
+ * The checks DeepInfra and OpenAI run when Anthropic's model gives no answer that can be used: of a finished debate's synthesis, of
+ * the text that would be public, and of a question before its debate starts (apps/api CHECK_BACKUP_AIS_CHOSEN). The check behind
+ * the Report button asks Anthropic's model alone.
+ */
+const BACKUP_CHECKS = Object.freeze<ProviderPurpose[]>(["synthesisCheck", "publicationCheck", "questionCheck"]);
 
 /** The fields a cloud model provider shares until its contract has been checked. */
 const UNCHECKED_CLOUD = Object.freeze({
@@ -349,8 +357,8 @@ export const DEEPINFRA_PROVIDER: ProviderRegisterEntry = Object.freeze({
   entity: "Deep Infra Inc.",
   // Privacy 3.12: its models are among the several companies' AIs that write the lists of what to look into when
   // the person presses Next, before a debate starts. Privacy 1.6: DeepSeek and GLM read the web pages a search found
-  // (apps/runner/src/web-step.ts, WEB_TOP_READER_MODEL_ORDER).
-  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, "suggestPaths", "readPages"]),
+  // (apps/runner/src/web-step.ts, WEB_TOP_READER_MODEL_ORDER). It is the first backup of the checks.
+  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, ...BACKUP_CHECKS, "suggestPaths", "readPages"]),
   purposesConfirmed: true,
   locationKey: "legal.providers.locationDeepInfra",
   retentionKey: "legal.providers.retentionDeepInfra",
@@ -471,7 +479,7 @@ export const NANOGPT_PROVIDER: ProviderRegisterEntry = Object.freeze({
  * requires; zero data retention is not switched on. It does not train on them (Services Agreement 4.2; data sharing is off in our
  * account). What OpenAI Ireland passes to other OpenAI companies rests on the EU standard contractual clauses or an adequacy
  * decision (the addendum, section 4.1). The contact is the address OpenAI's privacy policy for Europe and the addendum give.
- * The same jobs as the NanoGPT row it replaces. Listed when the API's declared targets reach OpenAI's address
+ * The same jobs as the NanoGPT row it replaces, and second backup of the checks. Listed when the API's declared targets reach OpenAI's address
  * (company `openai`).
  */
 export const OPENAI_PROVIDER: ProviderRegisterEntry = Object.freeze({
@@ -481,7 +489,7 @@ export const OPENAI_PROVIDER: ProviderRegisterEntry = Object.freeze({
   models: "GPT-6 Luna",
   entity: "OpenAI Ireland Ltd",
   homeCountryKey: "legal.providers.ireland",
-  purposes: NANOGPT_PROVIDER.purposes,
+  purposes: Object.freeze<ProviderPurpose[]>([...UNCHECKED_CLOUD.purposes, ...BACKUP_CHECKS, "suggestPaths", "readPages"]),
   purposesConfirmed: true,
   locationKey: "legal.providers.locationOpenAi",
   retentionKey: "legal.providers.retentionOpenAi",
@@ -655,7 +663,7 @@ export function providerRegister(companies: readonly string[] | null): readonly 
   const unchecked = named === null ? [] : [...named]
     .filter((company) => !REVIEWED_COMPANY_KEYS.has(company) && company !== PERPLEXITY_PROVIDER.key).sort()
     .map(uncheckedCompanyEntry);
-  // The checks (of a synthesis, of a debate's public text before it goes public, of a question and of a report) always
+  // The checks (of a synthesis, of a debate's public text before it goes public, of a question and of a report) first
   // call Claude Haiku 5.5 on Anthropic's API, the model and contract the support chat uses. When the Anthropic row is
   // not shown, the support chat's row names every check, so the Register still names their recipient. The same holds
   // for the two jobs before a debate starts that run on Claude Haiku 5.5, and for reading the web pages a search found.

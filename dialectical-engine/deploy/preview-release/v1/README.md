@@ -5256,16 +5256,13 @@ it needs that yes as well. Only two things in the list are about results alone: 
 new answer itself. The owner may leave these two open for such an upload, and only for such an upload, by name, in the
 same yes. They are then due before results are switched on: SV1 with `ENDGAME='on'` does not run without the owner's written
 yes, given after them.
-Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one
+Everything else is due before the upload either way: the other new pages in (c) (the ask screen, a debate of one
 company's AIs, a private copy), (d), (e), (f), (g) and (h). The lines in (f) came with other work, and people meet them with
 results off too. Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with
 results off as well.
 
 The points, each to be done first but for the exceptions above:
 
-- **(a) Change the privacy page's words, and have the owner approve them.** Its present sentence about when a question is
-  sent ("When you press Next, several AIs, …") becomes untrue with this upload: at Next one AI reads the question, and
-  several read it only when the person asks for the paths.
 - **(b) Try the five questions of the design's section 10 with real AIs** (`2026-12-22-end-game-design.md`, kept outside this
   repository). The owner orders this trial, because it costs money. No real AI has answered any of the new instructions.
 - **(c) Look at the new pages, the report and the PDF in a browser,** on a phone too, and in one right-to-left language

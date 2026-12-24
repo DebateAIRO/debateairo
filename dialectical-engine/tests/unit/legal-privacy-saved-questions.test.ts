@@ -13,11 +13,11 @@ import {
 import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine } from "../support/legalText.js";
 
 /**
- * What the Privacy Policy says happens when you press Next, and about the questions not started yet: several AIs, usually
- * from several companies, read the question to suggest what to look into, even if you never start, and those calls count in
- * the allowance (the calls that suggested a debate's paths are taken back out when it stops on our side and cannot be
+ * What the Privacy Policy says happens when you press Next, and about the questions not started yet: an AI checks the
+ * question and an AI suggests questions back; several AIs read it when the person asks for the paths; and those calls count in
+ * the allowance (the calls made before a debate started are taken back out when it stops on our side and cannot be
  * continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
- * Start, Delete or the account's closing; and the browser tab keeps the question's words only. Section 2 has a row for
+ * its debate starts, Delete or the account's closing; and the browser tab keeps the question's words and the boxes of digs not started, and, on the way to Google for a sign-in, what was about to be sent. Section 2 has a row for
  * it and a paragraph on Next, and section 7 has a row that names section 2's. English is pinned word for word; the
  * translations are checked by their structure, and the Register gives the two jobs before a debate starts to the
  * companies that do them.
@@ -25,20 +25,21 @@ import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine }
 
 const root = process.cwd();
 
-/** Section 2's paragraph on Next, its first four sentences, in English. */
+/** Section 2's paragraph on Next, all but its last three sentences, in English. */
 const NEXT_SENTENCE =
-  "When you press Next, several AIs, usually from several companies, read your question to suggest what to look into, even if you never start. These calls count in your allowance. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls that suggested its paths back out, together with the debate's own calls; a call that only asked you a clarifying question stays counted. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds the AIs' reading in memory for 10 minutes, so that pressing Next again with the same words asks no AI again.";
+  "When you press Next, an AI checks your question and an AI suggests a few questions back to you. When you ask for the paths, several AIs, usually from several companies, read your question and the answers to suggest what to look into; if you change your answers and ask for the paths again, they read them again. If you skip the questions, an AI suggests them and assumes the answers when you press Start. The calls that suggest questions, or suggest or join paths, count in your allowance, even if you never start. The calls that check your question and find its language count too, unless our check refuses the question. If the debate they were for stops because of a problem on our side and cannot be continued, we take the calls made before it started back out, together with the debate's own calls. Once our check of the question has passed, your account keeps the question and what you do before you start (the row \"Questions not started yet\" above), and our server also holds what the AIs answered in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.";
 
-/** The paragraph's last sentence: the tab keeps the words only. */
-const TAB_SENTENCE = "Your question's words are also kept in this browser tab until you close it; we cannot read them there.";
+/** The paragraph's last three sentences: what the tab keeps, and what it keeps on the way to Google for a sign-in. */
+const TAB_SENTENCE = "Your question's words, and what you see and write in a dig's box before you start it, are also kept in this browser tab until you close it or sign out; we cannot read them there.";
+const TRIP_SENTENCE = "If you go to Google to sign in again, what you were about to send is kept in this tab for that trip only. It can be used for at most 30 minutes, and is cleared when you are signed in again, when you cancel on our page, or when our site next opens in this tab after that time.";
 
 /** English: section 2's row. */
 const SAVED_ROW =
-  "| **Questions not started yet** | When you press Next, agree that the AIs may read your question and our check of it passes, your account keeps the question and everything you do with it before you start, updated as you go: the paths the AIs suggested, the clarifying questions and your answers to them, the paths you combine, split, rewrite, add or remove, how many paths you want looked into, Quick look or Thorough, and whether the AIs may carry on to the report. It is stored encrypted under keys specific to your account and to that question. The ask page lists them under \"Not started yet\": you can pick one up where you left it, which asks no AI and uses none of your allowance, or delete it. We keep up to 20; while 20 are kept, a new one is not kept until you delete one. When something you write there reads like the words of a person in crisis, that change is not kept | You, and the AIs that read your question when you press Next |";
+  "| **Questions not started yet** | When you press Next, agree that the AIs may read your question and our check of it passes, your account keeps the question and everything you do with it before you start, updated as you go: the clarifying questions, your answers to them and the ones we assumed for you, and, when those questions include what the answer should give you, an AI's short note of what it must contain and its mark on a question where acting on a wrong answer could harm your health, legal position or money, the paths the AIs suggested, the paths you combine, split, rewrite, add or remove, how many paths you want looked into, Quick look or Thorough, and whether the AIs may carry on to the report. It is stored encrypted under keys specific to your account and to that question. The ask page lists them under \"Not started yet\": you can pick one up where you left it, which asks no AI and uses none of your allowance, or delete it. We keep up to 20; while 20 are kept, a new one is not kept until you delete one. While a debate you started waits for its turn, its question stays kept and counts among the 20; if you cancel the debate, the question comes back to the list. When something you write there reads like the words of a person in crisis, that change is not kept | You, and the AIs that read your question before you start |";
 
 /** English: section 7's row. */
 const SAVED_RETENTION_ROW =
-  "| Questions not started yet | No time limit: until you press Start, delete it on the ask page or close your account | At Start the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
+  "| Questions not started yet | No time limit: until its debate starts, or you delete it on the ask page or close your account | When its debate starts, the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or its debate starts, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
 
 /**
  * The paragraph's first two sentences in each language, joined by the language's gap, by sha256: they were approved
@@ -51,7 +52,7 @@ const FIRST_TWO_SENTENCES: Readonly<Record<string, string>> = {
   da: "4844da96b93ab764a0781af223f0a7d97f888488a9f5c1ade10829efd36cf21e",
   de: "3c6a9be9ddf7c93cadff0637c2b32384d651075d76f5344675bc1f05c9dfb379",
   el: "ceef101582ecc0d8a293f8e3565f7e3bc9640c4f323419187af3a45a1f03e8cd",
-  en: "2c0709f0bd5c70ed418c540b08ea8fc341388afde0334687cdc44bae9817a823",
+  en: "a69c055c83170e99ef6a09f94a9f65a77df765ebcb4e6e12bfc32afb2357b104",
   es: "670c0e6a0a54c1b249aaa3ba2faf86a760a40729241e4661d4ea3b0db5cad67c",
   et: "808eda24950f8463d447a89937da29d2896828a7c177231e4a54134d043442c8",
   fi: "92a6fd85f57f11571e37f000f17292259e84fbaab8635a27de34cfcb2248250b",
@@ -202,22 +203,22 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     for (const code of left) expect(fromEnglishSinceLaunch(code), code).toBe(true);
   });
 
-  it("English says the three approved rules: the tab keeps the words only, up to 20 questions, a key for each", () => {
+  it("English says the three approved rules: the tab keeps the words and the dig boxes only, up to 20 questions, a key for each", () => {
     const text = legalText("PRIVACY", "en");
     const next = legalLines("PRIVACY", "en");
     const row = savedRow(next, "en");
     const kept = savedRetentionRow(next, "en");
     expect(row).toBe(SAVED_ROW);
     expect(kept).toBe(SAVED_RETENTION_ROW);
-    expect(nextParagraph(next, "en")).toBe(`${NEXT_SENTENCE} ${TAB_SENTENCE}`);
-    // The browser tab keeps the words only.
+    expect(nextParagraph(next, "en")).toBe(`${NEXT_SENTENCE} ${TAB_SENTENCE} ${TRIP_SENTENCE}`);
+    // The browser tab keeps the words and the dig boxes only.
     expect(text).not.toMatch(/site update/u);
     // Up to 20, and nothing goes without you.
     expect(row).toContain("We keep up to 20");
     expect(text).not.toMatch(/\bsixth\b|\bthe oldest\b/iu);
     // A key of its own for each question, destroyed at Delete and at Start.
     expect(row).toContain("It is stored encrypted under keys specific to your account and to that question.");
-    expect(cells(kept)[2]).toContain("When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted.");
+    expect(cells(kept)[2]).toContain("When you delete it, or its debate starts, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted.");
     for (const line of [row, kept]) {
       expect(line).not.toContain("Deleted when you delete it.");
       expect(line).not.toContain("under a key specific to your account");
@@ -243,20 +244,19 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
 
     // The paragraph on Next: as many sentences as the English, the first two unchanged since they were approved.
     const said = sentencesOf(nextParagraph(next, code));
-    expect(said, `${code}: the paragraph's sentences`).toHaveLength(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE}`).length);
+    expect(said, `${code}: the paragraph's sentences`).toHaveLength(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE} ${TRIP_SENTENCE}`).length);
     expect(said.join(gap), `${code}: one gap between the sentences`).toBe(nextParagraph(next, code));
     expect(sha256Of(`${said[0]!}${gap}${said[1]!}`), `${code}: the first two sentences, unchanged`).toBe(FIRST_TWO_SENTENCES[code]);
-    // The third sentence is on a debate we could not continue; the fourth names the 10 minutes and section 2's row; the
-    // tab sentence is last.
-    expect(said[3], `${code}: the fourth sentence names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
-    expect(said[3], `${code}: the fourth sentence names section 2's row`).toContain(category[0]!.slice(2, -2));
-    expect(said[4], `${code}: the last sentence is the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
+    // The fourth sentence from the end names the 10 minutes and section 2's row; the three about the tab are last.
+    expect(said.at(-4), `${code}: the fourth sentence from the end names the 10 minutes`).toMatch(/(^|\D)10(\D|$)/u);
+    expect(said.at(-4), `${code}: the fourth sentence from the end names section 2's row`).toContain(category[0]!.slice(2, -2));
+    for (const last of said.slice(-3)) expect(last, `${code}: the last three sentences are the tab's, not the account's`).not.toContain(category[0]!.slice(2, -2));
     expect(text, `${code}: no line says "after a site update"`).not.toContain(SITE_UPDATE_CLAUSE[code]!);
 
     if (code !== "en") {
       expect(row, `${code}: section 2's row is translated`).not.toBe(SAVED_ROW);
       expect(kept, `${code}: section 7's row is translated`).not.toBe(SAVED_RETENTION_ROW);
-      expect(said.slice(2).join(gap), `${code}: the sentences after the first two are translated`).not.toBe(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE}`).slice(2).join(" "));
+      expect(said.slice(2).join(gap), `${code}: the sentences after the first two are translated`).not.toBe(sentencesOf(`${NEXT_SENTENCE} ${TAB_SENTENCE} ${TRIP_SENTENCE}`).slice(2).join(" "));
     }
   });
 });
@@ -270,7 +270,7 @@ describe("the Register names the two jobs before a debate starts", () => {
   it("DeepInfra suggests what to look into; Anthropic does both; the support row names both when Anthropic's is not shown", () => {
     // Privacy 1.6: DeepInfra's and Anthropic's models also read the web pages a search found, and so the support row
     // names that job when Anthropic's is not shown.
-    expect(DEEPINFRA_PROVIDER.purposes).toEqual(["arguments", "judging", "story", "suggestPaths", "readPages"]);
+    expect(DEEPINFRA_PROVIDER.purposes).toEqual(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "suggestPaths", "readPages"]);
     expect(ANTHROPIC_PREVIEW_PROVIDER.purposes).toEqual(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages"]);
     expect(SUPPORT_PROVIDER.purposes).toEqual(["support"]);
     expect(providerRegister(["deepinfra"]).at(-1)?.purposes).toEqual(["synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages", "support"]);
