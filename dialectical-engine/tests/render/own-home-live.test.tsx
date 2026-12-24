@@ -24,7 +24,8 @@ import { announceSessionChange } from "../../apps/ui/components/support/sessionC
 import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
 import { HOME_INDEX_ROWS, homeIndexMark, homeSessionMark } from "../../apps/ui/lib/v4/homeList.js";
-import { SESSION_AGAIN_MS, SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/usePageSession.js";
+import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
+import { SESSION_AGAIN_MS } from "../../apps/ui/lib/v4/usePageSession.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const FERRY = "Should our town build a second ferry pier?";

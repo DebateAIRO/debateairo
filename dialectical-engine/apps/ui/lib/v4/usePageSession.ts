@@ -8,6 +8,7 @@ import { heldSessionCookie } from "../contractClient.js";
 import { dropAllDigs, type DigTypedWords } from "./digUndo.js";
 import { liveLine } from "./liveLine.js";
 import { resetPublicDigs } from "./publicDig.js";
+import { SESSION_ANSWER_LATE_MS } from "./sessionDoubt.js";
 import { wordsLostTo } from "./wordsInBoxes.js";
 
 /*
@@ -29,8 +30,6 @@ export type PageSession = Readonly<{
   doubt: boolean;
 }>;
 
-/** An answer to "whose session is this?" that takes longer than this leaves the page in doubt: most answers are in long before. */
-export const SESSION_ANSWER_LATE_MS = 1_000;
 /** In doubt the session is asked for again after this long, then after twice as long each time, */
 export const SESSION_AGAIN_MS = 5_000;
 /** up to this. */

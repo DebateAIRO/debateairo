@@ -14,7 +14,7 @@ import { ownWords } from "@/lib/v4/ownWords";
 import { dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "@/lib/v4/runDock";
 import { clockText } from "@/lib/v4/stateWords";
 import { liveLine } from "@/lib/v4/liveLine";
-import { SESSION_ANSWER_LATE_MS } from "@/lib/v4/usePageSession";
+import { SESSION_ANSWER_LATE_MS } from "@/lib/v4/sessionDoubt";
 import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { V4RunMeter } from "./V4RunMeter";

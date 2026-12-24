@@ -15,7 +15,7 @@ import { ContractHttpError, type RunProjection } from "@debateai/contract";
 import { V4RunDock } from "../../apps/ui/components/v4/V4RunDock.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
-import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/usePageSession.js";
+import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
 
 const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;

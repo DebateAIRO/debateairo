@@ -42,7 +42,8 @@ vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<
 import { V4AllMaps } from "../../apps/ui/components/v4/V4AllMaps.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, RETURN_LONGEST_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
-import { SESSION_AGAIN_MS, SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/usePageSession.js";
+import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
+import { SESSION_AGAIN_MS } from "../../apps/ui/lib/v4/usePageSession.js";
 import { useOwnListNews } from "../../apps/ui/lib/v4/useOwnListNews.js";
 import { READ_AGAIN_LONGEST_MS, READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
 

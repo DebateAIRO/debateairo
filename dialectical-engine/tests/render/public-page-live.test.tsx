@@ -56,7 +56,7 @@ import { addDig, addRefusedDig, DIG_UNDO_MS, readDigUndo, resetDigUndo } from ".
 import { resetKeptPages } from "../../apps/ui/lib/v4/keptPage.js";
 import { publicDigRound, rememberPublicDig, resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import * as readingPlace from "../../apps/ui/lib/v4/readingPlace.js";
-import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/usePageSession.js";
+import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
 import { STILL_HERE_MS } from "../../apps/ui/lib/v4/useOncePersonActs.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
