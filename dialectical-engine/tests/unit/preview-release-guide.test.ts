@@ -4201,7 +4201,7 @@ describe('the end game in the guide: the way back, what people and the team see'
       e: ['Check which release is live that day.', 'The way-back proof (`tests/unit/way-back-end-game.test.ts`) holds for release r49 (`78fcd1745`), the live one on 24 December 2026',
         'Other tests name `835a6d892`: that is a later state of the shared branch, which was never live.', 'the proof is made again for that one first'],
       f: ['Lines still in English may go up; have the owner read the Romanian lines.', 'The owner decided so on 24 December 2026',
-        'the privacy page (`apps/ui/legal/<language>/privacy-policy.md`), five places'],
+        'the privacy page (`apps/ui/legal/<language>/privacy-policy.md`), seven places'],
       g: ['the operator follows them if the site goes back:', '`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'its count may not reach 0 for weeks',
         'only the debate\'s person ends the pause, by pressing Continue', 'A new month alone does not end it, and neither does the forced stop of a release that retires.',
         'What to do then is the owner\'s decision: ask before going back.', 'A failed or paused debate of the new kind, or of one company\'s AIs, must NOT be continued while the release before serves,',

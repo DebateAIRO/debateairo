@@ -1,15 +1,17 @@
 import { readFileSync, readdirSync } from "node:fs";
+import { inItsOwnLanguage } from "./english-places.js";
 
 /**
  * The legal-page sentence set (#158, 2026-10-13): every sentence of six to thirty words of the site's translated
  * Terms and Privacy pages, in 35 locales (17,833 sentences when #158 was written). Used to tune the question checks.
+ * The approved English places that still stand in the translated pages are left out (ENGLISH_PLACES).
  */
 export function legalSentences(locale: string): string[] {
   const files = locale === "en"
     ? ["../../apps/ui/lib/termsOfService.ts", "../../apps/ui/lib/privacyPolicy.ts"]
     : [`../../apps/ui/lib/legal/${locale}/termsOfService.ts`, `../../apps/ui/lib/legal/${locale}/privacyPolicy.ts`];
   return files.flatMap((file) => [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/text: "((?:[^"\\]|\\.)*)"/gu)]
-    .map((match) => JSON.parse(`"${match[1]!}"`) as string)
+    .map((match) => inItsOwnLanguage(locale, JSON.parse(`"${match[1]!}"`) as string))
     .filter((text) => !text.startsWith("[")))
     .flatMap((paragraph) => paragraph.split(/(?<=[.!?;:])\s+/u))
     .filter((sentence) => { const words = sentence.split(/\s+/u).length; return words >= 6 && words <= 30; });

@@ -5339,9 +5339,11 @@ The points, each to be done first but for the exceptions above:
   - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
   - what a dig on a public debate uses, and that in one case there may be no check: `v4.public.dig.terms`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`;
-  - the privacy page (`apps/ui/legal/<language>/privacy-policy.md`), five places: in section 2 the row on questions not started
+  - the privacy page (`apps/ui/legal/<language>/privacy-policy.md`), seven places: in section 2 the row on questions not started
     yet (who reads them), the row on AI calls (which calls before a debate count), and in the paragraph on Next its first two
     sentences and its ten minutes in memory; in section 5, what the check before a debate is sent;
+    in section 5 again and in section 8 ("The publication check"), that a dig with nothing typed and no web page read may go
+    unchecked;
   - the terms page (`apps/ui/legal/<language>/terms-of-service.md`), one sentence: in section 9, under "The check before anything
     goes public", "In one case there may be no check: …".
 

@@ -10,7 +10,7 @@ import {
   providerRegister,
   SUPPORT_PROVIDER
 } from "../../apps/ui/lib/legal/pages.js";
-import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, whatTheCheckReads } from "../support/legalText.js";
+import { APPROVED_EN, approvedPlaces, cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, type ApprovedPlaces } from "../support/legalText.js";
 
 /**
  * What the Privacy Policy says happens when you press Next, and about the questions not started yet: one AI reads the
@@ -40,28 +40,44 @@ const SAVED_ROW =
 const SAVED_RETENTION_ROW =
   "| Questions not started yet | No time limit: until you press Start, delete it on the ask page or close your account | At Start the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
 
-/**
- * What the page says about who reads a question before it starts, as the owner approved it in English and Romanian on
- * 24 December 2026: on Next and the paths (the last two also name joining paths and adding one of your own), and in
- * section 5 what the check that decides whether a debate may start is sent. The other 33 languages show the approved
- * English in these places until they are translated: a true English line rather than an untrue translated one. Everything around them stays in the page's language.
- */
-type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate" | "whatTheCheckReads", string>>;
-const APPROVED_EN: ApprovedPlaces = {
-  firstTwoSentences: "When you press Next, one AI reads your question to ask what you mean. When you ask for the paths, several AIs, usually from several companies, read your question and your answers to suggest what to look into, even if you never start.",
-  tenMinutes: "and our server also holds the AIs' reading in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.",
-  whoReads: "You, and the AIs that read your question when you press Next, when you ask for the paths, and when you join paths or add one of your own",
-  callsBeforeADebate: "(when you press Next, when you ask for the paths, when you join paths or add one of your own, and when you have a report written on a public debate)",
-  whatTheCheckReads: whatTheCheckReads("en")
+/** Each language's old bracket, in both places: such a dig was said never to be checked. No page may say it now. */
+const DIG_NEVER_CHECKED: Readonly<Record<string, string>> = {
+  ar: "(باستثناء تعمّق لم يُكتب فيه شيء ولم تُقرأ فيه أي صفحة ويب)",
+  bg: "(освен задълбочаване, в което не е въведено нищо и не е прочетена нито една уеб страница)",
+  cs: "(kromě ponoření se do debaty, při kterém nebylo nic napsáno a nebyla přečtena žádná webová stránka)",
+  da: "(undtagen en dybdegående undersøgelse, hvor intet blev skrevet, og ingen webside blev læst)",
+  de: "(außer einer Vertiefung, in der nichts eingegeben und keine Webseite gelesen wurde)",
+  el: "(εκτός από μια εμβάθυνση στην οποία δεν πληκτρολογήθηκε τίποτα και δεν διαβάστηκε καμία ιστοσελίδα)",
+  en: "(except a dig in which nothing was typed and no web page was read)",
+  es: "(salvo una profundización en la que no se escribió nada y no se leyó ninguna página web)",
+  et: "(välja arvatud süvenemine, milles midagi ei kirjutatud ja ühtegi veebilehte ei loetud)",
+  fi: "(paitsi perehtymistä, johon ei kirjoitettu mitään ja jossa ei luettu yhtään verkkosivua)",
+  fr: "(sauf un approfondissement dans lequel rien n’a été saisi et aucune page web n’a été lue)",
+  ga: "(seachas tochailt nár clóscríobhadh aon ní inti agus nár léadh aon leathanach gréasáin inti)",
+  he: "(למעט התעמקות שבה לא הוקלד דבר ולא נקרא אף דף אינטרנט)",
+  hi: "(उस खंगाल को छोड़कर जिसमें कुछ भी टाइप नहीं किया गया और कोई वेब पेज नहीं पढ़ा गया)",
+  hr: "(osim istraživanja u kojem ništa nije upisano i nije pročitana nijedna web-stranica)",
+  hu: "(kivéve az olyan vizsgálatot, amelybe semmit sem írtak be, és amely egyetlen weboldalt sem olvasott)",
+  id: "(kecuali penelusuran yang di dalamnya tidak ada yang diketik dan tidak ada halaman web yang dibaca)",
+  it: "(tranne un approfondimento in cui non è stato scritto nulla e non è stata letta alcuna pagina web)",
+  ja: "（何も入力されず、ウェブページも読まれなかった調査を除きます）",
+  ko: "(아무것도 입력되지 않고 웹페이지도 읽지 않은 깊이 살펴보기는 제외합니다)",
+  lt: "(išskyrus gilinimąsi, kuriame nieko neįvesta ir neperskaityta jokio žiniatinklio puslapio)",
+  lv: "(izņemot izpēti, kurā nekas netika ierakstīts un netika lasīta neviena tīmekļa lapa)",
+  mt: "(ħlief esplorazzjoni li fiha ma nkiteb xejn u ma nqrat l-ebda paġna tal-web)",
+  nl: "(behalve een uitdieping waarin niets werd getypt en geen webpagina werd gelezen)",
+  pl: "(z wyjątkiem zagłębienia się w debatę, w którym nic nie zostało wpisane i nie przeczytano żadnej strony internetowej)",
+  pt: "(exceto uma exploração em que nada foi escrito e nenhuma página web foi lida)",
+  ro: "(cu excepția unei aprofundări în care nu s-a scris nimic și nu s-a citit nicio pagină web)",
+  ru: "(кроме изучения, в котором ничего не было введено и не была прочитана ни одна веб-страница)",
+  sk: "(okrem preskúmania, v ktorom sa nič nenapísalo a neprečítala sa žiadna webová stránka)",
+  sl: "(razen raziskovanja, v katerem ni bilo nič vneseno in ni bila prebrana nobena spletna stran)",
+  sv: "(utom en fördjupning där inget skrevs och ingen webbsida lästes)",
+  tr: "(hiçbir şeyin yazılmadığı ve hiçbir web sayfasının okunmadığı bir inceleme hariç)",
+  uk: "(крім дослідження, у якому нічого не було введено й не було прочитано жодної веб-сторінки)",
+  vi: "(trừ một lượt tìm hiểu mà trong đó không có gì được nhập và không có trang web nào được đọc)",
+  zh: "（未输入任何内容且未读取任何网页的深入查看除外）",
 };
-const APPROVED_RO: ApprovedPlaces = {
-  firstTwoSentences: "Când apăsați „Mai departe”, o IA vă citește întrebarea ca să vă întrebe la ce vă referiți. Când cereți căile, mai multe IA, de obicei de la mai multe companii, vă citesc întrebarea și răspunsurile pentru a sugera ce merită cercetat, chiar dacă nu porniți niciodată dezbaterea.",
-  tenMinutes: "iar serverul nostru păstrează și citirea făcută de IA în memorie timp de 10 minute, astfel încât, dacă cereți din nou cu aceleași cuvinte și aceleași răspunsuri, nu mai este întrebată nicio IA.",
-  whoReads: "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe”, când cereți căile și când combinați căi sau adăugați propria cale",
-  callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile, când combinați căi sau adăugați propria cale și când cereți scrierea unui raport despre o dezbatere publică)",
-  whatTheCheckReads: whatTheCheckReads("ro")
-};
-const approvedPlaces = (code: string): ApprovedPlaces => (code === "ro" ? APPROVED_RO : APPROVED_EN);
 
 /** Each language's words for "after a site update": the tab sentence once said them, and no line may say them now. */
 const SITE_UPDATE_CLAUSE: Readonly<Record<string, string>> = {
@@ -247,6 +263,17 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
       "(când apăsați „Mai departe”, când cereți căile și când cereți scrierea unui raport despre o dezbatere publică)"
     ];
     for (const { code } of LOCALES) for (const words of before) expect(legalText("PRIVACY", code), code).not.toContain(words);
+  });
+
+  it.each(LOCALES.map(({ code }) => [code]))("%s: a dig with nothing typed and no web page read may go unchecked, in both places that name the check, and nowhere is it said never to be checked", (code) => {
+    expect(Object.keys(DIG_NEVER_CHECKED).sort()).toEqual(LOCALES.map((locale) => locale.code).sort());
+    const lines = legalLines("PRIVACY", code);
+    const words = approvedPlaces(code).digMayGoUnchecked;
+    const holding = lines.filter((line) => line.includes(words));
+    expect(legalText("PRIVACY", code).split(words), `${code}: twice on the page`).toHaveLength(3);
+    expect(holding, `${code}: in two paragraphs`).toHaveLength(2);
+    expect(holding[0], `${code}: first where section 5 says what is sent`).toBe(whatIsSent(lines, code));
+    expect(legalText("PRIVACY", code), code).not.toContain(DIG_NEVER_CHECKED[code]!);
   });
 
   it("no page says any more that the check before a debate starts is sent the question alone", () => {
