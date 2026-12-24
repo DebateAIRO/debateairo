@@ -18,7 +18,7 @@
 -- the one before. An email whose sender stopped in between may or may not have gone out: it is never sent again.
 --
 -- Nothing here changes, starts or ends anything that waits. No question, no person, no account: a kind, counts, moments and the id of the
--- debate that had waited longest. A closed spell goes after 90 days, as the team alarms' rows (0258) do.
+-- debate that had waited longest. A closed spell goes after 90 days, as the team alarms' rows (0258) do, at the next look of any kind.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
@@ -102,6 +102,9 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='WORK_ALARM_INPUT_INVALID';
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('core:work-alarm:' || p_kind, 0));
+  -- Whatever waits, and of every kind: a kind that nobody looks at any more keeps nothing either. Looks at two kinds never wait for each other.
+  DELETE FROM core.work_alarm AS old WHERE old.spell_id IN (SELECT gone.spell_id FROM core.work_alarm AS gone
+    WHERE gone.closed_at <= p_at - interval '90 days' FOR UPDATE SKIP LOCKED);
   IF EXISTS (SELECT 1 FROM core.work_alarm AS seen WHERE seen.kind = p_kind AND seen.looked_at > p_at) THEN
     RETURN pg_catalog.jsonb_build_object('spell_id', NULL, 'raised', NULL, 'closed', false);
   END IF;
@@ -144,7 +147,6 @@ BEGIN
     IF p_at - p_oldest < p_first THEN
       RETURN pg_catalog.jsonb_build_object('spell_id', v_closed, 'raised', NULL, 'closed', v_closed IS NOT NULL);
     END IF;
-    DELETE FROM core.work_alarm AS old WHERE old.closed_at < p_at - interval '90 days';
     UPDATE core.work_alarm AS spell SET opened_at = p_at, run_id = p_run WHERE spell.spell_id = v_spell.spell_id;
   END IF;
 

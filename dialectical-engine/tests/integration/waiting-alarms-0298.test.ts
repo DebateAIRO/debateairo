@@ -120,16 +120,16 @@ describe("a line that waits too long", () => {
     expect(await rows.claim("DELETE_NOT_FINISHED", at(12))).toMatchObject({ level: "TEN_MINUTES" });
   });
 
-  it("removes a closed spell after 90 days, when the next one opens", async () => {
-    await minutes(0, 12, () => [1, 0], false);
-    await minutes(13, 30, () => [0, 0], false);
-    const old = "UPDATE core.work_alarm SET closed_at = $1::timestamptz";
-    await database.pool.query(old, [new Date(at(40).getTime() - 89 * 86_400_000)]);
-    await look(40, 1, 30);
-    expect(await spells()).toHaveLength(2);
-    await database.pool.query(`${old}, looked_at = $1::timestamptz`, [new Date(at(80).getTime() - 91 * 86_400_000)]);
-    await look(80, 1, 70);
+  it("keeps a closed spell and its emails 90 days, and then the next look removes them, also when nothing waits", async () => {
+    await minutes(0, 12, () => [1, 0], true);
+    await minutes(13, 30, () => [0, 0], true);
+    await database.pool.query("UPDATE core.work_alarm SET closed_at = $1::timestamptz, looked_at = $1::timestamptz", [new Date(at(41).getTime() - 90 * 86_400_000)]);
+    await look(40, 0, 0);
     expect(await spells()).toHaveLength(1);
+    // One minute later it is 90 days: another kind's look, and nothing waits.
+    await look(41, 0, 0, "PUBLISH_WAITING");
+    expect(await spells()).toEqual([]);
+    expect(await notices()).toEqual([]);
   });
 });
 

@@ -5788,7 +5788,7 @@ waited an hour, once a day while it lasts, and once that it is over if an email 
 - `core.work_alarm`, new: one row per spell, a stretch of time in which something of one `kind` waited too long. At most one spell of a kind
   is open. The row begins at the first look that finds something, so that the all clear can say when the line began and the most that waited
   at once; if the line empties before anything waited long enough, the row goes and nothing is said. An open spell closes once nothing at all
-  has waited for the quiet time its caller names, so a line that empties for a minute and fills again is one spell. Kept 90 days after it closes (0258's time for the team alarms); the next spell to open removes older ones.
+  has waited for the quiet time its caller names, so a line that empties for a minute and fills again is one spell. Kept 90 days after it closes (0258's time for the team alarms); the next look, of any kind, removes older ones.
 - `core.work_alarm_notice`, new: what was raised in a spell (`TEN_MINUTES`, `ONE_HOUR` and `ALL_CLEAR` at most once, `DAILY` once a round) and
   what became of its email. No question, person or account in either table: a kind, counts, moments and the id of the debate that had waited
   longest.
