@@ -1842,7 +1842,7 @@ export type PublishWaitCancelled = z.infer<typeof PublishWaitCancelledSchema>;
  * that may be published any more, or the AIs that check it answered again and again and never with an answer that could be used (NOT_CHECKED).
  */
 export const PublishRequestEndReasonSchema = z.enum(["REFUSED", "TEAM_REFUSED", "ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED",
-  "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED", "REMOVED", "DELETED", "NOT_ALLOWED", "NOT_CHECKED"]);
+  "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED", "REMOVED", "DELETED", "NOT_ALLOWED", "NOT_CHECKED"]);
 export type PublishRequestEndReason = z.infer<typeof PublishRequestEndReasonSchema>;
 /**
  * GET /v1/runs/{id}/publish-request, to the debate's owner alone: where their latest Make public stands. The press is kept by the site and

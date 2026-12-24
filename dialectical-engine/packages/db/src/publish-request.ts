@@ -16,7 +16,7 @@ type Executor = Pick<Pool, "query"> | PoolClient;
 /** How far a request is. WAITING_FOR_SITE: the site itself keeps failing, and no AI is missing. PREPARING_VERSION, NEEDS_ANSWER and KEPT_PRIVATE belong to a cleaned version the person is asked about; nothing writes them yet. */
 export type PublishRequestStage = "CHECKING" | "WAITING_FOR_AIS" | "WAITING_FOR_SITE" | "PREPARING_VERSION" | "NEEDS_ANSWER" | "NEEDS_TEAM" | "WITH_TEAM" | "PUBLIC"
   | "KEPT_PRIVATE" | "STOPPED" | "ENDED";
-export type PublishRequestReason = "REFUSED" | "TEAM_REFUSED" | "ANSWER_CHANGED" | "PEN_NAME_CHANGED" | "PASSKEY_REMOVED" | "ACCOUNT_RECOVERED"
+export type PublishRequestReason = "REFUSED" | "TEAM_REFUSED" | "ANSWER_CHANGED" | "PEN_NAME_CHANGED" | "PASSKEY_REMOVED" | "PASSWORD_RESET" | "ACCOUNT_RECOVERED"
   | "ACCOUNT_CLOSING" | "ACCOUNT_LOCKED" | "REMOVED" | "DELETED" | "NOT_ALLOWED" | "NOT_CHECKED";
 /** The debate's latest request as its owner's page reads it. `next_try_at`: only while it waits for the AIs and nobody tries it now. */
 export type PublishRequestRead = Readonly<{

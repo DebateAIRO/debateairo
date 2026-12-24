@@ -357,8 +357,7 @@ describe("what the press led to", () => {
       expect(scene.readCount).toBeGreaterThan(before + 1);
       const open = dialog()!;
       expect(flat(open.querySelector("h2"))).toBe(CATALOG["v4.makePublic.notPublishedTitle"]);
-      // The sentence of a refused request goes on to ask for a reload: that part is left out.
-      expect(flat(open)).toContain(key === "notAccepted" ? "The request to publish was not accepted, so nothing was published." : CATALOG[`v4.makePublic.${key}`]);
+      expect(flat(open)).toContain(key === "notAccepted" ? "Your press did not reach us properly, so nothing was published. Press Make public again." : CATALOG[`v4.makePublic.${key}`]);
       expect(flat(open)).not.toMatch(/reload/iu);
       expect(open.querySelector("[data-private-now]")!.getAttribute("data-private-now")).toBe("PRIVATE");
       expect(flat(open)).toContain(CATALOG["v4.makePublic.stillPrivate"]);
@@ -395,7 +394,7 @@ describe("what the press led to", () => {
     expect(place()!.querySelector("[data-public-stage='PUBLIC']")).not.toBeNull();
     expect(madeSaid()).toBe(CATALOG["v4.makePublic.published"]);
     expect(page().textContent).not.toContain(CATALOG["v4.makePublic.stillPrivate"]);
-    expect(page().textContent).not.toContain(CATALOG["v4.makePublic.notAccepted"]);
+    expect(page().textContent).not.toContain(CATALOG["v4.publishRequest.notAccepted"]);
   });
 
   it("a refusal: its statement of reasons in the dialog, kept by the page; Close puts focus in the mark's place and 'Why' shows it again", async () => {

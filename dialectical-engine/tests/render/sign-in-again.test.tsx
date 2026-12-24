@@ -489,7 +489,7 @@ describe("Make public", () => {
       await press("[data-make-public-press]");
       await prove();
       expect(words()).toContain(TITLE);
-      expect(document.body.textContent).not.toContain(C["v4.makePublic.notAccepted"]);
+      expect(document.body.textContent).not.toContain(C["v4.publishRequest.notAccepted"]);
       await signsIn("OWNER");
       expect(document.querySelector("[data-make-public-step=CONFIRM]")).not.toBeNull();
       await prove();
