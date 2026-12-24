@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { PublicDebateSchema, type PublicDebate } from "../../packages/contract/src/index.js";
+import { PublicCardPlaceSchema, PublicDebateSchema, type PublicDebate } from "../../packages/contract/src/index.js";
 import { assertFramedPrompt, buildFramedPrompt } from "../../packages/providers/src/prompt-frame.js";
 import cases from "../../acceptance/fixtures/hs-s02-cases.json" with { type: "json" };
 import type { PublicationCheckRecord, PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
@@ -158,15 +158,17 @@ describe("R2", () => {
   // Task 13: an end game staff corrected, on the page and on each report: its two corrected texts, both judged with the arguments, and no
   // other text: 173 → 177, 115 → 119. A public path's settled lines, judged with its answer so far: 177 → 178, 119 → 120.
   // (The older result, on the page and on each report, was 9 more string leaves each until it left the contract: 196 → 178, 138 → 120.)
-  it("covers the schema with 120 checked paths and 57 excluded strings", async () => {
+  it("covers the schema with 120 checked paths and 59 excluded strings", async () => {
     const m = await import("../../apps/api/src/publication-check/material.js");
     expect(m.CHECKED_TEXT_PATHS).toEqual(paths.map(([path, kind]) => ({ path, kind })));
     const leaves = walk(PublicDebateSchema).filter(l => l.type === "string");
     // What a dig gave back added eleven: what moved, a contribution's three, what is open now (five, two of them places) and the cards
-    // a dig took (two references).
-    expect(leaves).toHaveLength(178);
-    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(57);
+    // a dig took (two references). Linked cards added two lists of places: the cards being dug, and the cards one dig put together.
+    expect(leaves).toHaveLength(180);
+    expect(leaves.filter(l => m.isExcludedTextPath(l.path, l.type))).toHaveLength(59);
     expect(m.isExcludedTextPath("contributions[].dig_paths[].checked[].extract_id", "string")).toBe(true);
+    // Out of the check because each is one of the page's own places, by its shape: no words fit there.
+    for (const words of ["Ana Pop, 12 Rose Street", "w ", "added:w"]) expect(PublicCardPlaceSchema.safeParse(words).success, words).toBe(false);
     for (const leaf of walk(PublicDebateSchema)) {
       const checked = m.CHECKED_TEXT_PATHS.some(p => p.path === leaf.path);
       expect(Number(checked) + Number(m.isExcludedTextPath(leaf.path, leaf.type)), leaf.path).toBe(1);
