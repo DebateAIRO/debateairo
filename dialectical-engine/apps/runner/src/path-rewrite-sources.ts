@@ -8,10 +8,11 @@ import {
   PostgresPathResultsRepository, PostgresPublicDebateRunnerRepository, PostgresPublicTreeRunnerRepository, PostgresStartPathsStore,
   PostgresTreeUpdateRunnerRepository, PostgresWebEvidenceRepository, RUN_PURPOSE_LINES_CARRIER, RunRepository, WEB_EVIDENCE_CARRIERS, WEB_SHOWN_QUOTE_CARRIER,
   decryptContentForRun, decryptLeasedContentForRun, prepareLeasedContentEncryptionForRun,
-  withRunContentLease, type CryptoEnvelope, type Pool, type StoredStartPathSet
+  withRunContentLease, type CryptoEnvelope, type PathLineEntry, type Pool, type StoredStartPathSet
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { readStoryEnrichment } from "@debateai/story";
+import { ownPageLineOf } from "./own-page-rows.js";
 import type {
   PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint
 } from "./path-rewrite-material.js";
@@ -40,8 +41,10 @@ import { digEndGameOfAskContract } from "./result-debate.js";
  *    no rewrite or climb written on it yet, a path b<n>'s text is its answer so far (0160; a FAILED one: its question, SET_ASIDE).
  *    A path b<n> of a first path debate needs no story: its points are every point under its root in force (`pointsUnderRoot`,
  *    the report's own read), so a rewrite sees the whole path and a debate whose story failed can still be dug.
- *    Asked with `items` (a dig that carries the end game's mark): what the path settles, from the newest row up to its base that says so in
- *    items, else from its answer so far (`settlesOnTheLine`), and the debate's other paths. Never a row after the base.
+ *    Asked with `items` (a dig that carries the end game's mark): the text and what the path settles are read from the rows of the path that
+ *    stand on the author's own page (own-page-rows.ts `ownPageLineOf`, the one place that decides it), up to the base: its text from the newest
+ *    of them, its items from the newest that says so in items, else from its answer so far (`settlesOnTheLine`); and the debate's other paths.
+ *    A row left out is never opened. The base a writer names to the database is still the whole line's.
  *  - `pathRootsOf`: a run's roots in force (0160), each by its path id; none for a run that is no path debate.
  *  - `digExtractsOf`: the same extract rule on the dig's own points, whose passages it may read (decision 6).
  *  - `recordInput` / `storedInputOf`: 0135's identity.path_rewrite_input, the dig's own paths as `{ v: 2, dig_paths }`.
@@ -372,15 +375,18 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
     return version === undefined ? 1 : Number(version.answer_version);
   };
 
-  /** What path `positionRef` settles on its base (null: no rewrite of it yet), and the debate's other paths. Each row opens under its own dig's key. */
-  const itemsOf = async (parentRunId: string, positionRef: string, baseId: string | null): Promise<Pick<PathRewriteParentPath, "settles" | "otherPaths">> => {
-    const line = baseId === null ? [] : ((await tree.readLine(parentRunId)) ?? []).filter((entry) => entry.position_ref === positionRef && entry.entry_id !== null
+  /** The finished rows of path `positionRef` up to `baseId` that a private dig may read, newest first; a base no longer on the line: none is after it. */
+  const rowsUpTo = async (parentRunId: string, positionRef: string, baseId: string): Promise<readonly PathLineEntry[]> => {
+    const line = ((await tree.readLine(parentRunId)) ?? []).filter((entry) => entry.position_ref === positionRef && entry.entry_id !== null
       && (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && !entry.held && !entry.hidden);
-    const at = line.findIndex((entry) => entry.entry_id!.toLowerCase() === baseId?.toLowerCase());
-    const rewrites = baseId === null ? [] : (await digModel.readPathRewrites(parentRunId))?.paths ?? [];
-    // A base no longer on the line (hidden since it was read): nothing says what the path settles there.
-    const rows: unknown[] = baseId !== null && at === -1 ? [null] : [];
-    for (const entry of line.slice(0, at + 1).reverse()) {
+    const at = line.findIndex((entry) => entry.entry_id!.toLowerCase() === baseId.toLowerCase());
+    return [...await ownPageLineOf(pool, parentRunId, at === -1 ? line : line.slice(0, at + 1))].reverse();
+  };
+  /** What path `positionRef` settles on `line` (`rowsUpTo`), and the debate's other paths. Each row opens under its own dig's key. */
+  const itemsOf = async (parentRunId: string, positionRef: string, line: readonly PathLineEntry[]): Promise<Pick<PathRewriteParentPath, "settles" | "otherPaths">> => {
+    const rewrites = line.length === 0 ? [] : (await digModel.readPathRewrites(parentRunId))?.paths ?? [];
+    const rows: unknown[] = [];
+    for (const entry of line) {
       const climbed = entry.source === "PATH_UPDATE";
       const content = climbed ? entry.content : rewrites.find((candidate) => candidate.rewrite_id === entry.entry_id)?.content ?? null;
       const opened = await withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id,
@@ -476,7 +482,12 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
         ...(mark === null ? {} : { endGame: Object.freeze({ dug: notebook?.entries.find((entry) => entry.ref === mark.ref) ?? null }) })
       });
     },
-    parentPathOf: async ({ parentRunId, positionRef, baseRewriteId, baseUpdateId, items }): Promise<PathRewriteParentPath> => {
+    parentPathOf: async ({ parentRunId, positionRef, items, ...base }): Promise<PathRewriteParentPath> => {
+      // In items: the rows of the author's own page alone, so the base may be an older row than the one named, or none.
+      const baseId = base.baseRewriteId ?? base.baseUpdateId ?? null;
+      const onPage = items !== true ? null : baseId === null ? [] : await rowsUpTo(parentRunId, positionRef, baseId);
+      const { baseRewriteId, baseUpdateId } = onPage === null ? base : Object.freeze({
+        baseRewriteId: onPage[0]?.source === "PATH_REWRITE" ? onPage[0].entry_id : null, baseUpdateId: onPage[0]?.source === "PATH_UPDATE" ? onPage[0].entry_id : null });
       const story = await storyPathOf(pool, parentRunId, positionRef);
       // R22 decision 1: a dig has no story, so a path of a dig (a dig of level 2 or deeper is dug from one) is read from that dig.
       const digPath = story === null ? await digPathOf(parentRunId, positionRef) : null;
@@ -509,7 +520,7 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
         const base = await outcomeBaseOf(parentRunId, positionRef);
         if (base !== null) text = { answerVersion: text.answerVersion, line: base.line, summary: base.summary, fate: base.fate };
       }
-      const inItems = items === true ? await itemsOf(parentRunId, positionRef, baseRewriteId ?? baseUpdateId ?? null) : {};
+      const inItems = onPage === null ? {} : await itemsOf(parentRunId, positionRef, onPage);
       if (digPath !== null) {
         return Object.freeze({ positionRef, answerVersion: text.answerVersion, line: text.line, summary: text.summary, fate: text.fate,
           points: digPath.points, extracts: digPath.extracts, ...inItems });

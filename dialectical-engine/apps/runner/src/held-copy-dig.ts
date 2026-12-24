@@ -13,18 +13,18 @@ import {
 import type { InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierSource } from "./investigation-dossier.js";
 import { DIG_RESULT_RETRY, climbFrom, writePublicDigLevel, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings } from "./path-climb.js";
-import type { PathRewriteDigPath, PathRewriteParentPath } from "./path-rewrite-material.js";
+import { childStatementOf, type PathRewriteDigPath, type PathRewriteParentPath } from "./path-rewrite-material.js";
 import { digPathsOf, holdDigPassages, type PathRewriteContent, type PathRewriteDig, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
 import { digPathsForStore, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
 import { releaseRunPassages } from "./passage-record.js";
 import type { PublicTreeRunnerSettings } from "./public-contribution.js";
 import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
-import { noOwnPages, publicEndGameBasisOf, sealedPartsOf, versionPartsOf, type VersionFound } from "./public-end-game.js";
+import { noOwnPages, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type StoredPathRewriteText, type VersionFound } from "./public-end-game.js";
 import {
   addedCardPathOf, dossierFromMaterial, extractsOfPath, pageAnswerOf, pointsOfPath, publicEndGameInputOf, publicLanguageOf, publicPathOf, rootPathOf, segmentsOf, textOfContent,
   withReadingLevel, type NewerTexts
 } from "./public-tree-sources.js";
-import { DIG_PAGE_WAIT_MS, wishOf, type DigWish } from "./result-debate.js";
+import { DIG_PAGE_WAIT_MS, digEndGameOfAskContract, wishOf, type DigWish } from "./result-debate.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 
 /**
@@ -80,6 +80,7 @@ const reviewed = (): never => { throw new TypedDomainError(HELD_COPY_MATERIAL_RE
 /** How many attempts a step of a copy's dig may have: its first round and six re-opens (0265: the rounds a page ended use up no retry). */
 const HELD_COPY_STEP_ATTEMPTS = 7;
 const same = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 const finished = (state: string): boolean => state === "READY" || state === "READY_WITH_RESERVATION";
 
 /**
@@ -216,10 +217,26 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
       extracts: [] });
   };
   /**
-   * The path's text on the copy as the turn found it: the copy's own row it is written on (`baseUpdateId`), else the page as of the copy's
-   * moment. Its points and sources: the page's, or an earlier private dig's own paths for a place that dig found.
+   * What a path settles before this dig, for a dig that rewrites it in items (`publicItemsBeforeOf`): the copy's own rows of it up to `upTo` (a row's
+   * id, or its NEWEST, or NONE of them), else the page's notebook as of the copy's moment. Nothing written on the page since the copy was made is read.
    */
-  const parentPathOf = async (input: Readonly<{ parentRunId: string; positionRef: string; baseRewriteId: string | null; baseUpdateId?: string | null }>): Promise<PathRewriteParentPath> => {
+  const itemsBefore = async (parentRunId: string, positionRef: string, upTo: string): Promise<Pick<PathRewriteParentPath, "settles">> => {
+    const line = ((await copyLine()) ?? []).filter((entry) => same(entry.parent_run_id, parentRunId) && same(entry.position_ref, positionRef));
+    const at = upTo === "NEWEST" ? line.length - 1 : line.findIndex((entry) => same(entry.update_id, upTo));
+    // A row that is not on the copy's line any more: what the path settled there is not known, so a text only.
+    const rewrites: StoredPathRewriteText[] = at === -1 && upTo !== "NEWEST" && upTo !== "NONE" ? ["LATER"] : [];
+    for (const entry of line.slice(0, at + 1).filter((one) => finished(one.state)).reverse()) {
+      const content = await contentOf(entry);
+      rewrites.push(isRecord(content) ? content : "LATER");
+      if (!isRecord(content) || content.settles !== undefined) break;
+    }
+    return settlesMemberOf(publicItemsBeforeOf(await material(), positionRef, rewrites, same(parentRunId, (await theDig()).root_run_id)));
+  };
+  /**
+   * The path's text on the copy as the turn found it: the copy's own row it is written on (`baseUpdateId`), else the page as of the copy's
+   * moment. Its points and sources: the page's, or an earlier private dig's own paths for a place that dig found. With `items`, what it settles too.
+   */
+  const parentPathOf = async (input: Readonly<{ parentRunId: string; positionRef: string; baseRewriteId: string | null; baseUpdateId?: string | null; items?: true }>): Promise<PathRewriteParentPath> => {
     const { parentRunId, positionRef } = input;
     const page = await material();
     const known = await heldPathOf(parentRunId, positionRef) ?? publicPathOf(page, positionRef) ?? await ownPathOf(positionRef);
@@ -231,7 +248,9 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
       if (base === null) unread("copy row");
     }
     return Object.freeze({ positionRef, answerVersion: 1, line: base?.line ?? path.line, summary: base === null ? path.summary : base.summary, fate: base?.fate ?? path.fate,
-      points: pointsOfPath(path), extracts: extractsOfPath(path), ...(known === null && base === null ? { newPath: true as const } : {}) });
+      points: pointsOfPath(path), extracts: extractsOfPath(path), ...(known === null && base === null ? { newPath: true as const } : {}),
+      // A turn with no base: the copy's rows after it, if any, are not what it is written on.
+      ...(input.items !== true ? {} : await itemsBefore(parentRunId, positionRef, input.baseUpdateId ?? "NONE")) });
   };
   const ownDossierSources = async (paths: readonly PathRewriteDigPath[]): Promise<readonly DossierSource[]> => {
     const listed = await readPublicDigSources(pool, digRunId, paths).catch(() => new Map<string, never>());
@@ -337,11 +356,13 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
       if (ask === null) return unread("ask");
       return Object.freeze({ parentRunId: dig.parent_run_id, positionRef: dig.position_ref, level: dig.dig_level, free: ask.planTier === "free",
         question: Object.freeze({ line: page.question, place: null, time: null, purpose: null, readingLevel: readingLevelOf(ask.depthParams), language: publicLanguageOf(page) }),
-        picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), picksRead: kept !== null, digQuestion: ask.questionLine });
+        picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), picksRead: kept !== null, digQuestion: ask.questionLine,
+        // The end game, stage 2: the mark of a dig in a debate with an end game. Which entry of the page's notebook it was started from is not known here.
+        ...(digEndGameOfAskContract(ask.askContract) === null ? {} : { endGame: Object.freeze({ dug: null }) }) });
     },
     ownRewriteOf: async () => null,
     parentPathOf,
-    childOf: async (runId: string) => {
+    childOf: async (runId: string, items?: true) => {
       if (same(runId, digRunId)) {
         const kept = await picks.read(runId);
         // Stored, else rebuilt from the dig's stored result; none yet while a path of it is answered is ours, for a later try (null). A dig the
@@ -355,24 +376,25 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
       // A debate above the dig, each of its paths at the copy's newest text: an earlier private dig's own paths, or the debate's or a page dig's
       // from the material. Only paths and points, as on the public lane: the words a person typed for it went into its own rewrite.
       const newer = await newestOnCopy(runId);
-      const statementOf = (path: PublicMaterialPath): string => {
-        const after = newer.get(path.ref.toLowerCase());
-        return after !== undefined ? `${after.line} ${after.summary}` : path.summary === null ? path.line : `${path.line} ${path.summary}`;
+      const settledOf = async (positionRef: string) => (items === true ? itemsBefore(runId, positionRef, "NEWEST") : {});
+      const statementOf = async (path: PublicMaterialPath): Promise<string> => {
+        const { line, summary } = newer.get(path.ref.toLowerCase()) ?? path;
+        return childStatementOf({ line, summary, ...await settledOf(path.ref) });
       };
       if (await ofThisCopy(runId)) {
         const stored = await inputOf(runId);
         if (stored === null) return null;
-        return Object.freeze({ picks: Object.freeze([]), digPaths: Object.freeze(stored.digPaths.map((path) => {
+        return Object.freeze({ picks: Object.freeze([]), digPaths: Object.freeze(await Promise.all(stored.digPaths.map(async (path) => {
           const after = newer.get(path.positionRef.toLowerCase());
-          return after === undefined ? path : Object.freeze({ ...path, statement: `${after.line} ${after.summary}` });
-        })) });
+          return after === undefined ? path : Object.freeze({ ...path, statement: childStatementOf({ line: after.line, summary: after.summary, ...await settledOf(path.positionRef) }) });
+        }))) });
       }
       const page = await material();
       const dig = await theDig();
       const paths = same(runId, dig.root_run_id) ? page.paths : page.digs.find((candidate) => candidate.paths.some((path) => newer.has(path.ref.toLowerCase())))?.paths;
       if (paths === undefined) return null;
-      return Object.freeze({ picks: Object.freeze([]), digPaths: Object.freeze(paths.map((path) => Object.freeze({ positionRef: path.ref, statement: statementOf(path),
-        points: pointsOfPath(path), extracts: extractsOfPath(path) }))) });
+      return Object.freeze({ picks: Object.freeze([]), digPaths: Object.freeze(await Promise.all(paths.map(async (path) => Object.freeze({ positionRef: path.ref, statement: await statementOf(path),
+        points: pointsOfPath(path), extracts: extractsOfPath(path) })))) });
     },
     digSourcesOf: (runId: string, digPaths: readonly PathRewriteDigPath[]) => readPublicDigSources(pool, runId, digPaths),
     digCheckedOf: (runId: string, free: boolean, digPaths: readonly PathRewriteDigPath[]) => readPublicDigChecked(pool, runId, free, digPaths),

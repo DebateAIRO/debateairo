@@ -64,17 +64,23 @@ export const PUBLIC_DIG_CHECK_LIMITS = Object.freeze({ pointersMax: 400, textMax
  * pointer names. tests/unit/public-dig-check.test.ts holds them to the contract's own limits.
  */
 export const DIG_TEXT_MAX_CHARS = Object.freeze({ line: 2000, summary: 4000, what_changed: 1000, digPathLine: 2000, point: 4000, settled: 2000,
-  stillOpenText: 1000, wouldSettle: 1000 });
+  stillOpenText: 1000, wouldSettle: 1000, item: 400, itemOther: 400, notTakenWhat: 200, notTakenWhy: 600, nothingSettled: 2000 });
 
 /**
  * A pointer names one text that would go public, by its place in the dig's row: the rewritten path's `line`, `summary`, `settled`,
  * `still_open/text`, `still_open/would_settle` and `what_changed/<i>`; and on the dig's own path `<i>` its `line`, its point `<j>`
  * and its web source `<k>` (`dig_paths/<i>/line`, `dig_paths/<i>/points/<j>`, `dig_paths/<i>/sources/<k>`), each counted from 0.
+ * Of a path rewritten in items (`settles`): the item `<i>` and the other side of it (`items/<i>/item`, `items/<i>/other`), the objection `<i>` it
+ * did not take and why (`not_taken/<i>/what`, `not_taken/<i>/why`), and `nothing_settled`.
  */
-export const DIG_TEXT_POINTER = /^(?:line|summary|settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}|sources\/\d{1,3}))$/u;
+export const DIG_TEXT_POINTER = /^(?:line|summary|settled|items\/\d{1,3}\/(?:item|other)|not_taken\/\d{1,3}\/(?:what|why)|nothing_settled|still_open\/(?:text|would_settle)|what_changed\/\d{1,3}|dig_paths\/\d{1,3}\/(?:line|points\/\d{1,3}|sources\/\d{1,3}))$/u;
 export const isSourcePointer = (pointer: string): boolean => /^dig_paths\/\d{1,3}\/sources\/\d{1,3}$/u.test(pointer);
-/** The texts the page may show without: a sentence of what changed, what the dig settled, and the point it left open (with what would settle it). */
-export const isRemovablePointer = (pointer: string): boolean => /^(?:what_changed\/\d{1,3}|settled|still_open\/text)$/u.test(pointer);
+/**
+ * The texts the page may show without: a sentence of what changed, what the dig settled, the point it left open (with what would settle it), and of a
+ * path in items each item, its other side, and an objection not taken.
+ */
+export const isRemovablePointer = (pointer: string): boolean =>
+  /^(?:what_changed\/\d{1,3}|settled|still_open\/text|items\/\d{1,3}\/(?:item|other)|not_taken\/\d{1,3}\/(?:what|why))$/u.test(pointer);
 
 /** The longest text the page takes at a pointer; 0 for a pointer that names no text (a source). */
 export function digTextMaxChars(pointer: string): number {
@@ -83,6 +89,11 @@ export function digTextMaxChars(pointer: string): number {
   if (pointer === "settled") return DIG_TEXT_MAX_CHARS.settled;
   if (pointer === "still_open/text") return DIG_TEXT_MAX_CHARS.stillOpenText;
   if (pointer === "still_open/would_settle") return DIG_TEXT_MAX_CHARS.wouldSettle;
+  if (pointer === "nothing_settled") return DIG_TEXT_MAX_CHARS.nothingSettled;
+  if (/^items\/\d{1,3}\/item$/u.test(pointer)) return DIG_TEXT_MAX_CHARS.item;
+  if (/^items\/\d{1,3}\/other$/u.test(pointer)) return DIG_TEXT_MAX_CHARS.itemOther;
+  if (/^not_taken\/\d{1,3}\/what$/u.test(pointer)) return DIG_TEXT_MAX_CHARS.notTakenWhat;
+  if (/^not_taken\/\d{1,3}\/why$/u.test(pointer)) return DIG_TEXT_MAX_CHARS.notTakenWhy;
   if (/^what_changed\/\d{1,3}$/u.test(pointer)) return DIG_TEXT_MAX_CHARS.what_changed;
   if (/^dig_paths\/\d{1,3}\/line$/u.test(pointer)) return DIG_TEXT_MAX_CHARS.digPathLine;
   if (/^dig_paths\/\d{1,3}\/points\/\d{1,3}$/u.test(pointer)) return DIG_TEXT_MAX_CHARS.point;
@@ -167,6 +178,12 @@ const pointsEntryOf = (content: Readonly<Record<string, unknown>>, ref: unknown)
   return isRecord(found) ? found : null;
 };
 
+/** What a path rewritten in items settles, as its row holds it: its items and the objections it did not take. */
+const settlesListsOf = (settles: Readonly<Record<string, unknown>>): Readonly<{ items: readonly Readonly<Record<string, unknown>>[]; notTaken: readonly Readonly<Record<string, unknown>>[] }> => {
+  const list = (value: unknown): readonly Readonly<Record<string, unknown>>[] => (Array.isArray(value) ? value.map((one: unknown) => (isRecord(one) ? one : {})) : []);
+  return { items: list(settles.items), notTaken: list(settles.not_taken) };
+};
+
 /**
  * Every text of a dig's sealed row that the page could show, each by its pointer. It reads more than the page keeps, never less: every
  * string the page's copy takes from the row (apps/api/src/public-tree.ts `pathCopyOf`) is here, and so is anything of the same place the
@@ -200,6 +217,12 @@ export function digPublicTextsOf(content: unknown): DigPublicTexts | null {
   if (isRecord(content.still_open)) {
     add("still_open/text", content.still_open.text);
     add("still_open/would_settle", content.still_open.would_settle);
+  }
+  if (isRecord(content.settles)) {
+    const { items, notTaken } = settlesListsOf(content.settles);
+    items.forEach((one, at) => { add(`items/${String(at)}/item`, one.item); add(`items/${String(at)}/other`, one.other); });
+    notTaken.forEach((one, at) => { add(`not_taken/${String(at)}/what`, one.what); add(`not_taken/${String(at)}/why`, one.why); });
+    add("nothing_settled", content.settles.nothing_settled);
   }
   return Object.freeze({ texts: Object.freeze(texts), sources: Object.freeze(sources) });
 }
@@ -527,16 +550,54 @@ export function submittedVersionOf(input: Readonly<{ judged: DigPublicTexts; pro
 
 const indexOf = (part: string | undefined): number => Number.parseInt(part ?? "", 10);
 
+const ITEM_TEXT_POINTER = /^(?:items\/|not_taken\/|nothing_settled$)/u;
+/** Text put where the page keeps one line. */
+const onOneLine = (text: string): string => text.replace(/[\s\u0085]*[\n\r\u000B\u000C\u0085\u2028\u2029][\s\u0085]*/gu, " ").trim();
+/** A path's items with a version applied (`applyDigVersion`); null when the version takes the last one out. */
+function settlesAsTheVersionSays(settles: Readonly<Record<string, unknown>>, version: DigVersion,
+  itemsBefore: NonNullable<Parameters<typeof applyDigVersion>[4]>): Readonly<Record<string, unknown>> | null {
+  const said = new Map(version.texts.map((entry) => [entry.pointer, entry.text]));
+  const gone = new Set(version.remove_texts);
+  const rewritten = (one: Readonly<Record<string, unknown>>, pointer: string, member: string, oneLine = true): Readonly<Record<string, unknown>> => {
+    const text = said.get(`${pointer}/${member}`);
+    return text === undefined ? one : { ...one, [member]: oneLine ? onOneLine(text) : text };
+  };
+  const { items: before, notTaken } = settlesListsOf(settles);
+  const texts = new Set(before.flatMap((one, at) => (gone.has(`items/${String(at)}/item`) ? [] : [rewritten(one, `items/${String(at)}`, "item").item])));
+  const items = before.flatMap((one, at): readonly unknown[] => {
+    const pointer = `items/${String(at)}`;
+    if (gone.has(`${pointer}/item`)) {
+      const removed = String(one.item);
+      const back = itemsBefore(removed);
+      if (back === null || texts.has(back.item) || [back.item, back.other ?? ""].some((text) => comparableText(text).includes(comparableText(removed)))) return [];
+      texts.add(back.item);
+      return [back];
+    }
+    const now = rewritten(rewritten(one, pointer, "item"), pointer, "other");
+    return [gone.has(`${pointer}/other`) ? { ...now, other: null } : now];
+  });
+  if (items.length === 0 && before.length > 0) return null;
+  const nothing = said.get("nothing_settled");
+  return { ...settles, items, not_taken: notTaken.flatMap((one, at) => {
+    const pointer = `not_taken/${String(at)}`;
+    return gone.has(`${pointer}/what`) || gone.has(`${pointer}/why`) ? [] : [rewritten(rewritten(one, pointer, "what"), pointer, "why", false)];
+  }), ...(nothing === undefined ? {} : { nothing_settled: onOneLine(nothing) }) };
+}
+
 /**
  * A dig's sealed row with a version applied: each rewritten text in its place, each removed text taken out, each dropped web source
  * taken out whole (with any mark that a point was checked against it), and the marks of who changed what (`edited`). A point that was
  * rewritten keeps no mark that it was checked against a page: it no longer says what the page was checked for. A removed sentence of what
  * changed moves the later ones up, so the marks are kept by text, not by place: the row keeps marks only on its own texts that are the
  * version's. Every other member stays as the row had it.
+ * An item taken out goes back to what it was before the dig (`itemsBefore`, the runner's: by its name, among the path's items then), or goes when
+ * the dig made it, or when no finder is given; its other side taken out leaves it disputed with none; an objection not taken loses both its texts at once. With no
+ * item left the path says nothing in items any more.
  */
 export function applyDigVersion(content: Readonly<Record<string, unknown>>, version: DigVersion, edits: readonly DigTextEdit[],
   /** The result word of the row as the version leaves it (the runner's rule, packages/contract dig-result.ts); used when a removal touches it. */
-  resultOf?: (after: Readonly<Record<string, unknown>>) => string): Readonly<Record<string, unknown>> {
+  resultOf?: (after: Readonly<Record<string, unknown>>) => string,
+  itemsBefore?: (item: string) => Readonly<{ item: string; rests_on: readonly string[]; disputed: boolean; other: string | null }> | null): Readonly<Record<string, unknown>> {
   const copy = structuredClone(content) as Record<string, unknown> & { text: Record<string, unknown>; what_changed: unknown[] };
   const digPaths: unknown[] = Array.isArray(copy.dig_paths) ? copy.dig_paths as unknown[] : [];
   const entryOf = (at: number): Record<string, unknown> | null => {
@@ -571,6 +632,12 @@ export function applyDigVersion(content: Readonly<Record<string, unknown>>, vers
       if (found !== null) uncheck.set(found, (uncheck.get(found) ?? new Set<number>()).add(place + 1));
     }
   }
+  const itemsTouched = isRecord(copy.settles) && [...version.texts.map((entry) => entry.pointer), ...version.remove_texts].some((pointer) => ITEM_TEXT_POINTER.test(pointer));
+  if (itemsTouched) {
+    const settles = settlesAsTheVersionSays(copy.settles as Readonly<Record<string, unknown>>, version, itemsBefore ?? (() => null));
+    if (settles === null) delete copy.settles;
+    else copy.settles = settles;
+  }
   // Removals from the highest place down, so each pointer still names the text it named when the check read the row.
   for (const pointer of [...version.remove_texts].sort((a, b) => indexOf(b.split("/")[1]) - indexOf(a.split("/")[1]))) {
     if (pointer === "settled") delete copy.settled;
@@ -578,7 +645,7 @@ export function applyDigVersion(content: Readonly<Record<string, unknown>>, vers
     else if (pointer.startsWith("what_changed/")) copy.what_changed.splice(indexOf(pointer.split("/")[1]), 1);
   }
   // The result word follows what the row still says: what it settled and the point it left open decide it (dig-result.ts).
-  if (typeof copy.result === "string" && version.remove_texts.some((pointer) => pointer === "settled" || pointer === "still_open/text")) {
+  if (typeof copy.result === "string" && (version.remove_texts.some((pointer) => pointer === "settled" || pointer === "still_open/text") || (itemsTouched && resultOf !== undefined))) {
     copy.result = resultOf !== undefined ? resultOf(copy) : isRecord(copy.still_open) ? "NARROWED" : typeof copy.settled === "string" ? "SETTLED" : "UNMOVED";
   }
   // Sources go last, from the highest place down, for the same reason.

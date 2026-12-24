@@ -396,7 +396,10 @@ async function advanceFrom(settings: TreeUpdateSettings, digRunId: string, entry
   return climbFrom(settings, start, lease);
 }
 
-/** Whether the dig's own rewrite really changed its path: its text against the line's newest text before its turn. Null: unread. */
+/**
+ * Whether the dig's own rewrite really changed its path: its text against the line's newest text before its turn, a marked dig's against the text
+ * its writer read (`items`: the rows of the author's own page). Null: unread.
+ */
 async function rewriteChanged(settings: TreeUpdateSettings, entry: PathRewriteEntry, after: PathTextAfter,
   lease: StepLease): Promise<boolean | null> {
   const ports = settings.ports;
@@ -405,9 +408,11 @@ async function rewriteChanged(settings: TreeUpdateSettings, entry: PathRewriteEn
   const front = pathLineFrontOf(line, entry.position_ref, (candidate) => candidate.source === "PATH_REWRITE"
     && candidate.run_id.toLowerCase() === entry.run_id.toLowerCase());
   if (front === null) return null;
+  // A marked dig whose rewrite is a text only: its base may be a public dig's row, which its writer may not have read.
+  const inItems = after.settles !== undefined || (front.base?.kind === "PATH_UPDATE" && (await ports.digOf(entry.run_id))?.endGame !== undefined);
   const before = await ports.parentPathOf({ parentRunId: entry.parent_run_id, positionRef: entry.position_ref,
     baseRewriteId: front.base?.kind === "PATH_REWRITE" ? front.base.id : null, baseUpdateId: front.base?.kind === "PATH_UPDATE" ? front.base.id : null,
-    ...(after.settles === undefined ? {} : { items: true as const }) });
+    ...(inItems ? { items: true as const } : {}) });
   return pathReallyChanged(before, after);
 }
 
@@ -545,12 +550,13 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
       record = failedLevel(updateId, base, parent?.fate ?? "SET_ASIDE", "DIG_ROUND_UNREAD", null);
     } else if (sameBase) {
       const parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
-        baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null });
-      const text = version.applied.text;
+        baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null,
+        ...(input.dig.endGame === undefined ? {} : { items: true as const }) });
+      const { text, settles } = version.applied;
       // A judged row served not checked stays so: no AI checked the text this round is made of either (the one check still judges it).
       const notChecked = judged!.notChecked;
       record = Object.freeze({ updateId, basedOn: base, outcome: notChecked === null ? "READY" as const : "READY_WITH_RESERVATION" as const, failureCode: null,
-        changed: levelReallyChanged(parent, { line: text.line, summary: text.summary, fate: text.fate }), fateBefore: parent.fate, fateAfter: text.fate,
+        changed: levelReallyChanged(parent, { line: text.line, summary: text.summary, fate: text.fate, ...(settles === undefined ? {} : { settles }) }), fateBefore: parent.fate, fateAfter: text.fate,
         writerLineage: judged!.writerLineage, checkerLineage: notChecked === null ? judged!.checkerLineage : null, rounds: judged!.rounds, artifactRefs: judged!.artifactRefs,
         content: await ports.sealUpdate(input.digRunId, updateId, notChecked === null ? version.applied
           : Object.freeze({ ...version.applied, not_checked: true as const, not_checked_code: notChecked })),

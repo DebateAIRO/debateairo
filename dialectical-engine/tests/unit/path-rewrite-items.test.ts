@@ -11,12 +11,12 @@ import type { PromptPacket } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { PATH_REWRITE_CLIMB_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT, type PathRewriteDraft } from "@debateai/story";
 import { advanceTree, pathReallyChanged, type TreeUpdatePorts } from "../../apps/runner/src/path-climb.js";
-import { childStatementOf, storedPathTextOf } from "../../apps/runner/src/path-climb-sources.js";
+import { storedPathTextOf } from "../../apps/runner/src/path-climb-sources.js";
 import enWords from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { earlierItemsIn } from "../../apps/runner/src/end-game-checks.js";
 import { settlesChanged } from "../../apps/runner/src/path-change.js";
 import {
-  buildPathRewriteMaterial, itemsBeforeOf, settlesOfRewrite, type ItemsBefore, type PathRewriteMaterialInput, type PathRewriteParentPath, type PathRewritePoint
+  buildPathRewriteMaterial, childStatementOf, itemsBeforeOf, settlesOfRewrite, type ItemsBefore, type PathRewriteMaterialInput, type PathRewriteParentPath, type PathRewritePoint
 } from "../../apps/runner/src/path-rewrite-material.js";
 import { runDigPathRewrite, type PathRewriteContent, type PathRewriteDig } from "../../apps/runner/src/path-rewrite.js";
 import { settlesOnTheLine } from "../../apps/runner/src/path-rewrite-sources.js";

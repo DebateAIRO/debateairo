@@ -1,4 +1,4 @@
-import { publicAddedPathPlaceOf, settlesBytesOf, type NotebookEntry, type PathSettles, type StoryFate } from "@debateai/contract";
+import { publicAddedPathPlaceOf, settledTextOf, settlesBytesOf, type NotebookEntry, type PathSettles, type StoryFate } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, TypedDomainError, withQuestionLanguageField, withReaderField, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
 import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
 import {
@@ -403,6 +403,16 @@ export function buildPathRewriteMaterial(input: PathRewriteMaterialInput, option
     });
   }
   return Object.freeze({ kind: "TOO_LARGE" as const, bodyBytes });
+}
+
+/**
+ * A path as the level above reads it: its line and its summary, and, when it was read with what it settles, those items below, one to a line, so
+ * an amount that changed among them alone reaches the level above.
+ */
+export function childStatementOf(path: Pick<PathRewriteParentPath, "line" | "summary" | "settles">): string {
+  const text = path.summary === null ? path.line : `${path.line} ${path.summary}`;
+  const settles = path.settles ?? null;
+  return settles === null || settles.items.length === 0 ? text : `${text}\n${settledTextOf(settles)}`;
 }
 
 /* ----------------------------------------------------------------- the rewrite's items, as they are kept */

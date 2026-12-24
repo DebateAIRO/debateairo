@@ -182,6 +182,15 @@ export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], d
   return Object.freeze(places);
 }
 
+/** The item of `earlier` that `item` was before a dig: the same text, else the same name. Null: the dig made it. */
+export function earlierItemOf<One extends Readonly<{ item: string }>>(earlier: readonly One[], item: string): One | null {
+  for (const form of [itemForm, numberedItemNameOf, itemNameOf]) {
+    const found = earlier.find((one) => form(one.item) === form(item));
+    if (found !== undefined) return found;
+  }
+  return null;
+}
+
 /** `runs` with each of `taken` left out once. */
 function runsWithout(runs: readonly string[], taken: readonly string[]): string[] {
   const left = [...runs];
