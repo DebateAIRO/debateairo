@@ -119,6 +119,8 @@ export * from "./web-sources.js";
 export * from "./dig-suggestions.js";
 // Dig-model revision W4-5: each path's rewrites by digs, and a dig's own `dig`, as the answer serves them.
 export * from "./path-rewrites.js";
+// The author's own page once it holds a private dig: the rule, shared with the runner.
+export * from "./own-page.js";
 // How many AI calls a debate's paths made, and what for (counts only).
 export * from "./run-calls.js";
 export * from "./run-call-rows.js";
