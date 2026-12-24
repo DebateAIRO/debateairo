@@ -126,7 +126,7 @@ const NOBODY_BACK: ReturnedCheckers = Object.freeze({ checkers: Object.freeze([]
  * How long a step waits to learn whether another company is back. A probe is one word, answered within seconds or refused at once; a
  * vendor that leaves it hanging does not hold the step, which its own company then checks.
  */
-export const RETURNED_LOOK_WAIT_MS = 30_000;
+export const RETURNED_LOOK_WAIT_MS = 30 * 1_000;
 
 /**
  * Who of another company can check a step done after its run ended. Each step is a pickup of its own: one look, waited for at most
