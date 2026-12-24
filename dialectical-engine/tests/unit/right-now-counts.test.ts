@@ -27,6 +27,14 @@ const previous = (more: Partial<RightNowPreviousGate> = {}): RightNowPreviousGat
 const status = (more: Partial<Parameters<typeof gateStatusOf>[0]> = {}) =>
   gateStatusOf({ gate: WELL, minute: NOW.getTime(), answer: { state: state(), remaining: remaining() }, atLimit: false, previous: previous(), calls: [], check: undefined, ...more });
 
+describe("the gate behind an AI's reference", () => {
+  it("is named for every AI this site asks; one it never asks has none, so our own refusal is not shown as its company's failure", () => {
+    const gates = gateOfEveryRef();
+    expect([gates["preview:deepseek-v4-1-flash-1017"], gates["preview:claude-haiku-5-5"], gates["preview:gpt-6-luna-openai"]]).toEqual(["deepinfra", "anthropic", "openai"]);
+    for (const ref of ["preview:qwen-3-8-flash", "preview:gpt-6-luna-nanogpt"]) expect(Object.hasOwn(gates, ref), ref).toBe(false);
+  });
+});
+
 describe("the share of a gate's day", () => {
   const open = { full: false, short: false, settledShort: false };
   const running = (in_flight: number) => state({ counts: { today_posts: 0, max_paid_posts_per_day: 1000, today_unbilled_releases: 0, in_flight } });
