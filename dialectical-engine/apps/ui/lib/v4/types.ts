@@ -217,9 +217,9 @@ export type V4Path = Readonly<{
    * as the page shows it: the place dug ("w", "o:<n>", "more-<id>", "op:<32 signs>"), the day it was added, who added it (null: the name
    * went) and the page's summary of it, said under its line on the card. Absent on every other path. On a public page's map also the
    * adding row's reference and the kind of place it was dug from, so the person's private copy can say a path their own private
-   * dig added is theirs.
+   * dig added is theirs. `cards`: how many linked cards it was made of.
    */
-  added?: Readonly<{ place: string; on: string; by: string | null; summary: string; ref?: string; from?: PublicAddedFrom }>;
+  added?: Readonly<{ place: string; on: string; by: string | null; summary: string; ref?: string; from?: PublicAddedFrom; cards?: number }>;
   /**
    * On a public page's map: a path debate's path title (chosen before Start), and whether the person wrote it (then never marked as AI
    * text). The owner's map reads it from `branch`; absent on every other path.
@@ -581,7 +581,8 @@ export type DigTarget =
   | Readonly<{ kind: "path"; path: V4Path }>
   | Readonly<{ kind: "open"; questions: readonly V4OpenQuestion[] }>
   /** `path`: the path the picks belong to (null: the main question), whose line the dig's question names first. */
-  | Readonly<{ kind: "picks"; path: V4Path | null; picks: readonly V4DigPick[] }>;
+  // `ofPoint`: made by a point's own button with angles ticked for it: the first pick is the point the dig hangs under, never a path.
+  | Readonly<{ kind: "picks"; path: V4Path | null; picks: readonly V4DigPick[]; ofPoint?: true }>;
 
 /**
  * The dig brief as the person started it: the question the dig will try to settle (the brief's, edited or not, or the point's own

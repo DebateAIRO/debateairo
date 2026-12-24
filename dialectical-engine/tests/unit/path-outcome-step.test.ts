@@ -776,11 +776,9 @@ describe("a result debate: the answer so far also says what the path settles, it
     return { ...run, outcome, writer, calls: writer.length, stored: store.rows.get("b1"),
       sentBack: logged.filter((entry) => entry.event === "PATH_OUTCOME_SENT_BACK").map((entry) => entry.detail) };
   }
-  /** What the draft handed back to its writer, the packet's assistant message, says the path settles. */
-  const membersSentBack = (request: ProviderCallRequest) => {
-    const { items, not_taken, nothing_settled } = JSON.parse(request.packet.messages[2]!.content) as Record<string, unknown>;
-    return { items, not_taken, nothing_settled };
-  };
+  /** The draft handed back to its writer, the packet's assistant message, says the path settles exactly this, letter for letter. */
+  const draftSaying = (members: Readonly<{ items: unknown; not_taken: unknown; nothing_settled: unknown }>) =>
+    ({ role: "assistant", content: expect.stringContaining(JSON.stringify(members).slice(1, -1)) as string });
   const codesOf = (read: Readonly<{ parseStatus: string; parseError?: string | null }>): readonly string[] =>
     read.parseStatus === "PARSED" ? [] : (JSON.parse(read.parseError!) as { message: string }[]).map((issue) => issue.message);
 
@@ -839,7 +837,7 @@ describe("a result debate: the answer so far also says what the path settles, it
     expect(sent.map((message) => message.role)).toEqual(["system", "user", "assistant", "user"]);
     expect(sent.slice(0, 2)).toEqual(better.writer[0]!.packet.messages);
     // The member reads its own draft again, with what it said the path settles.
-    expect(membersSentBack(better.writer[1]!)).toEqual({ items: [BUTTER, SALT], not_taken: [], nothing_settled: null });
+    expect(sent[2]).toEqual(draftSaying({ items: [BUTTER, SALT], not_taken: [], nothing_settled: null }));
     expect(sent[3]!.content).toContain(L23.replace("{refs}", "P2"));
     expect(better.outcome).toMatchObject({ state: "READY", settles: settlesNaming("n1-2") });
     expect(better.sentBack).toEqual([{ runId: RUN, pathId: "b1", round: 1, before: 1, after: 0 }]);
@@ -880,7 +878,7 @@ describe("a result debate: the answer so far also says what the path settles, it
     const run = await outcomeWith([replyNaming("P2"), SKIPPING], {}, () => objection);
     expect(run.requests.map((request) => request.callSiteKey)).toEqual([
       "PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:2", "PATH_OUTCOME:CHECKER:1:2"]);
-    expect(membersSentBack(run.writer[1]!)).toEqual({ items: [BUTTER, SALT], not_taken: [refusing("P2")], nothing_settled: null });
+    expect(run.writer[1]!.packet.messages[2]).toEqual(draftSaying({ items: [BUTTER, SALT], not_taken: [refusing("P2")], nothing_settled: null }));
     expect(run.writer[1]!.packet.messages[3]!.content).toContain("It drops the sugar amount the opening gave.");
     expect(run.outcome).toMatchObject({ state: "READY_WITH_RESERVATION", settles: settlesNaming() });
     expect(run.sentBack).toEqual([]);

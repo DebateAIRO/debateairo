@@ -640,13 +640,23 @@ describe("the page, as places", () => {
     expect(role.FIXED.map(({ path }) => path)).toEqual(["answer.confidence_band", "answer.badges[]", ...["base_score.kind", "base_score.source", "base_score.producer", "base_score.replay_handle",
       "final_strength.kind", "final_strength.source", "final_strength.producer", "final_strength.replay_handle", "locator", "abstention.question_class", "abstention.register_row_key", "abstention.unlock_condition"]
       .map((path) => `answer.nodes[].${path}`)]);
-    expect(role.SOURCE.every(({ path }) => /sources\[\]\./u.test(path))).toBe(true);
-    expect(role.SOURCE).toHaveLength(CHECKED_TEXT_PATHS.filter(({ path }) => path.includes("sources[]")).length);
+    expect(role.SOURCE.every(({ path }) => /(?:sources|builds_on)\[\]\./u.test(path))).toBe(true);
+    expect(role.SOURCE).toHaveLength(CHECKED_TEXT_PATHS.filter(({ path }) => /(?:sources|builds_on)\[\]/u.test(path)).length);
     expect(role.MAY_GO.map(({ path }) => path).toSorted()).toEqual(["answer.nodes[].claim", "answer.nodes[].review.reasons[]", "answer.residual_objections[]", "branches.also_raised[]",
       "branches.paths[].outcome.what_changed[]", "contributions[].dig_paths[].points[]", "contributions[].what_changed[]", "map_view.also_raised[]", "reports[].paths[].dig.changed[]",
       "reports[].paths[].points[].text", "reports[].story.still_open[]"]);
     expect(role.STAYS.map(({ path }) => path)).toEqual(expect.arrayContaining(["question", "branches.paths[].question", "answer.summary_segments[].text", "story_short.headline"]));
     expect(CHECKED_TEXT_PATHS).toHaveLength(role.FIXED.length + role.SOURCE.length + role.MAY_GO.length + role.STAYS.length);
+  });
+  it("a page the thing asked for builds on is one web source, whole: none of its title, site and link is a sentence an AI may rewrite", () => {
+    const page = { title: "The flat of Ana Pop", site: "paper.example", link: "https://paper.example/ana-pop" };
+    const plain = { title: "Rents", site: "stats.example", link: "https://stats.example/rents" };
+    const read = cleanPageOf({ end_game: { title: "A letter", builds_on: [page, plain] }, reports: [{ end_game: { title: "A letter", builds_on: [page] } }] }, CHECKED_TEXT_PATHS, "en");
+    expect(read.sources.map(({ pointer, link, texts }) => ({ pointer, link, texts }))).toEqual([
+      { pointer: "/end_game/builds_on/0", link: page.link, texts: page }, { pointer: "/end_game/builds_on/1", link: plain.link, texts: plain },
+      { pointer: "/reports/0/end_game/builds_on/0", link: page.link, texts: page }]);
+    expect(read.texts.map(({ text }) => text)).toEqual(["A letter", "A letter"]);
+    for (const builds_on of [[], null]) expect(cleanPageOf({ end_game: { title: "A letter", builds_on } }, CHECKED_TEXT_PATHS, "en").sources).toEqual([]);
   });
 });
 

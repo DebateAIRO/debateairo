@@ -1089,7 +1089,8 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await act(async () => { for (let i = 0; i < 12; i += 1) await Promise.resolve(); });
     const entry = readDigUndo()[0]!;
     expect(entry.phase).toBe("REFUSED");
-    expect(entry.result).toEqual({ kind: "REFUSED", message: V4["v4.public.dig.notStartedAway"] });
+    // What the person typed is in the note: the box that had it went with the page.
+    expect(entry.result).toEqual({ kind: "REFUSED", message: V4["v4.public.dig.notStartedAway"], typed: [{ of: "VIEW", text: "Mine." }] });
   });
 
   it("a dig's own path names the contribution it hangs under", async () => {

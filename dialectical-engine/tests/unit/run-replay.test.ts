@@ -626,8 +626,8 @@ describe("the charges of a path's scoring follow the group, however it was cut",
   it("parts on record and one call now: it takes every part over, not only the first", () => {
     expect(takenBy([paid(partNamed(1), 1), paid(partNamed(2), 2), paid(partNamed(3), 3)], WHOLE)).toEqual([["a1", "a2", "a3"]]);
   });
-  it("the same parts again: each takes its own, and leaves the others'; another path, round or AI is never touched", () => {
-    expect(takenBy([paid(partNamed(1), 1), paid(partNamed(2), 2)], partNamed(2))).toEqual([["a2"]]);
+  it("the same parts again: the first one bought takes the whole group over, once; another path, round or AI is never touched", () => {
+    expect(takenBy([paid(partNamed(1), 1), paid(partNamed(2), 2)], partNamed(2), partNamed(1))).toEqual([["a1", "a2"], []]);
     expect(takenBy([paid("PANEL:path:b2:r1:preview:m:part1", 1), paid("PANEL:path:b1:r2:preview:m:part1", 2), paid("PANEL:path:b1:r1:preview:n:part1", 3, { actorRef: "preview:n" })], WHOLE)).toEqual([[]]);
   });
 });

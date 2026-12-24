@@ -925,7 +925,9 @@ describe("the end game: a rewrite says what the path settles now, item by item, 
         { version, ...(version === "v4" ? { endGame: { direct: new Set(["P3"]) } } : { checker: JSON.stringify({ satisfied: false, problem: "The line is too firm.", part: "line" }) }) });
       const members = [...pathRewriteContractsOf(version, true).writer.answerForm.matchAll(/^ {2}"(\w+)":/gmu)].map((match) => match[1]);
       expect(members.slice(0, 5)).toEqual(["line", "summary", "items", "not_taken", "nothing_settled"]);
-      expect(Object.keys(JSON.parse(writer[1]!.packet.messages[2]!.content) as object)).toEqual(members);
+      const said = JSON.parse(reply(version, version === "v4" ? { not_taken: [] } : {})) as Record<string, unknown>;
+      expect(Object.keys(said).sort()).toEqual([...members].sort());
+      expect(writer[1]!.packet.messages[2]).toEqual({ role: "assistant", content: JSON.stringify(Object.fromEntries(members.map((member) => [member, said[member!]]))) });
     }
   });
 

@@ -87,12 +87,12 @@ describe("what a point's button digs", () => {
     expect(askParentOf(PARENT_RUN_ID, alone, "quick")).toEqual({ parent_run_id: PARENT_RUN_ID, places: ["p:n7"], mode: "quick" });
   });
 
-  it("a whole path is one path; picks are one path each, open questions none; a mix the person made is not a point's dig", () => {
+  it("a whole path is one path; picks are one path each, open questions too; a mix the person made is not a point's dig", () => {
     expect(digPathsOfTarget({ kind: "path", path: PATH })).toBe(1);
     const mixed: DigTarget = { kind: "picks", path: PATH, picks: [openPick(POINT), suggestionPick("b1", ANGLES[1]!)] };
     expect(isPointDigTarget(mixed)).toBe(false);
-    expect(digPathsOfTarget(mixed)).toBe(1);
-    expect(digPathsOfTarget({ kind: "picks", path: PATH, picks: [openPick(POINT), openPick(OBJECTION)] })).toBe(1);
+    expect(digPathsOfTarget(mixed)).toBe(2);
+    expect(digPathsOfTarget({ kind: "picks", path: PATH, picks: [openPick(POINT), openPick(OBJECTION)] })).toBe(2);
   });
 });
 

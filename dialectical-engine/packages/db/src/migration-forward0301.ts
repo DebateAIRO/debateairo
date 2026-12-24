@@ -4,17 +4,57 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0301, one dig per open point of a public page (expand; migrations/lineage/README.md "One dig per open point of a public page (0301)"):
- * one definer granted to the API's billing role only, as 0202's: identity.read_public_point_state (FREE, DIGGING or DUG for a card under the
- * main question, as 0202's function, and for an open point of the answer). 0202's function stays as it is, for the release before. No table,
- * column or table right is added. It keeps 0130's verifier and amends no earlier step.
+ * 0301, a cleaned version of a debate kept until its owner answers (expand; migrations/lineage/README.md "A cleaned version is kept (0301)"):
+ * two schemas, four tables (the proposals, the AIs' answers while one is prepared, the person's answers, a public page's mark; every text
+ * sealed) and thirty-two functions: the site's own work and the live marks on the cross-account marker, the owner's read and answer on the
+ * API's billing role, the public page's mark on the runtime role, the export's read, the erasure's forget in a schema of its own, which the
+ * release before never counts, and those only the others call. No earlier object changes, so it amends none. It keeps 0130's verifier and has
+ * no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0301_public_open_point_dig.sql";
-const VERSION = "public-open-point-dig-forward0301-v1";
-const MANIFEST_PATH = "lineage/public-open-point-dig-forward0301.json";
+const NAME = "0301_cleaned_versions.sql";
+const VERSION = "cleaned-versions-forward0301-v1";
+const MANIFEST_PATH = "lineage/cleaned-versions-forward0301.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0300_waiting_mail.sql";
-const FUNCTIONS: readonly string[] = ["identity.read_public_point_state(uuid,text)"];
+/** The functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+const FUNCTIONS: readonly string[] = [
+  "cleaned_version.read_stand(uuid)",
+  "cleaned_version.read_due(integer)",
+  "cleaned_version.take_try(uuid,integer)",
+  "cleaned_version.hold_try(uuid,uuid,integer)",
+  "cleaned_version.end_try(uuid,uuid,integer)",
+  "cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,text)",
+  "cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea)",
+  "cleaned_version.note_unanswered(uuid,integer,integer,bigint)",
+  "cleaned_version.finish(uuid,text,jsonb,bytea)",
+  "cleaned_version.read_current(uuid)",
+  "cleaned_version.record_words_result(uuid,uuid,jsonb,integer,integer,bigint)",
+  "cleaned_version.mark_out_of_date(uuid,text)",
+  "cleaned_version.may_publish(uuid,text,text)",
+  "cleaned_version.mark_published(uuid,uuid,text,text,jsonb)",
+  "cleaned_version.settle(uuid,integer)",
+  "cleaned_version.read_list_marks(uuid[])",
+  "cleaned_version.read_debate_marks(uuid[],uuid[])",
+  "cleaned_version.read_own(uuid,uuid)",
+  "cleaned_version.read_own_list(uuid,uuid[])",
+  "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
+  "cleaned_version.read_public_mark(uuid)",
+  "cleaned_version.read_data_export(uuid,uuid)",
+  "erasure_cleaned_version.forget_erased_debate(uuid)",
+  "cleaned_version.refused_codes(jsonb)",
+  "cleaned_version.enforce_content()",
+  "cleaned_version.guard_proposal()",
+  "cleaned_version.guard_answer()",
+  "cleaned_version.guard_written_once()",
+  "cleaned_version.lock_debate(uuid)",
+  "cleaned_version.stand_of(uuid)",
+  "cleaned_version.drop_texts(uuid)",
+  "cleaned_version.hold_proposal(uuid)"
+];
+/** The tables the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["cleaned_version.proposal", "cleaned_version.part_answer", "cleaned_version.answer", "cleaned_version.public_mark"];
+/** The schemas it creates: the owner, and who may use them. */
+const SCHEMAS: readonly string[] = ["cleaned_version", "erasure_cleaned_version"];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0301_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -23,15 +63,30 @@ const exactKeys = (value: unknown, keys: readonly string[]): value is Record<str
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The function: owner, definer, settings, volatility, body and ACL. */
+/** The schemas, the functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
+  const schemas = (await client.query(`
+    SELECT n.nspname,pg_get_userbyid(n.nspowner) owner,
+      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(n.nspacl,acldefault('n',n.nspowner))) a) g) acl
+    FROM pg_namespace n WHERE n.nspname=ANY($1::text[]) ORDER BY n.nspname`, [SCHEMAS])).rows;
+  if (schemas.length !== SCHEMAS.length) return fail("POSTCONDITION_OBJECTS");
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
       encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') definition,
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ functions }));
+  const tables = (await client.query(`
+    SELECT relation,pg_get_userbyid(c.relowner) owner,c.relkind,c.relpersistence,c.relrowsecurity rls,c.relforcerowsecurity force_rls,
+      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT pg_get_userbyid(a.grantee)||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) g) acl,
+      (SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'required',a.attnotnull,'acl',a.attacl::text,'default',pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) columns,
+      (SELECT jsonb_agg(k.conname||':'||pg_get_constraintdef(k.oid) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) constraints,
+      (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid=c.oid) indexes,
+      (SELECT jsonb_agg(t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid) ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) triggers,
+      (SELECT jsonb_agg(pg_get_ruledef(r.oid) ORDER BY r.rulename) FROM pg_rewrite r WHERE r.ev_class=c.oid) rules
+    FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='r' ORDER BY relation`, [TABLES])).rows;
+  if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
+  return sha(JSON.stringify({ schemas, functions, tables }));
 }
 
 export async function loadForward0301(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {

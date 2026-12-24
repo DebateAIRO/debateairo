@@ -39,7 +39,7 @@ export type PublicTreeJoinOutcome = "JOINED" | "ALREADY" | "NOT_OWNED" | "NOT_PU
  * given up on).
  */
 export type PublicCardTaken = "DIGGING" | "DUG";
-/** What 0301's function says of one card, or of one open point of the page's answer. */
+/** What 0302's function says of one card, or of one open point of the page's answer. */
 export type PublicCardState = "FREE" | PublicCardTaken;
 /**
  * 0297: what is known of a public debate's cards, by their paths' references. `taken`: the state of every card that is not free. `arriving`:
@@ -101,7 +101,7 @@ export class PostgresPublicTreeRepository {
     return Object.freeze({ outcome: row.outcome, digLevel: row.dig_level });
   }
 
-  /** 0301 (0202's, with an open point of the answer beside the three kinds of card): whether it may be dug; null when the debate is not public now or the reference names none. */
+  /** 0302 (0202's, with an open point of the answer beside the three kinds of card): whether it may be dug; null when the debate is not public now or the reference names none. */
   async readCardState(publicationRef: string, positionRef: string): Promise<PublicCardState | null> {
     return (await this.pool.query<{ state: PublicCardState | null }>("SELECT identity.read_public_point_state($1,$2) AS state", [publicationRef, positionRef])).rows[0]?.state ?? null;
   }

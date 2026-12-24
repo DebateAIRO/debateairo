@@ -63,7 +63,7 @@ describe("the debates a person asked to delete, in account.json", () => {
       return { rows: [{ principal: name, authorization_member: name === "request", worker_member: name === "worker",
         request_count: name === "request" ? 4 : 0, worker_count: count, privileged: false }] };
     } });
-    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 41) as never)).resolves.toBeUndefined();
+    await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 42) as never)).resolves.toBeUndefined();
     await expect(assertDataExportDatabaseRoles(pool("request", 0) as never, pool("worker", 40) as never)).rejects.toThrow();
     expect(seen[1]?.[1]).toContain(READER);
     const sql: string[] = [];

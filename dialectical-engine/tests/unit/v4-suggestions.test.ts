@@ -197,6 +197,8 @@ describe("the ask's parent (AskParentSchema)", () => {
       mode: "thorough",
       picks: [
         { kind: "UNDOCUMENTED", suggestion_id: "s1", place: "p:n-mix-land", text: "My wording of it" },
+        // The open question among them is a path of its own, in the words the server knows it by.
+        { kind: "HELPS_MAIN_QUESTION", suggestion_id: "p-n-mix-firm", place: "p:n-mix-firm", text: "Open p:n-mix-firm" },
         { kind: "OWN_VIEW", suggestion_id: null, place: "path:n-mix", text: "Old gas plants could be the back-up." }
       ]
     });

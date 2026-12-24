@@ -2824,7 +2824,7 @@ describe("DPD-S01 delete public debates at account erasure", () => {
     "SELECT piece,content_ciphertext FROM identity.public_debate_result WHERE publication_ref=$1 ORDER BY piece",[ref])).rows;
   const servedPieces=async (ref:string)=>(await new PostgresPublicPageRepository(database.pool).readResult(ref)).map((one)=>one.piece).sort();
 
-  /** 0301: what the page answers about an open point of it and about a card (nothing was dug on these pages). */
+  /** 0302: what the page answers about an open point of it and about a card (nothing was dug on these pages). */
   const openPointState=async (ref:string)=>Promise.all([`added:op:${"a".repeat(32)}`,"added:w"].map((place)=>new PostgresPublicTreeRepository(database.pool).readCardState(ref,place)));
 
   it("0281: an account erased with its public debates: no piece is served and no row of any of them opens, one it had unpublished before included",async ()=>{
@@ -2856,7 +2856,7 @@ describe("DPD-S01 delete public debates at account erasure", () => {
     expect((await database.pool.query('SELECT 1 FROM identity."user" WHERE user_id=$1',[fixture.identity.userId])).rowCount).toBe(0);
     for (const one of [current,earlier]) {
       expect(await servedPieces(one.ref)).toEqual([]);
-      // 0301: nor does the page say whether an open point of it, or a card, is dug.
+      // 0302: nor does the page say whether an open point of it, or a card, is dug.
       expect(await openPointState(one.ref)).toEqual([null,null]);
       expect((await publicRead(one.ref)).statusCode).toBe(404);
       expect(await publicationCipher.exists(one.ref)).toBe(false);

@@ -49,7 +49,7 @@ const LINES_WIDE = 3;
 const LINES_PHONE = 2;
 const NARROW_QUERY = "(max-width: 767px)";
 
-function shorten(text: string): string {
+export function shorten(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length <= SHORT_QUESTION ? flat : `${flat.slice(0, SHORT_QUESTION - 1).trimEnd()}…`;
 }
@@ -199,7 +199,11 @@ export function V4DigNotes(props: V4DigNotesProps) {
           {typed.length === 0 ? null : <V4TypedWordsKept typed={typed} catalog={catalog} />}</>;
       return (
         <V4MapUndoNote
+          // What was read out may name a card of its debate, so once that debate left the page the note is a new one.
+          key={entry.debateGone === true ? "gone" : "here"}
           state={noteState(entry)}
+          // The phone's stack gives a reason the room it needs.
+          {...(result?.kind === "REFUSED" ? { className: "m4Undo-refused" } : {})}
           label={digNoteLabel(entry, catalog, locale)}
           sendsAt={entry.dig.sendsAt}
           onUndo={() => void undoDig(entry.id)}

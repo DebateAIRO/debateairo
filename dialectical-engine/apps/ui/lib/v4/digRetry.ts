@@ -1,7 +1,8 @@
 import type { StartPaths } from "@debateai/contract";
 import { sameItemText } from "./askText.js";
 import { findOpenQuestion } from "./mapModel.js";
-import { openPick, suggestionPick } from "./suggestions.js";
+import { PATH_PLAN_LIMITS } from "./pathPlan.js";
+import { openPick, pointNodeOf, suggestionPick } from "./suggestions.js";
 import { briefPlaceOf } from "./digBriefPlace.js";
 import type { DigBriefChoice, DigLink, DigMode, DigTarget, DigView, PendingDig, V4DigPick, V4Map } from "./types.js";
 
@@ -39,11 +40,14 @@ export type DigRetry =
   | Readonly<{ kind: "KEEPS_FAILING"; afterContinues?: true; ended?: true }>
   /** A later try of the same dig is running or done: nothing more is offered here. */
   | Readonly<{ kind: "RETRIED" }>
+  /** It had more cards than one dig now looks into, each a path of its own: no try of it can start, so the panel says to tick again. */
+  | Readonly<{ kind: "TOO_MANY_CARDS" }>
   /** Not a failed dig, or its picks are no longer on the map. */
   | Readonly<{ kind: "NONE" }>;
 
 const NONE: DigRetry = Object.freeze({ kind: "NONE" });
 const RETRIED: DigRetry = Object.freeze({ kind: "RETRIED" });
+const TOO_MANY_CARDS: DigRetry = Object.freeze({ kind: "TOO_MANY_CARDS" });
 const KEEPS_FAILING: DigRetry = Object.freeze({ kind: "KEEPS_FAILING" });
 const KEEPS_FAILING_AFTER_CONTINUES: DigRetry = Object.freeze({ kind: "KEEPS_FAILING", afterContinues: true });
 const ENDED: DigRetry = Object.freeze({ kind: "KEEPS_FAILING", ended: true });
@@ -62,13 +66,16 @@ export function dugSince(dig: DigView, digs: readonly DigView[]): ReadonlySet<st
 }
 
 /**
- * The dig a finished dig of open questions makes when it is dug again: those still on the map; null when none is. `apart`: each card is a
- * dig of its own there and adds one path, once, so the cards a later dig looked into are left out.
+ * The dig a finished dig of open questions makes when it is dug again: those still on the map, a path each, as the same cards ticked again
+ * are; null when none is. More than one dig may look into (`most`): together one path, as that dig had. `apart`: each card is a dig of its
+ * own there and adds one path, once, so the cards a later dig looked into are left out.
  */
-export function digAgainTarget(dig: DigView, digs: readonly DigView[], map: V4Map, apart: boolean): DigTarget | null {
+export function digAgainTarget(dig: DigView, digs: readonly DigView[], map: V4Map, apart: boolean, most: number): DigTarget | null {
   const gone: ReadonlySet<string> = apart ? dugSince(dig, digs) : new Set();
   const questions = dig.link.openQuestionIds.flatMap((id) => (gone.has(id) ? [] : findOpenQuestion(map, id) ?? []));
-  return questions.length === 0 ? null : Object.freeze({ kind: "open", questions });
+  if (questions.length === 0) return null;
+  return questions.length === 1 || questions.length > most ? Object.freeze({ kind: "open", questions })
+    : Object.freeze({ kind: "picks", path: null, picks: questions.map(openPick) });
 }
 
 /** Whether two digs dug the same: the same earlier debate, the same places (in any order) and the same texts (in order). */
@@ -94,7 +101,9 @@ export function rebuildDigTarget(link: DigLink, map: V4Map): DigTarget | null {
   const questions = placed.filter((question): question is NonNullable<typeof question> => question !== null);
   if (pathPlaces.length === 0) {
     // Open questions only: every place must still be an open question of this map, one per text.
-    return questions.length === placed.length && questions.length === named.length ? Object.freeze({ kind: "open", questions }) : null;
+    if (questions.length !== placed.length || questions.length !== named.length) return null;
+    // Several are a path each, as the same cards ticked again are; one is dug as itself.
+    return questions.length === 1 ? Object.freeze({ kind: "open", questions }) : Object.freeze({ kind: "picks", path: null, picks: questions.map(openPick) });
   }
   // At a path, a place may also be where a suggestion rests (a point that is not open): only the path must be there.
   const pathId = pathPlaces[0]!.slice("path:".length);
@@ -112,7 +121,11 @@ export function rebuildDigTarget(link: DigLink, map: V4Map): DigTarget | null {
     // Its own key, so sending it never takes a pick of the person's current choice off the tray.
     return Object.freeze({ kind: "OWN_VIEW", key: `retry:${link.childRunId}:${index}`, group: path.id, text });
   });
-  return Object.freeze({ kind: "picks", path, picks });
+  // The point first and then only angles that rest on it: what the point's own button sends, dug as that point again.
+  const [first, ...rest] = picks;
+  const node = first?.kind === "OPEN" ? pointNodeOf(first.question) : null;
+  const ofPoint = node !== null && rest.length > 0 && rest.every((pick) => pick.kind === "SUGGESTION" && pick.suggestion.points?.includes(node) === true);
+  return Object.freeze({ kind: "picks", path, picks, ...(ofPoint ? { ofPoint: true as const } : {}) });
 }
 
 /**
@@ -149,6 +162,16 @@ export function digRetryOf(dig: DigView, digs: readonly DigView[], map: V4Map, s
   // several picks that cannot be rebuilt exactly still offers nothing: its picks would not go as they went.
   const own = dig.questionLine?.trim() ?? "";
   return own.length === 0 || briefPlaceOf(target) === null ? NONE : Object.freeze({ kind: "OFFER", target, mode: dig.link.mode, questionLine: own });
+}
+
+/**
+ * What is offered when the dig goes again as one dig: nothing to press when it would need more paths than a dig looks into. A dig that
+ * continues starts nothing new, and one whose cards were linked goes with the paths it had.
+ */
+export function asOneDig(retry: DigRetry): DigRetry {
+  if (retry.kind !== "OFFER" || retry.continues === true || retry.target.kind !== "picks") return retry;
+  const paths = (retry.brief?.paths ?? retry.paths)?.paths.length ?? retry.target.picks.length;
+  return paths > PATH_PLAN_LIMITS.pathsMax ? TOO_MANY_CARDS : retry;
 }
 
 /** The pending dig a retry makes: the same target, mode and paths (Task 79 review), through the usual Undo window. */

@@ -337,7 +337,7 @@ export function pickClosed(question: V4OpenQuestion, picked: boolean, choice: V4
   Readonly<{ reason: PickRefusal | null }> | null {
   if (choice === undefined || picked) return null;
   if (!choice.canDig) return { reason: null };
-  const reason = choice.refusalFor(question.pathId);
+  const reason = choice.refusalFor(question.pathId, true);
   return reason === null ? null : { reason };
 }
 

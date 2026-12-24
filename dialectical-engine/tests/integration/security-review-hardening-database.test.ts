@@ -2261,6 +2261,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.hold_run_question(uuid,uuid,uuid)", "identity.read_away_questions(uuid)", "identity.take_back_waiting_run(uuid,uuid)",
     // 0300: the person's tick for the email of their debate or dig that waits (it raises for a connection that is not that person's).
     "identity.wish_waiting_mail(uuid,uuid,text,boolean)",
+    // 0301: the cleaned version of the person's own debate, which of their debates have one that waits for them, and their answer to it; each
+    // asks identity.request_owner_matches first.
+    "cleaned_version.read_own(uuid,uuid)", "cleaned_version.read_own_list(uuid,uuid[])", "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
@@ -2522,6 +2525,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.request_email_change_bounded(uuid,uuid,text,uuid,bytea,jsonb,text,text,timestamp with time zone,jsonb,integer,bigint)",
   ] as const;
   const PUBLIC = [
+    // 0301: the sealed mark beside a page that is public now in a cleaned version; no proposal, no person, nothing of a page no longer public.
+    "cleaned_version.read_public_mark(uuid)",
     "core.latest_provider_probes(text[])", "core.read_current_release()",
     // 0294: since when an AI's checks failed, the moment alone, beside its latest check above; no person's data.
     "core.provider_absent_since(text)",
@@ -2540,7 +2545,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_card_state(uuid,text)",
     // 0297: which of a public debate's cards are being dug and which one path is made of; card references alone, no run, account or text.
     "identity.read_public_cards(uuid)",
-    // 0301: the same three words for an open point of the page too; no run, account or text. The API asks this one; 0202's stays for the release before.
+    // 0302: the same three words for an open point of the page too; no run, account or text. The API asks this one; 0202's stays for the release before.
     "identity.read_public_point_state(uuid,text)",
     "identity.run_release_now(uuid)", "identity.run_settings_version_now(uuid)", "register.read_active_settings_version()",
     "register.read_passed_settings_versions(text)", "register.read_support_configuration_status()", "register.settings_version_passed(text,bigint)",

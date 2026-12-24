@@ -49,7 +49,9 @@ export class ContractHttpError extends Error {
      * A new passkey (0201): set only for 409 PASSKEY_NOT_YET_TRUSTED whose body parses as `PasskeyNotYetTrustedSchema`, the
      * time from which that passkey confirms the action (at a confirmation's beginning, the soonest of the account's).
      */
-    readonly passkeyTrustedFrom: string | null = null
+    readonly passkeyTrustedFrom: string | null = null,
+    /** Which of the linked cards of a refused dig is not free, by its place on the page; null when the refusal names none. */
+    readonly takenCard: string | null = null
   ) {
     super(message);
     this.name = "ContractHttpError";

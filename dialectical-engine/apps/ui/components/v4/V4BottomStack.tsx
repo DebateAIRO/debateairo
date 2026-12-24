@@ -41,6 +41,8 @@ export type V4BarJob =
    * the button's share, for its grey change mark.
    */
   | Readonly<{ kind: "dig"; label: string; onDig: () => void; waiting?: boolean; reason?: string; share?: number | null; place?: string;
+    /** What the press costs beside its share, said right above the bar before it. */
+    note?: string;
     /** The author's map of their public debate, offered to keep a dig private: the box beside this button, for the very dig it starts. */
     keepPrivate?: KeepPrivateTick;
     /** Every dig from this page stays private: said by the bar, the dig button here. */
@@ -292,6 +294,7 @@ export function V4BottomStack(props: Readonly<{
           {why}
         </p>
       ) : null}
+      {job.kind === "dig" && job.waiting !== true && job.note !== undefined ? <p className="sm t2 mp-sWhy m4PanelHint m4DebPhoneWhy" data-phone-dig-note="">{job.note}</p> : null}
       {job.kind === "dig" && job.keepPrivate !== undefined ? (
         <div className="mp-sKeep m4DebPhoneKeep" data-phone-keep-private="">
           <V4KeepPrivateBox {...job.keepPrivate} disabled={job.waiting === true} catalog={catalog} />

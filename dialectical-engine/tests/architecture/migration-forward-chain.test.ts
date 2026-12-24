@@ -6111,25 +6111,88 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains one dig per open point of a public page 0301 after 0300 as an expand step that adds one function beside 0202's, keeps 0130's verifier, amends nothing, and documents it", async () => {
-    // The step before it on this chain. When another step is joined in before it, BEFORE and its manifest name that one, and the step's place
-    // in words moves on by one.
-    const BEFORE = { name: "0300_waiting_mail.sql", manifest: "lineage/waiting-mail-forward0300.json" };
+  it("chains a kept cleaned version 0301 after 0300 as an expand step of two schemas, four tables and their functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
-    const at = names.indexOf("0301_public_open_point_dig.sql");
-    expect(names.slice(at - 1, at + 1)).toEqual([BEFORE.name, "0301_public_open_point_dig.sql"]);
-    expect(at + 1).toBe(179);
+    const at = names.indexOf("0301_cleaned_versions.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual(["0300_waiting_mail.sql", "0301_cleaned_versions.sql"]);
     const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
-    expect(JSON.parse((await bytesOf("lineage/public-open-point-dig-forward0301.json")).toString("utf8"))).toEqual({
-      version: "public-open-point-dig-forward0301-v1",
+    expect(JSON.parse((await bytesOf("lineage/cleaned-versions-forward0301.json")).toString("utf8"))).toEqual({
+      version: "cleaned-versions-forward0301-v1",
       baseRecipeSha256: plan.recipeSha256,
-      previous: { name: BEFORE.name, manifestSha256: sha256(await bytesOf(BEFORE.manifest)), verifierSha256: previous.verifierSha256 },
-      migration: { name: "0301_public_open_point_dig.sql", sha256: sha256(await bytesOf("0301_public_open_point_dig.sql")) },
+      previous: { name: "0300_waiting_mail.sql", manifestSha256: sha256(await bytesOf("lineage/waiting-mail-forward0300.json")),
+        verifierSha256: previous.verifierSha256 },
+      migration: { name: "0301_cleaned_versions.sql", sha256: sha256(await bytesOf("0301_cleaned_versions.sql")) },
       verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
       amendsPostconditionsOf: []
     });
-    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-open-point-dig-forward0301.json")));
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/cleaned-versions-forward0301.json")));
+    expect(step.previousName).toBe(previous.name);
+    expect(step.previousManifestSha256).toBe(previous.manifestSha256);
+    expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
+    expect(step.verifierPath).toBe("lineage/verify-effective-capabilities-130.sql");
+    expect(step.n1).toEqual({ expand: true, drained: false, keepsVerifier: true, outsideTransaction: false, concurrentIndex: null });
+    expect(step.replayVerifierSql).toBeUndefined();
+    expect(step.amendsPostconditionsOf ?? []).toEqual([]);
+    const created = [...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]!);
+    expect(new Set(created).size).toBe(32);
+    const tables = [...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.]+)/gmu)].map((match) => match[1]!);
+    expect(tables).toEqual(["cleaned_version.proposal", "cleaned_version.part_answer", "cleaned_version.answer", "cleaned_version.public_mark"]);
+    expect([...step.sql.matchAll(/^CREATE SCHEMA IF NOT EXISTS ([a-z_]+);/gmu)].map((match) => match[1])).toEqual(["cleaned_version", "erasure_cleaned_version"]);
+    // Everything it makes is in its own two schemas, no earlier step names them, and it writes no earlier table.
+    for (const name of created) expect(name).toMatch(/^(?:erasure_)?cleaned_version\./u);
+    const earlier = (await Promise.all(names.slice(0, at).map(async (name) => (await bytesOf(name)).toString("utf8")))).join("\n");
+    expect(earlier).not.toMatch(/\bcleaned_version\b/u);
+    const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
+    expect(statements).not.toMatch(/\bbilling\.|\bDROP (?!TRIGGER IF EXISTS [a-z_]+ ON cleaned_version\.)|(?:INSERT INTO|\bUPDATE|DELETE FROM) (?!cleaned_version\.)[a-z_]+\./u);
+    // The erasure login's one function is outside the schemas the release before counts when it starts.
+    expect([...step.sql.matchAll(/^GRANT ([^;]*?) TO debateai_erasure_runtime;/gmu)].map((match) => match[1])).toEqual(["USAGE ON SCHEMA erasure_cleaned_version",
+      "EXECUTE ON FUNCTION erasure_cleaned_version.forget_erased_debate(uuid)"]);
+    // The loader digests both schemas, every table and every function the step creates.
+    const loader = await readFile(new URL("migration-forward0301.ts", DB_SOURCE), "utf8");
+    expect(loader).toContain('const PREVIOUS = "0300_waiting_mail.sql";');
+    expect(loader).toContain('["cleaned_version", "erasure_cleaned_version"]');
+    for (const table of tables) expect(loader).toContain(`"${table}"`);
+    const digested = [...loader.matchAll(/^ {2}"([a-z_.0-9]+)\([^"]*\)",?$/gmu)].map((match) => match[1]!);
+    expect(digested.sort()).toEqual([...created].sort());
+    const readme = (await bytesOf("lineage/README.md")).toString("utf8");
+    const heading = "## A cleaned version is kept (0301)";
+    const section = readme.slice(readme.indexOf(heading));
+    expect(section.startsWith(heading)).toBe(true);
+    for (const needle of ["0300", "waiting-mail-forward0300.json", "0301_cleaned_versions.sql", "cleaned-versions-forward0301.json",
+      "packages/db/src/migration-forward0301.ts", "MIGRATION_FORWARD0301_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier",
+      "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "amendsPostconditionsOf",
+      "debateai_billing_runtime", "debateai_rls_all_accounts", "debateai_runtime", "debateai_erasure_runtime", "debateai_data_export_worker",
+      "tests/integration/cleaned-versions-0301.test.ts", ...tables, ...created
+    ]) expect(section, needle).toContain(needle);
+    const flat = readme.replace(/\s+/gu, " ");
+    expect(flat).toMatch(/and a cleaned version is kept \(0301, below\) the one hundred and seventy-ninth[.,]/u);
+    // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
+    if (names.at(-1) === "0301_cleaned_versions.sql") {
+      expect(flat).toContain("(0301, below) the one hundred and seventy-ninth. A step is added");
+      for (const needle of ["(after 0301: 0301, `cleaned-versions-forward0301.json`, and", "0131 to 0301 keep 0130's"]) expect(flat, needle).toContain(needle);
+    }
+  });
+
+  it("chains one dig per open point of a public page 0302 after 0301 as an expand step that adds one function beside 0202's, keeps 0130's verifier, amends nothing, and documents it", async () => {
+    // The step before it on this chain. When another step is joined in before it, BEFORE and its manifest name that one, and the step's place
+    // in words moves on by one.
+    const BEFORE = { name: "0301_cleaned_versions.sql", manifest: "lineage/cleaned-versions-forward0301.json" };
+    const plan = await loadMigrationPlan();
+    const names = plan.forwardChain.map((entry) => entry.name);
+    const at = names.indexOf("0302_public_open_point_dig.sql");
+    expect(names.slice(at - 1, at + 1)).toEqual([BEFORE.name, "0302_public_open_point_dig.sql"]);
+    expect(at + 1).toBe(180);
+    const [previous, step] = plan.forwardChain.slice(at - 1, at + 1) as [ChainStep, ChainStep];
+    expect(JSON.parse((await bytesOf("lineage/public-open-point-dig-forward0302.json")).toString("utf8"))).toEqual({
+      version: "public-open-point-dig-forward0302-v1",
+      baseRecipeSha256: plan.recipeSha256,
+      previous: { name: BEFORE.name, manifestSha256: sha256(await bytesOf(BEFORE.manifest)), verifierSha256: previous.verifierSha256 },
+      migration: { name: "0302_public_open_point_dig.sql", sha256: sha256(await bytesOf("0302_public_open_point_dig.sql")) },
+      verifier: { path: "lineage/verify-effective-capabilities-130.sql", sha256: sha256(await bytesOf("lineage/verify-effective-capabilities-130.sql")) },
+      amendsPostconditionsOf: []
+    });
+    expect(step.manifestSha256).toBe(sha256(await bytesOf("lineage/public-open-point-dig-forward0302.json")));
     expect(step.previousName).toBe(previous.name);
     expect(step.previousManifestSha256).toBe(previous.manifestSha256);
     expect(step.previousVerifierSha256).toBe(previous.verifierSha256);
@@ -6151,24 +6214,24 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     const lines = step.sql.split("\n");
     expect(lines.filter((line) => line.startsWith("-- n1: reviewed "))).toHaveLength(1);
     expect(lines[lines.findIndex((line) => line.startsWith("-- n1: reviewed ")) + 1]).toBe("DO $public_open_point_dig_owner$");
-    const loader = await readFile(new URL("migration-forward0301.ts", DB_SOURCE), "utf8");
+    const loader = await readFile(new URL("migration-forward0302.ts", DB_SOURCE), "utf8");
     expect(loader).toContain(`const PREVIOUS = "${BEFORE.name}";`);
     expect(loader).toContain('const FUNCTIONS: readonly string[] = ["identity.read_public_point_state(uuid,text)"];');
     const readme = (await bytesOf("lineage/README.md")).toString("utf8");
-    const section = readme.slice(readme.indexOf("## One dig per open point of a public page (0301)"));
-    expect(section.startsWith("## One dig per open point of a public page (0301)")).toBe(true);
-    for (const needle of ["0202", "0263", BEFORE.name.slice(0, 4), BEFORE.manifest.slice("lineage/".length), "0301_public_open_point_dig.sql", "public-open-point-dig-forward0301.json",
-      "packages/db/src/migration-forward0301.ts", "MIGRATION_FORWARD0301_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
+    const section = readme.slice(readme.indexOf("## One dig per open point of a public page (0302)"));
+    expect(section.startsWith("## One dig per open point of a public page (0302)")).toBe(true);
+    for (const needle of ["0202", "0263", BEFORE.name.slice(0, 4), BEFORE.manifest.slice("lineage/".length), "0302_public_open_point_dig.sql", "public-open-point-dig-forward0302.json",
+      "packages/db/src/migration-forward0302.ts", "MIGRATION_FORWARD0302_", "`STEPS`", "-- n1: expand", "-- n1: keeps-verifier", "-- n1: reviewed",
       "verify-effective-capabilities-130.sql", "replayVerifierSql", "previous.manifestSha256", "migration.sha256", "renumber", "debateai_billing_runtime",
-      "identity.read_public_point_state(uuid,text)", "PUBLIC_OPEN_POINT_DIG_OWNER_UNABLE", "tests/architecture/public-open-point-dig-0301-contract.test.ts",
-      "tests/integration/public-open-point-dig-0301.test.ts"
+      "identity.read_public_point_state(uuid,text)", "PUBLIC_OPEN_POINT_DIG_OWNER_UNABLE", "tests/architecture/public-open-point-dig-0302-contract.test.ts",
+      "tests/integration/public-open-point-dig-0302.test.ts"
     ]) expect(section, needle).toContain(needle);
     const flat = readme.replace(/\s+/gu, " ");
-    expect(flat).toMatch(/and one dig per open point of a public page \(0301, below\) the one hundred and seventy-ninth[.,]/u);
+    expect(flat).toMatch(/and one dig per open point of a public page \(0302, below\) the one hundred and eightieth[.,]/u);
     // While it is the chain head: the list ends with it, and the step-before pointer names it, its manifest and the verifier it keeps.
-    if (names.at(-1) === "0301_public_open_point_dig.sql") {
-      expect(flat).toContain("(0301, below) the one hundred and seventy-ninth. A step is added");
-      for (const needle of ["(after 0301: 0301, `public-open-point-dig-forward0301.json`, and", "0131 to 0301 keep 0130's"]) expect(flat, needle).toContain(needle);
+    if (names.at(-1) === "0302_public_open_point_dig.sql") {
+      expect(flat).toContain("(0302, below) the one hundred and eightieth. A step is added");
+      for (const needle of ["(after 0302: 0302, `public-open-point-dig-forward0302.json`, and", "0131 to 0302 keep 0130's"]) expect(flat, needle).toContain(needle);
     }
   });
 

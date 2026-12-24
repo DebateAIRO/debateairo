@@ -33,7 +33,7 @@ vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harn
  * debate the same picks stay one dig, a path for each. The page's own code runs; its reads and the ask are stand-ins; figures are made up.
  */
 const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
-const stage = vi.hoisted(() => ({ public: true, running: 0, reads: 0, again: null as null | (() => Promise<unknown>) }));
+const stage = vi.hoisted(() => ({ public: true, running: 0, reads: 0, again: null as null | (() => Promise<unknown>), cancels: [] as string[] }));
 vi.mock("@/lib/v4/publicState", async (original) => {
   const real = await original<Record<string, unknown>>();
   const here = { kind: "PUBLIC" as const, publicRef: "f1000000-0000-4000-8000-000000000001" };
@@ -50,6 +50,7 @@ vi.mock("@/lib/contractClient", async (original) => {
         return { items: [], open_runs: Array.from({ length: stage.running }, (_, at) => ({ run_ref: `r${String(at)}`, state: "RUNNING" })), limit: 30, offset: 0, total: stage.running };
       };
     }
+    if (name === "cancelRun") return async (runId: string) => { stage.cancels.push(runId); return { state: "CANCELLED", question_kept: false }; };
     if (name === "readOwnerPublicChanges") return () => (stage.again ?? (() => Promise.reject(new Error("offline"))))();
     return Reflect.get(target, name, self) as unknown;
   } }) };
@@ -83,7 +84,7 @@ function room(extra: Partial<AskRoom> = {}): AskRoom {
 }
 
 /** Every pick box under the main question, in the order drawn. */
-const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".mp-pRows input[type=checkbox]")];
+const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".mp-pRows input[type=checkbox], [data-pick-box]")];
 const tick = async (...at: number[]): Promise<void> => {
   for (const one of at) await click(boxes()[one]!);
 };
@@ -109,7 +110,7 @@ async function mount(width: 1600 | 375 = 1600, more: Readonly<{ privateCopyOn?: 
 beforeEach(() => {
   vi.useFakeTimers();
   resetHarness();
-  Object.assign(stage, { public: true, running: 0, reads: 0, again: null });
+  Object.assign(stage, { public: true, running: 0, reads: 0, again: null, cancels: [] });
 });
 afterEach(async () => {
   await unmountMap();
@@ -200,6 +201,41 @@ describe("several cards under the main question of the person's own public debat
     expect(harness.submit).not.toHaveBeenCalled();
     expect(boxes().filter((box) => box.checked)).toHaveLength(3);
     expect(flat(digButton())).toBe(START(3));
+  });
+
+  it("one of them waits for busy AIs and is taken back while the next is being sent: each other one still goes, once and in order", async () => {
+    const ids = [1, 2, 3].map((n) => `d8000000-0000-4000-8000-00000000000${String(n)}`);
+    harness.digView = (link) => (stage.cancels.includes(link.childRunId)
+      ? { link, state: "FAILED", headline: null, counts: null, terminalReason: "RUN_SETUP_FAILED:CANCELLED_BY_PERSON" }
+      : { link, state: link.childRunId === ids[0] ? "WAITING" : "RUNNING", headline: null, counts: null });
+    let secondStarts: () => void = () => {};
+    const held = new Promise<void>((resolve) => { secondStarts = resolve; });
+    let at = 0;
+    harness.submit = vi.fn(async () => {
+      const mine = at;
+      at += 1;
+      if (mine === 1) await held;
+      return { kind: "STARTED", runId: ids[mine]! } as V4AskOutcome;
+    });
+    await mount();
+    await tick(0, 1, 2);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    await settle();
+    expect(harness.submit).toHaveBeenCalledTimes(2);
+    await click(page().querySelector<HTMLElement>(".m4MapDig")!);
+    await click(buttonNamed(CATALOG["v4.wait.cancel"]!, panel()));
+    await settle();
+    expect(stage.cancels).toEqual([ids[0]]);
+    expect(flat(page().querySelector("[data-dig-taken-back]"))).toBe(CATALOG["v4.undo.cancelled"]);
+    expect(harness.submit).toHaveBeenCalledTimes(2);
+    secondStarts();
+    await settle();
+    await advance(1_000);
+    expect(parents()).toStrictEqual([LEFT_OUT(0), LEFT_OUT(1), LEFT_OUT(2)]);
+    expect(stage.cancels).toEqual([ids[0]]);
+    // The one taken back is no dig of this map; the two others are.
+    expect(page().querySelectorAll(".m4MapDig")).toHaveLength(2);
   });
 
   it("the consent refused starts nothing", async () => {
@@ -573,20 +609,22 @@ describe("a dig of several cards made before the debate was public", () => {
     expect(panel().querySelector(".m4PanelDigBtn")).toBeNull();
   });
 
-  it("on a private debate it is still the one dig it was", async () => {
+  it("on a private debate it is still one dig, with a path for each card and the share of them all on the button", async () => {
     stage.public = false;
     const cards = await open("FAILED");
-    expect(flat(retry())).toBe(CATALOG["v4.digFailed.retry"]);
+    expect(flat(retry())).toBe(`${CATALOG["v4.digFailed.retry"]!}, ${word("v4.undo.barShare", { percent: 33 })}`);
     await click(retry()!);
     await advance(DIG_UNDO_MS + 100);
-    expect(parents()).toStrictEqual([{ places: cards.map((card) => card.id), mode: "thorough" }]);
+    expect(parents()).toMatchObject([{ places: cards.map((card) => card.id), mode: "thorough", picks: cards.map((card) => ({ place: card.id })) }]);
     // Dug again there, it names every card, whatever was dug since: a card can be dug any number of times.
     await unmountMap();
     harness.submit.mockClear();
     await open("DONE", [["w"]]);
-    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    const again = panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!;
+    expect(flat(again)).toBe(`${CATALOG["v4.panel.dig"]!} · ${word("v4.undo.barShare", { percent: 33 })}`);
+    await click(again);
     await advance(DIG_UNDO_MS + 100);
-    expect(parents().map((parent) => parent.places)).toStrictEqual([cards.map((card) => card.id)]);
+    expect(parents()).toMatchObject([{ places: cards.map((card) => card.id), picks: cards.map((card) => ({ place: card.id })) }]);
   });
 });
 
@@ -837,15 +875,29 @@ describe("the same picks where they still go together in one dig", () => {
     expect(panel().querySelector("[data-several-each]")).toBeNull();
     await tick(0, 1);
     expect(flat(digButton())).toBe(CATALOG["v4.dig.yourPicks.other"]);
-    expect(panel().querySelector(".m4DigPaths")).not.toBeNull();
-    expect(tray()?.getAttribute("aria-label")).toBe(CATALOG["v4.dig.trayLabel"]);
-    expect(flat(tray()?.querySelector(".m4DebTrayHint"))).toBe(CATALOG["v4.suggest.onePath"]);
+    expect(panel().querySelector("[data-dig-cards]")).not.toBeNull();
+    // The list is right there, so no tray repeats it.
+    expect(tray()).toBeNull();
     await click(digButton());
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit).toHaveBeenCalledTimes(1);
     expect((harness.submit.mock.calls[0]![3] as AskParent).picks).toHaveLength(2);
     expect((harness.submit.mock.calls[0]![6] as { startPaths: { paths: unknown[] } }).startPaths.paths).toHaveLength(2);
     expect(stage.reads).toBe(0);
+  });
+
+  it("on a private debate open questions and left-out paths together: one dig, a path for each of them", async () => {
+    stage.public = false;
+    await mount();
+    await tick(0, MORE.length, MORE.length + 1);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    const parent = harness.submit.mock.calls[0]![3] as AskParent;
+    expect(parent.picks!.map((pick) => pick.place)).toStrictEqual(parent.places);
+    expect(parent.picks).toHaveLength(3);
+    expect((harness.submit.mock.calls[0]![6] as { startPaths: { paths: { members: unknown }[] } }).startPaths.paths.map((path) => path.members))
+      .toStrictEqual([[{ pick_no: 1 }], [{ pick_no: 2 }], [{ pick_no: 3 }]]);
   });
 
   it("on the map of a dig, whatever its debate's stage", async () => {
@@ -871,7 +923,7 @@ describe("the same picks where they still go together in one dig", () => {
     await click(suggestions[0]!);
     await click(suggestions[1]!);
     expect(buttonsNamed(CATALOG["v4.dig.yourPicks.other"]!, panel())).toHaveLength(1);
-    expect(flat(tray()?.querySelector(".m4DebTrayHint"))).toBe(CATALOG["v4.suggest.onePath"]);
+    expect(flat(tray()?.querySelector(".m4DebTrayHint"))).toBe(CATALOG["v4.suggest.oneGroup"]);
     await click(digButton());
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit).toHaveBeenCalledTimes(1);

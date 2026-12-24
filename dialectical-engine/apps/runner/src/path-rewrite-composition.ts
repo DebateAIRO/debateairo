@@ -11,7 +11,7 @@ import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-source
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
 import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, endTurnsLeftOpen, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
 import { postgresEmptyDigPorts, type EmptyDigPorts } from "./empty-dig.js";
-import { copyDigReader, heldDigOnSettle, heldDigWish, sweepHeldCopies } from "./held-copy-dig.js";
+import { copyDigFacts, copyDigReader, heldDigOnSettle, heldDigWish, sweepHeldCopies } from "./held-copy-dig.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import { closedRowsOf, ownPageLineOf } from "./own-page-rows.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
@@ -161,7 +161,7 @@ export function composePathRewrite(input: Readonly<{
   return Object.freeze({
     settings,
     publicTree,
-    emptyDigs: postgresEmptyDigPorts(pool, { copies: input.privateCopyOffered === true, log: input.log }),
+    emptyDigs: postgresEmptyDigPorts(pool, { ...(input.privateCopyOffered === true ? { copies: copyDigFacts(pool) } : {}), log: input.log }),
     sweep: Object.freeze({
       rewrite: settings,
       list: (before: Date, limit: number) => picks.readUnwritten(before, limit),

@@ -8,6 +8,7 @@ import { AnswerIndexSchema, PublishRequestStateSchema, RunVisibilitySchema, type
 import type { PublishRequestPress } from "@debateai/db";
 import { ADMISSION_POLICY_DEPLOYMENT_REGISTER_ROW, admissionPolicyFromValue } from "@debateai/register";
 import { AdmissionLimiter } from "../../apps/api/src/admission.js";
+import type { CleanedVersions } from "../../apps/api/src/cleaned-version/own.js";
 import type { DebateDeletionApplication } from "../../apps/api/src/debate-deletion.js";
 import type { PublicationApplication } from "../../apps/api/src/publications.js";
 import type { PublishRequests } from "../../apps/api/src/publish-request.js";
@@ -18,6 +19,7 @@ import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 const ORIGIN = "https://app.debateai.test";
 const [SESSION_TOKEN, CSRF_TOKEN, GRANT] = ["s".repeat(43), "c".repeat(43), "g".repeat(43)];
 const RUN_ID = "11111111-1111-4111-8111-111111111111";
+const PROPOSAL = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const PUBLIC_REF = "77777777-7777-4777-8777-777777777777";
 const authenticated = Object.freeze({
   session: Object.freeze({ asker_id: "owner:44444444-4444-4444-8444-444444444444", session_id: "55555555-5555-4555-8555-555555555555", caller_scope: "ASKER" as const,
@@ -31,13 +33,22 @@ function site(input: Readonly<{
   /** The owner's own visibility read; null: not theirs. */
   visibility?: Record<string, unknown> | null; granted?: boolean; copy?: null | "UNREAD"; press?: PublishRequestPress; answer?: null; state?: PublishRequestState; wait?: PublishWait | null;
   admission?: AdmissionLimiter;
+  /** The cleaned versions of this site: what a press is bound to (null: the version no longer stands), whether one waits for its owner, and an Error: they cannot be read. */
+  versions?: Readonly<{ bound?: string | null; waits?: boolean | Error; shown?: Awaited<ReturnType<CleanedVersions["read"]>>; said?: "SAID" | "OUT_OF_DATE"; openIsFor?: string }>;
   /** Its person's Delete is found from the look after this many: 1, once the press is in; 2, once the answer is read too. */
   deletedAfter?: 1 | 2;
   /** What the owner's list is told of this debate by this release's store and by the one before. */
   marks?: readonly ["WAITING" | "NOT_PUBLISHED" | null, "WAITING" | "NOT_PUBLISHED" | null];
 }> = {}) {
   const listed = (mark: "WAITING" | "NOT_PUBLISHED" | null | undefined) => async () => new Map(mark ? [[RUN_ID, mark]] : []);
-  const did: string[] = [];
+  const did: string[] = [], bound: string[] = [], named: unknown[] = [];
+  const cleanedVersions = input.versions === undefined ? undefined : {
+    read: async () => input.versions!.shown ?? { state: "NONE" }, tookDetailsOut: async () => false, mayGoOnPage: async () => false,
+    answer: async (_asker: unknown, press: { answer: string }) => { did.push(press.answer); return { state: input.versions!.said ?? "SAID" }; },
+    pressedDigest: async (_asker: unknown, version: unknown, own: string) => { named.push(version); return input.versions!.bound === undefined ? own : input.versions!.bound; },
+    openPressIsFor: async (_asker: unknown, version: string) => version === input.versions!.openIsFor,
+    waiting: async (_owner: string, runIds: readonly string[]) => { if (input.versions!.waits instanceof Error) throw input.versions!.waits; return new Set(input.versions!.waits === true ? runIds : []); }
+  } as CleanedVersions;
   const publications = {
     readOwnedVisibility: async () => input.visibility === undefined ? { state: "PRIVATE", public_ref: null, may_publish: true } : input.visibility,
     preflightGrant: async () => input.granted ?? true, isDig: async () => false,
@@ -46,7 +57,7 @@ function site(input: Readonly<{
     publish: async () => { throw new Error("the press ran its checks inside its own request"); }
   } as unknown as PublicationApplication;
   const publishRequests: PublishRequests = {
-    open: async ({ copy, grantToken }) => { did.push(`opened ${copy.pseudonym} ${grantToken === GRANT}`); return input.press ?? "ASKED"; },
+    open: async ({ copy, grantToken }) => { did.push(`opened ${copy.pseudonym} ${grantToken === GRANT}`); bound.push(copy.digest); return input.press ?? "ASKED"; },
     readOwn: async () => input.state ?? { state: "NONE" }, markSeen: async () => { did.push("seen"); },
     readOwnList: listed(input.marks?.[0]), cancel: async () => { did.push("cancelled"); return input.state === undefined ? "NOT_OPEN" : "STOPPED"; }
   };
@@ -59,12 +70,13 @@ function site(input: Readonly<{
   const sessions = { authenticate: async (token: string) => token === SESSION_TOKEN ? authenticated : null, verifyCsrf: (_session: unknown, token: string) => token === CSRF_TOKEN } as unknown as SessionApplication;
   let looks = 0;
   const debateDeletion = { isLeaving: async () => (looks += 1) > input.deletedAfter!, isAnswerLeaving: async () => false, leavingRuns: async () => [], read: async () => null } as unknown as DebateDeletionApplication;
-  const api = buildApi({ application, sessions, ...(input.deletedAfter === undefined ? {} : { debateDeletion }), publications, publishRequests, publishWaits, allowedOrigin: ORIGIN, ...(input.admission === undefined ? {} : { admission: input.admission }) });
-  const press = () => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/publish`, headers, payload: { step_up_grant: GRANT, warning_acknowledged: true } });
-  const read = (what: "publish-request" | "visibility") => api.inject({ method: "GET", url: `/v1/runs/${RUN_ID}/${what}`, headers });
+  const api = buildApi({ application, sessions, ...(input.deletedAfter === undefined ? {} : { debateDeletion }), publications, publishRequests, publishWaits, ...(cleanedVersions === undefined ? {} : { cleanedVersions }), allowedOrigin: ORIGIN, ...(input.admission === undefined ? {} : { admission: input.admission }) });
+  const press = (more: Record<string, unknown> = {}) => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/publish`, headers, payload: { step_up_grant: GRANT, warning_acknowledged: true, ...more } });
+  const say = (answer: string) => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/cleaned-version/answer`, headers, payload: { proposal_id: PROPOSAL, answer } });
+  const read = (what: "publish-request" | "visibility" | "cleaned-version") => api.inject({ method: "GET", url: `/v1/runs/${RUN_ID}/${what}`, headers });
   const stop = () => api.inject({ method: "POST", url: `/v1/runs/${RUN_ID}/publish-wait/cancel`, headers, payload: {} });
   const list = async () => AnswerIndexSchema.parse((await api.inject({ method: "GET", url: "/v1/answers?limit=20&offset=0", headers })).json()).items[0]!.publish_wait;
-  return { api, press, read, stop, list, did };
+  return { api, press, read, stop, list, say, did, bound, named };
 }
 
 describe("pressing Make public", () => {
@@ -151,5 +163,52 @@ describe("where it stands", () => {
       const world = site(kept);
       expect([(await world.stop()).json(), world.did]).toEqual([{ state }, both]);
     }
+  });
+});
+
+describe("a cleaned version", () => {
+  const [OWN, CLEANED] = ["d".repeat(64), "e".repeat(64)];
+  it("a press for it is bound to it, and one for a version that no longer stands is not kept: never taken as a press for the debate's own copy", async () => {
+    const standing = site({ versions: { bound: CLEANED } });
+    expect([(await standing.press({ cleaned_version: PROPOSAL })).statusCode, standing.named, standing.bound]).toEqual([202, [PROPOSAL], [CLEANED]]);
+    const gone = site({ versions: { bound: null } });
+    const refused = await gone.press({ cleaned_version: PROPOSAL });
+    expect([refused.statusCode, refused.json().error, gone.did]).toEqual([409, "CLEANED_VERSION_CHANGED", []]);
+    // A site that prepares none cannot hold one that stands.
+    const none = site();
+    expect([(await none.press({ cleaned_version: PROPOSAL })).statusCode, none.did]).toEqual([409, []]);
+    const own = site({ versions: {} });
+    expect([(await own.press({ cleaned_version: null })).statusCode, own.named, own.bound]).toEqual([202, [null], [OWN]]);
+  });
+
+  it("a press for it takes the place of an open one for anything else, and is never told that one is its own; an open one for it stays", async () => {
+    const state = { state: "CHECKING" } as const;
+    const other = site({ state, versions: { bound: CLEANED } });
+    expect([(await other.press({ cleaned_version: PROPOSAL })).statusCode, other.did.slice(0, 2), other.bound]).toEqual([202, ["cancelled", "wait cancelled"], [CLEANED]]);
+    const same = site({ state, versions: { bound: CLEANED, openIsFor: PROPOSAL } });
+    expect([(await same.press({ cleaned_version: PROPOSAL })).statusCode, same.did, same.bound]).toEqual([202, [], []]);
+    // One for a version that no longer stands stops nothing.
+    const gone = site({ state, versions: { bound: null } });
+    expect([(await gone.press({ cleaned_version: PROPOSAL })).statusCode, gone.did]).toEqual([409, []]);
+    // One that names no version is answered by the open one, as before.
+    const own = site({ state, versions: { bound: CLEANED } });
+    expect([(await own.press()).statusCode, own.did]).toEqual([202, []]);
+  });
+
+  it("is read and answered by the debate's owner alone; keeping it private stops an open press first", async () => {
+    const world = site({ versions: { shown: { state: "PREPARING" } } });
+    const read = await world.read("cleaned-version");
+    expect([read.statusCode, read.json(), read.headers["cache-control"]]).toEqual([200, { state: "PREPARING" }, "no-store"]);
+    expect((await world.say("KEEP_IT_PRIVATE")).json()).toEqual({ state: "SAID" });
+    expect((await world.say("PUBLISH_THIS_VERSION")).json()).toEqual({ state: "SAID" });
+    expect(world.did).toEqual(["cancelled", "KEEP_IT_PRIVATE", "PUBLISH_THIS_VERSION"]);
+    const theirs = site({ versions: {}, visibility: null });
+    expect([(await theirs.read("cleaned-version")).statusCode, (await theirs.say("PUBLISH_THIS_VERSION")).statusCode, theirs.did]).toEqual([404, 404, []]);
+    expect((await site().read("cleaned-version")).statusCode).toBe(404);
+  });
+
+  it("that waits for the owner's answer is marked so on their list, over the refusal before it; a press that is open wins, and a read that fails only leaves the mark out", async () => {
+    for (const [waits, marks, mark] of [[true, ["NOT_PUBLISHED", null], "YOUR_ANSWER"], [true, ["WAITING", null], "WAITING"], [false, ["NOT_PUBLISHED", null], "NOT_PUBLISHED"],
+      [new Error("away"), [null, null], undefined]] as const) expect(await site({ marks, versions: { waits } }).list()).toBe(mark);
   });
 });

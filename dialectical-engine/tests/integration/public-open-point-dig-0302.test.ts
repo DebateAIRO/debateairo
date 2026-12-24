@@ -1,5 +1,5 @@
-// tests/integration/public-open-point-dig-0301.test.ts
-// Migration 0301 on real PostgreSQL, on the product's own logins: one dig per open point of a public page. The state of an open point
+// tests/integration/public-open-point-dig-0302.test.ts
+// Migration 0302 on real PostgreSQL, on the product's own logins: one dig per open point of a public page. The state of an open point
 // (identity.read_public_point_state, on the reference "added:op:" and 32 hexadecimal signs) as the asks route reads it on the API's request
 // login; the same answers as 0202's function for the three kinds of card; what a page that is hidden, taken down, erased or unknown answers;
 // and who may call it. Debates and digs are made up; a dig's outcome, its own row on the path, the page's copy of it, a failed debate, a pause
@@ -168,7 +168,7 @@ afterAll(async () => {
   if (secretRoot !== undefined) await rm(secretRoot, { recursive: true, force: true });
 });
 
-describe("0301: one dig per open point of a public page", () => {
+describe("0302: one dig per open point of a public page", () => {
   it("an open point is free until a dig joins on it, being dug while it runs, and dug once its path is about to be on the page, then on it; the public join (0263) takes the reference as it stands", async () => {
     const [ana, bo, cy] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);

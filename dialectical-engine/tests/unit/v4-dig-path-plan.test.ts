@@ -19,7 +19,7 @@ import { START_STEP_LIMITS, StartCombineRequestSchema, StartPathsSchema, type An
 /*
  * V4 start step, Task 79 (spec 2026-11-03 §4.4; dig-f35, r2-1, r2-22, choose-d3; owner answers Q18 A and Q19 A): a dig's picks
  * become paths on the same rows as the choosing step. The dig's path plan is the start step's own plan (pathPlan.ts) made from the
- * picks that are not open questions, in pick order; each change goes through pathPlanReduce, and a pick added or taken away keeps
+ * picks, in pick order (an open question too, unless it is dug alone); each change goes through pathPlanReduce, and a pick added or taken away keeps
  * the rows already shaped. What a dig sends is DIG_PICKS with each path's pick numbers (the place of the pick among the picks the
  * ask sends), at most 7 paths (Free 3). Two picks overlap when they rest on one point of the map (code, no AI call). Every text is
  * made up.
@@ -58,22 +58,25 @@ describe("Task 79: a dig's picks as paths (digPathPlan.ts)", () => {
     expect(isPathsParent({} as Answer)).toBe(false);
   });
 
-  it("one path per pick that is not an open question, in pick order, numbered as the ask sends the picks", () => {
+  it("one path per pick, an open question too, in pick order, numbered as the ask sends the picks", () => {
     const plan = digPathPlanOf([open("p:n-1"), LULLS, open("o:2"), GAP], false);
-    expect(sources(plan)).toEqual([[{ kind: "PICK", pickNo: 1 }], [{ kind: "PICK", pickNo: 2 }]]);
+    expect(sources(plan)).toEqual([[{ kind: "PICK", pickNo: 1 }], [{ kind: "PICK", pickNo: 2 }], [{ kind: "PICK", pickNo: 3 }], [{ kind: "PICK", pickNo: 4 }]]);
     // The chips are known by their picks, so a pick taken away or added never mixes the rows up.
-    expect(plan.paths.map((path) => path.viewpoints[0]!.key)).toEqual([LULLS.key, GAP.key]);
+    expect(plan.paths.map((path) => path.viewpoints[0]!.key)).toEqual(["open:p:n-1", LULLS.key, "open:o:2", GAP.key]);
     expect(plan.paths.map((path) => [path.title, path.question, path.wording])).toEqual([
-      ["Seasonal lulls?", "Seasonal lulls?", "AI"], ["2030s gap?", "2030s gap?", "AI"]
+      ["Open question p:n-1", "Open question p:n-1", "AI"], ["Seasonal lulls?", "Seasonal lulls?", "AI"],
+      ["Open question o:2", "Open question o:2", "AI"], ["2030s gap?", "2030s gap?", "AI"]
     ]);
     expect(plan.width).toBe(7);
     expect(plan.more).toEqual([]);
     const sent = digStartPaths(plan);
     expect(sent).toEqual({
-      source: "DIG_PICKS", width: 2, chosen_by: "PERSON",
+      source: "DIG_PICKS", width: 4, chosen_by: "PERSON",
       paths: [
-        { title: "Seasonal lulls?", question: "Seasonal lulls?", members: [{ pick_no: 1 }] },
-        { title: "2030s gap?", question: "2030s gap?", members: [{ pick_no: 2 }] }
+        { title: "Open question p:n-1", question: "Open question p:n-1", members: [{ pick_no: 1 }] },
+        { title: "Seasonal lulls?", question: "Seasonal lulls?", members: [{ pick_no: 2 }] },
+        { title: "Open question o:2", question: "Open question o:2", members: [{ pick_no: 3 }] },
+        { title: "2030s gap?", question: "2030s gap?", members: [{ pick_no: 4 }] }
       ]
     });
     expect(StartPathsSchema.safeParse(sent).success).toBe(true);
@@ -89,9 +92,10 @@ describe("Task 79: a dig's picks as paths (digPathPlan.ts)", () => {
     expect(digPickText(edited)).toBe("My own wording?");
   });
 
-  it("no pick that makes a path: no paths; one: one path", () => {
+  it("an open question alone: no paths; one suggestion: one path; both: two", () => {
     expect(digPathPlanOf([open("p:n-1")], false).paths).toEqual([]);
-    expect(digPathPlanOf([LULLS, open("p:n-1")], false).paths).toHaveLength(1);
+    expect(digPathPlanOf([LULLS], false).paths).toHaveLength(1);
+    expect(digPathPlanOf([LULLS, open("p:n-1")], false).paths).toHaveLength(2);
   });
 
   it("Combine with… makes one path being written; the AI's words land, and the dig sends one path with both picks and its reference", () => {
@@ -133,8 +137,10 @@ describe("Task 79: a dig's picks as paths (digPathPlan.ts)", () => {
     expect(more.paths[0]!.combineRef).toBe("r.s");
     expect(more.paths[1]!.viewpoints.map((viewpoint) => viewpoint.source)).toEqual([{ kind: "PICK", pickNo: 3 }]);
     expect(digPathPlanWithPicks(more, [LULLS, GAP, COST])).toBe(more);
-    // An open question is no path: picking one changes no row.
-    expect(digPathPlanWithPicks(more, [LULLS, open("p:n-9"), GAP, COST])).toBe(more);
+    // An open question picked beside them is a row as well, after the ones already there.
+    const four = digPathPlanWithPicks(more, [LULLS, open("p:n-9"), GAP, COST]);
+    expect(four.paths[0]!.combineRef).toBe("r.s");
+    expect(sources(four)).toEqual([[{ kind: "PICK", pickNo: 1 }, { kind: "PICK", pickNo: 3 }], [{ kind: "PICK", pickNo: 4 }], [{ kind: "PICK", pickNo: 2 }]]);
   });
 
   it("a pick taken away: its path goes, a combined path keeps the other pick in its own words, later picks are numbered again", () => {
@@ -199,7 +205,7 @@ describe("Task 79: a dig's picks as paths (digPathPlan.ts)", () => {
     expect(digStartPaths(two)).toMatchObject({ source: "DIG_PICKS", width: 2, chosen_by: "PERSON" });
   });
 
-  it("overlaps (answer Q18): picks resting on one point, in pick order, open questions never, a pair kept apart never", () => {
+  it("overlaps (answer Q18): picks resting on one point, in pick order, open questions too, a pair kept apart never", () => {
     expect(pickPointsOf(LULLS)).toEqual(["n-winter"]);
     expect(digOverlaps([LULLS, GAP], pickPointsOf, new Set())).toEqual([{ a: LULLS.key, b: GAP.key }]);
     expect(digOverlaps([LULLS, LAND], pickPointsOf, new Set())).toEqual([]);
@@ -207,8 +213,8 @@ describe("Task 79: a dig's picks as paths (digPathPlan.ts)", () => {
     expect(digOverlaps([LULLS, GAP, COST], pickPointsOf, new Set())).toEqual([{ a: LULLS.key, b: GAP.key }, { a: GAP.key, b: COST.key }]);
     expect(digOverlaps([LULLS, GAP, COST], pickPointsOf, new Set([digPairKey(GAP.key, LULLS.key)]))).toEqual([{ a: GAP.key, b: COST.key }]);
     expect(digPairKey(LULLS.key, GAP.key)).toBe(digPairKey(GAP.key, LULLS.key));
-    // A still-argued point's open question rests on that point, but it is a place in the dig's question, never a path.
-    expect(digOverlaps([open("p:n-winter"), LULLS], pickPointsOf, new Set())).toEqual([]);
+    // A still-argued point's open question rests on that point, and is a path beside another pick.
+    expect(digOverlaps([open("p:n-winter"), LULLS], pickPointsOf, new Set())).toEqual([{ a: "open:p:n-winter", b: LULLS.key }]);
   });
 
   it("v2 parent: a pick's words past 1,000 characters (a path's question) are refused TOO_LONG; an R22 parent keeps 2,000", () => {

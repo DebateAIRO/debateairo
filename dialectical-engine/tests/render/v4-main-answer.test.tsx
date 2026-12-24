@@ -175,10 +175,10 @@ describe("an ordinary debate's page", () => {
     await mountMap(1600, NO_RESULT_RUN);
     const markup = markupOf(NO_RESULT_RUN);
     expect(markup).not.toContain("m4Result");
-    // The digest of this page without a result, its owner's "Delete this debate" line included.
+    // The digest of this page without a result. Two lines differ from the page as it was before both: "Delete this debate", and that each ticked card is its own path.
     // A page change made on purpose for debates with no result moves it: then read the change, and set the new digest.
     expect(createHash("sha256").update(markup).digest("hex")).toBe(TODAY_NO_RESULT_DIGEST);
   });
 });
 
-const TODAY_NO_RESULT_DIGEST = "3fdf62fdd0f7d2b81481a33b6851f751a73d5d4b385e2e27cf0b76ddf35372d2";
+const TODAY_NO_RESULT_DIGEST = "e1e7f9097aa787d5c98cf28f1bd5e3a0a7c0958bcc779d56f7c6dd7df1b2cab8";

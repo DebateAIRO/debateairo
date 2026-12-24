@@ -539,9 +539,11 @@
       "ownsSchemas": [
         "audit_crypto_internal",
         "billing",
+        "cleaned_version",
         "core",
         "debate_deletion",
         "dig_check",
+        "erasure_cleaned_version",
         "erasure_dig_rule",
         "erasure_digs",
         "erasure_held_copy",
@@ -5004,8 +5006,66 @@
       ]
     },
     {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0301_cleaned_versions.sql",
+      "grants": [
+        "USAGE ON SCHEMA cleaned_version",
+        "EXECUTE ON FUNCTION cleaned_version.read_stand(uuid)",
+        "EXECUTE ON FUNCTION cleaned_version.read_due(integer)",
+        "EXECUTE ON FUNCTION cleaned_version.take_try(uuid,integer)",
+        "EXECUTE ON FUNCTION cleaned_version.hold_try(uuid,uuid,integer)",
+        "EXECUTE ON FUNCTION cleaned_version.end_try(uuid,uuid,integer)",
+        "EXECUTE ON FUNCTION cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,text)",
+        "EXECUTE ON FUNCTION cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea)",
+        "EXECUTE ON FUNCTION cleaned_version.note_unanswered(uuid,integer,integer,bigint)",
+        "EXECUTE ON FUNCTION cleaned_version.finish(uuid,text,jsonb,bytea)",
+        "EXECUTE ON FUNCTION cleaned_version.read_current(uuid)",
+        "EXECUTE ON FUNCTION cleaned_version.record_words_result(uuid,uuid,jsonb,integer,integer,bigint)",
+        "EXECUTE ON FUNCTION cleaned_version.mark_out_of_date(uuid,text)",
+        "EXECUTE ON FUNCTION cleaned_version.may_publish(uuid,text,text)",
+        "EXECUTE ON FUNCTION cleaned_version.mark_published(uuid,uuid,text,text,jsonb)",
+        "EXECUTE ON FUNCTION cleaned_version.settle(uuid,integer)",
+        "EXECUTE ON FUNCTION cleaned_version.read_list_marks(uuid[])",
+        "EXECUTE ON FUNCTION cleaned_version.read_debate_marks(uuid[],uuid[])"
+      ]
+    },
+    {
       "roleName": "debateai_billing_runtime",
-      "source": "migrations/0301_public_open_point_dig.sql",
+      "source": "migrations/0301_cleaned_versions.sql",
+      "grants": [
+        "USAGE ON SCHEMA cleaned_version",
+        "EXECUTE ON FUNCTION cleaned_version.read_own(uuid,uuid)",
+        "EXECUTE ON FUNCTION cleaned_version.read_own_list(uuid,uuid[])",
+        "EXECUTE ON FUNCTION cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0301_cleaned_versions.sql",
+      "grants": [
+        "USAGE ON SCHEMA cleaned_version",
+        "EXECUTE ON FUNCTION cleaned_version.read_public_mark(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_erasure_runtime",
+      "source": "migrations/0301_cleaned_versions.sql",
+      "grants": [
+        "USAGE ON SCHEMA erasure_cleaned_version",
+        "EXECUTE ON FUNCTION erasure_cleaned_version.forget_erased_debate(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0301_cleaned_versions.sql",
+      "grants": [
+        "USAGE ON SCHEMA cleaned_version",
+        "EXECUTE ON FUNCTION cleaned_version.read_data_export(uuid,uuid)"
+        ]
+      },
+      {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0302_public_open_point_dig.sql",
       "grants": [
         "EXECUTE ON FUNCTION identity.read_public_point_state(uuid,text)"
       ]

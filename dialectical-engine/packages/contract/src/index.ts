@@ -1745,7 +1745,13 @@ export type DigNotPublishable = z.infer<typeof DigNotPublishableSchema>;
 
 export const PublishDebateRequestSchema = z.object({
   step_up_grant: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  warning_acknowledged: z.literal(true)
+  warning_acknowledged: z.literal(true),
+  /**
+   * The cleaned version the person said yes to and presses for (its proposal's id). Only that version goes public by such a press: when it no
+   * longer stands the press is refused, and never taken as one for the debate's own copy. Null: for the debate's own copy. Absent, from a page
+   * that knows of no versions: for the version they said yes to, when there is one.
+   */
+  cleaned_version: z.uuid().nullable().optional()
 }).strict();
 
 const StepUpGrantTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -1906,11 +1912,39 @@ export const PublishRequestStateSchema = z.discriminatedUnion("state", [
   { message: "a statement goes with REFUSED alone" })
   .refine((read) => read.state !== "ENDED" || read.reason === "REFUSED" || read.same_text === undefined, { message: "same_text goes with REFUSED alone" });
 export type PublishRequestState = z.infer<typeof PublishRequestStateSchema>;
+/**
+ * GET /v1/runs/{id}/cleaned-version, to the debate's owner alone: the version of their debate that can go public, after a check refused it as it
+ * is. NONE: there is none. PREPARING: the site works on it. OFFERED: it waits for their answer. ACCEPTED: they said yes, and nothing is public
+ * by that alone: the press of Make public that follows is bound to this version. NOT_POSSIBLE: no version could be made.
+ * `changes`: what differs, `after` null when the text is taken out; only the public page changes.
+ */
+export const CLEANED_VERSION_REASONS = ["PRIVATE_PERSON", "THE_PERSON_THEMSELVES", "CONTENT_RULES", "SAME_DETAIL"] as const;
+const CleanedVersionOfferSchema = {
+  proposal_id: z.uuid(),
+  changes: z.array(z.object({ reason: z.enum(CLEANED_VERSION_REASONS), before: z.string(), after: z.string().nullable() }).strict()),
+  dropped_sources: z.array(z.object({ title: z.string().nullable(), site: z.string().nullable(), link: z.string().nullable() }).strict())
+};
+export const CleanedVersionShownSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("NONE") }).strict(),
+  z.object({ state: z.literal("PREPARING") }).strict(),
+  z.object({ state: z.literal("OFFERED"), ...CleanedVersionOfferSchema }).strict(),
+  z.object({ state: z.literal("ACCEPTED"), ...CleanedVersionOfferSchema }).strict(),
+  z.object({ state: z.literal("NOT_POSSIBLE") }).strict()
+]);
+export type CleanedVersionShown = z.infer<typeof CleanedVersionShownSchema>;
+/** POST /v1/runs/{id}/cleaned-version/answer: the person's answer to the version they were shown. OUT_OF_DATE: it is no longer that one. */
+export const CleanedVersionAnswerPressSchema = z.object({ proposal_id: z.uuid(), answer: z.enum(["PUBLISH_THIS_VERSION", "KEEP_IT_PRIVATE"]) }).strict();
+export type CleanedVersionAnswerPress = z.infer<typeof CleanedVersionAnswerPressSchema>;
+export const CleanedVersionAnswerSaidSchema = z.object({ state: z.enum(["SAID", "OUT_OF_DATE"]) }).strict();
+export type CleanedVersionAnswerSaid = z.infer<typeof CleanedVersionAnswerSaidSchema>;
 /** Why a press of Make public was not kept, told to the debate's owner alone; anyone else reads the opaque RUN_NOT_FOUND. */
 export const PUBLISH_CONFIRMATION_EXPIRED = "CONFIRMATION_EXPIRED" as const;
 export const PUBLISH_ALREADY_PUBLIC = "ALREADY_PUBLIC" as const;
+/** The press was for a cleaned version that is no longer the one the person said yes to. */
+export const PUBLISH_VERSION_CHANGED = "CLEANED_VERSION_CHANGED" as const;
+const PUBLISH_NOT_KEPT = [PUBLISH_CONFIRMATION_EXPIRED, PUBLISH_ALREADY_PUBLIC, PUBLISH_VERSION_CHANGED] as const;
 export const PublishNotKeptSchema = z.object({
-  error: z.enum([PUBLISH_CONFIRMATION_EXPIRED, PUBLISH_ALREADY_PUBLIC]), message: z.enum([PUBLISH_CONFIRMATION_EXPIRED, PUBLISH_ALREADY_PUBLIC])
+  error: z.enum(PUBLISH_NOT_KEPT), message: z.enum(PUBLISH_NOT_KEPT)
 }).strict();
 /**
  * GET /v1/runs/{id}/visibility: the publish's own two fields and, security review F2, `dig`: sent (true) only for a dig, which is never published,
@@ -2168,7 +2202,7 @@ export const AnswerSummarySchema = z.object({
   // Migration 0237, the owner's own list only: WAITING while a Publish of this debate waits for its checks, NOT_PUBLISHED when the
   // latest one ended without publishing and the owner has not opened the debate's page since (that page says why). Absent otherwise.
   // Before the dig members, which end the row.
-  publish_wait: z.enum(["WAITING", "NOT_PUBLISHED"]).optional(),
+  publish_wait: z.enum(["WAITING", "NOT_PUBLISHED", "YOUR_ANSWER"]).optional(),
   // V4 start step, Task 79c (owner answer Q33 A, 5 Nov), last: whether this is a dig made on someone else's public page, and its pick.
   ...publicDigRowMembers(),
   // The run this one was dug from, as its investigation keeps it (null: a first debate in an investigation); absent when the run is in
@@ -2403,6 +2437,8 @@ export const PublicDebateSchema = z.object({
   // Each path's AI calls, counted when the owner published (./run-calls.ts): counts only. Last and optional: every snapshot
   // published before it parses, and a page shows no calls line for one without it.
   calls: PublicRunCallsSchema.optional(),
+  // Details were taken out before it was published (migration 0301): added at each read, never in the sealed copy.
+  details_taken_out: z.literal(true).optional(),
   // True when only AIs from one company took part in this debate, so no AI from another company checked it. Added by the API at
   // each read from the debate's first run's receipt, never sealed in the snapshot, so every snapshot keeps its bytes. Absent: AIs
   // from several companies, as on every debate published so far.
@@ -2876,6 +2912,9 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/publish-wait/cancel",
     // Migration 0296: where the owner's latest Make public stands.
     "GET /v1/runs/{id}/publish-request",
+    // The version of a debate that can go public, and its owner's answer to it (migration 0301).
+    "GET /v1/runs/{id}/cleaned-version",
+    "POST /v1/runs/{id}/cleaned-version/answer",
     // Migration 0250: the one check on the person's own dig of a public debate, its rounds and its proposal, and their version for a re-check.
     "GET /v1/runs/{id}/dig-check",
     "POST /v1/runs/{id}/dig-check",

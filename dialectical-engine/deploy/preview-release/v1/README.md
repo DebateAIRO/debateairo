@@ -5318,8 +5318,10 @@ The points, each to be done first but for the exceptions above:
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
+  - the cards of a dig on a person's own map: `v4.digPaths.full`, `v4.suggest.onePath`, `v4.suggest.oneGroup`, `v4.suggest.eachCard`, `v4.suggest.cardsFull`, `v4.digFailed.tooManyCards`;
   - a dig on one card of a public debate, or on up to four that are linked: `v4.nest.publicQuestionNotYet`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
+  - a path that a dig on several linked cards added to a public debate: `v4.public.addedPath.linked`, `v4.public.addedPathGone.linked`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;
   - a public page that follows its debate: `v4.page.changed`, `v4.page.showNow`;
   - signing in again in the page: `v4.signInAgain.*`;
@@ -5338,6 +5340,7 @@ The points, each to be done first but for the exceptions above:
   - a debate or a dig that waits for the AIs to be free: `v4.wait.ais.*`, `v4.rewrite.digCard.waitingForAis`,
     `v4.askError.waitingLimit`;
   - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
+  - the version of a refused debate that can go public: `v4.cleaned.*`, `v4.listPublish.YOUR_ANSWER`;
   - what a dig on a public debate uses, and that in one case there may be no check: `v4.public.dig.terms`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`;
   - the privacy page (`apps/ui/legal/<language>/privacy-policy.md`), seven places: in section 2 the row on questions not started
@@ -6687,15 +6690,15 @@ the file to the new release's own source manifest it names (root-owned, the sha2
 the new label and revision listing each step's bytes); SB8 checks the same before it runs. From then on the old
 release's prestart verifies with `--database-ahead` and its proof names the file.
 
-**Step 0301, the state of an open point.** `migrations/0301_public_open_point_dig.sql` adds one function,
+**Step 0302, the state of an open point.** `migrations/0302_public_open_point_dig.sql` adds one function,
 `identity.read_public_point_state`: the API asks it whether an open point of a public debate is free, being dug or
 already dug. No table and no stored row changes. It goes first, with the other migrations (SB8, or DR4 in a drained
 upload), because the new release calls it and does not start while the step is pending. The way back: the step stays
 applied, and nothing is run to take it out. The release before never calls it: it asks step 0202's function, which stays.
-**A server takes step numbers only upwards.** Once a server has run 0301, it refuses every later release that brings a
-step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`): that upload stops, and nothing is damaged. 0301
+**A server takes step numbers only upwards.** Once a server has run 0302, it refuses every later release that brings a
+step with a lower number (`MIGRATION_FORWARD_CHAIN_ORDER`): that upload stops, and nothing is damaged. 0302
 is a working number: on the day its branch joins `dev`, the step takes the next free number there (on 24 December 2026,
-`dev` held the steps up to 0300, and another open branch held 0299). So before this upload, compare the steps the server has run
+`dev` held the steps up to 0301, and another open branch held 0299). So before this upload, compare the steps the server has run
 with the release's `migrations` folder. If a lower number is still to come, ask the owner: that work goes up first, or
 takes a higher number.
 
