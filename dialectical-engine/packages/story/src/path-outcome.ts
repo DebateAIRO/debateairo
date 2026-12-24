@@ -429,7 +429,8 @@ export type PathOutcomeRunCall = Readonly<{
   /**
    * The run's members a backup checker may be (in the run's order) and every member's company: when the checker's call cannot be
    * completed, the first of another company than the writer's and the checker's runs the same check, sent through `send` at the
-   * checker's call site with the backup suffix. Absent: no backup checker.
+   * checker's call site with the backup suffix. Absent: no backup checker. `sameCompany`: a one-company debate's own list instead,
+   * asked in its order.
    */
   checkerBackups?: StoryCheckerBackups;
   /**
@@ -567,6 +568,7 @@ export async function writePathOutcome(call: PathOutcomeRunCall): Promise<StoryL
     writeStory: writeOutcome, checkStory: checkWith(call.checkerRef, false),
     ...(backups === undefined ? {} : { backupChecker: storyBackupCheckerOf<PathOutcomeDraft>({
       candidates: backups.candidates, makers: backups.makers, checkerRef: call.checkerRef, step: "PATH_OUTCOME",
+      ...(backups.sameCompany === true ? { sameCompany: true } : {}),
       checkWith: (backup) => checkWith(backup.providerRef, true), log: call.log
     }) })
   });

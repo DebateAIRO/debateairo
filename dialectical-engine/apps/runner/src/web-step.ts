@@ -91,7 +91,7 @@ import {
   type WebPathsPlannerPath, type WebPlanOutcome, type WebPlanPathStatus
 } from "./web-planner.js";
 import {
-  WEB_READER_INPUT_OVER_LIMIT, WEB_READER_ONE_LIMITS, readAllPages, type ReaderOneCall, type ReaderOnePage, type ReaderOnePageRead
+  WEB_READER_INPUT_OVER_LIMIT, WEB_READER_ONE_LIMITS, everyCallEnded, readAllPages, type ReaderOneCall, type ReaderOnePage, type ReaderOnePageRead
 } from "./web-reader-all.js";
 import { runWebTopReaders, webMaterialWithPageTexts, type WebTopReaderCall, type WebTopReadersResult } from "./web-readers-top.js";
 import {
@@ -935,7 +935,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     };
   };
 
-  const done = await Promise.all(group.searches.map((search, order) => searchOnce(search, order)));
+  const done = await everyCallEnded(group.searches.map((search, order) => searchOnce(search, order)));
   const orderOf = new Map(done.map((entry) => [entry.searchId, entry.order]));
 
   // W4-2: the pages this group reuses from the investigation, by page id (a dig only), what each carries.

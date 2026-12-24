@@ -421,6 +421,13 @@
         "identity.read_before_start_given_back",
         "staff.read_team_before_start_given_back",
         "identity.read_run_quota_used_v2",
+        "ledger.set_aside_finishes",
+        "ledger.read_set_aside_finishes",
+        "identity.link_before_start_calls_v2",
+        "identity.before_start_calls_v2",
+        "identity.read_before_start_spent_v2",
+        "identity.read_before_start_given_back_v2",
+        "identity.read_run_quota_used_v3",
         "staff.keep_threat_report",
         "staff.list_threat_reports",
         "staff.count_unread_threat_reports",
@@ -4766,6 +4773,51 @@
       "source": "migrations/0282_right_now_counts.sql",
       "grants": [
         "EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"
+      ]
+    },
+    {
+      "roleName": "debateai_staff_security_owner",
+      "source": "migrations/0292_set_aside_finish.sql",
+      "grants": [
+        "SELECT ON ledger.set_aside_finish",
+        "SELECT ON identity.before_start_frozen",
+        "EXECUTE ON FUNCTION ledger.counted_again_at(uuid)",
+        "EXECUTE ON FUNCTION core.before_start_given_back_until_v2(uuid)",
+        "EXECUTE ON FUNCTION core.run_question_is_open_again(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0292_set_aside_finish.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.record_set_aside_finish(uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_runtime",
+      "source": "migrations/0292_set_aside_finish.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION ledger.read_set_aside_finishes(uuid,timestamptz,timestamptz)",
+        "EXECUTE ON FUNCTION identity.link_before_start_calls_v2(uuid,text,uuid)",
+        "EXECUTE ON FUNCTION identity.read_before_start_spent_v2(uuid,timestamptz,timestamptz)",
+        "EXECUTE ON FUNCTION identity.read_before_start_given_back_v2(uuid,uuid,uuid,timestamptz,timestamptz,boolean)",
+        "EXECUTE ON FUNCTION identity.read_run_quota_used_v3(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_billing_runtime",
+      "source": "migrations/0293_waiting_run_cancel.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.hold_waiting_question(uuid,uuid,uuid)",
+        "EXECUTE ON FUNCTION identity.read_waiting_questions(uuid)",
+        "EXECUTE ON FUNCTION identity.cancel_waiting_run(uuid,uuid)"
+      ]
+    },
+    {
+      "roleName": "debateai_rls_all_accounts",
+      "source": "migrations/0293_waiting_run_cancel.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_started_questions(integer)"
       ]
     }
   ],

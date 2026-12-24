@@ -252,8 +252,10 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
     // answer's backups do (SPENT_EARLIER); what an earlier copy's calls answered comes back from the record (the caller's replay).
     writerSpentEarlier: true,
     // At most ANSWER_BACKUPS_PER_SITE backup checkers per check, in the first writer's loop and the backup writers', as the
-    // answer's other backups: the price shown before Start counts them.
-    ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups, checkerBackupLimit: ANSWER_BACKUPS_PER_SITE }),
+    // answer's other backups: the price shown before Start counts them. A one-company debate's list is asked to its end, where the
+    // writer's own model stands.
+    ...(input.checkerBackups === undefined ? {} : { checkerBackups: input.checkerBackups,
+      ...(input.checkerBackups.sameCompany === true ? {} : { checkerBackupLimit: ANSWER_BACKUPS_PER_SITE }) }),
     material: built.material,
     // The first debate's answer calls are the writer and the checker on the served lane: the answer's own money, never walled.
     send: (maker, request) => maker.provider.call(Object.freeze({ ...request, lane: "served" as const })),

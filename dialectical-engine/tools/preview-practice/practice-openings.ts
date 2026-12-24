@@ -529,7 +529,7 @@ async function openingsRun(input: OpeningsRunInput, wireOfCall: AsyncLocalStorag
     if (input.dry === true) return clarifyLine(question.id, OPENINGS_DRY_CLARIFY_MS[place]!, "AI", null);
     clarifyNone.code = null;
     const started = performance.now();
-    const answer = await clarifyReader().read(clarifyOwner, question.questionLine, null);
+    const answer = await clarifyReader().read(clarifyOwner, question.questionLine, null, { tryRef: null });
     const ms = Math.round(performance.now() - started);
     // A call the step let go at its bound ends here, outside the time the page waited.
     await Promise.allSettled([...clarifyInFlight]);

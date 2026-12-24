@@ -19,7 +19,7 @@ import type { QuestionLanguageLock } from "../../apps/api/src/question-language/
 import { questionLanguageReferenceKeyFrom } from "../../apps/api/src/question-language/reference.js";
 import {
   newStartStepKey, newStartTryRef, signStartCheck, signStartCombine, signStartList, signStartMenu, startBoxHashOf, startCanonicalJson,
-  startDigTryRefOf, startMembersHash, startPickTextsHash, startQuestionHashOf, startRefQuestionOf, startRefVersionOf, startStepKeyFrom, startTryRefOfCheck,
+  startDigTryRefOf, startMembersHash, startPickTextsHash, startQuestionHashOf, startRefQuestionOf, startRefVersionOf, startStepKeyFrom, startTryRefOfCheck, startTryRefOfId,
   verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartListsCheck, verifyStartMenu, verifyStartMergeRequest
 } from "../../apps/api/src/start-step/signing.js";
 
@@ -522,7 +522,17 @@ describe("the try a call before Start is charged to (Tasks 57c, 57d)", () => {
     expect(startDigTryRefOf(key, { ownerScope: BINDING.ownerScope, parentRunId: "6f0c2a8e-1b3d-4c6e-9a7b-2d4f6e8a0c1b" })).not.toBe(made);
   });
 
-  // Task 57d: the source scan. Nothing makes a try from the words: no export does it, the try label keys the dig's parent only, and the
+  it("a question or a dig box named by its page's random id: one try per person and id, however the id is written, and never a dig parent's", () => {
+    const id = "7a0c2a8e-1b3d-4c6e-9a7b-2d4f6e8a0c1b";
+    const made = startTryRefOfId(key, { ownerScope: BINDING.ownerScope, id });
+    expect(made).toMatch(/^[0-9a-f]{64}$/u);
+    expect(startTryRefOfId(key, { ownerScope: BINDING.ownerScope, id: id.toUpperCase() })).toBe(made);
+    expect(startTryRefOfId(key, { ownerScope: "owner:5555", id })).not.toBe(made);
+    expect(startTryRefOfId(newStartStepKey(), { ownerScope: BINDING.ownerScope, id })).not.toBe(made);
+    expect(startDigTryRefOf(key, { ownerScope: BINDING.ownerScope, parentRunId: id })).not.toBe(made);
+  });
+
+  // Task 57d: the source scan. Nothing makes a try from the words: no export does it, the try label keys the dig's parent and an id only, and the
   // reader of a check's try hashes nothing.
   it("no try is made from the question's words anywhere (a source scan)", async () => {
     const signing = await import("../../apps/api/src/start-step/signing.js");
@@ -538,10 +548,10 @@ describe("the try a call before Start is charged to (Tasks 57c, 57d)", () => {
       if (!name.endsWith("start-step/signing.ts")) expect(text, name).not.toContain("start-step-try");
     }
     const text = readFileSync(new URL("apps/api/src/start-step/signing.ts", root), "utf8");
-    // The one keyed try: the dig's, of the person and the parent debate's id.
+    // The two keyed tries: of the person and a random id a page made, and of the person and a dig's parent debate.
     expect([...text.matchAll(/\btryOf\(key, ([^\n;]+)\);/gu)].map((match) => match[1]!))
-      .toEqual(["`${ownerOf(input.ownerScope)}\\0dig:${input.parentRunId}`"]);
-    expect([...text.matchAll(/\btryOf\(/gu)]).toHaveLength(1);
+      .toEqual(["`${ownerOf(input.ownerScope)}\\0id:${input.id.toLowerCase()}`", "`${ownerOf(input.ownerScope)}\\0dig:${input.parentRunId}`"]);
+    expect([...text.matchAll(/\btryOf\(/gu)]).toHaveLength(2);
     const at = text.indexOf("export function startTryRefOfCheck(");
     const reader = text.slice(at, text.indexOf("\n}\n", at));
     expect(reader).toContain("payload.o !== ownerOf(ownerScope)");

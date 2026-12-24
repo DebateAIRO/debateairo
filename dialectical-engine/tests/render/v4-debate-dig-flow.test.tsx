@@ -2,6 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AskParentSchema, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX } from "../../packages/contract/src/index.js";
+import { askedDigBoxId, digBoxKey } from "../../apps/ui/lib/v4/beforeStartId.js";
 import { DIG_UNDO_MS, readDigUndo, undoDig } from "../../apps/ui/lib/v4/digUndo.js";
 import {
   advance, branch, buttonNamed, buttonsNamed, CATALOG, click, digPart, expandBranch, harness, mountMap, openPath, page, panel, PATHS, readOut,
@@ -115,7 +116,7 @@ describe("V4DebateClient's dig flow", () => {
     await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
     await settle();
     // The page names the point only; the server reads its words.
-    expect(harness.briefRequests).toEqual([{ parent_run_id: runId, place: "path:n-smr" }]);
+    expect(harness.briefRequests).toEqual([{ parent_run_id: runId, place: "path:n-smr", before_start_id: expect.any(String) }]);
     const brief = panel().querySelector<HTMLElement>("[data-dig-brief]")!;
     expect(brief.getAttribute("data-dig-brief")).toBe("ready");
     expect(brief.textContent).toContain(CATALOG["v4.digBrief.goalHeading"]!);
@@ -169,7 +170,8 @@ describe("V4DebateClient's dig flow", () => {
     const [question, , origin, parent, , , handOver] = harness.submit.mock.calls[0]! as unknown as [string, string, string, unknown, unknown, unknown, unknown];
     expect(origin).toBe("dig");
     expect(parent).toEqual({ parent_run_id: runId, places: ["path:n-smr"], mode: "quick" });
-    expect(handOver).toEqual({ questionLine: question, ownWords: [], countedBefore: true, startPaths: { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
+    const { before_start_id: beforeStartId } = harness.briefRequests.at(-1) as { before_start_id: string };
+    expect(handOver).toEqual({ questionLine: question, ownWords: [], countedBefore: true, beforeStartId, startPaths: { source: "DIG_PICKS", width: 3, chosen_by: "PERSON",
       paths: HARNESS_BRIEF.candidates.map((text, at) => ({ title: text, question: text, members: [{ candidate_no: at + 1 }], combine_ref: `cand${String(at)}.sig${String(at)}` })) } });
     // The note for such a dig goes with it; the note that weighs the candidates together does not.
     expect(question.split("\n").at(-1)).toBe(HARNESS_PER_CANDIDATE_NOTE);
@@ -204,6 +206,32 @@ describe("V4DebateClient's dig flow", () => {
     await settle();
     expect(panel().querySelector("[data-still-open-dug]")?.textContent).toBe(CATALOG["v4.panel.dugAlready"]);
     expect([...panel().querySelectorAll("button")].some((button) => button.textContent?.includes(CATALOG["v4.panel.seeDig"]!))).toBe(true);
+  });
+
+  it("a dig says which box its brief was written in: the same after Undo, another one once the dig has started, each box its own", async () => {
+    harness.brief = "AI";
+    const runId = await mountMap();
+    const asked = (): string => (harness.briefRequests.at(-1) as { before_start_id: string }).before_start_id;
+    const openBrief = async (path: string): Promise<string> => {
+      await openPath(path);
+      await click(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+      await settle();
+      return asked();
+    };
+    const start = async (): Promise<void> => click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
+    const first = await openBrief(PATHS.smr);
+    await start();
+    await click(panel().querySelector<HTMLButtonElement>(".m4DigStartingUndo")!);
+    expect(await openBrief(PATHS.smr)).toBe(first);
+    const other = await openBrief(PATHS.nuclear);
+    expect(other).not.toBe(first);
+    await openBrief(PATHS.smr);
+    await start();
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(harness.submit.mock.calls[0]![6]).toMatchObject({ beforeStartId: first });
+    // The box that did not start keeps its own; the one that did has none left.
+    expect([askedDigBoxId(digBoxKey(runId, "path:n-nuclear")), askedDigBoxId(digBoxKey(runId, "path:n-smr"))]).toEqual([other, undefined]);
   });
 
   it("with a brief: an edited question is the person's own words, read for crisis words at Start", async () => {

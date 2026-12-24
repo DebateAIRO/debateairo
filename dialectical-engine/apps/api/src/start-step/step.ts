@@ -10,7 +10,7 @@ import {
   START_CALL_SITES, START_STEP_TIMING, mapCombineStart, mapFitOwnPath, mapMergeStartLists, mapPlanStartAngles, mapRunStartLists, startCodeMenu, type MapCaller,
   type MapAngle, type MapCallOutcome, type MapCallRequest, type MapSeat, type StartClock, type StartPlanned, type StartStepTiming
 } from "@debateai/map";
-import type { PreviewProviderTestConfig } from "@debateai/providers";
+import type { PersonGateGoes, PreviewProviderTestConfig } from "@debateai/providers";
 import { debateShapePlanKeyOf, debateShapeStartStepOf, policyWritesEndGame, type DebateShapePlanKey, type DebateShapePolicy } from "@debateai/register";
 import { decideRoomSettingsAndPlan, type AskBilling } from "../ask-billing.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "../question-check/ask-gate.js";
@@ -21,11 +21,10 @@ import {
 } from "../question-language/decider.js";
 import type { StartCharges } from "./charge.js";
 import type { StartPassGates } from "./gates.js";
-import type { PersonGateGoes } from "./person-gates.js";
 import { createStartBusyBook, startModelOfSeat, startSeatsFor, type StartBusyBook } from "./seats.js";
 import {
   newStartTryRef, signStartCheck, signStartCombine, signStartList, signStartMenu, startBoxHashOf, startBoxHashOfRef, startCanonicalJson,
-  startCheckJudgedAsPublicText, startDigTryRefOf, startMembersHash, startPickTextsHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck, verifyStartCheck,
+  startCheckJudgedAsPublicText, startDigTryRefOf, startMembersHash, startPickTextsHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck, verifyStartCheck, startTryRefOfId,
   verifyStartListsCheck, verifyStartMergeRequest, type StartCombineContext, type StartStepKey
 } from "./signing.js";
 import { preStartKindOfCallSite, type StartCallEnd, type StartTransport } from "./transport.js";
@@ -374,7 +373,7 @@ export function createStartStep(deps: Readonly<{
     const callerWith = (onPaid: () => void, goes?: PersonGateGoes): MapCaller => transport.callerFor({ config, busy, onCallEnd: callEnded,
       ...(through === undefined ? {} : { once: true }), ...(goes === undefined ? {} : { goes }),
       seamFor: (kind, target) => {
-        const seam = deps.charges.seamFor({ ownerRef, funding, kind, target, ...(tryRef === null ? {} : { tryRef }) });
+        const seam = deps.charges.seamFor({ ownerRef, funding, kind, target, tryRef });
         return calls === undefined ? seam : Object.freeze({ ...seam, recordCall: (observed: Parameters<typeof seam.recordCall>[0]) => {
           onPaid();
           return seam.recordCall(observed);
@@ -826,7 +825,7 @@ export function createStartStep(deps: Readonly<{
 
   /**
    * Step 4: the person's words as they typed them (an accepted rewrite's original), so an offer and its re-post share one check and one
-   * try; made afresh, with a new random try, past the ten minutes.
+   * try; made afresh past the ten minutes, with the try of the question the page named, or a new random one for a page that named none.
    */
   const preparedFor = (input: StartCheckInput, at: number): Readonly<{ words: string; entry: Prepared }> => {
     const words = input.question_language_choice?.original_question_line ?? input.question_line;
@@ -834,7 +833,8 @@ export function createStartStep(deps: Readonly<{
     let ready = prepared.get(preparedKey);
     if (ready === undefined || at - ready.at >= timing.serverCacheTtlMs) {
       prepared.delete(preparedKey);
-      ready = { at, tryRef: newStartTryRef(), checks: new Map(), decided: null };
+      const tryRef = input.before_start_id === undefined ? newStartTryRef() : startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: input.before_start_id });
+      ready = { at, tryRef, checks: new Map(), decided: null };
       prepared.set(preparedKey, ready);
       while (prepared.size > START_PREPARED.entries) prepared.delete(prepared.keys().next().value!);
     }
@@ -1255,8 +1255,9 @@ export function createStartStep(deps: Readonly<{
       const kept = keptIn(combines, key);
       if (kept !== null) return kept;
       if (signal.aborted) return noneOf("NOT_ASKED");
-      // Task 57c: on the menu, the reading's try (its check carries it, Task 57d); over a dig's picks, the dig's of its parent.
+      // On the menu, the reading's try, which its check carries; over a dig's picks, its box's, else the dig's of its parent.
       const tryRef = asked.kind === "MENU" ? startTryRefOfCheck(deps.key, input.ownerScope, asked.check_ref)
+        : asked.before_start_id !== undefined ? startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: asked.before_start_id })
         : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: digRunId! });
       if (asked.kind === "PUBLIC_DIG") return keep(combines, key, combineThroughGate(input, main, context, membersHash, transport, ready.config, tryRef));
       return keep(combines, key, combineOnce(input, main, context, membersHash, callerOf(transport, ready.config, input, tryRef), haikuOf(transport))

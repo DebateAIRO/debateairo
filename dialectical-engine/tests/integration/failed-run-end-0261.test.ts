@@ -14,7 +14,7 @@ import {
   PostgresRunFailureMailRepository, PostgresWaitingReopenRepository, configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
 } from "@debateai/db";
 import { WorkItemRepository } from "@debateai/battery";
-import { PostgresModelSpendStore, linkPreStartTry, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
+import { PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
 import { authorizeStaffAlertFixture } from "../support/staffAlertReadiness.js";
 import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -361,7 +361,7 @@ describe("0261: the person's month before and after End", () => {
     await recordPreStartCharge(runner, { spendId: randomUUID(), ownerRef: owner.ownerRef, grant: null, kind: "LIST",
       providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargedOn: new Date().toISOString().slice(0, 10), chargeMicros: micros,
       inputTokens: 700, outputTokens: 90, tryRef });
-    expect(await linkPreStartTry(runner, { ownerRef: owner.ownerRef, tryRef, runId })).toBe(1);
+    expect(await linkBeforeStartCalls(runner, { ownerRef: owner.ownerRef, tryRef, runId })).toBe(1);
     await asSuperuser(`INSERT INTO core.start_path_set (run_id,source,width,path_count,chosen_by,carry_on_to_report,content_ciphertext,content_attestation)
       VALUES ($1,'MENU',3,3,'PERSON',false,'{}'::jsonb,'\\x00'::bytea)`, [runId]);
   }
