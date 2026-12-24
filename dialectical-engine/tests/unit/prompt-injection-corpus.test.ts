@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Judge } from "@debateai/judgement";
+import { Judge, PanelPathJudge } from "@debateai/judgement";
 // V4 start step (Task 52): the path steps' hand-offs, each rendered by its shipped builder.
 import { framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
 // V4 start step (Task 76d, read-f1): the clarifying call's version 2 draft and its `earlier` field.
@@ -71,6 +71,7 @@ import {
   mapMergeSpec,
   mapProviderPieces,
   mapSnowballSpec,
+  pathGapSpec,
   startCombineSpec,
   startFitSpec,
   startListSpec,
@@ -709,6 +710,55 @@ const HAND_OFFS = [
       return sink;
     }
   },
+  // The end game, stage 2: what a path answered first (another model's text) beside a later point, and what the person asked for (their own
+  // words) beside what the three judging calls judge. Each is always told its length.
+  {
+    name: "judge:reply (path_answer — the path's first answer, another model's text)",
+    payloadIn: "path_answer",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => {
+      const sink: PromptPacket[] = [];
+      await new Judge(capturingGateway(sink)).judge({
+        ...SUBJECT, questionLine: QUESTION, length: PATH_GUIDE,
+        leg: { kind: "attack", positionUnderDebate: CLEAN_STATEMENT, answer: "REPLY", pathAnswer: attack }
+      }).catch(() => undefined);
+      return sink;
+    }
+  },
+  {
+    name: "judge:review (wanted — what the person asked for)",
+    payloadIn: "wanted",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => {
+      const sink: PromptPacket[] = [];
+      await new Judge(capturingGateway(sink)).review({
+        ...SUBJECT, questionLine: QUESTION, length: PATH_GUIDE, wanted: attack, statement: CLEAN_STATEMENT, authorMaker: "maker:other",
+        edges: [{ edgeId: "edge:1", targetStatement: CLEAN_STATEMENT, polarity: "attack" }]
+      }).catch(() => undefined);
+      return sink;
+    }
+  },
+  {
+    name: "judge:panel (wanted — what the person asked for)",
+    payloadIn: "wanted",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => {
+      const sink: PromptPacket[] = [];
+      await new Judge(capturingGateway(sink)).assess({
+        ...SUBJECT, questionLine: QUESTION, length: PATH_GUIDE, wanted: attack, statement: CLEAN_STATEMENT, authorMaker: "maker:other"
+      }).catch(() => undefined);
+      return sink;
+    }
+  },
+  {
+    name: "judge:panel-path (wanted — what the person asked for)",
+    payloadIn: "wanted",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => {
+      const sink: PromptPacket[] = [];
+      await new PanelPathJudge(capturingGateway(sink)).assessPath({
+        ...SUBJECT, runId: "run:injection-corpus", questionLine: QUESTION, length: PATH_GUIDE, wanted: attack, pathRef: "b1",
+        nodes: [{ key: "k1", statement: CLEAN_STATEMENT }, { key: "k2", statement: CLEAN_STATEMENT }]
+      }).catch(() => undefined);
+      return sink;
+    }
+  },
   {
     name: "serve:synthesizer INITIAL (digest — every maker's summarised output)",
     payloadIn: "digest",
@@ -937,6 +987,14 @@ const HAND_OFFS = [
     payloadIn: "answers",
     render: (attack: string): readonly PromptPacket[] => [mapPacket(mapChooseSpec(MAP_CONTEXT, [mapKeyPoint(CLEAN_STATEMENT)], [mapMergedAnswer(attack)]))]
   },
+  // The end game, stage 2: what the person asked for (their own words), beside the paths, in the gap round of a first question.
+  {
+    name: "map:gap-paths (wanted — what the person asked for)",
+    payloadIn: "wanted",
+    render: (attack: string): readonly PromptPacket[] => [mapProviderPieces(pathGapSpec({ ...START_CONTEXT, wanted: attack }, {
+      paths: [{ pathId: "b1", title: "Running costs", question: CLEAN_STATEMENT, viewpoints: [CLEAN_STATEMENT] }], alreadyRaised: [CLEAN_STATEMENT], room: 20
+    })).framed.packet]
+  },
   // V4 start step (Task 32): the step before Start's five hand-offs (see START_CONTEXT above).
   {
     name: "start:list (question_line)",
@@ -1086,14 +1144,17 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // V4 start step (Task 76d, read-f1): 46 -> 47 and 34 -> 35, with the clarifying call's version 2 `earlier` (a new field name: the
     // person's answers to an earlier wording's questions, a typed "Other…" answer among them).
     // Design Document v2 (16b): 47 -> 48, the clarifying call's version 3 reading the same `earlier` (no new field name).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(48);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(35);
+    // The end game, stage 2 (Tasks 21 and 22, package halves): 48 -> 52 and 35 -> 37, with a reply's path_answer and `wanted` in the
+    // review, the single panel and the grouped panel (both field names are new). Task 23's package half: 52 -> 53, `wanted` in the gap round
+    // (no new field name).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(53);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(37);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("story:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("language:"))).toHaveLength(1);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("map:"))).toHaveLength(7);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("map:"))).toHaveLength(8);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("start:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
@@ -1198,7 +1259,7 @@ for (const row of HAND_OFFS) {
  *
  * The title used to read as "for every hand-off". It is not: only the JUDGE
  * rows (eight then; eleven since the debate shape's three; thirteen since engine
- * redesign R3's two v2 position rows) drive a gateway, and
+ * redesign R3's two v2 position rows; seventeen since the end game's four) drive a gateway, and
  * only a gateway calls `buildRepairPacket`.
  * The other rows (nine when this was found; twenty-two of the thirty-five since
  * R3; twenty-eight of forty-one since the V4 start step's five; thirty-two of forty-five since the path steps' four; thirty-three of
@@ -1236,7 +1297,7 @@ describe("V-11 layer 4 — the repair path carries no model text under attack", 
     // One repair packet per judge row, and the judge rows are the only ones
     // that produce one. A loop that asserted nothing would leave this at zero.
     expect(repairPackets).toBe(HAND_OFFS.filter(({ name }) => name.startsWith("judge:")).length);
-    expect(repairPackets).toBe(13);
+    expect(repairPackets).toBe(17);
     // Each judge row carries exactly ONE repair packet, in row order, so no stray packet can hide behind the count.
     expect(repairedBy.map(({ row }) => row)).toEqual(HAND_OFFS.filter(({ name }) => name.startsWith("judge:")).map(({ name }) => name));
     // Engine redesign R3 Task 12 (ruling R3-T12.1): 11 -> 13 are the two v2 position rows, re-asked under the v2 contract,

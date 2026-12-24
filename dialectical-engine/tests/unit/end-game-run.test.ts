@@ -4,6 +4,7 @@
 // read back; and what a failure leaves. The instructions are the sealed ones, the AIs are stand-ins. Data made up.
 import { describe, expect, it } from "vitest";
 import { EndGameSchema, NotebookSchema, endGamePlainTexts, type EndGame, type Notebook, type NotebookEntry, type PathOutcome } from "@debateai/contract";
+import { webExtractTextRef } from "@debateai/db";
 import { TypedDomainError, type PathId } from "@debateai/kernel";
 import {
   ProviderCallFailedError, ProviderContentUnacceptedError, readPromptFrame, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway
@@ -14,10 +15,14 @@ import {
   type StoryBackupCandidate
 } from "@debateai/story";
 import {
-  END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameCallSiteKey, endGameLastTryOf, endGameMaterialOf, endGameStoredMeanwhile,
-  endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameRunInput, type EndGameServed
+  END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameCallSiteKey, endGameLastTryOf, endGameMaterialOf, endGameNotebookHash,
+  endGameStoredMeanwhile, endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameRunInput, type EndGameServed
 } from "../../apps/runner/src/end-game.js";
-import { contractIdOf, createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
+import {
+  callCreditsOf, contractIdOf, createReplayBook, notebookHashOf, recordedCallWordsOf, recordedCalls, replayingGateway, waiveOlderEndGame, type RecordedAttempt
+} from "../../apps/runner/src/run-replay.js";
+import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
+import { holdRunPassages, passageRecordedPacket, releaseRunPassages } from "../../apps/runner/src/passage-record.js";
 import { attackerSeats } from "../../apps/runner/src/end-game-seats.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
 import { pathRewriteBodyBytes, pathRewriteBodyFits, type PathRewritePoint, type PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
@@ -148,8 +153,9 @@ function copyOf(options: Readonly<{ script?: Says; book?: Map<string, string>; p
     seats: { writer: { providerRef: WRITER, model: "m1", maker: COMPANY[WRITER]! }, checker: { providerRef: CHECKER, model: "m2", maker: COMPANY[CHECKER]! } },
     writerBackups: backups, checkerBackups: backups, log: (event, detail) => { logged.push(JSON.stringify({ event, ...detail })); },
     brief: BRIEF, askedFor: ASKED_FOR, harm: false, gap: null, packs: null, pageLinkOf: async () => null, rootStatements: new Map(),
-    attackersFor: endGameAttackersFor({ backups, count: ATTACKERS[options.plan ?? "plus"], turn, answeredBy, oneCompany: false, modelOf: (ref) => ref }),
-    turn, answeredBy, waiveTurn: async (key) => { waived.push(key); }, store: options.store ?? storeOf().store, endsCopy: (error) => error === STOP, ...options.over
+    turnNow: options.now ?? 0, steer: () => ({ turn, answeredBy,
+      attackersFor: endGameAttackersFor({ backups, count: ATTACKERS[options.plan ?? "plus"], turn, answeredBy, oneCompany: false, modelOf: (ref) => ref }) }),
+    waiveTurn: async (key) => { waived.push(key); }, store: options.store ?? storeOf().store, endsCopy: (error) => error === STOP, ...options.over
   };
   /** The served answer of a debate whose material fits. */
   const run = async (): Promise<EndGameServed> => {
@@ -232,19 +238,21 @@ describe("who attacks the answer", () => {
 });
 
 describe("what is on record at the answer's keys", () => {
+  /** What the runner asks under: this release's own seal, so these calls count whatever notebook they held. */
+  const NOW = { contractHash: "this-release", notebookHash: null };
   /** An earlier copy's book: each answered call as the ledger keeps it, `[key, AI, the contract its prompt names]`. */
   const bookOf = (...held: readonly (readonly [string, string, string | null])[]) => createReplayBook({ earlierNodes: [], calls: recordedCalls(held.map(([callSiteKey, actorRef,
-    contractId], at): RecordedAttempt => ({ callSiteKey, actorRef, contractId, outcome: "OK", ledgerEntryRef: `ledger:${String(at)}`, rawArtifactRef: `raw:${String(at)}`,
+    contractId], at): RecordedAttempt => ({ callSiteKey, actorRef, contractId, contractHash: NOW.contractHash, outcome: "OK", ledgerEntryRef: `ledger:${String(at)}`, rawArtifactRef: `raw:${String(at)}`,
     thinkingLevel: null, promptFingerprint: `fp:${String(at)}`, artifact: null }))) });
   const [FIRST, SECOND] = ["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:2"] as const;
-  const seated = (book: ReturnType<typeof bookOf>): number => endGameAttackersFor({ turn: 0, oneCompany: false, modelOf: (ref) => ref, count: 2, answeredBy: endGameAnsweredBy(book),
+  const seated = (book: ReturnType<typeof bookOf>): number => endGameAttackersFor({ turn: 0, oneCompany: false, modelOf: (ref) => ref, count: 2, answeredBy: endGameAnsweredBy(book, NOW),
     backups: { candidates: [CHECKER, THIRD, FOURTH].map((providerRef) => ({ provider: gatewayOf(says()).gateway, providerRef, maker: COMPANY[providerRef]! })) } })(WRITER, []).length;
 
   it("an ordinary answer's second round is never read as the end game's own repair, nor its first as the end game's writer", () => {
     const ordinary = bookOf([FIRST, WRITER, "report.answer.v6"], [SECOND, WRITER, "report.answer.v6"]);
-    expect([seated(ordinary), endGameTurnOf(endGameAnsweredBy(ordinary), 1), ordinaryAnswerOnRecord(ordinary)]).toEqual([2, 1, true]);
+    expect([seated(ordinary), endGameTurnOf(endGameAnsweredBy(ordinary, NOW), 1), ordinaryAnswerOnRecord(ordinary)]).toEqual([2, 1, true]);
     const own = bookOf([FIRST, WRITER, END_GAME_WRITE_CONTRACT_ID], [SECOND, WRITER, END_GAME_REPAIR_CONTRACT_ID]);
-    expect([seated(own), endGameTurnOf(endGameAnsweredBy(own), 1), ordinaryAnswerOnRecord(own)]).toEqual([0, 0, false]);
+    expect([seated(own), endGameTurnOf(endGameAnsweredBy(own, NOW), 1), ordinaryAnswerOnRecord(own)]).toEqual([0, 0, false]);
     // A prompt that was not kept is nobody's.
     const unknown = bookOf([SECOND, WRITER, null]);
     expect([seated(unknown), ordinaryAnswerOnRecord(unknown)]).toEqual([2, false]);
@@ -734,4 +742,138 @@ describe("pageLinkReaderOf", () => {
 it("a seat's key is the attackers' own (Task 7)", () => {
   expect(endGameAttackKey(1, 0)).toBe("ENDGAME:ATTACK:1");
   expect(attackerSeats({ candidates: [] }, WRITER, 2)).toEqual([]);
+});
+
+/* ----------------------------------------------------------------- the end game, stage 2, Task 23b: an older release's writing on record */
+
+describe("a debate that goes on under another release, with an end game's calls on record", () => {
+  const OLD_SEAL = "0".repeat(64);
+  const STEPS = { WRITE: ["COMPOSER:SYNTHESIZER:INITIAL:1", END_GAME_WRITE_CONTRACT_ID, ANSWER], CHECK: ["POST_COMPOSE_R9:EVALUATOR:1", END_GAME_CHECK_CONTRACT_ID, { gaps: [GAP] }],
+    ATTACK_1: ["ENDGAME:ATTACK:1", END_GAME_ATTACK_CONTRACT_ID, NOTHING], REPAIR: ["COMPOSER:SYNTHESIZER:RETRY:2", END_GAME_REPAIR_CONTRACT_ID, REPAIRED],
+    CHECK_AGAIN: ["POST_COMPOSE_R9:EVALUATOR:2", END_GAME_CHECK_CONTRACT_ID, { gaps: [] }] } as const;
+  type Older = Readonly<Partial<Record<keyof typeof STEPS, string>>>;
+  /** An answered, charged call as the ledger keeps it; its charge is named after its step. */
+  const onRecord = (step: keyof typeof STEPS, actorRef: string, notebookHash: string, contractHash = OLD_SEAL): RecordedAttempt => {
+    const [callSiteKey, contractId, reply] = STEPS[step];
+    return { callSiteKey, actorRef, contractId, notebookHash, contractHash, outcome: "OK", ledgerEntryRef: `ledger:${step}`, rawArtifactRef: `raw:${step}`,
+      thinkingLevel: null, promptFingerprint: `older:${step}`, attemptId: `old:${step}`, charged: true, artifact: { rawText: JSON.stringify({ id: "x", model: "m",
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }, choices: [{ message: { content: JSON.stringify(reply) }, finish_reason: "stop" }] }),
+      provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 } };
+  };
+  /** One copy of this release over what an older one got answered, composed as the runner composes it. */
+  async function runWith(options: Readonly<{ older: Older; now?: number; sameNotebook?: boolean; seal?: string; script?: Says; writer?: string }>) {
+    const team = gatewayOf(options.script ?? says());
+    const base = copyOf().input;
+    const own = endGameNotebookHash(RUN, (await endGameMaterialOf(base))!.material)!;
+    const attempts = (Object.entries(options.older) as [keyof typeof STEPS, string][]).map(([step, ref]) => onRecord(step, ref, options.sameNotebook === true ? own : "f".repeat(64), options.seal));
+    const book = createReplayBook({ earlierNodes: [], calls: recordedCalls(attempts), credits: callCreditsOf(attempts) });
+    const waived: string[] = [];
+    const waiveCalls = async (_runId: string, ids: readonly string[]): Promise<void> => { waived.push(...ids); };
+    const gateway = replayingGateway(book, team.gateway, undefined, false, waiveCalls);
+    const members: StoryBackupCandidate[] = Object.keys(COMPANY).map((providerRef) => ({ provider: gateway, providerRef, maker: COMPANY[providerRef]! }));
+    const backups = { candidates: members, makers: members.map(({ providerRef, maker }) => ({ providerRef, maker })) };
+    const writer = options.writer ?? WRITER;
+    const steered: { turn: number; attackers: (readonly [number, string])[]; hash: string | null }[] = [];
+    const { store } = storeOf();
+    const served = await runEndGame({ ...base, gateway, writerBackups: backups, checkerBackups: backups, store, seats: { ...base.seats, writer: { providerRef: writer, model: "m1", maker: COMPANY[writer]! } },
+      turnNow: options.now ?? 0, waiveOlder: (request, siteKeys) => waiveOlderEndGame(book, request, siteKeys, waiveCalls),
+      steer: (hash) => {
+        const answeredBy = endGameAnsweredBy(book, { contractHash: engineContractHash(), notebookHash: hash });
+        const turn = endGameTurnOf(answeredBy, options.now ?? 0);
+        const attackersFor = endGameAttackersFor({ backups, count: 2, turn, answeredBy, oneCompany: false, modelOf: (ref) => ref });
+        steered.push({ turn, hash, attackers: attackersFor(writer, []).map(({ n, seat }) => [n, seat.providerRef] as const) });
+        return { turn, answeredBy, attackersFor };
+      } }).catch((error: unknown) => { expect(error).toMatchObject({ code: END_GAME_WRITE_FAILED }); return null; });
+    expect(steered).toHaveLength(1);
+    expect(steered[0]!.hash).toBe(own);
+    return { bought: team.bought, waived: waived.sort(), served, steered: steered[0]! };
+  }
+  const callsOf = (steps: Older): readonly string[] => Object.keys(steps).map((step) => `old:${step}`).sort();
+  const WHOLE: Older = { WRITE: WRITER, CHECK: CHECKER, ATTACK_1: THIRD, REPAIR: WRITER, CHECK_AGAIN: CHECKER };
+  const writersAway = says((key) => (key.startsWith("COMPOSER:") ? down() : undefined));
+  const askedOf = (bought: readonly string[], prefix: string) => bought.filter((at) => at.startsWith(prefix));
+
+  it("a turn whose notebook reads differently now is over: each try goes to its own turn, and an answer that may not stand asks nobody back into the old one", async () => {
+    const failed = await runWith({ older: { WRITE: WRITER }, now: 1, script: writersAway });
+    expect([failed.steered.turn, failed.served, failed.waived]).toEqual([1, null, []]);
+    expect(askedOf(failed.bought, "COMPOSER:").map((at) => at.split(" ")[0])).toEqual(["COMPOSER:SYNTHESIZER:RETRY:5", "COMPOSER:SYNTHESIZER:RETRY:7", "COMPOSER:SYNTHESIZER:RETRY:7"]);
+    const next = await runWith({ older: { WRITE: WRITER }, now: 2 });
+    expect(next.steered.turn).toBe(2);
+    expect(next.served!.endGame.title).toBe(ANSWER.title);
+  });
+
+  it("a repair that may not stand holds back no attacker, and no first check", async () => {
+    const attacked = await runWith({ older: { WRITE: WRITER, REPAIR: WRITER, ATTACK_1: FOURTH } });
+    expect(attacked.steered.attackers).toEqual([[1, CHECKER], [2, THIRD]]);
+    expect(askedOf(attacked.bought, "ENDGAME:")).toEqual([`ENDGAME:ATTACK:1 ${CHECKER}`, `ENDGAME:ATTACK:2 ${THIRD}`]);
+    const checked = await runWith({ older: { WRITE: WRITER, REPAIR: WRITER }, script: says((key) => (key === "POST_COMPOSE_R9:EVALUATOR:1" ? down() : undefined)) });
+    expect(askedOf(checked.bought, "POST_COMPOSE_R9:").map((at) => at.split(" ")[0])).toEqual(["POST_COMPOSE_R9:EVALUATOR:1", "POST_COMPOSE_R9:EVALUATOR:1:BACKUP"]);
+    expect(checked.served!.endGame.unchecked).toBeFalsy();
+  });
+
+  it("beside the same notebook the older writing stands and steers as before; nothing it holds is bought again and nothing is handed to the site", async () => {
+    const first = await runWith({ older: { WRITE: WRITER }, now: 1, sameNotebook: true });
+    expect([first.steered.turn, first.steered.attackers, askedOf(first.bought, "COMPOSER:")]).toEqual([0, [[1, CHECKER], [2, THIRD]], []]);
+    const repaired = await runWith({ older: { WRITE: WRITER, REPAIR: WRITER, ATTACK_1: FOURTH }, sameNotebook: true });
+    expect([repaired.steered.turn, repaired.steered.attackers]).toEqual([0, [[1, FOURTH]]]);
+    const whole = await runWith({ older: WHOLE, sameNotebook: true });
+    expect([whole.bought, whole.waived]).toEqual([[], []]);
+    expect(whole.served!.endGame.title).toBe(REPAIRED.title);
+  });
+
+  it.each([["another release's", OLD_SEAL], ["this release's own", engineContractHash()]] as const)(
+    "beside the same notebook, a repair of %s record is of another AI's answer: the one written now is first checked all the same, by a backup too", async (_whose, seal) => {
+      const askedToCheck = (bought: readonly string[]) => askedOf(bought, "POST_COMPOSE_R9:").map((at) => at.split(" ")[0]);
+      const older = { sameNotebook: true, seal, writer: FOURTH } as const;
+      // Nobody could check the older answer, so no first check is on record.
+      const unread = await runWith({ ...older, older: { WRITE: WRITER, REPAIR: WRITER } });
+      expect(askedToCheck(unread.bought)).toEqual(["POST_COMPOSE_R9:EVALUATOR:1"]);
+      expect([unread.served!.endGame.title, unread.served!.endGame.unchecked]).toEqual([ANSWER.title, undefined]);
+      const away = says((key) => (key === "POST_COMPOSE_R9:EVALUATOR:1" ? down() : undefined));
+      for (const steps of [{ WRITE: WRITER, REPAIR: WRITER }, { WRITE: WRITER, CHECK: CHECKER, REPAIR: WRITER }]) {
+        const { bought, served } = await runWith({ ...older, older: steps, script: away });
+        expect(askedToCheck(bought)).toEqual(["POST_COMPOSE_R9:EVALUATOR:1", "POST_COMPOSE_R9:EVALUATOR:1:BACKUP"]);
+        expect(served!.endGame.unchecked).toBeFalsy();
+      }
+    });
+
+  it("who pays for that first check: the person, once, as part of the one answer they get; every older call of the other release is the site's", async () => {
+    const { bought, waived } = await runWith({ older: { WRITE: WRITER, REPAIR: WRITER }, sameNotebook: true, writer: FOURTH });
+    expect(bought.map((at) => at.split(" ")[0])).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1", "ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2"]);
+    expect(waived).toEqual(callsOf({ WRITE: WRITER, REPAIR: WRITER }));
+  });
+
+  it("the answer whose own repair is on record gets no new first check: it could only buy that repair a second time", async () => {
+    const { bought, waived } = await runWith({ older: { WRITE: WRITER, REPAIR: WRITER }, sameNotebook: true });
+    expect([askedOf(bought, "POST_COMPOSE_R9:EVALUATOR:1"), askedOf(bought, "COMPOSER:"), waived]).toEqual([[], [], []]);
+  });
+
+  it.each([["another AI writes, the older writer is not asked", { writer: FOURTH }], ["the same AI writes, and nothing needs a repair", { writer: WRITER }]] as const)(
+    "who pays when the older writing cannot stand, %s: the person pays the new calls alone, once; every older one is the site's", async (_name, again) => {
+      const { bought, waived, served } = await runWith({ older: WHOLE, ...again });
+      expect(served!.endGame.title).toBe(ANSWER.title);
+      expect(bought.map((at) => at.split(" ")[0])).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1", "ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2"]);
+      // Each once: a charge handed over twice would be taken off the person's count twice.
+      expect(waived).toEqual(callsOf(WHOLE));
+    });
+
+  it("a notebook that holds a page's passage is known by the passage's name, in the record and in the turn's choice alike", async () => {
+    const PASSAGE = "The pier report says the dough rested for exactly thirteen hours before it was baked.";
+    holdRunPassages(RUN, new Map([[webExtractTextRef("55555555-5555-4555-8555-555555555555"), PASSAGE]]));
+    try {
+      const hashes: (string | null)[] = [];
+      const copy = copyOf({ over: { paths: [{ ...PATHS[0]!, points: PATHS[0]!.points.map((one) => (one.id === "a-1" ? { ...one, text: PASSAGE } : one)) }, PATHS[1]!] } });
+      const steer = copy.input.steer;
+      await runEndGame({ ...copy.input, steer: (hash) => { hashes.push(hash); return steer(hash); } });
+      const { packet } = copy.requests.find((request) => request.callSiteKey === "COMPOSER:SYNTHESIZER:INITIAL:1")!;
+      expect(readPromptFrame(packet).fields.find((field) => field.name === "notebook")!.content).toContain(PASSAGE);
+      const recorded = JSON.stringify(passageRecordedPacket(RUN, packet).messages);
+      expect(recorded).not.toContain(PASSAGE);
+      expect(hashes).toEqual([recordedCallWordsOf("COMPOSER:SYNTHESIZER:INITIAL:1", recorded).notebookHash]);
+      expect(hashes[0]).toMatch(/^[0-9a-f]{64}$/u);
+      expect(hashes[0]).not.toBe(notebookHashOf(packet.messages));
+    } finally {
+      releaseRunPassages(RUN);
+    }
+  });
 });

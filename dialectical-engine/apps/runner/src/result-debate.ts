@@ -1,4 +1,7 @@
 import { purposeLinesAskForResult, resultBriefOf, type PublicMaterial, type PurposeLines, type StartPathsSource } from "@debateai/contract";
+import type { AnswerLeg } from "@debateai/judgement";
+import { exhaustive } from "@debateai/kernel";
+import type { RunWords } from "./run-words.js";
 import type { ShapeLegKind } from "./shape-plan.js";
 
 /**
@@ -91,8 +94,8 @@ const PUBLIC_PAGE_PAUSE_MS = 3_000;
  * WHICH ROLE A RUN HAS IN THE PERSON'S ANSWER, read once per run from what is stored, or null: a run that argues, judges and reads as before.
  * FIRST is exactly `resultDebateOf`. DIG is a dig whose stored ask holds the mark. What is wanted: of a dig on no page, the brief of its own
  * stored lines (its parent's, copied), and nothing is looked for or waited for; of a dig that goes on a public page (`dig_on_page`), the wish of
- * that page alone. Its own lines never count there (Ruling 137): the author's may hold the sentence staff took off the page, and a visitor's were
- * read by no check. A dig stored without that word (before it was written) has no role: which of the two it is cannot be told, and every copy of
+ * that page alone. Its own lines never count there (Ruling 137): the author's may hold the sentence staff took off the page. A dig stored without
+ * that word (before it was written) has no role: which of the two it is cannot be told, and every copy of
  * it answers alike.
  *
  * That page joins the run a moment after the run starts, so a dig waits for it in place (Ruling 123), until `DIG_PAGE_WAIT_MS` after
@@ -147,12 +150,46 @@ export async function answerRoleOfRun(input: Readonly<{ pathsSource: StartPathsS
 }
 
 /**
- * Intent first, part 2 (plan decision 2) — WHICH ARGUING LEG OF A RESULT DEBATE TAKES THE RESULT WORDING, pure. A result debate is one
- * whose person asked to be given a thing (`resultDebateOf`, read once per run). Only a round-1
- * point of a path debate argues about "the answer" itself, so only it is marked (wording D or E in place of the directive); a reply, a
- * defence, a scrutiny leg or a cross-reply argues about an earlier objection and keeps today's directive. Undefined: today's leg, byte
- * for byte (the mark is never written as false).
+ * The end game, stage 2, Task 21 (plan Rulings 41, 42 and 65) — WHAT AN ARGUING LEG STANDS ON, pure, in a path debate that works for an
+ * answer (a role, FIRST or DIG): the answer itself (POINT), a point that speaks against it (REPLY) or one that defends it (THROUGH), so
+ * that the leg's words are true of the text beside it. `kind`: POINT for every leg on the path's opening; a reply and a defence, a scrutiny
+ * round's too, follow the side their parent speaks on (`speaksAgainstAnswer`). A cross-reply is never marked: a path debate makes none.
+ * Undefined, never written on the leg: today's leg, byte for byte.
  */
-export function resultLegMark(resultDebate: boolean, pathsRun: boolean, shapeLegKind: ShapeLegKind | undefined): true | undefined {
-  return resultDebate && pathsRun && shapeLegKind === "POINT" ? true : undefined;
+export function answerLegOf(input: Readonly<{ role: AnswerRole | null; pathsRun: boolean; kind: ShapeLegKind; parentAgainst: boolean }>): AnswerLeg | undefined {
+  if (input.role === null || !input.pathsRun) return undefined;
+  switch (input.kind) {
+    case "POINT": return "POINT";
+    case "REPLY":
+    case "DEFENCE": return input.parentAgainst ? "REPLY" : "THROUGH";
+    case "CROSS": return undefined;
+    default: return exhaustive(input.kind);
+  }
+}
+
+/**
+ * The end game, stage 2, Task 22 (plan Rulings 45 and 46) — WHAT THE JUDGES OF A RUN READ BESIDE THE QUESTION, pure: in a run that argues for
+ * an answer, what the person asked for, as they put it, so that a point is judged by what it is worth to that answer. Its presence is what
+ * picks the wording of the three judging calls (packages/judgement `answer-judge-prompts.ts`), so THIS IS THE ONE PLACE where a run's judges get
+ * one wording or the other; the runner settles it once, before any judge is asked, and every review, single panel call and grouped panel call
+ * takes that one value. It comes from the run's words (./run-words.ts `runWordsOf`): what the debate's first recorded judge was told, so a copy
+ * that goes on with it, under this release or another, finds every recorded judge again. Nothing without a wish, never an empty one, and nothing
+ * on a run whose receipt guides no lengths (`lengthed`): the wording that names the answer always states a length.
+ */
+export type JudgesWanted = Readonly<{ wanted?: string }>;
+export function judgesWantedOf(words: Pick<RunWords, "wanted">, lengthed: boolean): JudgesWanted {
+  return words.wanted === null || !lengthed ? {} : Object.freeze({ wanted: words.wanted });
+}
+
+/**
+ * The end game, stage 2, Task 23 (plan Rulings 47, 86 and 110) — WHAT THE ROUND THAT LOOKS FOR MISSING PATHS READS BESIDE THE QUESTION, pure:
+ * in a first debate that asks for a thing, what the person asked for, so that it names what the answer still needs. Its presence is what picks
+ * that round's instruction (packages/map `pathGapSpec`; a blank one counts as none), so THIS IS THE ONE PLACE where a run's gap round gets one
+ * instruction or the other; the runner settles it once, before the round is asked. Nothing in a dig, whatever it works for: beside the whole
+ * wish, everything but the point it digs into would look missing. Nothing without a role. And nothing in a first debate that began in other words
+ * (./run-words.ts): its gap round was asked in today's.
+ */
+export type GapWanted = Readonly<{ wanted?: string }>;
+export function gapWantedOf(words: Pick<RunWords, "arguing">, role: RunAnswerRole | null): GapWanted {
+  return words.arguing === "ANSWER" && role?.role === "FIRST" ? Object.freeze({ wanted: role.wanted }) : {};
 }

@@ -251,6 +251,24 @@ export function buildScrutinyLegs(input: Readonly<{ plan: ShapePlan; depth: numb
 }
 
 /**
+ * The end game, stage 2, Task 21 — WHICH SIDE A NODE SPEAKS ON, pure, read from the plan and never from an AI: whether the node at
+ * `position` speaks against the answer its path gives. The opening is that answer; a support speaks for it and an attack against it; a
+ * reply and a defence, a scrutiny round's too, speak the other way from the node they stand on. `scrutiny`: the scrutiny legs by position.
+ */
+export function speaksAgainstAnswer(plan: ShapePlan, scrutiny: ReadonlyMap<number, ShapeLeg>, position: number): boolean {
+  let at = position;
+  let turned = false;
+  while (at >= plan.rootCount) {
+    const leg = plan.legs[at - plan.rootCount] ?? scrutiny.get(at);
+    if (leg === undefined) throw new TypeError("SHAPE_POSITION_UNKNOWN");
+    if (leg.kind !== "REPLY" && leg.kind !== "DEFENCE") return (leg.polarity === "attack") !== turned;
+    turned = !turned;
+    at = leg.parentIndex;
+  }
+  return turned;
+}
+
+/**
  * How many nodes the plan can make at most — what P2a's `debateShapeSiteCounts(shape, depth).nodes` priced — COUNTED
  * FROM THE PLAN'S OWN LEGS, never re-derived from a formula (pre-flight PF-B29): the roots, every leg
  * `shapeRunnableLegs` keeps (all of them in fixed mode; adaptive drops only the deeper legs of the chains past the first

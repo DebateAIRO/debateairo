@@ -7,7 +7,7 @@ import type { PathGapRound } from "@debateai/contract";
 import type { FramedMaterialField, MapReplySalvageRepair, ModelReplyFacts } from "@debateai/providers";
 import { mapNamesInternalWord } from "./internal-words.js";
 import { mapErrorCodeOf, type MapCallOutcome, type MapCaller } from "./orchestrator.js";
-import { PATH_GAP_SEALED_CONTRACTS, PATH_GAP_LIMITS } from "./path-gap-prompts.js";
+import { PATH_GAP_END_GAME_SEALED_CONTRACTS, PATH_GAP_SEALED_CONTRACTS, PATH_GAP_LIMITS } from "./path-gap-prompts.js";
 import { mapContractInLanguage } from "./prompts.js";
 import { mapClassifyReply, type MapReplyCheck } from "./replies.js";
 import type { MapReplySalvage, MapSalvaged } from "./salvage.js";
@@ -16,12 +16,12 @@ import { mapNormaliseText, mapWrongLanguage } from "./text.js";
 import type { MapCallRecord, MapSeat } from "./types.js";
 
 /**
- * The gap round after Start (V4 start step, spec 2026-11-03 §4.3): round k asks seat (k − 1) mod n, under map.gap-paths.v1 (a draft), with
- * the run's chosen paths and every point raised so far (the run's, then the earlier rounds'), so round k + 1 reads round k's points. Each
- * reply is read with exact limits, and salvaged in code first: a point for a path it was not given is the question's (null); a repeat (of a
- * point raised so far or of one earlier in the reply), a text over 400 characters, one that copies a form's placeholder or names an engine
- * field or a path's id, and the points past 20 in a round or 40 in all are left out. A failed round gives nothing and leaves the others; a
- * stop asks nothing more.
+ * The gap round after Start (V4 start step, spec 2026-11-03 §4.3): round k asks seat (k − 1) mod n, under map.gap-paths.v1, or under
+ * map.gap-paths.end-game.v1 when `wanted` is given (`pathGapSpec`), with the run's chosen paths and every point raised so far (the run's,
+ * then the earlier rounds'), so round k + 1 reads round k's points. Each reply is read with exact limits, and salvaged in code first: a
+ * point for a path it was not given is the question's (null); a repeat (of a point raised so far or of one earlier in the reply), a text
+ * over 400 characters, one that copies a form's placeholder or names an engine field or a path's id, and the points past 20 in a round or
+ * 40 in all are left out. A failed round gives nothing and leaves the others; a stop asks nothing more.
  */
 
 /** Round `round`'s call (1-based). */
@@ -78,15 +78,21 @@ export type PathGapPath = Readonly<{ pathId: PathId; title: string; question: st
 /**
  * One round's call: the draft (the reader sentence after a blank line only with a level) in the question's language; material question_line,
  * paths [{id, title, question, viewpoints}], already_raised, then reader (only with a level) and question_language last.
+ * The end game, stage 2: `wanted`, what the person said the answer should give them, asks for what the answer still needs instead, under
+ * map.gap-paths.end-game.v1, with the field `wanted` right after question_line, exactly as given. The caller gives it in a first question only,
+ * never in a dig. Absent or blank: today's call, byte for byte.
  */
-export function pathGapSpec(ctx: Readonly<{ questionLine: string; languageName: string; languageTag: string; readingLevel: ReadingLevel | null }>,
+export function pathGapSpec(ctx: Readonly<{ questionLine: string; languageName: string; languageTag: string; readingLevel: ReadingLevel | null;
+  wanted?: string }>,
   input: Readonly<{ paths: readonly PathGapPath[]; alreadyRaised: readonly string[]; room: number }>): MapStepSpec<PathGapReply> {
   if (input.paths.length === 0) throw new TypedDomainError("PATH_GAP_INVALID", "PATH_GAP_INVALID: a gap round is given one path or more");
   const lock = mapLockedLanguage(ctx);
   const expected = lock === null ? replyLanguageExpectation(ctx.questionLine) : lockedReplyLanguageExpectation(lock, ctx.questionLine);
-  const [draft] = PATH_GAP_SEALED_CONTRACTS;
+  const wanted = ctx.wanted === undefined || ctx.wanted.trim() === "" ? null : ctx.wanted;
+  const [draft] = wanted === null ? PATH_GAP_SEALED_CONTRACTS : PATH_GAP_END_GAME_SEALED_CONTRACTS;
   const told = ctx.readingLevel === null ? draft! : Object.freeze({ ...draft!, instruction: `${draft!.instruction}\n\n${READER_SENTENCE_WRITING}` });
   const material: FramedMaterialField[] = [{ name: "question_line", content: ctx.questionLine },
+    ...(wanted === null ? [] : [{ name: "wanted", content: wanted }]),
     { name: "paths", content: JSON.stringify(input.paths.map((path) => ({ id: path.pathId, title: path.title, question: path.question,
       viewpoints: path.viewpoints }))) },
     { name: "already_raised", content: JSON.stringify(input.alreadyRaised) }];
@@ -111,10 +117,11 @@ export function pathGapSpec(ctx: Readonly<{ questionLine: string; languageName: 
 /**
  * The gap rounds of a path debate: min(rounds, 2), round k on seats[(k − 1) mod n]. The round's points in order, each for its path or null;
  * `roundCount` counts the rounds asked (a failed one too); `calls` in plan order. No round, no seat or no path: nothing is asked.
+ * `wanted` goes to every round as pathGapSpec takes it.
  */
 export async function mapRunPathGapRounds(run: Readonly<{ questionLine: string; languageName: string; languageTag: string;
-  readingLevel: ReadingLevel | null; paths: readonly PathGapPath[]; alreadyRaised: readonly string[]; rounds: number; seats: readonly MapSeat[];
-  caller: MapCaller }>): Promise<Readonly<{ round: PathGapRound; roundCount: number; calls: readonly MapCallRecord[] }>> {
+  readingLevel: ReadingLevel | null; wanted?: string; paths: readonly PathGapPath[]; alreadyRaised: readonly string[]; rounds: number;
+  seats: readonly MapSeat[]; caller: MapCaller }>): Promise<Readonly<{ round: PathGapRound; roundCount: number; calls: readonly MapCallRecord[] }>> {
   const rounds = run.seats.length === 0 || run.paths.length === 0 ? 0 : Math.max(0, Math.min(Math.trunc(run.rounds), PATH_GAP_LIMITS.roundsMax));
   const points: PathGapRound["points"] = [];
   const calls: MapCallRecord[] = [];

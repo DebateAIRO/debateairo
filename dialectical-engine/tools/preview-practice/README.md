@@ -547,8 +547,8 @@ on. It reads `transcript.json` files (debate mode with `--transcript`); `--run <
 transcript is only read: nothing a debate stored changes, and no database is opened.
 
 For every path and every AI that scored arguments of it, it sends the grouped call once (with the very question, statements,
-cited passages and length target the single calls had), then the recorded single prompt for each argument the grouped
-reply left out or got wrong. `report.md` gives: how many argument-and-AI pairs were compared (by the grouped call, by the
+cited passages and length target the single calls had, and what the person asked for when they were told it), then the
+recorded single prompt for each argument the grouped reply left out or got wrong. `report.md` gives: how many argument-and-AI pairs were compared (by the grouped call, by the
 fallback, or not at all); the mean absolute difference of the engine's honest grade, in all and per AI; per path and AI the
 rank correlation of the arguments and how many pairs change order; how many arguments' grade (the median over their AIs)
 crosses `--threshold` (default 0.35, the hidden-point threshold's start value); how many paths' strongest argument changes;

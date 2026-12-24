@@ -309,6 +309,7 @@ type PracticeMapReading = Readonly<{ schema: Parameters<typeof mapClassifyReply>
  * V4 start step (Task 52): the gap round after Start, one form whatever the run's engine (map.gap-paths.v1). Its salvage needs the call's
  * paths and the points raised so far (a point for a path it was not given becomes the question's, a repeat is left out), so it is not
  * re-run here, as the start step's are not: the schema re-check is the diagnosis, the call-time check is the verdict.
+ * The end game, stage 2 (Task 23): a first debate that asks for a thing is asked under map.gap-paths.end-game.v1, at the same key and in the same form.
  */
 const GAP_PATHS_READINGS: readonly PracticeMapReading[] = Object.freeze([{ schema: pathGapReplySchema, salvage: () => ({}) }]);
 

@@ -118,6 +118,12 @@ export type PathsDebateOptions = Readonly<{
    */
   endGameAttackers?: number;
   depth?: number;
+  /** The run's shape settings in place of `PATHS_SETTINGS` (a fixed depth, a deeper scrutiny). */
+  settings?: DebateShapeSettings;
+  /** The run's stored ask, as submit writes one (a dig's marks); absent, none is stored. */
+  askContract?: Readonly<Record<string, unknown>>;
+  /** The run's id, fixed (tests/support/fixed-run-id.ts: needs the test file's node:crypto mock); absent, a random one. */
+  runId?: string;
   question?: string;
   /** The run's own reading level (depth params); absent, none. */
   readingLevel?: "simple" | "standard" | "expert";
@@ -188,8 +194,9 @@ export type PathsDebateRun = Readonly<{
 }>;
 
 /** The sizes the admission freezes for a path debate at the start values. */
-export function pathsShapeOf(plan: DebateShapePlanKey, paths: number, source: StartPathsSource, makers: number): DebateShapeV2Input {
-  return resolveDebateShapeV2(debateShapePolicyStartValues(), plan, { ...PATHS_SETTINGS, paths, pathsSource: source }, makers);
+export function pathsShapeOf(plan: DebateShapePlanKey, paths: number, source: StartPathsSource, makers: number,
+  settings: DebateShapeSettings = PATHS_SETTINGS): DebateShapeV2Input {
+  return resolveDebateShapeV2(debateShapePolicyStartValues(), plan, { ...settings, paths, pathsSource: source }, makers);
 }
 
 /** Admits a path debate for `owner` (engine 2, the length row, receipt v2) and writes what Start would have written. */
@@ -198,19 +205,21 @@ export async function admittedPathsRun(harness: PathsHarness, pool: Pool, option
   const plan = options.plan ?? "plus";
   const count = options.paths ?? 3;
   const source = options.source ?? "MENU";
+  const settings = options.settings ?? PATHS_SETTINGS;
   const panelRefs = options.panelRefs ?? panelOf(options.makers ?? PANEL_REFS.length);
   const makers = options.oneCompany === true ? 1 : options.makers ?? panelRefs.length;
   // One company: the sizes as two companies' less the grading (`oneCompanyShape`), as `resolveDebateShapeV2` gives for one company.
   // The end game's attackers as given (an ask that wants a thing), on the shape as minted.
-  const minted: DebateShapeV2Input = Object.freeze({ ...pathsShapeOf(plan, count, source, options.oneCompany === true ? 2 : makers),
+  const minted: DebateShapeV2Input = Object.freeze({ ...pathsShapeOf(plan, count, source, options.oneCompany === true ? 2 : makers, settings),
     ...(options.endGameAttackers === undefined ? {} : { endGameAttackers: options.endGameAttackers }) });
   const shape: DebateShapeV2Input = options.oneCompany === true ? Object.freeze({ ...minted, graders: 0, closeCallExtraGraders: 0 }) : minted;
-  const { length, engine } = newGradingReceipt({ makers, mapOpening: false, plan, answerLength: PATHS_SETTINGS.answerLength });
+  const { length, engine } = newGradingReceipt({ makers, mapOpening: false, plan, answerLength: settings.answerLength });
   const debate = options.debate ?? await harness.admittedRun(options.label, {
     panelRefs, depth: options.depth ?? 1, shapeV2: minted, ...(options.pin === undefined ? {} : { pin: options.pin }),
     ...(options.oneCompany === true ? { oneCompany: true as const } : {}),
     ...(options.noRotation === true ? { noRotation: true as const } : {}),
-    settings: { ...PATHS_SETTINGS, ...(options.readingLevel === undefined ? {} : { readingLevel: options.readingLevel }) } as DebateShapeSettings,
+    ...(options.askContract === undefined ? {} : { askContract: options.askContract }), ...(options.runId === undefined ? {} : { runId: options.runId }),
+    settings: { ...settings, ...(options.readingLevel === undefined ? {} : { readingLevel: options.readingLevel }) } as DebateShapeSettings,
     length, engine, owner: options.owner, ...(options.question === undefined ? {} : { question: options.question })
   });
   if (options.debate === undefined && source !== "RUN_BUILT" && options.sealSet !== false) {

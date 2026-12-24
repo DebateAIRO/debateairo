@@ -5,9 +5,9 @@
  * Plain words: every transcript.json under --transcripts (a practice debate run with --transcript; --run keeps only one run id)
  * is read again. Each panel call the debate made is one argument scored by one other model: its prompt, its accepted reply and
  * its tokens are in the transcript. For every path and every model that scored arguments of that path, the same model is asked
- * once more, with the grouped draft prompt (packages/judgement panel-path-prompts.ts): the same question, each argument's same
- * statement (and cited passage), the same length target, in that model's own shuffled order, never its author. An argument the
- * grouped reply does not score usably is asked again with today's single prompt, the very one recorded (the fallback the
+ * once more, with the grouped draft prompt (packages/judgement panel-path-prompts.ts): the same question (and what the person
+ * asked for, when the recorded calls were told it), each argument's same statement (and cited passage), the same length target,
+ * in that model's own shuffled order, never its author. An argument the grouped reply does not score usably is asked again with today's single prompt, the very one recorded (the fallback the
  * grouped mode would make). Nothing the debate stored changes: the transcript is only read, and the calls go to the practice's
  * own gates with no database.
  *
@@ -68,7 +68,9 @@ export type PanelCompareRecorded = Readonly<{
 /** One argument as the panel scored it: its place, its material and every model's recorded score. */
 export type PanelCompareArgument = Readonly<{
   key: string; rootIndex: number; pathRef: string;
-  questionLine: string; questionLanguage: QuestionLanguage | null; statement: string; citedExtract: string | null; lengthText: string | null;
+  /** `wanted`: what the person asked for, as the debate's judges were told it (a debate that works for an answer); null when they were not. */
+  questionLine: string; wanted: string | null; questionLanguage: QuestionLanguage | null; statement: string;
+  citedExtract: string | null; lengthText: string | null;
   graders: readonly PanelCompareRecorded[];
 }>;
 export type PanelCompareSkipped = Readonly<{ debate: string; key: string | null; code: string }>;
@@ -146,7 +148,8 @@ export function practicePanelComparePlan(debate: string, transcript: PracticeTra
       if (assessment === null) throw new PlanSkip("PRACTICE_PANEL_COMPARE_REPLY_UNREADABLE");
       const ceiling = (first.metadata as { token_ceiling?: unknown } | null)?.token_ceiling;
       const entry = argumentsByKey.get(key) ?? { argument: Object.freeze({ key, rootIndex, pathRef: `b${String(rootIndex + 1)}`, questionLine,
-        questionLanguage: language, statement, citedExtract: fieldOf(fields, "cited_extract"), lengthText: fieldOf(fields, "length") }), graders: [] };
+        wanted: fieldOf(fields, "wanted"), questionLanguage: language, statement, citedExtract: fieldOf(fields, "cited_extract"),
+        lengthText: fieldOf(fields, "length") }), graders: [] };
       entry.graders.push(Object.freeze({
         providerRef, model: first.model, maker: first.maker ?? "UNKNOWN", packet,
         tokenCeiling: typeof ceiling === "number" && Number.isSafeInteger(ceiling) && ceiling > 0 ? ceiling : null, guidedWords: first.guidedWords,
@@ -555,7 +558,8 @@ export async function runPracticePanelCompareMode(input: PracticePanelCompareRun
           const singleCeiling = recordedOf(keys[0]!).tokenCeiling ?? input.bound.tokenCeiling;
           const bound: CallBound = Object.freeze({ ...input.bound, tokenCeiling: Math.min(GROUP_TOKEN_CEILING_MAX, singleCeiling * keys.length) });
           const { framed, order } = framePanelPathCall({
-            runId: plan.runId, questionLine: first.questionLine, ...(first.questionLanguage === null ? {} : { questionLanguage: first.questionLanguage }),
+            runId: plan.runId, questionLine: first.questionLine, ...(first.wanted === null ? {} : { wanted: first.wanted }),
+            ...(first.questionLanguage === null ? {} : { questionLanguage: first.questionLanguage }),
             ...(first.lengthText === null ? {} : { lengthText: first.lengthText }), pathRef: group.pathRef, providerRef: group.providerRef,
             nodes: keys.map((key) => {
               const argument = byKey.get(key)!;

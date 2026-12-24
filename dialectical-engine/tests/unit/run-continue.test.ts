@@ -1038,3 +1038,38 @@ describe("57e's Ask again link is removed", () => {
     expect(existsSync(new URL("../../apps/api/src/ask-again.ts", import.meta.url))).toBe(false);
   });
 });
+
+// ── The end game, stage 2, Task 23b: an older release's final answer that could not stand is the site's, whoever writes the new one ───────
+
+describe("the charges of an older final answer (takeOlderEndGame)", () => {
+  const [WRITE, CHECK, ATTACK, REPAIR] = ["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1", "ENDGAME:ATTACK:1", "COMPOSER:SYNTHESIZER:RETRY:2"] as const;
+  const [N1, N2] = ["1".repeat(64), "2".repeat(64)] as const;
+  const NOW = { contractHash: "new", notebookHash: N2 };
+  const KEYS = [WRITE, CHECK, ATTACK, REPAIR];
+  const older = (callSiteKey: string, attemptId: string, over: Partial<RecordedAttempt> = {}) => attempt({ callSiteKey, attemptId, outcome: "OK", promptFingerprint: attemptId,
+    contractHash: "old", contractId: "end-game.write.v1", notebookHash: N1, artifact: artifact("{}"), ...over });
+
+  it("every open charge of another seal at the turn's names, by any AI, answered or not, once; an unreadable instruction counts as one", () => {
+    const book = bookOf([older(WRITE, "w"), older(CHECK, "c", { actorRef: "preview:other" }), older(ATTACK, "a", { outcome: "TIMED_OUT", artifact: null }),
+      older(REPAIR, "r", { contractId: null }), older(`REPAIR:STRUCTURE:${WRITE}`, "s", { contractId: null })]);
+    expect([...book.takeOlderEndGame!(KEYS, NOW)!].sort()).toEqual(["a", "c", "r", "s", "w"]);
+    expect(book.redoCredits).toBe(0);
+    expect(book.takeOlderEndGame!(KEYS, NOW)).toBeNull();
+  });
+
+  it("never an ordinary answer's, never one of this seal, never one at another name", () => {
+    const book = bookOf([older(WRITE, "o", { contractId: "report.answer.v6" }), older(CHECK, "n", { contractHash: "new" }), older("COMPOSER:SYNTHESIZER:RETRY:5", "t"), older("PANEL:n1:a", "p")]);
+    expect(book.takeOlderEndGame!(KEYS, NOW)).toBeNull();
+    expect(book.redoCredits).toBe(4);
+  });
+
+  it("an older writing that stands keeps its charges, and so does its whole turn", () => {
+    const book = bookOf([older(WRITE, "w"), older(CHECK, "c")]);
+    const same = { contractHash: "new", notebookHash: N1 };
+    const stands = book.take({ callSiteKey: WRITE, providerRef: "preview:vendor", fingerprint: "another", ...same })!;
+    expect(stands.stood).toBe(true);
+    book.settleReplay!(stands);
+    expect(book.takeOlderEndGame!(KEYS, same)).toBeNull();
+    expect(book.redoCredits).toBe(1);
+  });
+});

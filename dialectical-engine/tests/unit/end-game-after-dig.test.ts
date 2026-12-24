@@ -18,7 +18,7 @@ import type { DossierDig, DossierInput, DossierPath } from "../../apps/runner/sr
 import {
   advanceTree, climbFrom, mainAnswerSubjectOf, mainAnswerUpdateIdOf, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings
 } from "../../apps/runner/src/path-climb.js";
-import { contractIdOf, createReplayBook, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
+import { callCreditsOf, contractIdOf, createReplayBook, notebookHashOf, recordedCalls, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { debateWebPacks } from "../../apps/runner/src/web-packs.js";
 import { firstPaths, investigationInput, readyDig, ROOT } from "../support/investigation-close-world.js";
 
@@ -140,11 +140,12 @@ function treeOf(input: Readonly<{ script?: Says; basis?: EndGameBasis | null; fr
   return { settings, recorded, sealed, parts, logged, sent, callOf, keys: () => sent.map((call) => call.request.callSiteKey), run: () => advanceTree(settings, DIG) };
 }
 /** What an earlier copy got answered, as the ledger keeps it. */
-const bookOf = (sent: readonly Sent[]) => createReplayBook({ earlierNodes: [], calls: recordedCalls(sent.map(({ request, content }, at): RecordedAttempt => ({
+const attemptsOf = (sent: readonly Sent[]): readonly RecordedAttempt[] => sent.map(({ request, content }, at): RecordedAttempt => ({
   callSiteKey: request.callSiteKey, actorRef: request.providerRef, outcome: "OK", ledgerEntryRef: `ledger-${String(at)}`, rawArtifactRef: `raw:${request.callSiteKey}`, thinkingLevel: null,
   promptFingerprint: canonicalPromptFingerprint(request.packet.messages), contractId: contractIdOf(JSON.stringify(request.packet.messages)),
   artifact: { rawText: JSON.stringify({ id: "x", model: "m", usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-    choices: [{ message: { content }, finish_reason: "stop" }] }), provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 } }))) });
+    choices: [{ message: { content }, finish_reason: "stop" }] }), provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 } }));
+const bookOf = (sent: readonly Sent[]) => createReplayBook({ earlierNodes: [], calls: recordedCalls(attemptsOf(sent)) });
 
 const [WRITE, CHECK, REPAIR, CHECK_AGAIN] = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1", "ANSWER_UPDATE:ANSWER:2", "ANSWER_UPDATE:ANSWER_CHECK:2"] as const;
 
@@ -662,6 +663,40 @@ describe("a second copy of a dig", () => {
     await tree.run();
     await tree.run();
     expect([tree.keys(), tree.recorded.length]).toEqual([[WRITE, CHECK], 1]);
+  });
+
+  /** `sent` as an older release left it: charged, under its own seal, beside its own notebook or `notebookHash`. */
+  const olderUpdate = (sent: readonly Sent[], notebookHash?: string) => {
+    const attempts = attemptsOf(sent).map((attempt, at): RecordedAttempt => ({ ...attempt, contractHash: "0".repeat(64), attemptId: `old:${sent[at]!.request.callSiteKey}`, charged: true,
+      promptFingerprint: `older:${String(at)}`, notebookHash: notebookHash ?? notebookHashOf(sent[at]!.request.packet.messages) }));
+    return createReplayBook({ earlierNodes: [], calls: recordedCalls(attempts), credits: callCreditsOf(attempts) });
+  };
+
+  it("under another release: its older writing stands beside the same notebook alone; beside another, the update is written and checked anew", async () => {
+    const older = treeOf({ script: checking([GAP]) });
+    await older.run();
+    const same = treeOf({ script: checking([GAP]), book: olderUpdate(older.sent) });
+    expect(await same.run()).toBe("ANSWER_UPDATED");
+    expect([same.keys(), same.parts]).toEqual([[], older.parts]);
+    const another = treeOf({ book: olderUpdate(older.sent, "f".repeat(64)) });
+    expect(await another.run()).toBe("ANSWER_UPDATED");
+    expect(another.keys()).toEqual([WRITE, CHECK]);
+  });
+
+  it("who pays then: the person the new writing and check, the site every older call, also when another AI writes and nothing needs a repair", async () => {
+    const older = treeOf({ script: checking([GAP]) });
+    await older.run();
+    for (const [away, keys] of [[[], [WRITE, CHECK]], [["ref-haiku"], ["ANSWER_UPDATE:ANSWER:3", CHECK]]] as const) {
+      const waived: string[] = [];
+      const again = treeOf({ script: says((_key, ref) => ((away as readonly string[]).includes(ref) ? down() : undefined)), book: olderUpdate(older.sent, "f".repeat(64)),
+        over: { waiveCalls: async (_runId, ids) => { waived.push(...ids); } } });
+      expect(await again.run()).toBe("ANSWER_UPDATED");
+      expect(again.keys()).toEqual(keys);
+      expect(waived.sort()).toEqual([WRITE, CHECK, REPAIR, CHECK_AGAIN].map((key) => `old:${key}`).sort());
+    }
+    const waived: string[] = [];
+    await treeOf({ script: checking([GAP]), book: olderUpdate(older.sent), over: { waiveCalls: async (_runId, ids) => { waived.push(...ids); } } }).run();
+    expect(waived).toEqual([]);
   });
 });
 

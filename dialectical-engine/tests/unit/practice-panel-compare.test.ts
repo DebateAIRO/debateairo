@@ -5,14 +5,14 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { PANEL_LENGTH_PROMPT_CONTRACT, type JudgeAssessment } from "@debateai/judgement";
+import { PANEL_ANSWER_PROMPT_CONTRACT, PANEL_LENGTH_PROMPT_CONTRACT, type JudgeAssessment } from "@debateai/judgement";
 import { LENGTH_GUIDANCE_START, lengthGuidanceField, withQuestionLanguageField } from "@debateai/kernel";
 import { buildFramedPrompt, readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { engineSettingsOf } from "@debateai/register";
 import { practiceRunnerPolicy } from "../../tools/preview-practice/practice-formats.js";
 import { PracticeGateObserver } from "../../tools/preview-practice/practice-gate-observer.js";
-import { openingsDryConfig, openingsDryTargets } from "../../tools/preview-practice/practice-openings-dry.js";
+import { openingsDryConfig, openingsDryPacket, openingsDryTargets } from "../../tools/preview-practice/practice-openings-dry.js";
 import {
   orderFlips, panelCompareRootOf, practicePanelCompareDryPorts, practicePanelCompareGroups, practicePanelComparePlan, practicePanelCompareScoring,
   practicePanelCompareSummary, rankCorrelation, runPracticePanelCompareMode, type PanelCompareCost, type PanelCompareScore
@@ -36,14 +36,15 @@ const assessment = (grade: number): JudgeAssessment => ({
   steelman: { summary: "Fair.", fidelity: grade }, critic: { summary: "A counter.", counterargumentStrength: 1 - grade, basis: "PLAUSIBLE_COUNTER" },
   evidence: { quality: grade, relevance: grade }, context: { fit: grade, ambiguityFlags: [] }, fallacy: { severity: 1 - grade, fatalFlags: [] }
 });
-const packetOf = (statement: string): PromptPacket => buildFramedPrompt({ contract: PANEL_LENGTH_PROMPT_CONTRACT,
-  material: withQuestionLanguageField([{ name: "question_line", content: Q }, { name: "statement", content: statement },
+const packetOf = (statement: string, wanted?: string): PromptPacket => buildFramedPrompt({ contract: wanted === undefined ? PANEL_LENGTH_PROMPT_CONTRACT : PANEL_ANSWER_PROMPT_CONTRACT,
+  material: withQuestionLanguageField([{ name: "question_line", content: Q }, ...(wanted === undefined ? [] : [{ name: "wanted", content: wanted }]),
+    { name: "statement", content: statement },
     lengthGuidanceField(60, "en", LENGTH_GUIDANCE_START.charactersPerWord)], EN) }).packet;
 
 let sequence = 0;
 /** One recorded panel call: its original try, and (when `patched`) a patch reply accepted after it. */
-function panelAttempts(key: string, target: typeof MODEL_A, statement: string, grade: number, patched = false) {
-  const packet = packetOf(statement);
+function panelAttempts(key: string, target: typeof MODEL_A, statement: string, grade: number, patched = false, wanted?: string) {
+  const packet = packetOf(statement, wanted);
   const base = { callSiteKey: `PANEL:${key}:${target.providerRef}`, providerRef: target.providerRef, model: target.model, maker: target.maker,
     metadata: { token_ceiling: 2048 }, guidedWords: 60, usage: { inputTokens: 900, outputTokens: 200, reasoningTokens: null, answerTokens: null,
       cachedInputTokens: null, recorded: null } };
@@ -185,6 +186,35 @@ describe("the mode, on the scripted gates (nothing spent)", () => {
     // The grades are the engine's honest grades under the start scoring.
     expect((report.scores as PanelCompareScore[]).every((row) => row.perArgument >= 0 && row.perArgument <= 1)).toBe(true);
     expect(SCORING.terms.length).toBeGreaterThan(0);
+  });
+
+  it("a debate whose judges were told what the person asked for: the grouped call is told the same, in the words that go with it", async () => {
+    const WANTED = "A plan for the second pier with each step in order.";
+    const told = (wanted: string | undefined) => {
+      sequence = 0;
+      return buildPracticeTranscript({ run: { runId: RUN_ID } as never, attempts: [...panelAttempts("root", MODEL_A, STATEMENTS.root0, 0.7, false, wanted),
+        ...panelAttempts("JUDGE:critic:root0:r1:p0", MODEL_A, STATEMENTS.critic0, 0.4, false, wanted)] as never, answer: null, inspection: null, story: null, unavailable: [] });
+    };
+    const groupedCallsOf = async (wanted: string | undefined) => {
+      const transcripts = folder();
+      writeFileSync(join(transcripts, "transcript.json"), JSON.stringify(told(wanted)));
+      const frames: ReturnType<typeof readPromptFrame>[] = [];
+      const dry = practicePanelCompareDryPorts();
+      const listening = (port: typeof dry.deepinfra): typeof dry.deepinfra => ({ execute: (request) => {
+        frames.push(readPromptFrame(openingsDryPacket(request.requestBody).packet));
+        return port.execute(request);
+      } });
+      expect(await runPracticePanelCompareMode({ config, targets, ports: { deepinfra: listening(dry.deepinfra), anthropic: listening(dry.anthropic) },
+        observer: new PracticeGateObserver(), bound: practiceRunnerPolicy(config).bounds.JUDGE, ...practicePanelCompareScoring(START_TEXT), transcripts,
+        runId: null, threshold: 0.35, folder: folder(), dry: true, startedAt: new Date(0), sleep: async () => undefined })).toMatchObject({ verdict: "PASS" });
+      return frames.filter((frame) => frame.fields.some((field) => field.name === "nodes"));
+    };
+    const [asked] = await groupedCallsOf(WANTED);
+    expect(asked!.contractId).toBe("judge.panel.path.answer.v1");
+    expect(asked!.fields.slice(0, 2)).toEqual([{ name: "question_line", content: Q }, { name: "wanted", content: WANTED }]);
+    const [today] = await groupedCallsOf(undefined);
+    expect(today!.contractId).toBe("judge.panel.path.length.v1");
+    expect(today!.fields.map((field) => field.name)).not.toContain("wanted");
   });
 
   it("--run keeps one run id; an unknown one is refused; the command line takes the mode with --dry, --run and --threshold", async () => {

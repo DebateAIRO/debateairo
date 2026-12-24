@@ -12,7 +12,7 @@ import {
 import { CALL_CONCURRENCY_LIMITS } from "@debateai/register";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { createPostgresProviderGateway } from "../../apps/runner/src/index.js";
-import { LOST_SEND_BOUNDS, readLostSendRows, readReplayBook, replayingGateway } from "../../apps/runner/src/run-replay.js";
+import { LOST_SEND_BOUNDS, notebookHashOf, readLostSendRows, readReplayBook, replayingGateway } from "../../apps/runner/src/run-replay.js";
 import { startContentRunFixture, type ContentRunFixture } from "../support/contentRunFixture.js";
 
 /**
@@ -185,6 +185,29 @@ describe("the replay book reads what the recording gateway wrote", () => {
     expect(await withRunContentLease(db(), [runId], () => readLostSendRows(db(), runId, { windowMinutes: 0 }))).toEqual([]);
     expect((await withRunContentLease(db(), [runId], () => readReplayBook(db(), runId, "work-item:reclaim"))).lostSends).toBe(3);
   }, 60_000);
+
+  // The end game, stage 2, Task 23b: what tells the words a debate began with, and whether an older answer may stand beside this notebook.
+  for (const kind of ["encrypted", "legacy"] as const) {
+    it(`a ${kind} run's record tells which instruction each call was asked under, the oldest judge's wish alone, and an end game's notebook by its hash`, async () => {
+      const question = `What should the recipe hold? (${kind})`;
+      const runId = kind === "encrypted" ? await fixture.createEncryptedRun(question) : await fixture.createLegacyRun(question);
+      const gateway = createPostgresProviderGateway(db(), { endpoint: "http://127.0.0.1:9/v1", model: "vendor/model-1", maker: "vendor", fetchImplementation: async () => vendorReply(ANSWER) });
+      const asked = (callSiteKey: string, contractId: string, material: readonly { name: string; content: string }[]): ProviderCallRequest => ({ ...request(runId, question), callSiteKey,
+        packet: buildFramedPrompt({ contract: { ...CONTRACT, contractId }, material: [{ name: "question_line", content: question }, ...material] }).packet });
+      const NOTEBOOK = '[{"ref":"N1","text":"Butter: 180 g"}]';
+      const calls = [asked("JUDGE", "judge.path-root.result.unknown.v1", []), asked("JUDGE:review:n1", "judge.review.answer.v1", [{ name: "wanted", content: "A recipe." }]),
+        asked("PANEL:JUDGE:a", "judge.panel.answer.v1", [{ name: "wanted", content: "Another wish." }]), asked("COMPOSER:SYNTHESIZER:INITIAL:1", "end-game.write.v1", [{ name: "notebook", content: NOTEBOOK }])];
+      for (const call of calls) await withRunContentLease(db(), [runId], () => gateway.call(call));
+      const book = await withRunContentLease(db(), [runId], () => readReplayBook(db(), runId, "work-item:reclaim"));
+      expect(book.recordedWords).toEqual([{ callSiteKey: "JUDGE", contractId: "judge.path-root.result.unknown.v1", wanted: null },
+        { callSiteKey: "JUDGE:review:n1", contractId: "judge.review.answer.v1", wanted: "A recipe." }, { callSiteKey: "PANEL:JUDGE:a", contractId: "judge.panel.answer.v1", wanted: null }]);
+      const heldBeside = (notebookHash: string | null) => book.answeredBy((key) => key.startsWith("COMPOSER:"), { contractHash: "contract:next-release", notebookHash });
+      expect(heldBeside(notebookHashOf(calls[3]!.packet.messages))).toEqual(["vendor:ref"]);
+      expect(heldBeside("f".repeat(64))).toEqual([]);
+      book.close();
+      expect(book.recordedWords).toEqual([]);
+    }, 60_000);
+  }
 
   it("another work item's calls, and a different question, are not in the book's reach", async () => {
     const question = "Should trams be free?";

@@ -2,6 +2,7 @@
 // item an earlier copy of the run had already argued part of runs the debate from the start, and every call the
 // earlier copy got answered is REPLAYED from the record — the same raw artifact and ledger entry, no vendor contact, no
 // new ledger row, no money — instead of being bought a second time. Owner ruling 2026-10-14 (the true resume).
+import { createHash } from "node:crypto";
 import {
   PostgresPassageRetentionRepository,
   WEB_REPLY_TEXT_CARRIER,
@@ -26,10 +27,11 @@ import {
   type ProviderGateway,
   type ProviderWireKind
 } from "@debateai/providers";
-import { TypedDomainError, teamAlarm } from "@debateai/kernel";
+import { TypedDomainError, backupCheckerCallSiteKey, teamAlarm } from "@debateai/kernel";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { CALL_CONCURRENCY_LIMITS } from "@debateai/register";
 import { seatBaseCallSiteKey } from "@debateai/serve";
+import { answerUpdateCallSiteKey } from "@debateai/story";
 import { passageRecordedPacket } from "./passage-record.js";
 import { markFailureCall } from "./failure-site.js";
 
@@ -59,10 +61,16 @@ export interface RecordedAttempt {
    */
   readonly contractHash?: string;
   /**
-   * An answer's own call only (`ANSWER_CALL_KEYS`): the contract its recorded prompt names (`report.answer.v6`, `end-game.repair.v1`), what
-   * tells the calls of an end game from an ordinary answer's at the same key. Null when the prompt was not kept or cannot be read.
+   * A call of the answer (`ANSWER_CALL_KEYS`) and one that argues, judges or looks for gaps (`ARGUING_CALL_KEYS`): the contract its recorded
+   * prompt names (`report.answer.v6`, `end-game.repair.v1`, `judge.review.answer.v1`), what tells the calls of an end game from an ordinary
+   * answer's at the same key, and the words a round was asked in. Null when the prompt was not kept or cannot be read.
    */
   readonly contractId?: string | null;
+  /**
+   * An `end-game.` call only: the notebook its recorded prompt holds, as its SHA-256 (`notebookHashOf`). Null when it cannot be read: then it
+   * counts as another notebook than any.
+   */
+  readonly notebookHash?: string | null;
   /** The scorecard's canonical fingerprint of the attempt's prompt (`ledger.call_prompt`); null when none was kept. */
   readonly promptFingerprint: string | null;
   readonly artifact: RecordedArtifact | null;
@@ -95,6 +103,31 @@ export interface LostSend {
 
 /** The calls of a debate's answer: its writer's, its checks' and an end game's attackers'; and those that write it again after a dig. */
 const ANSWER_CALL_KEYS = /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME|ANSWER_UPDATE):/u;
+
+/** The calls whose words a debate keeps when another copy goes on with it (./run-words.ts): those that argue, judge and look for gaps. */
+export const ARGUING_CALL_KEYS = /^(?:JUDGE(?::|$)|PANEL:|MAP:gap-paths:)/u;
+/** Those of them that judge: a review, and a panel's scoring, single or grouped. */
+const JUDGING_CALL_KEYS = /^(?:JUDGE:review:|PANEL:)/u;
+/** The ids of an end game's own contracts begin so; no other step's does (packages/story end-game-prompts.ts). */
+export const END_GAME_CONTRACT = /^end-game\./u;
+
+/** One answered call that argued, judged or looked for gaps: its place, the instruction it was sent, and what stood in its box `wanted`. */
+export type RecordedWords = Readonly<{ callSiteKey: string; contractId: string; wanted: string | null }>;
+
+/**
+ * The words a debate's rounds were asked in, from its answered calls, in ledger order. A call whose instruction cannot be read tells nothing
+ * and is left out. `wantedOf` is asked for the oldest judging call alone: what stands in that box is a person's sentence, read once.
+ */
+export function recordedWordsOf(calls: readonly RecordedCall[], wantedOf: (attempt: RecordedAttempt) => string | null): readonly RecordedWords[] {
+  let read = false;
+  return Object.freeze(calls.flatMap((call): RecordedWords[] => {
+    const asked = call.attempts.at(-1);
+    if (asked === undefined || !ARGUING_CALL_KEYS.test(call.callSiteKey) || typeof asked.contractId !== "string") return [];
+    const first = !read && JUDGING_CALL_KEYS.test(call.callSiteKey);
+    read ||= first;
+    return [Object.freeze({ callSiteKey: call.callSiteKey, contractId: asked.contractId, wanted: first ? wantedOf(asked) : null })];
+  }));
+}
 
 /** The key prefix of a structure-repair call (the copy of another call's reply whose form was broken). */
 const STRUCTURE_REPAIR_KEY_PREFIX = "REPAIR:STRUCTURE:";
@@ -188,6 +221,9 @@ export type CallCredit = Readonly<{
   attemptIds: readonly string[];
   /** The call was answered, and its reply was a reader's saved reply our sweep took (`RecordedAttempt.replyWiped`). */
   wiped: boolean;
+  /** The seal and the instruction of the call's last attempt, each null where it is not known (`takeOlderEndGame`). */
+  contractHash: string | null;
+  contractId: string | null;
 }>;
 
 export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly CallCredit[] {
@@ -199,7 +235,8 @@ export function callCreditsOf(attempts: readonly RecordedAttempt[]): readonly Ca
     const wiped = answered && segment.at(-1)?.replyWiped === true;
     if (attemptIds.length === 0 && !wiped) return;
     credits.push(Object.freeze({ callSiteKey: segment[0]!.callSiteKey, actorRef: segment[0]!.actorRef, answered,
-      ledgerEntryRefs: Object.freeze(segment.map((attempt) => attempt.ledgerEntryRef)), attemptIds: Object.freeze(attemptIds), wiped }));
+      ledgerEntryRefs: Object.freeze(segment.map((attempt) => attempt.ledgerEntryRef)), attemptIds: Object.freeze(attemptIds), wiped,
+      contractHash: segment.at(-1)?.contractHash ?? null, contractId: segment.at(-1)?.contractId ?? null }));
   };
   for (const attempt of attempts) {
     const site = JSON.stringify([attempt.callSiteKey, attempt.actorRef]);
@@ -326,8 +363,14 @@ export type ReplayStepMember = Readonly<{ callSiteKey: string; providerRef: stri
 /** What a recorded answer is to this request; `stood` when it answers another release's wording. */
 export type TakenReplay = Replay & Readonly<{ stood: boolean; step: string | null }>;
 
-/** A request as the book compares it: its site, its member, its prompt's fingerprint and the release it is asked under. */
-export type ReplayRequest = Readonly<{ callSiteKey: string; providerRef: string; fingerprint: string; contractHash?: string }>;
+/**
+ * A request as the book compares it: its site, its member, its prompt's fingerprint and the release it is asked under. `notebookHash`: an
+ * `end-game.` request's own, read from its packet as the record would hold it.
+ */
+export type ReplayRequest = Readonly<{ callSiteKey: string; providerRef: string; fingerprint: string; contractHash?: string; notebookHash?: string | null }>;
+
+/** What this copy's final answer is asked under: its seal, and the notebook its calls hold (`notebookHashOf`; null: it cannot be read). */
+export type EndGameNow = Readonly<{ contractHash: string; notebookHash: string | null }>;
 
 export interface ReplayBook {
   /** The recorded calls not replayed yet. */
@@ -360,17 +403,31 @@ export interface ReplayBook {
   /** Whether `take` would hand out an answer to this request now; nothing is taken, counted or settled by asking. */
   holds(request: ReplayRequest): boolean;
   /**
-   * This copy is asking the call at `callSiteKey` anew (no recorded answer was taken for it). A checker's recorded answer of the same round
-   * may then no longer stand under another release's wording: it judged a draft this copy did not keep (`checkedSitesOf`).
+   * This copy is asking the call at `callSiteKey` anew, of the AI `providerRef` (no recorded answer was taken for it). A checker's recorded
+   * answer of the same round may then no longer stand under another release's wording: it judged a draft this copy did not keep
+   * (`checkedSitesOf`). And once a call of the final answer was asked anew, no older `end-game.` answer stands any more.
    */
-  askedAnew?(callSiteKey: string): void;
+  askedAnew?(callSiteKey: string, providerRef?: string): void;
+  /**
+   * The words this debate's rounds were asked in (`recordedWordsOf`), fixed when the book is made and emptied by `close()`, like the rest of
+   * the debate's content.
+   */
+  readonly recordedWords: readonly RecordedWords[];
   /**
    * R22 (owner ruling 2026-10-30, "Yes, use the spare debater"): the routes whose recorded answer at a site `matches`
    * accepts is still to be replayed, in record order, each once. The runner reads it for a position an earlier copy
    * handed to a spare debater, so the copy hands it over again before any call (`shapeSpareThatAnswered`). `matches` is also told the
-   * contract the answered call was asked under, null where it is not known (`RecordedAttempt.contractId`).
+   * contract the answered call was asked under, null where it is not known (`RecordedAttempt.contractId`). With `endGameNow`, an `end-game.`
+   * answer of another seal that may not stand (THE FINAL ANSWER, `answerTo`) is passed over: what is not handed back steers nothing.
    */
-  answeredBy(matches: (callSiteKey: string, contractId: string | null) => boolean): readonly string[];
+  answeredBy(matches: (callSiteKey: string, contractId: string | null) => boolean, endGameNow?: EndGameNow): readonly string[];
+  /**
+   * The writing of the final answer at one of `siteKeys` was answered (bought, or read back under this seal), and the older ones there could
+   * not stand: every charge still open at these names, each with its structure repair, of an end game's call of another seal, by any AI,
+   * answered or not, settled now: the site takes them over. A call whose instruction cannot be read counts as one. Null: there is none, or an
+   * older writing there stands. This copy's own calls are never among them: a charge on this list is an earlier copy's.
+   */
+  takeOlderEndGame?(siteKeys: readonly string[], now: EndGameNow): readonly string[] | null;
   /** Nothing is replayed any more and the recorded content is dropped (the run's content lease is over). */
   close(): void;
   /** V4 start step, Task 57f: how many calls earlier copies paid for are not settled yet (neither replayed nor taken over by the site). */
@@ -420,11 +477,23 @@ export function callFamilyOf(callSiteKey: string): string {
 const onSite = (callSiteKey: string, member: string): boolean => callSiteKey === member || callSiteKey.startsWith(`${member}:`);
 
 /**
+ * AN ANSWER NAMED BY ITS PLACE. A path's own answer and its check, a path's grouped grades and an investigation are asked under a name that
+ * says only where they stand, never what they read. Such an answer is handed back for the same bytes alone, whatever release it was asked
+ * under: beside other points it would be a grade, or a "satisfied", of something nobody read.
+ */
+export function standsOnlyForItsBytes(callSiteKey: string): boolean {
+  return /^(?:PATH_OUTCOME:|PANEL:path:|VERDICT:investigate:)/u.test(callSiteKey);
+}
+
+/**
  * The writer sites whose draft a checker's call at `callSiteKey` judges, in the same round: a rewrite's or a climb's `…:CHECKER:<n>` (a
- * backup checker's too) checks `…:WRITER:<n>`; a report's or an update's `…:ANSWER_CHECK:<n>` checks `…:ANSWER:<n>` and `…:ANSWER_ASKED:<n>`,
- * and `…:STORY_CHECK:<n>` checks `…:STORY:<n>`. None for any other site.
+ * backup checker's too) checks `…:WRITER:<n>`; a path's answer's `PATH_OUTCOME:CHECKER:<path>:<n>` checks `PATH_OUTCOME:WRITER:<path>:<n>`; a
+ * report's or an update's `…:ANSWER_CHECK:<n>` checks `…:ANSWER:<n>` and `…:ANSWER_ASKED:<n>`, and `…:STORY_CHECK:<n>` checks `…:STORY:<n>`.
+ * None for any other site.
  */
 export function checkedSitesOf(callSiteKey: string): readonly string[] {
+  const outcome = /^PATH_OUTCOME:CHECKER:(\d+:\d+)(?::BACKUP)?$/u.exec(callSiteKey);
+  if (outcome !== null) return [`PATH_OUTCOME:WRITER:${outcome[1]}`];
   const checker = /^(.+):CHECKER:(\d+)(?::BACKUP)?$/u.exec(callSiteKey);
   if (checker !== null) return [`${checker[1]}:WRITER:${checker[2]}`];
   const answer = /^(.+):ANSWER_CHECK:(\d+)(?::BACKUP)?$/u.exec(callSiteKey);
@@ -460,6 +529,8 @@ export function createReplayBook(input: Readonly<{
   lostSends?: readonly LostSend[];
   /** Every attempt id the record held when the book was read (`ReplayBook.heldAttemptIds`); absent, none. */
   heldAttemptIds?: readonly string[];
+  /** The words the debate's rounds were asked in (`recordedWordsOf`); absent, none. */
+  recordedWords?: readonly RecordedWords[];
 }>): ReplayBook {
   const pending = [...input.calls];
   const credits = [...(input.credits ?? [])];
@@ -485,8 +556,26 @@ export function createReplayBook(input: Readonly<{
   const steps: Array<Readonly<{ sites: readonly string[]; stood: Set<string> }>> = [];
   /** The sites this copy asked anew: a checker's older answer of the same round no longer stands for the new draft. */
   const askedAnew = new Set<string>();
+  let recordedWords: readonly RecordedWords[] = Object.freeze([...(input.recordedWords ?? [])]);
+  /**
+   * A call of the final answer was asked anew: by this copy, or, seen when this copy reads the answer back, by an earlier copy under this
+   * very seal. From then on no older `end-game.` answer stands: it speaks of a writing ("line L4") that is another one now.
+   */
+  let finalAnswerAskedAnew = false;
+  /** The sites (by seat base) of the final answer whose answer of ANOTHER seal was handed back; and, till it is, by its ledger row. */
+  const olderKept = new Set<string>();
+  const olderTaken = new Map<string, string>();
   let stood = 0;
   const hashOf = (call: RecordedCall): string | undefined => call.attempts[call.attempts.length - 1]?.contractHash;
+  /** Whether a recorded call belongs to an end game. `unread`: what a call whose instruction cannot be read counts as. */
+  const ofEndGame = (contractId: string | null | undefined, unread: boolean): boolean => contractId == null ? unread : END_GAME_CONTRACT.test(contractId);
+  /**
+   * THE FINAL ANSWER: whether an `end-game.` answer of ANOTHER seal may stand for other words now. Only beside the very same notebook, since
+   * its entries' names (N9) and a reply's words about them belong together: both notebooks are read and equal, a missing one on either side is
+   * another one. And only while no call of the final answer was asked anew.
+   */
+  const olderEndGameStands = (notebookHash: string | null | undefined, nowHash: string | null | undefined): boolean =>
+    !finalAnswerAskedAnew && typeof notebookHash === "string" && notebookHash === nowHash;
   const stepOf = (callSiteKey: string) => steps.find((step) => step.sites.some((site) => onSite(callSiteKey, site)));
   /** The recorded call that answers `request`, by its place in `pending`, or null; nothing changes. */
   const answerTo = (request: ReplayRequest): Readonly<{ index: number; replay: Replay; stood: boolean }> | null => {
@@ -498,12 +587,16 @@ export function createReplayBook(input: Readonly<{
     // No answer to these bytes. The newest answer here under another release's wording stands, unless its step cannot, or unless it is a
     // checker's whose writer of the same round this copy asked anew: that verdict judged a draft that is not the one now being checked.
     if (request.contractHash === undefined || barred.some((site) => onSite(request.callSiteKey, site))) return null;
+    if (standsOnlyForItsBytes(request.callSiteKey)) return null;
     if (checkedSitesOf(request.callSiteKey).some((site) => askedAnew.has(site))) return null;
     for (let index = pending.length - 1; index >= 0; index -= 1) {
       const call = pending[index]!;
       if (call.actorRef !== request.providerRef || call.callSiteKey !== request.callSiteKey) continue;
       const hash = hashOf(call);
       if (hash === undefined || hash === request.contractHash) continue;
+      const last = call.attempts.at(-1);
+      // An ordinary answer's call at the same name keeps the rule above; asked for an end game, one whose instruction cannot be read does not.
+      if (ofEndGame(last?.contractId, request.notebookHash !== undefined) && !olderEndGameStands(last?.notebookHash, request.notebookHash)) continue;
       const original = originalFingerprintOf(call);
       const replay = original === null ? null : replayOf(call, original);
       if (replay !== null) return { index, replay, stood: true };
@@ -546,7 +639,10 @@ export function createReplayBook(input: Readonly<{
         // Not read: that send is simply not sent again.
       }
     },
+    get recordedWords() { return recordedWords; },
     settleReplay(replay) {
+      const older = olderTaken.get(replay.accepted.ledgerEntryRef);
+      if (older !== undefined) olderKept.add(older);
       const index = creditIndexOf(replay);
       if (index >= 0) credits.splice(index, 1);
     },
@@ -566,6 +662,18 @@ export function createReplayBook(input: Readonly<{
       for (let at = credits.length - 1; at >= 0; at -= 1) {
         const credit = credits[at]!;
         if (credit.answered || seatBaseCallSiteKey(credit.callSiteKey) !== base) continue;
+        taken.unshift(...credit.attemptIds);
+        credits.splice(at, 1);
+      }
+      return taken.length === 0 ? null : Object.freeze(taken);
+    },
+    takeOlderEndGame(siteKeys, now) {
+      const names = new Set(siteKeys.flatMap((key) => [seatBaseCallSiteKey(key), seatBaseCallSiteKey(structureRepairCallSiteKey(key))]));
+      if ([...olderKept].some((site) => names.has(site))) return null;
+      const taken: string[] = [];
+      for (let at = credits.length - 1; at >= 0; at -= 1) {
+        const credit = credits[at]!;
+        if (!names.has(seatBaseCallSiteKey(credit.callSiteKey)) || credit.contractHash === now.contractHash || !ofEndGame(credit.contractId, true)) continue;
         taken.unshift(...credit.attemptIds);
         credits.splice(at, 1);
       }
@@ -600,7 +708,11 @@ export function createReplayBook(input: Readonly<{
     take(request) {
       const found = answerTo(request);
       if (found === null) return null;
-      pending.splice(found.index, 1);
+      const [call] = pending.splice(found.index, 1);
+      if (ANSWER_CALL_KEYS.test(request.callSiteKey)) {
+        if (hashOf(call!) === request.contractHash) finalAnswerAskedAnew = true;
+        else olderTaken.set(found.replay.accepted.ledgerEntryRef, seatBaseCallSiteKey(request.callSiteKey));
+      }
       if (!found.stood) return Object.freeze({ ...found.replay, stood: false, step: null });
       stood += 1;
       stepOf(request.callSiteKey)?.stood.add(request.callSiteKey);
@@ -611,9 +723,15 @@ export function createReplayBook(input: Readonly<{
     },
     askedAnew(callSiteKey) {
       askedAnew.add(callSiteKey);
+      if (ANSWER_CALL_KEYS.test(callSiteKey)) finalAnswerAskedAnew = true;
     },
-    answeredBy(matches) {
-      return Object.freeze([...new Set(pending.filter((call) => matches(call.callSiteKey, call.attempts.at(-1)?.contractId ?? null))
+    answeredBy(matches, endGameNow) {
+      const counts = (call: RecordedCall): boolean => {
+        const last = call.attempts.at(-1);
+        return endGameNow === undefined || !ofEndGame(last?.contractId, false) || last?.contractHash === endGameNow.contractHash
+          || (last?.contractHash !== undefined && olderEndGameStands(last.notebookHash, endGameNow.notebookHash));
+      };
+      return Object.freeze([...new Set(pending.filter((call) => matches(call.callSiteKey, call.attempts.at(-1)?.contractId ?? null) && counts(call))
         .map((call) => call.actorRef))]);
     },
     close() {
@@ -626,6 +744,8 @@ export function createReplayBook(input: Readonly<{
       repeatedSites.clear();
       lost.splice(0, lost.length);
       earliestByReply.clear();
+      olderTaken.clear();
+      recordedWords = Object.freeze([]);
     }
   };
 }
@@ -668,9 +788,45 @@ function copiedContentOf(replay: Replay, request: ProviderCallRequest, structure
  * first copy's gateway rescued in code or answered with its short follow-up to a broken form is replayed, not bought again. Without it
  * (hosted, local: no route) the rebuild is today's.
  */
-/** R22: the record holds a passage by its name, so the request is compared in that form. */
-const replayRequestOf = (request: ProviderCallRequest): ReplayRequest => ({ callSiteKey: request.callSiteKey, providerRef: request.providerRef,
-  fingerprint: canonicalPromptFingerprint(passageRecordedPacket(request.runId, request.packet).messages), contractHash: request.contractHash });
+/** R22: the record holds a passage by its name, so the request is compared in that form; an end game's request with its notebook. */
+const replayRequestOf = (request: ProviderCallRequest): ReplayRequest => {
+  const { messages } = passageRecordedPacket(request.runId, request.packet);
+  const contractId = ANSWER_CALL_KEYS.test(request.callSiteKey) ? contractIdIn(messages) : null;
+  return { callSiteKey: request.callSiteKey, providerRef: request.providerRef, fingerprint: canonicalPromptFingerprint(messages),
+    contractHash: request.contractHash, ...(contractId !== null && END_GAME_CONTRACT.test(contractId) ? { notebookHash: notebookHashOf(messages) } : {}) };
+};
+
+/**
+ * THE SITE TAKES OVER AN OLDER FINAL ANSWER (`ReplayBook.takeOlderEndGame`), once `request`, a writing of the end game, was answered: the open
+ * charges at `siteKeys` of the older one that could not stand. Nothing for any other instruction. It never throws: a waiver that could not be
+ * written raises its alarm, as every other does.
+ */
+export async function waiveOlderEndGame(book: Pick<ReplayBook, "takeOlderEndGame">, request: ProviderCallRequest, siteKeys: readonly string[],
+  waiveCalls: ((runId: string, attemptIds: readonly string[]) => Promise<void>) | undefined): Promise<void> {
+  if (waiveCalls === undefined || request.runId === null) return;
+  const { notebookHash } = replayRequestOf(request);
+  if (notebookHash === undefined) return;
+  const taken = book.takeOlderEndGame?.(siteKeys, { contractHash: request.contractHash, notebookHash }) ?? null;
+  if (taken === null) return;
+  try {
+    await waiveCalls(request.runId, taken);
+  } catch (error) {
+    callWaiverAlarm("CALL_WAIVER_NOT_WRITTEN", request, error, taken.length);
+  }
+}
+
+/** The names of an update's calls: its writings (the writer's two and a backup writer's two), and with them its checks, a backup checker's too. */
+const updateWriting = (round: number): string => answerUpdateCallSiteKey("ANSWER", round);
+const updateCheck = (round: number): string => answerUpdateCallSiteKey("ANSWER_CHECK", round);
+const UPDATE_WRITING_KEYS: readonly string[] = Object.freeze([updateWriting(1), updateWriting(2), updateWriting(3), updateWriting(4)]);
+const UPDATE_KEYS: readonly string[] = Object.freeze([...UPDATE_WRITING_KEYS, updateCheck(1), backupCheckerCallSiteKey(updateCheck(1)),
+  updateCheck(2), backupCheckerCallSiteKey(updateCheck(2))]);
+
+/** The same after a dig, whose calls have the update's own names: once `request`, one of its writings as an end game, was answered. */
+export async function waiveOlderUpdate(book: Pick<ReplayBook, "takeOlderEndGame">, request: ProviderCallRequest,
+  waiveCalls: ((runId: string, attemptIds: readonly string[]) => Promise<void>) | undefined): Promise<void> {
+  if (UPDATE_WRITING_KEYS.includes(request.callSiteKey)) await waiveOlderEndGame(book, request, UPDATE_KEYS, waiveCalls);
+}
 
 /** Whether an earlier copy got exactly this request answered, as `replayingGateway` compares it; the answer stays in the book. */
 export const replayHolds = (book: Pick<ReplayBook, "holds">, request: ProviderCallRequest): boolean => book.holds(replayRequestOf(request));
@@ -758,7 +914,7 @@ export function replayingGateway(
       mayCall();
       const replay = book.pending === 0 ? null : book.take(replayRequestOf(request));
       if (replay === null) {
-        book.askedAnew?.(request.callSiteKey);
+        book.askedAnew?.(request.callSiteKey, request.providerRef);
         return redo ? boughtAgain(request, null) : askAnew(request);
       }
       const { accepted, answered, repairAttempts, copy } = replay;
@@ -773,7 +929,7 @@ export function replayingGateway(
         if (replay.stood && !book.refuseStanding(request.callSiteKey)) {
           throw new TypedDomainError(RUN_HANDOVER_IMPOSSIBLE, "A recorded answer cannot be read and its step has answers standing");
         }
-        book.askedAnew?.(request.callSiteKey);
+        book.askedAnew?.(request.callSiteKey, request.providerRef);
         return redo ? boughtAgain(request, replay) : askAnew(request);
       }
       book.settleReplay?.(replay);
@@ -882,14 +1038,55 @@ export function copiedReplyOf(promptText: string | null): string | null {
   }
 }
 
-/** The contract a recorded prompt names, or null when it cannot be read. */
-export function contractIdOf(promptText: string | null): string | null {
-  if (promptText === null) return null;
+/** The contract a packet's messages name, or null when they cannot be read. */
+function contractIdIn(messages: PromptPacket["messages"]): string | null {
   try {
-    return readPromptFrame({ messages: JSON.parse(promptText) as PromptPacket["messages"] }).contractId;
+    return readPromptFrame({ messages }).contractId;
   } catch {
     return null;
   }
+}
+
+/** What stands in one box of a packet's messages, or null when there is none or they cannot be read. */
+function boxIn(messages: PromptPacket["messages"], name: string): string | null {
+  try {
+    return readPromptFrame({ messages }).fields.find((field) => field.name === name)?.content ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The messages a recorded prompt holds, or null when they cannot be read. */
+function recordedMessagesOf(promptText: string | null): PromptPacket["messages"] | null {
+  if (promptText === null) return null;
+  try {
+    return JSON.parse(promptText) as PromptPacket["messages"];
+  } catch {
+    return null;
+  }
+}
+
+/** The contract a recorded prompt names, or null when it cannot be read. */
+export function contractIdOf(promptText: string | null): string | null {
+  const messages = recordedMessagesOf(promptText);
+  return messages === null ? null : contractIdIn(messages);
+}
+
+/**
+ * The notebook an end game's call holds, as its SHA-256: the box `notebook` of its messages AS THEY ARE RECORDED, so a passage of a page
+ * counts by its reference, never by its text. The one function for a recorded call, for a request and for the turn's choice. Null: no such box.
+ */
+export function notebookHashOf(messages: PromptPacket["messages"]): string | null {
+  const notebook = boxIn(messages, "notebook");
+  return notebook === null ? null : createHash("sha256").update(notebook, "utf8").digest("hex");
+}
+
+/** What a recorded call tells beside its reply: its instruction, and an end game's call's notebook. Nothing for a call at any other name. */
+export function recordedCallWordsOf(callSiteKey: string, promptText: string | null): Pick<RecordedAttempt, "contractId" | "notebookHash"> {
+  if (!ANSWER_CALL_KEYS.test(callSiteKey) && !ARGUING_CALL_KEYS.test(callSiteKey)) return {};
+  const messages = recordedMessagesOf(promptText);
+  const contractId = messages === null ? null : contractIdIn(messages);
+  return { contractId, ...(messages !== null && contractId !== null && END_GAME_CONTRACT.test(contractId) ? { notebookHash: notebookHashOf(messages) } : {}) };
 }
 
 /**
@@ -1087,11 +1284,12 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
     };
     /** The prompts this book reads that got a reply, and when each was recorded: a lost send of the same prompt before one is not needed. */
     const answered: Array<Readonly<{ fingerprint: string; at: Date }>> = [];
+    const promptOf = (row: (typeof rows.rows)[number]) => row.attempt_id === null || (row.prompt_text === null && row.prompt_ciphertext === null) ? null
+      : decryptLeasedContentForRun<Readonly<{ promptFingerprint?: unknown; promptText?: unknown }>>(
+        leased, "ledger.call_prompt", row.attempt_id, row.prompt_ciphertext,
+        { promptFingerprint: row.prompt_fingerprint, promptText: row.prompt_text });
     const attempts = rows.rows.map((row, index): RecordedAttempt => {
-      const prompt = row.attempt_id === null || (row.prompt_text === null && row.prompt_ciphertext === null) ? null
-        : decryptLeasedContentForRun<Readonly<{ promptFingerprint?: unknown; promptText?: unknown }>>(
-          leased, "ledger.call_prompt", row.attempt_id, row.prompt_ciphertext,
-          { promptFingerprint: row.prompt_fingerprint, promptText: row.prompt_text });
+      const prompt = promptOf(row);
       if (row.raw_artifact_ref !== null && row.prompt_recorded_at !== null && typeof prompt?.promptFingerprint === "string") {
         answered.push(Object.freeze({ fingerprint: prompt.promptFingerprint, at: row.prompt_recorded_at }));
       }
@@ -1109,7 +1307,7 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
         attemptId: row.attempt_id,
         charged: row.charged,
         ...(wipedReply(opened[index] ?? null) ? { replyWiped: true } : {}),
-        ...(ANSWER_CALL_KEYS.test(row.call_site_key) ? { contractId: contractIdOf(typeof prompt?.promptText === "string" ? prompt.promptText : null) } : {}),
+        ...recordedCallWordsOf(row.call_site_key, typeof prompt?.promptText === "string" ? prompt.promptText : null),
         promptFingerprint: typeof prompt?.promptFingerprint === "string" ? prompt.promptFingerprint : null,
         artifact: replyText === null ? null : Object.freeze({
           rawText: replyText, provider: row.provider!, modelId: row.model_id!, maker: row.maker!,
@@ -1119,6 +1317,13 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
         ...copy
       });
     });
+    const calls = recordedCalls(attempts);
+    const recordedWords = recordedWordsOf(calls, (attempt) => {
+      const row = rows.rows.find((held) => held.ledger_entry_id === attempt.ledgerEntryRef);
+      const prompt = row === undefined ? null : promptOf(row);
+      const messages = recordedMessagesOf(typeof prompt?.promptText === "string" ? prompt.promptText : null);
+      return messages === null ? null : boxIn(messages, "wanted");
+    });
     const lostSends = lostSendsOf(leased, lostRows, answered);
     await leased.assertLive();
     return createReplayBook({
@@ -1126,7 +1331,8 @@ export async function readReplayBook(pool: Pool, runId: string, workItemId: stri
       readLostSend: lostSendReader,
       lostSends,
       heldAttemptIds: rows.rows.flatMap((row) => row.attempt_id === null ? [] : [row.attempt_id]),
-      calls: recordedCalls(attempts),
+      calls,
+      recordedWords,
       credits: callCreditsOf(attempts),
       earlierNodes: nodes.rows.map((row) => Object.freeze({ nodeId: row.node_id, provenanceRef: row.provenance_ref }))
     });
