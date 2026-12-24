@@ -16,7 +16,7 @@ import { AnswerSchema } from "@debateai/contract";
 import { mapPromptContractHash } from "@debateai/map";
 import { readPromptFrame, type ProviderCallRequest } from "@debateai/providers";
 import { ServeRepository } from "@debateai/serve";
-import { versionsCheckedElsewhere, withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
+import { readCompaniesShown, versionsCheckedElsewhere, withMainAnswerCompanies } from "../../apps/api/src/one-company-tree.js";
 import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -168,31 +168,30 @@ describe("Write my report on a one-company debate", () => {
   }, 1_800_000);
 });
 
-/** A dig under b2 of the parent debate, run on the same one company: one path, the person's own view. */
-async function digUnderParent(label: string) {
+/** A dig under one of the parent debate's paths, run on the same one company: one path, the person's own view. */
+async function digUnderParent(label: string, under: "b1" | "b2" | "b3") {
   const parent = await parentDebate();
   await new PostgresInvestigationRepository(database.pool).reopen(owner!.ownerRef, parent.investigationId);
-  // The dig under b2: one company, the same two models; one path, the person's own view.
   const minted = pathsShapeOf("plus", 1, "DIG_PICKS", 2);
   const { length, engine } = newGradingReceipt({ makers: 1, plan: "plus", answerLength: PATHS_SETTINGS.answerLength });
   const dig = await harness.admittedRun(label, { panelRefs: [DS, DS_OLDER], depth: 1, shapeV2: minted, settings: PATHS_SETTINGS,
     length, engine, owner: owner!, oneCompany: true, question: `preview-${label}` });
-  const pick = { kind: "OWN_VIEW" as const, suggestionId: null, place: "path:b2", author: "PERSON_OWN_VIEW" as const, text: "The jobs matter more." };
+  const pick = { kind: "OWN_VIEW" as const, suggestionId: null, place: `path:${under}`, author: "PERSON_OWN_VIEW" as const, text: "The jobs matter more." };
   const viewpoint: StoredPathViewpoint = Object.freeze({ viewpointId: null, pickNo: 1, title: null, question: pick.text, own: true });
   const set: StoredStartPathSet = Object.freeze({ ...storedPathsOf(dig.runId, 1, "DIG_PICKS"), paths: Object.freeze([Object.freeze({
     pathId: "b1" as const, pathNo: 1, author: "PERSON_OWN_VIEW" as const, title: "D1", question: pick.text, viewpoints: Object.freeze([viewpoint]),
     ownWords: Object.freeze([pick.text]) })]) });
   expect(await new PostgresStartPathsStore(database.pool).recordStartPaths(set)).toBe("RECORDED");
   expect(await new PostgresInvestigationRepository(database.pool).join({ ownerRef: owner!.ownerRef, parentRunId: parent.rootId,
-    childRunId: dig.runId, places: ["path:b2"], mode: "quick" })).toMatchObject({ outcome: "JOINED" });
+    childRunId: dig.runId, places: [`path:${under}`], mode: "quick" })).toMatchObject({ outcome: "JOINED" });
   expect(await new PostgresDigPicksRepository(database.pool).record({ ownerRef: owner!.ownerRef, runId: dig.runId, parentRunId: parent.rootId,
-    positionRef: "b2", picks: [pick] })).toBe("RECORDED");
+    positionRef: under, picks: [pick] })).toBe("RECORDED");
   return { dig, parent };
 }
 
 describe("a one-company dig's rewrite and the main-answer update it climbs to", () => {
   it("are written and checked by the dig's company, the fixed writer and checker never reached", async () => {
-    const { dig } = await digUnderParent("one-company-dig");
+    const { dig } = await digUnderParent("one-company-dig", "b2");
     // Haiku cannot be reached (GLM is refused by the stubs): the outage that left one company.
     const scripted = scriptedShapeAnswers(dig.question);
     const checks = pointChecks("BOTH");
@@ -232,32 +231,43 @@ describe("a one-company dig's rewrite and the main-answer update it climbs to", 
     expect(gates.requests.filter((request) => request.kind !== "PROBE" && (request.model === HAIKU || request.model === GLM))).toEqual([]);
   }, 1_800_000);
 
-  it("another company back: its AI checks the rewrite and the update, the dig's company writes them, and the pages' reads say so", async () => {
-    const { dig, parent } = await digUnderParent("one-company-dig-returned");
+  // Each under a path of its own: a rewrite that says what the path already says leads to no new main answer.
+  it.each([["during the dig", true, "b1"], ["after the dig ended", false, "b3"]] as const)(
+    "another company back %s: its AI checks what comes after, the dig's company writes it, and the pages' reads say so", async (_when, during, under) => {
+    const { dig, parent } = await digUnderParent(`one-company-dig-returned-${during ? "during" : "after"}`, under);
     const scripted = scriptedShapeAnswers(dig.question);
     const checks = pointChecks("ANOTHER");
-    const gates = await harness.startGates({}, undefined, (request, chat) => checks.before(request, chat) ?? scripted(request, chat), undefined, undefined, WITH_OLDER_DEEPSEEK);
+    // Back from the start, or from the moment the dig's own rewrite, its last step, has been written.
+    let back = during;
+    const gates = await harness.startGates({}, undefined, (request, chat) => {
+      if (request.kind === "PATH_REWRITE_CHECKER") back = true;
+      return checks.before(request, chat) ?? scripted(request, chat);
+    }, undefined, undefined, WITH_OLDER_DEEPSEEK);
     const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY,
       debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() }, pathRewrite: true,
-      oneCompanyOtherCheckers: otherCompanyCheckersOf(checks.otherCheckers), returningCompanies: looked });
+      oneCompanyOtherCheckers: otherCompanyCheckersOf(() => back ? checks.otherCheckers() : []), returningCompanies: looked });
     await harness.completedRun(composed, dig, gates);
     const madeBy = async (runId: string, site: string) => (await database.pool.query<{ maker: string }>(`SELECT DISTINCT artifact.maker FROM ledger.ledger_entry AS entry
       JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref WHERE entry.run_id = $1 AND entry.outcome = 'OK' AND entry.call_site_key LIKE $2`,
     [runId, site])).rows.map((row) => row.maker);
     for (const site of ["PATH_REWRITE:WRITER:%", "ANSWER_UPDATE:ANSWER:%"]) expect(await madeBy(dig.runId, site), site).toEqual(["DeepSeek"]);
-    for (const site of ["PATH_REWRITE:CHECKER:%", "ANSWER_UPDATE:ANSWER_CHECK:%"]) expect(await madeBy(dig.runId, site), site).toEqual([OTHER_COMPANY]);
+    expect(await madeBy(dig.runId, "PATH_REWRITE:CHECKER:%")).toEqual([during ? OTHER_COMPANY : "DeepSeek"]);
+    expect(await madeBy(dig.runId, "ANSWER_UPDATE:ANSWER_CHECK:%")).toEqual([OTHER_COMPANY]);
+    // The dig's page says it too, after the dig by that one check alone.
+    expect(await readCompaniesShown(database.pool, dig.runId)).toEqual({ one_company: true, other_company_checked: during ? "ANSWER" : "SOME" });
     const versions = (await database.pool.query<{ update_id: string; trigger_run_id: string; answer_seq: number }>(
       "SELECT update_id::text, trigger_run_id::text, answer_seq FROM identity.main_answer_update WHERE run_id=$1 ORDER BY answer_seq", [parent.rootId])).rows;
-    // The version of the dig before, which the company checked itself, is not among them.
+    // The version of the first dig, which the company checked itself, is not among them.
     expect(versions.length).toBeGreaterThan(1);
     const newest = versions.at(-1)!;
     expect(newest.trigger_run_id).toBe(dig.runId);
-    expect([...await versionsCheckedElsewhere(database.pool, versions)]).toEqual([newest.update_id]);
+    const elsewhere = await versionsCheckedElsewhere(database.pool, versions);
+    expect([...elsewhere].sort()).toEqual(versions.slice(1).map((version) => version.update_id).sort());
     const ownership = { ownerRef: owner!.ownerRef, legacyAskerId: null };
     const marked = await withMainAnswerCompanies(database.pool, parent.rootId, ownership,
       AnswerSchema.parse(await new ServeRepository(database.pool).readRunAnswerProjection(parent.rootId, ownership)));
     expect(marked?.main_answer?.history.map((version) => [version.version, version.one_company, version.other_company_checked]))
-      .toEqual(versions.map((version) => [version.answer_seq, true, version === newest ? true : undefined]));
+      .toEqual(versions.map((version) => [version.answer_seq, true, elsewhere.has(version.update_id) ? true : undefined]));
     expect(marked?.main_answer?.current).toMatchObject({ version: newest.answer_seq, one_company: true, other_company_checked: true });
   }, 1_800_000);
 });
