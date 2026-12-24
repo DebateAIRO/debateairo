@@ -217,6 +217,38 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
+/** An older debate, whose dig's figures for each number of paths are not here: pick boxes, no ticked list. */
+async function mountOlder(): Promise<void> {
+  const runId = crypto.randomUUID();
+  harness.answer = seededAnswer(runId);
+  await mountMap(1600, runId);
+}
+
+describe("an older debate, where the cards have no ticked list", () => {
+  it("under a path: what one dig's cards may be, and that each is its own path", async () => {
+    await mountOlder();
+    await openOn(false, PATHS.renew);
+    expect(panel().querySelector(".pk")).toBeNull();
+    expect(panel().textContent).toContain(CATALOG["v4.suggest.oneGroup"]!);
+    expect(panel().textContent).not.toContain(CATALOG["v4.suggest.onePath"]!);
+  });
+
+  it("seven cards ticked: an eighth is refused, and the page says how many one dig takes", async () => {
+    await mountOlder();
+    await openOn(false, PATHS.renew);
+    for (let n = 1; n <= 6; n += 1) await addOwnView(`My view number ${String(n)}.`);
+    const boxes = (): HTMLInputElement[] => [...panel().querySelectorAll<HTMLInputElement>(".m4SugList input[type=checkbox]")];
+    const open = boxes().filter((one) => !one.checked && !one.disabled);
+    expect(open.length).toBeGreaterThan(1);
+    expect(panel().textContent).not.toContain(CATALOG["v4.suggest.cardsFull"]!);
+    await click(open[0]!);
+    expect(panel().textContent).toContain(CATALOG["v4.suggest.cardsFull"]!);
+    expect(boxes().filter((one) => !one.checked).every((one) => one.disabled)).toBe(true);
+    await click(boxes().find((one) => one.checked)!);
+    expect(panel().textContent).not.toContain(CATALOG["v4.suggest.cardsFull"]!);
+  });
+});
+
 describe("the cards of a path as the ticked list", () => {
   it("lists the path's open questions, then its suggestions, each with what it is; a tick asks nobody and is said under the list", async () => {
     await mountV2([LAND, COST]);
@@ -527,7 +559,13 @@ describe("the cards of a path as the ticked list", () => {
     await link(LAND_TEXT, COST_TEXT);
     await click(act1("write"));
     await answerCombine(0);
+    // Beside the list there is no tray; from another path it is the picks' own place.
+    expect(tray()).toBeNull();
+    await openOn(true, PATHS.smr);
+    // Linked, so nothing says that each card is a path of its own.
+    expect(tray()!.querySelector(".m4DebTrayHint")!.textContent).toBe(CATALOG["v4.suggest.onePath"]);
     await click(page().querySelector<HTMLButtonElement>(".m4DebTrayClear")!);
+    await openOn(true, PATHS.renew);
     expect(tickedCards()).toEqual([]);
     await click(page().querySelector<HTMLButtonElement>(".m4PicksCleared button")!);
     expect(tickedCards()).toEqual([LAND_TEXT, COST_TEXT]);

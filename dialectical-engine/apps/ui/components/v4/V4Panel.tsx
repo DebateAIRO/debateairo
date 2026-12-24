@@ -557,7 +557,7 @@ function WhereToDig(props: Readonly<{
   return (
     <Section title={t(panel.catalog, "v4.panel.whereToDig")}>
       {several && choice.cardsApart === true ? <p className="sm t2 m4PanelHint" data-several-each="">{t(panel.catalog, "v4.cards.each")}</p> : null}
-      {several && choice.cardsApart !== true && list === undefined ? <p className="sm t2 m4PanelHint" data-each-card="">{t(panel.catalog, "v4.suggest.eachCard")}</p> : null}
+      {several && choice.cardsApart !== true && list === undefined && choice.refusalFor(null) !== "OTHER_PATH" ? <p className="sm t2 m4PanelHint" data-each-card="">{t(panel.catalog, "v4.suggest.eachCard")}</p> : null}
       {list}
       {props.open.length === 0 && !hasMore
         ? (emptyKey === null ? null : <p className="t2">{t(panel.catalog, emptyKey)}</p>)

@@ -1928,7 +1928,9 @@ function V4Debate({
   // the tray shows on a computer only, from the second pick, or from the first while new digs wait for a reset
   // (public-d4 A: it is then the only way to keep a pick) (lib/v4/digDock.ts).
   const picksOnTheirWay = trayTarget !== null && waitingDigFor(waitingDigs, servedRunId, trayTarget) !== null;
-  const hasTray = !picksOnTheirWay && trayShows(trayTarget, layout === "phone", digQuota.quota.waitLine !== null);
+  // Beside the ticked list itself the tray only repeats it and leaves a laptop's list little room. It stays where it says that the picks go public.
+  const listShown = digCards.plan !== null && shownSelection === (draft.group === null ? "root" : `path:${draft.group}`);
+  const hasTray = !picksOnTheirWay && !(listShown && publicNotes.tray === null) && trayShows(trayTarget, layout === "phone", digQuota.quota.waitLine !== null);
   /** The tray's Clear button (dig-f23: focus comes back to it after "Picks cleared" is undone). */
   const trayClearRef = useRef<HTMLButtonElement | null>(null);
 
