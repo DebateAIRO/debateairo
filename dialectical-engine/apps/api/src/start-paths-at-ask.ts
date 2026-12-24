@@ -533,24 +533,25 @@ export function startHandOverOf(input: Readonly<{ key: StartStepKey | undefined;
 }
 
 /**
- * The one text Start's question check reads (read-d2, read-d3), or null: nothing new to check. With a verified check the answers
- * count as said (the v2 page writes each into the line, `answersSaid`): on the line as checked at Next, only the lines it does not
- * say and the person's own words, one per line; on a line changed on step 2, the whole line with what it does not say, then a blank
- * line and the own words. Without one (an old or broken page, a dig), today's whole-line text, then the own words.
+ * The one text Start's question check reads (read-d2, read-d3), or null: nothing new to check. With a verified check, on the line as
+ * checked at Next: only the purpose lines it does not say and the person's own words, one per line. On a line changed on step 2, or
+ * without a verified check (an old or broken page, a dig): the whole line with what it does not say, then a blank line and the own words.
+ * An answer counts as said only when its own words stand in the line sent, never because the request came from step 2: the AIs are asked
+ * to write what an answer says, and a request made by hand can carry one that no check has read. The page writes a sentence into the box
+ * for every answer the person gave, so its line is a changed one, checked once as before; an answer it only assumed is a line of its own.
  * Final review A1: each answer's brief that says more than its answer (`purposeBriefsUnsaid`: the words the result is written to) is
  * read with the own words, so a brief typed on step 2 is checked as the rest of what the person wrote; a brief equal to its answer
- * adds nothing, and lines without a brief keep today's text byte for byte.
+ * adds nothing, since that answer is itself read here or said by the line.
  */
 export function startQuestionCheckText(input: Readonly<{ questionLine: string; purposeLines: PurposeLines | undefined; ownWords: readonly string[];
   startCheckVerified: boolean; questionEdited: boolean }>): string | null {
   const { questionLine, purposeLines } = input;
   const ownWords = [...purposeBriefsUnsaid(questionLine, purposeLines), ...input.ownWords];
   if (input.startCheckVerified && !input.questionEdited) {
-    const unsaid = [...purposeLinesUnsaid(questionLine, purposeLines, { answersSaid: true }), ...ownWords];
+    const unsaid = [...purposeLinesUnsaid(questionLine, purposeLines), ...ownWords];
     return unsaid.length === 0 ? null : unsaid.join("\n");
   }
-  const line = input.startCheckVerified ? questionWithPurposeLines(questionLine, purposeLines, { answersSaid: true })
-    : questionWithPurposeLines(questionLine, purposeLines);
+  const line = questionWithPurposeLines(questionLine, purposeLines);
   return ownWords.length === 0 ? line : `${line}\n\n${ownWords.join("\n")}`;
 }
 
@@ -586,7 +587,8 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> | null =>
  * What the person wrote on step 2, read from the body before it is parsed, for the crisis check that comes first: each chosen
  * path's title and question and each own text, at most How wide's 7 paths and 4 members each. A value that is not text, or longer
  * (trimmed) than the contract allows there, is not read: the parse refuses it as malformed, and a long text never holds the loop.
- * Final review A1: and each answer's brief that is not its answer word for word (at most the answers the contract allows).
+ * Final review A1: and each answer's brief that is not its answer word for word (at most the answers the contract allows). And each
+ * answer given (not one the page assumed) whose words the question line sent does not hold: the line is screened beside these texts.
  */
 export function startTextsOfBody(body: unknown): readonly string[] {
   const texts: string[] = [];
@@ -595,11 +597,15 @@ export function startTextsOfBody(body: unknown): readonly string[] {
     const text = value.trim();
     if (text.length > 0 && text.length <= max) texts.push(text);
   };
+  const sentLine = recordOf(body)?.question_line;
   const answers = recordOf(recordOf(body)?.purpose_lines)?.answers;
   if (Array.isArray(answers)) {
     for (const entry of answers.slice(0, WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax)) {
       const answer = recordOf(entry);
       const said = typeof answer?.answer === "string" ? answer.answer.trim() : null;
+      if (said !== null && answer?.assumed !== true && !(typeof sentLine === "string" && sentLine.includes(said))) {
+        take(said, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
+      }
       if (typeof answer?.brief === "string" && answer.brief.trim() !== said) take(answer.brief, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
     }
   }

@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript-classic";
 import { expect, it } from "vitest";
 import * as contract from "@debateai/contract";
-import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budget";
+import { OWNER_SPEND_SOURCES, recordLanguageCheckSpend, recordQuestionCheckSpend, type AskClarifyChargeEntry, type PreStartChargeEntry, type QuestionCheckSpendEntry } from "@debateai/budget";
 import type { AskClarifyPort } from "../../apps/api/src/ask-clarify.js";
 import type { DigBriefPort } from "../../apps/api/src/dig-brief.js";
 import type { StartCharges } from "../../apps/api/src/start-step/charge.js";
@@ -132,6 +132,18 @@ it("every form of every request that asks for a paid call before Start carries t
   const forms = requests.flatMap(([name, schema]) => formsOf(schema).map((form, at) => ({ name: `${name} ${String(at)}`, form })));
   expect(forms.filter(({ name }) => name.startsWith("StartCombine")).length).toBeGreaterThan(1);
   expect(forms.filter(({ form }) => !["before_start_id", "check_ref", "check"].some((name) => form.has(name))).map(({ name }) => name)).toEqual([]);
+});
+
+it("the question check and the language check, at Next and at Start, are the site's own cost: their rows name no person, no debate and no question, and no quota counts them", async () => {
+  for (const [record, writer] of [[recordQuestionCheckSpend, "record_question_check_spend"], [recordLanguageCheckSpend, "record_language_check_spend"]] as const) {
+    const sent: { sql: string; values: unknown[] }[] = [];
+    const entry: QuestionCheckSpendEntry = { spendId: "spend", providerRef: "provider", chargedOn: "2026-01-01", chargeMicros: 3, inputTokens: 2, outputTokens: 1 };
+    await record({ query: (async (sql: string, values: unknown[]) => { sent.push({ sql, values }); return { rows: [] }; }) as never }, entry);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.sql).toContain(`ledger.${writer}(`);
+    expect(sent[0]!.values).toEqual(Object.values(entry));
+  }
+  expect(OWNER_SPEND_SOURCES.filter((source) => /CHECK$/u.test(source))).toEqual(["CONTRIBUTION_CHECK"]);
 });
 
 /** Never run: each line is refused by the typecheck today, so making `tryRef` optional anywhere fails it (an unused directive is an error). */

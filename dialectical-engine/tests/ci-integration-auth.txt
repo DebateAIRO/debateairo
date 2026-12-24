@@ -462,3 +462,6 @@ tests/integration/right-now-waiting-handover-0282.test.ts
 # A debate deleted while Make public waits in its check: no further call leaves with its text, and nothing is recorded, kept waiting or
 # published. Real routes, logins, checks and deletion; the AIs are stand-ins that count. About one minute alone on the Mac.
 tests/integration/deleted-debate-stops-its-checks.test.ts
+# A Start sent by hand with an answer that is not in the question's line, as a person on Free and on Plus: the question check reads it once,
+# and one it refuses makes no debate; over the real API. No AI is asked anything (no network, no keys). About four minutes alone on the Mac.
+tests/integration/start-checks-a-sent-answer.test.ts
