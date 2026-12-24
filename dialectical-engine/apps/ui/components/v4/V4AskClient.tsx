@@ -2113,7 +2113,8 @@ function V4AskForm({
     setSavedExtras({ ref: signed.check.ref, language: signed.language ?? null, seats: signed.seats ?? null });
     // What the page holds now is a change to send to the copy the account keeps, or its first save.
     takeQuestion(copy === null ? null : { id: copy.id, revision: copy.revision, page: null });
-    setClarifyGoOn(null);
+    // Questions that had not come when the page was left may still be on their way, or in the copy by now: the page listens again, and asks no AI.
+    setClarifyGoOn(held.clarify === null ? "JOIN" : null);
     window.history.replaceState(withAskHistory(window.history.state, { step: "read", words, ...(copy === null ? {} : { savedId: copy.id }), tried: keptTry }), "",
       stepTwoAddress(window.location.search));
     // The paths were not written: the step opens as before the press for them, and asked again the server gives what it has of them already.
