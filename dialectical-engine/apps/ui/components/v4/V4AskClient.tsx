@@ -439,9 +439,12 @@ type HeldOneCompany = Readonly<{
 type ReadPress = "next" | "pickUp" | "paths" | "justPaths" | "pathsAgain";
 /**
  * What a press on its way needs to be made again after a sign-in took the tab away: the step's own document, as the account keeps it, where
- * there is one. `savedId`: the kept question it belongs to, or for Pick up the one to pick up.
+ * there is one. `savedId`: the kept question it belongs to, or for Pick up the one to pick up. `noticeShown`: whether the notice that a Free
+ * debate is public was on the page when the person pressed; the press made again says that, not what the page shows by then.
  */
-type StartAside = Readonly<{ press: StartPress | ReadPress; words: string; level: ReadingLevel; savedId: string | null; doc: SavedQuestionDoc | null }>;
+type StartAside = Readonly<{
+  press: StartPress | ReadPress; words: string; level: ReadingLevel; savedId: string | null; doc: SavedQuestionDoc | null; noticeShown: boolean;
+}>;
 /** How long the page back from that sign-in may take until the button can be pressed. */
 const PRESSED_AGAIN_WITHIN_MS = 20_000;
 
@@ -1724,13 +1727,13 @@ function V4AskForm({
    * line under Next, ask-f8); a plan still unknown is read once more (read-f3); then its Undo window. Step 1 has
    * no card, so it sends the line alone, as a quick look, and the map says the AIs are choosing what to look into.
    */
-  async function justAnswer(): Promise<void> {
+  async function justAnswer(noticeStood?: boolean): Promise<void> {
     if (nextPressRef.current !== "IDLE") return;
     const inCrisis = helpFirstAt(trimmed);
     if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
     if (!longEnough || busy || quickTooLong || sessionUnknown || stepOneHeld) return;
     if (continuesStopped()) return;
-    void pressQuick();
+    void pressQuick(noticeStood);
   }
 
   /**
@@ -1746,7 +1749,7 @@ function V4AskForm({
     return true;
   }
 
-  async function pressQuick(): Promise<void> {
+  async function pressQuick(noticeStood: boolean = ask.freePublicNotice): Promise<void> {
     if (busy || startFlight.current || pendingRef.current !== null) return;
     startFlight.current = true;
     clearPressLines();
@@ -1756,11 +1759,11 @@ function V4AskForm({
       const agreed = await ask.ensureConsent().catch(() => false);
       setDeclinedAtNext(!agreed);
       if (!agreed) return;
-      const known = await planAtPress("quick", ask.freePublicNotice);
+      const known = await planAtPress("quick", noticeStood);
       if (known === null) return;
       beginPending({
         press: "quick", chosenBy: "AIS", mode: "quick", carryOn: false, line: quickLine, basis: plain, purposeLines: undefined,
-        handsOver: false, topPaths: null, share: startPathsShareLine(stepOnePercentOf(known.room, known.free), known.free), noticeShown: ask.freePublicNotice
+        handsOver: false, topPaths: null, share: startPathsShareLine(stepOnePercentOf(known.room, known.free), known.free), noticeShown: noticeStood
       }, stepOneQuestion.current);
     } finally {
       startFlight.current = false;
@@ -2086,9 +2089,11 @@ function V4AskForm({
   // answers, also a change the account had not kept yet), and the same button is pressed again.
   const [pressAgainAs, setPressAgainAs] = useState<StartAside["press"] | null>(null);
   const pickUpAgain = useRef<string | null>(null);
+  const noticeStoodAtPress = useRef(false);
   async function backToStart(left: StartAside, goes: boolean): Promise<void> {
     const readAt = READING_LEVELS.find((one) => one === left.level);
     if (readAt !== undefined) setLevel(readAt);
+    noticeStoodAtPress.current = left.noticeShown === true;
     if (left.press === "quick" || left.press === "next" || left.press === "pickUp") {
       setStartedRun(null);
       setQuestion(left.words);
@@ -2127,7 +2132,7 @@ function V4AskForm({
    */
   function readPressAside(): ReturnType<Carry> {
     const aside = (press: ReadPress, savedId: string | null, doc: SavedQuestionDoc | null): ReturnType<Carry> => {
-      const left: StartAside = { press, words: question, level, savedId, doc };
+      const left: StartAside = { press, words: question, level, savedId, doc, noticeShown: press === "justPaths" && justNoticeStood.current };
       return { for: "REQUEST", data: left };
     };
     if (pickingUp.current !== null) return aside("pickUp", pickingUp.current, null);
@@ -2143,7 +2148,8 @@ function V4AskForm({
       const sending = pendingRef.current ?? (oneCompanyBusy ? oneCompany?.sending ?? null : null);
       if (sending === null) return readPressAside();
       if (sending.press !== "quick" && savedDoc === null) return "STAYS";
-      const left: StartAside = { press: sending.press, words: question, level, savedId: savedIdRef.current, doc: sending.press === "quick" ? null : savedDoc };
+      const left: StartAside = { press: sending.press, words: question, level, savedId: savedIdRef.current, doc: sending.press === "quick" ? null : savedDoc,
+        noticeShown: sending.noticeShown };
       return { for: "START", data: left };
     },
     ready: session === "IN" && reopening === null && ask.planState !== "LOADING" && pending === null,
@@ -2155,14 +2161,14 @@ function V4AskForm({
   useEffect(() => {
     if (pressAgainAs === null) return;
     const again: Readonly<Record<StartAside["press"], Readonly<{ ready: boolean; press: () => unknown }>>> = {
-      quick: { ready: step === "ask" && !justGreyed, press: () => justAnswer() },
+      quick: { ready: step === "ask" && !justGreyed, press: () => justAnswer(noticeStoodAtPress.current) },
       next: { ready: step === "ask" && !nextGreyed, press: () => goOn() },
       pickUp: { ready: onStepOne && listOffered && pickUpAgain.current !== null, press: () => pickUp(pickUpAgain.current!) },
       paths: { ready: justWaitsOnLists, press: () => showPaths() },
-      justPaths: { ready: justWaitsOnLists, press: () => pressJustAnswer() },
+      justPaths: { ready: justWaitsOnLists, press: () => pressJustAnswer(noticeStoodAtPress.current) },
       pathsAgain: { ready: step === "read" && start.answersChanged && !start.writingAgain, press: () => { start.writeAgain(); } },
-      start: { ready: step === "read" && barState === "READY" && !busy, press: () => pressStart("PERSON") },
-      just: { ready: step === "read" && barState === "READY" && !busy, press: () => pressStart("AIS") }
+      start: { ready: step === "read" && barState === "READY" && !busy, press: () => pressStart("PERSON", noticeStoodAtPress.current) },
+      just: { ready: step === "read" && barState === "READY" && !busy, press: () => pressStart("AIS", noticeStoodAtPress.current) }
     };
     if (!again[pressAgainAs].ready) return;
     setPressAgainAs(null);
@@ -2215,18 +2221,18 @@ function V4AskForm({
   const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
   // Task 4b: the press waits as long as the button for the paths does (15 s, the server's setting), and then goes without them.
   const justAsksLists = justWaitsOnLists && clarify.mayGoOn;
-  async function pressJustAnswer(): Promise<void> {
+  async function pressJustAnswer(noticeStood: boolean = ask.freePublicNotice): Promise<void> {
     if (justWaitsOnLists) {
       // Final review A6: crisis words in the box open the help screen first and nothing is asked, as "Show me the paths" does
       // (the keystroke-time test that greys nothing may not tell yet, while the check's patterns are still compiling).
       const inCrisis = ask.offerCrisisHelp([boxWords]);
       if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
-      justNoticeStood.current = ask.freePublicNotice;
+      justNoticeStood.current = noticeStood;
       if (justAsksLists) askLists();
       setJustAfterLists(justAsksLists ? "ASKED" : "WAITING");
       return;
     }
-    void pressStart("AIS");
+    void pressStart("AIS", noticeStood);
   }
   useEffect(() => {
     if (justAfterLists === null) return;
