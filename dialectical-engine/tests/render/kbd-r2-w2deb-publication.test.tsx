@@ -57,7 +57,7 @@ async function mount(api: ReturnType<typeof client>) {
   main.id = "main-content";
   document.body.append(main);
   root = createRoot(main);
-  await act(async () => { root!.render(<PublicationControl runId={runId} client={api as never} catalog={pub} />); });
+  await act(async () => { root!.render(<PublicationControl runId={runId} client={api as never} catalog={pub} deleteEndings={deleteEndingsOf(v4)} />); });
   await settle();
 }
 function button(label: string): HTMLButtonElement {

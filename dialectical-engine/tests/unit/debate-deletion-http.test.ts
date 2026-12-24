@@ -103,7 +103,7 @@ describe("from the press on", () => {
     const publish = async (read: DebateDeletionApplication["read"], granted = false) => {
       const publications = { preflightGrant: async () => granted, auditPreflightDenial: async () => undefined };
       const synthesisAnswerAccess = { ownerOf: async () => ANA.authenticated.ownerRef, stateOf: async () => "REMOVED", removalNoticeExists: async () => true };
-      const response = await harness({ read }, { publications, synthesisAnswerAccess }).send("POST", `/v1/runs/${GONE}/publish`, { step_up_grant: GRANT });
+      const response = await harness({ read }, { publications, synthesisAnswerAccess }).send("POST", `/v1/runs/${GONE}/publish`, { step_up_grant: GRANT, warning_acknowledged: true });
       return [response.statusCode, response.json<{ error: string }>().error];
     };
     expect(await publish(async () => ({ state: "MARKED", asked_at: "2026-12-23T10:00:00.000Z" }))).toEqual([409, "DEBATE_DELETED"]);
