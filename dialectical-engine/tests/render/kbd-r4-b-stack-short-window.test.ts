@@ -168,6 +168,24 @@ describe("B5: the phone's stack in a short window", () => {
     expect(job).toMatch(/padding-block:\d+px/u);
   });
 
+  it("a refusal, and the line over a resting button, are read whole, and the button under them is not cut", () => {
+    const [refused, why] = [".mp-sStackPhone:has(.m4Undo-refused)", ".mp-sStackPhone:has(.mp-sWhy)"];
+    const strip = ":not(:has(.m4RepStrip-bottom)) > .mp-sStackTop";
+    const box = ".mp-sStackPhone:has(.mp-sKeep)";
+    for (const selector of [refused, why]) {
+      expect(body(selector)).toBe(body(box));
+      expect(map.indexOf(`${selector}{`)).toBeGreaterThan(map.indexOf(".mp-sStackPhone{"));
+      expect(map.indexOf(`${selector}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
+    }
+    // The line takes its room from the page, not from the notes' budget; a refusal and the outcome of several digs are not held to that budget.
+    expect(body(`${why}${strip}`)).toBe(body(`${box}${strip}`));
+    const whole = `.mp-sStackPhone:has(:is(.m4Undo-refused,.toast.mp-sPress)):has(.mp-sWhy)${strip}`;
+    expect(body(whole)).toBe("max-height:none");
+    for (const later of [whole, `.mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending))${strip}`]) expect(map.indexOf(`${later}{`)).toBeGreaterThan(map.indexOf(`${why}${strip}{`));
+    // The narrowest phone, 320 x 640: the notes' budget, five lines of the reason and the bar with a button of two lines fit.
+    expect(evaluate(dvhLine(body(why)), 640, 77)).toBeGreaterThanOrEqual(evaluate(dvhLine(body(`${why}${strip}`)), 640, 77) + 6 + 5 * 21 + 90);
+  });
+
   it("adds no --v4-undo-* custom property", () => {
     expect(map).not.toMatch(/--v4-undo-[\w-]+:/u);
   });

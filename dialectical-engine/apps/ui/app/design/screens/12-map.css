@@ -834,6 +834,11 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 /* a note in its Undo seconds, and while it is being sent, says what it takes and that it starts: cut to that room, the end of it would be
    out of sight for the only seconds it is there. The stack grows by what the note needs in the same way; what does not fit scrolls */
 .mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending)){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
+/* a refusal says its reason and a way forward: cut to that room, a line or two of it would show. The stack grows for it in the same way */
+.mp-sStackPhone:has(.m4Undo-refused){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
+/* the line over a resting button that says why it rests may take several lines: under 192 px it pushed the button's lower edge out of sight.
+   The stack grows by what the line needs, as for the box "Keep this dig private", and the notes above keep their own budget */
+.mp-sStackPhone:has(.mp-sWhy){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
 /* the report's strip opened in the bar shows whole */
 .mp-sStackPhone:has(.m4RepStrip-bottom){max-height:85vh;max-height:85dvh}
 .mp-sStackTop{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;padding:10px var(--gut) 0;overflow-y:auto;overscroll-behavior:contain}
@@ -845,8 +850,10 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
    button's reason line sit under the notes and still add their own height. Not while the report's strip, which sits up
    here, is open: it shows whole */
 .mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)}
+.mp-sStackPhone:has(.mp-sWhy):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)}
 /* the same while the box shows: for those seconds the notes are not held to that budget */
 .mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending)):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:none}
+.mp-sStackPhone:has(:is(.m4Undo-refused,.toast.mp-sPress)):has(.mp-sWhy):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:none}
 .mp-sStackPhone .mp-sNotes,.mp-sStackPhone .mp-sNotesItem,.mp-sStackPhone .toast.mp-sToast,.mp-sStackPhone .mp-sPicksCleared{width:100%;max-width:none}
 .mp-sBar{flex:none;display:flex;align-items:center;gap:8px;padding:10px var(--gut) 12px}
 .mp-sBar > .btn.out:first-child{flex:none}

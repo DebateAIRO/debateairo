@@ -8,6 +8,8 @@ import {
   cardPicksOf, rootCardPlace, rootCardsAfter, rootCardsDigs, rootLinkNumbers, digCardNumbers, digCardPicks, digCardPlan, digCardPlanAfter, digCardsSent, type CardNumbers, type DigCardRefusal, type DigPathToWrite, type RootCardsDig
 } from "./digCardPlan.js";
 import { digPathsMax } from "./digPathPlan.js";
+import type { DigTypedWords } from "./digUndo.js";
+import { typedInLink, typeOver, type TypedOver } from "./linkedCards.js";
 import {
   pathPlanCanLink, pathPlanEmptyJoined, pathPlanMembersKey, pathPlanOwnWords, pathPlanReduce, pathPlanRows, pathPlanToWrite, type PathLinkAction, type PathPlan, type PlanPath
 } from "./pathPlan.js";
@@ -95,6 +97,8 @@ export type DigCards = Readonly<{
   stopped: Readonly<{ card: string; how: CardTaken }> | null;
   /** A link's words that Start no longer takes: the next press has them written again. */
   forget(target: DigTarget): void;
+  /** What the person had typed at the press for the one path of a dig of linked cards. */
+  typedFor(paths: StartPaths): readonly DigTypedWords[];
   /** At the send: the paths with the AI's words for those nobody wrote. */
   settled(paths: StartPaths): StartPaths | Promise<StartPaths>;
   /** The dig of this target started: its cards are no longer ticked, linked or, for the person's own views, listed. */
@@ -107,6 +111,11 @@ const NONE_ASKED: ReadonlySet<string> = new Set();
 const NONE_TAKEN: ReadonlyMap<string, CardTaken> = new Map();
 const NO_LIMIT = Number.MAX_SAFE_INTEGER;
 const placeKey = (group: string | null): string => group ?? "";
+/** The linked path of the list made of these very cards. */
+function linkIn(plan: PathPlan, target: DigTarget): PlanPath | undefined {
+  const keys = new Set(target.kind === "picks" ? target.picks.map((pick) => pick.key) : []);
+  return plan.paths.find((path) => path.linked !== undefined && path.viewpoints.length === keys.size && path.viewpoints.every((viewpoint) => keys.has(viewpoint.key)));
+}
 
 export function useDigCards(input: DigCardsInput): DigCards {
   const { enabled, planTier, draft, draftRef, commitDraft, holding, shown, cardsOf, apart } = input;
@@ -141,6 +150,8 @@ export function useDigCards(input: DigCardsInput): DigCards {
   const awaited = useRef(new Set<string>());
   const toWriteOf = useRef(new WeakMap<StartPaths, Readonly<{ parentRunId: string; place: string | null; paths: readonly DigPathToWrite[] }>>());
   const settledOf = useRef(new WeakMap<StartPaths, Promise<StartPaths>>());
+  const typedOver = useRef<TypedOver>(new Map());
+  const typedOf = useRef(new WeakMap<StartPaths, readonly DigTypedWords[]>());
   useEffect(() => {
     const [now, waited] = [asking.current, awaited.current];
     mounted.current = true;
@@ -232,6 +243,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
     const result = pathPlanReduce(now, action);
     if (result.plan === now) return result.refusal;
     let next = result.plan;
+    if (action.type === "SET_JOINED_WORDS") typeOver(typedOver.current, action.key, now, next);
     // Words an AI has already written for the very cards just linked are theirs again. Undo gives back what was there.
     if (action.type !== "UNDO") {
       const had = new Set(pathPlanToWrite(now).map(pathPlanMembersKey));
@@ -301,7 +313,9 @@ export function useDigCards(input: DigCardsInput): DigCards {
     const digs = same(draftRef.current.picks) ? all : link === undefined ? null : [link];
     if (digs === null) return null;
     const parentRunId = live.current.parentRunId;
-    for (const { paths, toWrite } of digs) {
+    for (const { target: its, paths, toWrite } of digs) {
+      const path = paths === undefined ? undefined : linkIn(now, its);
+      if (paths !== undefined && path !== undefined) typedOf.current.set(paths, typedInLink(typedOver.current, path));
       if (paths === undefined || toWrite === undefined || parentRunId === null) continue;
       toWriteOf.current.set(paths, { parentRunId, place: null, paths: [toWrite] });
       if (press === true) awaited.current.add(toWrite.members);
@@ -311,16 +325,16 @@ export function useDigCards(input: DigCardsInput): DigCards {
 
   const forget = useCallback((target: DigTarget): void => {
     const now = planRef.current;
-    if (now === null || target.kind !== "picks") return;
-    const keys = new Set(target.picks.map((pick) => pick.key));
-    const path = now.paths.find((one) => one.linked !== undefined && one.viewpoints.length === keys.size && one.viewpoints.every((viewpoint) => keys.has(viewpoint.key)));
-    if (path === undefined) return;
+    const path = now === null ? undefined : linkIn(now, target);
+    if (now === null || path === undefined) return;
     written.current.delete(pathPlanMembersKey(path));
     saysAsked();
     if (!mounted.current || path.wording !== "COMBINED") return;
     // Without an AI's words the path is its cards' own again (pathPlan.ts reads the wording, never the words left behind).
     settle({ ...now, undo: [], paths: now.paths.map((one) => (one === path ? { ...one, linked: { ...one.linked!, ai: null }, wording: "FALLBACK" as const, combineRef: null } : one)) });
   }, [saysAsked, settle]);
+
+  const typedFor = useCallback((paths: StartPaths): readonly DigTypedWords[] => typedOf.current.get(paths) ?? [], []);
 
   const settled = useCallback((paths: StartPaths): StartPaths | Promise<StartPaths> => {
     const due = toWriteOf.current.get(paths);
@@ -394,7 +408,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
   const toWrite = useMemo(() => (plan === null ? 0 : pathPlanToWrite(plan).filter((path) => !asked.has(pathPlanMembersKey(path))).length), [plan, asked]);
   return {
     plan, group, cards, max, asked, toWrite, dispatch, canLink, linking: plan === null ? null : linkingKey, setLinking, empty, stopAtEmpty, sent, settled, started, ownWords,
-    rootDigs, takenAs, stopped, forget,
+    rootDigs, takenAs, stopped, forget, typedFor,
     pathCount: count === 0 || !makesPaths ? undefined : count, room: plan === null ? 0 : Math.max(0, roomOf(plan)), over: Math.max(0, count - max),
     newPickRefusal: count >= max ? "PATHS_FULL" : !enabled && !(apart && draft.group === null) && draft.picks.length >= max ? "CARDS_FULL" : null
   };

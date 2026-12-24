@@ -1778,7 +1778,7 @@ function V4Debate({
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
     setVisitLinks, ask, onCounting: dismissPicksUndo, aboutOf: (target) => digAboutLine(target, catalog),
     // A combined question written during the dig's Undo window goes with it.
-    digsRest: report.digsRest, settlePaths: digCards.settled, onStarted: digCards.started, onWordsStale: digCards.forget, catalog, locale,
+    digsRest: report.digsRest, settlePaths: digCards.settled, onStarted: digCards.started, onWordsStale: digCards.forget, typedForPaths: digCards.typedFor, catalog, locale,
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.

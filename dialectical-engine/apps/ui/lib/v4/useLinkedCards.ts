@@ -7,7 +7,7 @@ import { asServersKnowIt, digBoxId, linkedBoxKey, saying } from "./beforeStartId
 import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
 import { useDigUndo, rootCardsOf, type DigTypedWords } from "./digUndo.js";
 import {
-  cardDigsOfPlan, linkedCardsAfter, linkedCardsPlan, linkedCombineRequest, linkedOwnWords, linkedToWrite, takenInLink, type CardDig
+  cardDigsOfPlan, linkedCardsAfter, linkedCardsPlan, linkedCombineRequest, linkedOwnWords, linkedToWrite, takenInLink, typedInLink, typeOver, type CardDig, type TypedOver
 } from "./linkedCards.js";
 import {
   pathPlanCanLink, pathPlanEmptyJoined, pathPlanMembersKey, pathPlanReduce, pathPlanToWrite, type PathLinkAction, type PathPlan, type PathPlanRefusal, type PlanPath
@@ -15,7 +15,6 @@ import {
 import { publicDigParentKey } from "./publicDig.js";
 import type { PublicPathView } from "./publicPage.js";
 import type { CardTaken } from "./severalDigs.js";
-import { pageText, typedPartOf, writtenOver, type WrittenOver } from "./typedPart.js";
 import { sentByPress, START_PAGE_WAITS } from "./useStartPaths.js";
 import { useWordsInBox } from "./wordsInBoxes.js";
 
@@ -111,11 +110,8 @@ export function useLinkedCards(input: Readonly<{
   }, []);
 
   /** What of each text of a joined path's boxes the person typed: the boxes start from the cards' words, or an AI's. */
-  const typedOver = useRef(new Map<string, WrittenOver>());
-  const typedWords = useCallback((path: PlanPath): readonly DigTypedWords[] => linkedOwnWords(path).flatMap((text) => {
-    const own = typedPartOf(typedOver.current.get(text) ?? pageText(text));
-    return own === "" ? [] : [{ of: "QUESTION" as const, text, ...(own === text.trim() ? {} : { own }) }];
-  }), []);
+  const typedOver = useRef<TypedOver>(new Map());
+  const typedWords = useCallback((path: PlanPath) => typedInLink(typedOver.current, path), []);
 
   // Before the page is painted: none of the last person's ticks, links or words is shown to the next.
   useBrowserLayoutEffect(() => {
@@ -202,14 +198,7 @@ export function useLinkedCards(input: Readonly<{
     const result = pathPlanReduce(now, action);
     if (result.plan === now) return result.refusal;
     let next = result.plan;
-    if (action.type === "SET_JOINED_WORDS") {
-      const [before, after] = [now, next].map((list) => list.paths.find((path) => path.key === action.key));
-      if (before !== undefined && after !== undefined) {
-        for (const field of ["title", "question"] as const) {
-          if (before[field] !== after[field]) typedOver.current.set(after[field], writtenOver(typedOver.current.get(before[field]) ?? pageText(before[field]), after[field]));
-        }
-      }
-    }
+    if (action.type === "SET_JOINED_WORDS") typeOver(typedOver.current, action.key, now, next);
     // Words an AI has already written for the very cards just linked are theirs again. Undo gives back what was there.
     if (action.type !== "UNDO") {
       const had = new Set(pathPlanToWrite(now).map(pathPlanMembersKey));

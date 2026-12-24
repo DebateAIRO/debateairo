@@ -3,8 +3,10 @@ import { cutPathText, START_STEP_LIMITS } from "@debateai/kernel";
 import {
   pathPlanReduce, pathPlanReworded, pathPlanRows, pathPlanToWrite, type PathPlan, type PathPlanRow, type PlanPath
 } from "./pathPlan.js";
+import type { DigTypedWords } from "./digUndo.js";
 import { byCardOrder, cardNamed, type PublicPathView } from "./publicPage.js";
 import type { CardTaken } from "./severalDigs.js";
+import { pageText, typedPartOf, writtenOver, type WrittenOver } from "./typedPart.js";
 
 /*
  * The cards under the main question of a public debate as the ticked list a new question has (pathPlan.ts): every ticked card is a dig of
@@ -115,6 +117,26 @@ export function linkedToWrite(plan: PathPlan, path: PlanPath): boolean {
 export function linkedOwnWords(path: PlanPath): readonly string[] {
   const own = path.wording === "PERSON" ? path : path.wording === "WRITING" ? path.linked?.own : undefined;
   return own === undefined ? [] : [own.title, own.question].filter((words) => words.trim() !== "");
+}
+
+/** Which part of the words of linked paths the person typed, by the words as they stand. */
+export type TypedOver = Map<string, WrittenOver>;
+
+/** The person changed the joined words of this path of the list. */
+export function typeOver(over: TypedOver, key: string, before: PathPlan, after: PathPlan): void {
+  const [was, is] = [before, after].map((list) => list.paths.find((path) => path.key === key));
+  if (was === undefined || is === undefined) return;
+  for (const field of ["title", "question"] as const) {
+    if (was[field] !== is[field]) over.set(is[field], writtenOver(over.get(was[field]) ?? pageText(was[field]), is[field]));
+  }
+}
+
+/** The words of a linked path to be copied, where its person typed in them; what the page or an AI wrote alone is not theirs. */
+export function typedInLink(over: TypedOver, path: PlanPath): readonly DigTypedWords[] {
+  return linkedOwnWords(path).flatMap((text) => {
+    const own = typedPartOf(over.get(text) ?? pageText(text));
+    return own === "" ? [] : [{ of: "QUESTION" as const, text, ...(own === text.trim() ? {} : { own }) }];
+  });
 }
 
 /** What an AI is asked for the joined words of these linked cards. */

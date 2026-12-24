@@ -374,6 +374,41 @@ describe("cards under the main question of the person's own public debate, where
     expect(ticked()).toEqual([key(M1)]);
   });
 
+  it.each([
+    ["a plain reason", { kind: "REFUSED", message: "Not now." }, "Not now."],
+    ["a change of the map", { kind: "REFUSED", message: "The page changed.", pageChanged: { cause: null } }, null],
+    ["a screen nobody saw", { kind: "STOPPED" }, CATALOG["v4.dig.notStartedAway"]!]
+  ])("the map is left, and the dig refused for %s: the note keeps what the person typed for the link, and not the title an AI wrote", async (_why, answer, message) => {
+    harness.submit.mockImplementation(async () => answer as unknown as V4AskOutcome);
+    await mount();
+    await tick(M1);
+    await link(M1, M2);
+    await click(group()!.querySelector<HTMLElement>('[data-pick-act="write"]')!);
+    await settle();
+    await type(field("QUESTION")!, "Ask the builders first.");
+    await click(digButton());
+    await unmountMap();
+    await undoRunsOut();
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(readDigUndo()[0]!.result).toMatchObject({ kind: "REFUSED", ...(message === null ? {} : { message }), typed: [{ of: "QUESTION", text: "Ask the builders first." }] });
+  });
+
+  it("refused for a plain reason while the map is there: the list has the words, and the note does not repeat them", async () => {
+    harness.submit.mockImplementation(async () => ({ kind: "REFUSED", message: "Not now." }) as V4AskOutcome);
+    await mount();
+    await tick(M1);
+    await link(M1, M2);
+    await click(group()!.querySelector<HTMLElement>('[data-pick-act="write"]')!);
+    await settle();
+    await type(field("QUESTION")!, "Ask the builders first.");
+    await click(digButton());
+    await undoRunsOut();
+    expect(readDigUndo()[0]!.result).toEqual({ kind: "REFUSED", message: "Not now." });
+    expect(field("QUESTION")!.value).toBe("Ask the builders first.");
+    // The phone's stack grows for a reason by this name (12-map.css).
+    expect(page().querySelector(".m4Undo-refused")!.textContent).toContain("Not now.");
+  });
+
   it("signed words Start no longer takes are written again at the next press, never sent twice", async () => {
     let first = true;
     harness.submit = vi.fn(async () => {

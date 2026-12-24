@@ -117,6 +117,8 @@ export function useDigQueue(input: Readonly<{
    * linked path nobody wrote (lib/v4/useDigCards.ts settled, which never rejects).
    */
   settlePaths?: (paths: StartPaths) => StartPaths | Promise<StartPaths>;
+  /** What the person typed for the one path of a dig of linked cards, as it was pressed. */
+  typedForPaths?: (paths: StartPaths) => readonly DigTypedWords[];
   /** Start no longer takes the signed words of this dig of linked cards: they are to be written again. */
   onWordsStale?: (target: DigTarget) => void;
   /** A dig of this map started: before its picks are taken off the tray. */
@@ -157,6 +159,8 @@ export function useDigQueue(input: Readonly<{
   const pageChangedRef = useRef(input.onPageChanged);
   const startedRef = useRef(input.onStarted);
   const wordsStaleRef = useRef(input.onWordsStale);
+  const settlePathsRef = useRef(settlePaths);
+  const typedForPathsRef = useRef(input.typedForPaths);
   const mapRef = useRef(map);
   useEffect(() => {
     mapRef.current = map;
@@ -165,6 +169,8 @@ export function useDigQueue(input: Readonly<{
     pageChangedRef.current = input.onPageChanged;
     startedRef.current = input.onStarted;
     wordsStaleRef.current = input.onWordsStale;
+    settlePathsRef.current = settlePaths;
+    typedForPathsRef.current = input.typedForPaths;
   });
   const restRef = useRef(digsRest);
   useEffect(() => {
@@ -187,7 +193,9 @@ export function useDigQueue(input: Readonly<{
     const onTray = new Set(mounted.current && placeShown ? draftRef.current.picks.map((pick) => pick.key) : []);
     const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
       (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
-    return [...views, ...typedInBrief(dig.brief)];
+    // The words of linked cards stay in their list on this map; with the map gone, the note has them.
+    const joined = mounted.current || dig.paths === undefined ? [] : typedForPathsRef.current?.(dig.paths) ?? [];
+    return [...views, ...joined, ...typedInBrief(dig.brief)];
   };
   const notStarted = (message: string, typed: readonly DigTypedWords[]): DigUndoResult => ({ kind: "REFUSED", message, ...(typed.length === 0 ? {} : { typed }) });
 
@@ -310,7 +318,8 @@ export function useDigQueue(input: Readonly<{
       if (outcome.cardTaken !== undefined && linked === null && mounted.current) {
         commitDraft(digPickedKeys(dig.target).reduce((left, key) => removePick(left, key), draftRef.current));
       }
-      if (outcome.pageChanged === undefined) return { kind: "REFUSED", message };
+      // With the map gone, whatever the reason, the note has what was typed.
+      if (outcome.pageChanged === undefined) return notStarted(message, mounted.current ? [] : typedIn(dig));
       // This map is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of.
       // The list the linked cards are in keeps the words in its own boxes over a drawing, so those do not hold it back.
       const list = linked === null ? null : document.querySelector("[data-dig-cards='']");
@@ -330,7 +339,7 @@ export function useDigQueue(input: Readonly<{
     if (outcome.oneCompany !== undefined) return { kind: "REFUSED", message: t(catalog, "v4.oneCompany.dig.body"), oneCompany: outcome.oneCompany };
     // A pop-up took over: on this page it is on screen, so the note goes quietly. With the page gone nobody saw it, so
     // the note says the dig did not start and how to start it again (never a silent loss).
-    return mounted.current ? STOPPED : { kind: "REFUSED", message: t(catalog, "v4.dig.notStartedAway") };
+    return mounted.current ? STOPPED : notStarted(t(catalog, "v4.dig.notStartedAway"), typedIn(dig));
   };
   const sendRef = useRef(send);
   useEffect(() => {
@@ -359,6 +368,7 @@ export function useDigQueue(input: Readonly<{
       period: sharePeriod === "PERSON_MONTH" ? "month" : "today",
       // The page may be gone by then: the send works from its last state (useV4Ask reads through refs).
       send: (waiting) => sendRef.current(waiting, parentRunId, parentQuestionLine, press),
+      ...(dig.paths === undefined ? {} : { before: async () => { await settlePathsRef.current?.(dig.paths!); } }),
       failedLine: t(catalog, "v4.dig.failed"),
       unconfirmedLine: t(catalog, "v4.dig.unconfirmed"),
       alive: () => mounted.current
