@@ -32,8 +32,8 @@ import publicEnglish from "@/messages/en/public.json";
  * debate and finishes by itself, so nobody is asked to wait, to reload or to press again: lib/v4/deleteRun.ts hands it over and asks what
  * became of it. Kept, the page takes over (`onDeleted("PENDING")`) and shows how far it is (V4DeletionState). While the server cannot be
  * reached the dialog says so and may be closed; the line then says it on the page, and the page goes on finding out behind it. "Deleting" is said only
- * once the site keeps the request. While the site itself says that it could not keep it, the dialog says that nothing was deleted, and
- * closing it ends the tries, so that this stays true.
+ * once the site keeps the request. While the site itself says that it could not keep it yet, the dialog says that it has not started, and
+ * the page goes on trying, also with the dialog closed, for as long as the confirmation is good.
  *
  * The server deletes every dig made from the debate in the same act (migration 0247), so when the page knows of digs of it the warning
  * says so; the page offers nothing else about them.
@@ -50,7 +50,7 @@ import publicEnglish from "@/messages/en/public.json";
 type Client = Pick<ContractClient, "readRunVisibility"> & DeleteRunClient & SecurityConfirmationClient;
 
 /** What the dialog says when nothing was deleted, or when the page cannot say what happened. */
-type Refusal = "MUST_BE_PRIVATE" | "WENT_PUBLIC" | "LEGACY" | "SWITCHED_OFF" | "NOT_OFFERED" | "NOT_KEPT" | "UNCONFIRMED";
+type Refusal = "MUST_BE_PRIVATE" | "WENT_PUBLIC" | "LEGACY" | "SWITCHED_OFF" | "NOT_OFFERED" | "UNCONFIRMED";
 
 type Phase =
   | Readonly<{ kind: "IDLE" }>
@@ -80,7 +80,6 @@ const REFUSAL_KEY: Readonly<Record<Exclude<Refusal, "MUST_BE_PRIVATE">, string>>
   LEGACY: "v4.deletePrivate.legacy",
   SWITCHED_OFF: "v4.deletePrivate.switchedOff",
   NOT_OFFERED: "v4.deletePrivate.notOffered",
-  NOT_KEPT: "v4.deletePrivate.unavailable",
   UNCONFIRMED: "v4.deletePrivate.unconfirmed"
 };
 
@@ -99,9 +98,9 @@ function refusalLine(refusal: Refusal, catalog: MessageCatalog, publicCatalog: M
   return refusal === "MUST_BE_PRIVATE" ? t(publicCatalog, "public.publication.mustBePrivate") : t(catalog, REFUSAL_KEY[refusal]);
 }
 
-/** What is said until the site has answered for it: a moment's wait, a lost answer the page is finding out about, or that nothing was deleted. */
+/** What is said until the site has answered for it: a moment's wait, a lost answer the page is finding out about, or that it could not start yet. */
 function workingLine(trouble: DeleteTrouble | null, catalog: MessageCatalog): string {
-  return t(catalog, trouble === "LOST" ? "v4.deletePrivate.lost" : trouble === "NOT_KEPT" ? "v4.deletePrivate.unavailable" : "v4.public.oneMoment");
+  return t(catalog, trouble === "LOST" ? "v4.deletePrivate.lost" : trouble === "NOT_KEPT" ? "v4.deletePrivate.notStartedYet" : "v4.public.oneMoment");
 }
 
 /**
@@ -148,8 +147,6 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
   const notKnown = useRef(false);
   /** Counts the openings, so that an answer to an older question is not said over a newer dialog. */
   const openings = useRef(0);
-  /** Closed after the page had said that nothing was deleted: nothing more is sent. */
-  const turnedAway = useRef(false);
   /** How often in a row the server did not take a confirmation that was still in time. */
   const notTaken = useRef(0);
   const behind = useRef(false);
@@ -300,15 +297,11 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
 
   const confirmed = async (result: ConfirmedSecurityAction): Promise<void> => {
     const confirmedAt = Date.now();
-    turnedAway.current = false;
     setPhase({ kind: "WORKING", trouble: null, behind: false });
     setSaid(workingLine(null, catalog));
     const end = await deleteRun({
       client, runId, token: result.step_up_grant.token, confirmedAtMs: confirmedAt, wanted: () => live.current,
-      maySend: () => !turnedAway.current,
       onTrouble: (trouble) => {
-        // Said on the page, with nobody at the dialog to press again: nothing more is sent, so that it stays true.
-        if (trouble === "NOT_KEPT" && behind.current) turnedAway.current = true;
         setSaid(workingLine(trouble, catalog));
         setPhase((now) => (now.kind === "WORKING" ? { ...now, trouble } : now));
       },
@@ -330,15 +323,14 @@ export function V4DeletePrivate({ runId, catalog, publicCatalog = publicEnglish,
         if (notTaken.current > 1) refuse("NOT_OFFERED");
         else confirmAgain(false);
         return;
-      case "WENT_PUBLIC": case "LEGACY": case "NOT_OFFERED": case "SWITCHED_OFF": case "NOT_KEPT": case "UNCONFIRMED": refuse(end); return;
+      case "WENT_PUBLIC": case "LEGACY": case "NOT_OFFERED": case "SWITCHED_OFF": case "UNCONFIRMED": refuse(end); return;
     }
   };
 
   const close = (): void => {
     if (phase.kind === "OPENING" || (phase.kind === "WORKING" && phase.trouble === null)) return;
     if (phase.kind === "WORKING") {
-      // The page goes on finding out; what it finds is said on the line. After "nothing was deleted" it sends nothing more.
-      if (phase.trouble === "NOT_KEPT") turnedAway.current = true;
+      // The page goes on trying and finding out; what it finds is said on the line.
       setPhase({ ...phase, behind: true });
       return;
     }

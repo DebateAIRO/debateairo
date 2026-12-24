@@ -7,8 +7,8 @@ import type { DeleteRunEnd } from "./deleteRun.js";
  */
 
 const KEYS = {
-  /** Not there yet: the site could not keep the request so far. */
-  notKept: "v4.deletePrivate.unavailable",
+  /** The site could not keep the request so far, and the page goes on trying. */
+  notKept: "v4.deletePrivate.notStartedYet",
   lost: "v4.deletePrivate.lost",
   marked: "v4.deletePrivate.marked",
   wentPublic: "v4.deletePrivate.wentPublic",
@@ -36,7 +36,6 @@ export function deleteEndingLine(end: Exclude<DeleteRunEnd, "DELETED" | "STOPPED
     case "LEGACY": return endings?.legacy ?? t(publicCatalog, "public.publication.legacyRetained");
     case "NOT_OFFERED": return endings?.notOffered ?? refused;
     case "SWITCHED_OFF": return endings?.switchedOff ?? refused;
-    case "NOT_KEPT": return endings?.notKept ?? refused;
     case "UNCONFIRMED": case "NOT_KNOWN": return endings?.unconfirmed ?? refused;
     case "RAN_OUT": return endings?.ranOut ?? refused;
     case "SIGNED_OUT": case "CONFIRM_AGAIN": return refused;

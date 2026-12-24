@@ -15,11 +15,11 @@ export type DeleteRunClient = Pick<ContractClient, "deletePrivateDebate" | "read
 /**
  * DELETED: gone. KEPT: the site holds the request and finishes it. WENT_PUBLIC: it was public a moment before, and stays. SIGNED_OUT: the
  * sign-in ended with nothing kept. NOT_KNOWN: it ended after a press whose answer never came, so the site may hold the request: nothing may
- * be claimed before it was asked. NOT_KEPT: the site could not keep it, and the person did not wait. RAN_OUT: the confirmation's five minutes passed with nothing kept. CONFIRM_AGAIN: the server holds no
+ * be claimed before it was asked. RAN_OUT: the confirmation's five minutes passed with nothing kept. CONFIRM_AGAIN: the server holds no
  * request and did not take this confirmation. LEGACY, NOT_OFFERED, SWITCHED_OFF: refused, nothing deleted. UNCONFIRMED: a server that keeps
  * no requests did not finish in time, so the page cannot say what happened. STOPPED: the page went away meanwhile.
  */
-export type DeleteRunEnd = "DELETED" | "KEPT" | "WENT_PUBLIC" | "SIGNED_OUT" | "NOT_KNOWN" | "NOT_KEPT" | "RAN_OUT" | "CONFIRM_AGAIN" | "LEGACY" | "NOT_OFFERED"
+export type DeleteRunEnd = "DELETED" | "KEPT" | "WENT_PUBLIC" | "SIGNED_OUT" | "NOT_KNOWN" | "RAN_OUT" | "CONFIRM_AGAIN" | "LEGACY" | "NOT_OFFERED"
   | "SWITCHED_OFF" | "UNCONFIRMED" | "STOPPED";
 
 /** Why it takes longer. LOST: an answer did not come, so it may have been deleted. NOT_KEPT: the server said that it could not keep it yet. */
@@ -62,11 +62,9 @@ export async function deleteRun(input: Readonly<{
   onTrouble: (trouble: DeleteTrouble) => void;
   /** False once the page went away: nothing more is asked or sent. */
   wanted: () => boolean;
-  /** False once the person was told that nothing was deleted and turned away: what was sent is still followed, and nothing is sent again. */
-  maySend?: () => boolean;
   waits?: readonly number[];
 }>): Promise<DeleteRunEnd> {
-  const { client, runId, token, wanted, maySend = () => true, waits = DELETE_WAITS_MS } = input;
+  const { client, runId, token, wanted, waits = DELETE_WAITS_MS } = input;
   let unkept = 0;
   /** A press went out and nobody has said yet what became of it. */
   let mayBeKept = false;
@@ -115,8 +113,7 @@ export async function deleteRun(input: Readonly<{
     if (unkept > 0 && (!pending || unkept >= UNKEPT_SENDS)) return "UNCONFIRMED";
     if (Date.now() - input.confirmedAtMs > CONFIRMATION_MS) return "RAN_OUT";
     if (refused) return "CONFIRM_AGAIN";
-    if (maySend()) await new Promise((resolve) => setTimeout(resolve, waits[Math.min(round, waits.length - 1)]));
+    await new Promise((resolve) => setTimeout(resolve, waits[Math.min(round, waits.length - 1)]));
     if (!wanted()) return "STOPPED";
-    if (!maySend()) return "NOT_KEPT";
   }
 }

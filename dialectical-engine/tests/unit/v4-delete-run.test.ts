@@ -26,13 +26,12 @@ function scripted(answers: readonly unknown[], log: string[], name: string) {
     return typeof answer === "function" ? (answer as () => unknown)() : answer;
   });
 }
-function begin(sends: readonly unknown[], reads: readonly unknown[], wanted: () => boolean = () => true, maySend?: () => boolean) {
+function begin(sends: readonly unknown[], reads: readonly unknown[], wanted: () => boolean = () => true) {
   const log: string[] = [];
   const troubles: DeleteTrouble[] = [];
   const end = { value: null as string | null };
   const client = { deletePrivateDebate: scripted(sends, log, "send"), readDebateDeletion: scripted(reads, log, "read") };
-  void deleteRun({ client: client as never, runId: RUN, token: TOKEN, confirmedAtMs: Date.now(), onTrouble: (trouble) => troubles.push(trouble), wanted,
-    ...(maySend === undefined ? {} : { maySend }) })
+  void deleteRun({ client: client as never, runId: RUN, token: TOKEN, confirmedAtMs: Date.now(), onTrouble: (trouble) => troubles.push(trouble), wanted })
     .then((value) => { end.value = value; });
   return { log, troubles, end, client };
 }
@@ -133,18 +132,6 @@ describe("one confirmed Delete", () => {
       await vi.advanceTimersByTimeAsync(1_100);
       expect([log, end.value]).toEqual([asked, "SIGNED_OUT"]);
     });
-
-  it("the person turned away after \"nothing was deleted\": what was sent is followed, and nothing is sent again", async () => {
-    let here = true;
-    const { log, end } = begin([http(503, "DELETE_NOT_KEPT")], [NONE], () => true, () => here);
-    await vi.advanceTimersByTimeAsync(500);
-    here = false;
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect([log, end.value]).toEqual([["send", "read"], "NOT_KEPT"]);
-    const kept = begin([http(503, "DELETE_NOT_KEPT")], [held("MARKED")], () => true, () => false);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(kept.end.value).toBe("KEPT");
-  });
 
   it("the page went away: nothing more is asked or sent", async () => {
     let here = true;

@@ -330,45 +330,53 @@ describe("what the delete answers", () => {
     expect(onDeleted.mock.calls).toEqual([["DONE"]]);
   });
 
-  it("the site could not keep it: nothing was deleted, never \"Deleting\"; while the dialog is open it is sent again by itself", async () => {
+  const NOT_YET = "We couldn't start deleting yet. We keep trying; this line updates by itself.";
+  it("the site could not write it down yet: said so, never \"Deleting\", and sent again by itself", async () => {
     const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValueOnce(http(503, "DELETE_NOT_KEPT")).mockResolvedValue({ status: "CLEANED" }) });
     const { host, onDeleted } = await shown(client, { waits: [60] });
     await deleteIt(host);
     const line = dialog()!.querySelector("[data-delete-private-working]")!;
     expect(line.getAttribute("data-delete-private-working")).toBe("NOT_KEPT");
-    expect(line.textContent).toBe("Deleting is not available right now, so nothing was deleted. Try again later.");
+    expect(line.textContent).toBe(NOT_YET);
     expect(dialog()!.querySelector("[data-delete-private-close]")).not.toBeNull();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });
     expect(onDeleted.mock.calls).toEqual([["DONE"]]);
   });
 
-  it("closed after \"nothing was deleted\": nothing more is sent, so it stays true, and the debate can be deleted again", async () => {
-    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(http(503, "DELETE_NOT_KEPT")) });
-    const { host, onDeleted } = await shown(client, { waits: [40] });
+  it("closed meanwhile: the page says the same and really keeps trying, until the site has it", async () => {
+    const deletePrivateDebate = vi.fn().mockRejectedValue(http(503, "DELETE_NOT_KEPT"));
+    const client = clientWith({ deletePrivateDebate });
+    const { host, onDeleted } = await shown(client, { waits: [20] });
     await deleteIt(host);
     await click(document.body, C["v4.deletePrivate.close"]!);
-    const sent = client.deletePrivateDebate.mock.calls.length;
-    expect(host.querySelector("[data-delete-private-behind]")?.textContent).toBe("Deleting is not available right now, so nothing was deleted. Try again later.");
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 120)); });
-    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(sent);
-    expect(host.querySelector("[data-delete-private-after]")?.textContent).toBe("Deleting is not available right now, so nothing was deleted. Try again later.");
+    const sent = deletePrivateDebate.mock.calls.length;
+    expect(host.querySelector("[data-delete-private-behind]")?.textContent).toBe(NOT_YET);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
+    expect(deletePrivateDebate.mock.calls.length).toBeGreaterThan(sent);
+    expect(host.querySelector("[data-delete-private-behind]")?.textContent).toBe(NOT_YET);
     expect(dialog()).toBeNull();
-    expect(onDeleted).not.toHaveBeenCalled();
-    client.deletePrivateDebate.mockResolvedValue({ status: "CLEANED" });
-    await deleteIt(host);
+    deletePrivateDebate.mockResolvedValue({ status: "CLEANED" });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
     expect(onDeleted.mock.calls).toEqual([["DONE"]]);
   });
 
-  it("closed while the connection was lost, and then the site says that it could not keep it: said on the page, and nothing more is sent", async () => {
-    const read = vi.fn().mockRejectedValue(lost());
-    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValueOnce(lost()).mockRejectedValue(http(503, "DELETE_NOT_KEPT")), readDebateDeletion: read });
-    const { host } = await shown(client, { waits: [20] });
+  it("closed, and the confirmation ran out with nothing written down: nothing was deleted, no dialog opens, and it can be deleted again", async () => {
+    const started = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    cleanups.push(() => clock.mockRestore());
+    const client = clientWith({ deletePrivateDebate: vi.fn().mockRejectedValue(http(503, "DELETE_NOT_KEPT")) });
+    const { host, onDeleted } = await shown(client, { waits: [20] });
     await deleteIt(host);
     await click(document.body, C["v4.deletePrivate.close"]!);
-    read.mockRejectedValue(notFound());
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)); });
-    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(2);
-    expect(host.querySelector("[data-delete-private-after]")?.textContent).toBe(C["v4.deletePrivate.unavailable"]);
+    clock.mockReturnValue(started + 300_000);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    const sent = client.deletePrivateDebate.mock.calls.length;
+    expect(host.querySelector("[data-delete-private-after]")?.textContent).toBe(C["v4.deletePrivate.cancelled"]);
+    expect(dialog()).toBeNull();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    expect(client.deletePrivateDebate).toHaveBeenCalledTimes(sent);
+    expect(host.querySelector("[data-delete-private-open]")).not.toBeNull();
+    expect(onDeleted).not.toHaveBeenCalled();
   });
 
   it("the confirmation ran out with nothing kept: only the security check again, and it says why", async () => {
@@ -560,7 +568,7 @@ describe("what the delete answers", () => {
   });
 
   it("no sentence of the Delete asks for a reload, a wait or another press", () => {
-    const sentences = ["working", "deleting", "marked", "lost", "switchedOff", "wentPublic", "stillWorked", "publishWaitsToo", "deleted"]
+    const sentences = ["working", "deleting", "marked", "lost", "notStartedYet", "switchedOff", "wentPublic", "stillWorked", "publishWaitsToo", "deleted"]
       .map((key) => C[`v4.deletePrivate.${key}`]!);
     for (const sentence of sentences) expect(sentence).not.toMatch(/reload|in a few minutes|delete it again|try again|press .* again/iu);
   });
@@ -629,9 +637,9 @@ describe("coming back from a sign-in provider", () => {
     expect(host.querySelector("[role=status]")?.textContent).toBe(C["v4.deletePrivate.marked"]);
   });
 
-  it("a resumed Delete the site could not keep says that nothing was deleted, never that it is being deleted", async () => {
+  it("a resumed Delete the site could not write down yet says so, never that it is being deleted", async () => {
     const host = await resumed({ deletePrivateDebate: vi.fn().mockRejectedValue(http(503, "DELETE_NOT_KEPT")) });
-    expect(host.querySelector("[role=status]")?.textContent).toBe("Deleting is not available right now, so nothing was deleted. Try again later.");
+    expect(host.querySelector("[role=status]")?.textContent).toBe("We couldn't start deleting yet. We keep trying; this line updates by itself.");
   });
 
   it("a resumed Delete whose answer was lost before the sign-in ended: the page cannot say whether it was deleted", async () => {

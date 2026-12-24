@@ -1126,6 +1126,7 @@
   "v4.deletePrivate.publishWaitsToo": "This debate is waiting to go public. If you delete it, we stop that too.",
   "v4.deletePrivate.stillWorked": "This debate is still being worked on. If you delete it, everything stops now. What the AIs have already done stays counted in your quota.",
   "v4.deletePrivate.lost": "We lost the connection while deleting. We are checking whether it was deleted; this line updates by itself.",
+  "v4.deletePrivate.notStartedYet": "We couldn't start deleting yet. We keep trying; this line updates by itself.",
   "v4.deletePrivate.switchedOff": "We have switched off deleting for now, so nothing was deleted. Delete comes back by itself when it is on again.",
   "v4.deletePrivate.wentPublic": "Your debate went public a moment before you pressed Delete, so it can't be deleted here. If it shows personal details, write to office@dezbatere.ro.",
   "v4.deleteDig.open": "Odstrániť toto prehĺbenie",

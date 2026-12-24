@@ -1119,6 +1119,7 @@
   "v4.deletePrivate.publishWaitsToo": "Această dezbatere așteaptă să devină publică. Dacă o ștergeți, oprim și publicarea.",
   "v4.deletePrivate.stillWorked": "La această dezbatere încă se lucrează. Dacă o ștergeți, totul se oprește acum. Ce au făcut deja modelele de IA rămâne scăzut din cota dumneavoastră.",
   "v4.deletePrivate.lost": "Conexiunea s-a întrerupt în timpul ștergerii. Verificăm dacă a fost ștearsă; acest rând se actualizează singur.",
+  "v4.deletePrivate.notStartedYet": "Încă nu am putut începe ștergerea. Încercăm în continuare; acest rând se actualizează singur.",
   "v4.deletePrivate.switchedOff": "Am oprit deocamdată ștergerea, așa că nu s-a șters nimic. Butonul revine de la sine când ștergerea este pornită din nou.",
   "v4.deletePrivate.wentPublic": "Dezbaterea a devenit publică cu o clipă înainte să apăsați pe ștergere, așa că nu poate fi ștearsă aici. Dacă arată date personale, scrieți la office@dezbatere.ro.",
   "v4.deleteDig.open": "Ștergeți această aprofundare",
