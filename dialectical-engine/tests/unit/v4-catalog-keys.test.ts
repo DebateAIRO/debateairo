@@ -73,8 +73,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // Over the words a person typed in a box that went from the page; and the team's line on a failed debate or dig that took nothing (the
   // approved line without its promise to give back).
   "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched",
-  // On the owner's own map of a public debate: a dig under the main question that is refused, now that up to four cards may be linked there.
-  "v4.nest.publicQuestionNotYet",
   // The line beside a public debate's "Update my report" on the report page, saying what the press does (English draft).
   "v4.report.updateWhat",
   // The wave-2 checks (4 Nov): a public dig's period line without the map's "you can still finish your report". The owner's
@@ -1395,6 +1393,8 @@ describe("migration 0257: after two continues that fail, the dig's and the debat
 /** The approved sentences for a dig that cannot start, for work kept after a stop, and before Start; word for word, in both of the owner's languages. */
 const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<string, string>>>> = Object.freeze({
  en: {
+  "v4.nest.publicQuestionNotYet":
+    "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.public.refusal.underReview":
     "This debate is under review, so it can't be dug for now.",
   "v4.public.refusal.notPublic":
@@ -1423,6 +1423,8 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
     "Here is what this dig will try to settle. The dig has not started yet."
  },
  ro: {
+  "v4.nest.publicQuestionNotYet":
+    "Pe o dezbatere publică, o aprofundare de sub întrebarea principală cuprinde un singur card sau cel mult patru carduri pe care le legați, și doar carduri pe care pagina le arată, așa că această aprofundare nu a pornit.",
   "v4.public.refusal.underReview":
     "Această dezbatere este în curs de examinare, așa că deocamdată nu poate fi aprofundată.",
   "v4.public.refusal.notPublic":
