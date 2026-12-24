@@ -1146,10 +1146,12 @@ describe("the owner's map of a debate dug privately before it was published", ()
     expect(before.path_rewrites!.paths[0]!.current!.line).toContain("OWN-PRIVATE");
     expect(beforeDig.dig!.rewrite).toMatchObject({ state: "READY" });
     // While the dig's own receipt says one company, its rewrite says so on the debate and on the dig itself; otherwise nothing does.
-    expect(JSON.stringify([before.path_rewrites, beforeDig.dig])).not.toContain("one_company");
+    expect(JSON.stringify([(await ownersAnswer(ana, debate.root)).path_rewrites, (await ownersAnswer(ana, mine)).dig])).not.toContain("one_company");
     await oneCompanyReceipt(mine);
-    expect((await ownersMap(ana, debate.root)).path_rewrites!.paths[0]!.history[0]).toMatchObject({ dig_run_id: mine, one_company: true });
-    expect((await ownersMap(ana, mine)).dig!.rewrite).toMatchObject({ one_company: true });
+    for (const outside of [false, true]) {
+      expect((await ownersAnswer(ana, debate.root, outside)).path_rewrites!.paths[0]!.history[0], String(outside)).toMatchObject({ dig_run_id: mine, one_company: true });
+      expect((await ownersAnswer(ana, mine, outside)).dig!.rewrite, String(outside)).toMatchObject({ one_company: true });
+    }
     await severalCompaniesReceipt(mine);
 
     const world = vendors({ writeWith: "STRANGER-PUBLIC" });

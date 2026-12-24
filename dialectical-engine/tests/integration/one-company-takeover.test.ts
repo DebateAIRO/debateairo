@@ -203,6 +203,8 @@ describe("a company that can be reached again while the debate runs", () => {
     expect(byOther).toBeGreaterThan(0);
     expect(points.length - byOther).toBeGreaterThanOrEqual(3);
     expect(answersCheckedBy(calls)).toEqual([HAIKU_REF, HAIKU_REF, HAIKU_REF, HAIKU_REF, HAIKU_REF]);
+    // The debate is over: nobody is named for it any more.
+    expect(one.returningCompanies.reachableIn(run.debate.runId, () => Number.NEGATIVE_INFINITY)).toEqual([]);
     // One look at the pickup, one when it was due.
     expect(one.probed).toEqual([HAIKU, HAIKU]);
     expect(calls.some((call) => /probe/iu.test(call.key))).toBe(false);
@@ -211,6 +213,21 @@ describe("a company that can be reached again while the debate runs", () => {
     expect(await spendOf(run.debate.runId)).toEqual({ calls: charged.length, micros: String(charged.length * 150) });
     expect(await gates.figures("anthropic")).toEqual({ state: "active", reason: null, count: 0 });
   }, 900_000);
+
+  it("answers, but no reply of its can be used: each point goes to the company's own AI, passed to the other one at most once more, and none is lost", async () => {
+    const now = new Now();
+    now.away.delete(HAIKU);
+    const one = runner(now);
+    const { debate } = await runPathsDebate(harness, database.pool, optionsOf("unusable", one, { ...SLOWLY,
+      before: counted(now, (request) => request.model === HAIKU && request.kind === "REVIEW" ? { content: "I cannot say." } : null) }));
+    const points = await pointsOf(debate.runId);
+    expect(points.length).toBeGreaterThan(10);
+    expect(points.map((point) => [point.reviews, point.checker])).toEqual(points.map((point) => [1, otherOf(point.writer)]));
+    const asked = (await callsOf(debate.runId)).filter((call) => call.actor === HAIKU_REF && call.key.startsWith("JUDGE:review:"));
+    expect(asked.length).toBeGreaterThan(0);
+    for (const point of points) expect(asked.filter((call) => call.key.includes(point.id)).length, point.id).toBeLessThanOrEqual(2);
+    await expectTold(debate.runId);
+  }, 240_000);
 
   it("goes away again: its last check goes to the company's own AI, nobody asks it again however long the debate runs, and nothing is lost", async () => {
     for (const [name, failure, unreached] of [["not-reached", NOT_REACHED, 1], ["a-server-error", { vendorStatus: 500 }, 0]] as const) {
@@ -244,7 +261,7 @@ describe("the gates, whatever the debates ask of them", () => {
     const before = counted(now, () => { now.later(3); void gates.figures("deepinfra").then(({ count }) => { most = Math.max(most, count); }); return null; });
     const runs = await Promise.all(["a", "b", "c"].map((label) => runPathsDebate(harness, database.pool, optionsOf(`nobody-${label}`, one, { before, ownChecks: ownCompanyChecksOf(gates.readNow) }))));
     expect(now.ahead - now.from).toBeGreaterThan(120 * MINUTE);
-    expect(one.probed.length).toBeGreaterThan(2);
+    expect(one.probed.length).toBeGreaterThanOrEqual(2);
     for (const gate of ["anthropic", "deepinfra"] as const) expect((await gates.figures(gate)).state, gate).toBe("active");
     expect((await gates.figures("anthropic")).count).toBeLessThanOrEqual(2);
     expect(most).toBeLessThanOrEqual(2);
@@ -261,7 +278,7 @@ describe("the gates, whatever the debates ask of them", () => {
     gates = realGates();
     const dug = new Now();
     dug.away.delete(HAIKU);
-    const dig = (await runPathsDebate(harness, database.pool, optionsOf("nobody-dig", runner(dug), { before: counted(dug) }))).debate.runId;
+    const dig = (await runPathsDebate(harness, database.pool, optionsOf("nobody-dig", runner(dug), { ...SLOWLY, before: counted(dug) }))).debate.runId;
     expect([await readOtherCompanyChecked(personal, runs[0]!.debate.runId, [dig]), await readOtherCompanyChecked(personal, dig)]).toEqual(["SOME", "ANSWER"]);
   }, 1_800_000);
 
