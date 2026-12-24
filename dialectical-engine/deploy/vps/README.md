@@ -1144,7 +1144,7 @@ from `api.env`.
 
 ### Side-by-side upgrades
 
-First, before any step: what the operator still does for the end game is in the release guide
+First, before any step: what comes first for the end game, the owner's written yes too, is in the release guide
 (`deploy/preview-release/v1/README.md`), "Before the first upload with results".
 
 In short: the new release gets its own folder and its own instances, starts beside the running

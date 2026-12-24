@@ -1072,7 +1072,7 @@ notice and its time to object, when owed) is done before the upload day. Databas
 
 ## 2. The upload day, with every lock closed
 
-First read the release guide's "Before the first upload with results": what the operator still does for the new answers.
+First read the release guide's "Before the first upload with results": what comes first for the new answers, the owner's written yes too.
 
 Upload with the release guide's "Drained upload on the template layout". SB1, the staging and the practice (SB2) ran
 in the preparation (1.8). Then come the gates, SB3 and SB4, DR1 and the steps after it, your yes, the downtime (DR2 to

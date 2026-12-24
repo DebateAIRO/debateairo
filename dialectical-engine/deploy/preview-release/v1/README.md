@@ -1,6 +1,6 @@
 # Preview release staging tool v1
 
-**Before any upload:** what the operator still does for the new answers (the end game) is in "Before the first upload with results", below.
+**Before any upload:** what comes first for the new answers (the end game), the owner's written yes too, is in "Before the first upload with results", below.
 
 ## In plain words
 
@@ -5179,19 +5179,24 @@ WB2 ("Side-by-side release", the way back).
 
 ### Before the first upload with results
 
-**The owner gave the yes for the first upload that carries this work (the end game: database steps 0280 and 0281) on 24
-December 2026.** An upload of anything else from the shared branch carries this work too, and may go up as it is. A commit
-holds it when its `migrations` folder has `0280_path_result.sql`. The yes before each upload (SB6, or the one before DR2)
-is asked as always.
+**The stop below stands.** On 24 December 2026 the owner answered three questions, and none of the answers is the yes that
+it asks for: the shared branch may be uploaded before that yes; this work may go live without its second stage, once it is
+repaired; no trial with real AIs, point (b), is ordered. The first answer and the stop meet when an upload from the shared
+branch holds this work: ask the owner before that upload.
 
-**What the operator still does.** None of these points waits for the owner, except where it says ask.
+**The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner's
+written yes for that upload, given after every point below is done.** An upload of anything else from the shared branch
+carries this work too. So until that yes, no upload is made from a commit that holds it. A commit holds it when its
+`migrations` folder has `0280_path_result.sql`.
+
+The points, each to be done first:
 
 - **(a) Check that the commit's privacy page says when a question is sent.** `apps/ui/legal/en/privacy-policy.md` must say
   "When you press Next, one AI reads your question …". The owner approved the new words on 24 December 2026; version 1.0
   and its date stay. If the page still says "When you press Next, several AIs, …", which is untrue with this work, do not
   upload that commit: ask.
-- **(b) No trial with real AIs is asked for:** the owner decided so on 24 December 2026. No real AI has answered any of the
-  new instructions before the first debate on the site, so read the first answers with care, the test debate of SB13b first.
+- **(b) Try the five questions of the design's section 10 with real AIs** (`2026-12-22-end-game-design.md`, kept outside this
+  repository). The owner orders this trial, because it costs money. No real AI has answered any of the new instructions.
 - **(c) Look at the new pages, the report and the PDF in a browser,** on a phone too, and in one right-to-left language
   (Hebrew or Arabic).
 - **(d) Rehearse this upload and the way back once** on a copy of the site's database, with the real release before,
@@ -6514,8 +6519,8 @@ website and API stop, and the old runner finishes its own debates and retires by
 Going back is the same switch in the other direction ("The way back, side by side" below). A release whose release
 check says `DRAINED_PATH` (a migration that is not `n1: expand`) takes "Drained upload on the template layout" instead.
 
-**First, before any step:** a commit that holds the end game (database steps 0280 and 0281) has the owner's yes of 24
-December 2026. What the operator still does before it goes up is in "Before the first upload with results".
+**First, before any step:** a commit that holds the end game (database steps 0280 and 0281) is not uploaded without the
+owner's written yes, whatever the upload is for. The points to finish before it are in "Before the first upload with results".
 
 **How each step runs.** As in the transition: one script per step, `set -euo pipefail`, the names file (SB1 makes it),
 `<STEP>_NOT_DONE` guards, `<STEP>_DONE` last, no env value printed except `REGISTER_VERSION`, `RELEASE_KEY`,
@@ -8554,15 +8559,15 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 - **They cannot:** pages do not open, nobody can sign in, or no question starts. Go back at once: PWON, ASKS_CLOSE, then WB2,
   without the wait of step 3 (WBCOUNT's "do not go back while one is running" is for the other case). Run WBCOUNT and the
   look of step 3 once all the same, to know what it costs: while a debate that it counts is unfinished, the old release
-  refuses every new question, the team's too.
+  refuses every new question, the team's too. When a paused debate is among them, read on first.
 - **They can:** the wait of step 3 stays. Do not go back while a debate that WBCOUNT counts is running.
 
 *When a paused debate is among them.* A debate paused at its person's month limit is counted too, and no waiting of ours
 ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer than seven
 hours, so what WBCOUNT still counts after that is paused, or ask.
-Repair the new version first, so that the debate goes on there. Only when no repair is possible is it ended: its quota is
-given back and its person is told. No step of this guide ends a paused debate: ask. (The Team page's "End: cannot be
-continued" is for a debate that failed.)
+Do not go back then without asking the owner. The owner's answer of 24 December 2026, to ask against, is "Repair, end it
+only if needed": repair the new version first, so that the debate goes on there. No step of this guide ends a paused debate:
+ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
 
 **After SB13, in this order.** PWON, ASKS_CLOSE, ASKS_OPEN, PWOFF1 and PWOFF2 are steps of
 `deploy/preview-auth-dev/v1/MAIN-SITE.md` (parts 8.4, 6.3, 6.1 and 8); the others are below.
@@ -8817,8 +8822,8 @@ pgrep -f '[r]elease-switch.mjs' || mv /etc/debateai-v3-preview/lifecycle/release
 
 ### Drained upload on the template layout
 
-**First, before any step:** what the operator still does for the end game is in "Before the first upload with results", on this
-path too.
+**First, before any step:** what comes first for the end game, the owner's written yes too, is in "Before the first upload with
+results", on this path too.
 
 **When.** SB4 said `DRAINED_PATH`: a new migration lacks `-- n1: expand` or `-- n1: keeps-verifier`, so the old release
 could not run beside the new database (spec §5's escape hatch). Then the upload goes the old way once more, on the

@@ -4059,32 +4059,29 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(languages).toHaveLength(35);
   });
 
-  // Final review of stage 1, Important 1, and the owner's yes of 24 December 2026: what the operator still does before the first upload with results.
+  // Final review of stage 1, Important 1: releases are made from the shared branch by several sessions, so this list is what holds them back.
   const stopList = policy.slice(policy.indexOf('\n### Before the first upload with results\n') + 1, policy.indexOf('\n### What people see after the switch\n'));
-  /** One point of the list, from its letter to the next point (or the list's end). */
+  /** One point of the stop list, from its letter to the next point (or the list's end). */
   const stopPoint = (letter: string): string => stopList.split(/\n(?=- \*\*\([a-z]\) )/u).find(part => part.startsWith(`- **(${letter}) `)) ?? '';
 
-  it('the owner\'s yes is on record, and what the operator still does is named', () => {
+  it('stops every upload that holds the end game until the owner\'s written yes, wherever an upload begins', () => {
     const told = flat(stopList);
-    for (const sentence of ['**The owner gave the yes for the first upload that carries this work (the end game: database steps 0280 and 0281) on 24 December 2026.**',
-      'An upload of anything else from the shared branch carries this work too, and may go up as it is.',
-      'A commit holds it when its `migrations` folder has `0280_path_result.sql`.',
-      'The yes before each upload (SB6, or the one before DR2) is asked as always.',
-      '**What the operator still does.** None of these points waits for the owner, except where it says ask.']) expect(told, sentence).toContain(sentence);
-    expect(flat(guide)).not.toMatch(/does NOT begin without the owner's written yes|is not uploaded without the owner's written yes/u);
+    for (const sentence of ['**The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner\'s written yes for that upload, given after every point below is done.**',
+      'An upload of anything else from the shared branch carries this work too.', 'So until that yes, no upload is made from a commit that holds it.',
+      'A commit holds it when its `migrations` folder has `0280_path_result.sql`.']) expect(told, sentence).toContain(sentence);
     // The steps by their numbers: a step that takes another number at a merge takes it here too.
     expect(readdirSync(join(ROOT, 'migrations')).filter(name => /^028[01]_/u.test(name)).sort()).toEqual(['0280_path_result.sql', '0281_public_debate_result.sql']);
-    // Every upload begins at the side-by-side section, whatever it carries: the points are named there before the first step.
+    // Every upload begins at the side-by-side section, whatever it carries: the stop stands there before the first step.
     const begins = flat(sideBySide.slice(0, sideBySide.indexOf('**How each step runs.**')));
-    expect(begins).toContain('**First, before any step:** a commit that holds the end game (database steps 0280 and 0281) has the owner\'s yes of 24 December 2026.');
-    expect(begins).toContain('What the operator still does before it goes up is in "Before the first upload with results".');
+    expect(begins).toContain('**First, before any step:** a commit that holds the end game (database steps 0280 and 0281) is not uploaded without the owner\'s written yes, whatever the upload is for.');
+    expect(begins).toContain('"Before the first upload with results"');
   });
 
-  it('names every point the operator still does, (a) to (i), each true to the code', () => {
+  it('names every point to finish before that yes, (a) to (i), each true to the code', () => {
     expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']);
     const points: Record<string, readonly string[]> = {
       a: ['Check that the commit\'s privacy page says when a question is sent.', 'The owner approved the new words on 24 December 2026', 'version 1.0 and its date stay', 'do not upload that commit: ask'],
-      b: ['No trial with real AIs is asked for:', 'the owner decided so on 24 December 2026', 'No real AI has answered any of the new instructions before the first debate on the site'],
+      b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.'],
       c: ['in a browser', 'on a phone too', 'in one right-to-left language'],
       d: ['Rehearse this upload and the way back once', 'on a copy of the site\'s database', 'with the real release before', 'one debate paused at a person\'s month limit and one failed debate'],
       e: ['Check which release is live that day.', 'The way-back proof holds for release `835a6d892` only', 'the proof is made again for that one first'],
@@ -4122,6 +4119,13 @@ describe('the end game in the guide: the way back, what people and the team see'
     }
     // The ledger is named by its folder's name alone: no path of one computer.
     expect(stopList).not.toMatch(/\/Users\/|\/home\/|~\//u);
+  });
+
+  it('names the owner\'s three answers of 24 December beside the stop, and takes none of them for the yes', () => {
+    const told = flat(stopList);
+    for (const sentence of ['**The stop below stands.**', 'none of the answers is the yes that it asks for', 'the shared branch may be uploaded before that yes',
+      'may go live without its second stage, once it is repaired', 'no trial with real AIs, point (b), is ordered', 'ask the owner before that upload']) expect(told, sentence).toContain(sentence);
+    for (const text of [guide, mainSite, read('deploy/vps/README.md')]) expect(flat(text)).not.toMatch(/gave the yes for the first upload|has the owner's yes of/u);
   });
 
   it('the clarifying call\'s setting waits until the release before cannot come back, and its start values are the code\'s', async () => {
@@ -4182,15 +4186,14 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(told).toContain('A way back from the second stage of this work goes only to a release that holds both');
   });
 
-  it('going back starts with whether people can use the site, and a paused debate is repaired before it is ended', () => {
+  it('going back starts with whether people can use the site, and with a paused debate the owner is asked', () => {
     const at = ['**First: can people use the site?**', '**After SB13, in this order.**'].map(words => wayBackSection.indexOf(words));
     expect(at.every(place => place > 0), JSON.stringify(at)).toBe(true);
     expect(at[0]).toBeLessThan(at[1]!);
     const first = flat(wayBackSection.slice(at[0], at[1]));
     for (const sentence of ['**They cannot:**', 'Go back at once', '**They can:**', 'the wait of step 3 stays', 'a paused debate can wait for weeks',
-      'Repair the new version first, so that the debate goes on there.', 'Only when no repair is possible is it ended: its quota is given back and its person is told.',
+      'Do not go back then without asking the owner.', '"Repair, end it only if needed"', 'repair the new version first, so that the debate goes on there.',
       'No step of this guide ends a paused debate: ask.']) expect(first, sentence).toContain(sentence);
-    expect(first.indexOf('Repair the new version first')).toBeLessThan(first.indexOf('Only when no repair is possible'));
     // The seven hours are said of a running debate only.
     const count = flat(wayBackSection.slice(wayBackSection.indexOf('**WBCOUNT: before WB2'), wayBackSection.indexOf('# WBCOUNT: ')));
     expect(count).toContain('**A debate paused at its person\'s month limit is not running, and has no such end:** only its person\'s own Continue ends the pause; a new month alone does not');
