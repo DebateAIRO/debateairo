@@ -483,7 +483,8 @@ button.cardLink{display:block;width:100%;padding:0;border:0;background:none;font
 .fold.open > .foldH > svg{transform:rotate(180deg)}
 .foldB{display:grid;grid-template-rows:0fr;transition:grid-template-rows .4s var(--ease)}
 .foldB > *{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s .4s}
-.fold.open > .foldB > *{visibility:visible;transition-delay:0s}
+/* inherit, so that a page hidden as a whole hides what its open folds hold too */
+.fold.open > .foldB > *{visibility:inherit;transition-delay:0s}
 .fold.open > .foldB{grid-template-rows:1fr}
 .fold.open > .foldB > *{padding-bottom:16px}
 /* a fold on the dark slab (dark in the light theme too): its heading, arrow and lines in the slab's own inks. A fold drawn as a line of

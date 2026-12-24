@@ -334,6 +334,8 @@
   "v4.dig.seeIt": "Переглянути",
   "v4.dig.close": "Закрити",
   "v4.wordsKept": "Your words are kept here so you can copy them.",
+  "v4.page.changed": "This debate has changed. The new version appears when you finish here.",
+  "v4.page.showNow": "Show now",
   "v4.undo.digShare": "до {percent}% сьогоднішньої квоти",
   "v4.undo.barShare": "до {percent}%",
   "v4.undo.digShare.PERSON_WEEK": "до {percent}% квоти цього тижня",

@@ -319,6 +319,8 @@
   "v4.dig.seeIt": "Lihat",
   "v4.dig.close": "Tutup",
   "v4.wordsKept": "Your words are kept here so you can copy them.",
+  "v4.page.changed": "This debate has changed. The new version appears when you finish here.",
+  "v4.page.showNow": "Show now",
   "v4.undo.digShare": "hingga {percent}% dari kuota hari ini",
   "v4.undo.barShare": "hingga {percent}%",
   "v4.undo.digShare.PERSON_WEEK": "hingga {percent}% dari kuota minggu ini",

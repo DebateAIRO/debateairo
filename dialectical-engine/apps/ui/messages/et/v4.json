@@ -324,6 +324,8 @@
   "v4.dig.seeIt": "Vaadake",
   "v4.dig.close": "Sulgege",
   "v4.wordsKept": "Your words are kept here so you can copy them.",
+  "v4.page.changed": "This debate has changed. The new version appears when you finish here.",
+  "v4.page.showNow": "Show now",
   "v4.undo.digShare": "kuni {percent}% tänasest kvoodist",
   "v4.undo.barShare": "kuni {percent}%",
   "v4.undo.digShare.PERSON_WEEK": "kuni {percent}% selle nädala kvoodist",

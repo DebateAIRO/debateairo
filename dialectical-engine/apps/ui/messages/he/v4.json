@@ -329,6 +329,8 @@
   "v4.dig.seeIt": "לצפייה",
   "v4.dig.close": "סגירה",
   "v4.wordsKept": "Your words are kept here so you can copy them.",
+  "v4.page.changed": "This debate has changed. The new version appears when you finish here.",
+  "v4.page.showNow": "Show now",
   "v4.undo.digShare": "עד {percent}% מהמכסה של היום",
   "v4.undo.barShare": "עד {percent}%",
   "v4.undo.digShare.PERSON_WEEK": "עד {percent}% מהמכסה של השבוע",

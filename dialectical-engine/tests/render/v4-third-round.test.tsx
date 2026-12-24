@@ -17,6 +17,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * Made-up texts only.
  */
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
   contractClient: {

@@ -329,6 +329,8 @@
   "v4.dig.seeIt": "Voir",
   "v4.dig.close": "Fermer",
   "v4.wordsKept": "Your words are kept here so you can copy them.",
+  "v4.page.changed": "This debate has changed. The new version appears when you finish here.",
+  "v4.page.showNow": "Show now",
   "v4.undo.digShare": "jusqu’à {percent} % du quota du jour",
   "v4.undo.barShare": "jusqu’à {percent} %",
   "v4.undo.digShare.PERSON_WEEK": "jusqu’à {percent} % du quota de la semaine",

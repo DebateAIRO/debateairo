@@ -38,6 +38,8 @@ vi.mock("@/lib/v4/clarifyWait", async (importOriginal) => {
   return { ...real, get ASK_CLARIFY_USUAL_TOP_MS() { return wait.usualTop; } };
 });
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: async () => ({ id: "11111111-1111-4111-8111-111111111111" }),
   contractClient: {

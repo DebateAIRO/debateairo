@@ -79,6 +79,8 @@ vi.mock("@/lib/api", async () => {
   const { createContractClient } = await import("@debateai/contract");
   const account = createContractClient("http://localhost/", ((input: unknown, init?: RequestInit) => net.fetch(input, init)) as typeof fetch);
   return {
+    heldSessionCookie: () => null,
+    holdsNoSession: () => false,
     COOKIE_SESSION_MARKER: "cookie",
     createDebate: (...args: unknown[]) => server.createDebate(...args),
     contractClient: {
