@@ -73,7 +73,7 @@ describe("Privacy Policy 3.8 says what the debate pages keep in the account (R22
     // program keeps of it. Debates we could not continue, one row in each. AI calls and the allowance: one row in
     // section 2 and four in section 7. Private copies of public debates: one row in section 2 (the emails about a
     // copy) and two in section 7 (the copies, and those emails).
-    expect(tableRows("en", 2)).toHaveLength(24);
+    expect(tableRows("en", 2)).toHaveLength(25);
     expect(cells(tableRows("en", 2)[collectAt("en") - 1]!)[0]).toBe("**Debate content**");
     expect(tableRows("en", 7)).toHaveLength(50);
     const names = tableRows("en", 7).map((row) => cells(row)[0]);

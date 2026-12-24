@@ -40,7 +40,7 @@ describe("upvotes on public debates, in the Privacy Policy and the Terms of Serv
     // Section 2 gains the row on emails when a debate finishes, after the reports by email row, and the row on debates
     // we could not continue, after that one, then the row on AI calls and the allowance, and the row on emails about a
     // private copy.
-    expect(collect).toHaveLength(24);
+    expect(collect).toHaveLength(25);
     expect([AT.collect - 1, AT.collect + 1].map((index) => cells(collect[index]!)[0])).toEqual(["**Support**", "**Reports by email**"]);
     // Privacy 1.6: the row on emailing the report follows the upvotes row in section 4; section 7 gains two rows on
     // signing in, after "Session records".
