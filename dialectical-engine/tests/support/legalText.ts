@@ -80,3 +80,11 @@ export const sectionBody = (text: string, section: number): string => {
 
 /** The cells of a table row. */
 export const cells = (row: string): string[] => row.split("|").slice(1, -1).map((cell) => cell.trim());
+
+/**
+ * What the page says the check before a debate starts is sent, as the owner approved it in English and Romanian on
+ * 24 December 2026; the other languages show the approved English. The one copy the tests read.
+ */
+const WHAT_THE_CHECK_READS_EN = "we send the question and the text that goes with it — your answers and the answers we assumed for you, each with the question it answers, any paths or points you wrote or changed, any short note our AI wrote about what the result should contain or about the dig, and, for a dig, the question of the debate it digs into and the text it looks into — with nothing that identifies you or your account.";
+const WHAT_THE_CHECK_READS_RO = "trimitem întrebarea și textul care o însoțește — răspunsurile dumneavoastră și răspunsurile pe care le-am presupus pentru dumneavoastră, fiecare împreună cu întrebarea la care răspunde, orice căi sau puncte pe care le-ați scris sau le-ați modificat, orice notă scurtă scrisă de modelul nostru de IA despre ce trebuie să conțină rezultatul sau despre aprofundare și, pentru o aprofundare, întrebarea dezbaterii pe care o aprofundează și textul pe care îl cercetează — fără nimic care să vă identifice pe dumneavoastră sau contul dumneavoastră.";
+export const whatTheCheckReads = (code: string): string => (code === "ro" ? WHAT_THE_CHECK_READS_RO : WHAT_THE_CHECK_READS_EN);

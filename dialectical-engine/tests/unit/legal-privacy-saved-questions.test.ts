@@ -10,7 +10,7 @@ import {
   providerRegister,
   SUPPORT_PROVIDER
 } from "../../apps/ui/lib/legal/pages.js";
-import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine } from "../support/legalText.js";
+import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, whatTheCheckReads } from "../support/legalText.js";
 
 /**
  * What the Privacy Policy says happens when you press Next, and about the questions not started yet: one AI reads the
@@ -52,14 +52,14 @@ const APPROVED_EN: ApprovedPlaces = {
   tenMinutes: "and our server also holds the AIs' reading in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.",
   whoReads: "You, and the AIs that read your question when you press Next, when you ask for the paths, and when you join paths or add one of your own",
   callsBeforeADebate: "(when you press Next, when you ask for the paths, when you join paths or add one of your own, and when you have a report written on a public debate)",
-  whatTheCheckReads: "we send only the question and your answers, with nothing that identifies you or your account."
+  whatTheCheckReads: whatTheCheckReads("en")
 };
 const APPROVED_RO: ApprovedPlaces = {
   firstTwoSentences: "Când apăsați „Mai departe”, o IA vă citește întrebarea ca să vă întrebe la ce vă referiți. Când cereți căile, mai multe IA, de obicei de la mai multe companii, vă citesc întrebarea și răspunsurile pentru a sugera ce merită cercetat, chiar dacă nu porniți niciodată dezbaterea.",
   tenMinutes: "iar serverul nostru păstrează și citirea făcută de IA în memorie timp de 10 minute, astfel încât, dacă cereți din nou cu aceleași cuvinte și aceleași răspunsuri, nu mai este întrebată nicio IA.",
   whoReads: "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe”, când cereți căile și când combinați căi sau adăugați propria cale",
   callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile, când combinați căi sau adăugați propria cale și când cereți scrierea unui raport despre o dezbatere publică)",
-  whatTheCheckReads: "trimitem numai întrebarea și răspunsurile dumneavoastră, fără nimic care să vă identifice pe dumneavoastră sau contul dumneavoastră."
+  whatTheCheckReads: whatTheCheckReads("ro")
 };
 const approvedPlaces = (code: string): ApprovedPlaces => (code === "ro" ? APPROVED_RO : APPROVED_EN);
 
@@ -252,6 +252,11 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
   it("no page says any more that the check before a debate starts is sent the question alone", () => {
     expect(Object.keys(QUESTION_ALONE).sort()).toEqual(LOCALES.map(({ code }) => code).sort());
     for (const { code } of LOCALES) expect(legalText("PRIVACY", code), code).not.toContain(QUESTION_ALONE[code]!);
+  });
+
+  it("no page says any more that the check before a debate starts is sent only the question and the person's answers", () => {
+    const before = ["we send only the question and your answers", "trimitem numai întrebarea și răspunsurile dumneavoastră"];
+    for (const { code } of LOCALES) for (const words of before) expect(legalText("PRIVACY", code), code).not.toContain(words);
   });
 
   it("leaves out of the first-translation checks only the translations brought up to date from an English text released since launch", () => {
