@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate, PostgresInvestigationRepository, PostgresWebEvidenceRepository, RunRepository, type WebSealed } from "@debateai/db";
 import { fixtureDiscoveredPanel } from "../support/discoveredPanel.js";
 import { Pool, type PoolClient } from "pg";
+import { lastConnectionOf } from "../support/last-connection.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { PostgresDataExportRepository, PostgresDataExportSource } from "../../packages/db/src/data-export.js";
 
@@ -20,6 +21,7 @@ const signatures = [
 
 describe("data export database authority", () => {
   let db: TestDatabase, requestPool: Pool, workerPool: Pool;
+  const closed: (() => Promise<void>)[] = [];
   beforeAll(async () => {
     db = await startTestDatabase();
     await migrate(db.pool);
@@ -37,14 +39,16 @@ describe("data export database authority", () => {
       const url = new URL(db.connectionString);
       url.username = role;
       url.password = password;
-      return new Pool({ connectionString: url.toString() });
+      const made = new Pool({ connectionString: url.toString() });
+      closed.push(lastConnectionOf(made));
+      return made;
     };
     requestPool = loginPool("data_export_db_request", "data-export-db-request-only");
     workerPool = loginPool("data_export_db_worker", "data-export-db-worker-only");
     expect((await requestPool.query("SELECT current_user name")).rows[0].name).toBe("data_export_db_request");
     expect((await workerPool.query("SELECT current_user name")).rows[0].name).toBe("data_export_db_worker");
   }, 180_000);
-  afterAll(async () => { await requestPool?.end(); await workerPool?.end(); await db?.stop(); });
+  afterAll(async () => { await requestPool?.end(); await workerPool?.end(); await Promise.all(closed.map((last) => last())); await db?.stop(); });
 
   async function account(verified = true) {
     const user = randomUUID(), session = randomUUID(), owner = randomUUID();

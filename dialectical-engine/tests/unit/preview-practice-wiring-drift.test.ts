@@ -99,7 +99,8 @@ describe("the practice runs the shipped composition (drift guard)", () => {
       expect(source).toContain("runResilience: previewRunResilience(previewGate)!");
     }
     for (const source of [API_MAIN, PRACTICE_ASK]) {
-      expect(source).toMatch(/probeControlsFor: previewProbeControls, fetchImplementation: previewFetch!?, previewRound: true/u);
+      // The site's own calls go through the guard that asks each gate for its count; the practice's stand-in gates keep none.
+      expect(source).toContain(`probeControlsFor: previewProbeControls, fetchImplementation: ${source === API_MAIN ? "pressFetch!" : "previewFetch"}, previewRound: true`);
       // Side-by-side spec §13 (S9): the gate terms are each version's, read by the one admission loader.
       expect(source).not.toContain("readPreviewBudgetGateSettings(");
       expect(source).toContain("loadAdmissionSettings(pool, environment.REGISTER_VERSION, admissionSite");
