@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_END_GAME, publicPageAfterCorrection, seedPublicDebates, writtenReport } from "../../tools/v4-mock-api/public-seed.js";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
+import { outcomeFixture } from "../support/branchesFixture.js";
 import { PUBLIC_SETTLED, endGameAnswer, publicEndGame, textsOfEndGame } from "../support/public-end-game-fixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 
@@ -249,13 +250,28 @@ describe("what is read of a page: the AI that judges a report, and staff's piece
       "/answer/nodes/1/review/reasons/0", "/answer/nodes/1/condition_marks/0", "/answer/nodes/1/relevant_as_of", "/answer/edges/0/strength/status",
       "/answer/edges/0/strength/number/source", "/answer/edges/0/strength/number/producer", "/answer/edges/0/strength/number/replay_handle",
       "/branches/source", "/branches/paths/0/title", "/branches/paths/0/question", "/branches/paths/0/author", "/branches/paths/0/viewpoints/0/title",
-      "/branches/paths/0/viewpoints/0/question", "/branches/paths/1/title", "/branches/paths/1/question", "/branches/paths/1/author",
-      "/branches/paths/1/viewpoints/0/title", "/branches/paths/1/viewpoints/0/question", "/branches/main_trust"
+      "/branches/paths/0/viewpoints/0/question",
+      // Repair 24: each path's short answer, and what changed in it.
+      "/branches/paths/0/outcome/text/line", "/branches/paths/0/outcome/text/summary", "/branches/paths/0/outcome/what_changed/0",
+      "/branches/paths/1/title", "/branches/paths/1/question", "/branches/paths/1/author",
+      "/branches/paths/1/viewpoints/0/title", "/branches/paths/1/viewpoints/0/question",
+      "/branches/paths/1/outcome/text/line", "/branches/paths/1/outcome/text/summary", "/branches/paths/1/outcome/what_changed/0", "/branches/main_trust"
     ]);
     expect(pointers(answerCopy())).toEqual(["/segments/0", "/segments/1"]);
     expect(pointers(pathRow(1, "node:position").content)).toEqual(["/line", "/summary", "/what_changed/0"]);
     expect(pointers(REPORT_COPY)).toEqual(["/answer/segments/0"]);
     expect(pointers({ depends_on: "x", contract_version: "y" })).toEqual([]);
+  });
+
+  it("a path's line, its summary and what changed are staff's pieces; its trust and any plain outcome are not", async () => {
+    const outcome = outcomeFixture("READY", { settled: "The flour is strong.", what_changed: ["It was checked.", "The oven is cooler."] });
+    expect(textPiecesOf({ branches: { paths: [{ outcome }] } })).toEqual([
+      { pointer: "/branches/paths/0/outcome/text/line", text: outcome.text!.line }, { pointer: "/branches/paths/0/outcome/text/summary", text: outcome.text!.summary },
+      { pointer: "/branches/paths/0/outcome/what_changed/0", text: "It was checked." }, { pointer: "/branches/paths/0/outcome/what_changed/1", text: "The oven is cooler." }]);
+    // A path that failed has no text; an outcome that is a code, a list or nothing is no text either.
+    for (const none of [outcomeFixture("FAILED"), "HELPED", ["HELPED"], null]) expect(pointers({ outcome: none, digs: [{ outcome: none }] }), JSON.stringify(none)).toEqual([]);
+    // Each is a place the database takes.
+    for (const pointer of pointers(storedPublicCopyOf(merged(await firstCopy())))) expect(pointer).toMatch(/^(\/[A-Za-z0-9_]{1,64}){1,12}$/u);
   });
 });
 
@@ -310,8 +326,8 @@ describe("mergedPublicDebate: the end game of the version whose text the page sh
   });
 });
 
-// Texts from before the end game stay as they were: staff's page does not show each path's `outcome.text.line` and `.summary`, its
-// `outcome.what_changed[]`, `story_short.confidence`, or the short codes, and a visitor still reads them.
+// Texts from before the end game stay as they were: staff's page does not show `story_short.confidence` or the short codes, and a visitor
+// still reads them. Each path's `outcome.text.line` and `.summary` and its `outcome.what_changed[]` are staff's pieces since repair 24.
 describe("after any correction by staff a visitor reads no text of the end game that staff's page does not show", () => {
   const paragraphs = (text: string) => text.split("\n\n");
   /** The page's first copy with its short story, as a debate with paths has one. */
