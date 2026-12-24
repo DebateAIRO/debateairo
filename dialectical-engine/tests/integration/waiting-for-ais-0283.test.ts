@@ -548,7 +548,8 @@ describe("0283: a debate that started and found its AIs away goes back in line",
     expect(await openRuns(ana)).toEqual([[run, "WAITING"]]);
     expect(await new RunWaitRepository(pools.runtime).countWaitingForAis(now)).toMatchObject({ debates: 1, people: 1 });
     // The counts of each minute read 0123's view, which does not show it: so the site hands them the count above.
-    const { waiting } = await new PostgresRightNowRepository(pools.runtime).measure(now, {}, null, now, 100);
+    const minute = new Date(Math.ceil(now.getTime() / 60_000) * 60_000);
+    const { waiting } = await new PostgresRightNowRepository(pools.runtime).measure(minute, {}, null, minute, 100);
     expect(waiting.some(({ reason }) => reason === "AIS")).toBe(false);
     // It holds nobody else back, and the waker leaves it while the gate counts.
     expect(await new RunWaitRepository(pools.runtime).siteLineBlocking(now)).toBe(false);
