@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stepsLiteralFrom } from "../support/forward-chain-steps.js";
+import { expectEveryPersonReaderBounded } from "../support/person-spend-readers.js";
 import { loadMigrationPlan } from "../../packages/db/src/migration-lineage.js";
 
 /**
@@ -265,7 +266,7 @@ describe("0123: the side-by-side releases step", () => {
     expect(loader).not.toContain("'billing.read_internal_allowance(uuid,timestamptz)'");
   });
 
-  it("§7 adds the append-only spend waiver and redefines the funded spend reader to leave waived runs out, site-day readers untouched", () => {
+  it("§7 adds the append-only spend waiver and redefines the funded spend reader to leave waived runs out, site-day readers untouched", async () => {
     const section = sql.slice(sql.indexOf("-- §7. The spend waiver"), sql.indexOf("-- THE CONTRACT THIS FILE CLAIMS"));
     expect(section).toContain("CREATE TABLE IF NOT EXISTS ledger.model_spend_waiver (");
     expect(section).toContain("run_id uuid PRIMARY KEY REFERENCES core.run(run_id),");
@@ -293,11 +294,11 @@ describe("0123: the side-by-side releases step", () => {
     expect(sql).not.toContain("FUNCTION billing.read_internal_grant_commitments(");
     expect(sql).toContain("SIDE_BY_SIDE_SPEND_WAIVER_CONTRACT_INCOMPLETE");
     const store = read("packages/budget/src/model-spend.ts");
-    const owner = store.slice(store.indexOf("async readOwnerSpentMicros("), store.indexOf("async readOwnerCountedHoldsMicros("));
-    // V4 start step, Task 57j (0168): bounded since, a waived debate's charge left out when recorded before ledger.spend_waived_until.
-    expect(owner).toContain("AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id\n"
-      + "           AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))");
-    // The subscription readers alone, no site-day reader: readOwnerSpentMicros once, and readWithdrawalSpend twice
+    // Bounded since 0168: a waived debate's charge is left out where it was made when recorded before ledger.spend_waived_until, and since
+    // 0292 it counts once at the finish of a debate its person continued (on a database: tests/integration/set-aside-finish-0292.test.ts).
+    // Every subscription reader sends that, no site-day reader names the waiver.
+    await expectEveryPersonReaderBounded();
+    // Written in the store three times: once for the subscription readers together, and twice in readWithdrawalSpend
     // (its credit used, with the same bounded rule, and its count of debates still running, which skips a waived run).
     expect(store.split("model_spend_waiver")).toHaveLength(4);
     // The loader digests the table whole; the redefinition is checked by the closing block and these tests.

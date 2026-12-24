@@ -80,6 +80,8 @@ export type { DigBriefWide };
  */
 export function V4DigBrief(props: Readonly<{
   request: DigBriefRequest;
+  /** The box this brief stands in (lib/v4/beforeStartId.ts digBoxKey). Absent: its reads name none. */
+  box?: string;
   /** False: no brief is asked (the box shows the point's own words, as when no brief could be made). Absent: asked. */
   asks?: boolean;
   /** The point's own words: the question when no brief could be made. */
@@ -130,7 +132,7 @@ export function V4DigBrief(props: Readonly<{
 }>) {
   const { catalog } = props;
   const ids = useId();
-  const state = useDigBrief(props.asks === false ? null : props.request, props.read, props.round ?? 0);
+  const state = useDigBrief(props.asks === false ? null : props.request, props.read, props.round ?? 0, props.box);
   const brief = state.kind === "READY" ? state.brief : null;
   const offered = brief?.goal_question ?? props.fallback;
   const [question, setQuestion] = useState<string | null>(null);
