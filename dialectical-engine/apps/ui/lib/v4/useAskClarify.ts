@@ -6,7 +6,7 @@ import { contractClient } from "@/lib/contractClient";
 import { crisisCheckNow } from "@/lib/crisisCheck";
 import { throughSignIn } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
-import { ASK_CLARIFY_GO_ON_MS, ASK_CLARIFY_LISTEN_AGAIN_MS, ASK_CLARIFY_LISTEN_MS, ASK_CLARIFY_PAGE_WAIT_MS } from "@/lib/v4/clarifyWait";
+import { ASK_CLARIFY_GO_ON_MS, ASK_CLARIFY_KEPT_LOOK_MS, ASK_CLARIFY_LISTEN_AGAIN_MS, ASK_CLARIFY_LISTEN_MS, ASK_CLARIFY_PAGE_WAIT_MS } from "@/lib/v4/clarifyWait";
 
 /**
  * The page stops waiting after this and shows no questions. V4 start step, Task 76h: the value lives in lib/v4/clarifyWait.ts with the
@@ -53,8 +53,9 @@ type ClarifyCallPorts = Readonly<{
  * Asks once for `question`, then only listens. Stage 1 repairs (2026-12-24): the AI may take up to two minutes, and the website's own
  * forwarding cuts a request at 30 s; so after ASK_CLARIFY_LISTEN_MS, or when the connection breaks, the page lets the request go and
  * listens for the same call's answer (`join_only`, which asks no AI and spends nothing), again and again, until an answer comes, the
- * server says there is none, or the page's whole wait ends. Before it takes a "none" it only heard by listening, it reads the question the
- * account keeps once more: the reply may have gone there, or the listening reached a new server, which knows of no call.
+ * server says there is none, or the page's whole wait ends. Before it takes a "none" it only heard by listening, and when that wait ends,
+ * it reads the question the account keeps once more: the reply may have gone there while nothing reached the page (a locked phone), or the
+ * listening reached a new server, which knows of no call.
  *
  * Intent first (plan 2026-12-21, Task 4): the page shows the outcome question, so every call asks for it (`with_outcome`). Final review A2:
  * an API from before the outcome question refuses that member (its strict request schema answers 400), so a 400 is asked once more without
@@ -70,6 +71,7 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
   let request: AbortController | null = null;
   let from: number | null = startedAt;
   let withOutcome = true;
+  let waitedOut = false;
   const end = (): void => {
     over = true;
     clearTimeout(giveUp);
@@ -80,7 +82,12 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
     const time = (at: number | null): void => {
       from = at;
       clearTimeout(giveUp);
-      if (at !== null) giveUp = setTimeout(() => { end(); resolve(NONE); }, ASK_CLARIFY_PAGE_WAIT_MS);
+      if (at === null) return;
+      giveUp = setTimeout(() => {
+        waitedOut = true;
+        end();
+        void ports.keptAnswer().then((kept) => resolve(kept ?? NONE));
+      }, ASK_CLARIFY_PAGE_WAIT_MS);
     };
     /** One request: its answer; LET_GO by the page after its time; BROKEN on the way. A refusal is thrown. */
     const send = async (listens: boolean): Promise<AskClarifyResponse | "LET_GO" | "BROKEN"> => {
@@ -145,7 +152,9 @@ function clarifyCall(question: string, earlier: AskClarifyEarlier | null, joinOn
       return typeof first === "string" ? await listen(first === "BROKEN") : first;
     };
     if (joinOnly) time(startedAt);
-    (joinOnly ? listen(false) : ask()).then(resolve, () => resolve(NONE));
+    // Once the whole wait is over, only the last look answers.
+    const say = (answer: AskClarifyResponse): void => { if (!waitedOut) resolve(answer); };
+    (joinOnly ? listen(false) : ask()).then(say, () => say(NONE));
   });
   const call: ClarifyCall = {
     question,
@@ -235,7 +244,18 @@ export function useAskClarify(input: Readonly<{
   const ports = useMemo((): ClarifyCallPorts => ({
     settled,
     timed: () => setWaitsFrom(running.current?.waitsFrom() ?? null),
-    keptAnswer: async () => await keptAnswer.current?.().catch(() => null) ?? null
+    keptAnswer: async () => {
+      const read = keptAnswer.current;
+      if (read === undefined) return null;
+      let limit: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([read(), new Promise<null>((late) => { limit = setTimeout(() => late(null), ASK_CLARIFY_KEPT_LOOK_MS); })]);
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(limit);
+      }
+    }
   }), [settled]);
   useEffect(() => {
     if (!waiting || waitsFrom === null) return undefined;

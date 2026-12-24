@@ -27,6 +27,8 @@ export const ASK_CLARIFY_LISTEN_AGAIN_MS: readonly number[] = Object.freeze([2_0
  * (ASK_CLARIFY_CALL_LIMIT_MAX_MS, packages/register) plus 2 s, so the server always answers first.
  */
 export const ASK_CLARIFY_PAGE_WAIT_MS = 182_000;
+/** A look in the question the account keeps, for the reply it may hold, takes no longer than this. */
+export const ASK_CLARIFY_KEPT_LOOK_MS = 5_000;
 /** read-f23: the pale rows that hold the questions' place while they are read. */
 export const CLARIFY_HELD_ROWS = 2;
 /** read-f23: a question taking a held row is revealed in place, top first, this far after the one above it. */
