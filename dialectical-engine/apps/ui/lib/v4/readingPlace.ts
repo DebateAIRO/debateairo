@@ -76,3 +76,10 @@ export function keepReadingPlace(draw: () => void): void {
     setTimeout(() => { for (const part of held) part.style.removeProperty("overflow-anchor"); }, SETTLED_MS);
   }
 }
+
+/** Runs `draw`, which may take the whole page off and put it back, and leaves the window scrolled as far as it was. */
+export function keepPageOffset(draw: () => void): void {
+  const { scrollX, scrollY } = window;
+  draw();
+  if (window.scrollY !== scrollY) window.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+}
