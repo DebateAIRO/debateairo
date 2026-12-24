@@ -24,7 +24,8 @@ import { V4CopyLink } from "./V4PublicMark";
 
 /**
  * Who asked the question and when. PUBLISHED: a public debate's byline. PUBLIC: a public debate whose public copy could not be read (the
- * owner's address says it is public, with what it knows). ASKED: the owner's line for a debate that is not public. PRIVATE_COPY: a person's
+ * owner's address says it is public, with what it knows). ASKED: the owner's line for a debate that is not public,
+ * and for the owner's page of a public one that holds a private dig of theirs. PRIVATE_COPY: a person's
  * private copy of a public debate, which only they see: it says so, and never that it is a public debate. HOLD: the line's room,
  * kept empty while the reads that decide it have not answered, so nothing under the head moves when it comes.
  */

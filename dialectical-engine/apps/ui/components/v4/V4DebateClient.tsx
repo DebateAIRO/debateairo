@@ -2824,7 +2824,8 @@ function V4Debate({
   const byline: V4HeadByline | null = runPhase ? null
     : isDigMap ? (served === null ? null : { kind: "ASKED", at: served.answer.as_of })
       : stagePending ? { kind: "HOLD" }
-        : publicRef !== null
+        // The author's page that holds a private dig of theirs is their private page of a public debate: it says who asked, never "public".
+        : publicRef !== null && !(digsStayPrivate && served !== null)
           ? (publicCopy === undefined ? { kind: "HOLD" } : publicCopy === null ? { kind: "PUBLIC" }
             : { kind: "PUBLISHED", author: publicCopy.author_name_gone === true ? t(catalog, "v4.public.aContributor") : publicCopy.author_pseudonym,
               at: publicCopy.published_at })
@@ -2941,7 +2942,8 @@ function V4Debate({
               // The four steps while the debate is asked and runs; a finished debate's report is the head's button.
               steps={runPhase ? <V4Steps current="map" shape="line" hrefs={{ report: reportHref }} catalog={catalog} /> : null}
               byline={byline}
-              {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
+              // The count is the public page's: it stands beside the public byline only.
+              {...(publicCopy?.vote_count === undefined || digsStayPrivate ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
               {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const } : {})}
               // While the debate runs there is no answer to stand above them: the owner's lines stay in the head.

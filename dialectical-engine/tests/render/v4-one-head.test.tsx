@@ -354,6 +354,17 @@ describe("the owner's address before and after its reads", () => {
     expect(page().querySelector("[data-public-votes]")).toBeNull();
     expect(flat(head)).not.toContain(asked());
   });
+
+  it("a public debate's own page that holds a private dig of theirs: who asked and when, never \"public\", and no upvote count", async () => {
+    harness.answer = seededAnswer(RUN, { holds_private_dig: true });
+    await mountMap(1600, RUN);
+    await settle();
+    const head = page().querySelector<HTMLElement>("[data-debate-head]")!;
+    expect(flat(head.querySelector("[data-public-byline]"))).toBe(
+      CATALOG["v4.head.askedByYou"]!.replace("{date}", formatDate("en", harness.answer.as_of, { dateStyle: "long" })));
+    expect(head.querySelector("[data-public-votes]")).toBeNull();
+    expect(page().querySelector("[data-debate-under-answer] [data-public-stage='PUBLIC']")).not.toBeNull();
+  });
 });
 
 // A path debate still running: its run read draws the map at once.

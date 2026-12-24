@@ -28,6 +28,7 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 import { V4PublicMark, V4PublicMarkFor } from "../../apps/ui/components/v4/V4PublicMark.js";
+import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import type { PublicStage } from "../../apps/ui/lib/v4/publicState.js";
 import { createBrowserContractClient } from "@/lib/api";
 
@@ -357,7 +358,11 @@ describe("on the map", () => {
       harness.answer = seededAnswer(runId, { holds_private_dig: true }, tier === "free" ? "FREE" : "PAID");
       await mountMap(1600, runId);
       await settle();
-      // The head is the public debate's, as everywhere.
+      // The head says who asked, never that the page is the public debate, and shows no upvote count; the mark under the answer still
+      // speaks of the debate, which is public.
+      const byline = page().querySelector("[data-debate-head] [data-public-byline]")!;
+      expect(byline.textContent).toBe(CATALOG["v4.head.askedByYou"]!.replace("{date}", formatDate("en", harness.answer!.as_of, { dateStyle: "long" })));
+      expect(page().querySelector("[data-debate-head] [data-public-votes]")).toBeNull();
       expect(page().querySelector(".v4PublicMark")!.textContent?.trim()).toBe("Public See its page");
       expect(page().querySelectorAll("[data-debate-under-answer] [data-public-copy-link]")).toHaveLength(1);
       // A card under the main question, ticked, then not.
