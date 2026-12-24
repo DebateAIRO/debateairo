@@ -56,6 +56,23 @@ const AMAZON_SENTENCES = [
   "Cloudflare runs the bot check on its own network, and Amazon may handle account emails in the United States.",
 ];
 
+/** Promises that stand alone: what never goes to a provider, the dates in the Register, where a text is processed, the saved help chats, what the AIs read for a dig. */
+const PROMISES: Readonly<Record<WordForWord, readonly string[]>> = {
+  en: [
+    "We never send a provider your email address, your account or session identifiers, your IP address or your payment details; if you write such details yourself in a question or a message, they go with the rest of your text.",
+    "The Register notes each company added or removed, with the date, so you can always see who may receive your text.",
+    "Each AI provider processes the text it receives in the countries or regions the Register names for it, mostly the United States; some may also process it in Europe, Asia, Australia or other places where they work.",
+    "What the AI provider may keep is in section 5",
+    "When someone digs into a public debate, the AIs read the public debate, with the notes our AIs made about it, which are stored with the page but not shown on it; what that person wrote; what the AIs found in that person's earlier digs into it, and in this dig so far; and, when the dig searches the web, the web pages it found."
+  ],
+  ro: [
+    "Nu trimitem niciodată unui furnizor adresa dumneavoastră de e-mail, identificatorii contului sau ai sesiunii, adresa IP ori datele de plată; dacă scrieți chiar dumneavoastră astfel de detalii într-o întrebare sau într-un mesaj, ele ajung la furnizor împreună cu restul textului.",
+    "Registrul consemnează fiecare companie adăugată sau eliminată, împreună cu data, astfel încât puteți vedea întotdeauna cine poate primi textul dumneavoastră.",
+    "Fiecare furnizor de IA prelucrează textul primit în țările sau regiunile pe care Registrul le indică pentru el, în principal Statele Unite; unii îl pot prelucra și în Europa, Asia, Australia sau în alte locuri în care lucrează.",
+    "Ce poate păstra furnizorul de IA se află în secțiunea 5",
+    "Când cineva aprofundează o dezbatere publică, sistemele de IA citesc dezbaterea publică, împreună cu notele pe care le-au făcut despre ea sistemele noastre de IA, care sunt păstrate odată cu pagina, dar nu sunt afișate pe ea; ce a scris acea persoană; ce au găsit sistemele de IA în aprofundările ei anterioare ale acestei dezbateri și, până în acel moment, în aprofundarea de acum; iar când aprofundarea caută pe web, paginile web găsite."
+  ]
+};
 /** Annex B, the parts for Australia and Japan: where the providers are, and that some may also process a text elsewhere. */
 const ELSEWHERE: Readonly<Record<WordForWord, readonly string[]>> = {
   en: ["and the Register names each AI provider's countries; some AI providers may also process it elsewhere, as section 5 says;", "located in the United States, EU countries and the United Kingdom (some AI providers may also process it elsewhere, as section 5 says)"],
@@ -92,6 +109,11 @@ describe("Privacy Policy: the AI providers are described once, for all of them",
   it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: the parts for Australia and Japan say, as section 5 does, that a text may be processed elsewhere", (code) => {
     const text = draft(code);
     for (const words of ELSEWHERE[code]) expect(text.split(words), words.slice(0, 60)).toHaveLength(2);
+  });
+
+  it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: each promise that stands alone, word for word, once", (code) => {
+    const text = draft(code);
+    for (const words of PROMISES[code]) expect(text.split(words), words.slice(0, 60)).toHaveLength(2);
   });
 
   it.each(LOCALES.map(({ code }) => [code]))("%s: the same paragraphs in section 5 as English, and Amazon named as in English", (code) => {

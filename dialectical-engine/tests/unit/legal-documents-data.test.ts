@@ -285,10 +285,10 @@ describe("legal documents — generated data", () => {
       const ceiling = /keep it for (up to 30 days), (up to 2 years if their safety checks flag a request as misuse), and longer only when the law requires it, and may (keep the results of those safety checks up to 7 years)/u.exec(support);
       expect(ceiling, "the ceiling's three cases").not.toBeNull();
       const [asARule, misuse, results] = ceiling!.slice(1).map((words) => days(words)[0]!) as [number, number, number];
-      /** The sentences of a retention text whose period is longer than the Policy says for that case. */
-      const beyond = (retention: string): string[] => retention.split(/(?<=\.)\s+/u).filter((sentence) => {
-        const most = /results of those safety checks/iu.test(sentence) ? results : /flag/iu.test(sentence) ? misuse : asARule;
-        return days(sentence).some((period) => period > most);
+      /** The parts of a retention text, cut at each comma, whose period is longer than the Policy says for that case. */
+      const beyond = (retention: string): string[] => retention.split(/(?<=[.,;])\s+/u).filter((part) => {
+        const most = /results of those safety checks/iu.test(part) ? results : /flag/iu.test(part) ? misuse : asARule;
+        return days(part).some((period) => period > most);
       });
       const listed = providerRegister(null).filter((entry) => entry.key !== PERPLEXITY_PROVIDER.key);
       expect(listed.length).toBeGreaterThanOrEqual(3);
@@ -298,7 +298,10 @@ describe("legal documents — generated data", () => {
         if (days(retention).length === 0) expect(retention, `${entry.key}: no period, so nothing is stored`).toMatch(/^Not stored\./u);
         else expect(entry.zeroRetention, `${entry.key}: a period, so not zero retention`).toBe("no");
       }
-      // The control: a provider that keeps texts for longer, which the site does not use, would not fit.
+      expect(listed.some((entry) => days(legal[entry.retentionKey] ?? "").length === 0), "\"some keep nothing\" is true of a listed provider").toBe(true);
+      // The controls: a provider that keeps texts for longer, which the site does not use, would not fit; nor would a longer
+      // ordinary period that shares its sentence with a flagged one.
+      expect(beyond("Deleted within 60 days, kept up to 2 years if a check flags a request.")).toEqual(["Deleted within 60 days,"]);
       expect(beyond(legal[GOOGLE_PREVIEW_PROVIDER.retentionKey]!)).not.toEqual([]);
       expect(support.includes("because zero data retention is not active at every provider we use")).toBe(listed.some((entry) => entry.zeroRetention === "no"));
       for (const text of [...allTexts(PRIVACY_POLICY), ...allTexts(TERMS_OF_SERVICE)]) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as pages from "../../apps/ui/lib/legal/pages.js";
-import { legalText, WORD_FOR_WORD, type LegalKind } from "../support/legalText.js";
+import { LOCALES } from "../../apps/ui/lib/i18n/locales.js";
+import { legalText, type LegalKind } from "../support/legalText.js";
 
 /**
  * The Privacy Policy and the Terms name no AI company and no AI model: they speak of "the AI providers in our Register" and
@@ -21,29 +22,63 @@ const NAMED_FOR_ANOTHER_JOB: ReadonlySet<string> = new Set([
 const plain = (name: string): string => name.replace(/ \(.*\)$/u, "").replace(/,? (Inc\.|LLC|Ltd|Limited)$/u, "").replace(/ Ireland$/u, "");
 const companyNames = ROWS.filter((row) => !NAMED_FOR_ANOTHER_JOB.has(row.entity))
   .flatMap((row) => [plain(String(row.provider ?? row.entity)), plain(row.entity)]);
-/** A model's family name and, in brackets, its maker: "GLM-5.3-Flash (Z.AI)" gives GLM and Z.AI. */
-const modelNames = ROWS.flatMap((row) => row.models.split(", ")).filter((model) => model !== "")
-  .flatMap((model) => [/^\p{L}+/u.exec(model)![0], ...[...model.matchAll(/\(([^)]+)\)/gu)].map((match) => match[1]!)]);
-const NAMES: readonly string[] = [...new Set([...companyNames, ...modelNames])];
+/** Words of a model's name that are no name of their own: "Pro" is also one of our plans. */
+const VARIANTS: ReadonlySet<string> = new Set(["Flash", "Pro"]);
+/** The names in a model's name and, in brackets, its maker: "GPT-6 Luna (OpenAI)" gives GPT, Luna and OpenAI. */
+const modelNames = ROWS.flatMap((row) => row.models.split(", ")).flatMap((model) => [
+  ...(model.replace(/\(.*\)/u, "").match(/\p{Lu}\p{L}{2,}/gu) ?? []).filter((word) => !VARIANTS.has(word)),
+  ...[...model.matchAll(/\(([^)]+)\)/gu)].map((match) => match[1]!)
+]);
+const NAMES: readonly string[] = [...new Set([...companyNames, ...modelNames, "ChatGPT"])];
 
-/** The names a text carries, as words of their own, in any mix of capitals. */
-const namesIn = (text: string): string[] => NAMES.filter((name) =>
-  new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(text));
+/**
+ * Names that are also ordinary words in some of the 35 languages, written with a small letter there ("mimo" means "outside"
+ * in Czech and Slovak, "luna" is a month or the moon): only the Register's own spelling counts. Every other name counts in
+ * any mix of capitals.
+ */
+const ALSO_A_WORD: ReadonlySet<string> = new Set(["MiMo", "Luna", "Perplexity", "Gemini", "Haiku", "Claude"]);
+/** The languages in which a sentence or a table's cell can open with the ordinary word "Luna". */
+const LUNA_OPENS_A_SENTENCE: ReadonlySet<string> = new Set(["ro", "es", "it"]);
+const opensASentence = (before: string): boolean => /(?:^|[.!?:;|\n])[\s*„“"«(–—-]*$/u.test(before);
+
+/**
+ * The names a text carries. A name starts where no Latin letter or digit stands before it, since a word of another script
+ * can touch it, and may be followed by an ending ("Anthropicin", "OpenAI의").
+ */
+const namesIn = (text: string, code: string): string[] => NAMES.filter((name) =>
+  [...text.matchAll(new RegExp(`(?<![\\p{Script=Latin}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`, ALSO_A_WORD.has(name) ? "gu" : "giu"))]
+    .some((match) => !(name === "Luna" && LUNA_OPENS_A_SENTENCE.has(code) && opensASentence(text.slice(0, match.index)))));
 
 const KINDS: readonly LegalKind[] = ["PRIVACY", "TERMS"];
-/** The languages whose texts are held to it. */
-const LANGUAGES: readonly string[] = WORD_FOR_WORD;
 
 describe("the Privacy Policy and the Terms name no AI company and no AI model", () => {
   it("the names come from the Register: the AI companies, the web search company, the models and their makers", () => {
-    expect(NAMES).toEqual(expect.arrayContaining(["Anthropic", "DeepInfra", "Deep Infra", "OpenAI", "NanoGPT", "Perplexity", "Claude", "GPT", "GLM", "DeepSeek", "MiMo", "Z.AI"]));
+    expect(NAMES).toEqual(expect.arrayContaining(["Anthropic", "DeepInfra", "Deep Infra", "OpenAI", "NanoGPT", "Perplexity",
+      "Claude", "Haiku", "GPT", "Luna", "ChatGPT", "GLM", "DeepSeek", "MiMo", "Z.AI", "Gemini", "Grok", "Qwen"]));
     for (const name of NAMES) expect(name.length, name).toBeGreaterThan(2);
+    for (const word of ALSO_A_WORD) expect(NAMES, `${word} is still a name the Register uses`).toContain(word);
   });
 
-  it.each(LANGUAGES.flatMap((code) => KINDS.map((kind) => [code, kind] as const)))("%s %s", (code, kind) => {
+  it("an ordinary word that looks like a name is let through, the name is not", () => {
+    for (const [code, words] of [["cs", "údaje mimo EHP a **Mimosoudní řešení sporů**"], ["pl", "mimo że nigdy"], ["sk", "Prenosy mimo EHP"],
+      ["ro", "pe luna în curs. Luna următoare începe | **Luna** | taxa lunară"], ["es", "Por cada llamada a la IA. Luna"]] as const) {
+      expect(namesIn(words, code), words).toEqual([]);
+    }
+    for (const [code, words, name] of [["ro", "Folosim modelul Luna.", "Luna"], ["ro", "Luna. GPT-6 Luna", "GPT"], ["de", "Luna antwortet.", "Luna"],
+      ["cs", "model MiMo odpovídá", "MiMo"], ["fi", "Anthropicin malli", "Anthropic"], ["ko", "OpenAI의 모델", "OpenAI"], ["ja", "当社はPerplexityに送信", "Perplexity"],
+      ["en", "the app chatgpt", "ChatGPT"], ["en", "through nanogpt", "NanoGPT"]] as const) {
+      expect(namesIn(words, code), words).toContain(name);
+    }
+  });
+
+  it.each(LOCALES.flatMap(({ code }) => KINDS.map((kind) => [code, kind] as const)))("%s %s", (code, kind) => {
     const text = legalText(kind, code);
-    expect(namesIn(text)).toEqual([]);
-    // The control: any one of the names, put into the text, is found.
-    for (const name of NAMES) expect(namesIn(`${text}\n${name}`), name).toContain(name);
+    expect(namesIn(text, code)).toEqual([]);
+  });
+
+  // The control: any one of the names, put into any of the texts, is found.
+  it.each(LOCALES.flatMap(({ code }) => KINDS.map((kind) => [code, kind] as const)))("%s %s: a name put into the text is found", (code, kind) => {
+    const text = legalText(kind, code);
+    for (const name of NAMES) expect(namesIn(`${text} x ${name}`, code), name).toContain(name);
   });
 });

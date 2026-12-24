@@ -35,6 +35,15 @@ const REGISTER: Readonly<Record<WordForWord, string>> = {
   ro: "Acesta arată o singură dată, pentru toți furnizorii noștri de IA, ce primesc și de ce, deoarece oricare dintre ei poate îndeplini oricare dintre sarcinile de IA. Enumeră fiecare furnizor pe care îl putem utiliza: entitatea juridică și țara sa; unde efectuează prelucrarea;"
 };
 
+/** Promises that stand alone: what never goes to a provider. */
+const PROMISES: Readonly<Record<WordForWord, readonly string[]>> = {
+  en: [
+    "We never send it your email address, your account identifiers, your session records or your payment details; if you write such details yourself, they go with the rest of your text."
+  ],
+  ro: [
+    "Nu îi trimitem niciodată adresa dumneavoastră de e-mail, identificatorii contului, înregistrările sesiunilor sau datele de plată; dacă scrieți chiar dumneavoastră astfel de detalii, ele ajung la furnizor împreună cu restul textului."
+  ]
+};
 /** Annex A, the part for Japan: where the providers are, and that some may also process a text elsewhere. */
 const ELSEWHERE: Readonly<Record<WordForWord, readonly string[]>> = {
   en: ["to AI providers in the United States and the European Union (some may also process it elsewhere, as our Privacy Policy says)"],
@@ -59,6 +68,11 @@ describe("Terms of Service: the AI providers are described once, for all of them
   it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: the part for Japan says that a text may be processed elsewhere", (code) => {
     const text = draft(code);
     for (const words of ELSEWHERE[code]) expect(text.split(words), words.slice(0, 60)).toHaveLength(2);
+  });
+
+  it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: each promise that stands alone, word for word, once", (code) => {
+    const text = draft(code);
+    for (const words of PROMISES[code]) expect(text.split(words), words.slice(0, 60)).toHaveLength(2);
   });
 
   it.each(LOCALES.map(({ code }) => [code]))("%s: the same paragraphs in section 8 as English, and no Amazon", (code) => {
