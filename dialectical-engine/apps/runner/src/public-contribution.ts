@@ -6,7 +6,7 @@ import {
   encryptAttestedContentForRun, withRunContentLease, type InvestigationReportRecord, type PublicContributionRefusalReason, type PathLineEntry, type PieceSettingsVersion, type Pool, type PublicContributionRead, type PublicReportUnwritten, type UnreportedClosing, type WebSealed
 } from "@debateai/db";
 import {
-  DIG_TEXT_POINTER, PublicDigCheckReplySchema, applyDigVersion, digSubmissionOf, digVersionOf, refusedTextsOf, classifyStructuredArtifact, combineDigCheckCalls, digCheckCallKindOf, digCheckCallsOf, digPublicTextsOf,
+  DIG_TEXT_POINTER, PublicDigCheckReplySchema, applyDigVersion, comparableText, digSubmissionOf, digVersionOf, refusedTextsOf, classifyStructuredArtifact, combineDigCheckCalls, digCheckCallKindOf, digCheckCallsOf, digPublicTextsOf,
   digTextEditsOf, framedPublicDigCheck, parseStructuredArtifact, offerCheckCallsOf, proposalProblem, publicDigCheckFields, PUBLIC_DIG_CHECK_CONTRACT_ID, replyIsThisCalls, submittedVersionOf, type DigCheckCall, type DigCheckCallResult,
   type DigCheckVerdict, type DigPublicTexts, type DigSubmission, type DigVersion, type PublicDigCheckInput, type PublicDigCheckReply
 } from "@debateai/judgement";
@@ -20,7 +20,7 @@ import { PATH_REWRITE_POLICY } from "@debateai/register";
 import { notCheckedCodeOf, publicReportCallSiteKey, type StoryRoleMaker, type StoryWriteInput } from "@debateai/story";
 import type { ProviderTargetPrice } from "@debateai/budget";
 import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
-import { earlierItemsByPlace } from "./end-game-checks.js";
+import { itemsOfAVersion } from "./end-game-checks.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closeInvestigation, investigationReportSubjectOf, type InvestigationCloseSettings, type InvestigationReportContent } from "./investigation-close.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
@@ -475,19 +475,35 @@ async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: stri
       settled: typeof after.settled === "string" ? after.settled : undefined, still_open: (after.still_open ?? null) as PathRewriteContent["still_open"] | null,
       ...(after.settles === undefined ? {} : { settles: after.settles as NonNullable<PathRewriteContent["settles"]> }) });
   };
-  // The page's lists may answer nothing without failing (own-page-rows.ts): a version that touches an item waits for them too.
-  if (inItems && parent?.settles === undefined && [...held.version.texts.map((one) => one.pointer), ...held.version.remove_texts].some((pointer) => pointer.startsWith("items/"))) {
+  // The page's lists may answer nothing without failing (own-page-rows.ts): a version that touches an item, or the reason one went, waits for them too.
+  if (inItems && parent?.settles === undefined && [...held.version.texts.map((one) => one.pointer), ...held.version.remove_texts].some((pointer) => /^(?:items|not_taken)\//u.test(pointer))) {
     throw new TypedDomainError("PUBLIC_TREE_SOURCE_UNREAD", "What the path settled before the dig");
   }
   const row = content as unknown as PathRewriteContent;
-  const itemsBefore = row.settles === undefined ? undefined
-    : earlierItemsByPlace(parent?.settles?.items ?? [], row.settles, new Set((row.public_points ?? []).flatMap((path) => path.points.map((point) => point.id))));
-  const applied = applyDigVersion(content, held.version, held.edits, resultOf, itemsBefore) as unknown as PathRewriteContent;
-  for (const pointer of held.version.remove_texts) {
-    const place = /^items\/(\d{1,3})\/item$/u.exec(pointer)?.[1];
-    if (place === undefined) continue;
-    const back = itemsBefore?.(Number(place)) ?? null;
-    if (back === null || applied.settles?.items.some((one) => one.item === back.item) !== true) settings.log("PUBLIC_DIG_ITEM_GONE", { runId: digRunId, round, place: Number(place), madeByTheDig: back === null });
+  // Every text the check named on this dig so far, in whichever round: an earlier item that says one does not come back.
+  const named: Readonly<{ item: boolean; text: string }>[] = [];
+  if (row.settles !== undefined) {
+    for (const verdict of rounds.verdicts) {
+      if (verdict.verdict !== "REFUSED" || verdict.judged_update_id === null) continue;
+      for (const { pointer, text } of digPublicTextsOf(await openJudged(verdict.judged_update_id))?.texts ?? []) {
+        if (verdict.problem_pointers.includes(pointer) && comparableText(text) !== "") named.push({ item: /^items\/\d+\/item$/u.test(pointer), text: comparableText(text) });
+      }
+    }
+  }
+  const items = row.settles === undefined ? null : itemsOfAVersion({ earlier: parent?.settles?.items ?? [], row: row.settles, removed: held.version.remove_texts,
+    refused: (one) => [one.item, one.other ?? ""].map(comparableText).some((text) => named.some((refusal) => text === refusal.text || (refusal.item && text.includes(refusal.text)))),
+    digPoints: new Set((row.public_points ?? []).flatMap((path) => path.points.map((point) => point.id))) });
+  let applied = applyDigVersion(content, held.version, held.edits, resultOf, items?.before) as unknown as PathRewriteContent;
+  if (items?.takesOut === true) {
+    const whole = items.whole(applied.settles ?? { items: [], not_taken: [], nothing_settled: null });
+    if (whole.back > 0) {
+      // The marks of who changed what follow their items to where they stand now, and the result word follows the items.
+      const moved = { ...applied, settles: whole.settles, edited: digTextEditsOf(applied).map((edit) => ({ ...edit,
+        pointer: edit.pointer.replace(/^items\/(\d+)\//u, (_, at: string) => `items/${String(whole.placeOf(Number(at)))}/`) })) };
+      applied = { ...moved, ...(resultOf === undefined || (moved as { result?: unknown }).result === undefined ? {} : { result: resultOf(moved) }) } as PathRewriteContent;
+    }
+    if (whole.back + whole.left > 0) settings.log("PUBLIC_DIG_ITEMS_BACK", { runId: digRunId, round, count: whole.back, ...(whole.left === 0 ? {} : { left: whole.left }) });
+    for (const gone of whole.gone) settings.log("PUBLIC_DIG_ITEM_GONE", { runId: digRunId, round, ...gone });
   }
   const kept = new Set((digPublicTextsOf(applied)?.sources ?? []).map((source) => String(source.source.extract_id)));
   const dropped = new Set(judgedTexts.sources.map((source) => String(source.source.extract_id)).filter((id) => !kept.has(id)));

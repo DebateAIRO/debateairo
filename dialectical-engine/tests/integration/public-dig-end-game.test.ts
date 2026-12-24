@@ -221,6 +221,8 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
 type Script = { title: string; line?: string;
   /** Stage 2, Task 26c, a marked dig: the items its own rewrite gives back, and those of the level above it (as they were when not said). */
   items?: (items: readonly SentItem[], ref: string) => readonly unknown[]; levelItems?: (items: readonly SentItem[], ref: string) => readonly unknown[];
+  /** The reason a marked dig gives for leaving the butter out: its refusal of the item, first in `not_taken`. */
+  noButter?: string;
   /** The one check refuses this text, and offers the dig without it. */
   refuse?: string; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
   /** Run before each reply: what another copy of the runner does meanwhile. */
@@ -246,7 +248,11 @@ function world(script: Script) {
     if (contract.startsWith("answer-update.")) return JSON.stringify({ segments: [{ text: "An ordinary newer answer.", rests_on: [] }], moved: "The dig weighed the winter.", settled: "", still_open: null });
     if (contract === ITEMS_WRITE || contract === LEVEL_ITEMS_WRITE) {
       const { view } = JSON.parse(fittingRewrite(packet)) as { view: unknown };
-      return inTheSameWords(packet, contract === ITEMS_WRITE ? script.items : script.levelItems, { ...(contract === ITEMS_WRITE ? { view } : {}), ...(script.line === undefined ? {} : { line: script.line }) });
+      const reply = inTheSameWords(packet, contract === ITEMS_WRITE ? script.items : script.levelItems, { ...(contract === ITEMS_WRITE ? { view } : {}), ...(script.line === undefined ? {} : { line: script.line }) });
+      if (script.noButter === undefined || contract !== ITEMS_WRITE) return reply;
+      const given = JSON.parse(reply) as { items: readonly SentItem[]; not_taken: readonly Readonly<{ point: string }>[] };
+      return JSON.stringify({ ...given, items: given.items.filter((one) => !one.item.startsWith("Butter")),
+        not_taken: [{ point: given.not_taken[0]!.point, what: "Butter: 180 g", why: script.noButter, path: null }, ...given.not_taken.slice(1)] });
     }
     drafts += 1;
     return fittingRewrite(packet, { line: script.line ?? `Partly: draft ${String(drafts)} of the dough.`, ...(contract === "path-rewrite.writer.v5" ? script.result ?? {} : {}) });
@@ -735,6 +741,44 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const last = world({ title: "The last one" });
     await visitorDig(debate, last, { marked: true });
     expect(itemsGiven(last)).toEqual([[BUTTER, STEP]]);
+  }, 60_000);
+
+  it("a step the digger put in their own words, refused again and then taken out, comes back as the page had it; so does an item whose reason for going was refused", async () => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "The step", items: adds(STEP) }), { marked: true });
+    const outcomeOf = async (run: string) => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome;
+    const send = async (who: StoryEncryptedOwner, runId: string, round: number, texts: readonly Readonly<{ pointer: string; text: string }>[]) =>
+      (await asOwner(who, () => sendDigVersion({ pool: request, ownerRef: who.ownerRef, runId, hasRoom: async () => true }, { round, texts }))).kind;
+    const script: Script = { title: "Another step", refuse: "items/1/item",
+      items: (items, ref) => items.map((one) => (one.item === STEP ? { ...one, item: "Bake 45 minutes at 200 °C, says Jane Roe", rests_on: [ref] } : { ...one, rests_on: [] })) };
+    const by = world(script);
+    const { run, who } = await visitorDig(debate, by, { marked: true });
+    expect(await send(who, run, 2, [{ pointer: "items/1/item", text: "Leave it in for longer in a cooler oven, as my neighbour does" }])).toBe("ACCEPTED");
+    await sweeps(by);
+    expect(await outcomeOf(run)).toBe("REFUSED");
+    delete script.refuse;
+    expect(await send(who, run, 3, [])).toBe("ACCEPTED");
+    await sweeps(by);
+    expect(await outcomeOf(run)).toBe("ALLOWED");
+    expect(by.logged.join()).not.toContain('"madeByTheDig":true');
+    expect(by.logged.filter((line) => line.includes("PUBLIC_DIG_ITEMS_BACK"))).toEqual([JSON.stringify({ event: "PUBLIC_DIG_ITEMS_BACK", runId: run, round: 3, count: 1 })]);
+
+    const other = await published();
+    const reasoned: Script = { title: "No butter", items: adds("Yeast: 7 g"), noButter: "Jane Roe keeps none at home.", refuse: "not_taken/0/why" };
+    const without = world(reasoned);
+    const dig = await visitorDig(other, without, { marked: true });
+    expect(await outcomeOf(dig.run)).toBe("REFUSED");
+    delete reasoned.refuse;
+    expect(await send(dig.who, dig.run, 2, [])).toBe("ACCEPTED");
+    await sweeps(without);
+    expect(without.logged.filter((line) => line.includes("PUBLIC_DIG_"))).toEqual([JSON.stringify({ event: "PUBLIC_DIG_ITEMS_BACK", runId: dig.run, round: 2, count: 1 })]);
+    expect(await outcomeOf(dig.run)).toBe("ALLOWED");
+    for (const [on, items] of [[debate, [BUTTER, STEP]], [other, [BUTTER, "Yeast: 7 g"]]] as const) {
+      const next = world({ title: "The next one" });
+      await visitorDig(on, next, { marked: true });
+      expect(itemsGiven(next)).toEqual([items]);
+      expect(JSON.stringify([next.sent, await page(on)])).not.toMatch(/Jane Roe|my neighbour/u);
+    }
   }, 60_000);
 
   it("while the page's lists cannot be read, a version without an item waits, and loses nothing", async () => {

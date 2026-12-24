@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { NotebookSchema, PUBLIC_DIG_TEXT_POINTER, PathSettlesSchema, settledTextOf, type Notebook, type PathSettles, type PublicMaterial } from "@debateai/contract";
 import { DIG_TEXT_POINTER, applyDigVersion, digCheckCallsOf, digPublicTextsOf, digTextMaxChars, isRemovablePointer, offerCheckCallsOf, type DigVersion } from "@debateai/judgement";
-import { earlierItemsByPlace } from "../../apps/runner/src/end-game-checks.js";
+import { itemsOfAVersion } from "../../apps/runner/src/end-game-checks.js";
 import { resultOfRewrite } from "../../apps/runner/src/path-change.js";
 import { childStatementOf } from "../../apps/runner/src/path-rewrite-material.js";
 import { publicItemsBeforeOf, settlesMemberOf } from "../../apps/runner/src/public-end-game.js";
@@ -94,7 +94,16 @@ const ROW = Object.freeze({ ...row(), what_changed: ["The dig weighed the butter
 const version = (over: Partial<DigVersion> = {}): DigVersion => ({ texts: [], remove_texts: [], drop_sources: [], ...over });
 const versionThatRemoves = (...pointers: string[]) => version({ remove_texts: pointers });
 /** The runner's finder for a row: the earlier item that stands at a place of its items. `d1` and `d2` are the dig's points. */
-const earlier = (items: readonly Item[], judged: Readonly<{ settles: PathSettles }> = ROW) => (at: number) => earlierItemsByPlace(items, judged.settles, new Set(["d1", "d2"]))(at);
+const earlier = (items: readonly Item[], judged: Readonly<{ settles: PathSettles }> = ROW) => (at: number) => ofVersion(items, judged.settles, [`items/${String(at)}/item`]).before(at);
+const ofVersion = (items: readonly Item[], judged: PathSettles, removed: readonly string[], refused: readonly string[] = []) =>
+  itemsOfAVersion({ earlier: items, row: judged, removed, refused: (one) => refused.includes(one.item), digPoints: new Set(["d1", "d2"]) });
+/** The items as the runner leaves them once a version took texts out, and what it logs of them. */
+const after = (items: readonly Item[], judged: PathSettles, removed: readonly string[], refused: readonly string[] = []) => {
+  const found = ofVersion(items, judged, removed, refused);
+  const applied = applyDigVersion({ ...ROW, settles: judged }, versionThatRemoves(...removed), [], undefined, found.before) as { settles?: PathSettles };
+  const { settles: whole, back, left, gone } = found.whole(applied.settles ?? { items: [], not_taken: [], nothing_settled: null });
+  return { items: whole.items, not_taken: whole.not_taken, back, left, gone };
+};
 const settlesOf = (applied: Readonly<Record<string, unknown>>) => applied.settles as PathSettles;
 const runnersResultOf = (after: Readonly<Record<string, unknown>>): string => {
   const text = after.text as { line: string; summary: string; fate: "HELD_UP" };
@@ -125,6 +134,32 @@ describe("the one check reads a path's items", () => {
 });
 
 describe("the digger's version of a row in items", () => {
+  it("every item the page had stands after a text was taken out: one the digger had put in their own words, and one whose reason for going went", () => {
+    const [step, salt] = [item("Bake 30 minutes at 230 °C", { rests_on: ["old"] }), item("Salt: 8 g")];
+    const own = item("Leave it in for longer in a cooler oven", { rests_on: ["d1"] });
+    expect(after([step, salt], settles([own, salt]), ["items/0/item"])).toEqual({ items: [step, salt], not_taken: [], back: 1, left: 0, gone: [] });
+    // Nothing else is left: the items stand again, and the reasons that were not refused with them.
+    const reason = { point: "d3", what: "Use margarine", why: "It melts.", path_id: null };
+    expect(after([step], settles([own], { not_taken: [reason] }), ["items/0/item"])).toEqual({ items: [step], not_taken: [reason], back: 0, left: 0, gone: [] });
+    // Its reason refused, whichever of the two texts was named; an item whose reason stands is not put back.
+    const noStep = settles([salt], { not_taken: [{ ...reason, what: step.item }] });
+    for (const removed of ["not_taken/0/what", "not_taken/0/why"]) expect(after([step, salt], noStep, [removed])).toEqual({ items: [step, salt], not_taken: [], back: 1, left: 0, gone: [] });
+    expect(after([step, salt], settles([salt, own], { not_taken: [{ ...reason, what: step.item }] }), ["items/1/item"]))
+      .toEqual({ items: [salt], not_taken: [{ ...reason, what: step.item }], back: 0, left: 0, gone: [{ place: 1, madeByTheDig: true }] });
+    // Its own words refused: it does not come back, and is not told as the dig's.
+    expect(after([step, salt], settles([own, salt]), ["items/0/item"], [step.item])).toEqual({ items: [salt], not_taken: [], back: 0, left: 1, gone: [{ place: 0, madeByTheDig: false }] });
+    // A version that takes no item and no reason out changes nothing.
+    expect(ofVersion([step, salt], settles([own, salt]), ["items/0/other", "summary"]).takesOut).toBe(false);
+  });
+
+  it("an item put back moves the ones after it, and the runner can say where each went", () => {
+    const [flour, salt, malt] = [item("Flour: 500 g"), item("Salt: 8 g"), item("Malt: 5 g", { rests_on: ["d2"] })];
+    const judged = settles([salt, malt], { not_taken: [{ point: "d3", what: flour.item, why: "Not now.", path_id: null }] });
+    const whole = ofVersion([flour, salt], judged, ["not_taken/0/why"]).whole({ ...judged, not_taken: [] });
+    expect(whole.settles.items).toEqual([flour, salt, malt]);
+    expect([0, 1].map(whole.placeOf)).toEqual([1, 2]);
+  });
+
   it("an item taken out goes back to what it was before the dig, in its place; the one the dig made goes; nothing of the removed text stays", () => {
     const back = applyDigVersion(ROW, versionThatRemoves("items/0/item", "items/2/item"), [], undefined, earlier(before180));
     expect(settlesOf(back).items).toEqual([before180[0], AFTER.items[1]]);
@@ -167,7 +202,7 @@ describe("the digger's version of a row in items", () => {
   it("no item left: the path says nothing in items any more", () => {
     const one = { ...ROW, settles: settles([item("Malt: 5 g", { rests_on: ["d2"] })]) };
     expect(applyDigVersion(one, versionThatRemoves("items/0/item"), [])).not.toHaveProperty("settles");
-    expect(applyDigVersion(one, versionThatRemoves("items/0/item"), [], undefined, earlier(before180, one))).not.toHaveProperty("settles");
+    expect(applyDigVersion(one, versionThatRemoves("items/0/item"), [], undefined, earlier([], one))).not.toHaveProperty("settles");
   });
 
   it("the result word follows the items: a row whose only change was the item taken out moved nothing", () => {
