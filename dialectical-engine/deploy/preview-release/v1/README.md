@@ -5212,6 +5212,8 @@ The points, each to be done first:
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
+  - what happened to a question or its paths on the ask page: `v4.ask.changedWhileChecking`, `v4.read.pathsAgainNone`,
+    `v4.read.ownPathsSame`, `v4.read.answersFull`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 
   Translated, but older than their English: these lines still say "at the top" in the other 33 languages, and what they point
