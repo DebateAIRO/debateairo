@@ -25,7 +25,7 @@ import { joinedCount } from "./publicPage.js";
 import { sameCompanyDigsOf } from "./sameCompanyDig.js";
 import { pathSuggestionsFailed, pathSuggestionsOf } from "./suggestions.js";
 import {
-  answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOf, servedRewriteCounts, servedRewriteWords,
+  answerOneCompanyMap, answerUncheckedMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOf, servedRewriteCounts, servedRewriteWords,
   type PointCounts
 } from "./trust.js";
 import type {
@@ -711,9 +711,10 @@ export function buildV4Map(input: Readonly<{
     ...(answer.open_now === undefined ? {} : { openNow: answer.open_now }),
     ...(cardResults === null ? {} : { cardResults })
   };
-  if (input.oneCompany === true) return oneCompanyMap(built);
   // A debate of several companies whose main answer as it stands one company's AIs rewrote: that answer is capped and says so.
-  return mainAnswerOneCompany(answer.main_answer?.current) ? answerOneCompanyMap(built) : built;
+  const shown = input.oneCompany === true ? oneCompanyMap(built) : mainAnswerOneCompany(answer.main_answer?.current) ? answerOneCompanyMap(built) : built;
+  // An answer no AI could check, on one company or several: nothing says how sure it is.
+  return answer.end_game?.unchecked === true ? answerUncheckedMap(shown) : shown;
 }
 
 /** What each path of a debate whose answer is the thing asked for decides, and what it settled, one item to a line. */

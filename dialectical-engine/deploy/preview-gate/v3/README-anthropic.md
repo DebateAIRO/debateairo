@@ -161,7 +161,7 @@ cache reads.
   price that question can have, plus the longest answer allowed), records it as
   `settled_reserved_max`, counts it in today's spend, pot and call count, and keeps working. That
   call alone fails with `PROVIDER_CHARGE_BOOKED_MAX`. `status` shows `today_booked_max` and
-  `today_booked_max_usd`, and the halt watcher emails the owner each time that number goes up
+  `today_booked_max_usd`, and the halt watcher emails the owner when that number went up, at most once an hour
   (recorded first in `/var/lib/debateai-preview-anthropic-halt-watch/announced-booked.json`). An
   answer that comes back is judged as before, with one change (owner answer M3, ruling R1 of
   2026-10-16): a server error (500 to 599) that is no message and carries no billing field, no
@@ -748,7 +748,7 @@ command above. `status` shows the website's re-opens as `today_web_reopens` and 
 
 **The halt watcher.** Every minute it asks this gate for `status` (read-only). Once per halt it
 queues one email to the owner with the reason code and this gate's own re-open command. It also
-emails once a day about many unbilled refusals, and once each time `today_booked_max` goes up (a
+emails once a day about many unbilled refusals, and at most once an hour when `today_booked_max` went up (a
 call booked at its maximum; nothing to re-open).
 
 **Installing the slow-answer change (2026-10-12).** As in README.md "Slow answers (2026-10-12):

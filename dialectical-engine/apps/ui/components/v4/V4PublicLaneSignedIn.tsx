@@ -221,14 +221,13 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     const send = async (dig: PendingDig): Promise<DigUndoResult> => {
       // Whose dig this is, read before anything is waited for: the person on the page may be another one by the time it has started.
       const sentIn = publicDigRound();
-      // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
+      // The sign-in this dig needs was asked for and declined after its press (for another dig, or for its own joined words): it is not
+      // asked for twice.
       if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return declined();
       let ask: Pick<typeof sent, "questionLine" | "startPaths"> = sent;
       if (linked !== undefined) {
-        const words = await linked.words();
-        // The joined words may have asked for the sign-in, and got no for an answer.
-        if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return declined();
-        const named = linkedAsk(linked.cards, words);
+        // Here already: the dig waited for them before it was sent (`before`).
+        const named = linkedAsk(linked.cards, await linked.words());
         if (named === null) return refusedWith(t(catalog, "v4.dig.failed"), typedAway());
         ask = named;
       }

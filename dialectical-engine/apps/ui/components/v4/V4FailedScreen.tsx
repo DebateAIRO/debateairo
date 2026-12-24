@@ -9,6 +9,7 @@ import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
 import { continueCounts, continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, quotaUntouched, stoppedKeptKey, takenBackKey } from "@/lib/v4/failedRun";
+import { partSettledKey } from "@/lib/v4/oneCompany";
 import { takenBack } from "@/lib/v4/takenBack";
 import type { V4Path } from "@/lib/v4/types";
 import { AiNotice } from "@/components/AiNotice";
@@ -89,7 +90,7 @@ function V4FailedPaths(props: Readonly<{ paths: readonly V4Path[]; catalog: Mess
                 : <V4PathDecides decides={decides} theirs={branchIsTheirs(branch)} catalog={catalog} />}
               {decides === undefined || decides.settled.length === 0 ? null : (
                 <div className="sm stack g4 m4PathSettled">
-                  <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
+                  <p className="b">{t(catalog, partSettledKey(path))}</p>
                   <V4PathSettledList decides={decides} />
                 </div>
               )}

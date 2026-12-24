@@ -8,7 +8,7 @@ import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { publicDebateLevel } from "@/lib/v4/debateLevel";
 import { cardLabel } from "@/lib/v4/mapLooks";
 import { findOpenQuestion } from "@/lib/v4/mapModel";
-import { pointBasisKey, pointReasonsKey, SAME_COMPANY_MARK_KEY, whyOpenKey } from "@/lib/v4/oneCompany";
+import { partSettledKey, pointBasisKey, pointReasonsKey, SAME_COMPANY_MARK_KEY, whyOpenKey } from "@/lib/v4/oneCompany";
 import { pathSureOf, pointPointer, type PublicSub } from "@/lib/v4/publicMap";
 import { publicCardPathOf, publicCardView, publicPointView, publicStillOpenView, type PublicPathView } from "@/lib/v4/publicPage";
 import { pointWasChecked, type PointCounts } from "@/lib/v4/trust";
@@ -422,7 +422,7 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
         </Section>
       )}
       {path.decides === undefined || path.decides.settled.length === 0 ? null : (
-        <Section title={t(catalog, "v4.paths.partSettled")}><V4PathSettledList decides={{ ...path.decides, lang: storyLocale }} /></Section>
+        <Section title={t(catalog, partSettledKey(path))}><V4PathSettledList decides={{ ...path.decides, lang: storyLocale }} /></Section>
       )}
       {found}
       {path.open.length > 0 ? (

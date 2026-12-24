@@ -973,6 +973,7 @@ apps/ui/components/v4/V4MonthPause.tsx
 apps/ui/components/v4/V4NotStarted.tsx
 apps/ui/components/v4/V4OneCompanyNotice.tsx
 apps/ui/components/v4/V4Outline.tsx
+apps/ui/components/v4/V4OwnDebateSession.tsx
 apps/ui/components/v4/V4OwnPageSession.tsx
 apps/ui/components/v4/V4PageChangedLine.tsx
 apps/ui/components/v4/V4PaidPlanBand.tsx
@@ -1441,6 +1442,7 @@ apps/ui/lib/v4/useLiveChanges.ts
 apps/ui/lib/v4/useMapKeys.ts
 apps/ui/lib/v4/useOncePersonActs.ts
 apps/ui/lib/v4/useOpenSide.ts
+apps/ui/lib/v4/useOwnDebateNews.ts
 apps/ui/lib/v4/useOwnListNews.ts
 apps/ui/lib/v4/useOwnSavedList.ts
 apps/ui/lib/v4/usePageSession.ts

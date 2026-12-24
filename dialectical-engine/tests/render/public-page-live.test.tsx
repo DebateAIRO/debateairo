@@ -1782,6 +1782,12 @@ describe("linked cards under the question, while the page stays open", () => {
     await see("visible");
     expect(host.querySelectorAll("[data-pick-box]").length).toBeGreaterThan(2);
     expect([picked(), host.querySelector("[data-pick-group]")]).toEqual([0, null]);
+    // The same two linked again: nothing an AI wrote before the sign-out stands in their boxes.
+    await click(host.querySelector('[data-pick-box="o:0"]'));
+    await click(host.querySelector('[data-pick-row="o:0"] [data-pick-act="link"]'));
+    await click(host.querySelector('[data-pick-target="o:1"]'));
+    expect(picked()).toBe(2);
+    expect(onScreen()).not.toContain(JOINED.title);
   });
 
   it("the debate leaves its page: of the joined words only the part the person typed is kept", async () => {

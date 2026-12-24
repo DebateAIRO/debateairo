@@ -19,7 +19,7 @@ import { pauseOfDig } from "@/lib/v4/monthPause";
 import { draftTarget, isPointDigTarget, mainQuestionTarget, type PickRefusal } from "@/lib/v4/suggestions";
 import type { V4PointAngleChoice } from "@/lib/v4/usePointAngles";
 import { levelHref } from "@/lib/v4/storage";
-import { pointBasisKey, pointReasonsKey, SAME_COMPANY_MARK_KEY, whyOpenKey } from "@/lib/v4/oneCompany";
+import { partSettledKey, pointBasisKey, pointReasonsKey, SAME_COMPANY_MARK_KEY, whyOpenKey } from "@/lib/v4/oneCompany";
 import { countTrust, pointWasChecked } from "@/lib/v4/trust";
 import {
   DIG_MODES,
@@ -1136,7 +1136,7 @@ function askedTitle(path: V4Path, panel: PanelProps): ReactNode {
  * Task 61: what a chosen path is, said first and the same during the wait and after (nothing moves when it fills in): what it
  * asks, what it brings together (every viewpoint the AIs suggested, the chips wrap), and the person's own words (theirs).
  */
-function BranchAbout(props: Readonly<{ branch: V4Branch; catalog: MessageCatalog }>) {
+function BranchAbout(props: Readonly<{ path: V4Path; branch: V4Branch; catalog: MessageCatalog }>) {
   const { branch, catalog } = props;
   const theirs = branchIsTheirs(branch);
   const suggested = branch.viewpoints.filter((viewpoint) => !viewpoint.own);
@@ -1148,7 +1148,7 @@ function BranchAbout(props: Readonly<{ branch: V4Branch; catalog: MessageCatalog
         <p className="m4PanelText" data-ai-generated={theirs ? undefined : "true"} {...textLangOf(branch.decides?.lang)}>{branch.question}</p>
       </Section>
       {branch.decides === undefined || branch.decides.settled.length === 0 ? null : (
-        <Section title={t(catalog, "v4.paths.partSettled")}>
+        <Section title={t(catalog, partSettledKey(props.path))}>
           <V4PathSettledList decides={branch.decides} />
         </Section>
       )}
@@ -1257,7 +1257,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
   const calls = useRunCalls(branch === undefined ? null : panel.map.runId, !run);
   return (
     <>
-      {branch === undefined ? null : <BranchAbout branch={branch} catalog={panel.catalog} />}
+      {branch === undefined ? null : <BranchAbout path={path} branch={branch} catalog={panel.catalog} />}
       {branch === undefined ? (
         <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAnswer m4Hard">
           <AnswerSoFar line={more ? line : null} catalog={panel.catalog} />

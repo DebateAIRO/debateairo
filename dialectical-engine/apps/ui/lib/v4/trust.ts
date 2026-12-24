@@ -158,6 +158,14 @@ export function answerOneCompanyMap(map: V4Map): V4Map {
   return { ...map, ...(map.mainTrust === undefined ? {} : { mainTrust: oneCompanyWord(map.mainTrust) }), answerOneCompany: true };
 }
 
+/**
+ * A map whose main answer no AI could check: no word of the answer (its paths' words speak for the paths), no sentence of how sure it is, and
+ * nothing that says it holds. The paths and points keep their words, set by who checked them.
+ */
+export function answerUncheckedMap(map: V4Map): V4Map {
+  return { ...map, confidence: null, ...(map.mainTrust === undefined ? {} : { mainTrust: null }), answerOneCompany: true, answerUnchecked: true };
+}
+
 /** Whether an AI checked this point, of whichever company: it has a word, or the grey mark. */
 export function pointWasChecked(point: Pick<V4Point, "trust" | "mark">): boolean {
   return point.trust !== null || point.mark !== undefined;
@@ -169,12 +177,28 @@ export function oneCompanyLabel<T extends string | null>(label: T): T | "CONTEST
 }
 
 /**
+ * Only the same company's AIs checked the answer a map stands for: the debate's (`oneCompany`), or a dig's that rewrote it (`answerOneCompany`).
+ * Not one no AI could check: that is said of it instead.
+ */
+export function sameCompanyAnswer(map: Readonly<Pick<V4Map, "answerOneCompany" | "answerUnchecked">>, oneCompany: boolean): boolean {
+  return oneCompany || (map.answerOneCompany === true && map.answerUnchecked !== true);
+}
+
+/**
+ * The label of an answer as its pages and its PDF say it: "Close call" in place of "Clear answer" for one no AI could check (its end game's
+ * `unchecked`), since the label is worked out from the paths before the answer is written.
+ */
+export function labelOfAnswer<T extends string | null>(answer: Readonly<{ end_game?: Readonly<{ unchecked?: true | undefined }> | undefined }>, label: T): T | "CONTESTED" {
+  return answer.end_game?.unchecked === true ? oneCompanyLabel(label) : label;
+}
+
+/**
  * A public list row's label: "Close call" in place of "Clear answer" when the answer its page shows now was rewritten by a dig of one
- * company (the row's `main_answer_one_company`); else the label as stored. A one-company debate's own label already comes derived that
+ * company (the row's `main_answer_one_company`), or no AI could check it (`answer_unchecked`); else the label as stored. A one-company debate's own label already comes derived that
  * way from the runner. Only for rows: a page that shows the first answer (the classic pages) keeps that answer's own label.
  */
-export function rowLabelOf<T extends string | null>(row: Readonly<{ main_answer_one_company?: true | undefined }>, label: T): T | "CONTESTED" {
-  return row.main_answer_one_company === true ? oneCompanyLabel(label) : label;
+export function rowLabelOf<T extends string | null>(row: Readonly<{ main_answer_one_company?: true | undefined; answer_unchecked?: true | undefined }>, label: T): T | "CONTESTED" {
+  return row.main_answer_one_company === true || row.answer_unchecked === true ? oneCompanyLabel(label) : label;
 }
 
 /** Every trust word a map shows: its points', its paths' and its answer's. */

@@ -24,8 +24,13 @@ export function companyStateOf(oneCompany: boolean | undefined): CompanyState {
   return oneCompany === true ? "ONE" : "SEVERAL";
 }
 
-/** Where such a line stands: the top of a running or a finished debate, over a report's words, the report's PDF, beside the answer's word. */
-export type CompanyLinePlace = "HEAD_RUNNING" | "HEAD_DONE" | "REPORT_WORDS" | "PDF" | "ANSWER";
+/**
+ * Where such a line stands: the top of a running or a finished debate, over a report's words, the report's PDF, beside the answer's word,
+ * over the thing the person asked for (whose settled lines carry no mark of their own) and the mark of a point that thing leaves out, on the
+ * pages and in the PDF.
+ */
+export type CompanyLinePlace = "HEAD_RUNNING" | "HEAD_DONE" | "REPORT_WORDS" | "PDF" | "ANSWER" | "WHOLE_ANSWER" | "LEFT_OUT" | "PDF_WHOLE_ANSWER"
+  | "PDF_LEFT_OUT";
 
 const COMPANY_LINES: Readonly<Record<Exclude<CompanyState, "SEVERAL">, Readonly<Record<CompanyLinePlace, string>>>> = {
   ONE: {
@@ -33,13 +38,40 @@ const COMPANY_LINES: Readonly<Record<Exclude<CompanyState, "SEVERAL">, Readonly<
     HEAD_DONE: "v4.oneCompany.head.done",
     REPORT_WORDS: "v4.report.checkedOneCompany",
     PDF: "public.report.investigation.oneCompany",
-    ANSWER: "v4.oneCompany.trust"
+    ANSWER: "v4.oneCompany.trust",
+    WHOLE_ANSWER: "v4.oneCompany.answerOnlyChecked",
+    LEFT_OUT: "v4.oneCompany.agreedLeftOut",
+    PDF_WHOLE_ANSWER: "public.report.investigation.oneCompanyAnswer",
+    PDF_LEFT_OUT: "public.report.investigation.oneCompanyLeftOut"
   }
 };
 
 /** The one line of a place that says which companies' AIs took part (PDF: a key of the public catalogue); null: nothing to say there. */
 export function companyLineKey(state: CompanyState, place: CompanyLinePlace): string | null {
   return state === "SEVERAL" ? null : COMPANY_LINES[state][place];
+}
+
+/**
+ * What a one-company debate no AI could check says in place of its head's line, on its finished pages and its report's cover (HEAD_DONE) and in
+ * the report's PDF (PDF, a key of the public catalogue): only who took part. The other line also says that an AI of the company checked it, and
+ * here none could.
+ */
+const UNCHECKED_HEAD: Readonly<Record<"HEAD_DONE" | "PDF", string>> = {
+  HEAD_DONE: "v4.oneCompany.head.unchecked",
+  PDF: "public.report.investigation.oneCompanyUnchecked"
+};
+
+/** A finished debate's one-company line at its head or in the PDF; `unchecked`: no AI could check its answer. */
+export function companyHeadKey(state: CompanyState, place: "HEAD_DONE" | "PDF", unchecked: boolean): string | null {
+  return unchecked && state !== "SEVERAL" ? UNCHECKED_HEAD[place] : companyLineKey(state, place);
+}
+
+/**
+ * What a running debate says while its answer is being checked: other AIs check it, or, in a debate of one company, only that it is checked
+ * once more. Who checks there is not said: no read knows it while the check runs, since another company's AI may be back, or gone again.
+ */
+export function checkingAnswerKey(run: Readonly<{ one_company?: true | undefined }>): string {
+  return run.one_company === true ? "v4.oneCompany.checking.onceMore" : "v4.paths.checkingEndGame";
 }
 
 /** The grey mark's words, on every surface that shows a point. */
@@ -74,6 +106,19 @@ export function stillArguedMeaningKey(points: readonly Pick<V4Point, "trust" | "
 /** Who checked a point, as far as the point itself says it. */
 type CheckedPoint = Readonly<{ trust: V4Point["trust"]; basis?: V4Point["basis"]; mark?: V4Point["mark"]; sameCompany?: true }>;
 
+const sameCompanyChecked = (point: CheckedPoint): boolean => point.sameCompany === true || point.mark !== undefined;
+/** A sure word is only ever another company's check; "Still argued" is one when the point says what it rests on. "Didn't hold" is no check. */
+const otherCompanyChecked = (point: CheckedPoint): boolean => !sameCompanyChecked(point) && (point.trust === "SURE" || point.trust === "SURE_FOR_CASE"
+  || (point.trust === "STILL_ARGUED" && point.basis !== undefined && point.basis !== null));
+
+/**
+ * Over what a path settled: "settled" is said of what AIs of different companies agreed on. On a one-company debate's path, and as long as no
+ * other company's AI checked a point of it, that its AIs agreed.
+ */
+export function partSettledKey(path: Readonly<{ oneCompany?: true | undefined; points: readonly CheckedPoint[] }>): string {
+  return path.oneCompany === true && !path.points.some(otherCompanyChecked) ? "v4.oneCompany.partAgreed" : "v4.paths.partSettled";
+}
+
 /**
  * Over the report's words, who checked the points it stands on: every point a second AI (another company's) checked, unless a point says
  * otherwise. In a debate one company wrote, the same company's AI alone, or, once one point was checked by another company's, both. In a
@@ -81,12 +126,8 @@ type CheckedPoint = Readonly<{ trust: V4Point["trust"]; basis?: V4Point["basis"]
  * not check each point there.
  */
 export function reportCheckedKey(points: readonly CheckedPoint[], oneCompany: boolean): string {
-  const same = (point: CheckedPoint): boolean => point.sameCompany === true || point.mark !== undefined;
-  // A sure word is only ever another company's check; "Still argued" is one when the point says what it rests on. "Didn't hold" is no check.
-  const other = (point: CheckedPoint): boolean => !same(point) && (point.trust === "SURE" || point.trust === "SURE_FOR_CASE"
-    || (point.trust === "STILL_ARGUED" && point.basis !== undefined && point.basis !== null));
-  if (oneCompany) return points.some(other) ? "v4.report.checkedMixed" : companyLineKey("ONE", "REPORT_WORDS")!;
-  return points.some(same) ? "v4.report.checkedSomeSameCompany" : "v4.report.checkedSecondAi";
+  if (oneCompany) return points.some(otherCompanyChecked) ? "v4.report.checkedMixed" : companyLineKey("ONE", "REPORT_WORDS")!;
+  return points.some(sameCompanyChecked) ? "v4.report.checkedSomeSameCompany" : "v4.report.checkedSecondAi";
 }
 
 /** Over a point's reasons: whose they are. */

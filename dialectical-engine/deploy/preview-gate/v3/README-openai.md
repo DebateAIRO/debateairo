@@ -586,7 +586,7 @@ owner with the reason code and this gate's own re-open command; for `provider_ke
 key in first. It also e-mails once a day when the day's unbilled refusals reach `--unbilled-alert-at 20` (in
 `debateai-preview-openai-halt-watch.service`; lower than the other gates' 100, because a month without credit gives
 only about six tries an hour), saying that the month's credit may be used up or a spend limit reached and where to
-look, and once each time `today_booked_max` goes up.
+look, and at most once an hour when `today_booked_max` went up.
 
 **Emergency off.** Level 1 is instant (no new paid call starts; re-open with `activate`). Level 2 stops the service (up
 to about 22 minutes, while calls in flight finish). Level 1 can be undone from the Team page on a gate whose GO names

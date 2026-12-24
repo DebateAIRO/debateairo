@@ -70,14 +70,14 @@ export const NEVER_DRAWN = Object.freeze({ kind: "NOT_DRAWN", again: false } as 
  * What a failed read says of the debate, by the code in the server's own answer: gone, or null when it says nothing of it. The status alone is
  * no word of the server: a proxy or a route that is not there answers 404 too, without the code.
  */
-function goneByRead(failure: unknown, notThere: readonly string[]): DebateGone | null {
+export function goneByRead(failure: unknown, notThere: readonly string[]): DebateGone | null {
   if (!(failure instanceof ContractHttpError)) return null;
   if (failure.serverCode === "DEBATE_UNDER_REVIEW") return "UNDER_REVIEW";
   return failure.status === 404 && failure.serverCode !== null && notThere.includes(failure.serverCode) ? "NOT_PUBLIC" : null;
 }
 /** The codes with which each page's own read says "not there for you" (apps/api/src/index.ts); the map's also when the debate is deleted. */
 const PUBLIC_READ_GONE = ["DEBATE_NOT_FOUND"] as const;
-const OWN_MAP_READ_GONE = ["DEBATE_NOT_FOUND", "RUN_NOT_FOUND"] as const;
+export const OWN_MAP_READ_GONE = ["DEBATE_NOT_FOUND", "RUN_NOT_FOUND"] as const;
 
 /**
  * For a page that reads its public debate (GET /v1/public/debates/{id}) beside its ReadPageAgain: the change to hand to that function when
@@ -89,7 +89,7 @@ export function goneChangeOf(failure: unknown): DigPageChange | null {
 }
 
 /** What a failed read answers when the debate is not said to be gone. */
-function notDrawn(failure: unknown): PageRedraw {
+export function notDrawn(failure: unknown): PageRedraw {
   return failure instanceof ContractHttpError && (failure.status === 401 || failure.serverCode === "COOKIE_SESSION_REQUIRED") ? NEVER_DRAWN : NOT_DRAWN;
 }
 
@@ -125,8 +125,11 @@ export function writingOutside(own: Element | null): boolean {
     && (field.value.trim() !== "" || field === document.activeElement));
 }
 
-/** Draws at once, or holds the drawing until nobody is writing. A newer version takes the place of the one held. */
-function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Element | null) => PageRedraw; letGo: () => void }> {
+/** Whether a dialog is open; it belongs to the debate as it was when it opened. */
+export const dialogOpen = (): boolean => document.querySelector(DIALOGS) !== null;
+
+/** Draws at once, or holds the drawing until nobody is writing (`busy`). A newer version takes the place of the one held. `busy`: one function, always the same. */
+export function useHeldDraw(busy: (own: Element | null) => boolean = writingOutside): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Element | null) => PageRedraw; letGo: () => void }> {
   const held = useRef<Readonly<{ stop: () => void; showNow: () => void }> | null>(null);
   const letGo = useCallback((): void => {
     held.current?.stop();
@@ -135,14 +138,14 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
   useEffect(() => letGo, [letGo]);
   const drawOrHold = useCallback((draw: () => PageRedraw, own: Element | null): PageRedraw => {
     letGo();
-    if (!writingOutside(own)) return draw();
+    if (!busy(own)) return draw();
     let timer: ReturnType<typeof setTimeout> | null = null;
     // The refused box counts from here on: it has said its reason already, and its words would go with the page it stands on.
     const look = (): void => {
       if (timer !== null) return;
       timer = setTimeout(() => {
         timer = null;
-        if (held.current === entry && !writingOutside(null)) entry.showNow();
+        if (held.current === entry && !busy(null)) entry.showNow();
       }, 0);
     };
     const closed = new MutationObserver(look);
@@ -162,12 +165,12 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
     document.addEventListener("focusout", look);
     document.addEventListener("selectionchange", look);
     return { kind: "HELD", showNow: () => held.current?.showNow() };
-  }, [letGo]);
+  }, [busy, letGo]);
   return { drawOrHold, letGo };
 }
 
 /** The order of a page's reads: each takes a number when it begins, and the newest one that was used stands with its answer. */
-function useReadOrder(): Readonly<{ begin: () => number; newer: (at: number) => PageRedraw | null; stand: (at: number, answer: PageRedraw) => PageRedraw }> {
+export function useReadOrder(): Readonly<{ begin: () => number; newer: (at: number) => PageRedraw | null; stand: (at: number, answer: PageRedraw) => PageRedraw }> {
   const order = useRef<{ begun: number; stands: number; answer: PageRedraw }>({ begun: 0, stands: 0, answer: NOT_DRAWN });
   return useMemo(() => ({
     begin: () => (order.current.begun += 1),
