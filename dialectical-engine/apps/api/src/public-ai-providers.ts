@@ -1,5 +1,4 @@
 import { providerCompaniesOfTargets, type ProviderDiscoveryTarget } from "@debateai/providers";
-import type { CheckBackupAi } from "./publication-check/gate-transport.js";
 
 /** The support chat's target as a target of the debates': only the address and the model decide the company, so its maker is not asked for. */
 const supportTarget = ({ providerRef, baseUrl, model }: Pick<ProviderDiscoveryTarget, "providerRef" | "baseUrl" | "model">): ProviderDiscoveryTarget =>
@@ -19,7 +18,7 @@ const supportTarget = ({ providerRef, baseUrl, model }: Pick<ProviderDiscoveryTa
 export function aiCompaniesOfSite(site: Readonly<{
   declared: readonly ProviderDiscoveryTarget[];
   support: Pick<ProviderDiscoveryTarget, "providerRef" | "baseUrl" | "model"> | undefined;
-  gate: Readonly<{ company: string; backups: readonly CheckBackupAi[] }> | null;
+  gate: Readonly<{ company: string; backups: readonly Readonly<{ provider: string }>[] }> | null;
 }>): readonly string[] {
   return Object.freeze([...new Set([
     ...providerCompaniesOfTargets([...site.declared, ...(site.support === undefined ? [] : [supportTarget(site.support)])]),
