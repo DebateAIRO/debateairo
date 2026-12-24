@@ -2,10 +2,10 @@
 stand-in company on this machine instead of the real one. Offline: made-up key, caps and GO, a temporary folder.
 
   served_gate_worker.py make <ops folder> <calls a day>           a new gate, open: prints {"root", "private", "go", "socket"}
-  served_gate_worker.py serve <ops folder> <that JSON> <port> <s>  the gate's own server until SIGTERM; its vendor is 127.0.0.1:<port>
+  served_gate_worker.py serve <ops folder> <that JSON> <port> <s> <c>  the gate's own server until SIGTERM; its vendor is 127.0.0.1:<port>
 
 The waits are short so a test takes seconds: a trial call after GAPS, one second for its answer, and at four failures in a row the
-gate's own call <s> seconds later (a test of the callers alone makes that long). Everything else is the program's.
+gate's own call <s> seconds later (a test of the callers alone makes that long); at one to three, <c> seconds. Everything else is the program's.
 """
 import functools
 import http.client
@@ -58,7 +58,7 @@ else:
     paths = json.loads(sys.argv[3])
     bridge.SOCKET_PATTERN = re.compile(re.escape(paths['socket']))
     bridge.SERVE_POLL_SECONDS, bridge.TRIAL_LOOK_SECONDS = 0.02, 0.05
-    bridge.CHECK_GAPS_SECONDS = (float(sys.argv[5]),)
+    bridge.CHECK_GAPS_SECONDS, bridge.CLEAR_GAPS_SECONDS = (float(sys.argv[5]),), (float(sys.argv[6]),)
     bridge.TRIAL_GAPS_SECONDS, bridge.TRIAL_DEADLINE_SECONDS = GAPS, 1
     bridge.helper.HttpsTransport = StandInTransport
     bridge.helper.read_key = lambda _private: fixture.KEY

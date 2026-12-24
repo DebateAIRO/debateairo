@@ -48,7 +48,7 @@ export async function standInCompany() {
 }
 
 /** `ownCallAfter`: seconds from the fourth failure to the gate's own call. `ops`: the folder of the two gate files; a test of this release names none. */
-export function servedGate(companyPort: number, ownCallAfter = 0.4, ops = resolve("packages/providers/ops"), callsADay = 1_000) {
+export function servedGate(companyPort: number, ownCallAfter = 0.4, ops = resolve("packages/providers/ops"), callsADay = 1_000, clearsAfter = 3_600) {
   const made = spawnSync("/usr/bin/python3", [WORKER, "make", ops, String(callsADay)], { encoding: "utf8", env: ENV, timeout: 30_000 });
   if (made.status !== 0) throw new Error(`the gate was not made: ${made.stderr.slice(-2_000)}`);
   const paths = JSON.parse(made.stdout.trim().split("\n").pop()!) as { root: string; socket: string };
@@ -62,7 +62,7 @@ export function servedGate(companyPort: number, ownCallAfter = 0.4, ops = resolv
   return {
     socket: paths.socket,
     async start(): Promise<void> {
-      const process = spawn("/usr/bin/python3", [WORKER, "serve", ops, JSON.stringify(paths), String(companyPort), String(ownCallAfter)], { env: ENV, stdio: ["ignore", "pipe", "pipe"] });
+      const process = spawn("/usr/bin/python3", [WORKER, "serve", ops, JSON.stringify(paths), String(companyPort), String(ownCallAfter), String(clearsAfter)], { env: ENV, stdio: ["ignore", "pipe", "pipe"] });
       running = process;
       let said = "";
       process.stderr.on("data", (chunk: Buffer) => { said += chunk.toString("utf8"); });

@@ -57,6 +57,29 @@ describe("callers that all read the same count and send together while the compa
   }, 120_000);
 });
 
+describe("a gate that counts failures and stays open", () => {
+  it("asks its company itself, keeps the count while it is away, and clears it once it answers; also over a restart", async () => {
+    await gate.close();
+    gate = servedGate(company.port, 3_600, undefined, undefined, 0.5);
+    await gate.start();
+    expect(await state()).toMatchObject({ trials: { clearsFrom: 1, nextAt: null, lastFailedAt: null, lastAnsweredAt: null } });
+    for (let at = 0; at < 2; at += 1) expect(await refused()).toBeInstanceOf(PreviewGateUnsent);
+    const away = await until((now) => now.trials?.lastResult === "not_reached");
+    expect(away).toMatchObject({ state: "active", counts: { unsent_streak: 2 }, trials: { waiting: false, holdingBack: false, nextAt: expect.any(String), lastFailedAt: expect.any(String), lastAnsweredAt: null } });
+    await gate.crash();
+    await gate.start();
+    const plain = await createPreviewGateStateRpcPort(config()).state();
+    expect([plain.state, plain.counts.unsent_streak, "trials" in plain]).toEqual(["active", 2, false]);
+    expect((await state()).trials!.lastFailedAt).toBe(away.trials!.lastFailedAt);
+    await company.is("back");
+    const clear = await until((now) => now.counts.unsent_streak === 0);
+    expect(clear).toMatchObject({ state: "active", haltsTotal: 0, counts: { today_posts: 0, unsent_streak: 0 }, trials: { nextAt: null, lastFailedAt: null, lastAnsweredAt: expect.any(String) } });
+    const asked = company.received.length;
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(company.received).toHaveLength(asked); // Nothing is counted any more, so nothing is asked.
+  }, 60_000);
+});
+
 describe("a gate whose day's limit is reached", () => {
   it("says since when it refuses and how much ended calls used, to a reader that asks; the plain reader reads it as before", async () => {
     await gate.close();
