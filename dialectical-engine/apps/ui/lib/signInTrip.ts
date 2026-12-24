@@ -195,12 +195,16 @@ export function signInTripIsOff(): void {
 }
 
 /**
- * Another tab said that the signed-in person changed. With nobody signed in after it, they signed out: what waits in this tab for a sign-in
- * goes at once, as everything else the tab keeps. A page that is only leaving now has settled what goes along.
+ * Another tab said that the signed-in person changed. With nobody signed in after it, or somebody else, the person is gone: what waits in this
+ * tab for their sign-in goes at once, as everything else the tab keeps. A page that is only leaving now has settled what goes along, and where
+ * the sign-in itself is made, signInTripBack says whose it is.
  */
 export async function signInTripHearsOfChange(readSession: ReadSession = () => contractClient.readSession()): Promise<void> {
-  if (noteNow() === null || away !== null || await whoIsIn(readSession) !== "NOBODY" || away !== null) return;
-  signInTripIsOff();
+  if (noteNow() === null || away !== null) return;
+  const who = await whoIsIn(readSession);
+  const note = noteNow();
+  if (note === null || away !== null || who === "UNKNOWN") return;
+  if (who === "NOBODY" || (who.account !== note.account && !pageIsForSigningIn())) signInTripIsOff();
 }
 
 // ── After the sign-in, on the page where it was made ─────────────────────────────────────────────────────────────────────

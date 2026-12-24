@@ -177,10 +177,17 @@ function readOwner(): Promise<void> {
   return opening;
 }
 
-/** After a sign-out somebody is signed in: for the same person the tab keeps things again, for anyone else it stays closed. */
+/**
+ * After a sign-out somebody is signed in: for the same person the tab keeps things again. For anyone else it stays closed, and the page is told,
+ * once: what the last person typed may still stand on the open screen, and the page's own read may never have said whose it was.
+ */
 function closedPageIsOf(id: string): void {
+  const told = owner === id;
   owner = id;
-  if (id !== last) return;
+  if (id !== last) {
+    if (last !== null && !told) for (const listener of [...forgotten]) listener({ whose: last, next: id, how: "ELSEWHERE" });
+    return;
+  }
   closed = false;
   joined = true;
   takeBoxesAgain?.();

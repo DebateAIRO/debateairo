@@ -37,9 +37,11 @@ export async function readRequest(client: Pick<ContractClient, "readPublishReque
  */
 export async function pressMakePublic(input: Readonly<{
   client: Pick<ContractClient, "publishRun" | "readPublishRequest">; runId: string; grantToken: string; before: PublishRequestState | null;
+  /** The cleaned version it is for, null: the debate's own copy, absent: this site prepares no versions. */
+  cleanedVersion?: string | null | undefined;
   onSilence: () => void; current: () => boolean;
 }>): Promise<PublishOutcome | Readonly<{ kind: "KEPT"; asked: PublishRequestState }>> {
-  let outcome = await publishDebate(input.client, input.runId, input.grantToken);
+  let outcome = await publishDebate(input.client, input.runId, input.grantToken, input.cleanedVersion);
   for (const pause of SEND_AGAIN_MS) {
     if (outcome.kind !== "UNKNOWN" || !input.current()) return outcome;
     input.onSilence();
@@ -47,7 +49,7 @@ export async function pressMakePublic(input: Readonly<{
     if (!input.current()) return outcome;
     const { asked, reached } = await readRequest(input.client, input.runId);
     if (asked !== null && asked.state !== "NONE" && JSON.stringify(asked) !== JSON.stringify(input.before)) return { kind: "KEPT", asked };
-    if (reached && input.current()) outcome = await publishDebate(input.client, input.runId, input.grantToken);
+    if (reached && input.current()) outcome = await publishDebate(input.client, input.runId, input.grantToken, input.cleanedVersion);
   }
   return outcome;
 }
@@ -113,6 +115,12 @@ export function openRequestWords(state: PublishRequestState, catalog: MessageCat
 
 const ENDED_WORDS = ["TEAM_REFUSED", "ANSWER_CHANGED", "NOT_CHECKED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING",
   "ACCOUNT_LOCKED", "NOT_ALLOWED", "DELETED"] as const;
+/**
+ * Whether the latest one, though a version waits for the person, ended for something that the version does not say: anything but the refusal
+ * that the version answers. It is said beside it, and the version stays on offer, because publishing it takes a new press and the security
+ * check whatever stopped the last one.
+ */
+export const endedBesideTheVersion = (state: PublishRequestState | null): boolean => state?.state === "ENDED" && state.reason !== "REFUSED";
 /** Why the latest one ended without publishing, in the sentences there are; null where there is none, so nothing untrue is said. */
 export function endedRequestWords(state: PublishRequestState | null, catalog: MessageCatalog, penName: string | null): string | null {
   if (state?.state !== "ENDED") return null;

@@ -5316,6 +5316,7 @@ The points, each to be done first but for the exceptions above:
   - a debate or a dig that waits for the AIs to be free: `v4.wait.ais.*`, `v4.rewrite.digCard.waitingForAis`,
     `v4.askError.waitingLimit`;
   - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
+  - the version of a refused debate that can go public: `v4.cleaned.*`, `v4.listPublish.YOUR_ANSWER`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).

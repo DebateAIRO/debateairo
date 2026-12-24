@@ -380,11 +380,11 @@ describe("what is on screen, for a person who is gone", () => {
     await settle();
   };
 
-  it("one open tab, several people one after another: the page is told each time one of them is gone, never when one comes", async () => {
+  it("one open tab, several people one after another: the page is told each time one of them is gone, and once when another comes after them", async () => {
     await keepBoth();
     await change(null);
     expect(told).toHaveBeenCalledTimes(1);
-    for (const [who, times] of [["ion", 1], ["ion", 1], [null, 2], [null, 2], ["maria", 2], ["ion", 3], [null, 4]] as const) {
+    for (const [who, times] of [["ion", 2], ["ion", 2], [null, 3], [null, 3], ["maria", 4], ["ion", 5], [null, 6]] as const) {
       await change(who);
       expect(told, String(who)).toHaveBeenCalledTimes(times);
       keepWordsInTab("Typed since?");

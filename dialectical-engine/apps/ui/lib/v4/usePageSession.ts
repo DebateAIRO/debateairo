@@ -174,6 +174,8 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
         const who = accountOf(await readSession());
         if (!here || turn !== reads || dialogHasPage()) return;
         tabIsOf({ asker_id: who });
+        // The tab knew of another person here before: the page is on its way to being theirs.
+        if (turn !== reads) return;
         held = asked;
         known = asked;
         signedInAs(who);

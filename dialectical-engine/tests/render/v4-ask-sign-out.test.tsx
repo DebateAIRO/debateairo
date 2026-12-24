@@ -13,7 +13,7 @@ import { ContractHttpError, warmCrisisCheck } from "@debateai/contract";
  * person, and goes the moment anyone else signs in. The ask page and its session gate are the real ones; the server, the consent and the
  * account's parts of the header are stood in. Every text is made up.
  */
-const server = vi.hoisted(() => ({ who: "maria" as string | null, lists: 0, opened: [] as string[], loads: 0 }));
+const server = vi.hoisted(() => ({ who: "maria" as string | null, lists: 0, opened: [] as string[], loads: 0, pageReadsLost: 0 }));
 const router = vi.hoisted(() => ({ push: vi.fn(), pathname: "/debates" }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => router.pathname, useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4QuotaPill", async (importOriginal) => ({
@@ -32,7 +32,11 @@ vi.mock("@/lib/api", () => {
   };
   const never = (): Promise<never> => new Promise(() => undefined);
   return {
-    COOKIE_SESSION_MARKER: "cookie", validateSession: signedIn, createDebate: never, forgetEndedSession: () => undefined,
+    COOKIE_SESSION_MARKER: "cookie", validateSession: async () => {
+      if (server.pageReadsLost === 0) return signedIn();
+      server.pageReadsLost -= 1;
+      throw new TypeError("Failed to fetch");
+    }, createDebate: never, forgetEndedSession: () => undefined,
     heldSessionCookie: () => null, holdsNoSession: () => server.who === null,
     contractClient: {
       readSession: signedIn, getLegalStatus: async () => ({ must_accept: [] }),
@@ -127,6 +131,7 @@ beforeEach(() => {
   server.lists = 0;
   server.opened = [];
   server.loads = 0;
+  server.pageReadsLost = 0;
   router.pathname = "/debates";
   window.history.pushState(null, "", "/debates");
 });
@@ -143,6 +148,8 @@ describe("a question that came in the address, from the home page or a link", ()
     await mount(Q);
     expect(box().value).toBe(Q);
   };
+  /** "Next" and "Just answer it", for somebody who is not signed in. */
+  const linksToSignIn = (): string[] => [...host!.querySelectorAll<HTMLAnchorElement>('a[href*="/login"]')].map((link) => decodeURIComponent(decodeURIComponent(link.getAttribute("href")!)));
   const place = (): string => decodeURIComponent(`${JSON.stringify(window.history.state)} ${window.location.href}`.replaceAll("+", " "));
 
   it("signed in: it stays in the box and leaves the address and the entry, and a reload brings it back", async () => {
@@ -190,7 +197,17 @@ describe("a question that came in the address, from the home page or a link", ()
     await opens();
     expect(new URLSearchParams(window.location.search).get("topic")).toBe(Q);
     expect(window.history.state).toEqual(routersPart);
+    expect(linksToSignIn()).toEqual([`/login?next=/debates?topic=${Q}&level=plain`, `/login?next=/debates?topic=${Q}&level=plain`]);
   });
+
+  it.each([["as they came with it", null], ["after they wrote another over it", "Should I rent it out instead?"]] as const)(
+    "their person signs out in another tab, %s: the page's links to the sign-in page name no question", async (_when, other) => {
+      await opens();
+      if (other !== null) await type(other);
+      await elsewhere(null);
+      expect(box().value).toBe(other ?? Q);
+      expect(linksToSignIn()).toEqual(["/login?next=/debates?level=plain", "/login?next=/debates?level=plain"]);
+    });
 
   it.each([1, 2])("their person signs out in another tab while step %i is on screen: the tab keeps nothing of it, the page still has it, and a reload brings nothing back", async (step) => {
     await opens();
@@ -438,6 +455,25 @@ describe("the question's words after a sign-out", () => {
     await elsewhere("ion");
     expect(everythingRead()).not.toContain(Q);
     expect(window.sessionStorage).toHaveLength(0);
+    expect(host!.querySelector("textarea")).toBeNull();
+    expect(server.loads).toBe(1);
+  });
+
+  it("after a reload at which the page itself could not read who is signed in, but the tab could: signed out in another tab, then another person signs in: nothing of it is on screen", async () => {
+    await mount();
+    await type(Q);
+    await act(async () => { host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!.click(); });
+    await settle();
+    await back();
+    await leave();
+    resetTabKept();
+    server.pageReadsLost = 1;
+    await mount();
+    expect([server.pageReadsLost, box().value]).toEqual([0, Q]);
+    await elsewhere(null);
+    expect(box().value).toBe(Q);
+    await elsewhere("ion");
+    expect(everythingRead()).not.toContain(Q);
     expect(host!.querySelector("textarea")).toBeNull();
     expect(server.loads).toBe(1);
   });
