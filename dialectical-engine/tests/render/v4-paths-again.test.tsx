@@ -689,6 +689,13 @@ describe("the ticked list written again", () => {
     expect(last.compareDocumentPosition(again) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("on a phone the long press wraps, so the page is never wider than the window", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
+    const phone = css.split("\n").filter((line) => line.startsWith("@media (max-width:759px)")).join("");
+    expect(phone).toMatch(/[,{]\.a4StartAgainLine\{flex-wrap:wrap/u);
+    expect(phone).toMatch(/[,}]\.a4StartAgainBtn\.btn\{max-width:100%;[^}]*white-space:normal/u);
+  });
+
   it("while it is written the old list can still be ticked and linked; the new one comes with its own ticks, no link and no Undo, and the "
     + "path the person typed", async () => {
     await ready();
