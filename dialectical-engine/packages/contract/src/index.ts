@@ -2432,6 +2432,8 @@ export const PublicDebateSchema = z.object({
   // Each path's AI calls, counted when the owner published (./run-calls.ts): counts only. Last and optional: every snapshot
   // published before it parses, and a page shows no calls line for one without it.
   calls: PublicRunCallsSchema.optional(),
+  // Details were taken out before it was published (migration 0301): added at each read, never in the sealed copy.
+  details_taken_out: z.literal(true).optional(),
   // True when only AIs from one company took part in this debate, so no AI from another company checked it. Added by the API at
   // each read from the debate's first run's receipt, never sealed in the snapshot, so every snapshot keeps its bytes. Absent: AIs
   // from several companies, as on every debate published so far.
@@ -2447,8 +2449,6 @@ export const PublicDebateSchema = z.object({
   // upvote this debate now, a number only, never who. Never in the sealed snapshot: GET /v1/public/debates/{id} adds it at each
   // read, from its own count read apart from the page's, and leaves it out when that read fails (the page then shows no count).
   vote_count: z.number().int().nonnegative().optional(),
-  // Details were taken out before it was published (migration 0301): added at each read, never in the sealed copy.
-  details_taken_out: z.literal(true).optional(),
   // What the digs gave back, worked out by the API at each read from the page's copies, never sealed in the snapshot (./dig-result.ts):
   // the cards under the main question a dig took, each with its path and result word, and what would change the answer now (the narrower
   // points the digs left open, then the cards no dig took). The first answer's "what would change it" is never rewritten. Absent: no dig

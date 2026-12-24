@@ -30,6 +30,11 @@ const THIRD_PERSON: ReadonlySet<string> = new Set([
   "v4.panel.digState.WAITING",
   // "Fiecare card … adaugă propria cale": the card adds it, not the person.
   "v4.cards.each",
+  // A debate that waits for its person's answer, and a reason that says what a part shows ("Arată cine sunteți dumneavoastră").
+  "v4.listPublish.YOUR_ANSWER",
+  "v4.cleaned.waiting",
+  "v4.cleaned.reason.PRIVATE_PERSON",
+  "v4.cleaned.reason.THE_PERSON_THEMSELVES",
   "support.shortcutNote"
 ]);
 
