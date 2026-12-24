@@ -10,11 +10,6 @@ import { gateTakesCalls } from "./other-company-checkers.js";
 
 /** Checks of another model's words that may be under way one by one at a gate, of every debate: were they all lost, the writer's own model could still be asked. */
 const OTHERS_WORDS_AT_ONCE = 2;
-/**
- * How far apart checks leave for a gate that counts nothing, of every debate: the news of a loss takes milliseconds from the gate, so it reaches
- * the next check before that one leaves, and news as late as twice this still leaves the gate under `GATE_COUNT.leaveAtMost`.
- */
-export const LEAVES_APART_MS = 250;
 
 /** What this runner knows of a gate before the gate's own answer shows it. */
 interface GateNews {
@@ -29,7 +24,7 @@ interface GateNews {
   answeredAt: number;
   /** The checks under way that left one by one; `young` for a turn's seconds. */
   readonly underWay: Set<{ young: boolean }>;
-  /** A check of those that need not go alone left less than `LEAVES_APART_MS` ago and has not ended. */
+  /** A check of those that need not go alone left less than `GATE_COUNT.leavesApartMs` ago and has not ended. */
   leaving: boolean;
   /** Settles at the next change of either; then there is a new one. */
   changed: Promise<void>;
@@ -168,7 +163,7 @@ export function createGateBook(input: Readonly<{
       news.leaving = false;
       tellChange(news);
     };
-    const apart = setTimeout(over, LEAVES_APART_MS);
+    const apart = setTimeout(over, GATE_COUNT.leavesApartMs);
     apart.unref();
     return over;
   };

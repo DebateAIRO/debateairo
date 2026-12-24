@@ -407,7 +407,7 @@ describe("how fast the checks leave", () => {
   /** `count` points, half by each model, each checked by the other. */
   const points = (count: number, how = "") => Array.from({ length: count }, (_, n) => n % 2 === 0 ? [`B${how}`, check("A")] as const : [`A${how}`, check("B")] as const);
 
-  it("a healthy company's checks end a turn and a few seconds after the same calls without the guard, each AI's first alone, the others a second apart; never more at once than the lane lets", async () => {
+  it("a healthy company's checks end a turn and a few seconds after the same calls without the guard, each AI's first alone, the others a quarter of a second apart; never more at once than the lane lets", async () => {
     for (const [count, takes, turns] of [[15, 8_000, 1], [15, 20_000, 1], [15, 40_000, 1], [30, 20_000, 2]] as const) {
       const unguarded = await timed({ takes }).all(points(count, " unguarded"));
       const guarded = timed({ takes });
@@ -415,7 +415,7 @@ describe("how fast the checks leave", () => {
       expect(ended - unguarded, `${String(count)} of ${String(takes)}`).toBeLessThanOrEqual((turns * TURN) / 1_000 + 5.1);
       for (const ref of ["A", "B"]) {
         const checks = guarded.left.filter((call) => call.ref === ref).map((call) => call.at);
-        expect(checks.every((at, n) => n === 0 || at - checks[n - 1]! >= 0.9), `${ref}, ${String(count)} of ${String(takes)}`).toBe(true);
+        expect(checks.every((at, n) => n === 0 || at - checks[n - 1]! >= 0.15), `${ref}, ${String(count)} of ${String(takes)}`).toBe(true);
       }
       expect(guarded.most()).toBe(3);
     }
@@ -429,11 +429,11 @@ describe("how fast the checks leave", () => {
     const writes = [0, 1].map(() => gateway.B!.call(OTHER_CALL));
     await vi.advanceTimersByTimeAsync(0);
     expect(left.slice(1)).toEqual([{ ref: "B", key: "write", at: 1 }, { ref: "B", key: "write", at: 1 }]);
-    // Answered, the first lets the others go, a second apart, as far as there are places.
+    // Answered, the first lets the others go, a quarter of a second apart, as far as there are places.
     await vi.advanceTimersByTimeAsync(4_000);
     expect(left.filter((call) => call.key !== "write").length).toBe(2);
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(left.filter((call) => call.key !== "write").map((call) => call.at)).toEqual([0, 5, 6, 7]);
+    expect(left.filter((call) => call.key !== "write").map((call) => call.at)).toEqual([0, 5, 6, 6.3]);
     await vi.advanceTimersByTimeAsync(3_600_000);
     await Promise.all([...checks, ...writes]);
   });

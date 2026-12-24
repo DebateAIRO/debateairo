@@ -15,7 +15,7 @@
  *    make too many, the check waits until they are settled and looks again. When the gate cannot be read, what was lost here is the count.
  *  - BY A MODEL THAT HAS NOT YET ANSWERED one goes first, alone; the debate's others of that model and kind wait, holding no place among
  *    the debate's calls. Once it answered, or has been under way for a turn's seconds (`callTurns`) without news, they need not wait for
- *    one another's end, as long as the gate counts nothing: they leave a second apart, of all debates, or as soon as the one before
+ *    one another's end, as long as the gate counts nothing: they leave a quarter of a second apart, of all debates, or as soon as the one before
  *    ended. The gate counts calls that were under way together as one failure, but a call refused within a millisecond is counted before
  *    the gate takes the next one in: leaving at once, each would count. After a loss the next goes alone again.
  *    One that has to go alone leaves one by one with the debate's other models too (`callTurns`).

@@ -12,5 +12,10 @@ export const GATE_COUNT = Object.freeze({
   /** From this count on the runner's checks are not sent: what is left belongs to a person's press. */
   checksStopAt: 2,
   /** A gate answers its state from a reading up to a second old: this long after a call of ours ended, the answer counts it. */
-  settlesMs: 1_100
+  settlesMs: 1_100,
+  /**
+   * How far apart the runner's checks leave for a gate that counts nothing, of every debate: the news of a loss takes milliseconds from the
+   * gate, so it reaches the next check before that one leaves, and news as late as twice this still leaves the gate under `leaveAtMost`.
+   */
+  leavesApartMs: 250
 });
