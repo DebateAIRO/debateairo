@@ -77,7 +77,7 @@ describe("a wait for the AIs", () => {
   it("says why under \"Waiting\", for a debate and for a dig, in place of \"It keeps going\", with the page's own part after it", async () => {
     await mount({ state: waits("BUSY"), children: <button type="button" data-page-part="">Its own button</button> });
     expect(stateLine().textContent).toBe("Waiting");
-    expect(said()).toBe("The AIs are busy right now. Your debate starts on its own as soon as they are free. You can close this page.");
+    expect(said()).toBe("The AIs are busy right now. Your debate starts on its own when they are free. You can close this page.");
     expect(host!.textContent).not.toContain(V4["v4.wait.leave"]);
     expect(host!.querySelector("[data-wait-leave]")).toBeNull();
     expect(host!.querySelector("[data-wait-for-ais]")!.compareDocumentPosition(host!.querySelector("[data-page-part]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -86,7 +86,7 @@ describe("a wait for the AIs", () => {
     await mount({ state: waits("ONE_COMPANY") });
     expect(said()).toBe("Only one company's AIs can be reached right now. Your debate starts on its own when others are back. You can close this page.");
     await mount({ state: waits("BUSY"), dig: true });
-    expect(said()).toBe("The AIs are busy right now. Your dig starts on its own as soon as they are free. You can close this page.");
+    expect(said()).toBe("The AIs are busy right now. Your dig starts on its own when they are free. You can close this page.");
     await mount({ state: waits("ONE_COMPANY"), dig: true });
     expect(said()).toBe("Only one company's AIs can be reached right now. Your dig starts on its own when others are back. You can close this page.");
   });

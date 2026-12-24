@@ -19,12 +19,12 @@ const messages = resolve(import.meta.dirname, "../../apps/ui/messages");
 const catalog = (locale: string) => JSON.parse(readFileSync(resolve(messages, locale, "v4.json"), "utf8")) as Record<string, string>;
 
 const SENTENCES: Readonly<Record<string, readonly [string, string]>> = {
-  "v4.wait.ais.debate.busy": ["The AIs are busy right now. Your debate starts on its own as soon as they are free. You can close this page.",
-    "Modelele de IA sunt ocupate acum. Dezbaterea dumneavoastră pornește de la sine imediat ce se eliberează. Puteți închide această pagină."],
+  "v4.wait.ais.debate.busy": ["The AIs are busy right now. Your debate starts on its own when they are free. You can close this page.",
+    "Modelele de IA sunt ocupate acum. Dezbaterea dumneavoastră pornește de la sine când se eliberează. Puteți închide această pagină."],
   "v4.wait.ais.debate.oneCompany": ["Only one company's AIs can be reached right now. Your debate starts on its own when others are back. You can close this page.",
     "Acum răspund doar modelele de IA ale unei singure companii. Dezbaterea dumneavoastră pornește de la sine când revin și altele. Puteți închide această pagină."],
-  "v4.wait.ais.dig.busy": ["The AIs are busy right now. Your dig starts on its own as soon as they are free. You can close this page.",
-    "Modelele de IA sunt ocupate acum. Aprofundarea dumneavoastră pornește de la sine imediat ce se eliberează. Puteți închide această pagină."],
+  "v4.wait.ais.dig.busy": ["The AIs are busy right now. Your dig starts on its own when they are free. You can close this page.",
+    "Modelele de IA sunt ocupate acum. Aprofundarea dumneavoastră pornește de la sine când se eliberează. Puteți închide această pagină."],
   "v4.wait.ais.dig.oneCompany": ["Only one company's AIs can be reached right now. Your dig starts on its own when others are back. You can close this page.",
     "Acum răspund doar modelele de IA ale unei singure companii. Aprofundarea dumneavoastră pornește de la sine când revin și altele. Puteți închide această pagină."],
   "v4.rewrite.digCard.waitingForAis": ["Dig · waiting for the AIs", "Aprofundare · așteaptă modelele de IA"],

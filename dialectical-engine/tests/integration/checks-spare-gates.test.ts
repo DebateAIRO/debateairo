@@ -236,7 +236,7 @@ it("nobody is left for the points of one AI, the others away or sitting out: the
   }
 }, 1_800_000);
 
-it("a company none of whose calls arrive, those that write included: the debate ends no worse than it does without the rule", async () => {
+it("a company none of whose calls arrive, those that write included: the debate ends as it does without the rule, with no point left unchecked", async () => {
   const ends: (readonly [unchecked: number, ...rest: unknown[]])[] = [];
   for (const [name, spared] of [["whole-company-without-the-rule", false], ["whole-company", true]] as const) {
     const seen = counting((request) => request.model === HAIKU);
@@ -248,5 +248,5 @@ it("a company none of whose calls arrive, those that write included: the debate 
   }
   const [without, withIt] = ends as [(typeof ends)[number], (typeof ends)[number]];
   expect(withIt.slice(1)).toEqual(without.slice(1));
-  expect(withIt[0]).toBeLessThanOrEqual(without[0]);
+  expect(withIt[0]).toBe(0);
 }, 1_800_000);

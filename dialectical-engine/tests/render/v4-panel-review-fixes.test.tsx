@@ -289,7 +289,7 @@ describe("dig-f28: a dig waiting for a free spot", () => {
   });
 
   it("a dig that waits for its AIs says why at once, never that it is starting or waits for a spot", () => {
-    for (const [why, words] of [["BUSY", "The AIs are busy right now. Your dig starts on its own as soon as they are free. You can close this page."],
+    for (const [why, words] of [["BUSY", "The AIs are busy right now. Your dig starts on its own when they are free. You can close this page."],
       ["ONE_COMPANY", "Only one company's AIs can be reached right now. Your dig starts on its own when others are back. You can close this page."]] as const) {
       const page = render(mapWith([]), "dig:d1", { digs: [{ ...dig("d1", "WAITING", ["path:a"], new Date().toISOString()), waitsForAis: why }] });
       expect(page.textContent).toContain(words);

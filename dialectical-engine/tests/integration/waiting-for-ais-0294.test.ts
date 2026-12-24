@@ -633,6 +633,26 @@ describe("0294: a debate that started and found its AIs away goes back in line",
     expect(await readRunQuotaUsed(database.pool, { ownerRef: bo.ownerRef, runId: gone })).toBe("NONE");
   });
 
+  it("where nothing can be handed over to the release in front, it is closed: no new debate ever takes its place", async () => {
+    const ana = await account();
+    const { run_ref: run } = await press(ana);
+    world.down.add(DEEPSEEK).add(GLM);
+    await foundThemAway(run);
+    await switchTo(NEW, OLD);
+    await othersAreAnswered();
+    // The rule of which releases take a hand-over (waiting-handover.ts) says no.
+    const test = RegExp.prototype.test;
+    vi.spyOn(RegExp.prototype, "test").mockImplementation(function (this: RegExp, value: string) {
+      return this.source === "^r[1-9][0-9]*-[0-9a-f]{12}$" && String(new Error().stack).includes("releaseTakesHandovers") ? false : test.call(this, value);
+    });
+    const debates = await one<number>("SELECT count(*)::int AS value FROM core.run");
+    expect(await tick(NEW)).toEqual([]);
+    vi.restoreAllMocks();
+    expect(await jobs(run)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE" }]);
+    expect([await one<number>("SELECT count(*)::int AS value FROM core.run"), await one<number>("SELECT count(*)::int AS value FROM core.run_supersession WHERE old_run_id=$1", [run])])
+      .toEqual([debates, 0]);
+  });
+
   it("a dig goes back too, and starts again as the same dig on its public debate", async () => {
     const [bo, cy] = [await account(), await account()];
     world.down.add(DEEPSEEK).add(GLM);

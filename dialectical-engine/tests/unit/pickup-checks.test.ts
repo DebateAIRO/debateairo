@@ -274,4 +274,28 @@ describe("a check at a gate that does not bring its count back by itself, by the
     gate.inFront = true;
     expect([await ask(), await ask(), gate.asked]).toEqual(["ANSWERED", "ANSWERED", 2]);
   }, 60_000);
+
+  it("a company away for over an hour and a pickup every six minutes: the real gate program counts four at most and stays open", async () => {
+    gates = realGates();
+    let now = 1_800_000_000_000;
+    // Every call has ended before the next pickup; readNow says nothing of trials.
+    const readGate = async (gate: string) => { const { counts, ...rest } = await gates.readNow(gate); return { ...rest, counts: { ...counts, in_flight: 0 } }; };
+    const book = createGateBook({ readGate, now: () => now });
+    const checks = createPickupChecks({ subjects, book, gates: { deepinfra: PLACES }, pause: async (ms) => { now += ms; }, now: () => now,
+      // The minute before the second sending.
+      sleep: async (ms) => { now += ms; await settled(); },
+      fetch: (async () => { await gates.call("deepinfra", previewModelRowForRef(MIMO)!.model, false); throw new PreviewGateUnsent(); }) as typeof fetch,
+      observe: async (_ref, through) => through("http://gate.test/").then(() => ({ state: "HEALTHY" as const, modelId: "m", failureCode: null }),
+        () => ({ state: "ABSENT" as const, modelId: null, failureCode: PROVIDER_PROBE_UNBILLED_REFUSAL })) });
+    const counts: number[] = [];
+    for (let pickup = 0; pickup < 13; pickup += 1) {
+      const started = now;
+      await checks.panel([MIMO], THERE);
+      await settled();
+      now = Math.max(now, started + 360_000);
+      counts.push((await gates.figures("deepinfra")).count);
+    }
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 4 });
+    expect([counts.slice(0, 5), counts.at(-1)]).toEqual([[2, 3, 3, 3, 3], 4]);
+  }, 120_000);
 });

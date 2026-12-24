@@ -3,7 +3,7 @@
 // debate's own checks on one book, and the small calls of many pickups. On the real gate program with real threads and the real clock.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { STRUCTURE_REPAIR_CALL_SITE_PREFIX } from "@debateai/kernel";
-import { GATE_COUNT, PreviewGateUnsent, observeClaimTimeTarget, parseProviderDiscoveryTargets, previewModelRowForRef, previewTargetJsonRow, type PreviewGateState, type ProviderCallRequest } from "@debateai/providers";
+import { GATE_COUNT, PreviewGateUnsent, createPersonGates, observeClaimTimeTarget, parseProviderDiscoveryTargets, previewModelRowForRef, previewTargetJsonRow, type PreviewGateState, type ProviderCallRequest } from "@debateai/providers";
 import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
@@ -114,6 +114,24 @@ describe("the small calls of many pickups at the same moment", () => {
       await Promise.allSettled([pickups(gate, many, after, 3, true, clears, book), ...Array.from({ length: many }, (_, n) =>
         rule.gateway(REFS[n % 3]!, { call: () => gate.call(modelOf(REFS[n % 3]!), false, after) }).call(asked("JUDGE:review:a")))]);
     });
+  }, 1_800_000);
+
+  it("the moment of an upload, two runners with their pickups and two servers with people's presses, the last try with one of them: the gate stays open", async () => {
+    for (const after of [0, 2, 300]) {
+      const ends = await trialsOf(gates, TRIALS, async (gate) => {
+        const model = modelOf(REFS[0]);
+        const server = (front: boolean) => createPersonGates({ deepinfra: { places: async () => 10, state: () => gate.readGate() } } as never, undefined, undefined,
+          { mayTryLast: () => front } as never);
+        await Promise.allSettled([true, false].flatMap((front) => {
+          const guard = server(front);
+          return [pickups(gate, 10, after, 3, true), ...Array.from({ length: 8 }, () => guard.send("deepinfra", async () => { await gate.call(model, false, after); }))];
+        }));
+      });
+      if (process.env.REFUSED_AT_ONCE_FIGURES === "1") console.log(`FIGURES an upload, refused after ${String(after)} ms: ${JSON.stringify(ends)}`);
+      expect(ends.lost).toBeGreaterThan(0);
+      // Four runners and servers, each with its own book: together they may bring it to four, where the gate holds everybody back.
+      expect([ends.closed, ends.most <= GATE_COUNT.closesAt - 1], `refused after ${String(after)} ms`).toEqual([0, true]);
+    }
   }, 1_800_000);
 
   it("sent as they come, ten of them bring it to the last count before its stop, where it holds every caller back", async () => {
