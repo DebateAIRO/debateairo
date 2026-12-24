@@ -1655,8 +1655,13 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     // The answer written before the loss is read back, never bought again: exactly today's calls, on today's keys and contracts.
     expect(await answerKeys(debate.runId)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK"]);
     expect(requests.filter((request) => TODAY.some(([kind]) => kind === request.kind)).map((request) => [request.kind, materialOf(request).contractId])).toEqual(TODAY);
-    // Its gap round alone names the end game: it was asked before the arguing, for what the person asked for (stage 2, Task 23).
-    for (const request of requests) if (request.kind !== "STORY_CHARTS") expect(JSON.stringify(request.body)).not.toMatch(/(?<!map\.gap-paths\.)end-game\.|answer_asked_for/u);
+    // Its gap round alone names the end game, by that one instruction: it was asked before the arguing, for what the person asked for (stage 2, Task 23).
+    const GAP = "map.gap-paths.end-game.v1";
+    expect(requests.filter((request) => request.kind === "PATH_GAP").map((request) => materialOf(request).contractId)).toEqual([GAP, GAP]);
+    for (const request of requests.filter(({ kind }) => kind !== "STORY_CHARTS")) {
+      const body = JSON.stringify(request.body);
+      expect(request.kind === "PATH_GAP" ? body.replaceAll(GAP, "") : body, request.kind).not.toMatch(/end-game\.|answer_asked_for/u);
+    }
     expect(await parts(debate.runId)).toEqual([]);
     // Its money: the answer's own, all the person's, in the phase that was held back for the answer; the attackers' share is never touched.
     expect((await answerCharges(debate.runId)).map(({ key, phase, person }) => [key, phase, person])).toEqual([["COMPOSER:SYNTHESIZER:INITIAL:1", "SERVE", true],

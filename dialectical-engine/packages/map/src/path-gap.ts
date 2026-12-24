@@ -18,10 +18,10 @@ import type { MapCallRecord, MapSeat } from "./types.js";
 /**
  * The gap round after Start (V4 start step, spec 2026-11-03 §4.3): round k asks seat (k − 1) mod n, under map.gap-paths.v1, or under
  * map.gap-paths.end-game.v1 when `wanted` is given (`pathGapSpec`), with the run's chosen paths and every point raised so far (the run's,
- * then the earlier rounds'), so round k + 1 reads round k's points. Each reply is read with exact limits, and salvaged in code first: a point for a path it was not given is the question's (null); a repeat (of a
- * point raised so far or of one earlier in the reply), a text over 400 characters, one that copies a form's placeholder or names an engine
- * field or a path's id, and the points past 20 in a round or 40 in all are left out. A failed round gives nothing and leaves the others; a
- * stop asks nothing more.
+ * then the earlier rounds'), so round k + 1 reads round k's points. Each reply is read with exact limits, and salvaged in code first: a
+ * point for a path it was not given is the question's (null); a repeat (of a point raised so far or of one earlier in the reply), a text
+ * over 400 characters, one that copies a form's placeholder or names an engine field or a path's id, and the points past 20 in a round or
+ * 40 in all are left out. A failed round gives nothing and leaves the others; a stop asks nothing more.
  */
 
 /** Round `round`'s call (1-based). */

@@ -332,7 +332,9 @@ describe("every round tests the answer itself (the end game, stage 2)", () => {
 
   /**
    * The gap rounds of every other debate, as they were sent before Task 23. "Dig into this" without a pick builds one path of its own and has
-   * gap rounds on a paid plan; one in a debate that asks for a thing works for the answer, and its gap round still says nothing of it.
+   * gap rounds on a paid plan; one in a debate that asks for a thing works for the answer, and its gap round still says nothing of it: it has no
+   * box `wanted`, and in these debates the wish stands in no other box either. (In a "Just answer it" debate a dig's question line can say it:
+   * there the wish is one of the lines the question does not already say.)
    */
   const DIG_INTO_THIS = Object.freeze({ source: "RUN_BUILT", paths: 1 } as const);
   it.each([["judgementRun", 16, {},
@@ -349,12 +351,15 @@ describe("every round tests the answer itself (the end game, stage 2)", () => {
       "09c4c8c9e34a6ce9c3b8033eded42004f8f54ae516eddf7358152ca5681955fc"],
     ["paidDigWithABlankWish", 22, { ...DIG_INTO_THIS, askContract: MARKED_DIG, purposeLines: RESULT_LINES, blankWish: true },
       "4d9449a67ac70bbf839786579eb625899b92b861f1c1becbf17fcbc8bc6cc17c"]] as const)(
-    "%s sends both its gap rounds to the byte as before, and never what the person asked for", async (name, runNo, over, before) => {
+    "%s sends both its gap rounds to the byte as before: no box for what the person asked for, and those words in no other", async (name, runNo, over, before) => {
       const { blankWish, ...options } = { blankWish: false, ...over };
       built.blankWish = blankWish;
       const { gaps, legs } = await debated(optionsOf(`answer-gaps-${name.toLowerCase()}`, runNo, { depth: 1, ...options })).finally(() => { built.blankWish = false; });
       expect(gaps.map((call) => [call.site, call.contractId])).toEqual([["MAP:gap-paths:1", "map.gap-paths.v1"], ["MAP:gap-paths:2", "map.gap-paths.v1"]]);
-      for (const call of gaps) expect(Object.keys(call.fields), call.site).not.toContain("wanted");
+      for (const call of gaps) {
+        expect(Object.keys(call.fields), call.site).not.toContain("wanted");
+        expect(Object.values(call.fields).join("\n"), call.site).not.toContain(BRIEF);
+      }
       // The run had a role all the same: its openings say so.
       expect(contractKind(legs.get(0)!)).toBe(blankWish || name === "paidDigIntoThis" ? "judge.path-root.result" : "judge.path-root");
       expect(createHash("sha256").update(JSON.stringify(gaps.map((call) => call.sent))).digest("hex")).toBe(before);
