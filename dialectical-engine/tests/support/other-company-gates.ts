@@ -48,11 +48,12 @@ export const ownCompanyChecksOf = (readGate: (gate: string) => Promise<PreviewGa
   sleep: (milliseconds: number) => Promise<void> = async () => undefined, now: () => number = Date.now): OwnCompanyChecks =>
   createOwnCompanyChecks({ subjects, readGate, sleep, now });
 
-/** The runner's rule that no check closes a gate, one per process, over gates `readGate` reads; its waits are not waited. `now`: its clock.
- * `stays`: whether a debate was not deleted. */
+/** The runner's rule that no check closes a gate, one per process, over gates `readGate` reads. `now`: its clock. `stays`: whether a debate was
+ * not deleted. `sleep`: its waits; absent, they are over at once and nothing happens in them: a minute in which an AI's gate could have been
+ * asked again is none then, so give the gates' own (`realGates().wait`) where that matters. */
 export const checksSpareGatesOf = (readGate: (gate: string) => Promise<PreviewGateState>, now: () => number = Date.now,
-  stays?: (runId: string) => Promise<boolean>): ChecksSpareGates =>
-  createChecksSpareGates({ subjects, book: createGateBook({ readGate, now }), now, ...(stays === undefined ? {} : { stays }), sleep: async () => undefined });
+  stays?: (runId: string) => Promise<boolean>, sleep: (milliseconds: number) => Promise<void> = async () => undefined): ChecksSpareGates =>
+  createChecksSpareGates({ subjects, book: createGateBook({ readGate, now }), now, ...(stays === undefined ? {} : { stays }), sleep });
 
 export function realGates() {
   const worker = spawn("/usr/bin/python3", [resolve("tests/support/other_company_gates_worker.py")], { stdio: ["pipe", "pipe", "pipe"],
@@ -95,6 +96,16 @@ export function realGates() {
     readNow: async (gate: string): Promise<PreviewGateState> => {
       const now = await ask({ op: "figures", gate }) as Readonly<{ state: string; count: number }>;
       return gateStateFor(gate, { state: now.state, unsent: now.count });
+    },
+    /** The gate's own call, if its time has come: what came of it ("answered", "not_reached"), or null when none was due. */
+    ownCall: async (gate: RealGate, reached: boolean) => await ask({ op: "own", gate, at: at(), reached }) as string | null,
+    /**
+     * A wait of the runner that passes on the gates' clock and takes no time here: a gate that counts something then makes its own call, if its
+     * time has come, and one that is answered clears the count. `away`: the gates whose company that call does not reach.
+     */
+    wait: (away: readonly RealGate[] = []) => async (milliseconds: number): Promise<void> => {
+      ahead += milliseconds;
+      for (const gate of ["anthropic", "deepinfra"] as const) await ask({ op: "own", gate, at: at(), reached: !away.includes(gate) });
     },
     sent,
     unreached: (gate: RealGate): number => sent[gate].filter((call) => !call.reached).length,
