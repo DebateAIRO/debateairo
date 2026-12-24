@@ -83,6 +83,9 @@ import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { contributionOf, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
 import { digCheckNothingNewReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { WAIT_AFTER_FAILURE_MS } from "../../apps/ui/lib/v4/useWaitPolling.js";
+import { WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
+import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
+import { NEW_CODE, websiteServing } from "../support/new-version.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -1878,5 +1881,44 @@ describe("a public debate at its own reading level", () => {
     await mount(atLevel("background"));
     await openRows();
     expect(basisLines()).toBeGreaterThan(0);
+  });
+});
+
+/** Last in this file: that a read was refused is known for as long as the page is open. */
+describe("a new version of the site while a closed dig box keeps its words", () => {
+  it("nothing loads: they are there when the box is opened again; once they are deleted there, it does", async () => {
+    vi.useFakeTimers();
+    await mount(debate());
+    const path = await openRows();
+    await click(path.querySelector<HTMLElement>("[data-public-dig-open]")!);
+    const own = buttons("Or write your own")[0];
+    if (own !== undefined) await click(own);
+    await write(host!.querySelector<HTMLTextAreaElement>(VIEW)!, "Night workers would gain most.");
+    const cancel = (): Promise<void> => click(host!.querySelector<HTMLElement>("[data-dig-brief-cancel]") ?? buttons("Cancel")[0]!);
+    await cancel();
+    expect(host!.querySelector("[data-public-dig]")).toBeNull();
+    // The words were typed before the page heard of the new version.
+    const web = websiteServing({ code: NEW_CODE });
+    const stop = watchForNewVersion();
+    try {
+      await act(async () => { announceNewerVersion("UNREADABLE"); });
+      const looks = async (): Promise<void> => { for (let at = 0; at < 20; at += 1) await act(async () => { await vi.advanceTimersByTimeAsync(WAITING_LOOK_MS); }); };
+      await looks();
+      expect(web.loads()).toBe(0);
+      await click(panel().querySelector<HTMLElement>("[data-public-dig-open]")!);
+      const field = host!.querySelector<HTMLTextAreaElement>(VIEW)!;
+      expect(field.value).toBe("Night workers would gain most.");
+      await act(async () => { field.focus(); });
+      await write(field, "");
+      await cancel();
+      (document.activeElement as HTMLElement | null)?.blur();
+      await looks();
+      expect(web.loads()).toBe(1);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    }
   });
 });

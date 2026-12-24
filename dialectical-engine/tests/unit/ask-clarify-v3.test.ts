@@ -14,7 +14,7 @@ import { AskClarifyResponseSchema, WEB_CONTRACT_LIMITS } from "@debateai/contrac
 import {
   ASK_CLARIFY_CONTRACT_ID, ASK_CLARIFY_DRAFT_CONTRACTS, ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_SEALED_CONTRACTS, ASK_CLARIFY_V2_CONTRACT_ID,
   ASK_CLARIFY_V2_DRAFT_CONTRACT, ASK_CLARIFY_V3_CONTRACT_ID, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_CONTRACT_ID,
-  ASK_CLARIFY_V4_PROMPT_CONTRACT, framedAskClarify
+  ASK_CLARIFY_V4_PROMPT_CONTRACT, ASK_CLARIFY_V5_PROMPT_CONTRACT, framedAskClarify
 } from "@debateai/judgement";
 import { readPromptFrame, type PromptContract, type PromptPacket } from "@debateai/providers";
 import { createAskClarify, readAskClarifyReply } from "../../apps/api/src/ask-clarify.js";
@@ -101,7 +101,9 @@ describe("version 3 (Design Document v2, 16b)", () => {
 
   it("is sealed: on the call's sealed list after version 1, in the engine's seal right after it, and off the drafts' list", () => {
     // Version 4 (version 3's words and form with the form of address) follows it on the list, and is the one asked.
-    expect(ASK_CLARIFY_SEALED_CONTRACTS).toEqual([ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT]);
+    // Then version 5 (intent first: the outcome question), sealed last.
+    expect(ASK_CLARIFY_SEALED_CONTRACTS).toEqual([ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT,
+      ASK_CLARIFY_V5_PROMPT_CONTRACT]);
     expect(ASK_CLARIFY_SEALED_CONTRACTS[1]).toBe(ASK_CLARIFY_V3_PROMPT_CONTRACT);
     expect(Object.isFrozen(ASK_CLARIFY_SEALED_CONTRACTS)).toBe(true);
     expect(Object.isFrozen(ASK_CLARIFY_V3_PROMPT_CONTRACT)).toBe(true);

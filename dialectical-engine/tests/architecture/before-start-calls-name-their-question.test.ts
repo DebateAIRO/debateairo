@@ -76,22 +76,21 @@ it("every place that says which question or dig box a call is for is one of thes
     // The two readers of the small AI: what the caller named goes into the charge.
     "apps/api/src/ask-clarify.ts charge: tryRef", "apps/api/src/ask-clarify.ts transport: tryRef",
     "apps/api/src/dig-brief.ts charge: tryRef", "apps/api/src/dig-brief.ts transport: tryRef",
-    // The clarifying questions of a page; a dig's brief; the clarifying questions of a kept question the server carries to its end.
+    // The clarifying questions asked inside a Start ("Just answer it"); those of a page; a dig's brief.
+    "apps/api/src/index.ts askAsOwnerHolding: askedHere",
     "apps/api/src/index.ts buildApi: tryRefOfId(asker.ownerRef, body.data.before_start_id)",
     "apps/api/src/index.ts buildApi: tryRefOfId(asker.ownerRef, asked.before_start_id)",
-    "apps/api/src/index.ts buildApi: tryRefOfId(ownerRef, made.beforeStartId ?? undefined) ?? (options.startStepKey === undefined ? null "
-      + ": startTryRefOfCheck(options.startStepKey, ownerScopeOf({ kind: \"server\", ownerRef }), made.checkRef))",
     "apps/api/src/start-step/before-start.ts giving: tryRef",
-    // The path lists' one charge, and the reading each of their calls belongs to.
-    "apps/api/src/start-step/charge.ts seamFor: input.tryRef",
-    "apps/api/src/start-step/step.ts callerWith: tryRef", "apps/api/src/start-step/step.ts readFromOf: tryRef",
-    "apps/api/src/start-step/step.ts read: tryRef", "apps/api/src/start-step/step.ts read: entry.tryRef"
+    // The path lists' one charge; the check at Next, which signs the question's try; and the lists, which read it back from that check.
+    "apps/api/src/start-step/charge.ts seamFor: input.tryRef", "apps/api/src/start-step/signing.ts verifyStartListsCheck: tryRef",
+    "apps/api/src/start-step/step.ts callerWith: tryRef", "apps/api/src/start-step/step.ts preparedFor: tryRef",
+    "apps/api/src/start-step/step.ts checked: entry.tryRef", "apps/api/src/start-step/step.ts listsFor: tryRef",
+    "apps/api/src/start-step/step.ts listsFor: tryRef", "apps/api/src/start-step/step.ts listsFor: tryRef"
   ]);
-  // A reading's plan and lists; one card's merge, a combine and a fit, each by the check or menu it was asked with.
+  // One card's merge, a reading's plan and lists, a combine and a fit, each by the check or menu it was asked with.
   expect(lines(callers)).toEqual([
-    "apps/api/src/start-step/step.ts read: tryRef", "apps/api/src/start-step/step.ts read: entry.tryRef",
     "apps/api/src/start-step/step.ts mergeAsked: startTryRefOfCheck(deps.key, input.ownerScope, input.check_ref)",
-    "apps/api/src/start-step/step.ts callerFor: tryRef", "apps/api/src/start-step/step.ts combine: tryRef",
+    "apps/api/src/start-step/step.ts listsFor: tryRef", "apps/api/src/start-step/step.ts combine: tryRef",
     "apps/api/src/start-step/step.ts fit: startTryRefOfCheck(deps.key, input.ownerScope, input.check_ref)"
   ]);
   // The clarifying questions, a dig's brief, the path lists: each records the entry its reader made.

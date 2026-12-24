@@ -12,8 +12,8 @@ import { ContractHttpError, warmCrisisCheck } from "@debateai/contract";
  * read-f14, read-d2, owner answer Q1; 4 Nov night: ask-f3, ask-f8, ask-f17, read-f1, read-f3, read-f17): what Next does.
  * Crisis words get the help screen first, whatever their length and whatever greys the buttons; a second press does nothing;
  * the one-time consent comes before any reading, a no keeps the person on step 1 with one line right under Next; "Reading…"
- * shows only after the yes, then step 2 opens; the question is read once, at Next (the clarifying questions and the lists),
- * and nothing on step 2 is read again; Enter presses Next on a computer; the grey quota line under Next on every visit; the
+ * shows only after the yes, then step 2 opens; the question is read once, at Next (the clarifying questions and, intent first
+ * Task 7, the check alone: the lists wait for "Show me the paths"), and nothing on step 2 is read again; Enter presses Next on a computer; the grey quota line under Next on every visit; the
  * plan still loading reads "Getting ready…"; a plan read that failed twice shows the Free notice; when the room notice says
  * one question already waits (sentence D), no second line. The hooks, the pop-ups and the room notice are the real ones;
  * only the session and the server are stood in.
@@ -27,6 +27,9 @@ const server = vi.hoisted(() => ({
   consentReads: 0,
   clarifyAnswer: (_line: string, _signal?: AbortSignal): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   asked: [] as string[],
+  /** The check posts (Next, intent first Task 7). */
+  checks: [] as Array<Record<string, unknown>>,
+  /** The lists posts ("Show me the paths" only). */
   lists: [] as Array<Record<string, unknown>>,
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "11111111-1111-4111-8111-111111111111" }))
 }));
@@ -62,6 +65,10 @@ vi.mock("@/lib/api", () => ({
       server.asked.push(input.question_line);
       return server.clarifyAnswer(input.question_line, signal);
     },
+    startPathCheck: (input: Record<string, unknown>, _onEvent: unknown, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      server.checks.push(input);
+      signal.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
+    }),
     startPathLists: (input: Record<string, unknown>, _onEvent: unknown, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       server.lists.push(input);
       signal.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
@@ -115,6 +122,7 @@ beforeEach(() => {
   server.consentReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.asked = [];
+  server.checks = [];
   server.lists = [];
   server.createDebate.mockReset();
   server.createDebate.mockImplementation(async () => ({ id: "11111111-1111-4111-8111-111111111111" }));
@@ -219,6 +227,7 @@ describe("Next: crisis help first, whatever the length (ask-f3)", () => {
     expect(server.consentReads).toBe(0);
     expect(consentOpen()).toBe(false);
     expect(server.asked).toEqual([]);
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(onStepTwo()).toBe(false);
   });
@@ -235,6 +244,7 @@ describe("Next: crisis help first, whatever the length (ask-f3)", () => {
     expect(helpOpen()).toBe(true);
     expect(server.consentReads).toBe(0);
     expect(server.asked).toEqual([]);
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     expect(server.roomReads).toBe(reads);
     expect(server.createDebate).not.toHaveBeenCalled();
@@ -248,7 +258,7 @@ describe("Next: crisis help first, whatever the length (ask-f3)", () => {
     const reads = server.roomReads;
     await click(nextButton());
     expect(helpOpen()).toBe(true);
-    expect([server.consentReads, server.asked.length, server.lists.length, server.roomReads - reads]).toEqual([0, 0, 0, 0]);
+    expect([server.consentReads, server.asked.length, server.checks.length, server.lists.length, server.roomReads - reads]).toEqual([0, 0, 0, 0, 0]);
   });
 
   it("the same while the session is still being checked", async () => {
@@ -259,7 +269,7 @@ describe("Next: crisis help first, whatever the length (ask-f3)", () => {
     const reads = server.roomReads;
     await click(nextButton());
     expect(helpOpen()).toBe(true);
-    expect([server.consentReads, server.asked.length, server.lists.length, server.roomReads - reads]).toEqual([0, 0, 0, 0]);
+    expect([server.consentReads, server.asked.length, server.checks.length, server.lists.length, server.roomReads - reads]).toEqual([0, 0, 0, 0, 0]);
   });
 
   it("the same with a 4-character message while the plan is loading", async () => {
@@ -269,12 +279,12 @@ describe("Next: crisis help first, whatever the length (ask-f3)", () => {
     expect(nextButton().disabled).toBe(false);
     await click(nextButton());
     expect(helpOpen()).toBe(true);
-    expect([server.consentReads, server.asked.length, server.lists.length]).toEqual([0, 0, 0]);
+    expect([server.consentReads, server.asked.length, server.checks.length, server.lists.length]).toEqual([0, 0, 0, 0]);
   });
 });
 
 describe("Next: one press, the consent before any reading (read-f13, ask-f9, answer Q1, ask-f8)", () => {
-  it("pressed twice within 50 ms: one consent read, one clarifying call, one lists post", async () => {
+  it("pressed twice within 50 ms: one consent read, one clarifying call, one check post and no lists post", async () => {
     await mount();
     await act(async () => { nextButton().click(); nextButton().click(); });
     await settle();
@@ -283,8 +293,9 @@ describe("Next: one press, the consent before any reading (read-f13, ask-f9, ans
     await agree();
     expect(onStepTwo()).toBe(true);
     expect(server.asked).toEqual([QUESTION]);
-    expect(server.lists).toHaveLength(1);
-    expect(server.lists[0]).toEqual({ question_line: QUESTION, site_language: "en", reading_level: "plain", before_start_id: expect.any(String) });
+    expect(server.checks).toHaveLength(1);
+    expect(server.checks[0]).toEqual({ question_line: QUESTION, site_language: "en", reading_level: "plain", before_start_id: expect.any(String) });
+    expect(server.lists).toHaveLength(0);
   });
 
   it("while the consent window is open Next is busy and still reads Next; after the yes it reads Reading…, then step 2's heading has focus", async () => {
@@ -310,6 +321,7 @@ describe("Next: one press, the consent before any reading (read-f13, ask-f9, ans
     expect(onStepTwo()).toBe(false);
     expect(field().value).toBe(QUESTION);
     expect(server.asked).toEqual([]);
+    expect(server.checks).toEqual([]);
     expect(server.lists).toEqual([]);
     const line = page.querySelector(".a4AskDeclined")!;
     expect(line.textContent).toContain(DECLINED);
@@ -483,7 +495,7 @@ describe("the lines under Next (r2-4, chat-just-answer-it)", () => {
     await forceClick(nextButton());
     await forceClick(justButton());
     expect(onStepTwo()).toBe(false);
-    expect([server.consentReads, server.asked.length, server.lists.length]).toEqual([0, 0, 0]);
+    expect([server.consentReads, server.asked.length, server.checks.length, server.lists.length]).toEqual([0, 0, 0, 0]);
     expect(server.createDebate).not.toHaveBeenCalled();
   });
 });
@@ -493,7 +505,8 @@ describe("read once, at Next (read-f14, read-d2, choose-d2)", () => {
     vi.useFakeTimers();
     await toStepTwo();
     expect(server.asked).toEqual([QUESTION]);
-    expect(server.lists).toHaveLength(1);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toHaveLength(0);
   });
 
   it("typing into the step-2 box asks nothing again, however long it waits", async () => {
@@ -505,7 +518,8 @@ describe("read once, at Next (read-f14, read-d2, choose-d2)", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(box.value).toBe(`${QUESTION}\n\nAlso the cost to households.`);
     expect(server.asked).toEqual([QUESTION]);
-    expect(server.lists).toHaveLength(1);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toHaveLength(0);
   });
 
   it("Back, the same words, Next: step 2 as it was, with no new call", async () => {
@@ -518,7 +532,8 @@ describe("read once, at Next (read-f14, read-d2, choose-d2)", () => {
     expect(onStepTwo()).toBe(true);
     expect(page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!.value).toBe(`${QUESTION}\n\nAlso the cost to households.`);
     expect(server.asked).toEqual([QUESTION]);
-    expect(server.lists).toHaveLength(1);
+    expect(server.checks).toHaveLength(1);
+    expect(server.lists).toHaveLength(0);
   });
 
   /** A clarifying answer the test gives by hand; like a real request, it fails once its signal is aborted. */
@@ -559,13 +574,14 @@ describe("read once, at Next (read-f14, read-d2, choose-d2)", () => {
     expect(server.asked).toEqual([QUESTION]);
   });
 
-  it("Back, changed words, Next: one clarifying call at once and one lists post, with the new line; a fresh box", async () => {
+  it("Back, changed words, Next: one clarifying call at once and one check post, with the new line; a fresh box", async () => {
     const page = await toStepTwo();
     await click(page.querySelector<HTMLButtonElement>(".a4AskBack")!);
     await type(field(), OTHER_QUESTION);
     await click(nextButton());
     expect(server.asked).toEqual([QUESTION, OTHER_QUESTION]);
-    expect(server.lists.map((post) => post.question_line)).toEqual([QUESTION, OTHER_QUESTION]);
+    expect(server.checks.map((post) => post.question_line)).toEqual([QUESTION, OTHER_QUESTION]);
+    expect(server.lists).toHaveLength(0);
     expect(page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!.value).toBe(OTHER_QUESTION);
   });
 });
@@ -643,7 +659,7 @@ describe("one line, never both, while one question already waits (read-f17)", ()
     expect(described(justButton())).toContain("One question can wait at a time.");
     await forceClick(nextButton());
     await forceClick(justButton());
-    expect([server.consentReads, server.asked.length, server.lists.length]).toEqual([0, 0, 0]);
+    expect([server.consentReads, server.asked.length, server.checks.length, server.lists.length]).toEqual([0, 0, 0, 0]);
     expect(server.createDebate).not.toHaveBeenCalled();
     expect(page.textContent).not.toContain("One question is already waiting for a free spot");
   });

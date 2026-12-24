@@ -10,7 +10,8 @@ const read = (path) => {
   }
 };
 
-const login = read("./LoginFlow.tsx");
+// The sign-in page and the steps it is put together from.
+const login = ["./LoginFlow.tsx", "./auth/signInSteps.ts", "./auth/SignInStepParts.tsx", "./auth/PasskeyHereOffer.tsx"].map(read).join("\n");
 const mfaRecovery = read("./MfaRecoveryFlow.tsx");
 const loginPage = read("../app/login/page.tsx");
 const signUp = read("./SignUpFlow.tsx");

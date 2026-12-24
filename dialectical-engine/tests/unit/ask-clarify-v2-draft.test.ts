@@ -91,7 +91,7 @@ describe("the version 2 draft (r2-7, Q4, Q5, read-f1)", () => {
   it("was never sealed by itself: alone on the drafts' list, never in the sealed list or the engine's seal (version 3 holds its words)", () => {
     // Design Document v2 (16b): version 3, sealed 17 Nov, is version 2 and one sentence more (tests/unit/ask-clarify-v3.test.ts).
     expect(ASK_CLARIFY_DRAFT_CONTRACTS).toEqual([ASK_CLARIFY_V2_DRAFT_CONTRACT]);
-    expect(ASK_CLARIFY_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual([ASK_CLARIFY_CONTRACT_ID, "ask.clarify.v3", "ask.clarify.v4"]);
+    expect(ASK_CLARIFY_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual([ASK_CLARIFY_CONTRACT_ID, "ask.clarify.v3", "ask.clarify.v4", "ask.clarify.v5"]);
     expect(engineSealedContracts().map((contract) => contract.contractId)).not.toContain(ASK_CLARIFY_V2_CONTRACT_ID);
     expect(engineSealedContracts()).not.toContain(ASK_CLARIFY_V2_DRAFT_CONTRACT);
   });
@@ -125,28 +125,29 @@ describe("the reply's shape: version 2's members, only adds", () => {
     expect(Object.keys(AskClarifyResponseSchema.parse(v1))).toEqual(["source", "questions", "purpose"]);
   });
 
-  it("the stored lines and the merge's answers hold five answers (room for the care answer), never six", () => {
+  // Intent first (Task 1): the room grew by one, for the outcome question's answer (five became six, six became seven).
+  it("the stored lines and the merge's answers hold six answers (room for the care and the outcome answers), never seven", () => {
     const answers = (count: number) => Array.from({ length: count }, (_, at) => ({ question: `Question ${at + 1}?`, answer: `Answer ${at + 1}` }));
-    expect(PurposeLinesSchema.safeParse({ answers: answers(5) }).success).toBe(true);
-    expect(PurposeLinesSchema.safeParse({ answers: answers(6) }).success).toBe(false);
+    expect(PurposeLinesSchema.safeParse({ answers: answers(6) }).success).toBe(true);
+    expect(PurposeLinesSchema.safeParse({ answers: answers(7) }).success).toBe(false);
     const ref = "eyJhIjoxfQ.c2lnbmF0dXJl";
     const merge = (count: number) => ({ question_line: QUESTION, check_ref: ref, reading_level: "plain",
       lists: [{ ref, list: { list_no: 1, angles: [{ angle_id: "g1", kind: "GENERAL", label: "The whole picture" }],
         viewpoints: [{ viewpoint_id: "pt11", title: "Costs", question: "What does it cost?", why: "It decides it.", angle_id: "g1" }] } }],
       clarify: { answers: answers(count) } });
-    expect(StartMergeRequestSchema.safeParse(merge(5)).success).toBe(true);
-    expect(StartMergeRequestSchema.safeParse(merge(6)).success).toBe(false);
+    expect(StartMergeRequestSchema.safeParse(merge(6)).success).toBe(true);
+    expect(StartMergeRequestSchema.safeParse(merge(7)).success).toBe(false);
   });
 
-  it("the request takes `earlier` (read-f1) with up to five questions and five answers, never six of either, and nothing else in it", () => {
+  it("the request takes `earlier` (read-f1) with up to six questions and six answers, never seven of either, and nothing else in it", () => {
     const questions = (count: number) => Array.from({ length: count }, (_, at) => ({ text: `Question ${at + 1}?`, answers: ["Yes", "No"] }));
     const answers = (count: number) => Array.from({ length: count }, (_, at) => ({ question: `Question ${at + 1}?`, answer: "Yes" }));
     const request = (earlier: unknown) => AskClarifyRequestSchema.safeParse({ question_line: QUESTION, earlier });
     expect(AskClarifyRequestSchema.safeParse({ question_line: QUESTION }).success).toBe(true);
-    expect(request({ questions: questions(5), answers: answers(5) }).success).toBe(true);
+    expect(request({ questions: questions(6), answers: answers(6) }).success).toBe(true);
     expect(request({ questions: [{ ...WHERE }, CARES], answers: [] }).success).toBe(true);
-    expect(request({ questions: questions(6), answers: answers(5) }).success).toBe(false);
-    expect(request({ questions: questions(5), answers: answers(6) }).success).toBe(false);
+    expect(request({ questions: questions(7), answers: answers(6) }).success).toBe(false);
+    expect(request({ questions: questions(6), answers: answers(7) }).success).toBe(false);
     expect(request({ questions: questions(1), answers: answers(1), words: "more" }).success).toBe(false);
   });
 });

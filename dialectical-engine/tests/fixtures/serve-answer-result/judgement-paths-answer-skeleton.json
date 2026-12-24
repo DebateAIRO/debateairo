@@ -1,0 +1,251 @@
+{
+ "answer_id": "string",
+ "answer_version": "number",
+ "run_ref": "string",
+ "question_line": "string",
+ "terminal": "string",
+ "verdict_state": "string",
+ "verdict_unavailable": null,
+ "confidence_band": "string",
+ "band_ceiling": {
+  "basis": {
+   "RAN": "number",
+   "LOOKED_UP": "number",
+   "REASONING": "number"
+  },
+  "label": "string",
+  "lift_path": "string",
+  "source_ref": "string",
+  "register_row_key": "string",
+  "register_version": "number"
+ },
+ "answer_form": {
+  "kind": "string",
+  "text": "string"
+ },
+ "serve_state": "string",
+ "composed_text": [
+  {
+   "segment_id": "string",
+   "text": "string",
+   "load_bearing": "boolean",
+   "served_number_refs": []
+  }
+ ],
+ "number_slots": [
+  {
+   "status": "string",
+   "number": {
+    "value": "number",
+    "kind": "string",
+    "source": "string",
+    "producer": "string",
+    "provenance_ref": "string",
+    "replay_handle": "string"
+   }
+  }
+ ],
+ "abstention": null,
+ "shadow_suppressions": [],
+ "nodes": "array",
+ "edges": "array",
+ "badges": [],
+ "residual_objections": [],
+ "value_hinges": [],
+ "condition_marks": [
+  "string"
+ ],
+ "condition_mark_records": [
+  {
+   "mark": "string",
+   "scope": "string",
+   "subject_ref": "string",
+   "reason": "string",
+   "lift_path": "string",
+   "served_root_rule": "string",
+   "call_site_key": null,
+   "planned_leg_count": null,
+   "terminal_transport_outcome": null,
+   "review_outcome": null,
+   "hidden_strength": null,
+   "hidden_score_threshold": null,
+   "hidden_score_threshold_source_ref": null,
+   "excluded_from_served_number": null,
+   "judged_basis_count": null,
+   "affected_node_ids": [
+    "string",
+    "string",
+    "string"
+   ]
+  }
+ ],
+ "reversal_point": "string",
+ "builds_on_previous": {
+  "value": "boolean",
+  "answer_ref": null
+ },
+ "memory_disclosure": null,
+ "risk_tier": "string",
+ "tier_source": "string",
+ "tier_provenance_ref": "string",
+ "cost_envelope": {
+  "basis": {
+   "kind": "string",
+   "depth": "number",
+   "hold_cap": "number",
+   "serve_leg": {
+    "selected": "string",
+    "synthesis_loop_sites": "number"
+   },
+   "call_sites": {
+    "panel": "number",
+    "serve": "number",
+    "author": "number",
+    "reviewer": "number"
+   },
+   "panel_size": "number",
+   "formula_version": "string",
+   "bounds_source_ref": "string",
+   "per_site_attempts": {
+    "judge": "number",
+    "organ": "number",
+    "panel_member": "number",
+    "cooldown_site": "number"
+   },
+   "max_model_attempts": "number",
+   "final_retry_attempts": "number",
+   "serve_reserve_attempts": "number"
+  },
+  "state": "string",
+  "consumed_model_attempts": "number",
+  "protected_core": "string"
+ },
+ "composition_budget_tier": "string",
+ "conformance_outcome": "string",
+ "ledger_digest_handle": "string",
+ "inspection_handle": "string",
+ "as_of": "string",
+ "staleness_state": "string",
+ "relevant_as_of": "string",
+ "purpose_lines": {
+  "answers": [
+   {
+    "question": "string",
+    "answer": "string"
+   }
+  ]
+ },
+ "branches": {
+  "source": "string",
+  "width": "number",
+  "paths": [
+   {
+    "path_id": "string",
+    "order": "number",
+    "title": "string",
+    "question": "string",
+    "author": "string",
+    "viewpoints": [
+     {
+      "title": "string",
+      "question": "string",
+      "own": "boolean"
+     }
+    ],
+    "state": "string",
+    "root_node_id": "string",
+    "outcome": {
+     "state": "string",
+     "text": {
+      "line": "string",
+      "summary": "string",
+      "fate": "string"
+     },
+     "what_changed": [
+      "string"
+     ],
+     "view": null,
+     "trust": "string",
+     "rests_on": [
+      "string"
+     ]
+    }
+   },
+   {
+    "path_id": "string",
+    "order": "number",
+    "title": "string",
+    "question": "string",
+    "author": "string",
+    "viewpoints": [
+     {
+      "title": "string",
+      "question": "string",
+      "own": "boolean"
+     }
+    ],
+    "state": "string",
+    "root_node_id": "string",
+    "outcome": {
+     "state": "string",
+     "text": {
+      "line": "string",
+      "summary": "string",
+      "fate": "string"
+     },
+     "what_changed": [
+      "string"
+     ],
+     "view": null,
+     "trust": "string",
+     "rests_on": [
+      "string"
+     ]
+    }
+   },
+   {
+    "path_id": "string",
+    "order": "number",
+    "title": "string",
+    "question": "string",
+    "author": "string",
+    "viewpoints": [
+     {
+      "title": "string",
+      "question": "string",
+      "own": "boolean"
+     }
+    ],
+    "state": "string",
+    "root_node_id": "string",
+    "outcome": {
+     "state": "string",
+     "text": {
+      "line": "string",
+      "summary": "string",
+      "fate": "string"
+     },
+     "what_changed": [
+      "string"
+     ],
+     "view": null,
+     "trust": "string",
+     "rests_on": [
+      "string"
+     ]
+    }
+   }
+  ],
+  "more": [
+   {
+    "more_id": "string",
+    "title": "string",
+    "question": "string",
+    "is_new": "boolean"
+   }
+  ],
+  "also_raised": [],
+  "main_trust": "string",
+  "carry_on_to_report": "boolean"
+ }
+}

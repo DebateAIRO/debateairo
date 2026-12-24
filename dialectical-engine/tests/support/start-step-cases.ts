@@ -51,7 +51,7 @@ export const START_STEP_CASES: readonly StartStepCase[] = Object.freeze([
 ]);
 
 type ListsClient = Pick<ContractClient, "startPathLists">;
-type DriveClient = Pick<ContractClient, "startPathLists" | "startPathMerge">;
+type DriveClient = Pick<ContractClient, "startPathCheck" | "startPathLists" | "startPathMerge">;
 type CheckEvent = Extract<StartListsEvent, { event: "check" }>["data"];
 
 /** Every event of one lists stream, in order, once it has ended. */
@@ -100,8 +100,18 @@ export async function driveStartStep(client: DriveClient, input: Readonly<{ ques
       lists: [...signed], ...(prior === undefined ? {} : { prior_menu: prior }) };
     return client.startPathMerge(request);
   };
-  await client.startPathLists({ question_line: read.questionLine, site_language: read.siteLanguage, reading_level: read.readingLevel,
-    ...(input.beforeStartId === undefined ? {} : { before_start_id: input.beforeStartId }) }, (event) => {
+  // Intent first (Task 6): the check at Next, then the lists posted with its answer; the drive answers no clarifying question, so the box
+  // holds the question alone and nothing is said.
+  const asked = { question_line: read.questionLine, site_language: read.siteLanguage, reading_level: read.readingLevel };
+  const named = input.beforeStartId === undefined ? {} : { before_start_id: input.beforeStartId };
+  const checked: { ref: string | null; events: StartListsEvent[] } = { ref: null, events: [] };
+  await client.startPathCheck({ ...asked, ...named }, (event) => {
+    checked.events.push(event);
+    if (event.event === "check") checked.ref = event.data.check_ref;
+  }, new AbortController().signal);
+  // A check that did not pass (refused, a language offer, none) is the drive's stream; once it passed, the lists stream is.
+  if (checked.ref === null) events.push(...checked.events);
+  else await client.startPathLists({ ...asked, check: checked.ref, box_line: read.questionLine, said: { answers: [] } }, (event) => {
     events.push(event);
     if (event.event === "check") seen.check = event.data;
     else if (event.event === "list") lists.push(event.data.list);

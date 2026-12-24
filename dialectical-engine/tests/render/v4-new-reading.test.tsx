@@ -178,8 +178,9 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     // At once, before the new reading answers.
     expect(boxText()).toBe(`${Q2}\n\nOver what time? To 2035.`);
     expect(clarify.requests).toEqual([
-      { question_line: Q1, before_start_id: expect.any(String) },
-      { question_line: Q2, earlier: { questions: [OVER, REGION, PURPOSE], answers: [{ question: "Over what time?", answer: "To 2035" }] }, before_start_id: expect.any(String) }
+      // Intent first (Task 4): every call asks for the outcome question (`with_outcome`).
+      { question_line: Q1, with_outcome: true, before_start_id: expect.any(String) },
+      { question_line: Q2, earlier: { questions: [OVER, REGION, PURPOSE], answers: [{ question: "Over what time?", answer: "To 2035" }] }, with_outcome: true, before_start_id: expect.any(String) }
     ]);
   });
 
@@ -287,13 +288,14 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     await atStepTwo();
     await press("To 2035");
     await nextWith(Q1);
-    expect(clarify.requests).toEqual([{ question_line: Q1, before_start_id: expect.any(String) }]);
+    expect(clarify.requests).toEqual([{ question_line: Q1, with_outcome: true, before_start_id: expect.any(String) }]);
     expect(labels()).toEqual(["Over what time?", "Which region?", "What do you want it for?"]);
     expect(pressed("Over what time?")).toEqual(["To 2035"]);
     expect(boxText()).toBe(`${Q1}\n\nOver what time? To 2035.`);
   });
 
-  it("Free's cap holds across readings: a set-aside answer counts once put back, and 'Put it back' waits, muted, while three are given", async () => {
+  // Intent first (plan 2026-12-21, Task 4): Free's cap of 3 answers is gone, so a set-aside answer comes back on Free with three given.
+  it("on Free, 'Put it back' works with three answers given: no cap across readings", async () => {
     await atStepTwo("free");
     await press("To 2035");
     await press("The north");
@@ -306,39 +308,34 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     expect(setAsideLines()[0]!.textContent).toContain(SET_ASIDE);
     await press("Soon");
     const putBack = buttonNamed(PUT_BACK, setAsideLines()[0]!);
-    expect(putBack.getAttribute("aria-disabled")).toBe("true");
-    expect(putBack.disabled).toBe(false);
-    expect(putBack.tabIndex).toBe(0);
-    const cap = host!.querySelector(".a4AskCapLine")!;
-    expect(putBack.getAttribute("aria-describedby")).toBe(cap.id);
-    await act(async () => putBack.click());
-    await settle();
-    expect(setAsideLines()).toHaveLength(1);
-    expect(labels()).not.toContain("Over what time?");
-    expect(boxText()).not.toContain("To 2035");
-    // Clearing one answer lets it come back.
-    await press("Soon");
+    expect(putBack.getAttribute("aria-disabled")).toBeNull();
+    expect(host!.querySelector(".a4AskCapLine")).toBeNull();
     await press(PUT_BACK, setAsideLines()[0]!);
+    expect(setAsideLines()).toHaveLength(0);
     expect(pressed("Over what time?")).toEqual(["To 2035"]);
     // The kept answers' sentences as they were ("Which region? The north." under "Which part?"), the put-back one last.
-    expect(boxText()).toBe(`${Q2}\n\nWhich region? The north.\nWhat do you want it for? To teach.\nOver what time? To 2035.`);
+    expect(boxText()).toBe(`${Q2}\n\nWhich region? The north.\nBy when? Soon.\nWhat do you want it for? To teach.\nOver what time? To 2035.`);
+    const call = await pressStart();
+    expect((call[4] as { answers: readonly unknown[] }).answers).toHaveLength(4);
   });
 });
 
 /*
  * Independent review of Task 76g: kept blocks and "Put it back" can put more questions on screen than one reading asks, but an
- * ask (and a merge) carries at most clarifyQuestionsMax + 2 answers (PurposeLinesSchema, StartMergeRequestSchema): a sixth
- * answer is refused by the server. On every plan the answers given stop there, the way Free's cap does at 3: what would be one
- * more waits, muted and reachable, under the cap line, which shows only while something waits.
+ * ask (and a merge) carries at most clarifyAnswersGivenMax answers (PurposeLinesSchema, StartMergeRequestSchema; intent first,
+ * Task 1: room for the outcome question's answer too): a seventh answer is refused by the server. On every plan the answers given
+ * stop there: what would be one more waits, muted and reachable. Intent first (Task 4): with Free's cap gone its cap line is gone
+ * too, so nothing is written about it.
  */
-describe("the most answers an ask carries holds on a paid plan too (review of Task 76g)", () => {
+describe("the most answers an ask carries holds on every plan (review of Task 76g)", () => {
   const BUDGET = { text: "Which budget?", answers: ["Small", "Large"] };
   const PAYS = { text: "Who pays?", answers: ["The town", "The state"] };
   const SIZE = { text: "How big?", answers: ["One berth", "Two berths"] };
   const CARES = { text: "What do you care about most?", answers: ["Lower bills", "Cleaner air"] };
-  const FIVE_GIVEN = "5 answers given. Clear one to change.";
+  const OUTCOME = { text: "What should the answer give you?", answers: ["A plan for the pier", "A clear verdict"],
+    briefs: ["Each step of the build, with its cost.", null] };
 
-  it("kept typed answers put six questions on screen: five answers mute the sixth question's, and Start sends five", async () => {
+  it("kept typed answers put seven questions on screen: six answers mute the seventh question's, and Start sends six", async () => {
     await atStepTwo();
     await act(async () => buttonNamed("Other…", blockOf("Over what time?")).click());
     await type(blockOf("Over what time?").querySelector<HTMLInputElement>(".a4AskInline input")!, "2040");
@@ -346,54 +343,55 @@ describe("the most answers an ask carries holds on a paid plan too (review of Ta
     await type(blockOf("Which region?").querySelector<HTMLInputElement>(".a4AskInline input")!, "Up north");
     await press("To teach");
     await nextWith(Q2);
-    await answer({ source: "AI", questions: [BUDGET, PAYS, SIZE], purpose: PURPOSE });
-    expect(labels()).toEqual(["Which budget?", "Who pays?", "How big?", "What do you want it for?", "Over what time?", "Which region?"]);
+    await answer({ source: "AI", questions: [BUDGET, PAYS, SIZE], purpose: PURPOSE, cares: CARES });
+    expect(labels()).toEqual(["Which budget?", "Who pays?", "How big?", "What do you want it for?", "What do you care about most?",
+      "Over what time?", "Which region?"]);
     await press("Small");
-    expect(host!.querySelector(".a4AskCapLine")).toBeNull();
     await press("The town");
-    const cap = host!.querySelector(".a4AskCapLine");
-    expect(cap?.textContent).toBe(FIVE_GIVEN);
+    expect(buttonNamed("One berth", blockOf("How big?")).getAttribute("aria-disabled")).toBeNull();
+    await press("Lower bills");
+    expect(host!.querySelector(".a4AskCapLine")).toBeNull();
     const berth = buttonNamed("One berth", blockOf("How big?"));
     expect(berth.getAttribute("aria-disabled")).toBe("true");
     expect(berth.disabled).toBe(false);
-    expect(berth.getAttribute("aria-describedby")).toBe(cap!.id);
     await act(async () => berth.click());
     await settle();
     expect(pressed("How big?")).toEqual([]);
     const call = await pressStart();
-    expect((call[4] as { answers: readonly unknown[] }).answers).toHaveLength(5);
+    expect((call[4] as { answers: readonly unknown[] }).answers).toHaveLength(6);
   });
 
-  it("'Put it back' waits, muted, once five answers are given", async () => {
+  it("'Put it back' waits, muted, once six answers are given", async () => {
     await atStepTwo();
     await press("To 2035");
     await press("The north");
     await press("To teach");
     await nextWith(Q2);
-    await answer({ source: "AI", questions: [BUDGET, PAYS, SIZE], purpose: PURPOSE });
+    await answer({ source: "AI", questions: [BUDGET, PAYS, SIZE], purpose: PURPOSE, cares: CARES });
     expect(setAsideLines()).toHaveLength(2);
     await press("Small");
     await press("The town");
     await press("One berth");
+    await press("Lower bills");
     await press(PUT_BACK, setAsideLines()[0]!);
     expect(setAsideLines()).toHaveLength(1);
-    const cap = host!.querySelector(".a4AskCapLine");
-    expect(cap?.textContent).toBe(FIVE_GIVEN);
     const putBack = buttonNamed(PUT_BACK, setAsideLines()[0]!);
     expect(putBack.getAttribute("aria-disabled")).toBe("true");
-    expect(putBack.getAttribute("aria-describedby")).toBe(cap!.id);
+    expect(host!.querySelector(".a4AskCapLine")).toBeNull();
     await act(async () => putBack.click());
     await settle();
     expect(setAsideLines()).toHaveLength(1);
     const call = await pressStart();
-    expect((call[4] as { answers: readonly unknown[] }).answers).toHaveLength(5);
+    expect((call[4] as { answers: readonly unknown[] }).answers).toHaveLength(6);
   });
 
-  it("five questions, all answered: nothing waits, so no cap line and nothing muted", async () => {
-    clarify.answer = () => Promise.resolve({ source: "AI", questions: [OVER, REGION, SIZE], purpose: PURPOSE, cares: CARES });
+  it("six questions, the outcome question among them, all answered: nothing waits, so nothing is muted", async () => {
+    clarify.answer = () => Promise.resolve({ source: "AI", outcome: OUTCOME, questions: [OVER, REGION, SIZE], purpose: PURPOSE, cares: CARES });
     await atStepTwo();
-    for (const name of ["To 2035", "The north", "One berth", "To teach", "Lower bills"]) await press(name);
-    expect(host!.querySelector(".a4AskCapLine")).toBeNull();
+    expect(labels()[0]).toBe("What should the answer give you?");
+    for (const name of ["A plan for the pier", "To 2035", "The north", "One berth", "To teach", "Lower bills"]) await press(name);
     expect(host!.querySelectorAll('.a4AskQuestions [aria-disabled="true"]')).toHaveLength(0);
+    const call = await pressStart();
+    expect((call[4] as { answers: readonly unknown[] }).answers).toHaveLength(6);
   });
 });

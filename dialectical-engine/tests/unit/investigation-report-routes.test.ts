@@ -113,6 +113,7 @@ function portsOver(world: World) {
       reopen
     },
     owns: async (ownerRef, runId) => isOwner(ownerRef) && [...members(), LONE].includes(runId),
+    readReportEndGames: async () => new Map(), readAdviceLine: async () => null,
     openRootContent: async (root, items) => {
       opened.push({ root, items });
       return items.map((item) => world.sealed.get(item.primaryKey));

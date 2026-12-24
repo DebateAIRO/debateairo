@@ -16,6 +16,7 @@ import {
 import {
   SETTINGS_CHECKER,
   SETTINGS_CHECK_DETAIL_UNPRINTABLE,
+  END_GAME_ATTACKERS_START,
   debateShapePolicyStartValues,
   debateShapeStartStepStartValues,
   engineVersionPolicyStartValues,
@@ -48,6 +49,8 @@ import {
 } from "../../apps/runner/src/settings-check.js";
 import {
   ADMISSION_CHECK_READERS,
+  END_GAME_OFF_BY_OWNER_SETTING,
+  END_GAME_OFF_UNDER_THIS_VERSION,
   SETTINGS_WARNING_LINE,
   START_STEP_UNREACHABLE,
   checkAdmissionSettingsVersion,
@@ -564,7 +567,8 @@ describe("check-version, the API half (side-by-side §13)", () => {
  * `onWarning` only, never the report.
  */
 describe("V4 start step, Task 42: a start step that would never run, and the pot guard in check-version", () => {
-  const ON = Object.freeze({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() });
+  // Final review B-I1 (completion round): the version as this code publishes it, with the result policy (so no results-off note).
+  const ON = Object.freeze({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues(), endGameAttackers: END_GAME_ATTACKERS_START });
   const SORTED_PLANS = ["free", "max", "plus", "premium", "pro"] as const;
   const unreachable = (reason: string, plans: readonly string[] = SORTED_PLANS) => plans.map((plan) => `START_STEP_UNREACHABLE:${plan}:${reason}`);
   const facts = (change: Partial<Parameters<typeof startStepUnreachableCodes>[0]> = {}): Parameters<typeof startStepUnreachableCodes>[0] =>
@@ -643,6 +647,42 @@ describe("V4 start step, Task 42: a start step that would never run, and the pot
     expect(await checkAdmissionSettingsVersion({ pool: POOL, environment: previewEnv, version: VERSION, readers: noteOnly.readers,
       onWarning: (code) => { noted.push(code); } })).toMatchObject({ verdict: "PASS", codes: [] });
     expect(noted).toEqual(["GATE_POT_SPENT_TODAY:anthropic"]);
+  });
+
+  // Final review B-I1 (completion round): a version under which no debate builds a result is said plainly, as a note, on every site.
+  it("a version without the result policy: the note END_GAME_OFF_UNDER_THIS_VERSION, never a report code; with it, no note", async () => {
+    expect(END_GAME_OFF_UNDER_THIS_VERSION).toBe("END_GAME_OFF_UNDER_THIS_VERSION");
+    expect(settingsWarningLine("api", END_GAME_OFF_UNDER_THIS_VERSION)).toBe(`${SETTINGS_WARNING_LINE}{"half":"api","code":"END_GAME_OFF_UNDER_THIS_VERSION"}\n`);
+    const { endGameAttackers: _testers, ...withoutResults } = ON;
+    void _testers;
+    for (const [policy, environment] of [[withoutResults, previewEnv], [withoutResults, apiEnvironment()], [null, apiEnvironment()],
+      [{ ...ON, enabled: false }, apiEnvironment()]] as const) {
+      const notes: string[] = [];
+      const loaded = loadedWith({ debateShapePolicy: policy });
+      const readers = environment === previewEnv ? onPreview(loaded).readers : apiReaders({ loadVersion: async () => loaded }).readers;
+      expect(await checkAdmissionSettingsVersion({ pool: POOL, environment, version: VERSION, readers, onWarning: (code) => { notes.push(code); } }))
+        .toMatchObject({ verdict: "PASS", codes: [] });
+      expect(notes).toEqual([END_GAME_OFF_UNDER_THIS_VERSION]);
+    }
+    for (const environment of [previewEnv, apiEnvironment()]) {
+      const notes: string[] = [];
+      const readers = environment === previewEnv ? onPreview(loadedWith()).readers : apiReaders({ loadVersion: async () => loadedWith() }).readers;
+      await checkAdmissionSettingsVersion({ pool: POOL, environment, version: VERSION, readers, onWarning: (code) => { notes.push(code); } });
+      expect(notes).toEqual([]);
+    }
+  });
+
+  // Final review E2: a version whose results the owner switched off says so with its own note, on every site, never a report code.
+  it("a version whose results the owner switched off: the note END_GAME_OFF_BY_OWNER_SETTING, never a report code", async () => {
+    expect(END_GAME_OFF_BY_OWNER_SETTING).toBe("END_GAME_OFF_BY_OWNER_SETTING");
+    for (const environment of [previewEnv, apiEnvironment()]) {
+      const notes: string[] = [];
+      const loaded = loadedWith({ debateShapePolicy: { ...ON, endGame: false } });
+      const readers = environment === previewEnv ? onPreview(loaded).readers : apiReaders({ loadVersion: async () => loaded }).readers;
+      expect(await checkAdmissionSettingsVersion({ pool: POOL, environment, version: VERSION, readers, onWarning: (code) => { notes.push(code); } }))
+        .toMatchObject({ verdict: "PASS", codes: [] });
+      expect(notes).toEqual([END_GAME_OFF_BY_OWNER_SETTING]);
+    }
   });
 
   it("nothing is asked off the preview, nor when the loader refused the version", async () => {
