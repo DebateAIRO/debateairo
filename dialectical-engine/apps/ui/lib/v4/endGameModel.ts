@@ -115,6 +115,8 @@ export type V4EndGame = {
   checkingChanged: string | null;
   /** Any line of it, behind the fold too, holds an amount that was not argued. */
   anyUnargued: boolean;
+  /** No second AI could check it (the contract's `unchecked`): the page says so. False for a checked one, and for one the team corrected. */
+  unchecked: boolean;
   /** null: written from the AIs' own knowledge; []: nothing is said of it (pages were given and the answer names none, or the team corrected
    *  it and the page is not told). */
   buildsOn: { label: string; link: string | null }[] | null;
@@ -130,7 +132,7 @@ export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lan
   if ("corrected" in endGame) {
     const { answer, details } = endGame.corrected;
     return { askedFor: null, title: null, parts: [], corrected: { answer: [...answer], details: [...details] }, lineCount: answer.length, reasons: [],
-      choices: [], open: [], setAside: [], checkingChanged: null, anyUnargued: false, buildsOn: [], harm: endGame.harm, lang };
+      choices: [], open: [], setAside: [], checkingChanged: null, anyUnargued: false, unchecked: false, buildsOn: [], harm: endGame.harm, lang };
   }
   const parts = endGame.parts.map((part) => ({
     heading: part.heading,
@@ -151,6 +153,7 @@ export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lan
       (why === null ? { what, why: t(catalog, "v4.endGame.notReadInFull"), site: true as const } : { what, why })),
     checkingChanged: endGame.checking_changed,
     anyUnargued: parts.some((part) => part.lines.some((line) => line.unargued)),
+    unchecked: endGame.unchecked === true,
     buildsOn: endGame.builds_on === null ? null
       : endGame.builds_on.map((page) => ({ label: page.title ?? page.site, link: webLink(page.link) })),
     harm: endGame.harm,

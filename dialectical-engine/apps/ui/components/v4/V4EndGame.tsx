@@ -13,8 +13,9 @@ import { I } from "@/components/ui/kit";
  * The end game (design 2026-12-22, parts 5, 9 and 10): when a person asked for a thing, that thing is the answer, on the debate page, the
  * public page and both report pages. V4EndGameCard draws it in the answer's place: what was asked for, then the card with (in order) the
  * warning on a question that could harm, the badge, the title, what it builds on (or the own-knowledge line), its headings and lines,
- * "Show all", how sure it is, the team's line on one they corrected, the note on amounts no path argued, and "Updated after your dig" (the
- * reader's own debate only). V4EndGameDetails draws what stands under it: what could still change it, why this version, what was set aside.
+ * "Show all", how sure it is, the line on one no second AI could check, the team's line on one they corrected, the note on amounts no path
+ * argued, and "Updated after your dig" (the reader's own debate only).
+ * V4EndGameDetails draws what stands under it: what could still change it, why this version, what was set aside.
  * One the team corrected is its plain lines and "Corrected by our team": no title (on the public page a heading for screen readers only), no mark, no fold.
  *
  * Marks ("still open: or 200 g", "not argued in this debate") come from the structure alone (lib/v4/endGameModel.ts), never from a text.
@@ -248,6 +249,7 @@ export function V4EndGameCard(props: Readonly<{
               ) : null}
               <div className="stack g8 m4EndGameSite" dir={siteDir}>
                 {props.howSure}
+                {game.unchecked ? <p className="sm mut m4ResultNote" data-end-game-not-checked="">{t(catalog, "v4.answer.notChecked")}</p> : null}
                 {game.corrected === null ? null : <p id={correctedId} className="sm mut m4ResultNote" data-end-game-corrected="">{t(catalog, "v4.endGame.corrected")}</p>}
                 {game.anyUnargued
                   ? <p id={noteId} className="sm mut m4ResultNote" data-end-game-note=""><span aria-hidden="true">*</span> {t(catalog, "v4.result.amountsNote")}</p>

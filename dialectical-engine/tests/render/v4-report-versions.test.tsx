@@ -11,6 +11,7 @@ import type { ReopenResult, WriteReportResult } from "../../apps/ui/lib/v4/load.
 import type { DigLink, DigView } from "../../apps/ui/lib/v4/types.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { CATALOG, harness, mountMap, page, resetHarness, seededAnswer, seededStory, settle, unmountMap } from "./v4-debate-harness.js";
 
 const reports = vi.hoisted(() => ({
@@ -277,6 +278,32 @@ describe("the report page's versions", () => {
     const reserved = versionSection(await mountReport(runId))!.querySelector("[data-report-answer-text]")!;
     expect(reserved.querySelector("[data-report-answer-not-checked]")).toBeNull();
     expect(text(reserved)).toContain(word("v4.story.reservation"));
+  });
+
+  it("a report of an unchecked thing whose own text was not checked either says it once, and the reservation's sentence is not there", async () => {
+    const runId = crypto.randomUUID();
+    const RECIPE = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+    const LINE = word("v4.answer.notChecked");
+    const RESERVED = word("v4.story.reservation");
+    /** How often the report's version says each of the two sentences, and whether the card says the first. */
+    const saysOf = async (extra: Partial<Record<string, unknown>>) => {
+      reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z", extra)]));
+      const body = versionSection(await mountReport(runId))!.querySelector("[data-report-version-body]")!;
+      const said = { line: text(body).split(LINE).length - 1, reserved: text(body).split(RESERVED).length - 1,
+        onCard: body.querySelector("[data-end-game] [data-end-game-not-checked]")?.textContent ?? null };
+      await act(async () => root?.unmount());
+      host?.remove();
+      return said;
+    };
+    const unchecked = { ...RECIPE, unchecked: true };
+    const ownNotChecked = { state: "READY_WITH_RESERVATION", answer_not_checked: true };
+    expect(await saysOf({ end_game: unchecked, ...ownNotChecked })).toEqual({ line: 1, reserved: 0, onCard: LINE });
+    // The report's own text was checked: the card alone speaks, and a reservation on the own text is still that text's.
+    expect(await saysOf({ end_game: unchecked })).toEqual({ line: 1, reserved: 0, onCard: LINE });
+    expect(await saysOf({ end_game: unchecked, state: "READY_WITH_RESERVATION" })).toEqual({ line: 1, reserved: 1, onCard: LINE });
+    // The thing was checked and the report's own text was not: that text says so, as before.
+    expect(await saysOf({ end_game: RECIPE, ...ownNotChecked })).toEqual({ line: 1, reserved: 0, onCard: null });
+    expect(await saysOf({ end_game: RECIPE })).toEqual({ line: 0, reserved: 0, onCard: null });
   });
 
   it("shows an earlier version under the approved section headings, with its sources", async () => {

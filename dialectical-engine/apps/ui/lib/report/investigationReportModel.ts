@@ -64,6 +64,8 @@ export type InvestigationReportPdfEndGame = Readonly<{
   title: string | null;
   basis: string | null;
   rows: readonly Readonly<{ heading: boolean; name: string; amount: string | null; star: boolean; mark: string | null }>[];
+  /** "A second AI could not check this answer.", right under the rows; null on a checked one and on one the team corrected. */
+  notChecked: string | null;
   correctedNote: string | null;
   amountsNote: string | null;
   couldChange: Titled<{ items: readonly Readonly<{ text: string; mark: string }>[] }> | null;
@@ -204,7 +206,7 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
   if (view.corrected !== null) {
     return Object.freeze({
       askedFor: null, warning, title: null, basis: null, rows: Object.freeze(view.corrected.answer.map(plain)),
-      correctedNote: t(publicCatalog, "public.report.endGame.corrected"), amountsNote: null, couldChange: null, why: null, setAside: null,
+      notChecked: null, correctedNote: t(publicCatalog, "public.report.endGame.corrected"), amountsNote: null, couldChange: null, why: null, setAside: null,
       details: Object.freeze([...view.corrected.details])
     });
   }
@@ -222,6 +224,7 @@ function pdfEndGameOf(endGame: FinishedInvestigationReport["end_game"], catalogs
         star: line.unargued, mark: lineMark(line, catalogs)
       }))
     ])),
+    notChecked: view.unchecked ? t(publicCatalog, "public.answer.notChecked") : null,
     correctedNote: null,
     amountsNote: view.anyUnargued ? `* ${t(publicCatalog, "public.report.result.amountsNote")}` : null,
     couldChange: view.open.length === 0 ? null : Object.freeze({
@@ -260,6 +263,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   const { question, version, catalogs } = input;
   const { publicCatalog, locale } = catalogs;
   const { story, answer, sources } = version;
+  const endGame = pdfEndGameOf(version.end_game, catalogs);
   // A one-company debate: every word it prints capped, as its pages show them (lib/v4/trust.ts), whatever the stored version says.
   const paths = (input.oneCompany === true ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
   const { tree, question: onQuestion } = apartFromQuestion(paths);
@@ -280,15 +284,16 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
     webNote: input.free === true ? t(publicCatalog, "public.report.investigation.notOnWeb") : null,
     ...(input.oneCompany === true ? { oneCompany: t(publicCatalog, "public.report.investigation.oneCompany") } : {}),
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
-    endGame: pdfEndGameOf(version.end_game, catalogs),
+    endGame,
     adviceLine: version.end_game === undefined && version.advice_line === true ? t(publicCatalog, "public.report.result.notAdvice") : null,
     pointsTo: Object.freeze({
       title: t(publicCatalog, "public.report.investigation.pointsTo"),
       lead: story?.short_answer ?? null,
       storyNotChecked: story !== null && version.story_not_checked === true ? t(publicCatalog, "public.story.notChecked") : null,
       paragraphs: Object.freeze([...answer.segments]),
-      // An answer served with no check (migration 0260) says so in place of the reservation line.
-      reservation: version.answer_not_checked === true ? t(publicCatalog, "public.answer.notChecked")
+      // An answer served with no check (migration 0260) says so in place of the reservation line; neither where the thing above says it.
+      reservation: version.answer_not_checked === true && endGame !== null && endGame.notChecked !== null ? null
+        : version.answer_not_checked === true ? t(publicCatalog, "public.answer.notChecked")
         : version.state === "READY_WITH_RESERVATION" ? t(publicCatalog, "public.story.reservation") : null
     }),
     graphics: Object.freeze([...(version.graphics ?? [])]),

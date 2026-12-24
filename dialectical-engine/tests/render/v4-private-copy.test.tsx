@@ -57,6 +57,7 @@ import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { privateCopyHref } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, type PrivateCopyScene } from "../../tools/v4-mock-api/private-copy-seed.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -657,6 +658,25 @@ describe("the copy's page", () => {
     host?.remove();
     await copyPage("ONE_DIG");
     expect((await openPlace("path:p-service")).querySelector("[data-rewrite-not-checked]")).toBeNull();
+  });
+
+  it("the private copy of a page with an unchecked answer shows the sentence too", async () => {
+    const thing = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+    for (const unchecked of [true, false]) {
+      const client = copyClient("ONE_DIG");
+      const plain = client.readPrivateCopyDebate.getMockImplementation()!;
+      client.readPrivateCopyDebate.mockImplementation(async (ref: string) => {
+        const read = await plain(ref);
+        return PrivateCopyDebateSchema.parse({ ...read, debate: { ...read.debate, end_game: { ...thing, ...(unchecked ? { unchecked: true } : {}) } } });
+      });
+      await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
+        chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
+      const card = host!.querySelector("[data-public-answer] section[data-end-game]")!;
+      expect(card.textContent).toContain(thing.title);
+      expect([...host!.querySelectorAll("[data-end-game-not-checked]")].map((line) => line.textContent)).toEqual(unchecked ? [V4["v4.answer.notChecked"]] : []);
+      await act(async () => root?.unmount());
+      host?.remove();
+    }
   });
 
   it("on the copy, the person's own digs are named as their private digs; public digs keep their makers' names", async () => {

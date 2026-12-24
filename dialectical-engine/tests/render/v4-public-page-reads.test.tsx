@@ -254,6 +254,16 @@ describe("the thing the person asked for, on a public page", () => {
     expect(rows(page)).toHaveLength(31);
   });
 
+  it("an answer no AI could check says so on its card, once; a checked one and one the team corrected say nothing of it", async () => {
+    for (const [holds, said] of [[{ ...RECIPE, unchecked: true as const }, [V4["v4.answer.notChecked"]]], [RECIPE, []], [correctedGame(false), []]] as const) {
+      const page = await mount(debateWith({ end_game: holds }));
+      expect([...page.querySelectorAll("section[data-end-game] [data-end-game-not-checked]")].map(flat)).toEqual(said);
+      expect(times(flat(page), V4["v4.answer.notChecked"]!)).toBe(said.length);
+      await act(async () => root?.unmount());
+      host?.remove();
+    }
+  });
+
   // The site is not written in Pashto, so the page around the card, and the language it is told, are the reader's own.
   it("a debate in Pashto read by an English reader: the thing is marked ps and reads right to left, the page's own sentences left to right", async () => {
     const page = await mount(debateWith({ end_game: RECIPE }, { ...publicReadsDebate(), language: "ps" }));

@@ -54,19 +54,45 @@ beforeEach(() => { vi.useFakeTimers(); resetHarness(); });
 afterEach(async () => { await unmountMap(); vi.useRealTimers(); });
 
 describe("(a) a debate whose answer is the thing asked for", () => {
-  it("an answer no AI could check reads word for word as one that was checked", async () => {
+  it("an answer no AI could check says so, once, and is otherwise the checked one word for word", async () => {
     const texts: string[] = [];
+    const said: string[][] = [];
     for (const mark of [{}, { unchecked: true as const }]) {
       const runId = "77777777-7777-4777-8777-777777777777";
       const answer = answerOf("RECIPE", runId);
       harness.answer = AnswerSchema.parse({ ...answer, end_game: { ...answer.end_game!, ...mark } });
       await mountMap(1600, runId);
+      const lines = [...page().querySelectorAll<HTMLElement>("[data-end-game-not-checked]")];
+      said.push(lines.map((line) => flat(line)));
+      for (const line of lines) {
+        // Among the site's own words under the thing, right after how sure it is; never marked as the AIs' text.
+        expect(follows(card().querySelector(".m4AnswerSure")!, line)).toBe(true);
+        expect(line.closest("[data-end-game]")).toBe(card());
+        expect(line.closest("[data-ai-generated]")).toBeNull();
+        line.remove();
+      }
       // React numbers its generated ids on from one drawing to the next.
       texts.push(page().innerHTML.replace(/_r_[0-9a-z]+_/gu, "id"));
       await unmountMap();
     }
+    expect(said).toEqual([[], ["A second AI could not check this answer."]]);
     expect(texts[1]).toBe(texts[0]);
     expect(texts[0]).toContain("Two-day panettone");
+  });
+
+  it("Review Focus 5: a version written after a dig has no such line", async () => {
+    // The first answer went unchecked; the dig's version, which is stored only once it was checked, is the answer now.
+    const runId = crypto.randomUUID();
+    harness.answer = answerOf("RECIPE", runId, { end_game: { ...RECIPE, unchecked: true } });
+    await mountMap(1600, runId);
+    expect(text()).toContain(CATALOG["v4.answer.notChecked"]);
+    await unmountMap();
+    const later = crypto.randomUUID();
+    harness.answer = answerOf("DUG", later);
+    await mountMap(1600, later);
+    expect(flat(card())).toContain("Updated after your dig");
+    expect(page().querySelector("[data-end-game-not-checked]")).toBeNull();
+    expect(text()).not.toContain(CATALOG["v4.answer.notChecked"]);
   });
 
   it("in order: the question, what was asked for, the thing, what could change it, why, what was set aside, the paths, the story", async () => {
@@ -481,6 +507,17 @@ describe("the card on its own", () => {
     const drawn = await draw(<V4EndGameDetails game={game} catalog={CATALOG} />);
     expect(flat(drawn)).toContain("Which flour");
     expect(flat(drawn)).not.toContain("The crumb would be finer.");
+  });
+
+  it("no AI could check it: the line is the site's, in the page's direction whatever the debate's, also on a report", () => {
+    const game = v4EndGameOf(EndGameSchema.parse({ ...RECIPE, unchecked: true }), "he", CATALOG)!;
+    for (const onReport of [false, true]) {
+      const template = document.createElement("div");
+      template.innerHTML = renderToStaticMarkup(cardFor(game, onReport));
+      const line = template.querySelector<HTMLElement>("[data-end-game-not-checked]")!;
+      expect([card(template).getAttribute("dir"), line.closest("[dir]")!.getAttribute("dir")]).toEqual(["rtl", "ltr"]);
+      expect(flat(line.previousElementSibling)).toBe("how sure");
+    }
   });
 
   it("a line whose words look like a mark is drawn as ordinary text", async () => {

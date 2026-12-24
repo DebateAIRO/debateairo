@@ -28,9 +28,11 @@ const game = (more: Partial<EndGame> = {}): EndGame => EndGameSchema.parse({
 const viewOf = (value: Parameters<typeof v4EndGameOf>[0], lang: string | undefined = "en") => v4EndGameOf(value, lang, CATALOG)!;
 
 describe("an answer no AI could check", () => {
-  // Every page, the report and its PDF draw an end game from this view alone. What they should say of it is the owner's to decide.
-  it("is drawn as any other: nothing of it reaches a page yet", () => {
-    expect(viewOf({ ...game(), unchecked: true })).toEqual(viewOf(game()));
+  // Every page, the report and its PDF draw an end game from this view alone.
+  it("carries the mark to every page; a checked and a corrected one carry none", () => {
+    expect(viewOf({ ...game(), unchecked: true })).toEqual({ ...viewOf(game()), unchecked: true });
+    expect(viewOf(game()).unchecked).toBe(false);
+    expect(viewOf(CorrectedEndGameSchema.parse({ harm: false, corrected: { answer: ["A calmer plan"], details: [] } })).unchecked).toBe(false);
   });
 });
 
@@ -261,7 +263,7 @@ describe("v4EndGameOf", () => {
     // Exactly what a public page serves once staff corrected the answer (packages/contract/src/end-game.ts): no `asked_for`, no `builds_on`.
     const view = viewOf(CorrectedEndGameSchema.parse({ harm: true, corrected: { answer: ["A calmer plan", "Butter: 180 g"], details: ["Because it is safer."] } }));
     expect(view).toEqual({ askedFor: null, title: null, parts: [], corrected: { answer: ["A calmer plan", "Butter: 180 g"], details: ["Because it is safer."] },
-      lineCount: 2, reasons: [], choices: [], open: [], setAside: [], checkingChanged: null, anyUnargued: false, buildsOn: [], harm: true, lang: "en" });
+      lineCount: 2, reasons: [], choices: [], open: [], setAside: [], checkingChanged: null, anyUnargued: false, unchecked: false, buildsOn: [], harm: true, lang: "en" });
   });
 
   it("a corrected one with no line left still gives its warning; a page with the advice line alone has no end game, so no card", () => {
