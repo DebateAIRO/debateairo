@@ -302,10 +302,8 @@ export function useDigQueue(input: Readonly<{
     }
     if (outcome.kind === "REFUSED") {
       if (outcome.signInEnded === true) return notStarted(outcome.message, typedIn(dig));
-      // Linked cards of a public debate's main question: which of them another dig took. The link stays, with its words, until the person takes it out.
+      // Linked cards of a public debate's main question: the refusal names the one another dig took. The link stays, with its words, until the person takes it out.
       const linked = digsGoPublic === true && dig.target.kind === "picks" && dig.target.path === null && dig.target.picks.length > 1 ? dig.target.picks : null;
-      const takenPick = linked?.find((pick) => rootCardPlace(pick) === outcome.takenCard);
-      const takenCard = takenPick === undefined ? undefined : pickPath(takenPick.key, pickViewpoint(takenPick, 1), takenPick).question;
       if (linked !== null && outcome.startPathsStale === true && mounted.current) wordsStaleRef.current?.(dig.target);
       const message = linked !== null && outcome.startPathsStale === true ? t(catalog, "v4.dig.failed") : outcome.message;
       // A card another dig took cannot be dug again, so it is no pick any more.
@@ -321,8 +319,11 @@ export function useDigQueue(input: Readonly<{
       const typed = typedIn(dig);
       // "Its path is on the page now" is said only once the map shows what was read.
       const taken = outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME" ? undefined : outcome.cardTaken;
-      return { kind: "REFUSED", message: taken !== undefined && takenCard !== undefined ? linkedCardTakenWords(taken, cardNamedShort(takenCard), catalog) : redrawn === null ? message : t(catalog, redrawn),
-        ...(typed.length === 0 ? {} : { typed }), ...(taken === undefined ? {} : { cardTaken: taken }), ...(taken === undefined || takenCard === undefined ? {} : { takenCard }),
+      const takenPick = shown.kind === "GONE" ? undefined : linked?.find((pick) => rootCardPlace(pick) === outcome.takenCard);
+      const takenCard = takenPick === undefined ? undefined : pickPath(takenPick.key, pickViewpoint(takenPick, 1), takenPick).question;
+      const plain = redrawn === null ? message : t(catalog, redrawn);
+      return { kind: "REFUSED", message: taken !== undefined && takenCard !== undefined ? linkedCardTakenWords(taken, cardNamedShort(takenCard), catalog) : plain,
+        ...(typed.length === 0 ? {} : { typed }), ...(taken === undefined ? {} : { cardTaken: taken }), ...(taken === undefined || takenCard === undefined ? {} : { takenCard: { words: takenCard, without: plain } }),
         ...(shown.kind === "GONE" ? { debateGone: true as const } : {}) };
     }
     // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.

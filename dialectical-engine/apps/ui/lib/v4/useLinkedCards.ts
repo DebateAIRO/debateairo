@@ -5,7 +5,7 @@ import type { StartCombineRequest, StartCombineResponse } from "@debateai/contra
 import { contractClient } from "@/lib/contractClient";
 import { asServersKnowIt, digBoxId, linkedBoxKey, saying } from "./beforeStartId.js";
 import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
-import { useDigUndo, rootCardsOf } from "./digUndo.js";
+import { useDigUndo, rootCardsOf, type DigTypedWords } from "./digUndo.js";
 import {
   cardDigsOfPlan, linkedCardsAfter, linkedCardsPlan, linkedCombineRequest, linkedOwnWords, linkedToWrite, takenInLink, type CardDig
 } from "./linkedCards.js";
@@ -15,6 +15,7 @@ import {
 import { publicDigParentKey } from "./publicDig.js";
 import type { PublicPathView } from "./publicPage.js";
 import type { CardTaken } from "./severalDigs.js";
+import { pageText, typedPartOf, writtenOver, type WrittenOver } from "./typedPart.js";
 import { sentByPress, START_PAGE_WAITS } from "./useStartPaths.js";
 import { useWordsInBox } from "./wordsInBoxes.js";
 
@@ -24,6 +25,8 @@ import { useWordsInBox } from "./wordsInBoxes.js";
  *  - An AI is asked for a joined path only by the person's press on "Write the joined path", or by the dig's own send for linked cards nobody
  *    wrote: once, after the Undo time, at most the start step's wait; without words the cards go in their own. Words an AI wrote are kept for
  *    these very cards, so the same ones are never asked for twice, and a call on its way is waited for, also once the page is left.
+ *  - The list is one person's: once somebody else is on the page, or they signed out, nothing of it is left, and what they typed was handed
+ *    over to be copied (usePageSession.ts).
  *  - A card whose dig started is unticked; a dig that did not start leaves the list and its words as they were.
  */
 
@@ -38,6 +41,8 @@ export type LinkedDig = Readonly<{
   cards: readonly PublicPathView[];
   /** What the person typed for it. */
   ownWords: readonly string[];
+  /** The same as the page keeps it to be copied, with the part that is theirs where the rest is the page's. */
+  typed: readonly DigTypedWords[];
   /** At the send, once: its path's words, an AI's where nobody wrote them. */
   words: () => Promise<JoinedPathSent>;
   /** Start no longer takes the words the AI wrote: they are asked for anew at the next press. */
@@ -70,6 +75,8 @@ export function useLinkedCards(input: Readonly<{
   /** The page's read offers linking, to a reader who may dig here. */
   enabled: boolean;
   publicRef: string;
+  /** Another number once the person on the page is not the one before. */
+  turn: number;
   readingLevel: StartCombineRequest["reading_level"];
   freePlan: boolean;
   /** The most cards one dig takes on the person's plan. */
@@ -79,7 +86,7 @@ export function useLinkedCards(input: Readonly<{
   /** An AI could not be asked for the joined words because the debate or a card changed: the page reads itself again and says so. */
   onRefused: (failure: unknown, path: PlanPath) => void;
 }>): LinkedCards | null {
-  const { enabled, publicRef, freePlan, cards, taken, max } = input;
+  const { enabled, publicRef, turn, freePlan, cards, taken, max } = input;
   const [kept, setKept] = useState<PathPlan | null>(null);
   const [linking, setLinking] = useState<string | null>(null);
   const [empty, setEmpty] = useState<LinkedCards["empty"]>(null);
@@ -102,6 +109,27 @@ export function useLinkedCards(input: Readonly<{
       for (const [members, one] of now) if (!waited.has(members)) one.call.abort();
     };
   }, []);
+
+  /** What of each text of a joined path's boxes the person typed: the boxes start from the cards' words, or an AI's. */
+  const typedOver = useRef(new Map<string, WrittenOver>());
+  const typedWords = useCallback((path: PlanPath): readonly DigTypedWords[] => linkedOwnWords(path).flatMap((text) => {
+    const own = typedPartOf(typedOver.current.get(text) ?? pageText(text));
+    return own === "" ? [] : [{ of: "QUESTION" as const, text, ...(own === text.trim() ? {} : { own }) }];
+  }), []);
+
+  // Before the page is painted: none of the last person's ticks, links or words is shown to the next.
+  useBrowserLayoutEffect(() => {
+    if (turn === 0) return;
+    for (const [members, one] of asking.current) if (!awaited.current.has(members)) one.call.abort();
+    asking.current.clear();
+    written.current.clear();
+    typedOver.current.clear();
+    planRef.current = linkedCardsPlan(null, live.current.cards, live.current.taken, live.current.freePlan);
+    setKept(null);
+    setLinking(null);
+    setEmpty(null);
+    setAsked(NONE_ASKED);
+  }, [turn]);
 
   const settle = useCallback((next: PathPlan): void => {
     if (next === planRef.current) return;
@@ -129,6 +157,7 @@ export function useLinkedCards(input: Readonly<{
     const onItsWay = asking.current.get(members);
     if (onItsWay !== undefined) return onItsWay.answer;
     const call = new AbortController();
+    const askedIn = live.current.turn;
     const arm = (): ReturnType<typeof setTimeout> => setTimeout(() => call.abort(), START_PAGE_WAITS.combineMs);
     let wait = arm();
     const stopped = new Promise<null>((resolve) => { call.signal.addEventListener("abort", () => resolve(null), { once: true }); });
@@ -141,11 +170,13 @@ export function useLinkedCards(input: Readonly<{
       forDig ? "DIG" : undefined).then((one): Written | null => (one.source === "AI" ? { title: one.title, question: one.question, combineRef: one.combine_ref } : null))
       .catch((failure: unknown) => {
         // At a dig's own send the dig is refused for the same reason, and says it.
-        if (mounted.current && !forDig && !call.signal.aborted) live.current.onRefused(failure, path);
+        if (mounted.current && !forDig && !call.signal.aborted && askedIn === live.current.turn) live.current.onRefused(failure, path);
         return null;
       });
     const answer = Promise.race([answered, stopped]).then((words) => {
       clearTimeout(wait);
+      // The list it was asked for went with its person.
+      if (askedIn !== live.current.turn) return words;
       asking.current.delete(members);
       if (words !== null) written.current.set(members, words);
       saysAsked();
@@ -171,6 +202,14 @@ export function useLinkedCards(input: Readonly<{
     const result = pathPlanReduce(now, action);
     if (result.plan === now) return result.refusal;
     let next = result.plan;
+    if (action.type === "SET_JOINED_WORDS") {
+      const [before, after] = [now, next].map((list) => list.paths.find((path) => path.key === action.key));
+      if (before !== undefined && after !== undefined) {
+        for (const field of ["title", "question"] as const) {
+          if (before[field] !== after[field]) typedOver.current.set(after[field], writtenOver(typedOver.current.get(before[field]) ?? pageText(before[field]), after[field]));
+        }
+      }
+    }
     // Words an AI has already written for the very cards just linked are theirs again. Undo gives back what was there.
     if (action.type !== "UNDO") {
       const had = new Set(pathPlanToWrite(now).map(pathPlanMembersKey));
@@ -206,8 +245,8 @@ export function useLinkedCards(input: Readonly<{
     settle(next);
   }, [entries, publicRef, settle]);
 
-  // The list itself, not only what is drawn of it, follows the page.
-  useEffect(() => { if (kept !== null && plan !== kept) setKept(plan); }, [plan, kept]);
+  // The list itself, not only what is drawn of it, follows the page; one that was emptied meanwhile stays empty.
+  useEffect(() => { if (kept !== null && plan !== kept) setKept((now) => (now === kept ? plan : now)); }, [plan, kept]);
 
   const digs = useCallback((): readonly SeveralDig[] | null => {
     const now = planRef.current;
@@ -236,7 +275,7 @@ export function useLinkedCards(input: Readonly<{
         return own === undefined ? shown : { ...shown, title: own.title, question: own.question };
       };
       return { card, linked: {
-        cards: its, ownWords: linkedOwnWords(joined), words: () => (sent ??= words()),
+        cards: its, ownWords: linkedOwnWords(joined), typed: typedWords(joined), words: () => (sent ??= words()),
         forget: () => {
           written.current.delete(members);
           saysAsked();
@@ -248,10 +287,10 @@ export function useLinkedCards(input: Readonly<{
         }
       } };
     });
-  }, [ask, landed, saysAsked, settle]);
+  }, [ask, landed, saysAsked, settle, typedWords]);
 
   // The person's joined words are theirs to copy if the page goes from under them.
-  useWordsInBox(useMemo(() => (enabled ? plan.paths : []).flatMap(linkedOwnWords).map((text) => ({ of: "QUESTION" as const, text })), [enabled, plan]));
+  useWordsInBox(useMemo(() => (enabled ? plan.paths : []).flatMap(typedWords), [enabled, plan, typedWords]));
 
   if (!enabled) return null;
   return {

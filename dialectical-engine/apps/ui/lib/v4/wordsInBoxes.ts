@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import type { DigTypedWords } from "./digUndo.js";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { onlyTyped, type DigTypedWords } from "./digUndo.js";
 
 /*
  * What the person has typed in the boxes a page shows. Each box that holds typed words says so while it is on the page, so a new drawing
@@ -32,12 +32,18 @@ export function wordsLostTo(draw: () => void): readonly DigTypedWords[] {
   return before.filter((words) => words.text.trim() !== "" && !still.has(words.text));
 }
 
-/** The words a page keeps to be copied once their boxes went from it, until the person closes them (components/v4/V4WordsKept.tsx). */
-export function useWordsKept(): Readonly<{ words: readonly DigTypedWords[]; keep: (more: readonly DigTypedWords[]) => void; forget: () => void }> {
+/**
+ * The words a page keeps to be copied once their boxes went from it, until the person closes them (components/v4/V4WordsKept.tsx). A text kept
+ * again is the newer one: closing a note that held it before says nothing of it. `ownOnly`: of a text half the page's, only their part stays.
+ */
+export function useWordsKept(): Readonly<{
+  words: readonly DigTypedWords[]; keep: (more: readonly DigTypedWords[]) => void; ownOnly: () => void; forget: () => void;
+}> {
   const [words, setWords] = useState<readonly DigTypedWords[]>([]);
   const keep = useCallback((more: readonly DigTypedWords[]): void => {
-    if (more.length > 0) setWords((kept) => [...kept, ...more.filter((one) => !kept.some((known) => known.text === one.text))]);
+    if (more.length > 0) setWords((kept) => [...kept.filter((known) => !more.some((one) => one.text === known.text)), ...more]);
   }, []);
   const forget = useCallback((): void => setWords([]), []);
-  return { words, keep, forget };
+  const ownOnly = useCallback((): void => setWords((kept) => (kept.some((one) => one.own !== undefined) ? onlyTyped(kept) : kept)), []);
+  return useMemo(() => ({ words, keep, ownOnly, forget }), [words, keep, ownOnly, forget]);
 }

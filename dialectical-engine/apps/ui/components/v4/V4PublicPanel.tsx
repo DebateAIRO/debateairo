@@ -30,6 +30,7 @@ import { CardHeld, HeldCardsContext, severalCardsOf, V4SeveralCards } from "./V4
 import { digFromWords, useDigMakers, useLaneActions, V4EditedByAuthor, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
 import { PublicSourceCard } from "./V4PublicSource";
 import { V4PublicFlag } from "./V4PublicFlag";
+import { usePublicSessionTurn } from "./V4PublicSession";
 import { dotParts } from "./V4Sources";
 import { V4PrivateCopyDigsHere } from "./V4PrivateCopyDigState";
 import { answerSureSentence, howSureSentence } from "./V4TrustBar";
@@ -568,7 +569,7 @@ function SubBody(props: PublicPanelProps & Readonly<{ sub: PublicSub; path: V4Pa
 }
 
 /** The list of the question's cards where the page's read lets a signed-in reader link them; null anywhere else. */
-function useLinkedList({ debate, map, actions: canPress }: PublicPanelProps): LinkedCards | null {
+function useLinkedList({ debate, map, actions: canPress }: PublicPanelProps, turn: number): LinkedCards | null {
   const actions = useLaneActions();
   const onCopy = usePrivateCopyLane() !== null;
   const digs = usePublicDigsOnPage(debate.public_ref);
@@ -578,7 +579,7 @@ function useLinkedList({ debate, map, actions: canPress }: PublicPanelProps): Li
   const taken = useMemo(() => takenCards(debate, digs.filter((dig) => dig.digRef === null && !back.has(dig.childRunId)).flatMap((dig) => dig.cards ?? [dig.pathRef])), [debate, digs, back]);
   const freePlan = actions?.planTier !== "premium";
   return useLinkedCards({
-    enabled: debate.cards_link === true && canPress && !onCopy && actions?.startSeveral !== undefined, publicRef: debate.public_ref,
+    enabled: debate.cards_link === true && canPress && !onCopy && actions?.startSeveral !== undefined, publicRef: debate.public_ref, turn,
     readingLevel: publicDebateLevel(debate), freePlan, max: Math.min(LINKED_PUBLIC_CARDS_MAX, picksMax(freePlan ? "free" : "premium")), cards, taken,
     // The page is read again and shows which card it was; the list then says what to do.
     onRefused: (failure) => {
@@ -593,7 +594,11 @@ export function V4PublicPanel(props: PublicPanelProps) {
   const resolved = resolve(props);
   // Kept here, above the open place's own body: the ticks stay while another place is read.
   const ticks = useCardTicks(debate.public_ref, useMemo(() => severalCardsOf(props.map.open).map(({ question }) => question.id), [props.map]));
-  const linked = useLinkedList(props);
+  // Ticked by somebody who is no longer on the page.
+  const turn = usePublicSessionTurn();
+  const { clear } = ticks;
+  useEffect(() => { if (turn > 0) clear(); }, [turn, clear]);
+  const linked = useLinkedList(props, turn);
   const held = useMemo(() => new Set(debate.held_cards ?? []), [debate.held_cards]);
   const [digAt, setDigAt] = useState<V4Selection | null>(null);
   useEffect(() => {

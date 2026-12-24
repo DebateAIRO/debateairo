@@ -34,6 +34,8 @@ const reads = vi.hoisted(() => ({ index: null as unknown, answers: {} as Record<
   /** While set, each answer read waits for what it returns. */
   gate: null as null | (() => Promise<void>) }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
   contractClient: {

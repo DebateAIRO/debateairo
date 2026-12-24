@@ -9,6 +9,7 @@ import type { AskRoom } from "../billing/room.js";
 import { wentPublicWithNoCheck } from "./digCheck.js";
 import { rootCardsOf, type DigUndoEntry } from "./digUndo.js";
 import { digUpToPercent } from "./money.js";
+import { useSessionDoubt } from "./sessionDoubt.js";
 import { waitStateOfRun, type WaitState } from "./stateWords.js";
 
 /*
@@ -93,8 +94,15 @@ function emit(): void {
   for (const listener of [...listeners]) listener();
 }
 
-/** A public dig that started (the send's answer). Kept for this visit only. */
-export function rememberPublicDig(dig: PublicDigStarted): void {
+/** Another number each time started digs were forgotten: a dig sent before that is not remembered when its answer comes. */
+let round = 0;
+export function publicDigRound(): number {
+  return round;
+}
+
+/** A public dig that started (the send's answer). Kept for this visit only. `sentIn`: the round it was sent in. */
+export function rememberPublicDig(dig: PublicDigStarted, sentIn = round): void {
+  if (sentIn !== round) return;
   started = Object.freeze([...started.filter((known) => known.childRunId !== dig.childRunId), Object.freeze({ ...dig })]);
   emit();
 }
@@ -108,6 +116,11 @@ function subscribe(listener: () => void): () => void {
 
 const getStarted = (): readonly PublicDigStarted[] => started;
 const getServerStarted = (): readonly PublicDigStarted[] => EMPTY;
+/** None while it is not known whether they are the person's whose session the browser holds. */
+function useStarted(): readonly PublicDigStarted[] {
+  const all = useSyncExternalStore(subscribe, getStarted, getServerStarted);
+  return useSessionDoubt() ? EMPTY : all;
+}
 
 /** Whether a started dig is of this path, or of this card, dug alone or linked with others. */
 export function digsHere(dig: Pick<PublicDigStarted, "pathRef" | "digRef" | "cards">, path: Readonly<{ ref: string; digRef: string | null }>): boolean {
@@ -116,14 +129,14 @@ export function digsHere(dig: Pick<PublicDigStarted, "pathRef" | "digRef" | "car
 
 /** This visit's started digs on one path of one public page, oldest first. */
 export function usePublicDigsStarted(publicRef: string, path: Readonly<{ ref: string; digRef: string | null }>): readonly PublicDigStarted[] {
-  const all = useSyncExternalStore(subscribe, getStarted, getServerStarted);
+  const all = useStarted();
   return useMemo(() => all.filter((dig) => dig.publicRef === publicRef && digsHere(dig, path)),
     [all, publicRef, path.ref, path.digRef]);
 }
 
 /** This visit's started digs on one public page, wherever they dig; oldest first. */
 export function usePublicDigsOnPage(publicRef: string): readonly PublicDigStarted[] {
-  const all = useSyncExternalStore(subscribe, getStarted, getServerStarted);
+  const all = useStarted();
   return useMemo(() => all.filter((dig) => dig.publicRef === publicRef), [all, publicRef]);
 }
 
@@ -148,10 +161,18 @@ export function usePublicDigsTakenBack(): ReadonlySet<string> {
   return useSyncExternalStore(subscribe, getBack, getServerBack);
 }
 
-/** Tests only: forgets this visit's started digs. */
+/** Forgets this visit's started digs: somebody else is on the page now. */
 export function resetPublicDigs(): void {
+  round += 1;
   started = EMPTY;
   back = NONE_BACK;
+  emit();
+}
+
+/** The debate left its page: the digs started on it are forgotten, with what they say of it. */
+export function forgetPublicDigsOf(publicRef: string): void {
+  round += 1;
+  started = Object.freeze(started.filter((dig) => dig.publicRef !== publicRef));
   emit();
 }
 

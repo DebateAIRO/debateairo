@@ -17,6 +17,8 @@ const loginPage = read("../app/login/page.tsx");
 const signUp = read("./SignUpFlow.tsx");
 const shell = read("./AuthShell.tsx");
 const gate = read("./AuthGate.tsx");
+// What the gate shows, and does, once nobody is signed in: a part of its own, which My questions also uses for a sign-in that ends later.
+const toLogIn = read("./ToLogIn.tsx");
 const topBar = read("./TopBar.tsx");
 const settingsPage = read("../app/settings/page.tsx");
 const settingsClient = read("./SettingsPageClient.tsx");
@@ -54,13 +56,17 @@ test("auth screens share the reference hierarchy and replace the inline gate", (
   // dedicated sign-in route with the way back to the page they opened, from its path and query only (the fragment never
   // travels). lib/returnPath decides which addresses sign-in may return to (signInHref); lib/signInWayBack only names
   // this page, and the sign-in page keeps only a path on this site (safeReturnPath).
-  assert.match(gate, /const href = signInHrefFor\(currentReturnPath\(\)\);[\s\S]*?window\.location\.replace\(href\)/);
+  // The gate's last word, after the check and the signed-in page: the part that goes to the sign-in route as it is mounted.
+  assert.match(gate, /if \(checking\) \{[\s\S]*?if \(authenticated\) \{[\s\S]*?\n  \}\n\n  return <ToLogIn catalog=\{catalog\} \/>;\n\}\s*$/);
+  assert.match(toLogIn, /useEffect\(\(\) => \{\s*const href = signInHrefFor\(currentReturnPath\(\)\);\s*setSignIn\(href\);\s*window\.location\.replace\(href\);\s*\}, \[\]\);/);
   assert.doesNotMatch(gate, /window\.location\.hash/);
+  assert.doesNotMatch(toLogIn, /window\.location\.hash/);
   assert.match(signInWayBack, /return signInHref\(returnPath\);/);
   assert.match(signInWayBack, /return `\$\{pathname\}\$\{search\}`;/);
   assert.match(returnPath, /export function signInHref\(here: string\): string/);
   assert.match(loginPage, /redirect\(safeReturnPath\(/);
   assert.doesNotMatch(gate, /beginLogin|completeLogin/);
+  assert.doesNotMatch(toLogIn, /beginLogin|completeLogin/);
   // The sign-in pages draw their own chrome: the app's top bar and one-line footer step back there.
   assert.match(styles, /\.appShell:has\(\[data-own-chrome\]\) > \.topbar,\s*\.appShell:has\(\[data-own-chrome\]\) > \.footl\{display:none\}/);
 });
@@ -94,10 +100,12 @@ test("every public and protected entry point reaches the dedicated auth routes",
   assert.doesNotMatch(signUp, /<Link\b/);
   assert.doesNotMatch(signUp, /from "next\/link"/);
   // The same for the gate's own link to sign in, now that it carries ?next (V4 screen review): a plain <a>.
-  assert.match(gate, /window\.location\.replace\(href\)/);
+  assert.match(gate, /import \{ ToLogIn \} from "@\/components\/ToLogIn";/);
+  assert.match(toLogIn, /window\.location\.replace\(href\)/);
   // 2026-11-28 redesign: the link wears the design's button class (40-settings SettingsGate); it is still a plain <a>.
-  assert.match(gate, /<a (?:className="btn" )?href=\{signIn\}>/);
+  assert.match(toLogIn, /<a (?:className="btn" )?href=\{signIn\}>/);
   assert.doesNotMatch(gate, /from "next\/link"/);
+  assert.doesNotMatch(toLogIn, /from "next\/link"/);
 });
 
 test("the project home confirms a real session before exposing its debate composer", () => {

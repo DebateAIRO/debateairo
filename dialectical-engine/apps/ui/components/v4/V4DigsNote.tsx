@@ -32,7 +32,7 @@ const CARD_MARK = "\u0000card\u0000";
 /** The words of the card another dig had taken: of several linked ones, the very one. */
 function takenWords(entry: DigUndoEntry): string {
   const card = entry.result?.kind === "REFUSED" ? entry.result.takenCard : undefined;
-  return card === undefined ? shortDigWords(entry.dig.target) : shorten(card);
+  return card === undefined ? shortDigWords(entry.dig.target) : shorten(card.words);
 }
 const TakenCard = ({ entry }: Readonly<{ entry: DigUndoEntry }>) => entry.result?.kind === "REFUSED" && entry.result.takenCard !== undefined
   ? <span data-ai-generated="true">{takenWords(entry)}</span> : <DigFirstQuestion target={entry.dig.target} />;
@@ -122,6 +122,8 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
   const label = digNoteLabel(first, catalog, locale, { more, percent: severalPercent(entries) });
   return (
     <V4MapUndoNote
+      // Its debate gone, it is drawn afresh, without the cards it read out before.
+      key={first.debateGone === true ? "gone" : "here"}
       {...(phase === "DONE" ? { className: "mp-sPress" } : {})}
       state={phase === "COUNTING" ? "counting" : phase === "SENDING" ? "sending" : phase === "CANCELLED" ? "cancelled" : "done"}
       label={label}

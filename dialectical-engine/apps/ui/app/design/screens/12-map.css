@@ -888,6 +888,8 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
   .mp-sNews{padding:12px 14px 14px}
   .mp-sNews > :not(.mp-tHead){padding-left:0}
   .mp-sHost{left:var(--gut);bottom:16px}
+  /* the line about a new version stays for as long as the person writes, so it leaves the Help button (56 px) in reach */
+  html:has(.supportWidget) .mp-sHost:has([data-page-changed]){max-width:calc(100vw - var(--gut) * 2 - 64px)}
 }
 @media (prefers-reduced-motion: reduce){
   .mp-undo > .mp-sLine{animation:none}
