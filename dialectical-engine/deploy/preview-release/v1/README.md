@@ -5212,6 +5212,9 @@ The points, each to be done first:
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
+
+  Translated, but older than their English: these lines still say "at the top" in the other 33 languages, and what they point
+  at stands below the answer now (English and Romanian say so): `v4.paidBand.marks`, `v4.rail.goodTimeHint`.
 - **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
   Two of them concern the operator on the day:
