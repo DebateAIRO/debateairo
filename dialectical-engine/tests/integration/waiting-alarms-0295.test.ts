@@ -290,6 +290,16 @@ describe("the real waiting line", () => {
       // Whatever the line's own reason says beside it, a debate that waits for AIs is not counted a second time as the site's.
       await because(debate, "SITE", at(8));
       expect(await rows.waitingLine(at(9))).toEqual([ais, ...later]);
+      if (real) {
+        // A debate that had started and is back in line is the site's too, once it waits for AIs no more.
+        const back = await waitingRun(at(-300), "SITE", "eva");
+        await database.pool.query("INSERT INTO core.run_wait_start(run_id, started_at) VALUES ($1,$2)", [back, at(-200)]);
+        expect(await rows.waitingLine(at(9))).toEqual([ais, ...later]);
+        await database.pool.query("INSERT INTO core.run_line_return(run_id, work_item_id, returned_at) VALUES ($1,gen_random_uuid(),$2)", [back, at(1)]);
+        await because(back, "PERSON", at(1));
+        await because(back, "SWITCHING", at(3));
+        expect((await rows.waitingLine(at(9))).find(({ reason }) => reason === "SWITCHING")).toMatchObject({ debates: (later.find(({ reason }) => reason === "SWITCHING")?.debates ?? 0) + 1, oldestSince: at(3) });
+      }
     } finally {
       if (!real) await database.pool.query("DROP VIEW core.run_in_line_v; DROP FUNCTION core.count_ais_wait(timestamptz); DROP FUNCTION core.run_waits_for_ais(uuid)");
     }
