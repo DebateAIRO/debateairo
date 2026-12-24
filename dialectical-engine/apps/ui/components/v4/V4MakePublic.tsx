@@ -486,10 +486,18 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setPhase({ kind: "WARN" });
   };
 
+  // What goes along is only that a press was open, and whether it was about a version: never the version's words, nor the answer to it. The
+  // version is read anew after the way back and shown with its two buttons, so a yes is always to the words on screen; one that is gone by
+  // then is not replaced by a press for the debate as it is.
   useSignInTrip(`make-public:${runId}`, {
-    carry: () => (phase.kind === "IDLE" || phase.kind === "RESULT" || phase.kind === "DONE" ? null : { for: "CONFIRM", data: null }),
+    carry: () => (phase.kind === "IDLE" || phase.kind === "RESULT" || phase.kind === "DONE" ? null : { for: "CONFIRM", data: version === null ? null : "VERSION" }),
     ready: offered === true && phase.kind === "IDLE",
-    putBack: (_data, goes) => { if (goes) void open(); }
+    putBack: (about, goes) => {
+      if (!goes) return;
+      backToOpener.current = true;
+      if (version !== null) setPhase({ kind: "VERSION" });
+      else if (about === null && !preparing) void open();
+    }
   });
 
   /** "Stop waiting": the wait ends and nothing goes public; what the server says afterwards is what the mark shows. */

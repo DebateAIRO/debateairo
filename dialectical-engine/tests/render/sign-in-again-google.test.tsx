@@ -6,6 +6,7 @@ import auth from "../../apps/ui/messages/en/auth.json" with { type: "json" };
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { AuthCatalogProvider } from "../../apps/ui/components/AuthCatalogProvider.js";
 import { SignInAgainDialog } from "../../apps/ui/components/SignInAgainDialog.js";
+import { V4MakePublic } from "../../apps/ui/components/v4/V4MakePublic.js";
 import { SignInAgainHost } from "../../apps/ui/components/SignInAgainHost.js";
 import { SocialCompleteFlow } from "../../apps/ui/components/auth/SocialCompleteFlow.js";
 import { LoginFlow } from "../../apps/ui/components/LoginFlow.js";
@@ -48,7 +49,8 @@ const TYPED = "My own clinic closes its night ward.";
 const ANA = "owner:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const MARIA = "owner:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const site = { account: null as string | null, passkey: false, password: false, google: true, ending: false, sends: [] as Array<number | "LOST">,
-  /** What Google's address waits for. */ wait: null as Promise<void> | null };
+  /** What Google's address waits for. */ wait: null as Promise<void> | null,
+  /** The version of the debate that can go public, as the server has it. */ version: { state: "NONE" } as Record<string, unknown> };
 let sessions = 0;
 let cookies: Readonly<{ drop(): void }> | null = null;
 const signedIn = (account: string | null): void => {
@@ -68,6 +70,11 @@ net.answer = async (route) => {
   if (route === "POST /v1/auth/social/google/begin") return site.google ? Response.json({ authorization_url: GOOGLE }) : refused(503, "AUTH_TEMPORARILY_UNAVAILABLE");
   if (route === "POST /v1/auth/logout") { signedIn(null); return new Response(null, { status: 204 }); }
   if (site.account === null) return refused(401, "SESSION_REQUIRED");
+  if (route === `GET /v1/runs/${RUN}/visibility`) return Response.json({ state: "PRIVATE", public_ref: null, may_publish: true });
+  if (route === `GET /v1/runs/${RUN}/publish-request`) return Response.json({ state: "NONE" });
+  if (route === `GET /v1/runs/${RUN}/cleaned-version`) return Response.json(site.version);
+  if (route === `POST /v1/runs/${RUN}/cleaned-version/answer`) return Response.json({ state: "SAID" });
+  if (route === "GET /v1/account/email") return Response.json({ email: "ana@example.test", recovery_email: null, pending: null, pseudonym: "QuietHeron" });
   if (route.endsWith("/continue")) {
     const next = site.sends.shift();
     if (next === "LOST") throw new TypeError("Failed to fetch");
@@ -152,7 +159,7 @@ async function ends(props: PageProps = {}, button = "[data-go]", path = PAGE): P
 }
 const google = "[data-sign-in-again-google]";
 /** The page Google sends the tab back to, with `account` signed in there; the page that opens after it. */
-async function comesBack(account: string, props: PageProps = {}): Promise<"BACK" | "OTHER" | "NONE"> {
+async function comesBack(account: string, props: PageProps = {}, content: React.ReactNode = <Page {...props} />): Promise<"BACK" | "OTHER" | "NONE"> {
   await open("/social/complete", <p>…</p>);
   signedIn(account);
   let opened: readonly [string, unknown] | null = null;
@@ -160,12 +167,12 @@ async function comesBack(account: string, props: PageProps = {}): Promise<"BACK"
   if (how !== "BACK") return how;
   const [path, state] = opened!;
   window.history.replaceState(state, "", path);
-  await open(path, <Page {...props} />);
+  await open(path, content);
   return how;
 }
 
 beforeEach(() => {
-  Object.assign(site, { passkey: false, password: false, google: true, sends: [], wait: null });
+  Object.assign(site, { passkey: false, password: false, google: true, sends: [], wait: null, version: { state: "NONE" } });
   net.sent.length = 0;
   sent.length = 0;
   went.length = 0;
@@ -403,6 +410,89 @@ describe("the way back, with the page's own account", () => {
     await comesBack(ANA);
     await tabKeptReady();
     expect(window.sessionStorage.getItem(TAB_KEPT_ITEM)).toContain("A question of mine.");
+  });
+});
+
+describe("the version of a debate that can go public", () => {
+  const version = (id: string, after: string, state = "OFFERED") => ({ state, proposal_id: id, dropped_sources: [],
+    changes: [{ reason: "PRIVATE_PERSON", before: "Ilinca bakes at home.", after }] });
+  const FIRST = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const SECOND = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const placeRef = { current: null };
+  const mark = () => <V4MakePublic runId={RUN} catalog={C} onPublished={() => undefined} onRemoved={() => undefined} placeRef={placeRef} />;
+  const answers = () => net.sent.filter(({ route }) => route.endsWith("/cleaned-version/answer")).map(({ body, as }) => [JSON.parse(body), as]);
+  const at = () => find("[data-make-public-step]")?.getAttribute("data-make-public-step") ?? null;
+  const pressNamed = async (name: string) => {
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("[data-make-public-dialog] button")].find((button) => button.textContent!.trim() === name)!.click(); });
+    await settle();
+  };
+  /** The version open on her page, her sign-in over, one of its two buttons pressed, and away to Google. */
+  const pressesAndLeaves = async (name: string): Promise<void> => {
+    signedIn(ANA);
+    site.version = version(FIRST, "The tenant bakes at home.");
+    await open(PAGE, mark());
+    await press("[data-cleaned-open]");
+    signedIn(null);
+    await pressNamed(name);
+    await press(google);
+    expect(went).toEqual([GOOGLE]);
+    net.sent.length = 0;
+  };
+
+  it.each([["v4.cleaned.publish", "PUBLISH_THIS_VERSION"], ["v4.cleaned.keepPrivate", "KEEP_IT_PRIVATE"]] as const)(
+    "%s pressed, then the way over Google: nothing of the version or of the answer is put aside, none is sent by itself, and the version is there again with its buttons", async (name, answer) => {
+      await pressesAndLeaves(C[name]!);
+      for (const held of ["bakes", "Ilinca", FIRST, answer]) expect(aside()).not.toContain(held);
+      expect(await comesBack(ANA, {}, mark())).toBe("BACK");
+      expect(document.querySelector("[data-make-public-dialog]")!.textContent).toContain("The tenant bakes at home.");
+      expect(answers()).toEqual([]);
+      await pressNamed(C[name]!);
+      expect(answers()).toEqual([[{ proposal_id: FIRST, answer }, ANA]]);
+      expect(at()).toBe(answer === "PUBLISH_THIS_VERSION" ? "WARN" : null);
+    });
+
+  it("another version was made meanwhile: that one is shown, and the answer names it", async () => {
+    await pressesAndLeaves(C["v4.cleaned.publish"]!);
+    site.version = version(SECOND, "Somebody bakes.");
+    await comesBack(ANA, {}, mark());
+    expect(document.querySelector("[data-make-public-dialog]")!.textContent).toContain("Somebody bakes.");
+    expect(answers()).toEqual([]);
+    await pressNamed(C["v4.cleaned.publish"]!);
+    expect(answers()).toEqual([[{ proposal_id: SECOND, answer: "PUBLISH_THIS_VERSION" }, ANA]]);
+  });
+
+  it.each(["NONE", "PREPARING", "NOT_POSSIBLE"])("the version is gone meanwhile (%s): no dialog offers the debate as it is in its place", async (state) => {
+    await pressesAndLeaves(C["v4.cleaned.publish"]!);
+    site.version = { state };
+    await comesBack(ANA, {}, mark());
+    expect([find("[data-mark-place]") !== null, find("[data-make-public-dialog]"), answers()]).toEqual([true, null, []]);
+  });
+
+  it("somebody else comes back, or she signs out in another tab: no answer goes, and the tab holds nothing of it", async () => {
+    await pressesAndLeaves(C["v4.cleaned.publish"]!);
+    expect(await comesBack(MARIA, {}, mark())).toBe("OTHER");
+    expect([answers(), aside()]).toEqual([[], null]);
+    went.length = 0;
+    await pressesAndLeaves(C["v4.cleaned.publish"]!);
+    await open(PAGE, mark());
+    signedIn(ANA);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    signedIn(null);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect([answers(), aside()]).toEqual([[], null]);
+  });
+
+  it("the usual press of Make public, with no version: its warning is there again, and nothing is public by that", async () => {
+    signedIn(ANA);
+    await open(PAGE, mark());
+    signedIn(null);
+    await press("[data-make-public-open]");
+    await press(google);
+    await comesBack(ANA, {}, mark());
+    expect(at()).toBe("WARN");
+    expect(net.sent.filter(({ route }) => route.startsWith("POST") && route.includes(RUN))).toEqual([]);
   });
 });
 
