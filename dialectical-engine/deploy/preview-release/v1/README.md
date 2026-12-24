@@ -5205,7 +5205,7 @@ The points, each to be done first:
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
-  - the cards of a dig on a person's own map: `v4.digPaths.full`, `v4.suggest.onePath`;
+  - the cards of a dig on a person's own map: `v4.digPaths.full`, `v4.suggest.onePath`, `v4.suggest.oneGroup`, `v4.suggest.eachCard`, `v4.suggest.cardsFull`, `v4.digFailed.tooManyCards`;
   - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
   - why a public debate cannot be dug: `v4.public.refusal.*`;
   - signing in again in the page: `v4.signInAgain.*`;
