@@ -201,16 +201,14 @@ describe("the press", () => {
 
   it("a Make public the site keeps as a request of its own ends too, with the reason that its debate was deleted, for the debate alone", async () => {
     const [run, other] = [await world.debate("Should the lake be public?", ana), await world.debate("Another", ana)];
-    // That step's function, as this one calls it.
-    await world.database.pool.query("CREATE TABLE debate_deletion_ended (run_id uuid, reason text)");
-    await world.database.pool.query(`CREATE FUNCTION identity.end_publish_request_internal(p_run_id uuid, p_reason text, p_statement jsonb) RETURNS boolean
-      LANGUAGE sql AS 'INSERT INTO public.debate_deletion_ended VALUES (p_run_id, p_reason) RETURNING p_statement IS NULL'`);
-    try {
-      expect(await world.press(ana, run)).toBe("KEPT");
-      const ended = (await world.database.pool.query("SELECT DISTINCT run_id, reason FROM debate_deletion_ended")).rows;
-      expect(ended).toEqual([{ run_id: run, reason: "DELETED" }]);
-      expect(await world.stateOf(other)).toBe("LIVE");
-    } finally { await world.database.pool.query("DROP FUNCTION identity.end_publish_request_internal(uuid,text,jsonb); DROP TABLE debate_deletion_ended"); }
+    for (const asked of [run, other]) await world.keepPublishRequest(ana, asked);
+    const stages = async () => (await world.database.pool.query("SELECT run_id, stage, ended_reason FROM identity.publish_request WHERE run_id = ANY($1) ORDER BY run_id = $2 DESC", [[run, other], run])).rows;
+    // Something still reads the debate, so its rows are there to be looked at after the press.
+    const free = await world.holdContent(run);
+    expect(await world.press(ana, run)).toBe("KEPT");
+    expect(await stages()).toEqual([{ run_id: run, stage: "ENDED", ended_reason: "DELETED" }, { run_id: other, stage: "CHECKING", ended_reason: null }]);
+    await free();
+    expect(await world.stateOf(other)).toBe("LIVE");
   }, 120_000);
 
   it("nothing for another person's debate, a debate that never was, a used, foreign or expired confirmation, or a public debate", async () => {
