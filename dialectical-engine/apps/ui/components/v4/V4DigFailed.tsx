@@ -6,6 +6,7 @@ import type { DigRetry } from "@/lib/v4/digRetry";
 import { sayNothingTaken, stoppedKeptKey } from "@/lib/v4/failedRun";
 import type { DigView } from "@/lib/v4/types";
 import { V4FinishedMailTick } from "./V4FinishedMailTick";
+import { unDot } from "./V4MapUndoNote";
 
 /*
  * Owner review 3 Nov 2026 (wait-f18, dig-f12): what a dig that did not finish says in its panel, under "This dig didn't
@@ -31,13 +32,18 @@ export type V4FailedDigs = Readonly<{
   /** Starts the retry (the page's usual Undo window). */
   onRetry: (dig: DigView) => void;
   /**
+   * The button's own words, where a press does not simply send the same dig again, and why it cannot be pressed now (`rest`). Null or
+   * absent: "Try this dig again".
+   */
+  pressOf?: (dig: DigView) => Readonly<{ label: string; rest: string | null }> | null;
+  /**
    * The plain line for a dig's stored reason, said about the dig (lib/v4/failedRun.ts digFailureMessage). `keepsFailing`
    * (optional): the same dig keeps failing, so the line promises no later try (the owner's third round, 5 Nov).
    */
   reasonText: (reason: string | null | undefined, keepsFailing?: boolean) => string;
 }>;
 
-export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Readonly<{
+export function V4DigFailed({ dig, failed, digBusy, rest: pageRest = null, catalog }: Readonly<{
   dig: DigView;
   failed: V4FailedDigs;
   /** Another dig is in its Undo window or being sent: the button waits. */
@@ -54,6 +60,8 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
   const [replay, setReplay] = useState(0);
   if (dig.state !== "FAILED") return null;
   const retry = failed.retryOf(dig);
+  const press = retry.kind === "OFFER" ? failed.pressOf?.(dig) ?? null : null;
+  const rest = pageRest ?? press?.rest ?? null;
   // A dig whose run could not be read has no reason of its own: the fixed "stopped partway" sentence is not said for it.
   // The owner's third round (5 Nov): a dig that keeps failing says its reason without "try it again in a while".
   const reason = dig.terminalReason === undefined ? null : failed.reasonText(dig.terminalReason, retry.kind === "KEEPS_FAILING");
@@ -81,7 +89,7 @@ export function V4DigFailed({ dig, failed, digBusy, rest = null, catalog }: Read
             else failed.onRetry(dig);
           }}
         >
-          {t(catalog, "v4.digFailed.retry")}
+          {press === null ? t(catalog, "v4.digFailed.retry") : unDot(press.label)}
         </button>
       ) : null}
       {retry.kind === "OFFER" && rest !== null ? (

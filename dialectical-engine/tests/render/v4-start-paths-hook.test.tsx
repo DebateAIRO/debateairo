@@ -93,7 +93,7 @@ const CHECK = checkOf("chk.sig");
 const progress = (answered: number, of = 4): StartListsEvent => ({ event: "progress", data: { answered, of } });
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
-const none = (reason: "OFF" | "NOT_ASKED" | "POOL_EMPTY" | "NO_LISTS" | "DEADLINE" | "DRAINING"): StartCheckEvent => ({ event: "none", data: { reason } });
+const none = (reason: "CHECK_UNAVAILABLE" | "OFF" | "NOT_ASKED" | "POOL_EMPTY" | "NO_LISTS" | "DEADLINE" | "DRAINING"): StartCheckEvent => ({ event: "none", data: { reason } });
 const end = (reason: "DONE" | "LANGUAGE_CHOICE" | "REFUSED" | "NONE"): StartCheckEvent => ({ event: "end", data: { reason } });
 /** The lists post of the usual reading: the read line, its check, and the box as BASE holds it (the bare line, no answer). */
 const LISTS_INPUT: StartListsRequest = { question_line: Q, check: "chk.sig", site_language: "en", reading_level: "plain", box_line: Q,
@@ -399,6 +399,28 @@ describe("the check at Next, the lists at the press, the cut and the one merge",
     expect(card!.phase).toBe("NONE");
     expect(card!.noneLine).toBe("PASSING");
     expect(card!.startReady).toBe(true);
+  });
+
+  it("the check could not be asked: the AIs are busy, Start may be pressed, and Back then Next with the same words asks again", async () => {
+    await mount();
+    await emitCheck(none("CHECK_UNAVAILABLE"), end("NONE"));
+    expect([card!.phase, card!.noneReason, card!.noneLine, card!.startReady]).toEqual(["NONE", "CHECK_UNAVAILABLE", "BUSY", true]);
+    await rerender({ active: false });
+    expect(server.checks).toHaveLength(1);
+    await rerender({ active: true });
+    expect([server.checks.length, server.lists.length, card!.phase]).toEqual([2, 0, "CHECKING"]);
+  });
+
+  it("the question passed and its check with the answers could not be asked: Back then Next keeps the passed check, and \"Show me the paths\" asks again with it", async () => {
+    await toReading();
+    await emit(none("CHECK_UNAVAILABLE") as StartListsEvent, end("NONE") as StartListsEvent);
+    expect([card!.phase, card!.noneReason, card!.noneLine]).toEqual(["NONE", "CHECK_UNAVAILABLE", "PASSING"]);
+    await rerender({ active: false });
+    await rerender({ active: true });
+    expect([server.checks.length, server.lists.length, card!.phase, card!.noneLine]).toEqual([1, 1, "NONE", "PASSING"]);
+    await requestLists();
+    expect([server.checks.length, server.lists.length, card!.phase]).toEqual([1, 2, "READING"]);
+    expect(lastLists().input).toEqual(LISTS_INPUT);
   });
 
   it("a merge that never answers: NONE after the page's merge wait, TOO_SLOW, the reading aborted", async () => {
