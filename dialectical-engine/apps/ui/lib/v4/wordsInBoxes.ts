@@ -8,12 +8,12 @@ import { onlyTyped, type DigTypedWords } from "./digUndo.js";
 type Box = () => readonly DigTypedWords[];
 const boxes = new Set<Box>();
 
-/** This component holds words the person typed (`words`: only theirs, never a text the page wrote), for as long as it is on the page. */
-export function useWordsInBox(words: readonly DigTypedWords[]): void {
+/** This component holds words the person typed (`words`: only theirs, never a text the page wrote; or how to ask for them), for as long as it is on the page. */
+export function useWordsInBox(words: readonly DigTypedWords[] | Box): void {
   const latest = useRef(words);
   useLayoutEffect(() => { latest.current = words; });
   useLayoutEffect(() => {
-    const box: Box = () => latest.current;
+    const box: Box = () => (typeof latest.current === "function" ? latest.current() : latest.current);
     boxes.add(box);
     return () => { boxes.delete(box); };
   }, []);
