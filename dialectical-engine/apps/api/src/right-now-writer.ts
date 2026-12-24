@@ -1,7 +1,7 @@
 import type { PostgresRightNowRepository, RightNowCallsRow, RightNowCounts, RightNowGateRow, RightNowMeasured, RightNowPreviousGate,
   RightNowWaitingRow } from "@debateai/db";
 import {
-  PREVIEW_PROVIDER_REF_MODELS, createPreviewGateStateRpcPort, createPreviewRemainingRpcPort, previewGateSocket, previewModelRow, previewModelRowForRef,
+  PREVIEW_PROVIDER_REF_MODELS, createPreviewGateStateRpcPort, createPreviewRemainingRpcPort, previewGateSocket, previewModelRow, previewModelRowForRef, previewRowMayBeAsked,
   type PreviewGateRemaining, type PreviewGateSettings, type PreviewGateState
 } from "@debateai/providers";
 import { GATE_NAMES, RIGHT_NOW_LIMITS, type GateName, type RightNowStatus } from "@debateai/contract";
@@ -74,9 +74,9 @@ export function rightNowLineUpOf(gates: RightNowGateReads, rosters: Readonly<{ f
   });
 }
 
-/** The gate behind every reference the call record can name an AI with. */
+/** The gate behind every reference the call record can name an AI with. One this site itself never asks says nothing about its company. */
 export const gateOfEveryRef = (): Readonly<Record<string, GateName>> => Object.freeze(Object.fromEntries(
-  Object.keys(PREVIEW_PROVIDER_REF_MODELS).flatMap((ref) => { const row = previewModelRowForRef(ref); return row === undefined ? [] : [[ref, row.provider as GateName]]; })));
+  Object.keys(PREVIEW_PROVIDER_REF_MODELS).flatMap((ref) => { const row = previewModelRowForRef(ref); return row === undefined || !previewRowMayBeAsked(row) ? [] : [[ref, row.provider as GateName]]; })));
 
 export type RightNowGateAnswer = Readonly<{ state: PreviewGateState; remaining: PreviewGateRemaining | null }>;
 

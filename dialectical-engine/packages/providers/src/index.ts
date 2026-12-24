@@ -3846,6 +3846,7 @@ export {
   previewProbeRoundBusy,
   probeTarget,
   PROVIDER_PROBE_GATE_UNAVAILABLE,
+  PROVIDER_PROBE_NOT_ON_REGISTER,
   PROVIDER_PROBE_UNBILLED_REFUSAL,
   type ProviderProbeObservation,
   type ProviderProbeRecorder

@@ -3,25 +3,31 @@
  * confirmed: neither list changes without the other. And which reviewed models may be asked by it.
  */
 import { describe, expect, it } from "vitest";
-import { PREVIEW_MODEL_ROWS, REGISTER_COMPANIES, companyOnRegister, modelKeptFromText, previewRowMayBeAsked } from "@debateai/providers";
-import { PERPLEXITY_PROVIDER, SUPPORT_PROVIDER, providerRegister, type ProviderRegisterEntry } from "../../apps/ui/lib/legal/pages.js";
+import { PREVIEW_MODEL_ROWS, PROVIDER_COMPANY_HOSTS, REGISTER_COMPANIES, companyOnRegister, modelKeptFromText, previewRowMayBeAsked } from "@debateai/providers";
+import { providerRegister, type ProviderRegisterEntry } from "../../apps/ui/lib/legal/pages.js";
 
-/** Whether a row still leaves a fact to confirm, in any of its members. */
-const unconfirmed = (entry: ProviderRegisterEntry): boolean => entry.purposesConfirmed !== true || !entry.checkedOn || !entry.contact
-  || Object.values(entry).some((value) => typeof value === "string" && (/unconfirmed|notChecked/iu.test(value) || value === "[…]"));
-/** Every company the providers package names, as the website's row for it when the API answers that company alone. */
-const COMPANIES = [...new Set(PREVIEW_MODEL_ROWS.map((row) => row.provider))];
-const rowOf = (company: string): ProviderRegisterEntry => company === "perplexity" ? PERPLEXITY_PROVIDER
-  : providerRegister([company]).find((entry) => entry !== PERPLEXITY_PROVIDER && entry.key !== SUPPORT_PROVIDER.key)!;
+/** Whether a row still leaves a fact to confirm, in any of its members, whatever they are called. */
+const unconfirmed = (entry: ProviderRegisterEntry): boolean => !entry.checkedOn || !entry.contact
+  || Object.values(entry).some((value) => value === false || (typeof value === "string" && (/unconfirmed/iu.test(value) || value === "[…]")));
+/** A company's row, by the name it is headed with: the page's, when the API answers that company alone. */
+const rowOf = (company: string): ProviderRegisterEntry =>
+  providerRegister([company]).find((entry) => entry.provider?.toLowerCase().startsWith(company.replace(/^host:/u, "")) === true)!;
+/** Every company this code has an address for, and the web search. */
+const COMPANIES = [...new Set([...Object.values(PROVIDER_COMPANY_HOSTS), ...PREVIEW_MODEL_ROWS.map((row) => row.provider), "perplexity"])];
 
 describe("the companies text may be sent to", () => {
-  it("are the website's rows with no unconfirmed fact, and nobody else", () => {
-    // The rows the page shows with no word from the API, the support chat's left out: its model is Anthropic's.
-    const listed = providerRegister(null).filter((entry) => entry.key !== SUPPORT_PROVIDER.key);
-    expect(listed.filter(unconfirmed)).toEqual([]);
-    expect(listed.map((entry) => entry.key).sort()).toEqual([...REGISTER_COMPANIES].map((company) => rowOf(company).key).sort());
-    for (const company of [...COMPANIES, "perplexity"]) expect(companyOnRegister(company), company).toBe(!unconfirmed(rowOf(company)));
+  it("are the ones whose row on the website has no unconfirmed fact, and nobody else", () => {
+    for (const company of COMPANIES) {
+      expect(rowOf(company), company).toBeDefined();
+      expect(companyOnRegister(company), company).toBe(!unconfirmed(rowOf(company)));
+    }
+    for (const company of REGISTER_COMPANIES) expect(COMPANIES, company).toContain(company);
     expect(Object.isFrozen(REGISTER_COMPANIES)).toBe(true);
+  });
+
+  it("are on the page with no word from the API too, each of them, and no other company is", () => {
+    const named = providerRegister(null).flatMap((entry) => entry.provider === null ? [] : [entry.provider.toLowerCase()]);
+    expect([...named].sort()).toEqual([...REGISTER_COMPANIES].sort());
   });
 
   it("leave out NanoGPT, whose row still has facts to confirm, and any host nobody reviewed", () => {

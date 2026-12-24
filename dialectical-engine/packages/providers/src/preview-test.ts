@@ -23,6 +23,7 @@ import {
   type PreviewPromptCacheForm, type PreviewProviderName
 } from "./preview-models.js";
 import { PROMPT_CACHE_KEY_HEX_CHARS, promptCacheMembersRemoved } from "./prompt-cache.js";
+import { companyOnRegister, previewRowMayBeAsked } from "./register-companies.js";
 import { previewFinalWriterAsk, previewFinalWriterRoleOf, type PreviewFinalWriterPlan } from "./preview-final-writer.js";
 import {
   parsePreviewThinkingLevels, previewThinkingLevelBelow, previewThinkingLevelFor, previewThinkingLevelOnRequest,
@@ -1300,9 +1301,14 @@ function carriesKeyHeader(headers: RequestInit["headers"]): boolean {
  * Perplexity plan 2026-10-30, task W2-1: the exact search URL (PERPLEXITY_SEARCH_URL) goes to the web search gate's
  * port only, with a body that gate accepts (perplexitySearchBodyAccepted: exactly its reviewed members and bounds, at
  * most 16 KiB), never a key header, and a hold of exactly one search ($0.001, the gate's request_usd).
+ *
+ * The Provider Register must list a company, confirmed, before it is asked: a call to any other (`previewRowMayBeAsked`) ends here,
+ * whatever settings version its debate runs on. Its gate is not asked, so nothing is reserved, counted or sent. `mayBeAsked` is for the
+ * whole-debate tests, whose made-up gates let a model that is kept from text stand for any other AI: no program passes it
+ * (tests/unit/register-companies.test.ts).
  */
 export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudgetPorts,
-  cacheMembers: PreviewCacheMemberFallback = PREVIEW_CACHE_MEMBER_FALLBACK): typeof fetch {
+  cacheMembers: PreviewCacheMemberFallback = PREVIEW_CACHE_MEMBER_FALLBACK, mayBeAsked: typeof previewRowMayBeAsked = previewRowMayBeAsked): typeof fetch {
   const byProvider: PreviewBudgetPorts = typeof (ports as PreviewBudgetPort).execute === "function"
     ? Object.freeze({ deepinfra: ports as PreviewBudgetPort }) : ports as PreviewBudgetPorts;
   return async (input, init) => {
@@ -1320,6 +1326,7 @@ export function createPreviewGuardedFetch(ports: PreviewBudgetPort | PreviewBudg
     let decoded: unknown; try { decoded = JSON.parse(init!.body as string); } catch { return refused(); }
     if (!isPlainObject(decoded)) return refused();
     const reviewed: PreviewModelRow = previewModelRow(decoded.model) ?? refused();
+    if (!mayBeAsked(reviewed)) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
     const port = byProvider[provider];
     /**
      * One send of one body: checked as the gate checks it, then reserved and sent. LG-B deviation 2: a body over a standard
@@ -1411,6 +1418,7 @@ async function previewGuardedSearch(ports: PreviewBudgetPorts, init: RequestInit
   const body = init!.body as string;
   let decoded: unknown; try { decoded = JSON.parse(body); } catch { return refused(); }
   if (!perplexitySearchBodyAccepted(decoded)) refused();
+  if (!companyOnRegister("perplexity")) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
   const port = ports.perplexity;
   // No search gate configured: nothing is reserved or sent.
   if (port === undefined) throw new TypedDomainError("PROVIDER_CALL_FAILED", "Private preview gate for this provider is not configured");

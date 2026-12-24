@@ -73,6 +73,22 @@ function arrange(models: readonly string[] = [GLM, DEEPSEEK]) {
   return { site, ais, room, panel, run, check, later, look };
 }
 
+describe("a waiting debate that names an AI whose company the Provider Register does not list", () => {
+  const QWEN = "Qwen/Qwen3.8-Flash", NANOGPT = "openai/gpt-6-luna";
+  it("goes on with its others, however well that AI answered last; with too few others this release cannot run it", async () => {
+    const { ais, look, run, check } = arrange([GLM, DEEPSEEK, HAIKU, QWEN, NANOGPT]);
+    for (const model of [GLM, DEEPSEEK, HAIKU, QWEN, NANOGPT]) check(model, "HEALTHY");
+    const panelOf = (...models: readonly string[]): readonly DiscoveredPanelMember[] => models.map((model) => ({ provider_ref: `at:${model}`,
+      maker: previewModelRow(model)!.maker, model_id: model, probe_evidence_ref: "probe", probed_at: "2026-12-01T09:00:00.000Z" }));
+    expect(ais.lineUp([GLM, QWEN, NANOGPT, DEEPSEEK]).map((member) => member.model_id)).toEqual([GLM, DEEPSEEK]);
+    expect(await look(run({ panel: panelOf(GLM, QWEN, DEEPSEEK) }))).toBe("READY");
+    expect(await look(run({ panel: panelOf(GLM, QWEN) }))).toBe("GONE");
+    expect(await look(run({ panel: panelOf(QWEN, NANOGPT) }))).toBe("GONE");
+    const pass = ais.pass(undefined);
+    expect([await pass.reachable(panelOf(GLM, NANOGPT)), await pass.reachable(panelOf(GLM, HAIKU))]).toEqual([false, true]);
+  });
+});
+
 let sent: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   for (const name of ["info", "warn", "error"] as const) vi.spyOn(console, name).mockImplementation(() => undefined);
