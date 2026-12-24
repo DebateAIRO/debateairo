@@ -4177,10 +4177,9 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(begins).toContain('"Before the first upload with results"');
   });
 
-  it('names every point to finish before that yes, (a) to (h), each true to the code', () => {
-    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  it('names every point to finish before that yes, (b) to (h), each true to the code', () => {
+    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['b', 'c', 'd', 'e', 'f', 'g', 'h']);
     const points: Record<string, readonly string[]> = {
-      a: ['Change the privacy page\'s words, and have the owner approve them.', 'becomes untrue with this upload'],
       b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.'],
       c: ['in a browser', 'on a phone too', 'in one right-to-left language'],
       d: ['Rehearse this upload and the way back once', 'on a copy of the site\'s database', 'with the real release before', 'one debate paused at a person\'s month limit and one failed debate'],
@@ -4194,10 +4193,8 @@ describe('the end game in the guide: the way back, what people and the team see'
       h: ['whole on the head that is uploaded', 'because GitHub does not run them']
     };
     for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
-    // (a) The sentence the guide quotes is the privacy page's own, still today.
-    expect(stopPoint('a')).toContain('"When you press Next, several AIs, …"');
-    expect(read('apps/ui/legal/en/privacy-policy.md'), 'The privacy page no longer says it. When its new words are approved, take point (a) off the guide\'s list.')
-      .toContain('When you press Next, several AIs, ');
+    // The privacy page's own words on when a question is sent are true to the ask page, so the list has no point (a).
+    expect(read('apps/ui/legal/en/privacy-policy.md')).toContain('When you press Next, an AI checks your question and an AI suggests a few questions back to you. When you ask for the paths, several AIs, ');
     // (e) The release the way-back proof was made for.
     expect(read('tests/fixtures/way-back-78fcd1745/strict-shapes.ts')).toContain('WAY_BACK_RELEASE = "78fcd1745"');
     expect(stopPoint('e')).toContain('`tests/unit/way-back-end-game.test.ts`');
@@ -4209,7 +4206,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     // Both faults hold with results off too (a debate of one company's AIs starts then as well), so an upload with results off waits for them.
     const told = flat(stopList);
     for (const sentence of ['Only two things in the list are about results alone: point (b), and in point (c) the pages of the new answer itself.',
-      'Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g) and (h).',
+      'Everything else is due before the upload either way: the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g) and (h).',
       'Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with results off as well.']) expect(told, sentence).toContain(sentence);
     // An upload with results on leaves two points open at most, and only on a site nobody but the team uses; the check it adds is the one that asks the gates' daily pots before the switch.
     for (const sentence of ['**On an upload with results on (`ENDGAME=\'on\'`), every point of the list is done first,** the pages of the new answer in (c) included.',
