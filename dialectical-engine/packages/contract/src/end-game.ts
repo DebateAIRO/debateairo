@@ -18,8 +18,8 @@ import { WEB_CONTRACT_LIMITS } from "./web.js";
  *  - `checking_changed`: the repair's sentence on what checking changed; null when there was no repair;
  *  - `builds_on`: the pages the answer rests on; null = written from the AIs' own knowledge (no page was given); [] = it names none;
  *  - `harm`: the question was marked as able to harm the person's health, legal position or money;
- *  - `unchecked`: no AI could check the debate's first answer, so it stands as its writer left it. Absent in every other. Kept and served,
- *    and drawn nowhere yet: what a page should say of it is not decided.
+ *  - `unchecked`: no AI could check the debate's first answer, so it stands as its writer left it. Absent in every other. Every
+ *    page that draws the answer, its report and its PDF then say that a second AI could not check it.
  *
  * An open item's text and a set-aside item's name hold a whole notebook entry, and the two lists as many of them as there are, so neither
  * has an upper limit: what is bounded is the size of the whole as it is stored (packages/db, 0280).

@@ -210,7 +210,8 @@ export async function createDebate(
   // work, so nothing was started or counted by the first send.
   const purpose = ask.parent === undefined && ask.public_parent === undefined ? "START" as const : "DIG" as const;
   // A server of the release before reads every ask against its own strict shape and refuses these members as malformed: once, the same ask
-  // goes again without them (the older shape is the safe one, and the server judges the dig as it always did).
+  // goes again without them (the older shape is the safe one, and the server judges the dig as it always did). Never without
+  // `parent.stays_private`: the page told the person the dig stays private, and a server that does not know the word could start it publicly.
   const send = async <T>(call: (sent: AskRequest) => Promise<T>): Promise<T> => {
     try {
       return await throughSignIn(() => call(ask), { purpose });

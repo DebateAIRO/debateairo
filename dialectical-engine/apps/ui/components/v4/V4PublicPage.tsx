@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEve
 import { openPointPathOf, type OpenNowItem, type PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
+import { UNKNOWN_DEBATE_LANGUAGE } from "@/lib/i18n/debateLanguages";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
@@ -21,7 +22,7 @@ import { V4AnswerTeasers } from "./V4AnswerTeasers";
 import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
-import { V4EndGameCard, V4EndGameDetails } from "./V4EndGame";
+import { marksOf, V4EndGameCard, V4EndGameDetails } from "./V4EndGame";
 import { v4EndGameOf } from "@/lib/v4/endGameModel";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
 import { digFromWords, useDigMakers } from "./V4PublicLane";
@@ -258,8 +259,13 @@ function Sides({ forSide, againstSide, catalog, publicCatalog, storyLocale, onRe
   );
 }
 
-/** Debate shape P2c: what came up but was not debated, in the question's language; with no map, nothing (AlsoRaisedList's rule). */
-function AlsoRaised({ debate, storyCatalog, storyLocale }: Readonly<{ debate: PublicDebate; storyCatalog: MessageCatalog; storyLocale: string }>) {
+/**
+ * Debate shape P2c: what came up but was not debated; with no map, nothing (AlsoRaisedList's rule). The points are in the debate's own
+ * language (`ownLanguage`) and laid out in its direction; the heading is the site's.
+ */
+function AlsoRaised({ debate, storyCatalog, storyLocale, ownLanguage }: Readonly<{
+  debate: PublicDebate; storyCatalog: MessageCatalog; storyLocale: string; ownLanguage: string;
+}>) {
   const view = debate.map_view;
   if (view === null || view === undefined) return null;
   return (
@@ -268,7 +274,7 @@ function AlsoRaised({ debate, storyCatalog, storyLocale }: Readonly<{ debate: Pu
       {view.also_raised.length === 0 ? (
         <div className="fact pd-none"><Tile icon="tick" size="sm" /><p className="alsoRaisedEmpty">{t(storyCatalog, "public.alsoRaised.empty")}</p></div>
       ) : (
-        <ul className="facts" data-ai-generated="true">
+        <ul className="facts" {...marksOf(ownLanguage)}>
           {view.also_raised.map((claim, index) => (
             <li key={`${String(index)}:${claim}`} className="fact alsoRaisedItem"><Tile icon="info" size="sm" /><div><p>{claim}</p></div></li>
           ))}
@@ -444,8 +450,10 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const bandCalls = props.plansHref === undefined ? null : publicBandCalls(debate, map);
   const update = debate.main_answer_update;
   const firstPaths = update === undefined ? [] : (debate.story_short?.paths ?? []).map((path) => path.line.trim()).filter((line) => line.length > 0);
-  // The thing the person asked for, in the answer's place; the AIs' words in the debate's language. None: the answer card, as always.
-  const endGame = v4EndGameOf(debate.end_game, storyLocale, catalog);
+  // The thing the person asked for, in the answer's place; the AIs' words in the debate's own language, which may be none of the site's (the
+  // page's story locale is then the reader's), or in that locale when the debate names none. None: the answer card, as always.
+  const ownLanguage = debate.language === undefined || debate.language === UNKNOWN_DEBATE_LANGUAGE ? storyLocale : debate.language;
+  const endGame = v4EndGameOf(debate.end_game, ownLanguage, catalog);
   const changed = update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved };
   // Among the earlier versions, the first answer keeps its paths as they first read (the sealed snapshot's lines).
   const firstPathLines = firstPaths.length === 0 ? null : (
@@ -568,7 +576,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         <V4PaidPlanBand calls={bandCalls} plansHref={props.plansHref} catalog={catalog} locale={locale} />
       )}
 
-      <AlsoRaised debate={debate} storyCatalog={storyCatalog} storyLocale={storyLocale} />
+      <AlsoRaised debate={debate} storyCatalog={storyCatalog} storyLocale={storyLocale} ownLanguage={ownLanguage} />
     </div>
   );
 }

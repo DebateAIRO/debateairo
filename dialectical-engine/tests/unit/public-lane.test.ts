@@ -489,6 +489,19 @@ describe("the ask on the wire", () => {
       expect(wire.submitAsk.mock.calls.map(([ask]) => [ask.reads_typed_texts, ask.dig_brief_ref])).toEqual([[true, ref], [undefined, undefined]]);
     });
 
+    it("a dig that must stay private is never sent again without saying so", async () => {
+      const wire = client();
+      const staying = { ...ownParent, stays_private: true as const };
+      wire.submitAsk.mockRejectedValueOnce(malformed()).mockRejectedValueOnce(malformed());
+      await expect(dig(wire, undefined, staying, { digBriefRef: "c2lnbmVk.bGluZXM" })).rejects.toMatchObject({ status: 400 });
+      expect(wire.submitAsk.mock.calls.map(([ask]) => ask.parent)).toEqual([staying, staying]);
+      // With nothing else to leave out there is no second send at all.
+      const plain = client();
+      plain.submitAsk.mockRejectedValueOnce(malformed());
+      await expect(dig(plain, undefined, staying)).rejects.toMatchObject({ status: 400 });
+      expect(plain.submitAsk).toHaveBeenCalledTimes(1);
+    });
+
     it("refused as malformed with nothing new in it, or refused for another reason: no second send", async () => {
       for (const [lane, failure] of [[undefined, malformed()], [{ publicParent }, new ContractHttpError("SERVER_FAILURE", 409, "X", "PUBLIC_DIG_CARD_DUG")]] as const) {
         const wire = client();

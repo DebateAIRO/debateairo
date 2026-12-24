@@ -696,7 +696,7 @@ function V4AskForm({
     onAlternative: (text) => { putAlternative(text); }
   });
   // The room read again while the page is open (every 5 minutes, on focus and on becoming visible: refreshRoom); its latest room is the start step's, so new widths reach the card.
-  // A read that failed only because Start's lines changed (`roomBeforeLines`) takes the card away no more than one of its own does.
+  // Any other read that failed (`roomBeforeLines`: the depth, the level or Start's lines changed) takes the card away no more than one of its own.
   const site = useSiteVersion({ room: ask.room ?? ask.roomBeforeLines ?? null, refresh: ask.refreshRoom });
   // Finding 22 (design C): each depth's room at this level as last read under its own query (none read yet: neither).
   const depthRooms = ask.depthRooms ?? NO_DEPTH_ROOMS;
@@ -1004,8 +1004,9 @@ function V4AskForm({
   // Task 76e: the start step of the latest room read (a failed read of the update check keeps the one before; useSiteVersion).
   const startRoom = site.latestRoom?.start_step ?? null;
   // The end game, stage 1: the shares are said from a read of the lines Start would send now, never from one of other lines (that one
-  // would promise too little, or too much). Until theirs answers, or after it failed: the one this page already has for them, else none.
-  const sharesRoom = ask.roomForLines === false ? depthRooms[mode] : site.latestRoom;
+  // would promise too little, or too much), and never from a room that is only kept because a read failed (it may be another depth's).
+  // Until theirs answers, or after it failed: the one this page already has for them, else none.
+  const sharesRoom = ask.roomForLines === false || ask.room === null ? depthRooms[mode] : site.latestRoom;
   const sharesStep = sharesRoom?.start_step ?? null;
   const start = useStartPaths({
     active: step === "read" && readLine !== null && consented,
@@ -1016,6 +1017,7 @@ function V4AskForm({
     // answer, the sentence's assumptions; never `harm`, which the lists and the merge have no place for), read at the press.
     box: { line: boxWords, answers: startPurposeLines()?.answers ?? NO_ANSWERS },
     room: startRoom,
+    noStartStep: ask.room !== null && startRoom === null,
     shareRoom: sharesStep,
     freePlan,
     // Intent first (Task 8): while a Start is pressed (its Undo window, its send), a list written again waits, so the debate starts
@@ -1353,21 +1355,29 @@ function V4AskForm({
     setUndone(false);
   }
 
+  // What a press is made of, as it was at the press and as it is now (planAtPress).
+  const madeOf = [step, question, boxWords, goal, mode, carryOn] as const;
+  const madeOfNow = useRef<readonly unknown[]>(madeOf);
+  madeOfNow.current = madeOf;
   /**
-   * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED), a press first reads the room once more, with
-   * "Checking your plan…" on what was pressed and nothing waiting. A read that answers names the plan the press goes on with;
-   * one that fails says "We couldn't check your plan. Try again." and nothing is sent (the coordinator's ruling: a wrong shape
-   * cannot be undone after the send), so null. The next press tries again.
+   * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED, or not read yet on a page loaded on step 2),
+   * a press first reads the room once more, with "Checking your plan…" on what was pressed and nothing waiting. A read that
+   * answers names the plan the press goes on with; one that fails says "We couldn't check your plan. Try again." and nothing is
+   * sent (the coordinator's ruling: a wrong shape cannot be undone after the send), so null. The next press tries again. Null too,
+   * with nothing sent: the person changed what the press was made of, or went back, while it read; or the read names Free and the
+   * notice that the debate will be public was not on the page at the press (it stands above Start then, and the next press carries it).
    */
   async function planAtPress(press: StartPress): Promise<Readonly<{ free: boolean; room: AskRoom | null; readNow: boolean }> | null> {
-    if (ask.planState !== "FAILED") return { free: freePlan, room: ask.room, readNow: false };
+    if (ask.planState === "KNOWN") return { free: freePlan, room: ask.room, readNow: false };
     setCheckingPlan(press);
     const fresh = await ask.refreshRoom().catch(() => null);
     setCheckingPlan(null);
+    if (madeOf.some((part, at) => part !== madeOfNow.current[at])) return null;
     if (fresh === null) {
       setPlanUnknown(true);
       return null;
     }
+    if (roomIsFree(fresh) && !ask.freePublicNotice) return null;
     return { free: roomIsFree(fresh), room: fresh, readNow: true };
   }
 
@@ -1943,14 +1953,18 @@ function V4AskForm({
       // The paths were chosen while the plan was unknown (no cap shown): over Free's, they wait for the person, never dropped.
       if (known.readNow && free && chosenBy === "PERSON" && (plan?.paths.length ?? 0) > PATH_PLAN_LIMITS.freePathsMax) return;
       const menu = start.menu;
+      // What the page holds goes with Start (the paths, the saved question, the box for the report), also when the room was first read at
+      // this press, or its reads failed: a site that offers no paths any more refuses them (START_PATHS_STALE), and the person is told;
+      // they are never left out in silence.
+      const handsOver = startRoom !== null || plan !== null || known.room?.start_step !== undefined;
       beginPending({
-        press, chosenBy, mode, carryOn: carryOnOffered && carryOn, line, basis: boxWords,
+        press, chosenBy, mode, carryOn: CARRY_ON_BUILT && handsOver && carryOn, line, basis: boxWords,
         // Design Document v2 (16b; owner answer of 17 Nov 2026): while the sentence is on screen, each assumption left unchanged goes
         // with the answers, marked as assumed; with the person's own words in its place (boxStands), none does.
         // Intent first (plan 2026-12-21, Task 4): the outcome question's own assumed answer always goes while it is unanswered,
         // first among the assumptions, and the reply's `harm` mark rides the lines (never lines of its own).
         purposeLines: startPurposeLines(),
-        handsOver: startRoom !== null,
+        handsOver,
         topPaths: chosenBy === "AIS" && start.phase === "READY" && menu !== null ? pathPlanFromMenu(menu.menu, start.width, free) : null,
         share: startPathsShareLine(start.sharePercent, free)
       }, stepTwo.current?.querySelector(".a4AskCard") ?? null);
@@ -2527,7 +2541,7 @@ function V4AskForm({
   // a refusal at Start, one line each: not while sentence D says it (read-f17), not while the card says a stale reading or the
   // site's new widest (answer Q8), whose way forward the bar says: how many to untick or link.
   const cardSaysQuota = startRoom !== null && start.phase === "NONE" && start.noneLine === "QUOTA";
-  const stepTwoRefusal = refusal === null || (refusalWaits && waitingShown) || refusalStart === "STALE"
+  const stepTwoRefusal = refusal === null || (refusalWaits && waitingShown) || (refusalStart === "STALE" && startRoom !== null)
     || (refusalStart === "NARROWED" && start.narrowedTo !== null) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
   // Task 76b: a press's own lines, one at a time: the plan still unknown after its read at the press (read-f3; step 1: under
   // the buttons), a declined consent at Start (ask-f8: Task 70b's line, "Show it again" pressing the same button again), and
@@ -3010,7 +3024,7 @@ function V4AskForm({
                 locale={locale}
                 tone="slab"
                 meter={stepTwoMeter}
-                ready={readyLineOf((depthRooms[mode] ?? site.latestRoom)?.start_step, stepTwoPaths)}
+                ready={readyLineOf((depthRooms[mode] ?? sharesRoom)?.start_step, stepTwoPaths)}
                 noEstimate={sharesRoom !== null && stepTwoTypical === null && start.sharePercent === null}
               />
             )}

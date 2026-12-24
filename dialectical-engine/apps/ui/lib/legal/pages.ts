@@ -178,8 +178,8 @@ export function inventoryCopy(legal: MessageCatalog): MessageCatalog {
 
 /**
  * The jobs a provider can be given, and so why it receives text (PP §5 "what it receives and for what purpose").
- * Privacy 3.12 (V4 start step, owner 3 Nov 2026): `clarifyQuestions` and `suggestPaths` are the two calls made when
- * the person presses Next, before a debate starts.
+ * Privacy 3.12 (V4 start step, owner 3 Nov 2026), before a debate starts: `clarifyQuestions` is the one call made when
+ * the person presses Next, and `suggestPaths` the calls made when they ask for the paths.
  */
 export type ProviderPurpose = "arguments" | "judging" | "story" | "search" | "readPages" | "synthesisCheck" | "publicationCheck" | "questionCheck" | "reportCheck" | "clarifyQuestions" | "suggestPaths" | "support" | "payments";
 
@@ -382,8 +382,8 @@ export const ANTHROPIC_PREVIEW_PROVIDER: ProviderRegisterEntry = Object.freeze({
   // One of the five launch models (owner, 12 October 2026): role rotation gives it every debate job.
   // It is also the model of the end-of-debate check of each synthesis (synthesis-flag S01-R9; PP §5)
   // and of the question check before a debate starts (synthesis-flag S04-R5; PP §5). Privacy 3.12: when the person
-  // presses Next it suggests the clarifying questions (ask.clarify) and merges the lists of what to look into (the
-  // start step's one Haiku merge). It is also the model of the publication check, which reads a debate's public text
+  // presses Next it suggests the clarifying questions (ask.clarify), and when they ask for the paths it merges the lists
+  // of what to look into (the start step's one Haiku merge). It is also the model of the publication check, which reads a debate's public text
   // before it goes public and what is added to a public debate (PP §5), and of the Report button's check. Privacy 1.6:
   // it is the first reader of the web pages a search found (apps/runner/src/web-step.ts, WEB_READER_ONE_MODEL).
   purposes: Object.freeze<ProviderPurpose[]>(["arguments", "judging", "story", "synthesisCheck", "publicationCheck", "questionCheck", "reportCheck", "clarifyQuestions", "suggestPaths", "readPages"]),

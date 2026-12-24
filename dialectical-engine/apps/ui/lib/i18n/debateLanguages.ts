@@ -60,7 +60,7 @@ export function debateLanguageName(code: string, unknownName: string): string {
 
 /** The direction a language is written in, for its name and its debates' questions. */
 export function debateLanguageDirection(code: string): "ltr" | "rtl" {
-  return ["ar", "he", "fa", "ur", "yi", "ps", "sd", "ug", "dv"].includes(code) ? "rtl" : "ltr";
+  return ["ar", "he", "fa", "ur", "yi", "ps", "sd", "ug", "dv", "ckb", "prs"].includes(code) ? "rtl" : "ltr";
 }
 
 export type DebateLanguageChoice = Readonly<{ code: string; name: string; total: number }>;

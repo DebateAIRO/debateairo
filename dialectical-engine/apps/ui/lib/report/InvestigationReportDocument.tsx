@@ -321,6 +321,7 @@ function EndGame({ look, game }: { look: Look; game: InvestigationReportPdfEndGa
         {game.basis === null ? null : <Words look={look} style={styles.resultLabel} text={game.basis} />}
       </View>
       <Rows look={look} rows={game.rows} />
+      {game.notChecked === null ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={game.notChecked} />}
       {game.correctedNote === null ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={game.correctedNote} />}
       {game.amountsNote === null ? null : <Words look={look} style={[styles.note, { marginTop: 8 }]} text={game.amountsNote} />}
       {game.details.map((line, at) => <Words key={at} look={look} style={styles.paragraph} text={line} />)}

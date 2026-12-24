@@ -132,6 +132,20 @@ describe("several cards under the main question of the person's own public debat
     expect(page().querySelectorAll("[data-private-copy-keep]")).toHaveLength(1);
   });
 
+  it("on a page that holds a private dig, the list of the paths left out says it too, once, and a card pressed there stays private", async () => {
+    const runId = crypto.randomUUID();
+    harness.answer = { ...ownAnswer(runId), holds_private_dig: true };
+    await mountMap(1600, runId, null, "background", null, undefined, { privateCopyOn: true });
+    await settle();
+    await click(buttonNamed(`${MORE.length} more to explore`));
+    expect(panel().classList.contains("m4Panel-more")).toBe(true);
+    expect([...panel().querySelectorAll("[data-dig-only-you]")].map(flat))
+      .toStrictEqual([["v4.privateCopy.dig.onlyYou", "v4.privateCopy.dig.fromHoldingPage", "v4.privateCopy.toPublic"].map((key) => CATALOG[key]!).join(" ")]);
+    await click(panel().querySelector<HTMLButtonElement>("button.m4MoreCard")!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents()).toStrictEqual([{ ...LEFT_OUT(0), stays_private: true }]);
+  });
+
   it("no ticked card is said to be picked to dig together, in sight or read out: each keeps its own line", async () => {
     await mount();
     const kinds = (): string[] => [...page().querySelectorAll("[data-pick-note]")].map(flat);

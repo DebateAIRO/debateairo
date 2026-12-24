@@ -494,6 +494,7 @@ describe("the thing the person asked for prints first", () => {
         { heading: false, name: "170 °C for about 50 minutes", amount: null, star: false, mark: "still open: or a cooler oven, for longer" },
         { heading: false, name: "Rest it upside down", amount: null, star: false, mark: "still open" }
       ],
+      notChecked: null,
       correctedNote: null,
       amountsNote: `* ${NOTES.amounts}`,
       couldChange: { title: "What could still change it", items: [
@@ -560,6 +561,31 @@ describe("the thing the person asked for prints first", () => {
       .toEqual([["Strong flour", null], ["250 g", "ltr"]]);
   });
 
+  it("a report of an unchecked thing whose own text was not checked either says it once, and the reservation's sentence is not there", async () => {
+    const LINE = "A second AI could not check this answer.";
+    const RESERVED = "Parts of this summary could not be fully double-checked.";
+    const saysOf = (over: Parameters<typeof versionWith>[1], catalogs = english) => {
+      const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, over), catalogs });
+      const pages = printed(model);
+      return { onThing: model.endGame!.notChecked, pages, line: pages.filter((one) => one === LINE).length, reserved: pages.filter((one) => one === RESERVED).length };
+    };
+    const unchecked: EndGame = { ...NO_DIGIT_OUTSIDE_PARTS, unchecked: true };
+    const ownNotChecked = { state: "READY_WITH_RESERVATION", answer_not_checked: true } as const;
+    const both = saysOf({ end_game: unchecked, ...ownNotChecked });
+    expect(both).toMatchObject({ onThing: LINE, line: 1, reserved: 0 });
+    // Under the thing's last line, above the note on its amounts.
+    expect(both.pages[both.pages.indexOf(LINE) - 1]).toBe("still open");
+    expect(both.pages[both.pages.indexOf(LINE) + 1]).toBe(`* ${NOTES.amounts}`);
+    expect(saysOf({ end_game: unchecked, state: "READY" })).toMatchObject({ onThing: LINE, line: 1, reserved: 0 });
+    expect(saysOf({ end_game: unchecked, state: "READY_WITH_RESERVATION" })).toMatchObject({ onThing: LINE, line: 1, reserved: 1 });
+    expect(saysOf({ end_game: NO_DIGIT_OUTSIDE_PARTS, ...ownNotChecked })).toMatchObject({ onThing: null, line: 1, reserved: 0 });
+    expect(saysOf({ end_game: NO_DIGIT_OUTSIDE_PARTS, state: "READY" })).toMatchObject({ onThing: null, line: 0, reserved: 0 });
+    // In the report's language.
+    expect(saysOf({ end_game: unchecked, ...ownNotChecked }, await catalogsOf("ro")).onThing).toBe("Un al doilea model de IA nu a putut verifica acest răspuns.");
+    const pdf = await renderInvestigationReportPdf({ question: "Q?", version: versionWith(words, { end_game: unchecked, ...ownNotChecked }), catalogs: english });
+    expect(drawnGlyphs(pdf).filter((glyph) => glyph === "0000")).toEqual([]);
+  }, 120_000);
+
   it("one with no story still prints its own text, and no heading over nothing", () => {
     const model = buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, { end_game: NO_DIGIT_OUTSIDE_PARTS, story: null }), catalogs: english });
     const pages = printed(model);
@@ -574,7 +600,7 @@ describe("the thing the person asked for prints first", () => {
       expect(model.endGame).toEqual({
         askedFor: null, warning: harm ? ADVICE : null, title: null, basis: null,
         rows: ["Panettone for a home oven", "Butter: 160 g", "Bake it at 165 °C"].map((name) => ({ heading: false, name, amount: null, star: false, mark: null })),
-        correctedNote: "Corrected by our team", amountsNote: null, couldChange: null, why: null, setAside: null, details: ["The lower heat is safer for the middle."]
+        notChecked: null, correctedNote: "Corrected by our team", amountsNote: null, couldChange: null, why: null, setAside: null, details: ["The lower heat is safer for the middle."]
       });
       const pages = printed(model);
       const start = pages.indexOf(model.disclosure) + 1;
