@@ -37,6 +37,12 @@ vi.mock("@/lib/crisisCheck", async (importOriginal) => {
   const real = await importOriginal<typeof import("./stubs/crisis-check.js")>();
   return { ...real, crisisCheckNow: () => crisisScript.here ? real.crisisCheckNow() : null };
 });
+/** The page's whole wait for the clarifying answer, where a test cannot let the real three minutes pass; null: the real one. */
+const wholeWait = vi.hoisted(() => ({ ms: null as number | null }));
+vi.mock("@/lib/v4/clarifyWait", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../apps/ui/lib/v4/clarifyWait.js")>();
+  return { ...real, get ASK_CLARIFY_PAGE_WAIT_MS() { return wholeWait.ms ?? real.ASK_CLARIFY_PAGE_WAIT_MS; } };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/debates", useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4AskGate", () => ({
   V4AskGate: ({ children }: { children: (session: "IN" | "OUT") => ReactNode }) => children(gate.session)
@@ -76,6 +82,7 @@ const ELSEWHERE = CATALOG["v4.saved.elsewhere"]!;
 const LATER_MS = 11 * 60_000;
 /** The button that asks for the paths again once an answer changed. */
 const AGAIN = CATALOG["v4.read.pathsAgain"]!;
+const NO_QUESTIONS = CATALOG["v4.read.noQuestions"]!;
 
 /** The connections the page has open, to break them all at once while it stays. */
 const connections: AbortController[] = [];
@@ -112,6 +119,7 @@ beforeEach(() => {
 afterEach(async () => {
   await leave();
   await server.close();
+  wholeWait.ms = null;
   vi.useRealTimers();
 });
 
@@ -1038,6 +1046,52 @@ describe("a reload and Pick up ask no AI by themselves; the person's own Next as
     await until("the questions", () => says(CLARIFY_WHEN) && says(CLARIFY_OUTCOME));
     await quiet();
     expect([bought().CLARIFY, server.clarifyCharged()]).toEqual([1, 1]);
+  });
+
+  // Review of Task 4b (I1). The phone is locked at 10 s, so nothing the page asks gets through; the answer comes at 40 s and is kept with the question.
+  it("the page's whole wait ends while the kept question has the answer: the questions are shown, 'No extra questions for this one.' is never said, one call, one charge", async () => {
+    await open();
+    server.hold("CLARIFY");
+    wholeWait.ms = 4_000;
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    let saidNone = false;
+    const watching = new MutationObserver(() => { saidNone ||= says(NO_QUESTIONS); });
+    watching.observe(host!, { childList: true, subtree: true, characterData: true });
+    let listened = 0;
+    site.client = { ...(site.client as object), clarifyAsk: async () => { listened += 1; throw new TypeError("Failed to fetch"); } };
+    await breakConnections();
+    server.letGo("CLARIFY");
+    await until("the answer to be kept", () => server.clarifyCharged() === 1);
+    await until("the page's wait to end", () => says(CLARIFY_WHEN) || says(NO_QUESTIONS));
+    await quiet();
+    watching.disconnect();
+    expect([says(CLARIFY_WHEN), saidNone]).toEqual([true, false]);
+    expect(listened).toBeGreaterThan(0);
+    expect([bought().CLARIFY, server.clarifyCharged(), server.clarifySitePaid()]).toEqual([1, 1, 0]);
+  });
+
+  // Review of Task 4b (I2). The page had stopped waiting when the answer came; the server that gave it is gone (an upload), and its memory with it.
+  it("the answer is kept, the server's memory is empty, Back and Next on the same page: the kept questions are shown, still one call and one charge", async () => {
+    await open();
+    server.hold("CLARIFY");
+    wholeWait.ms = 1_000;
+    await mount();
+    await read(A);
+    await until("the questions to be asked for", () => server.asked("CLARIFY") === 1 && keptHere());
+    await until("the page's wait to end", () => says(NO_QUESTIONS) && show() !== null);
+    server.letGo("CLARIFY");
+    await until("the answer to be kept", () => server.clarifyCharged() === 1);
+    await quiet();
+    expect((await copies())[0]!.doc.reading.clarify).toMatchObject({ source: "AI" });
+    server.restarted();
+    wholeWait.ms = null;
+    await nextAgain();
+    await until("the questions", () => says(CLARIFY_WHEN));
+    await turn(1_300);
+    expect([bought().CLARIFY, server.clarifyCharged(), server.clarifySitePaid()]).toEqual([1, 1, 0]);
+    expect((await copies())[0]!.doc.reading.clarify).toMatchObject({ source: "AI" });
   });
 
   it("two windows on a question whose questions failed: the one call is the person's Next in the first, and the second listens", async () => {

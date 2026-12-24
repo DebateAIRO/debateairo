@@ -904,7 +904,7 @@ function V4AskForm({
   // Task 76e (read-f23): a restored step 2's questions as shown come back without a call while its line is the one read.
   // None had come when the person left: they are waited for while the server still has them, and otherwise the page shows none.
   const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? (clarifyGoOn !== null ? undefined : NO_CLARIFY) : undefined;
-  /** Task 4b: the reply the account's copy of this question holds by now, read again before the page says there are no questions. */
+  /** Task 4b: the reply the account's copy of this question holds by now, read before an AI is asked for one and before the page says there are none. */
   async function keptClarifyAnswer(): Promise<AskClarifyResponse | null> {
     if (savedIdRef.current === null) return null;
     const { doc } = await contractClient.readSavedQuestion(savedIdRef.current);
@@ -1962,12 +1962,15 @@ function V4AskForm({
 
   /**
    * Start's purpose lines: the person's answers (an answer to the care question marked `cares`, one to the outcome question with
-   * its marks), then the assumptions (Design Document v2, 16b: each one the sentence still shows, while it is on screen). Intent
+   * its marks), then the assumptions (Design Document v2, 16b: those the sentence still shows, while it is on screen; the last lines here
+   * say which of them stay behind). Intent
    * first (plan 2026-12-21, Task 4): the outcome question's own assumed answer goes first among them whenever that question is
    * unanswered, whether or not the sentence shows (outcomeAssumedAnswerOf; the sentence's stretch for it is then not sent again),
    * and the reply's `harm` mark rides lines that have something to carry it. Intent first (Task 8): the assumptions are the server's
    * own reading of the reply (assumedAnswersLeft over assumedPurposeAnswersOf), so a person who changes nothing sends exactly the
-   * answers the server assumes for them. Task 4b: of questions that came after the paths were asked for, none until the person ticks it.
+   * answers the server assumes for them. Task 4b: once the paths were asked for (`writtenFor`), an assumption goes only when its question was
+   * among the answers they were asked for with. Any other is on screen but stays behind until the person ticks it: one in questions that came
+   * later, or one the sentence shows again after the paths were asked for from the person's own box.
    */
   function startPurposeLines(): PurposeLines | undefined {
     const reply = clarifyReplyShown !== null && shown.seen?.reply === clarifyReplyShown ? clarifyReplyShown : null;

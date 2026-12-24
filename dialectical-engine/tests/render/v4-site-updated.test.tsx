@@ -489,6 +489,41 @@ describe("the clarifying answer that came while the site was being updated (stag
     expect(host!.querySelector(".a4ReadShowPathsBtn")).not.toBeNull();
     expect([server.savedReads, server.listened]).toEqual([2, [true]]);
   });
+
+  it("the page's whole wait ends and the account does not answer: the last look takes 5 seconds at most, then the page says there are none", async () => {
+    vi.useFakeTimers();
+    server.savedAnswer = async (read) => read === 1 ? copy(3, null) : new Promise(() => undefined);
+    server.clarifyAnswer = async () => { throw new TypeError("Failed to fetch"); };
+    await mount(undefined, ID);
+    expect(onStepTwo()).toBe(true);
+    await wait(182_000 - 1);
+    expect(server.savedReads).toBe(1);
+    await wait(1);
+    expect([server.savedReads, textCount(NO_QUESTIONS)]).toEqual([2, 0]);
+    await wait(5_000);
+    expect([server.savedReads, textCount(NO_QUESTIONS)]).toEqual([2, 1]);
+    expect(server.listened.every(Boolean)).toBe(true);
+  });
+
+  it("the whole wait ends while the kept question is being read: the questions that read brings are shown, though the last look brings nothing", async () => {
+    vi.useFakeTimers();
+    let firstLook: (read: ReturnType<typeof copy>) => void = () => undefined;
+    server.savedAnswer = async (read) => read === 1 ? copy(3, null) : new Promise((resolve) => { if (read === 2) firstLook = resolve; });
+    server.clarifyAnswer = async () => { throw new TypeError("Failed to fetch"); };
+    await mount(undefined, ID);
+    expect(onStepTwo()).toBe(true);
+    await wait(170_000);
+    // The server is back and knows of no call: the page hears it at 179 s and reads the kept question.
+    server.clarifyAnswer = async () => ({ source: "NONE" });
+    await wait(11_000);
+    expect(server.savedReads).toBe(2);
+    await wait(1_000);
+    expect(server.savedReads).toBe(3);
+    await act(async () => firstLook(copy(4, AI)));
+    await wait(5_000);
+    expect([buttonNamed("The north.", host!) !== undefined, textCount(NO_QUESTIONS)]).toEqual([true, 0]);
+    expect(server.listened.every(Boolean)).toBe(true);
+  });
 });
 
 describe("useStartPaths: the reading Task 76f saves, and a kept step 2", () => {
