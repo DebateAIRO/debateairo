@@ -165,6 +165,7 @@ describe("when it looks", () => {
   it("at the pickup, then every 5 minutes however long the debate runs, and only when a check asks", async () => {
     expect(RETURNING_COMPANY_LOOK_EVERY_MS).toBe(5 * MINUTE);
     const w = world({ lineUp: [OWN.model, ALPHA.model] });
+    w.answers.set("alpha", "UNSENT");
     const watch = w.pickup();
     await settle();
     // A check starts every half minute for 80 minutes.
@@ -466,14 +467,42 @@ describe("a probe is never made through a gate that could stop for it", () => {
     return w.asked.length;
   };
 
-  it("not from the figure of any count the gate halts or emails for, and up to one below it", async () => {
+  it("not from the figure of any count the gate halts for, or of its refusals of a day, and up to one below it", async () => {
     expect(PROBE_NOT_FROM).toEqual({ unsent_streak: 2, undelivered_streak: 2, vendor_cost_unreported_streak: 2, today_refused_or_lost: 2,
-      today_booked_max: 1, today_unbilled_releases: 50 });
+      today_unbilled_releases: 50 });
     for (const [count, from] of Object.entries(PROBE_NOT_FROM)) {
       expect(await askedWith(async (gate) => gateIs(gate, {}, { [count]: from - 1 })), `${count} below`).toBe(1);
       expect(await askedWith(async (gate) => gateIs(gate, {}, { [count]: from })), `${count} at`).toBe(0);
       expect(await askedWith(async (gate) => gateIs(gate, {}, { [count]: from + 1 })), `${count} above`).toBe(0);
     }
+  });
+
+  it("calls sent and not answered are no such count, however many the gate's day holds: another company's are no news of this one", async () => {
+    for (const booked of [1, 7]) expect(await askedWith(async (gate) => gateIs(gate, {}, { today_booked_max: booked }))).toBe(1);
+  });
+
+  it("an AI that left six probes in a row unanswered is asked once an hour until it answers anybody; the others at every look", async () => {
+    const w = world({ lineUp: [OWN.model, ALPHA.model, BETA.model] });
+    w.answers.set("beta", "UNSENT");
+    const watch = w.pickup();
+    const looksUntil = async (from: number, to: number): Promise<void> => {
+      for (let minute = from; minute <= to; minute += 1) { w.at(minute); watch.reachableNow(); await settle(); }
+    };
+    await looksUntil(0, 130);
+    const minutesOf = (ref: string): number[] => w.asked.filter((one) => one.ref === ref).map(({ minute }) => minute);
+    expect(minutesOf("alpha")).toEqual([0, 5, 10, 15, 20, 25, 85]);
+    // A refusal without a charge is held by the gate's own counts, which stand at none here.
+    expect(minutesOf("beta")).toHaveLength(27);
+    // Somebody's call to it is answered, then its probe is not: counted from one again, so the looks after it ask too.
+    w.at(131);
+    w.companies.answered("alpha", START + 131 * MINUTE);
+    const other = w.companies.pickup({ runId: "22222222-2222-4222-8222-222222222222", envelopeBasis: receipt(true), panel: [{ maker: OWN.maker }] });
+    for (let minute = 131; minute <= 160; minute += 1) { w.at(minute); other.reachableNow(); await settle(); }
+    expect(minutesOf("alpha").slice(7)).toEqual([131, 136, 141, 146, 151, 156]);
+    w.answers.set("alpha", "UP");
+    for (let minute = 161; minute <= 220; minute += 1) { w.at(minute); other.reachableNow(); await settle(); }
+    expect(minutesOf("alpha").slice(13)).toEqual([216]);
+    expect(refs(other.reachableNow())).toEqual(["alpha"]);
   });
 
   it("nor when the gate is not open, is another gate, or does not answer, nor for an AI with no gate", async () => {
@@ -513,7 +542,7 @@ describe("a probe is never made through a gate that could stop for it", () => {
     const w = world({ lineUp });
     // An answer from before the pickup, no longer fresh, is no news.
     w.rows.push(w.row(ALPHA, "HEALTHY", null, START - 6 * MINUTE));
-    w.gate(async (gate) => gateIs(gate, {}, { today_booked_max: 1 }));
+    w.gate(async (gate) => gateIs(gate, {}, { unsent_streak: 2 }));
     const watch = w.pickup();
     await settle();
     expect(watch.reachableNow()).toEqual([]);

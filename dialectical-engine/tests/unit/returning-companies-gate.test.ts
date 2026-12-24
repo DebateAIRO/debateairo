@@ -72,7 +72,7 @@ type Site = { rows: ProviderProbeObservation[] };
  * One runner process. `vendor` is how a call ends; a `crashing` one dies under its probe: nothing recorded, the call still out;
  * `betweenReadAndCall` happens after a probe read the gate's state and before its call is out.
  */
-function runner(site: Site, vendor: () => Answer, options: Readonly<{ unguarded?: boolean; missing?: readonly string[]; crashing?: string[]; betweenReadAndCall?: () => Promise<void> }> = {}) {
+function runner(site: Site, vendor: (model: string) => Answer, options: Readonly<{ unguarded?: boolean; missing?: readonly string[]; crashing?: string[]; betweenReadAndCall?: () => Promise<void> }> = {}) {
   const asked: number[] = [];
   const companies: ReturningCompanies = createReturningCompanies({
     targets: TARGETS,
@@ -88,9 +88,9 @@ function runner(site: Site, vendor: () => Answer, options: Readonly<{ unguarded?
       await gateDoes("begin", { id, model: target.model });
       if (options.crashing !== undefined) { options.crashing.push(id); return new Promise<never>(() => undefined); }
       time += 40;
-      const code = await gateDoes("finish", { id, answer: vendor() });
+      const code = await gateDoes("finish", { id, answer: vendor(target.model) });
       return { probeEvidenceRef: id, providerRef: target.providerRef, maker: target.maker, state: code === "OK" ? "HEALTHY" : "ABSENT",
-        modelId: code === "OK" ? target.model : null, failureCode: code === "OK" ? null : PROVIDER_PROBE_UNBILLED_REFUSAL, probedAt };
+        modelId: code === "OK" ? target.model : null, failureCode: code === "OK" ? null : code === "PROVIDER_CHARGE_BOOKED_MAX" ? "PROVIDER_PROBE_NOT_ANSWERED" : PROVIDER_PROBE_UNBILLED_REFUSAL, probedAt };
     },
     scheduler: createCallScheduler({ policy: { perDebate: 12, perModelPerDebate: 3, perModelPerRunner: { default: 50 } } }),
     subjects: { subjectOf: (ref) => ({ model: ref.slice(4), vendor: "deepinfra", gate: "deepinfra" }) },
@@ -99,7 +99,7 @@ function runner(site: Site, vendor: () => Answer, options: Readonly<{ unguarded?
       await options.betweenReadAndCall?.();
       if (said === undefined) throw new Error("test: the gate's answer does not parse");
       // The control: a module that never looks at the gate's counts.
-      return options.unguarded === true ? { ...said, counts: { ...said.counts, unsent_streak: 0, today_booked_max: 0 } } : said;
+      return options.unguarded === true ? { ...said, counts: { ...said.counts, unsent_streak: 0 } } : said;
     },
     now: () => time,
     pause: async (ms) => { time += ms; }
@@ -267,21 +267,58 @@ describe("the looks beside other people's Starts", () => {
 });
 
 describe("what the gate emails the owner about", () => {
-  it("a vendor's server error: no look after a booked call of that day; from none, one look at most is booked", async () => {
-    for (const from of ["a Start's", "no"]) {
-      await freshGate(0);
-      if (from !== "no") await start("server_error");
-      const one = runner({ rows: startRecord() }, () => "server_error");
-      const watches = [one.pickup()];
-      for (let minute = 0; minute <= 480; minute += 5) {
-        at(minute);
-        if (minute % 30 === 0 && watches.length < 16) watches.push(one.pickup());
-        for (const watch of watches) watch.reachableNow();
-        await quiet();
-      }
-      expect(await truth(), from).toMatchObject({ state: "active", booked: 1 });
-      expect(one.asked).toHaveLength(from === "no" ? 1 : 0);
+  it("one company's server errors all day, sixteen debates looking: one booked call an hour, the gate stays open, and the others behind it are noticed", async () => {
+    await freshGate(0);
+    await start("server_error");
+    let othersBack = false;
+    const one = runner({ rows: startRecord() }, (model) => model !== MISSING[0] && othersBack ? "ok" : "server_error");
+    const watches = [one.pickup()];
+    const seenBy = new Map<string, number>();
+    // Within one of the gate's own days: its counts start again at the next.
+    for (let minute = 0; minute <= 20 * 60; minute += 1) {
+      at(minute);
+      if (minute === 300) othersBack = true;
+      if (minute % 30 === 0 && watches.length < 16) watches.push(one.pickup());
+      for (const watch of watches) for (const ai of watch.reachableNow()) if (!seenBy.has(ai.model)) seenBy.set(ai.model, minute);
+      await quiet();
     }
+    const end = await truth();
+    expect(end).toMatchObject({ state: "active", streak: 0 });
+    // The Start's own, six at first for each of the three, then one an hour: for five hours of the two that come back, for twenty of the one that does not.
+    expect(end.booked).toBeLessThanOrEqual(1 + 3 * 6 + 2 * 5 + 20);
+    expect([...seenBy.keys()].sort()).toEqual([...MISSING.slice(1)].sort());
+    for (const minute of seenBy.values()) expect(minute).toBeLessThanOrEqual(300 + 66);
+  }, 300_000);
+
+  it("one timeout or server error, whoever's: the company that is back is noticed at the next look, and so are the others behind that gate", async () => {
+    for (const whose of ["a Start's", "the look's own"]) {
+      await freshGate(0);
+      if (whose === "a Start's") await start("server_error");
+      let vendor: Answer = whose === "a Start's" ? "ok" : "server_error";
+      const one = runner({ rows: startRecord() }, () => vendor);
+      const watch = one.pickup();
+      for (let minute = 0; minute <= 12; minute += 1) {
+        at(minute);
+        watch.reachableNow();
+        await quiet();
+        if (one.asked.length > 0) vendor = "ok";
+      }
+      expect(watch.reachableNow().map((ai) => ai.model), whose).toEqual(MISSING);
+      expect((await truth()).booked, whose).toBeGreaterThan(0);
+    }
+  }, 120_000);
+
+  it("a gate at two calls that never got through: no look all day, and the first look after somebody's call gets through finds who is back", async () => {
+    await freshGate(2);
+    const one = runner({ rows: startRecord() }, () => "ok");
+    const watch = one.pickup();
+    for (let minute = 0; minute <= 16 * 60; minute += 5) { at(minute); watch.reachableNow(); await quiet(); }
+    expect(one.asked).toEqual([]);
+    expect(await truth()).toMatchObject({ state: "active", streak: 2 });
+    at(16 * 60 + 1);
+    await start("ok");
+    for (let minute = 16 * 60 + 2; minute <= 16 * 60 + 7; minute += 1) { at(minute); watch.reachableNow(); await quiet(); }
+    expect(watch.reachableNow().map((ai) => ai.model)).toEqual(MISSING);
   }, 120_000);
 
   it("a busy vendor: the looks stop at half of the hundred refusals a day the owner is told of", async () => {
