@@ -1,10 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { LegalProvidersBody } from "../../apps/ui/components/legal/LegalBodies.js";
 import { LOCALES } from "../../apps/ui/lib/i18n/locales.js";
 import { AI_JOBS, legalRegister } from "../../apps/ui/lib/legal/pages.js";
 import { approvedPlaces, cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, WORD_FOR_WORD } from "../support/legalText.js";
@@ -392,20 +389,10 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
 });
 
 describe("the Register names the two jobs before a debate starts", () => {
-  it("both stand among the AI jobs, which the page names once for every AI provider", () => {
-    expect(AI_JOBS).toContain("suggestPaths");
-    expect(AI_JOBS).toContain("clarifyQuestions");
-  });
-
-  it.each(LOCALES.map(({ code }) => [code]))("%s: each of the two lines stands once on the page, in the shared box", (code) => {
-    const catalog = legalCatalog(code);
-    const html = renderToStaticMarkup(createElement(LegalProvidersBody, { legalCatalog: catalog, locale: code, entries: legalRegister(null) }));
-    const box = html.slice(html.indexOf('class="lg-jobs"'), html.indexOf("data-provider-kind"));
-    for (const job of ["suggestPaths", "clarifyQuestions"] as const) {
-      const line = renderToStaticMarkup(createElement("li", { "data-ai-job": job }, catalog[`legal.providers.purpose.${job}`]));
-      expect(box, job).toContain(line);
-      expect(html.split(line), job).toHaveLength(2);
-    }
+  // The page draws each AI job once, in the box above the list, in every language: tests/render/preview-provider-register.test.tsx.
+  it("both stand once among the AI jobs, which the page names for every AI provider together, and on no company's entry", () => {
+    for (const job of ["suggestPaths", "clarifyQuestions"] as const) expect(AI_JOBS.filter((one) => one === job)).toHaveLength(1);
+    for (const entry of legalRegister(null)) expect(entry, entry.key).not.toHaveProperty("purposes");
   });
 
   it("English labels read exactly as the owner approved", () => {

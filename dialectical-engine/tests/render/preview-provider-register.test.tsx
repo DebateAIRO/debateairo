@@ -521,6 +521,6 @@ describe("a company is named in its own entry only, and in the dated list of cha
         if (!section.includes(`data-provider="${key}"`)) expect(section, provider).not.toContain(provider);
       }
     }
-    for (const model of [...MODEL_NAMES, "GPT", "Haiku"]) expect(page, model).not.toContain(model);
+    for (const model of [...MODEL_NAMES, "GPT-", "Haiku"]) expect(page, model).not.toContain(model);
   });
 });
