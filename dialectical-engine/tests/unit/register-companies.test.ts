@@ -2,8 +2,9 @@
  * The companies text may be sent to (`REGISTER_COMPANIES`) are the ones the website's Provider Register lists with every fact
  * confirmed: neither list changes without the other. And which reviewed models may be asked by it.
  */
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { PREVIEW_MODEL_ROWS, PROVIDER_COMPANY_HOSTS, REGISTER_COMPANIES, companyOnRegister, modelKeptFromText, previewRowMayBeAsked } from "@debateai/providers";
+import { PREVIEW_MODEL_ROWS, PREVIEW_PROVIDER_REF_MODELS, PROVIDER_COMPANY_HOSTS, REGISTER_COMPANIES, companyOnRegister, modelKeptFromText, previewRowMayBeAsked } from "@debateai/providers";
 import { providerRegister, type ProviderRegisterEntry } from "../../apps/ui/lib/legal/pages.js";
 
 /** Whether a row still leaves a fact to confirm, in any of its members, whatever they are called. */
@@ -45,5 +46,20 @@ describe("the reviewed models that may be asked", () => {
     // A replaced model's company is listed, so a debate that names it still asks it.
     expect(modelKeptFromText("deepseek-ai/DeepSeek-V4.1-Flash")).toBe(false);
     for (const model of ["a-local-model", "", undefined, null]) expect(modelKeptFromText(model)).toBe(false);
+  });
+
+  it("no step that names its AI in code names another one: each place a kept model is written is one that never asks it", () => {
+    const names = [...PREVIEW_MODEL_ROWS.filter((row) => !previewRowMayBeAsked(row)).map((row) => row.model),
+      ...Object.entries(PREVIEW_PROVIDER_REF_MODELS).filter(([, model]) => modelKeptFromText(model)).map(([ref]) => ref)];
+    const found = execFileSync("git", ["grep", "-nF", ...names.flatMap((name) => ["-e", `"${name}"`]), "--", "apps/*/src/*", "packages/*/src/*", ":!packages/providers/src/preview-models.ts"],
+      { cwd: new URL("../../", import.meta.url).pathname, encoding: "utf8" }).trim().split("\n").map((line) => line.replace(/:\d+:.*$/u, ""));
+    expect(found.sort()).toEqual([
+      // The speed order of the lists before Start: such an AI gets no seat from it (tests/unit/register-at-the-call.test.ts).
+      "apps/api/src/start-step/seats.ts",
+      // Who wrote an offer kept earlier.
+      "apps/runner/src/public-contribution.ts",
+      // The page reader of an earlier release: its recorded answers are handed back, a new call is refused (tests/unit/web-readers-top.test.ts).
+      "apps/runner/src/web-step.ts"
+    ]);
   });
 });

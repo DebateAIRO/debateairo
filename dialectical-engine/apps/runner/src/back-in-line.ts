@@ -19,8 +19,9 @@ export interface BackInLine {
 export const GONE_AT_PICKUP: ReadonlySet<string> = new Set(["CLAIM_GATEWAY_UNRESOLVED", "CLAIM_MODEL_IDENTITY_CHANGED", PROVIDER_PROBE_NOT_ON_REGISTER]);
 
 /**
- * The one failure no later pickup can cure: the AI's company may not be asked. The others may pass: an address the server's list lacks
- * today can stand there again tomorrow.
+ * The one failure no later pickup can cure, so the only one a debate is set aside for: the AI's company may not be asked. The other two of
+ * GONE_AT_PICKUP can come from a mistake in the server's address list, which correcting the list cures, while a debate set aside is never
+ * continued.
  */
 export const NEVER_ASKED_AGAIN = PROVIDER_PROBE_NOT_ON_REGISTER;
 
