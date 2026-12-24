@@ -39,8 +39,8 @@ const NAME_QUESTION_WORDS = 5;
 
 /** A payment company, an invoice or a sign-in account is a question about something else. */
 const OTHER_SUBJECT = /(?:^|[^\p{L}])(?:pay|invoic|bill|refund|card|sign[\s-]?in|log[\s-]?in|google|plat[aiei]|factur|ramburs|autentific|zahl|rechnung|paie|paiem|pago|pagam|fattur|betal|faktur|platno|platb|maks|fizet|mokej|hlas)/u;
-/** The company that owns the website is on the legal page, not in this answer. */
-const THE_SITE = /\b(?:site|website|web\s?site|app|application|platform|site-?ul\p{L}*|aplicati\p{L}*|platform\p{L}*)\b/u;
+/** The company that owns the website is on the legal page, not in this answer. ("Which AI models do you use on this site?" is.) */
+const THE_SITE = /\b(?:runs?|owns?|operates?|made|makes|built|created|behind|opereaza|detine|conduce|administreaza|facut|creat|spatele)\s+(?:(?:this|the|your|acest\p{L}*|aceast\p{L}*)\s+)?(?:site|website|web\s?site|app|application|platform|site-?ul\p{L}*|aplicati\p{L}*|platform\p{L}*)\b/u;
 
 /** Where one question of a message ends and the next begins. */
 const CLAUSE_END = /[.!?;,\n]+|\b(?:and|but|also|si|dar|iar)\b/u;
@@ -169,7 +169,8 @@ export function providerQuestion(query: string,language: SupportLanguage): Provi
   }));
   if (others.length < clauses.length) return Object.freeze({ rest:others.join(", ").replace(/\s+/gu," ").trim() });
   // The site's own link to the Register, as its footer writes it in this language.
-  const link = SUPPORT_CAPABILITY_KEY_NAMES[language]["legal-providers"];
+  const names: Readonly<Record<string,string>> = SUPPORT_CAPABILITY_KEY_NAMES[language];
+  const link = names["legal-providers"];
   const register = link === undefined ? "" : normalize(link);
   const parts = register !== "" && text.includes(register) ? [register] : inLanguage(text,language);
   return parts.length === 0 ? null : Object.freeze({ rest:cut(text,parts) });

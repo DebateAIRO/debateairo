@@ -100,6 +100,21 @@ describe("who is behind the AI: the question finds the product-identity article"
   });
 });
 
+describe("other ways to ask", () => {
+  it("the footer's own name for the Register, in every language", () => {
+    for (const language of SUPPORT_LOCALES) {
+      const { "chrome.legal.providers": label } = JSON.parse(readFileSync(`apps/ui/messages/${language}/chrome.json`, "utf8")) as Record<string, string>;
+      expect(found(language, `${label}?`), `${language}: ${label}`).toMatchObject({ sourceIds: ["product-identity"], recoverySourceIds: ["product-identity"] });
+    }
+  });
+
+  it("the AI models or companies \"on this site\"", () => {
+    for (const [language, query] of [["en", "Which AI models do you use on this site?"], ["en", "Which companies see my question on this site?"], ["ro", "Ce modele de IA folosiți pe acest site?"]] as const) {
+      expect(providerQuestion(query, language), query).not.toBeNull();
+    }
+  });
+});
+
 describe("a question about something else is left alone", () => {
   it("a longer message that only mentions an AI's name keeps its own articles", () => {
     expect(found("en", "How do I publish my finished debate about Mistral and Gemini?").sourceIds).toEqual(found("en", "How do I publish my finished debate?").sourceIds);
@@ -108,13 +123,17 @@ describe("a question about something else is left alone", () => {
 
   it("the owner of the website, payments, invoices, accounts, choices and everyday words", () => {
     for (const [language, query] of [
-      ["en", "Which company runs this site?"], ["en", "Who is behind this website?"], ["en", "Which payment provider do you use?"], ["en", "Which company is on my invoice?"],
+      ["en", "Which company runs this site?"], ["en", "What company owns this website can you tell me?"], ["ro", "Ce firmă deține site-ul vă rog?"], ["en", "Who is behind this website?"], ["en", "Which payment provider do you use?"], ["en", "Which company is on my invoice?"],
       ["en", "How do I sign in with Google?"], ["en", "Who can see my private debate?"], ["en", "Can I talk to a human?"], ["en", "What is your company address?"],
       ["en", "What does my plan include?"], ["en", "Where does my data go?"],
       ["ro", "Ce firmă emite factura?"], ["ro", "Cine este în spatele site-ului?"], ["ro", "Cine vede dezbaterea mea privată?"], ["ro", "Vreau să vorbesc cu o persoană"], ["ro", "Ce plan am?"],
       ["es", "¿Cómo se llama mi plan?"], ["cs", "Co je mimo můj plán?"], ["de", "Wer kann meine Debatte sehen?"], ["de", "Welcher Zahlungsanbieter wird genutzt, Ihr Anbieter?"],
       ["it", "Come chiedo ai vostri fornitori una fattura?"], ["fr", "Qui peut voir mon débat ?"], ["hu", "Mi a cég neve?"]
     ] as const) expect(providerQuestion(query, language), query).toBeNull();
+  });
+
+  it("a question that only shares words with the answer about the providers does not cite it", () => {
+    for (const query of ["Which company runs this site?", "Which company receives the invoice?", "Who may do any job on the lists?"]) expect(found("en", query).sourceIds, query).not.toContain("product-identity");
   });
 
   it("no topic button and no label of the site's own pages, apart from the names of the Provider Register", () => {
@@ -188,9 +207,10 @@ describe("the assistant's answer", () => {
     expect(result.text).not.toContain("Claude");
     expect(result.sources).toEqual([expect.objectContaining({ id: "export-json" })]);
     // No one article answers for this question alone, so the first one found is shown.
-    const sure = await answered("en", "What does Sure mean?", "Sure means that DeepSeek agreed.");
-    expect(sure.result).toMatchObject({ outcome: "ANSWER_GROUNDED", sources: [{ id: "guide-how-it-works" }] });
-    expect(sure.result.text.startsWith("Start with the answer")).toBe(true);
+    expect(found("en", "What does Dig here do?")).toMatchObject({ sourceIds: ["debate-workspace-menus", "unsupported-capabilities"], recoverySourceIds: [] });
+    const dig = await answered("en", "What does Dig here do?", "Dig here asks DeepSeek to look further.");
+    expect(dig.result).toMatchObject({ outcome: "ANSWER_GROUNDED", sources: [{ id: "debate-workspace-menus" }] });
+    expect(dig.result.text.startsWith("A debate's page shows the question")).toBe(true);
   });
 
   it("each replaced answer is recorded, without its words", async () => {

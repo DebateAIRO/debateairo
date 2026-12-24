@@ -444,15 +444,13 @@ export function createSupportAnswerService(input: Readonly<{
           : authorityDraft === null || authorityDraft === undefined
             || !supportSourceIdsSatisfyPolicy(
               authorityDraft.sourceIds,context!.sourcePolicy
-            ) || namesAiProduct(authorityDraft.text) ? null : authorityDraft;
+            )
+            // An answer that names an AI company or model is never shown: the reviewed text of the article found stands in its place.
+            || namesAiProduct(authorityDraft.text) ? null : authorityDraft;
         const rejected = structured && draft === null;
-        // An answer that names an AI company or model is never shown. The reviewed text of the article the question found stands in its
-        // place; when no one article answers for the question, the first one found does.
-        const shownEntry = recoveryEntry ?? (rejected && authorityDraft !== null && authorityDraft !== undefined
-          && namesAiProduct(authorityDraft.text) ? entries[0] : undefined);
         // cookie-compliance S05 (SPEC-v4 R02): the recovery text a visitor is shown, names localized (V-18).
-        const fallbackText = shownEntry === undefined
-          ? undefined : supportRecoveryFallback(shownEntry,request.language);
+        const fallbackText = recoveryEntry === undefined
+          ? undefined : supportRecoveryFallback(recoveryEntry,request.language);
         const recovered = rejected
           && fallbackText !== undefined
           && screenSupportModelText(fallbackText);
@@ -472,7 +470,7 @@ export function createSupportAnswerService(input: Readonly<{
         );
         const outcome = rejected && !recovered ? "REFUSE_SAFETY" as const : "ANSWER_GROUNDED" as const;
         const sources = rejected && !recovered ? Object.freeze([]) : Object.freeze((recovered
-          ? [shownEntry!] : entries.filter((entry) => structured ? draft!.sourceIds.includes(entry.id) : true))
+          ? [recoveryEntry!] : entries.filter((entry) => structured ? draft!.sourceIds.includes(entry.id) : true))
           .map((entry) => Object.freeze({ id: entry.id,label: supportSourceLabel(entry,request.language) })));
         const actions = rejected && !recovered || !structured ? Object.freeze([]) : resolveSupportActions(
           recovered ? sourceActionIds : draft!.actionIds,
