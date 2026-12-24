@@ -316,8 +316,12 @@ describe("the public notice, the lines above, the keyboard and the cookie bar", 
   });
 
   it("a focused text box puts the bar in the page (read-f9), and the CSS says so", async () => {
-    await mount(props({ textFocused: true }));
-    expect(bar().classList.contains("a4StartBar--aside")).toBe(true);
+    for (const narrow of [true, false]) {
+      await mount(props({ textFocused: true, narrow }));
+      expect(bar().classList.contains("a4StartBar--aside")).toBe(true);
+      expect(bar().hasAttribute("data-aside"), "what the pinning goes by").toBe(true);
+      if (narrow) act(() => root!.unmount());
+    }
     await rerender(props({ textFocused: false }));
     expect(bar().classList.contains("a4StartBar--aside")).toBe(false);
     expect(bar().hasAttribute("data-aside")).toBe(false);
@@ -512,7 +516,7 @@ describe("on a phone: a drawer", () => {
     vi.restoreAllMocks();
   });
 
-  it("Help stands on top of the pinned bar, and back in the corner once the footer has room for it", async () => {
+  it("Help stands in the pinned bar's corner, and back in the corner once the footer has room for it", async () => {
     let foot = 800;
     const watched = new Map<Element, () => void>();
     vi.stubGlobal("ResizeObserver", class {
@@ -561,8 +565,15 @@ describe("on a phone: a drawer", () => {
     expect(CSS).toContain(".appShell:has(.consentBar) .ap-phone[data-open] .ap-phoneSlab,.appShell:has(> .runDock) .ap-phone[data-open] .ap-phoneSlab{position:static;max-height:none}");
     expect(CSS).toContain(".appShell:has(.consentBar) .ap-phoneScrim.ap-phoneScrim,.appShell:has(> .runDock) .ap-phoneScrim.ap-phoneScrim{display:none}");
     const help = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/95-help-widget.css"), "utf8");
-    expect(help).toMatch(/\.appShell:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\.supportWidget\.sw-dock\{bottom:max\(16px,calc\(var\(--v4-start-bar-lift,0px\) \+ 12px\)\)\}/u);
-    expect(help).toMatch(/html:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\{scroll-padding-block-end:max\(calc\(var\(--v4-start-bar-room,0px\) \+ 76px\),var\(--v4-note-foot,0px\)\)\}/u);
+    expect(help).toMatch(/\.appShell:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\.supportWidget\.sw-dock\{bottom:max\(16px,calc\(var\(--v4-start-bar-lift,0px\) - 58px\)\)\}/u);
+    // It is 48px high there, so it ends above the bar's third line; the first two keep its room, and nothing of the list is under it.
+    expect(help).toMatch(/\.appShell:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\.supportWidget\.sw-dock \.sw-launch\{height:48px;padding:0 3px\}/u);
+    expect(CSS).toContain(".ap-phone:not([data-open]) :is(.ap-startLink,.ap-phoneShort:first-child > .ap-phoneLine,.ap-phoneShort:first-child > p.a4StartBarGet){min-height:46px;padding-inline-end:56px}");
+    // Where the bar is not pinned, the button keeps to the margin beside the list, at the least size a finger can press.
+    const beside = ".appShell:has(.pk):is(:has(.ap-phone[data-aside]),:has(.consentBar),:has(> .runDock)) .supportWidget";
+    expect(help).toContain(`${beside}.sw-dock{left:6px;right:6px}`);
+    expect(help).toContain(`${beside} .sw-launch{height:44px;padding:0 1px}`);
+    expect(help).toMatch(/html:has\(\.ap-phone:not\(\[data-aside\]\)\)[^{]*\{scroll-padding-block-end:max\(calc\(var\(--v4-start-bar-room,0px\) \+ 12px\),var\(--v4-note-foot,0px\)\)\}/u);
   });
 });
 

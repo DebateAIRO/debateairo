@@ -529,6 +529,8 @@ span.ap-vp{min-height:36px}
 .ap-phone p{margin:0}
 .ap-phoneShort > .a4StartBarReady{align-self:flex-start}
 .ap-phoneLine .pk-said{gap:4px}
+/* The Help button stands at the end of these first lines (95-help-widget.css): they keep its room. */
+.ap-phone:not([data-open]) :is(.ap-startLink,.ap-phoneShort:first-child > .ap-phoneLine,.ap-phoneShort:first-child > p.a4StartBarGet){min-height:46px;padding-inline-end:56px}
 .ap-phoneLine .a4StartBarGet{white-space:nowrap;overflow:hidden}
 .ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear-gradient(90deg,black 72%,transparent 99%);mask-image:linear-gradient(90deg,black 72%,transparent 99%)}
 html[dir="rtl"] .ap-phoneLine[data-cut] .a4StartBarGet{-webkit-mask-image:linear-gradient(270deg,black 72%,transparent 99%);mask-image:linear-gradient(270deg,black 72%,transparent 99%)}

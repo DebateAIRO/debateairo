@@ -129,12 +129,20 @@
    that bar is not fixed, and the notice's own rule lifts the widget. */
 .appShell:has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget{bottom:calc(16px + var(--v4-stack-room,0px))}
 .appShell:has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget .sw-panel{max-height:min(638px,calc(100vh - 112px - var(--v4-stack-room,0px)))}
-/* A phone's start bar (V4StartBar) is pinned at the window's foot: the button stands on top of it (--v4-start-bar-lift), never on
-   Start, and a control the keyboard reaches is scrolled clear of both. Where a low window leaves the opened panel no room above
-   the bar, the panel comes down over the bar until it is closed. */
-.appShell:has(.ap-phone:not([data-aside])):not(:has(.consentBar)):not(:has(> .runDock)) .supportWidget.sw-dock{bottom:max(16px,calc(var(--v4-start-bar-lift,0px) + 12px))}
+/* A phone's start bar (V4StartBar) is pinned at the window's foot: the button stands in its top right corner (--v4-start-bar-lift: where the
+   bar begins), which the bar's first lines keep free (10-ask.css), never on Start nor on the list above. A control the keyboard
+   reaches is scrolled clear of the bar. Where a low window leaves the opened panel no room above the bar, the panel comes down over
+   the bar until it is closed. */
+.appShell:has(.ap-phone:not([data-aside])):not(:has(.consentBar)):not(:has(> .runDock)) .supportWidget.sw-dock{bottom:max(16px,calc(var(--v4-start-bar-lift,0px) - 58px))}
+.appShell:has(.ap-phone:not([data-aside])):not(:has(.consentBar)):not(:has(> .runDock)) .supportWidget.sw-dock .sw-launch{height:48px;padding:0 3px}
 .appShell:has(.ap-phone:not([data-aside])):not(:has(.consentBar)):not(:has(> .runDock)) .supportWidget.sw-dock .sw-panel{max-height:min(672px,calc(100vh - 112px - var(--v4-start-bar-lift,0px)))}
-html:has(.ap-phone:not([data-aside])):has(.supportWidget[data-widget-state="collapsed"]):not(:has(.appShell .consentBar)):not(:has(.appShell > .runDock)){scroll-padding-block-end:max(calc(var(--v4-start-bar-room,0px) + 76px),var(--v4-note-foot,0px))}
+html:has(.ap-phone:not([data-aside])):has(.supportWidget[data-widget-state="collapsed"]):not(:has(.appShell .consentBar)):not(:has(.appShell > .runDock)){scroll-padding-block-end:max(calc(var(--v4-start-bar-room,0px) + 12px),var(--v4-note-foot,0px))}
+/* Where that bar is in the page and not pinned (a box is typed in, the cookie notice, a running debate's bar), the button stands in the
+   margin beside the list of paths, clear of the "Link" signs. */
+@media (max-width:759px){
+  .appShell:has(.pk):is(:has(.ap-phone[data-aside]),:has(.consentBar),:has(> .runDock)) .supportWidget.sw-dock{left:6px;right:6px}
+  .appShell:has(.pk):is(:has(.ap-phone[data-aside]),:has(.consentBar),:has(> .runDock)) .supportWidget .sw-launch{height:44px;padding:0 1px}
+}
 @media (max-height:700px){
   .appShell:has(.ap-phone:not([data-aside])):not(:has(.consentBar)):not(:has(> .runDock)) .supportWidget.sw-dock[data-widget-state="expanded"]{bottom:16px}
   .appShell:has(.ap-phone:not([data-aside])):not(:has(.consentBar)):not(:has(> .runDock)) .supportWidget.sw-dock[data-widget-state="expanded"] .sw-panel{max-height:min(672px,calc(100vh - 112px))}

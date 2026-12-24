@@ -229,8 +229,8 @@ function useBarRoom(ref: RefObject<HTMLDivElement | null>, narrow: boolean): boo
 }
 
 /**
- * How far a phone's bar reaches up from the window's foot (--v4-start-bar-lift): the Help button stands on top of it, never on
- * Start. At the page's end the footer comes up under the bar; once it is tall enough for the button, the button goes back there.
+ * How far a phone's bar reaches up from the window's foot (--v4-start-bar-lift): the Help button stands in its top corner, never on
+ * Start nor on the list. At the page's end the footer comes up under the bar; once it is tall enough for the button, it goes back there.
  */
 function useHelpAboveBar(ref: RefObject<HTMLDivElement | null>, narrow: boolean): void {
   useEffect(() => {
