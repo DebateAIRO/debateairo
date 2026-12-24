@@ -179,7 +179,7 @@ class GateUnitTests(unittest.TestCase):
         self.assertEqual(gate_watch.REOPENED_KINDS['anthropic-halted'], 'anthropic-reopened')
         self.assertEqual(gate_watch.queue_notice('1_2026_12_06', run, 'anthropic-reopened'),
                          'debateai-preview-notice@anthropic-reopened-1_2026_12_06.service')
-        self.assertIn('anthropic-booked|anthropic-undelivered|anthropic-reminder|anthropic-reopened)', (ROOT / 'deploy/preview-lifecycle/v1/alert.mjs').read_text())
+        self.assertIn('anthropic-booked|anthropic-undelivered|anthropic-reminder|anthropic-reopened|anthropic-selfopened)', (ROOT / 'deploy/preview-lifecycle/v1/alert.mjs').read_text())
 
     def test_every_unit_hides_every_gate_state_it_does_not_need(self):
         """Each gate unit hides every OTHER gate's private folder (its key, ledgers) and GO; each halt
