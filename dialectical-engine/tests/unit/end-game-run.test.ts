@@ -622,6 +622,14 @@ describe("runEndGame", () => {
     }
   });
 
+  // Final review of stage 2, F5: a found example that could not be kept is told in the words the page already has for one not read in full.
+  it("a page whose only complete example was lost stands under what is set aside, as not read in full", async () => {
+    const setAside = async (page_: WebPack) => (await copyOf({ over: { packs: debateWebPacks([page_]) } }).run()).endGame!.set_aside;
+    const lost = pack("b1", [[page("p1", { exampleLost: true }), ["butter 180 g"]]]);
+    expect(await setAside(lost)).toContainEqual({ what: "Page p1", why: null, reason: "NOT_READ_IN_FULL" });
+    expect((await setAside(pack("b1", [[page("p1"), ["butter 180 g"]]]))).filter((held) => held.reason !== null)).toEqual([]);
+  });
+
   it("writes the answer, stores it with its notebook and serves its two plain texts", async () => {
     const { store, written } = storeOf();
     const copy = copyOf({ store });

@@ -213,6 +213,36 @@ describe("the examples found on pages", () => {
     expect(examplesOf(null)).toEqual([]);
   });
 
+  it("takes a page reader's own mark: a letter with no amounts is an example, and the beginning of a lost one is none", () => {
+    const LETTER = `Dear Ms Rossi, I am leaving my post at the end of the month. ${"I thank you for the years. ".repeat(4)}`;
+    const marked = (over: Record<string, unknown>, quote = LETTER) => ({ label: "S1-1", pageId: "page-1", quote, ...over });
+    const packOf = (extracts: readonly Record<string, unknown>[], over: Partial<WebPackPage> = {}): BookInput["packs"] =>
+      packsOf({ ...pack("b1", page("page-1", { title: "A letter", ...over })), extracts: extracts as never });
+    const letter = packOf([marked({ example: true }), marked({ label: "S1-2" }, threeAmounts400Chars)]);
+    const book = notebookOf({ ...BASE, packs: letter });
+    const [entry] = book.entries.filter((one) => one.kind === "EXAMPLE");
+    expect(entry).toMatchObject({ status: "FOUND", text: "A letter", path_id: "b1" });
+    // The page's text is the one the reader marked, not a longer passage of it.
+    expect(exampleSourcesOf(book, letter, new Map()).get(entry!.ref)).toEqual({ pageId: "page-1", quote: LETTER });
+    expect(examplesOf(packOf([marked({})]))).toEqual([]);
+    expect(examplesOf(packOf([marked({ examplePart: true }, threeAmounts400Chars)]))).toEqual([]);
+  });
+
+  it("a page whose only example was lost is an entry not read in full; one that another path kept is told by the kept one", () => {
+    const lost = pack("b1", page("page-1", { exampleLost: true }), "A quote.");
+    const alone = notebookOf({ ...BASE, packs: packsOf(lost) });
+    const [entry] = alone.entries.filter((one) => one.kind === "EXAMPLE");
+    expect(entry).toMatchObject({ status: "SET_ASIDE", text: "Example page", path_id: "b1", page: { site: "bakery.example" } });
+    expect(exampleSourcesOf(alone, packsOf(lost), new Map()).size).toBe(0);
+    expect(examplePageIdsOf(PATHS, packsOf(lost))).toEqual(["page-1"]);
+    const both = packsOf(lost, pack("b2", page("page-2")));
+    const kept = notebookOf({ ...BASE, packs: both });
+    expect(kept.entries.filter((one) => one.kind === "EXAMPLE").map((one) => [one.path_id, one.status])).toEqual([["b2", "FOUND"]]);
+    expect([...exampleSourcesOf(kept, both, new Map()).values()].map((source) => source.pageId)).toEqual(["page-2"]);
+    // A page that kept one example and lost another is told by the one it kept.
+    expect(examplesOf(packsOf(pack("b1", page("page-1", { exampleLost: true })))).map((one) => one.status)).toEqual(["FOUND"]);
+  });
+
   it("counts an extract as an example from three amounts and 400 characters on", () => {
     expect([threeAmounts400Chars.length, twoAmounts400Chars.length, threeAmounts399Chars.length]).toEqual([400, 400, 399]);
     expect([isExampleExtract(threeAmounts400Chars), isExampleExtract(twoAmounts400Chars), isExampleExtract(threeAmounts399Chars)])

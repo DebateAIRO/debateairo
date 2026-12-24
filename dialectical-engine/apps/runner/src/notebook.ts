@@ -85,7 +85,7 @@ function pathEntriesOf(path: PathsDossierPath): NewEntry[] {
   return [...answer, ...attacks];
 }
 
-/** Ruling 9: what counts as an example until a page reader marks one. An amount is a run of digits, as the amounts check reads it. */
+/** Ruling 9: what counts as an example where no page reader marked one. An amount is a run of digits, as the amounts check reads it. */
 const EXAMPLE_AMOUNTS_MIN = 3;
 const EXAMPLE_CHARS_MIN = 400;
 
@@ -114,30 +114,40 @@ function samePage(one: WebPackPage, other: WebPackPage, linkOf: PageLinks): bool
   return link !== null && otherLink !== null ? link === otherLink : one.date === other.date;
 }
 
-/** A pack's pages that hold an example, in the pack's order. */
-function examplePagesOf(pack: WebPack | undefined): readonly WebPackPage[] {
-  if (pack === undefined) return [];
-  const holding = new Set(pack.extracts.filter((extract) => isExampleExtract(extract.quote)).map((extract) => extract.pageId));
-  return pack.pages.filter((page) => holding.has(page.pageId));
+/**
+ * The complete examples a pack holds of one page: those a page reader marked, whatever they say (a letter has no amounts); on a page with no
+ * marked one, each extract that reads as one (`isExampleExtract`). Never the beginning of a lost one.
+ */
+function examplesOn(pack: WebPack, pageId: string): readonly string[] {
+  const whole = pack.extracts.filter((extract) => extract.pageId === pageId && extract.examplePart !== true);
+  const marked = whole.filter((extract) => extract.example === true);
+  return (marked.length > 0 ? marked : whole.filter((extract) => isExampleExtract(extract.quote))).map((extract) => extract.quote);
 }
+/** A pack's pages that hold an example, in the pack's order; `lost`: those whose only example was found and not kept. */
+const examplePagesOf = (pack: WebPack | undefined): readonly WebPackPage[] => (pack?.pages ?? []).filter((page) => examplesOn(pack!, page.pageId).length > 0);
+const lostExamplePagesOf = (pack: WebPack | undefined): readonly WebPackPage[] => (pack?.pages ?? []).filter((page) => page.exampleLost === true && examplesOn(pack!, page.pageId).length === 0);
 
-/** The ids of the pages whose address decides which examples are one: every page of the paths' packs that holds an example, each once. */
+/** The ids of the pages whose address decides which examples are one: every page of the paths' packs that holds an example, or lost its only one, each once. */
 export function examplePageIdsOf(paths: readonly Readonly<{ pathId: string }>[], packs: DebateWebPacks | null): readonly string[] {
-  return [...new Set(paths.flatMap((path) => examplePagesOf(packs?.packOf(path.pathId)).map((page) => page.pageId)))];
+  const packOf = (path: Readonly<{ pathId: string }>): WebPack | undefined => packs?.packOf(path.pathId);
+  return [...new Set([...paths.flatMap((path) => examplePagesOf(packOf(path))), ...paths.flatMap((path) => lostExamplePagesOf(packOf(path)))].map((page) => page.pageId))];
 }
 
 /**
  * The pages that hold an example, each once (`samePage`), under the first path whose pack shows one. The entry is the page's title (its site
- * when it has none); the extract itself travels with the page in the writer's material (`exampleSourcesOf`).
+ * when it has none); the extract itself travels with the page in the writer's material (`exampleSourcesOf`). After them, the pages whose
+ * only example was found and could not be kept, set aside as one not read in full (`withExamplesNotRead`): nobody reads its text, and it is
+ * not lost without a word.
  */
 function exampleEntriesOf(paths: readonly PathsDossierPath[], packs: DebateWebPacks | null, linkOf: PageLinks): NewEntry[] {
   const listed: WebPackPage[] = [];
-  return paths.flatMap((path) => examplePagesOf(packs?.packOf(path.pathId)).flatMap((page) => {
+  const entriesOf = (pagesOf: typeof examplePagesOf, status: "FOUND" | "SET_ASIDE"): NewEntry[] => paths.flatMap((path) => pagesOf(packs?.packOf(path.pathId)).flatMap((page) => {
     if (listed.some((kept) => samePage(kept, page, linkOf))) return [];
     listed.push(page);
-    return [entryOf({ kind: "EXAMPLE", status: "FOUND", path_id: path.pathId, path: path.title, text: page.title ?? page.site,
+    return [entryOf({ kind: "EXAMPLE", status, path_id: path.pathId, path: path.title, text: page.title ?? page.site,
       page: { title: page.title, site: page.site, link: linkIn(linkOf, page.pageId) } })];
   }));
+  return [...entriesOf(examplePagesOf, "FOUND"), ...entriesOf(lostExamplePagesOf, "SET_ASIDE")];
 }
 
 /**
@@ -155,8 +165,7 @@ export function exampleSourcesOf(notebook: Notebook, packs: DebateWebPacks | nul
       && (named!.link === null || linkIn(linkOf, candidate.pageId) === named!.link) && !taken.some((kept) => samePage(kept, candidate, linkOf)));
     if (pack === undefined || page === undefined) return [];
     taken.push(page);
-    const quote = pack.extracts.filter((extract) => extract.pageId === page.pageId && isExampleExtract(extract.quote)).map((extract) => extract.quote)
-      .reduce((longest, one) => (one.length > longest.length ? one : longest), "");
+    const quote = examplesOn(pack, page.pageId).reduce((longest, one) => (one.length > longest.length ? one : longest), "");
     return [[entry.ref, Object.freeze({ pageId: page.pageId, quote })]];
   }));
 }
@@ -212,6 +221,9 @@ export const END_GAME_DIG_SETTLES_NOTHING = "END_GAME_DIG_SETTLES_NOTHING" as co
  * none goes too. Every other entry keeps its ref, and the new ones are numbered after the highest, the removed ones counted, so a ref never
  * names two things. Its lines and its writing are those to come: none yet.
  *
+ * `items`: what the path settles now, item by item, when the dig rewrote it so: entries of their own after its words, as a path of the first
+ * debate has them (`itemEntriesOf`).
+ *
  * PRECONDITION: a dig always brings at least one settled text; one that brings none is refused with END_GAME_DIG_SETTLES_NOTHING.
  */
 export function notebookAfterDig(previous: Notebook, dig: Readonly<{ pathId: string; path: string; settled: readonly string[];
@@ -221,9 +233,7 @@ export function notebookAfterDig(previous: Notebook, dig: Readonly<{ pathId: str
   const from = { path_id: dig.pathId, path: dig.path, node_ids: [...dig.nodeIds] };
   return withPathEntries(previous, dig.pathId, [
     ...settled.map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text })),
- * `items`: what the path settles now, item by item, when the dig rewrote it so: entries of their own after its words, as a path of the first
- * debate has them (`itemEntriesOf`).
- *
+    ...itemEntriesOf(from, { items: dig.items ?? [], nothing_settled: null }, dig.nodeIds),
     ...said(dig.stillOpen === null ? [] : [dig.stillOpen]).map((text) => entryOf({ ...from, kind: "GAP", status: "OPEN", text }))
   ]);
 }
@@ -233,7 +243,6 @@ export function notebookWithFailedPath(previous: Notebook, path: Readonly<{ path
   return withPathEntries(previous, path.pathId, [entryOf({ kind: "PATH_FAILED", status: "NOT_ARGUED", path_id: path.pathId, path: path.question.trim(),
     text: path.question, node_ids: [...path.nodeIds] })]);
 }
-    ...itemEntriesOf(from, { items: dig.items ?? [], nothing_settled: null }, dig.nodeIds),
 
 /**
  * The notebook of a version just written, with what its writing says the dig left open: an open gap of the dug path, once a text, under the
