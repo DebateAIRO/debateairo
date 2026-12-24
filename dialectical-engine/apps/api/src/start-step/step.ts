@@ -536,7 +536,8 @@ export function createStartStep(deps: Readonly<{
     if (words === null || !words.success) return noneOf("UNREADABLE");
     const { title, question } = words.data;
     return deepFrozen({ source: "AI" as const, title, question,
-      combine_ref: signStartCombine(deps.key, { ownerScope: input.ownerScope, context, membersHash, title, question }) });
+      combine_ref: signStartCombine(deps.key, { ownerScope: input.ownerScope, context, membersHash, title, question,
+        ...(context.kind === "MENU" ? { questionLine: main.questionLine } : {}) }) });
   };
 
   /**

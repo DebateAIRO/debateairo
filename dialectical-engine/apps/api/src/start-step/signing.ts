@@ -20,7 +20,7 @@ import type { QuestionLanguageLock } from "../question-language/decider.js";
  * (`r`, null when there was no rewrite), and (Task 57d) its reading's try (`y`, last; none in a check signed without one).
  * Intent first (Task 6): a list and a menu also carry the hash of the box material the lists were written from (`b`).
  * A combined question binds its context (the menu or the dig), its members' hash and its own title and question, and no
- * question, plan or version.
+ * plan or version; one asked on a menu also carries the hash of the question it was written for (`q`; none on one signed without it).
  *
  * Task 26b: no reference has a lifetime, and none carries an expiry (one Task 26 wrote is ignored). The owner's answer
  * Q8 of 4 Nov ("Your rule, no time limit"): suggestions never go out of date by time, and a site update keeps the paths,
@@ -68,7 +68,7 @@ type BoundPayload = Readonly<{ v: 1; t: "CHECK" | "LIST" | "MENU"; o: string; q:
  * kept for public text); absent when it was judged as every other line, as every check signed before it existed.
  */
 type CheckPayload = BoundPayload & Readonly<{ l: LockWithoutOriginal; r: string | null; y?: string; j?: "PUBLIC_TEXT" }>;
-type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string }>;
+type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string; q?: string }>;
 /** A dig brief's own lines (`w`, one hash each), bound to the person and to the debate and point the brief was written for (`c`). */
 /**
  * `s`: the brief's lines by their place in a dig's question (`DigBriefSlots`, each a line's hash), signed only for a brief written from the
@@ -171,7 +171,7 @@ function payloadOf(key: StartStepKey, ref: unknown): Payload | null {
   }
   // Task 26b: no `e` is required; one a Task 26 reference carries is ignored.
   if (!isRecord(value) || value.v !== 1 || !isText(value.o) || !isText(value.h)) return null;
-  if (value.t === "COMBINE") return isText(value.c) && isText(value.m) ? value as Payload : null;
+  if (value.t === "COMBINE") return isText(value.c) && isText(value.m) && (value.q === undefined || isText(value.q)) ? value as Payload : null;
   if (value.t === "BRIEF_WORDS") return isText(value.c) && Array.isArray(value.w) && value.w.every(isText) && isWhole(value.a) ? value as Payload : null;
   if (value.t !== "CHECK" && value.t !== "LIST" && value.t !== "MENU") return null;
   if (!isText(value.q) || !isText(value.p) || !isWhole(value.s)) return null;
@@ -345,12 +345,15 @@ export function startPublicDigContextOf(key: StartStepKey, input: Readonly<{ own
 
 const combineWords = (title: string, question: string): string => sha(`${title}\0${question}`);
 
-/** A combined question, bound to its context, its members and its own words (Task 33 reads it as AI_COMBINED). */
+/**
+ * A combined question, bound to its context, its members and its own words (Task 33 reads it as AI_COMBINED). `questionLine`: the
+ * question it was written for, on a menu; it lets the words of paths that are all the person's own outlive the menu.
+ */
 export function signStartCombine(key: StartStepKey, b: Readonly<{
-  ownerScope: string; context: StartCombineContext; membersHash: string; title: string; question: string;
+  ownerScope: string; context: StartCombineContext; membersHash: string; title: string; question: string; questionLine?: string;
 }>): string {
   const payload: CombinePayload = { v: 1, t: "COMBINE", o: ownerOf(b.ownerScope), c: startCanonicalJson(b.context), m: b.membersHash,
-    h: combineWords(b.title, b.question) };
+    h: combineWords(b.title, b.question), ...(b.questionLine === undefined ? {} : { q: questionOf(b.questionLine) }) };
   return seal(key, payload);
 }
 
@@ -362,6 +365,20 @@ export function verifyStartCombine(key: StartStepKey, b: Readonly<{
     refuse(START_PATHS_INVALID);
   }
   if (payload.o !== ownerOf(b.ownerScope)) refuse(START_PATHS_INVALID);
+}
+
+/**
+ * The same on whatever menu it was signed, for paths that are ALL the person's own (the caller sees to that): such paths name nothing of
+ * a menu, so the words written for them hold when the list of paths is written again. The person, the question (`questionHash`, as
+ * startQuestionHashOf gives it), the members and the words are the signed ones, else START_PATHS_INVALID; one signed without its
+ * question, or over a dig, never passes.
+ */
+export function verifyStartCombineOfOwnPaths(key: StartStepKey, b: Readonly<{
+  ownerScope: string; questionHash: string; membersHash: string; title: string; question: string; ref: string;
+}>): void {
+  const payload = opened(key, b.ref, "COMBINE") as CombinePayload;
+  if (payload.o !== ownerOf(b.ownerScope) || payload.q === undefined || payload.q !== b.questionHash || !payload.c.startsWith('{"kind":"MENU",')
+    || payload.m !== b.membersHash || payload.h !== combineWords(b.title, b.question)) refuse(START_PATHS_INVALID);
 }
 
 /**

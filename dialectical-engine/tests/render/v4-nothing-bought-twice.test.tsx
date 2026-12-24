@@ -10,6 +10,9 @@ import { ownerScopeOf } from "../../apps/api/src/question-language/decider.js";
 import { startTryRefOfId } from "../../apps/api/src/start-step/signing.js";
 import { SavedQuestionDocSchema as PreviousDocSchema } from "../fixtures/way-back-835a6d892/saved-questions.js";
 import { CLARIFY_OUTCOME, CLARIFY_WHEN, beforeStartServer, type AiKind, type BeforeStartServer } from "../support/before-start-server.js";
+import {
+  groupButton, joinedField, joinedTitles, linkButton, linkTarget, linkedGroup, listedKeys, pathCount, pickBox, tickedKeys
+} from "../support/v4-path-picker-dom.js";
 
 /*
  * Nothing is lost, and nothing is bought twice, when a person reloads or types the same question again. The page is the real one, and
@@ -159,7 +162,6 @@ const later = (ms = LATER_MS): void => { vi.setSystemTime(Date.now() + ms); };
 
 const next = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext");
 const stepOneBox = (): HTMLTextAreaElement | null => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea");
-const paths = (): number => host!.querySelectorAll(".a4StartList .a4StartRow").length;
 const says = (text: string): boolean => (host!.textContent ?? "").includes(text);
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
 /** The account keeps the question, and this tab's entry names it (so a reload finds it). */
@@ -194,8 +196,8 @@ async function showPaths(): Promise<void> {
 /** Next, then "Show me the paths" once the questions are there; a question whose paths the account keeps opens with them, with no press. */
 async function ask(text: string): Promise<void> {
   await read(text);
-  await until("step 2 with its button or its paths", () => onStepTwo() && (paths() > 0 || show() !== null));
-  if (paths() === 0) await showPaths();
+  await until("step 2 with its button or its paths", () => onStepTwo() && (pathCount() > 0 || show() !== null));
+  if (pathCount() === 0) await showPaths();
 }
 async function back(): Promise<void> {
   await act(async () => { window.history.back(); });
@@ -286,7 +288,7 @@ describe("reload while the AIs are still writing", () => {
     await quiet();
     expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 1 });
     await showPaths();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
   });
@@ -310,7 +312,7 @@ describe("reload while the AIs are still writing", () => {
     await quiet();
     expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 1 });
     await showPaths();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await turn(1_300);
     expect(says(ELSEWHERE)).toBe(false);
     const [after] = await copies();
@@ -332,7 +334,7 @@ describe("reload while the AIs are still writing", () => {
     // The server put the reply in, and the page saved over that.
     expect((await copies())[0]!.revision).toBeGreaterThan(first!.revision + 1);
     await showPaths();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await turn(1_300);
     expect(says(ELSEWHERE)).toBe(false);
     const [copy] = await copies();
@@ -359,7 +361,7 @@ describe("reload while the AIs are still writing", () => {
     await quiet();
     expect(show()).toBeNull();
     server.letGo("ANGLES");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
   });
@@ -377,7 +379,7 @@ describe("reload while the AIs are still writing", () => {
     await reload();
     await until("step 2 again", onStepTwo);
     server.letGo("LIST");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
   });
@@ -392,7 +394,7 @@ describe("reload while the AIs are still writing", () => {
     await reload();
     await until("step 2 again", onStepTwo);
     server.letGo("LIST");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await until("the questions", () => says(CLARIFY_WHEN));
     await quiet();
     expect(bought()).toEqual(ONE_READING);
@@ -406,7 +408,7 @@ describe("reload while the AIs are still writing", () => {
     await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere());
     for (let times = 0; times < 3; times += 1) await reload();
     server.letGo("LIST");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await until("the questions", () => says(CLARIFY_WHEN));
     await quiet();
     expect(bought()).toEqual(ONE_READING);
@@ -426,7 +428,7 @@ describe("reload while the AIs are still writing", () => {
     await until("step 2 again", onStepTwo);
     await quiet();
     server.letGo("MERGE");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
     expect((await copies())[0]!.doc.page.sent_goal.answers.map((one) => one.answer)).toEqual(["Up to 2050"]);
@@ -446,7 +448,7 @@ describe("reload while the AIs are still writing", () => {
     await until("step 2 again", onStepTwo);
     await quiet();
     server.letGo("LIST");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     expect(bought()).toEqual(ONE_READING);
     for (const kind of ["ANGLES", "LIST", "MERGE"] as const) expect(server.wordsOf(kind), kind).toContain("Up to 2050");
   });
@@ -455,7 +457,7 @@ describe("reload while the AIs are still writing", () => {
     await open();
     await mount();
     await ask(A);
-    await until("the paths", () => paths() === 5 && keptHere());
+    await until("the paths", () => pathCount() === 5 && keptHere());
     await turn(1_300);
     const old = (await copies())[0]!.doc.reading.menu;
     server.hold("LIST");
@@ -465,7 +467,7 @@ describe("reload while the AIs are still writing", () => {
     await until("the AIs to be asked again", () => server.asked("LIST") === 10);
     await turn(1_300);
     await reload();
-    await until("the old paths", () => paths() === 5);
+    await until("the old paths", () => pathCount() === 5);
     await quiet();
     expect((await copies())[0]!.doc.reading.menu).toEqual(old);
     await click(pressed(AGAIN));
@@ -474,7 +476,7 @@ describe("reload while the AIs are still writing", () => {
     await until("the new paths", () => pressed(AGAIN) === undefined && server.asked("MERGE") === 2);
     // The page saves them once they are on it: waited for (at most five seconds more), not for a moment that a quick machine may not reach.
     for (let round = 0; round < 50 && JSON.stringify((await copies())[0]!.doc.reading.menu) === JSON.stringify(old); round += 1) await turn(100);
-    expect(paths()).toBe(5);
+    expect(pathCount()).toBe(5);
     expect(bought()).toEqual({ ANGLES: 2, LIST: 10, MERGE: 2, CLARIFY: 1 });
     const { menu } = (await copies())[0]!.doc.reading;
     expect(menu).not.toBeNull();
@@ -497,7 +499,7 @@ describe("what Next started is carried to its end by the server, and only once",
       later();
       server.restarted();
       await comeBack();
-      await until(`the paths after ${name}`, () => paths() === 5);
+      await until(`the paths after ${name}`, () => pathCount() === 5);
       await until("the questions", () => says(CLARIFY_WHEN));
       await quiet();
       await leave();
@@ -505,7 +507,7 @@ describe("what Next started is carried to its end by the server, and only once",
     later(60 * 60_000);
     await newTab();
     await ask(A);
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
     expect(kept()).toBe(1);
@@ -523,7 +525,7 @@ describe("what Next started is carried to its end by the server, and only once",
     expect(bought()).toEqual(ONE_READING);
     later();
     await mount();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
   });
@@ -541,7 +543,7 @@ describe("what Next started is carried to its end by the server, and only once",
     await quiet();
     later();
     await mount();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
   });
@@ -592,7 +594,7 @@ describe("a restart of the server in the middle of a reading", () => {
     for (const [name, comeBack] of WAYS_BACK) {
       later(60 * 60_000);
       await comeBack();
-      await until(`the paths after ${name}`, () => paths() === 5);
+      await until(`the paths after ${name}`, () => pathCount() === 5);
       await until("the questions", () => says(CLARIFY_WHEN));
       await quiet();
       await leave();
@@ -635,7 +637,7 @@ describe("a restart of the server in the middle of a reading", () => {
     await until("the other two beside it", () => server.asked("LIST") === 8);
     expect(await pass).toBe(1);
     server.letGo("LIST");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
     later(4 * 60_000);
@@ -663,7 +665,7 @@ describe("a restart of the server in the middle of a reading", () => {
     await quiet();
     expect(bought()).toEqual({ ...STOPPED, LIST: 7 });
     await nextAgain();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual({ ...ONE_READING, LIST: 7 + 2 });
   });
@@ -702,7 +704,7 @@ describe("which kept questions the server opens by itself, with nobody there", (
     await open();
     await mount();
     await ask(A);
-    await until("the paths", () => paths() === 5 && keptHere() && says(CLARIFY_WHEN));
+    await until("the paths", () => pathCount() === 5 && keptHere() && says(CLARIFY_WHEN));
     await quiet();
     await leave();
     const opened = server.opens.length;
@@ -800,7 +802,7 @@ describe("which kept questions the server opens by itself, with nobody there", (
     await mount();
     await until("step 2 again", onStepTwo);
     await nextAgain();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
   });
@@ -818,7 +820,7 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
       expect(bought()).toEqual(STOPPED);
 
       await nextAgain();
-      await until("the paths", () => paths() === 5);
+      await until("the paths", () => pathCount() === 5);
       await quiet();
       expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
       later(4 * 60_000);
@@ -841,7 +843,7 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
       await quiet();
       expect(bought()).toEqual(ONE_READING);
       await nextAgain();
-      await until("the paths", () => paths() === 5);
+      await until("the paths", () => pathCount() === 5);
       await quiet();
       expect(bought()).toEqual({ ...ONE_READING, MERGE: 2 });
     });
@@ -884,7 +886,7 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
       await quiet();
       expect(bought()).toEqual({ ANGLES: 0, LIST: 0, MERGE: 0, CLARIFY: 2 });
       await showPaths();
-      await until("the paths", () => paths() === 5);
+      await until("the paths", () => pathCount() === 5);
       await quiet();
       expect(bought()).toEqual({ ...ONE_READING, CLARIFY: 2 });
     });
@@ -1019,14 +1021,14 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
     server.outOfReach.add("CLARIFY");
     await mount();
     await ask(A);
-    await until("the paths", () => paths() === 5 && keptHere());
+    await until("the paths", () => pathCount() === 5 && keptHere());
     await turn(1_300);
     await leave();
     server.outOfReach.clear();
     for (const [, comeBack] of WAYS_BACK) {
       later();
       await comeBack();
-      await until("the paths", () => paths() === 5);
+      await until("the paths", () => pathCount() === 5);
       await turn(1_300);
       expect(bought()).toEqual({ ...ONE_READING, CLARIFY: 0 });
       await leave();
@@ -1104,7 +1106,7 @@ describe("a reload and Pick up ask no AI by themselves, but for clarifying quest
     await until("step 2 again", onStepTwo);
     server.letGo("LIST");
     await quiet();
-    expect(paths()).toBe(0);
+    expect(pathCount()).toBe(0);
     expect(says(CLARIFY_WHEN)).toBe(true);
     expect(bought()).toEqual({ ...ONE_READING, MERGE: 0 });
   });
@@ -1165,7 +1167,7 @@ describe("two kept copies of the same words", () => {
     await mount();
     await until("step 2 again", onStepTwo);
     await nextAgain();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual({ ...ONE_READING, LIST: 5 + 3 });
   });
@@ -1197,7 +1199,7 @@ describe("what the account's copy holds is never lost to the page's own saves", 
 
     // Next on the same page takes them from there.
     await nextAgain();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
   });
@@ -1212,7 +1214,7 @@ describe("what the account's copy holds is never lost to the page's own saves", 
     await reload();
     await until("step 2 again", onStepTwo);
     server.letGo("MERGE");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await until("the questions", () => says("Up to 2050"));
     await click(pressed("Up to 2050"));
     await turn(1_300);
@@ -1220,7 +1222,7 @@ describe("what the account's copy holds is never lost to the page's own saves", 
     await leave();
     later();
     await mount();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     expect([...host!.querySelectorAll("button[aria-pressed='true'], [role='radio'][aria-checked='true']")].some((one) => one.textContent?.includes("Up to 2050"))).toBe(true);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
@@ -1230,7 +1232,7 @@ describe("what the account's copy holds is never lost to the page's own saves", 
     await open();
     await mount();
     await ask(A);
-    await until("the paths", () => paths() === 5 && says("Up to 2050") && keptHere());
+    await until("the paths", () => pathCount() === 5 && says("Up to 2050") && keptHere());
     await turn(1_300);
     const [mine] = await copies();
     const theirs = { ...mine!.doc, page: { ...mine!.doc.page, width: 3 } };
@@ -1249,14 +1251,14 @@ describe("the same question typed again", () => {
     await open();
     await mount();
     await ask(A);
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await until("the questions", () => says(CLARIFY_WHEN));
     await quiet();
 
     later();
     await newTab();
     await ask("  should the TOWN build a second   ferry pier before next summer?");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await until("the questions", () => says(CLARIFY_WHEN));
     await turn(1_300);
     expect(bought()).toEqual(ONE_READING);
@@ -1268,11 +1270,11 @@ describe("the same question typed again", () => {
     await open();
     await mount();
     await ask(A);
-    await until("the paths", () => paths() === 5 && says(CLARIFY_WHEN) && keptHere());
+    await until("the paths", () => pathCount() === 5 && says(CLARIFY_WHEN) && keptHere());
     await back();
     const typed = A.replace("town", "TOWN");
     await ask(typed);
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await turn(1_300);
     expect(bought()).toEqual(ONE_READING);
     expect((await copies()).map((one) => one.doc.page.box.text)).toEqual([typed]);
@@ -1286,14 +1288,14 @@ describe("the same question typed again", () => {
     const second = "Is IT good for our children at school in winter?";
     await mount();
     await ask(first);
-    await until("the paths", () => paths() === 5 && keptHere() && says(CLARIFY_WHEN));
+    await until("the paths", () => pathCount() === 5 && keptHere() && says(CLARIFY_WHEN));
     await turn(1_300);
     // The other one, kept before the two were told apart: read while the first is out of sight.
     const [[id, row]] = [...server.store.rows] as [[string, never]];
     server.store.rows.clear();
     await newTab();
     await ask(second);
-    await until("the paths", () => paths() === 5 && keptHere() && says(CLARIFY_WHEN));
+    await until("the paths", () => pathCount() === 5 && keptHere() && says(CLARIFY_WHEN));
     await turn(1_300);
     server.store.rows.set(id, row);
     const before = bought();
@@ -1312,12 +1314,12 @@ describe("the same question typed again", () => {
     await open();
     await mount();
     await ask(A);
-    await until("the paths", () => paths() === 5 && keptHere() && says(CLARIFY_WHEN));
+    await until("the paths", () => pathCount() === 5 && keptHere() && says(CLARIFY_WHEN));
     await quiet();
     for (const [at, words] of [A.replace("second", "third"), A.replace("?", ""), `${A} And why?`].entries()) {
       await newTab();
       await ask(words);
-      await until("the paths of the other words", () => paths() === 5 && server.asked("MERGE") === at + 2);
+      await until("the paths of the other words", () => pathCount() === 5 && server.asked("MERGE") === at + 2);
       await quiet();
       expect(kept()).toBe(at + 2);
       expect((window.history.state as { v4ask: { words: string } }).v4ask.words).toBe(words);
@@ -1345,18 +1347,118 @@ describe("the same question typed again", () => {
     await open();
     await mount();
     await ask(A);
-    await until("A's paths", () => paths() === 5 && says(CLARIFY_WHEN));
+    await until("A's paths", () => pathCount() === 5 && says(CLARIFY_WHEN));
     await back();
     await ask(B);
-    await until("B's paths", () => server.asked("MERGE") === 2 && paths() === 5);
+    await until("B's paths", () => server.asked("MERGE") === 2 && pathCount() === 5);
     await quiet();
     await back();
     later();
     await ask(A);
-    await until("A's paths", () => paths() === 5);
+    await until("A's paths", () => pathCount() === 5);
     await quiet();
     expect(bought()).toEqual({ ANGLES: 2, LIST: 10, MERGE: 2, CLARIFY: 2 });
     expect(kept()).toBe(2);
+  });
+});
+
+describe("what the person did to the list of paths", () => {
+  /** The list as a person sees it: which rows, which are ticked, how many paths, and the joined words. */
+  const seen = () => ({ rows: listedKeys(), ticked: tickedKeys(), paths: pathCount(), joined: joinedTitles() });
+  const write = async (field: HTMLTextAreaElement | HTMLInputElement, text: string): Promise<void> => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await turn();
+  };
+  const link = async (key: string, withKey: string): Promise<void> => {
+    await click(linkButton(key));
+    await click(linkTarget(withKey));
+  };
+  const savedPlan = async () => JSON.stringify((await copies())[0]!.doc.page);
+  async function listed(): Promise<void> {
+    await open();
+    await mount();
+    await ask(A);
+    await until("the paths", () => pathCount() === 5 && keptHere() && says(CLARIFY_WHEN));
+  }
+
+  it.each(WAYS_BACK)("ticks, links, the AI's words and the person's own come back by %s, and no AI is asked", async (_name, comeBack) => {
+    await listed();
+    await click(pickBox("kp05"));
+    await click(pickBox("kp07"));
+    await link("kp01", "kp02");
+    await link("kp03", "kp04");
+    expect(server.asked("COMBINE")).toBe(0);
+    await click(groupButton("kp01", "write"));
+    await until("the AI's words", () => joinedTitles().length === 1);
+    await write(joinedField("kp01", "TITLE"), "Queues, winters, and who pays");
+    expect(server.asked("COMBINE")).toBe(1);
+    const before = seen();
+    expect(before).toMatchObject({ paths: 3, joined: ["Queues, winters, and who pays"] });
+    await until("the last change to be kept", () => server.store.rows.size === 1);
+    await turn(1_300);
+    expect(await savedPlan()).toContain("Queues, winters, and who pays");
+
+    await leave();
+    later();
+    await comeBack();
+    await until("the paths", () => pathCount() === 3);
+    await quiet();
+    expect(seen()).toEqual(before);
+    expect(groupButton("kp03", "write").textContent).toContain(CATALOG["v4.pick.write"]);
+    expect(says("You will investigate 3 paths:")).toBe(true);
+    // The AI's words are still under the person's own, and Undo still takes the last change back.
+    await click(linkedGroup("kp01").querySelector('[data-pick-act="back"]')!);
+    expect(joinedTitles()).toEqual(["Queues and winters together"]);
+    await quiet();
+    expect(bought()).toEqual(ONE_READING);
+    expect(server.asked("COMBINE")).toBe(1);
+  });
+
+  it("a reload while an AI writes a joined path: the paths are still linked, the button is there again, and nothing is asked by itself", async () => {
+    await listed();
+    await link("kp01", "kp02");
+    await turn(1_300);
+    server.hold("COMBINE");
+    await click(groupButton("kp01", "write"));
+    await until("the AI to be asked", () => server.asked("COMBINE") === 1);
+    await turn(1_300);
+    await reload();
+    await until("the paths", () => pathCount() === 4);
+    await quiet();
+    expect(groupButton("kp01", "write").textContent).toContain(CATALOG["v4.pick.write"]);
+    expect(says(CATALOG["v4.pick.failed"]!)).toBe(false);
+    expect(server.asked("COMBINE")).toBe(1);
+    // The one asked before is what the button waits for: the server still holds it, so nothing is paid twice.
+    await click(groupButton("kp01", "write"));
+    server.letGo("COMBINE");
+    await until("the AI's words", () => joinedTitles().length === 1);
+    expect(server.asked("COMBINE")).toBe(1);
+  });
+
+  it("a list that lands only after the reload is ticked as it lands for anyone, and what the person then links is kept", async () => {
+    await open();
+    server.hold("MERGE");
+    await mount();
+    await ask(A);
+    await until("the lists to be put together", () => server.asked("MERGE") === 1 && keptHere());
+    await leave();
+    server.letGo("MERGE");
+    await until("the server to finish it", () => server.asked("MERGE") === 1);
+    await turn(200);
+    await mount();
+    await until("the paths", () => pathCount() === 5);
+    expect(tickedKeys()).toEqual(["kp01", "kp02", "kp03", "kp04", "kp05"]);
+    await link("kp01", "kp02");
+    await turn(1_300);
+    await reload();
+    await until("the paths", () => pathCount() === 4);
+    await quiet();
+    expect(linkedGroup("kp01")).toBe(linkedGroup("kp02"));
+    expect(server.asked("MERGE")).toBe(1);
+    expect(server.asked("COMBINE")).toBe(0);
   });
 });
 
@@ -1365,11 +1467,11 @@ describe("the question's own id", () => {
     await open();
     await mount();
     await ask(A);
-    await until("the paths", () => paths() === 5 && keptHere());
+    await until("the paths", () => pathCount() === 5 && keptHere());
     const first = tried();
     expect(first).toEqual(expect.any(String));
     await reload();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     expect(tried()).toBe(first);
     expect((await copies())[0]!.doc.page.try!.id).toBe(first);
 
@@ -1384,7 +1486,7 @@ describe("the question's own id", () => {
     await until("Next to be pressable", () => !next()!.disabled);
     await click(next()!);
     await showPaths();
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     expect(tried()).toEqual(expect.any(String));
     expect(tried()).not.toBe(first);
   });

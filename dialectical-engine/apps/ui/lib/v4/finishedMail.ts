@@ -1,5 +1,6 @@
 import type { ContractClient } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { throughSignIn } from "../signInAgain.js";
 
 /**
  * Migration 0257: "Email me when it has finished", on a debate or dig whose page no longer offers Continue (its run read says
@@ -8,7 +9,7 @@ import { contractClient } from "../contractClient.js";
  */
 export async function saveFinishedMail(runId: string, on: boolean, client: Pick<ContractClient, "setFinishedMail"> = contractClient): Promise<boolean | null> {
   try {
-    return (await Promise.resolve().then(() => client.setFinishedMail(runId, on))).on;
+    return (await throughSignIn(async () => client.setFinishedMail(runId, on))).on;
   } catch {
     return null;
   }

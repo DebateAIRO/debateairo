@@ -7,6 +7,8 @@ import { useHideOutside } from "@/components/dialogSurface";
 import { Facts, I, Tile } from "@/components/ui/kit";
 import { contractClient } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { throughSignIn } from "@/lib/signInAgain";
+import { signInHasEnded } from "@/lib/signInEnded";
 
 type ConsentClient = Pick<ContractClient, "readSensitiveDataConsent" | "giveSensitiveDataConsent">;
 
@@ -24,7 +26,9 @@ export function isSensitiveDataConsentRefusal(failure: unknown): boolean {
  * `POST /v1/asks`, so this screen is the explanation, never the only lock.
  *
  * `ensureConsent()` resolves `true` when the account has agreed (now or before) and `false`
- * when the person declined or the answer could not be saved. `dialog` is rendered by the caller.
+ * when the person declined or the answer could not be saved. With a sign-in that has ended it resolves `true` unasked: the debate's own
+ * request asks for the sign-in, and the API refuses it for a missing consent (`known: "required"`), as it refuses every reading by an AI.
+ * `dialog` is rendered by the caller.
  *
  * `returnFocusRef` names where keyboard focus goes when the screen closes and the control that
  * opened it can no longer hold focus: a press of Start disables Start for as long as the screen is
@@ -68,7 +72,10 @@ export function useSensitiveDataConsent({
           given.current = true;
           return true;
         }
-      } catch {
+      } catch (failure) {
+        // The sign-in has ended, so the account cannot say. The debate goes on to the API, whose refusal asks for the sign-in and which then
+        // says itself whether the consent is missing: one asking, and nobody agrees again to what they agreed to long ago.
+        if (signInHasEnded(failure)) return true;
         // Unknown: show the screen. Agreeing again changes nothing on the server.
       }
     }
@@ -78,7 +85,7 @@ export function useSensitiveDataConsent({
   };
 
   const agree = async (): Promise<void> => {
-    await client.giveSensitiveDataConsent(locale);
+    await throughSignIn(() => client.giveSensitiveDataConsent(locale));
     given.current = true;
     settle(true);
   };

@@ -24,6 +24,8 @@ import { questionRefusalOf, useQuestionRefusal, type RefusalAlternative } from "
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
+import { signInWasDeclinedSince } from "@/lib/signInAgain";
+import { signInHasEnded } from "@/lib/signInEnded";
 import { effectiveDigMode, v4AskConfig, v4RoomQuery, type V4AskSettings } from "./askConfig";
 import { isPersonalDetailsRefusal, personalDetailsAlternativeWords, personalDetailsLinesFor } from "./personalDetailsRefusal";
 import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage";
@@ -72,6 +74,8 @@ export type V4AskOutcome =
    * reads itself again before the message is said. */
   | Readonly<{ kind: "REFUSED"; message: string; code?: "ALREADY_WAITING"; acceptedQuestion?: string; startPathsStale?: true; startPathsNarrowed?: true;
     pageChanged?: DigPageChange;
+    /** A dig whose sign-in ended, and the person did not sign in again (or too long after the press): nothing was sent. */
+    signInEnded?: true;
     /** Another dig already took the card this dig names. */
     cardTaken?: CardTaken }>;
 
@@ -451,6 +455,7 @@ export function useV4Ask(input: Readonly<{
     if (now.room?.room === "ALREADY_WAITING") return { kind: "REFUSED", message: t(now.catalog, "v4.askError.alreadyWaiting"), code: "ALREADY_WAITING" };
     submitFlight.current = true;
     setSubmitting(true);
+    const pressedAtMs = Date.now();
     let askSettings = settingsFor(now.planTier, now.shapeSettings, now.lengthSettings);
     const askRoomQuery = (): ReturnType<typeof v4RoomQuery> => v4RoomQuery(askMode, now.readingLevel, askSettings,
       !dig && purposeLinesAskForResult(purposeLines));
@@ -459,7 +464,7 @@ export function useV4Ask(input: Readonly<{
     // What the last pass sent, so an ask held for the one-company notice can be sent again exactly as it was.
     let lastSent: Parameters<typeof createDebate> | null = null;
     const refused = (message: string,
-      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { pageChanged: DigPageChange; cardTaken?: CardTaken }>): V4AskOutcome => ({
+      startFlag?: Readonly<{ startPathsStale: true } | { startPathsNarrowed: true } | { code: "ALREADY_WAITING" } | { signInEnded: true } | { pageChanged: DigPageChange; cardTaken?: CardTaken }>): V4AskOutcome => ({
       kind: "REFUSED", message, ...(acceptedRewrite === undefined ? {} : { acceptedQuestion: acceptedRewrite }), ...startFlag
     });
     // Task 68 (answer Q8): the site now allows fewer paths than were chosen: its words name the new widest (unknown: the
@@ -592,6 +597,12 @@ export function useV4Ask(input: Readonly<{
         ...(debate.on_private_copy === undefined ? {} : { onPrivateCopy: true as const }),
         ...(debate.private_copy_not_joined === true ? { privateCopyNotJoined: true as const } : {}) };
     } catch (exc) {
+      // The sign-in ended and the dialog that asked for it was closed (or said to press again): nothing was sent. An ask's step is as it was;
+      // a dig's box closed at the press, so its note says that it did not start.
+      if (signInHasEnded(exc) && signInWasDeclinedSince(pressedAtMs)) {
+        if (dig) return refused(t(now.catalog, "v4.undo.cancelled"), { signInEnded: true });
+        return acceptedRewrite === undefined ? STOPPED : { kind: "STOPPED", acceptedQuestion: acceptedRewrite };
+      }
       // Only one company's AIs can be reached: nothing started and nothing was used. The page shows the notice and may send this same ask
       // again with its sign; an ask that already carried the sign and is held again says only that it could not start.
       if (isOneCompanyNoticeRequired(exc)) {

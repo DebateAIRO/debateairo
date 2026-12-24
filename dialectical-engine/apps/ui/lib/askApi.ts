@@ -30,6 +30,7 @@ import {
   type StartPaths
 } from "@debateai/contract";
 import { contractClient, requireToken } from "./contractClient.js";
+import { throughSignIn } from "./signInAgain.js";
 import { isModelStrength } from "./modelStrength.js";
 import { asServersKnowIt } from "./v4/beforeStartId.js";
 import { QuestionLanguageChoiceNeededError } from "./v3/requestFailure.js";
@@ -203,6 +204,9 @@ export async function createDebate(
     ...(startLane?.beforeStartId === undefined ? {} : { before_start_id: BeforeStartIdSchema.parse(startLane.beforeStartId) })
   };
   requireToken(token);
+  // An ask whose sign-in ended asks for it over the page and goes once more after it (lib/signInAgain.ts): the API refused it before its own
+  // work, so nothing was started or counted by the first send.
+  const purpose = ask.parent === undefined && ask.public_parent === undefined ? "START" as const : "DIG" as const;
   // A server of a release before reads every ask against its own strict shape and refuses these members as malformed: the same ask then goes
   // again without the newest, and once more without the others (the older shape is the safe one, and the server judges the dig as it always did).
   const { before_start_id: _id, ...unnamed } = ask;
@@ -210,7 +214,8 @@ export async function createDebate(
   void _id;
   void _ref;
   void _reads;
-  const send = <T>(call: (sent: AskRequest) => Promise<T>): Promise<T> => asServersKnowIt<AskRequest, T>([ask, unnamed, older], call);
+  const send = <T>(call: (sent: AskRequest) => Promise<T>): Promise<T> =>
+    throughSignIn(() => asServersKnowIt<AskRequest, T>([ask, unnamed, older], call), { purpose });
   if (language === undefined) {                                   // today's call, unchanged
     const accepted = await send((sent) => client.submitAsk(sent));
     return askStartedOf(accepted);
