@@ -88,6 +88,8 @@ export class SynthesisCheckWorker {
           synthesisText: texts.get(claim.answerVersion) ?? null,
           deadlineAt: new Date(Math.min(claim.requestedAt.getTime(), claim.startedAt.getTime()) + this.deps.deadlineMs)
         });
+        // Deleted while it was checked: as for an answer that cannot be read any more, nothing is written about it.
+        if (result.debateGone === true) return false;
         const inserted = await this.deps.repository.insertResult({
           attemptId: claim.attemptId, runId: claim.runId, answerId: claim.answerId,
           answerVersion: claim.answerVersion,
