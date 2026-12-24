@@ -68,7 +68,7 @@ type BoundPayload = Readonly<{ v: 1; t: "CHECK" | "LIST" | "MENU"; o: string; q:
  * kept for public text); absent when it was judged as every other line, as every check signed before it existed.
  */
 type CheckPayload = BoundPayload & Readonly<{ l: LockWithoutOriginal; r: string | null; y?: string; j?: "PUBLIC_TEXT" }>;
-type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string; q?: string }>;
+type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string; q?: string; k?: string }>;
 /** A dig brief's own lines (`w`, one hash each), bound to the person and to the debate and point the brief was written for (`c`). */
 /**
  * `s`: the brief's lines by their place in a dig's question (`DigBriefSlots`, each a line's hash), signed only for a brief written from the
@@ -130,6 +130,15 @@ export function startMembersHash(members: readonly StartCombineMember[]): string
   return contentHash(sorted.map((member) => ({ viewpoint_id: member.viewpoint_id, pick_no: member.pick_no, title: member.title, question: member.question })));
 }
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
+
+/**
+ * The texts of a combined question made only of a dig's picks, as one hash whatever their order and numbers: a pick's number is only its
+ * place on the page, and changes when a card before it is unticked. Null when a member is anything else, or for fewer than two.
+ */
+export function startPickTextsHash(members: readonly StartCombineMember[]): string | null {
+  if (members.length < 2 || members.some((member) => member.viewpoint_id !== null || member.pick_no === null)) return null;
+  return contentHash({ pick_texts: members.map((member) => member.question).sort(compare) });
+}
 
 /**
  * The members' hash a brief's candidate is signed with: its number and the brief's whole list of candidates, in order, so a candidate
@@ -338,20 +347,25 @@ const combineWords = (title: string, question: string): string => sha(`${title}\
 /**
  * A combined question, bound to its context, its members and its own words (Task 33 reads it as AI_COMBINED). `questionLine`: the
  * question it was written for, on a menu; it lets the words of paths that are all the person's own outlive the menu.
+ * `pickTextsHash` (`startPickTextsHash`): of a dig's picks, their texts without their numbers; it lets the words outlive a renumbering.
  */
 export function signStartCombine(key: StartStepKey, b: Readonly<{
   ownerScope: string; context: StartCombineContext; membersHash: string; title: string; question: string; questionLine?: string;
+  pickTextsHash?: string | null;
 }>): string {
   const payload: CombinePayload = { v: 1, t: "COMBINE", o: ownerOf(b.ownerScope), c: startCanonicalJson(b.context), m: b.membersHash,
-    h: combineWords(b.title, b.question), ...(b.questionLine === undefined ? {} : { q: questionOf(b.questionLine) }) };
+    h: combineWords(b.title, b.question), ...(b.questionLine === undefined ? {} : { q: questionOf(b.questionLine) }),
+    ...(b.pickTextsHash === undefined || b.pickTextsHash === null ? {} : { k: b.pickTextsHash }) };
   return seal(key, payload);
 }
 
+/** The members are the signed ones by their hash, or, for a dig's picks, by their texts (`pickTextsHash`), under whatever numbers. */
 export function verifyStartCombine(key: StartStepKey, b: Readonly<{
-  ownerScope: string; context: StartCombineContext; membersHash: string; title: string; question: string; ref: string;
+  ownerScope: string; context: StartCombineContext; membersHash: string; pickTextsHash?: string | null; title: string; question: string; ref: string;
 }>): void {
   const payload = opened(key, b.ref, "COMBINE") as CombinePayload;
-  if (payload.c !== startCanonicalJson(b.context) || payload.m !== b.membersHash || payload.h !== combineWords(b.title, b.question)) {
+  const sameMembers = payload.m === b.membersHash || (typeof b.pickTextsHash === "string" && payload.k === b.pickTextsHash);
+  if (payload.c !== startCanonicalJson(b.context) || !sameMembers || payload.h !== combineWords(b.title, b.question)) {
     refuse(START_PATHS_INVALID);
   }
   if (payload.o !== ownerOf(b.ownerScope)) refuse(START_PATHS_INVALID);

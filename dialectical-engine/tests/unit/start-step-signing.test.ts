@@ -19,7 +19,7 @@ import type { QuestionLanguageLock } from "../../apps/api/src/question-language/
 import { questionLanguageReferenceKeyFrom } from "../../apps/api/src/question-language/reference.js";
 import {
   newStartStepKey, newStartTryRef, signStartCheck, signStartCombine, signStartList, signStartMenu, startBoxHashOf, startCanonicalJson,
-  startDigTryRefOf, startMembersHash, startQuestionHashOf, startRefQuestionOf, startRefVersionOf, startStepKeyFrom, startTryRefOfCheck,
+  startDigTryRefOf, startMembersHash, startPickTextsHash, startQuestionHashOf, startRefQuestionOf, startRefVersionOf, startStepKeyFrom, startTryRefOfCheck,
   verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartListsCheck, verifyStartMenu, verifyStartMergeRequest
 } from "../../apps/api/src/start-step/signing.js";
 
@@ -266,6 +266,24 @@ describe("the start step's signed references (spec 2026-11-03 §4.1)", () => {
     it("carries the context, the members hash and the words' hash, and no question, plan, version or expiry", () => {
       expect(payloadOf(combineRef)).toEqual({ v: 1, t: "COMBINE", o: sha("start-step-owner:owner:4444").slice(0, 32),
         c: startCanonicalJson(context), m: membersHash, h: sha(`${words.title}\0${words.question}`) });
+    });
+
+    it("one over a dig's picks also carries their texts without their numbers; a menu's paths, own texts and one pick alone have none", () => {
+      const picks = [2, 3].map((pick_no) => ({ viewpoint_id: null, pick_no, title: null, question: `Would card ${String(pick_no)} change it?` }));
+      const moved = picks.map((pick) => ({ ...pick, pick_no: pick.pick_no - 1 }));
+      expect(startPickTextsHash([...moved].reverse())).toBe(startPickTextsHash(picks));
+      expect(startPickTextsHash([picks[0]!, { ...picks[1]!, question: "Something else?" }])).not.toBe(startPickTextsHash(picks));
+      for (const none of [members, [picks[0]!], [picks[0]!, members[1]]]) expect(startPickTextsHash(none)).toBeNull();
+      const dig = { ownerScope: BINDING.ownerScope, context: { kind: "DIG", parentRunId: "4c7b1a64-8f2e-4d55-9a3b-0e6f2d1c9b77" } as const, ...words };
+      const ref = signStartCombine(key, { ...dig, membersHash: startMembersHash(picks), pickTextsHash: startPickTextsHash(picks) });
+      expect(payloadOf(ref)).toMatchObject({ k: startPickTextsHash(picks) });
+      const now = { ...dig, membersHash: startMembersHash(moved), pickTextsHash: startPickTextsHash(moved) };
+      expect(verifyStartCombine(key, { ...now, ref })).toBeUndefined();
+      expect(codeOf(() => verifyStartCombine(key, { ...now, ref, context: { kind: "DIG", parentRunId: "7a2b3c4d-5e6f-4a70-8b81-c2d3e4f50617" } }))).toBe("START_PATHS_INVALID");
+      // One signed before the texts were carried holds for its own numbers only.
+      const earlier = signStartCombine(key, { ...dig, membersHash: startMembersHash(picks) });
+      expect(codeOf(() => verifyStartCombine(key, { ...now, ref: earlier }))).toBe("START_PATHS_INVALID");
+      expect(verifyStartCombine(key, { ...dig, membersHash: startMembersHash(picks), ref: earlier })).toBeUndefined();
     });
 
     it("one asked on a menu also carries its question's hash, and nothing else changes: it verifies on its own menu as before", () => {

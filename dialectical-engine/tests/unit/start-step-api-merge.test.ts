@@ -25,7 +25,7 @@ import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
-  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck,
+  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPickTextsHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck,
   startQuestionHashOf, verifyStartCombine, verifyStartCombineOfOwnPaths, verifyStartMenu
 } from "../../apps/api/src/start-step/signing.js";
 import {
@@ -527,6 +527,10 @@ describe("the combine: one question for points put together", () => {
     if (answer.source !== "AI") throw new Error("no combined question");
     expect(() => { verifyStartCombine(h.key, { ownerScope: SCOPE, context: { kind: "DIG", parentRunId: PARENT_RUN }, membersHash: startMembersHash(picks),
       title: answer.title, question: answer.question, ref: answer.combine_ref }); }).not.toThrow();
+    // The same picks under other numbers, since a pick before them came or went.
+    const moved = picks.map((pick) => ({ ...pick, pick_no: pick.pick_no + 4 }));
+    expect(() => { verifyStartCombine(h.key, { ownerScope: SCOPE, context: { kind: "DIG", parentRunId: PARENT_RUN }, membersHash: startMembersHash(moved),
+      pickTextsHash: startPickTextsHash(moved), title: answer.title, question: answer.question, ref: answer.combine_ref }); }).not.toThrow();
   });
 
   describe("a dig on somebody else's public debate", () => {
