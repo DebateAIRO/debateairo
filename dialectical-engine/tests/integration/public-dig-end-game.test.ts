@@ -26,8 +26,15 @@ import type { PromptPacket } from "@debateai/providers";
 import { readPromptFrame } from "@debateai/providers";
 import { createPostgresProviderGateway } from "@debateai/runner";
 import { PostgresOwnPageReader, ServeRepository } from "@debateai/serve";
+import { PostgresDataExportSource } from "@debateai/db";
 import { StoryRepository, endGameText, type StoryWriteInput } from "@debateai/story";
 import { WorkItemRepository } from "@debateai/battery";
+import { buildArchive } from "../../apps/api/src/data-export/archive.js";
+import { loadArchiveCatalog } from "../../apps/api/src/data-export/archive-catalog.js";
+import { OwnerViewAdapter } from "../../apps/api/src/data-export/owner-view-adapter.js";
+import { runContentOpener, runRecordsOpener } from "../../apps/api/src/data-export/run-content.js";
+import { collectSnapshot } from "../../apps/api/src/data-export/snapshot.js";
+import { PostgresAskApplication } from "../../apps/api/src/index.js";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
@@ -46,11 +53,13 @@ import { branchFixture, branchesFixture, outcomeFixture } from "../support/branc
 import { DIG_NODES, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
 import { endGameReply, publicEndGame } from "../support/public-end-game-fixture.js";
 import { refreshPublicListing } from "../support/public-listing.js";
+import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 import { inAccountRequest, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { authorizeStaffAlertFixture } from "../support/staffAlertReadiness.js";
 import { createEncryptedStoryRun, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
-import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { readZip } from "../support/zip-reader.js";
 
 let database: TestDatabase;
 let logins: RlsLogins | undefined;
@@ -886,6 +895,80 @@ describe("a visitor's version the page's own check did not let through is not on
       reads.mockRestore();
     }
     expect((await ownPage(debate)).main_answer!.history).toHaveLength(2);
+  }, 300_000);
+
+  /** The author's data download, whole: the stored rows on the export's own narrow login, the author's view on the API's ordinary one, as main.ts composes it. */
+  async function exported(debate: Debate): Promise<Readonly<{ text: string; versions: readonly Record<string, unknown>[] }>> {
+    const [exportId, workerId] = [randomUUID(), randomUUID()];
+    await database.pool.query(`INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,attempts,lease_owner,lease_until)
+      VALUES ($1,$2,$3,'en','PREPARING',clock_timestamp(),1,$4,clock_timestamp()+interval '1 minute')`, [exportId, debate.author.userId, debate.author.sessionId, workerId]);
+    const ask = new PostgresAskApplication(request, {} as never, { releaseKey: TEST_RELEASE_KEY, registerVersion: 1 } as never, undefined, request, createTestAskAdmissionPoolFacades(request));
+    const snapshot = await collectSnapshot({
+      claim: { exportId, userId: debate.author.userId, ownerRef: debate.author.ownerRef, sessionId: debate.author.sessionId, locale: "en", requestedAt: new Date(), attempt: 1 }, workerId,
+      source: new PostgresDataExportSource(logins!.loginPool("DATA_EXPORT_DATABASE_URL")),
+      ownerView: new OwnerViewAdapter({ application: ask }, { exists: (run) => runKeys.exists(run) }, { readStates: async () => [] }, debate.author.sessionId),
+      decrypt: { openPublicFlag: async () => { throw new Error("no report here"); }, openUserField: async () => "author@example.test", openRecord: () => "record", openSupport: async () => "support",
+        openRunContent: runContentOpener(request), openRunRecords: runRecordsOpener(request) },
+      now: () => new Date() });
+    const files = readZip(buildArchive(snapshot, loadArchiveCatalog("en"), "https://site.example.test").zip).map((file) => [file.name, file.bytes.toString("utf8")] as const);
+    const listed = (JSON.parse(files.find(([name]) => name === "debates.json")![1]) as { debates: { reference: string; main_answer_updates?: Record<string, unknown>[] }[] }).debates;
+    return { text: files.map((file) => file.join("\n")).join("\n"), versions: listed.find((one) => one.reference === debate.root)!.main_answer_updates ?? [] };
+  }
+  const said = (title: string): Script => ({ title: `${title} loaf`, ordinary: `${title} words.` });
+
+  it.each([["an end game", publicEndGame()], ["no end game", null]] as const)(
+    "the author's data download holds no word of a visitor's refused or waiting version, and holds their own refused one and what the page shows (%s)", async (_what, game) => {
+      const debate = await published({ game });
+      await visitorDig(debate, world(said("Shown")));
+      await notLetThrough(debate, await written(debate, said("Mine refused"), {}, debate.author));
+      const [refuser, waiter] = [await account(), await account()];
+      await notLetThrough(debate, await written(debate, said("Theirs refused"), { card: "w" }, refuser), "CHECK_UNAVAILABLE");
+      await written(debate, said("Theirs waiting"), {}, waiter);
+      expect((await versionsOf(debate)).map((row) => row.outcome)).toEqual(["READY", "READY", "READY", "READY"]);
+      const { text, versions } = await exported(debate);
+      expect(text).not.toMatch(/theirs (?:refused|waiting)/iu);
+      expect(versions.map((one) => one.answer_seq)).toEqual([1, 2]);
+      expect(JSON.stringify(versions[0])).toMatch(/Shown (?:loaf|words)/u);
+      expect(JSON.stringify(versions[1])).toMatch(/Mine refused (?:loaf|words)/u);
+      // Nothing of the check, and nobody of the visitors: each version's columns are what they always were.
+      for (const one of versions) expect(Object.keys(one).sort()).toEqual(["answer_seq", "content", "failure_code", "made_by_dig_reference", "outcome", "recorded_at", "trigger_kind"]);
+      expect(text).not.toContain("CHECK_UNAVAILABLE");
+      const visitors = (await versionsOf(debate)).map((row) => row.trigger_run_id);
+      for (const who of [refuser, waiter]) for (const one of [who.ownerRef, who.userId, `name-${who.userId.slice(0, 8)}`]) expect(text).not.toContain(one);
+      for (const run of [visitors[0]!, visitors[2]!, visitors[3]!]) expect(text).not.toContain(run);
+    }, 300_000);
+
+  it("a private dig on the debate: the download still lists the version the public page took after it, and the private one", async () => {
+    const debate = await published();
+    await ownDig(debate, world(said("Private")));
+    await visitorDig(debate, world(said("Shown late")));
+    const { versions } = await exported(debate);
+    expect(versions.map((one) => /(Private|Shown late) loaf/u.exec(JSON.stringify(one))?.[1])).toEqual(["Private", "Shown late"]);
+  }, 300_000);
+
+  it("what the page let through cannot be read: the download leaves out every visitor's version and keeps the author's own", async () => {
+    const debate = await published();
+    await visitorDig(debate, world(said("Mine")), {}, debate.author);
+    await visitorDig(debate, world(said("Shown")));
+    const failing = (what: string) => {
+      const query = request.query.bind(request) as (...asked: readonly unknown[]) => Promise<unknown>;
+      return vi.spyOn(request, "query").mockImplementation((async (...asked: readonly unknown[]) => {
+        if (typeof asked[0] === "string" && asked[0].includes(what)) throw new Error("not read");
+        return query(...asked);
+      }) as never);
+    };
+    const reads = failing("identity.read_public_debate_updates");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const { text, versions } = await exported(debate);
+      expect(text).not.toMatch(/Shown (?:loaf|words)/u);
+      expect(versions.map((one) => one.answer_seq)).toEqual([1]);
+      expect(JSON.stringify(versions)).toContain("Mine loaf");
+    } finally {
+      logged.mockRestore();
+      reads.mockRestore();
+    }
+    expect((await asOwner(debate.author, () => new ServeRepository(request).readExportableVersions(debate.root, { ownerRef: debate.author.ownerRef, legacyAskerId: null }))).size).toBe(2);
   }, 300_000);
 });
 

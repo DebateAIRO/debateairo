@@ -1989,6 +1989,8 @@ export interface AskApplication {
   readSynthesisChecks?(answerId: string, session: Session, ownership: RunOwnershipAccess): Promise<readonly {
     answer_version: number; verdict: SynthesisVerdict; categories: readonly SynthesisCheckCategory[]; checked_at: string
   }[]>;
+  /** The data export alone: which stored versions of the debate's answer its author's archive may hold (`ServeRepository.readExportableVersions`). */
+  readExportableVersions?(runId: string, ownership: RunOwnershipAccess): Promise<ReadonlySet<string>>;
   readInspection(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Inspection | null>;
   readLedgerDigest(answerId: string, session: Session, ownership: RunOwnershipAccess): Promise<ExecutionLedgerDigest | null>;
   readNode(answerId: string, nodeId: string, session: Session, ownership: RunOwnershipAccess): Promise<Node | null>;
@@ -10651,6 +10653,10 @@ export class PostgresAskApplication implements AskApplication {
         categories: selected.categories, checked_at: selected.checkedAt.toISOString()
       }];
     });
+  }
+
+  readExportableVersions(runId: string, ownership: RunOwnershipAccess): Promise<ReadonlySet<string>> {
+    return this.#serve.readExportableVersions(runId, ownership);
   }
 
   /**

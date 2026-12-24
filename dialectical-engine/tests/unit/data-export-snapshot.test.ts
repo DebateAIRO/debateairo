@@ -33,7 +33,7 @@ function harness() {
     readStory: vi.fn(async () => ({ text: "story" })),
     readDisclosure: vi.fn(async () => ({ text: "disclosure" })),
     readNode: vi.fn(async (_owner: string, _answer: string, _node: string) => ({ text: "node" })),
-    resolveRunRef: vi.fn(async (run: string) => run),
+    readExportableVersions: async () => new Set<string>(), resolveRunRef: vi.fn(async (run: string) => run),
   };
   const decrypt = {
     // raw-a.json's one report has no words left, so this is never reached there.

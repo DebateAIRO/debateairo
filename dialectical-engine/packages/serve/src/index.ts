@@ -2131,8 +2131,8 @@ type OwnPageOfRead = Readonly<{
   onPublicTree: () => Promise<boolean>;
   /** Which of these digs' texts of a path, and versions still being written, are on the page. */
   cut: (digRunIds: readonly string[]) => Promise<(digRunId: string, at: string | null) => boolean>;
-  /** Which of these versions of the answer are on the page (`isVersionOnOwnPage`). */
-  versions: (rows: readonly VersionOfPage[]) => Promise<(row: VersionOfPage) => boolean>;
+  /** Which of these versions of the answer are on the page (`isVersionOnOwnPage`). `everCut` false: as if the page never stood still. */
+  versions: (rows: readonly VersionOfPage[], everCut?: false) => Promise<(row: VersionOfPage) => boolean>;
 }>;
 
 export class ServeRepository {
@@ -3688,6 +3688,20 @@ export class ServeRepository {
   }
 
   /**
+   * Which stored versions of a debate's answer its author's data export may hold, by update id: every one they wrote or paid for, whatever the
+   * page's check says of it, and a visitor's only while the public page shows it (`isVersionOnOwnPage`; when their own page stands still plays no
+   * part, since the public page shows it all the same). Ids alone: nothing of the check, and nobody's name. Rejects when it cannot be read.
+   */
+  async readExportableVersions(runId: string, ownership: RunOwnershipInput): Promise<ReadonlySet<string>> {
+    const { ownerRef } = normalizeRunOwnership(ownership);
+    const rows = ownerRef === null || !await this.#ownsRun(runId, ownership) ? null
+      : await new PostgresTreeUpdateRunnerRepository(this.pool).readMainAnswers(runId);
+    if (ownerRef === null || rows === null) throw new TypeError("EXPORTABLE_VERSIONS_UNREADABLE");
+    const mayHold = await this.#ownPageOf(ownerRef, runId).versions(rows, false);
+    return new Set(rows.filter(mayHold).map((row) => row.update_id));
+  }
+
+  /**
    * V4 start step, Task 58 (spec 2026-11-03 §2 item 7; items map-d2, journey-f1, wait-d1): a path debate's paths as they stand while it
    * runs, for the owner's run read: each path LOOKING until its own answer so far is stored, while the others keep working (Task 57's
    * reader, phase RUN), opened inside the debate's content lease. The ids are read first, codes only, so an R22 debate, or a path debate
@@ -4044,7 +4058,7 @@ export class ServeRepository {
         const since = await sinceOf(onPublicSide);
         return (digRunId, at) => isOnOwnPage({ publicSide: onPublicSide.has(digRunId.toLowerCase()), at }, since);
       },
-      versions: async (rows) => {
+      versions: async (rows, everCut) => {
         const onPublicSide = await publicOf(rows.map((row) => ({ run: row.trigger_run_id, paidBy: row.paid_by_owner_ref })));
         const visitors = new Set(rows.filter((row) => !isPaidByAuthor(row.paid_by_owner_ref, ownerRef)).map((row) => row.trigger_run_id.toLowerCase())
           .filter((id) => onPublicSide.has(id)));
@@ -4052,7 +4066,7 @@ export class ServeRepository {
           if (this.#releaseKey !== undefined || !refusedToLogin(error)) tell("serve.page_check_unread", error instanceof Error ? error.name : "UNKNOWN");
           return new Map();
         });
-        const since = await sinceOf(onPublicSide);
+        const since = everCut === false ? null : await sinceOf(onPublicSide);
         return (row) => isVersionOnOwnPage({ publicSide: onPublicSide.has(row.trigger_run_id.toLowerCase()), paidByAuthor: isPaidByAuthor(row.paid_by_owner_ref, ownerRef),
           writtenAt: row.recorded_at, pageTookAt: pageTook.get(row.trigger_run_id.toLowerCase()) ?? null }, since);
       }

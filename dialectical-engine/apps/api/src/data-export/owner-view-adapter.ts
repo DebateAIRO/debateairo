@@ -29,6 +29,11 @@ export class OwnerViewAdapter implements OwnerViewPort {
     const a = this.access(ownerRef);
     return this.deps.application.readSynthesisChecks?.(answerId, a.session, a.ownership) ?? Promise.resolve([]);
   };
+  /** On the API's ordinary login, as every read here: the export's own login may not ask the page's check. Rejects when it cannot be told. */
+  readonly readExportableVersions = async (ownerRef: string, runId: string): Promise<ReadonlySet<string>> => {
+    if (this.deps.application.readExportableVersions === undefined) throw new TypeError("EXPORTABLE_VERSIONS_UNREADABLE");
+    return this.deps.application.readExportableVersions(runId, this.access(ownerRef).ownership);
+  };
   readonly readPublicationReviews = async (ownerRef: string, runId: string, answerId: string): Promise<readonly PublicationReviewEntry[]> => {
     const records = await this.reviews.readStates({ ownerRef, runId, answerId });
     return records.map((record) => {
