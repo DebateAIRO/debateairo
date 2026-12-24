@@ -2246,8 +2246,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0293: the person's Cancel of a run that waits, the hold of the kept question it was started from, and which of their kept questions are
     // away; each asks identity.request_owner_matches first (NOT_FOUND, GONE or an empty list to anyone else).
     "identity.cancel_waiting_run(uuid,uuid)", "identity.hold_waiting_question(uuid,uuid,uuid)", "identity.read_waiting_questions(uuid)",
-    // 0299: the cleaned version of the person's own debate, and their answer to it; each asks identity.request_owner_matches first.
-    "cleaned_version.read_own(uuid,uuid)", "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
+    // 0299: the cleaned version of the person's own debate, which of their debates have one that waits for them, and their answer to it; each
+    // asks identity.request_owner_matches first.
+    "cleaned_version.read_own(uuid,uuid)", "cleaned_version.read_own_list(uuid,uuid[])", "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
