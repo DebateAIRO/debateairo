@@ -3186,7 +3186,7 @@ if (publications !== undefined) {
   const cleanedVersionSweep = cleanedVersionSweepOf({
     pool, publications, gates: startGates, judge: publicationJudgeSwitch.current, backupJudges: publicationBackupJudges, contentCheck: backgroundPublicationCheck,
     withContentLease: (runId, use) => application.withContentLease(runId, use),
-    readAnswer: (runId, ownerRef) => application.readRunAnswer(runId, ownerSession(ownerRef, "00000000-0000-0000-0000-000000000000"), { ownerRef, legacyAskerId: null }),
+    readAnswer: (runId, ownerRef) => standingDebates.readRunAnswer(runId, ownerSession(ownerRef, "00000000-0000-0000-0000-000000000000"), { ownerRef, legacyAskerId: null }),
     current: () => releaseWatcher.ownIsCurrent(), log: logEvent
   });
   cleanedVersionTimer = gatedInterval(releaseWatcher, cleanedVersionSweep.wake, CLEANED_VERSION_DEFAULTS.everyMs);
