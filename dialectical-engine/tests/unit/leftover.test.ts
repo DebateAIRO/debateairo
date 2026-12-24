@@ -11,8 +11,8 @@ import {
   type ProviderCallResult, type ProviderGateway
 } from "@debateai/providers";
 import {
-  LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_MEMBER_MAX_CHARS, LEFTOVER_PROSE, LEFTOVER_REPLY_CALL_SITE_PREFIX, LEFTOVER_SEALED_CONTRACTS, STRICT_FORM_LINE,
-  argueLeftover, type LeftoverArgued, type LeftoverCall
+  LEFTOVER_ATTACK_CALL_SITE_PREFIX, LEFTOVER_PROSE, LEFTOVER_REPLY_CALL_SITE_PREFIX, LEFTOVER_SEALED_CONTRACTS, STRICT_FORM_LINE,
+  LeftoverReplyReplySchema, argueLeftover, type LeftoverArgued, type LeftoverCall
 } from "@debateai/story";
 import { engineContractHash, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 
@@ -25,6 +25,8 @@ const L27 = "Below are a point a debate left open for the answer a person asked 
 const L27_FORM = "{ \"agrees\": true | false, \"answer_now\": non-empty string, \"why\": non-empty string }\nagrees is true only when you take the proposal as it stands, also when it is that nothing needs to change; when you would change any part of it, agrees is false. answer_now is the part of the answer the proposal is about, as the person should now read it, an item with an amount written \"name: amount\"; when nothing changes, it says so in one line. why is one or two plain sentences. Each stays under 1,000 characters. Write in the question's language.";
 /** Wording R's own words for what its reader is given (a proposal is not one yet: Ruling 24). */
 const R = "an answer given to this person";
+/** What each member of both forms holds at most, as their words say it. */
+const MEMBER_MAX_CHARS = 1_000;
 
 /* ----------------------------------------------------------------- the run */
 
@@ -95,7 +97,9 @@ describe("the words of the two calls", () => {
     expect(replyContract.answerForm).toBe(`${STRICT_FORM_LINE}\n${L27_FORM}`);
     expect(replyContract.instruction).not.toContain(R);
     for (const contract of LEFTOVER_SEALED_CONTRACTS) expect(contract.answerForm).toContain("Each stays under 1,000 characters.");
-    expect(LEFTOVER_MEMBER_MAX_CHARS).toBe(1_000);
+    // The forms hold each member to that number: 1,000 signs pass, one more is asked again.
+    const members = (length: number) => ({ agrees: true, answer_now: "x".repeat(length), why: "x".repeat(length) });
+    expect([MEMBER_MAX_CHARS, MEMBER_MAX_CHARS + 1].map((length) => LeftoverReplyReplySchema.safeParse(members(length)).success)).toEqual([true, false]);
   });
 
   it("stand in a frozen list of their own; the engine's seal has not moved", () => {
@@ -143,7 +147,7 @@ describe("one leftover is argued", () => {
   });
 
   it("the longest texts of both forms fit the notebook", async () => {
-    const long = "x".repeat(LEFTOVER_MEMBER_MAX_CHARS);
+    const long = "x".repeat(MEMBER_MAX_CHARS);
     const argued = await argue({ ATTACK: { change: long, why: long }, REPLY: { agrees: false, answer_now: long, why: long } }, { languageCheck: undefined });
     for (const text of [argued!.argument, argued!.reply]) expect(text.length).toBeLessThanOrEqual(NOTEBOOK_LIMITS.argumentMaxChars);
     expect(argued!.change!.length).toBeLessThanOrEqual(NOTEBOOK_LIMITS.otherMaxChars);

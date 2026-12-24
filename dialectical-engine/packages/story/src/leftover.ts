@@ -22,7 +22,7 @@ import type { StoryRoleMaker } from "./writer.js";
 export const LEFTOVER_ATTACK_CALL_SITE_PREFIX = "LEFTOVER:ATTACK:";
 export const LEFTOVER_REPLY_CALL_SITE_PREFIX = "LEFTOVER:REPLY:";
 /** Each member of both forms; a longer one is asked again, never cut. */
-export const LEFTOVER_MEMBER_MAX_CHARS = 1_000;
+const LEFTOVER_MEMBER_MAX_CHARS = 1_000;
 
 /* ----------------------------------------------------------------- the words */
 
