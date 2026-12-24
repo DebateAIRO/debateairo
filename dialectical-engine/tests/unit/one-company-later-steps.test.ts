@@ -4,6 +4,8 @@
  * (apps/runner/src/final-step-backups.ts). The noticing and the book of how such AIs are asked are the runner's own, over a clock, a
  * store and gates the cases drive. Every AI, company and gate is made up.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProviderCallFailedError, type PreviewGateState, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type ProviderProbeObservation } from "@debateai/providers";
 import { writePathRewrite } from "@debateai/story";
@@ -32,7 +34,7 @@ const receipt = (oneCompany: boolean): unknown => {
 };
 
 /** One runner: its noticing, its book and the roles of its later steps. `up`: whose company answers; `count`: a gate's calls that never arrived. */
-function runner(options: Readonly<{ oneCompany?: boolean; up?: readonly string[]; hangs?: boolean; unreadRun?: boolean }> = {}) {
+function runner(options: Readonly<{ oneCompany?: boolean; up?: readonly string[]; hangs?: boolean; unreadRun?: boolean; oneModel?: boolean }> = {}) {
   const up = new Set(options.up ?? []);
   const count = new Map<string, number>();
   const probed: string[] = [];
@@ -65,7 +67,7 @@ function runner(options: Readonly<{ oneCompany?: boolean; up?: readonly string[]
   const roles = configuredStepRoles({ members: TARGETS.map((ai) => ({ provider: gatewayOf(ai), providerRef: ai.providerRef, maker: ai.maker })), targets: TARGETS,
     pool: { query: async (sql: string) => { reads.push(sql);
       if (options.unreadRun === true && reads.length > 1) throw new Error("made-up database failure");
-      return { rows: [{ basis: receipt(options.oneCompany !== false), panel: PANEL }] }; } } as never,
+      return { rows: [{ basis: receipt(options.oneCompany !== false), panel: options.oneModel === true ? PANEL.slice(0, 1) : PANEL }] }; } } as never,
     returned: { companies, checkers } });
   return { roles, companies, checkers, probed, calls, failing, count, rows, up };
 }
@@ -209,6 +211,13 @@ describe("a whole rewrite of a one-company dig, once another company is back", (
       calls: [["PATH_CLIMB:WRITER:1", "own-writer"], ["PATH_CLIMB:CHECKER:1", "alpha"], ["PATH_CLIMB:CHECKER:1:BACKUP", "beta"], ["PATH_CLIMB:CHECKER:1:BACKUP", "own-checker"]] });
   });
 
+  it("a company with one model: that model checks its own draft when nobody else can", async () => {
+    const made = runner({ up: ["alpha"], oneModel: true });
+    made.failing.add("alpha");
+    expect(await rewrite(made)).toEqual({ outcome: "READY", checkedBy: "Own company",
+      calls: [["PATH_CLIMB:WRITER:1", "own-writer"], ["PATH_CLIMB:CHECKER:1", "alpha"], ["PATH_CLIMB:CHECKER:1:BACKUP", "own-writer"]] });
+  });
+
   it("its gate counts a call that never arrived by then: that AI is not asked at all, and the company's own checks", async () => {
     const made = runner({ up: ["alpha"] });
     const seats = made.roles.returnedFor!;
@@ -220,5 +229,17 @@ describe("a whole rewrite of a one-company dig, once another company is back", (
   it("nobody back: the company's own checker, and no backup site", async () => {
     expect(await rewrite(runner())).toEqual({ outcome: "READY", checkedBy: "Own company",
       calls: [["PATH_CLIMB:WRITER:1", "own-writer"], ["PATH_CLIMB:CHECKER:1", "own-checker"]] });
+  });
+});
+
+describe("where the runner composes these steps", () => {
+  const STEPS = ["= composePathRewrite({", "= composeInvestigationClose({"];
+  it.each([["apps/runner/src/main.ts", [...STEPS, "= composePublicReport({"]], ["tools/preview-practice/practice-runner-composition.ts", STEPS]] as const)("%s: each of them looks for the companies that are back", (file, steps) => {
+    const source = readFileSync(resolve(import.meta.dirname, "../..", file), "utf8");
+    for (const composed of steps) {
+      const at = source.indexOf(composed);
+      expect(at, composed).toBeGreaterThan(-1);
+      expect(source.slice(at, source.indexOf("});", at)), composed).toContain("...returnedForLater");
+    }
   });
 });
