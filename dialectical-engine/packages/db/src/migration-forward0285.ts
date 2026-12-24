@@ -6,9 +6,9 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
 /**
  * 0285, a person's Delete is a request the site keeps and finishes by itself (expand; migrations/lineage/README.md "A person's Delete is a
  * request the site keeps (0285)"): the schema debate_deletion with three tables (a debate's request, the runs that go with it, the pressed
- * Delete of a kept question; ids, codes and times only) and twenty functions: the press, the pass and the list of what is due on the erasure
+ * Delete of a kept question; ids, codes and times only) and twenty-two functions: the press, the pass and the list of what is due on the erasure
  * login; "is it leaving" and the publish's own look on the runtime; the person's reads and the kept question's press and Undo on the API's
- * billing role; the marks, the alarm's count and the kept questions' pass on the cross-account marker; and the six the others call. No
+ * billing role; the marks, the alarm's count and the kept questions' pass on the cross-account marker; and the eight the others call. No
  * CHECK, function, table or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no replayVerifierSql:
  * its check is its postcondition, compared on every later migrate().
  */
@@ -17,7 +17,7 @@ const VERSION = "debate-deletion-request-forward0285-v1";
 const MANIFEST_PATH = "lineage/debate-deletion-request-forward0285.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0279_waiting_run_handover.sql";
-/** The twenty functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+/** The twenty-two functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
   "debate_deletion.advance(uuid)",
@@ -37,6 +37,8 @@ const FUNCTIONS: readonly string[] = [
   "debate_deletion.close_work(uuid)",
   "debate_deletion.stop_publishing(uuid)",
   "debate_deletion.mark_run(uuid,boolean)",
+  "debate_deletion.write_down(uuid,uuid[],uuid,uuid,uuid,uuid,timestamptz)",
+  "debate_deletion.keep_for_the_passes(uuid,uuid,uuid,uuid,text)",
   "debate_deletion.settle(uuid)",
   "debate_deletion.state_of(timestamptz,timestamptz,text)"
 ];

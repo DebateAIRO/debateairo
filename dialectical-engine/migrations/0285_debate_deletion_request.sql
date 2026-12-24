@@ -9,7 +9,7 @@
 --
 --   debate_deletion.request             one row for each debate its person asked to delete: whose, when, the tries, how far it is.
 --   debate_deletion.member              every run that goes with it: the debate's own (0123's chain) and its digs (0247's rule).
---   debate_deletion.press               the person's press: kept, or the reason why it is not; nothing half done.
+--   debate_deletion.press               the person's press: kept, also when something holds the debate, or the reason why it is not.
 --   debate_deletion.advance             one pass over one request: finds what joined it since, marks what is free, says how far it is.
 --   debate_deletion.due                 the requests whose next pass may start.
 --   debate_deletion.is_leaving          whether a run is being deleted, or is gone: whoever works on a debate asks this first.
@@ -24,14 +24,16 @@
 -- How a run is erased does not change. It is MARKED as 0123 and 0247 mark one (four references, the audit binding, the cleanup intent, the
 -- attestation secret gone), under the confirmation the person gave at the press and at the press's own instant; from there the release
 -- before and this one finish it by the same functions (0247's resume and finalize), with the same audit record. Two things are new. The runs
--- of a debate are marked one by one, each when nothing holds it, where 0247 marked all of them or none; what goes with the debate is
--- written down first, so nothing is lost when the debate's own links are erased before a dig that was still busy. And a run whose
+-- of a debate are marked one by one, each when nothing holds it, where 0247 marked all of them or none: the debate first, and a dig only
+-- after it, because a dig is finished only beside its debate's own mark. What goes with the debate is written down first, so nothing is
+-- lost when the debate's own links are erased before a dig that was still busy. A debate that goes by another road meanwhile (the release
+-- before deletes it, or the end-of-debate check does) takes its digs with it under that road's own record. And a run whose
 -- attestation secret is already gone is marked all the same, with that written down (member.proof_missing): its key is destroyed as any
 -- other's, where 0247 refused the whole deletion.
 --
 -- What it costs the person: nothing is given back for their own Delete. The closed work carries the code the site already records for a
 -- debate its person erased while it ran (PRIVATE_CONTENT_ERASED), which every release reads as the person's own act: no retry, no Continue,
--- no give-back. A debate that waits in line gets no code at all: it is marked in the press itself, and a marked run has left the line.
+-- no give-back. A debate that waits in line gets no code at all: a marked run has left the line, and until it is marked nobody starts it.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
@@ -106,23 +108,25 @@ SELECT core.install_truncate_guard('debate_deletion.question_request');
 
 -- 2. Is this run leaving -----------------------------------------------------------------------------------------------------------------
 -- True for every run a request names, from the press on and for good. True as well for a run made from one of them that no pass has found
--- yet: a dig whose place under its debate was written a moment after the press, or a waiting run's new row. A signed-in page may link any
--- two of its own debates (0131), so a link counts only for a run that carries a dig's own mark.
+-- yet: a dig whose place under its debate was written a moment after the press, or a waiting run's new row; not when the debate turned out
+-- to be public, for then only what was already marked of it goes. A signed-in page may link any two of its own debates (0131), so a link
+-- counts only for a run that carries a dig's own mark.
 CREATE OR REPLACE FUNCTION debate_deletion.is_leaving(p_run_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT p_run_id IS NOT NULL AND (
     EXISTS (SELECT 1 FROM debate_deletion.member AS mine WHERE mine.run_id = p_run_id)
-    OR EXISTS (SELECT 1 FROM identity.run_execution_binding AS binding JOIN debate_deletion.member AS above
-      ON above.run_id = binding.carry_on_parent_run_id OR above.run_id = binding.readmitted_from_run_id WHERE binding.run_id = p_run_id)
-    OR (EXISTS (SELECT 1 FROM identity.dig_run AS mark WHERE mark.run_id = p_run_id) AND (
-      EXISTS (SELECT 1 FROM identity.dig_link AS link JOIN debate_deletion.member AS above ON above.run_id = link.parent_run_id
-        WHERE link.child_run_id = p_run_id)
-      OR EXISTS (SELECT 1 FROM identity.investigation_member AS place JOIN debate_deletion.member AS above ON above.run_id = place.parent_run_id
-        WHERE place.run_id = p_run_id)
-      OR EXISTS (SELECT 1 FROM identity.dig_pick_set AS picks JOIN debate_deletion.member AS above ON above.run_id = picks.parent_run_id
-        WHERE picks.run_id = p_run_id)
-      OR EXISTS (SELECT 1 FROM identity.path_rewrite_turn AS turn JOIN debate_deletion.member AS above ON above.run_id = turn.parent_run_id
-        WHERE turn.run_id = p_run_id))))
+    OR EXISTS (SELECT 1 FROM (
+        SELECT binding.carry_on_parent_run_id AS run_id FROM identity.run_execution_binding AS binding WHERE binding.run_id = p_run_id
+        UNION ALL SELECT binding.readmitted_from_run_id FROM identity.run_execution_binding AS binding WHERE binding.run_id = p_run_id
+        UNION ALL SELECT edge.run_id FROM (
+          SELECT link.parent_run_id AS run_id FROM identity.dig_link AS link WHERE link.child_run_id = p_run_id
+          UNION ALL SELECT place.parent_run_id FROM identity.investigation_member AS place WHERE place.run_id = p_run_id
+          UNION ALL SELECT picks.parent_run_id FROM identity.dig_pick_set AS picks WHERE picks.run_id = p_run_id
+          UNION ALL SELECT turn.parent_run_id FROM identity.path_rewrite_turn AS turn WHERE turn.run_id = p_run_id
+        ) AS edge WHERE EXISTS (SELECT 1 FROM identity.dig_run AS mark WHERE mark.run_id = p_run_id)
+      ) AS parent
+      JOIN debate_deletion.member AS above ON above.run_id = parent.run_id
+      JOIN debate_deletion.request AS request ON request.run_id = above.request_run_id AND request.last_code IS DISTINCT FROM 'WENT_PUBLIC'))
 $$;
 
 -- 3. What goes with a debate ---------------------------------------------------------------------------------------------------------------
@@ -213,20 +217,27 @@ END
 $$;
 
 -- 4. Marking one run ------------------------------------------------------------------------------------------------------------------------
--- As 0123 marks a run of the chain and 0247 a dig, under the request's own confirmation, sign-in and instant. MARKED (now or before), ERASED,
--- or why not yet: BUSY (something still reads or writes it, or a lock was not free), PUBLICATION_PENDING (a publication key of it is still
--- being taken back), PUBLISHED, REFUSED (with nothing written). It never waits for the run's content unless p_wait says so, and then at most as long as
--- the transaction's lock_timeout. No login may call it.
+-- A run of the debate itself as 0123 marks one, under the request's own confirmation, sign-in and instant. A dig as 0247 does, and only
+-- when a run of its debate is marked: under the very confirmation, sign-in and instant of that mark (0247 finishes a dig only beside such a
+-- mark, whichever release made it), or, when the end-of-debate check deleted the debate, by 0126's own record, which that check finishes.
+-- Until then a dig stays whole, so that no road can leave it half deleted.
+-- MARKED (now or before), ERASED, or why not yet: AFTER_THE_DEBATE (a dig whose debate is not marked), BUSY (something still reads or writes
+-- it, or a lock was not free), PUBLICATION_PENDING (a publication key of it is still being taken back), PUBLISHED, REFUSED (with nothing
+-- written). It never waits for the run's content unless p_wait says so, and then at most as long as the transaction's lock_timeout. No
+-- login may call it.
 CREATE OR REPLACE FUNCTION debate_deletion.mark_run(p_run_id uuid, p_wait boolean) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_lease bigint := pg_catalog.hashtextextended('debateai:run-content-lease:v1:' || p_run_id::text, 0);
   v_asked record;
+  v_under record;
+  v_check record;
+  v_now timestamptz := pg_catalog.clock_timestamp();
   v_refs uuid[];
   v_ref uuid[];
   v_attempt integer := 0;
 BEGIN
-  SELECT request.run_id, request.owner_ref, request.user_id, request.session_id, request.grant_id, request.asked_at INTO v_asked
+  SELECT request.run_id, request.owner_ref, request.user_id, request.session_id, request.grant_id, request.asked_at, mine.own INTO v_asked
   FROM debate_deletion.member AS mine JOIN debate_deletion.request AS request ON request.run_id = mine.request_run_id WHERE mine.run_id = p_run_id;
   IF NOT FOUND THEN RETURN 'REFUSED'; END IF;
   IF EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = p_run_id) THEN RETURN 'ERASED'; END IF;
@@ -234,8 +245,6 @@ BEGIN
   IF p_wait THEN PERFORM 1 FROM core.run AS run WHERE run.run_id = p_run_id FOR UPDATE;
   ELSE PERFORM 1 FROM core.run AS run WHERE run.run_id = p_run_id FOR UPDATE NOWAIT; END IF;
   IF NOT EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = p_run_id) THEN RETURN 'REFUSED'; END IF;
-  IF p_wait THEN PERFORM pg_catalog.pg_advisory_xact_lock(v_lease);
-  ELSIF NOT pg_catalog.pg_try_advisory_xact_lock(v_lease) THEN RETURN 'BUSY'; END IF;
   -- Read again under the run's row lock, which every marking and every publish takes.
   IF EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = p_run_id) THEN RETURN 'ERASED'; END IF;
   IF EXISTS (SELECT 1 FROM serve.private_run_key_cleanup_intent AS intent WHERE intent.run_id = p_run_id) THEN RETURN 'MARKED'; END IF;
@@ -243,6 +252,23 @@ BEGIN
     RETURN 'PUBLISHED';
   END IF;
   PERFORM debate_deletion.stop_publishing(p_run_id);
+  -- Whose mark it goes under: the request's own, or, for a dig, its debate's.
+  SELECT v_asked.user_id AS user_id, v_asked.session_id AS session_id, v_asked.grant_id AS grant_id, v_asked.asked_at AS created_at INTO v_under;
+  IF NOT v_asked.own THEN
+    SELECT binding.user_id, binding.session_id, binding.grant_id, binding.created_at INTO v_under
+    FROM debate_deletion.member AS debate JOIN identity.private_erasure_audit_binding AS binding ON binding.run_id = debate.run_id
+      JOIN identity.step_up_grant AS step_grant ON step_grant.step_up_grant_id = binding.grant_id AND step_grant.action = 'DELETE_PRIVATE_DEBATE'
+        AND step_grant.consumed_at IS NOT NULL
+    WHERE debate.request_run_id = v_asked.run_id AND debate.own AND binding.user_id = v_asked.user_id ORDER BY binding.created_at, binding.run_id LIMIT 1;
+    IF NOT FOUND THEN
+      SELECT bound.owner_ref, bound.reason INTO v_check
+      FROM debate_deletion.member AS debate JOIN identity.synthesis_check_erasure_binding AS bound ON bound.run_id = debate.run_id
+      WHERE debate.request_run_id = v_asked.run_id AND debate.own AND bound.owner_ref = v_asked.owner_ref ORDER BY bound.created_at, bound.run_id LIMIT 1;
+      IF NOT FOUND THEN RETURN 'AFTER_THE_DEBATE'; END IF;
+    END IF;
+  END IF;
+  IF p_wait THEN PERFORM pg_catalog.pg_advisory_xact_lock(v_lease);
+  ELSIF NOT pg_catalog.pg_try_advisory_xact_lock(v_lease) THEN RETURN 'BUSY'; END IF;
   IF EXISTS (SELECT 1 FROM serve.publication_key_provision_intent AS provision WHERE provision.run_id = p_run_id)
     OR EXISTS (SELECT 1 FROM serve.publication_snapshot AS snapshot
       LEFT JOIN serve.publication_key_cleanup_intent AS cleanup ON cleanup.publication_ref = snapshot.publication_ref AND cleanup.completed_at IS NOT NULL
@@ -256,14 +282,24 @@ BEGIN
     IF v_attempt > 8 THEN RETURN 'REFUSED'; END IF;
     v_ref := ARRAY[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
     BEGIN
-      INSERT INTO core.publication_ref_tombstone (ref, ref_kind, created_at) VALUES
-        (v_ref[1], 'private_erasure_request', v_asked.asked_at), (v_ref[2], 'private_erasure_audit_id', v_asked.asked_at),
-        (v_ref[3], 'private_erasure_audit_actor', v_asked.asked_at), (v_ref[4], 'private_erasure_audit_target', v_asked.asked_at);
-      INSERT INTO identity.private_erasure_audit_binding (request_ref, user_id, session_id, run_id, grant_id, audit_id, audit_actor_ref,
-        audit_target_ref, created_at)
-      VALUES (v_ref[1], v_asked.user_id, v_asked.session_id, p_run_id, v_asked.grant_id, v_ref[2], v_ref[3], v_ref[4], v_asked.asked_at);
-      INSERT INTO serve.private_run_key_cleanup_intent (request_ref, user_id, run_id, requested_at, cleanup_publication_refs)
-      VALUES (v_ref[1], v_asked.user_id, p_run_id, v_asked.asked_at, v_refs);
+      IF v_under.grant_id IS NULL THEN
+        INSERT INTO core.publication_ref_tombstone (ref, ref_kind, created_at) VALUES
+          (v_ref[1], 'synthesis_check_erasure_request', v_now), (v_ref[2], 'synthesis_check_erasure_audit_id', v_now),
+          (v_ref[3], 'synthesis_check_erasure_audit_actor', v_now), (v_ref[4], 'synthesis_check_erasure_audit_target', v_now);
+        INSERT INTO identity.synthesis_check_erasure_binding (request_ref, run_id, owner_ref, audit_id, audit_actor_ref, audit_target_ref, created_at, reason)
+        VALUES (v_ref[1], p_run_id, v_check.owner_ref, v_ref[2], v_ref[3], v_ref[4], v_now, v_check.reason);
+        INSERT INTO serve.private_run_key_cleanup_intent (request_ref, user_id, run_id, requested_at, cleanup_publication_refs)
+        VALUES (v_ref[1], v_asked.user_id, p_run_id, v_now, v_refs);
+      ELSE
+        INSERT INTO core.publication_ref_tombstone (ref, ref_kind, created_at) VALUES
+          (v_ref[1], 'private_erasure_request', v_under.created_at), (v_ref[2], 'private_erasure_audit_id', v_under.created_at),
+          (v_ref[3], 'private_erasure_audit_actor', v_under.created_at), (v_ref[4], 'private_erasure_audit_target', v_under.created_at);
+        INSERT INTO identity.private_erasure_audit_binding (request_ref, user_id, session_id, run_id, grant_id, audit_id, audit_actor_ref,
+          audit_target_ref, created_at)
+        VALUES (v_ref[1], v_under.user_id, v_under.session_id, p_run_id, v_under.grant_id, v_ref[2], v_ref[3], v_ref[4], v_under.created_at);
+        INSERT INTO serve.private_run_key_cleanup_intent (request_ref, user_id, run_id, requested_at, cleanup_publication_refs)
+        VALUES (v_ref[1], v_under.user_id, p_run_id, v_under.created_at, v_refs);
+      END IF;
       EXIT;
     EXCEPTION WHEN unique_violation THEN NULL;
     END;
@@ -276,9 +312,86 @@ END
 $$;
 
 -- 5. The press --------------------------------------------------------------------------------------------------------------------------------
+-- Writes the request and everything that goes with it. A request that ended because the debate was public starts again; any other that is
+-- there already makes this end as a unique violation. No login may call it.
+CREATE OR REPLACE FUNCTION debate_deletion.write_down(p_run_id uuid, p_chain uuid[], p_owner_ref uuid, p_user_id uuid, p_session_id uuid,
+  p_grant uuid, p_now timestamptz) RETURNS void
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  INSERT INTO debate_deletion.request AS request (run_id, owner_ref, user_id, session_id, grant_id, asked_at, next_try_at)
+  VALUES (p_run_id, p_owner_ref, p_user_id, p_session_id, p_grant, p_now, p_now)
+  ON CONFLICT (run_id) DO UPDATE SET user_id = excluded.user_id, session_id = excluded.session_id, grant_id = excluded.grant_id,
+    asked_at = excluded.asked_at, next_try_at = excluded.next_try_at, tries = 0, last_code = NULL, marked_at = NULL, finished_at = NULL, closed_at = NULL
+  WHERE request.last_code = 'WENT_PUBLIC' AND request.owner_ref = excluded.owner_ref;
+  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='unique_violation', MESSAGE='DEBATE_DELETION_ASKED_BEFORE'; END IF;
+  INSERT INTO debate_deletion.member (run_id, request_run_id, own)
+  SELECT chain.run_id, p_run_id, true FROM unnest(p_chain) AS chain(run_id)
+  WHERE p_owner_ref = (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = chain.run_id ORDER BY event.at_seq ASC LIMIT 1)
+    AND p_owner_ref = (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = chain.run_id ORDER BY event.at_seq DESC LIMIT 1)
+  ON CONFLICT (run_id) DO NOTHING;
+  PERFORM debate_deletion.find_members(p_run_id, p_owner_ref);
+END
+$$;
+
+-- The press of a debate one of whose locks somebody holds: a start being decided, an open write, a publish. The same questions, read
+-- without those locks, and the request is kept with nothing else done: the passes close the work, stop a publish and mark the runs, each
+-- when its lock is free. It still takes the locks of 0248's rule, so that a dig being joined is never taken for a debate of its own.
+-- A publish that commits meanwhile has won: the first pass finds the debate public and leaves it whole. No login may call it.
+CREATE OR REPLACE FUNCTION debate_deletion.keep_for_the_passes(p_run_id uuid, p_user_id uuid, p_owner_ref uuid, p_session_id uuid,
+  p_grant_token_hash text) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_now timestamptz;
+  v_chain uuid[];
+  v_grant uuid;
+  v_verdict text;
+  v_one uuid;
+BEGIN
+  BEGIN
+    v_chain := core.private_erasure_run_chain(p_run_id);
+  EXCEPTION WHEN OTHERS THEN v_chain := ARRAY[p_run_id];
+  END;
+  IF EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = p_run_id) THEN RETURN 'ERASED'; END IF;
+  IF EXISTS (SELECT 1 FROM debate_deletion.member AS mine WHERE mine.run_id = p_run_id)
+    OR EXISTS (SELECT 1 FROM serve.private_run_key_cleanup_intent AS intent WHERE intent.run_id = p_run_id) THEN RETURN 'LEAVING'; END IF;
+  IF EXISTS (SELECT 1 FROM core.run AS run WHERE run.run_id = p_run_id AND run.content_encryption_version IS DISTINCT FROM 1) THEN RETURN 'LEGACY'; END IF;
+  IF EXISTS (SELECT 1 FROM unnest(v_chain) AS chain(run_id) WHERE (SELECT event.state FROM core.run_visibility_event AS event
+    WHERE event.run_id = chain.run_id ORDER BY event.at_seq DESC LIMIT 1) = 'PUBLISHED') THEN RETURN 'PUBLISHED'; END IF;
+  FOR v_one IN SELECT chain.run_id FROM unnest(v_chain) AS chain(run_id) ORDER BY chain.run_id LOOP
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:page-memory:' || v_one::text, 0));
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('identity:dig-model:' || v_one::text, 0));
+  END LOOP;
+  BEGIN
+    v_verdict := erasure_dig_rule.private_erasure_dig_verdict(v_chain, p_owner_ref);
+  EXCEPTION
+    WHEN lock_not_available OR deadlock_detected THEN RAISE;
+    WHEN OTHERS THEN RETURN 'DIG_RULE_UNREAD';
+  END;
+  IF v_verdict = 'NOT_DELETABLE' THEN RETURN 'DIG_NOT_DELETABLE'; END IF;
+  v_now := pg_catalog.clock_timestamp();
+  IF NOT EXISTS (SELECT 1 FROM identity."user" AS account JOIN identity.session AS session ON session.user_id = account.user_id
+    WHERE account.user_id = p_user_id AND account.owner_ref = p_owner_ref AND account.state = 'active' AND session.session_id = p_session_id
+      AND session.revoked_at IS NULL AND session.idle_expires_at > v_now
+      AND LEAST(session.absolute_expires_at, session.created_at + interval '720 hours') > v_now) THEN RETURN 'NOT_FOUND'; END IF;
+  UPDATE identity.step_up_grant AS step_grant SET consumed_at = v_now
+  WHERE step_grant.token_hash = p_grant_token_hash AND step_grant.session_id = p_session_id AND step_grant.user_id = p_user_id
+    AND step_grant.action = 'DELETE_PRIVATE_DEBATE' AND step_grant.target_run_id = ANY(v_chain) AND step_grant.target_account_id IS NULL
+    AND step_grant.consumed_at IS NULL AND step_grant.issued_at <= v_now AND step_grant.expires_at > v_now
+  RETURNING step_grant.step_up_grant_id INTO v_grant;
+  IF NOT FOUND THEN RETURN 'NOT_FOUND'; END IF;
+  PERFORM debate_deletion.write_down(p_run_id, v_chain, p_owner_ref, p_user_id, p_session_id, v_grant, v_now);
+  RETURN 'KEPT';
+EXCEPTION
+  -- Two presses at once: the other one is kept, and this one's confirmation is not used.
+  WHEN unique_violation THEN RETURN 'LEAVING';
+  WHEN lock_not_available OR deadlock_detected OR serialization_failure THEN RETURN 'BUSY';
+END
+$$;
+
 -- {outcome}: KEPT (now; the confirmation is used), LEAVING (it was asked before, from any device: nothing is used), ERASED (it is gone
--- already), PUBLISHED, DIG_NOT_DELETABLE and DIG_RULE_UNREAD (0248's rule), LEGACY (a debate from before encryption), BUSY (a lock did not
--- come in time: nothing is kept or used, and the API asks again by itself), NOT_FOUND (not this person's, or no good confirmation).
+-- already), PUBLISHED, DIG_NOT_DELETABLE and DIG_RULE_UNREAD (0248's rule), LEGACY (a debate from before encryption), BUSY (the rows of the
+-- account itself were not free: nothing is kept or used, and the API asks again by itself), NOT_FOUND (not this person's, or no good
+-- confirmation).
 --
 -- Everything is one transaction, so of a Delete and any of these exactly one wins:
 --   a waiting debate's start   both take the person's own lock (packages/budget withSpendDecisionLock, 0283's cancel) first; the press marks
@@ -287,7 +400,9 @@ $$;
 --   a publish                  both lock the debate's row; after the press the publish has no key, no wait and a leaving debate.
 --   a Continue                 both lock the debate's rows; a job Continue opened before the press is closed here, and after the press
 --                              nothing here can be continued: its code is the person's own act, and the debate is marked.
--- Nothing is waited for longer than p_lock_ms.
+-- Nothing is waited for longer than p_lock_ms. When one of those locks does not come in time the press is kept all the same
+-- (keep_for_the_passes): what needed the lock is done by the first pass that gets it, and whoever works on the debate meanwhile, starts it
+-- or would publish it asks is_leaving first.
 CREATE OR REPLACE FUNCTION debate_deletion.press(p_run_id uuid, p_user_id uuid, p_owner_ref uuid, p_session_id uuid, p_grant_token_hash text,
   p_lock_ms integer) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -327,8 +442,9 @@ BEGIN
       AND step_grant.consumed_at IS NULL AND step_grant.issued_at <= v_now AND step_grant.expires_at > v_now) THEN
     RETURN 'NOT_FOUND';
   END IF;
+  -- Set out here: a setting made inside the block below is undone with it, and the second way in must not wait for ever.
+  PERFORM pg_catalog.set_config('lock_timeout', p_lock_ms::text || 'ms', true);
   BEGIN
-    PERFORM pg_catalog.set_config('lock_timeout', p_lock_ms::text || 'ms', true);
     -- The person's own lock first (no start decides beside this), then a publish's order: the account's subjects, the runs, the account.
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('debateai.cost_envelope.person:' || p_owner_ref::text, 0));
     PERFORM identity.lock_security_subjects(ARRAY[p_user_id]);
@@ -370,25 +486,21 @@ BEGIN
       AND step_grant.consumed_at IS NULL AND step_grant.issued_at <= v_now AND step_grant.expires_at > v_now
     RETURNING step_grant.step_up_grant_id INTO v_grant;
     IF NOT FOUND THEN RETURN 'NOT_FOUND'; END IF;
-    INSERT INTO debate_deletion.request (run_id, owner_ref, user_id, session_id, grant_id, asked_at, next_try_at)
-    VALUES (p_run_id, p_owner_ref, p_user_id, p_session_id, v_grant, v_now, v_now);
-    INSERT INTO debate_deletion.member (run_id, request_run_id, own)
-    SELECT chain.run_id, p_run_id, true FROM unnest(v_chain) AS chain(run_id)
-    WHERE p_owner_ref = (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = chain.run_id ORDER BY event.at_seq ASC LIMIT 1)
-      AND p_owner_ref = (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = chain.run_id ORDER BY event.at_seq DESC LIMIT 1)
-    ON CONFLICT (run_id) DO NOTHING;
-    PERFORM debate_deletion.find_members(p_run_id, p_owner_ref);
+    PERFORM debate_deletion.write_down(p_run_id, v_chain, p_owner_ref, p_user_id, p_session_id, v_grant, v_now);
     PERFORM debate_deletion.stop_publishing(mine.run_id) FROM debate_deletion.member AS mine WHERE mine.request_run_id = p_run_id;
     PERFORM debate_deletion.close_work(p_run_id);
-    -- A run that still waits in line is marked here and now, or nothing is kept: once it is marked no release starts it.
+    -- What is free is marked here and now, a run that still waits in line with a short wait for it: once it is marked no release starts it.
+    -- A run that cannot be marked now, whatever the reason, is the passes' and never stands in the way of the press.
     FOR v_member IN SELECT mine.run_id, EXISTS (SELECT 1 FROM core.run_waiting_v AS line WHERE line.run_id = mine.run_id) AS waits
       FROM debate_deletion.member AS mine WHERE mine.request_run_id = p_run_id ORDER BY mine.own DESC, mine.run_id LOOP
-      IF debate_deletion.mark_run(v_member.run_id, v_member.waits) NOT IN ('MARKED', 'ERASED') AND v_member.waits THEN
-        RAISE EXCEPTION USING ERRCODE='lock_not_available', MESSAGE='DEBATE_DELETION_WAITING_RUN_BUSY';
-      END IF;
+      BEGIN
+        PERFORM debate_deletion.mark_run(v_member.run_id, v_member.waits);
+      EXCEPTION WHEN OTHERS THEN NULL;
+      END;
     END LOOP;
     PERFORM debate_deletion.settle(p_run_id);
-  EXCEPTION WHEN lock_not_available OR deadlock_detected OR serialization_failure THEN RETURN 'BUSY';
+  EXCEPTION WHEN lock_not_available OR deadlock_detected OR serialization_failure THEN
+    RETURN debate_deletion.keep_for_the_passes(p_run_id, p_user_id, p_owner_ref, p_session_id, p_grant_token_hash);
   END;
   RETURN 'KEPT';
 END
@@ -396,36 +508,38 @@ $$;
 
 -- 6. The passes ------------------------------------------------------------------------------------------------------------------------------
 -- How far a request is, written on it. The next pass: every two seconds for the first minute, then twice as long each time, at most five
--- minutes, for as long as it takes. A finished request is looked at once more ten minutes later, for a dig that was being made at the press.
--- No login may call it.
+-- minutes, for as long as it takes. It is not finished while a dig of it is still being made. A finished request is looked at once more ten
+-- minutes later, for a dig whose place under the debate was written late. No login may call it.
 CREATE OR REPLACE FUNCTION debate_deletion.settle(p_request uuid) RETURNS void
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_now timestamptz := pg_catalog.clock_timestamp();
   v_unmarked integer;
   v_unerased integer;
+  v_over boolean;
 BEGIN
   SELECT count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM serve.private_run_key_cleanup_intent AS intent WHERE intent.run_id = mine.run_id)
       AND NOT EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = mine.run_id)),
     count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = mine.run_id))
   INTO v_unmarked, v_unerased FROM debate_deletion.member AS mine WHERE mine.request_run_id = p_request;
+  v_over := v_unerased = 0 AND NOT EXISTS (SELECT 1 FROM debate_deletion.request AS request WHERE request.run_id = p_request AND request.last_code = 'DIG_BEING_MADE');
   UPDATE debate_deletion.request AS request SET
     marked_at = CASE WHEN v_unmarked = 0 THEN COALESCE(request.marked_at, v_now) ELSE request.marked_at END,
-    finished_at = CASE WHEN v_unerased = 0 THEN COALESCE(request.finished_at, v_now) ELSE request.finished_at END,
-    last_code = CASE WHEN v_unerased = 0 THEN NULL ELSE request.last_code END,
+    finished_at = CASE WHEN v_over THEN COALESCE(request.finished_at, v_now) ELSE request.finished_at END,
+    last_code = CASE WHEN v_over THEN NULL ELSE request.last_code END,
     next_try_at = CASE
-      WHEN v_unerased = 0 THEN v_now + interval '10 minutes'
+      WHEN v_over THEN v_now + interval '10 minutes'
       WHEN v_now < request.asked_at + interval '1 minute' THEN v_now + interval '2 seconds'
       ELSE v_now + LEAST(pg_catalog.make_interval(secs => 5 * (2 ^ LEAST(GREATEST(request.tries - 30, 0), 6))), interval '5 minutes') END,
-    closed_at = CASE WHEN v_unerased = 0 AND request.finished_at < v_now - interval '9 minutes' THEN v_now ELSE NULL END
+    closed_at = CASE WHEN v_over AND request.finished_at < v_now - interval '9 minutes' THEN v_now ELSE NULL END
   WHERE request.run_id = p_request AND request.closed_at IS NULL;
 END
 $$;
 
 -- One pass over one request, by one server at a time: {state, marked: [the marked runs' request references, the debate's own first], code}.
 -- state: MARKING (some run is still in use), MARKED (nobody can read any of it, keys are still to be destroyed), DONE, WENT_PUBLIC (the
--- debate was public when its turn came: nothing is deleted and nothing of it is leaving any more), HELD (another server has it), GONE.
--- The caller destroys the keys of what is marked and calls again.
+-- debate was public when its turn came: nothing of it that was still whole is deleted or leaving any more), HELD (another server has it), GONE.
+-- The caller destroys the keys of what is marked and calls again. A dig marked by the end-of-debate check's record is that check's to finish.
 CREATE OR REPLACE FUNCTION debate_deletion.advance(p_request uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -441,8 +555,8 @@ BEGIN
   END IF;
   IF v_request.closed_at IS NULL THEN
     PERFORM debate_deletion.find_members(p_request, v_request.owner_ref);
+    PERFORM pg_catalog.set_config('lock_timeout', '1000ms', true);
     BEGIN
-      PERFORM pg_catalog.set_config('lock_timeout', '1000ms', true);
       PERFORM debate_deletion.close_work(p_request);
     EXCEPTION WHEN lock_not_available OR deadlock_detected THEN v_code := 'BUSY';
     END;
@@ -455,11 +569,15 @@ BEGIN
       EXCEPTION WHEN OTHERS THEN v_said := CASE WHEN SQLERRM ~ '^[A-Z][A-Z0-9_]{2,63}$' THEN SQLERRM ELSE 'SQLSTATE_' || SQLSTATE END;
       END;
       IF v_said = 'PUBLISHED' AND v_member.own THEN
-        DELETE FROM debate_deletion.member AS mine WHERE mine.request_run_id = p_request;
+        -- A run whose mark or erasure is written keeps its row: nothing brings it back.
+        DELETE FROM debate_deletion.member AS mine WHERE mine.request_run_id = p_request
+          AND NOT EXISTS (SELECT 1 FROM serve.private_run_key_cleanup_intent AS intent WHERE intent.run_id = mine.run_id)
+          AND NOT EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased WHERE erased.run_id = mine.run_id);
         UPDATE debate_deletion.request AS request SET last_code = 'WENT_PUBLIC', closed_at = pg_catalog.clock_timestamp() WHERE request.run_id = p_request;
         RETURN pg_catalog.jsonb_build_object('state', 'WENT_PUBLIC', 'marked', '[]'::jsonb, 'code', 'WENT_PUBLIC');
       END IF;
-      IF v_said NOT IN ('MARKED', 'ERASED') THEN v_code := v_said; END IF;
+      -- A dig that only waits for its debate says nothing the debate's own reason does not say better.
+      IF v_said NOT IN ('MARKED', 'ERASED') AND (v_code IS NULL OR v_said <> 'AFTER_THE_DEBATE') THEN v_code := v_said; END IF;
     END LOOP;
     -- A carry-on dig whose run is still being made appears a moment later: the request is not done before it.
     IF v_code IS NULL AND EXISTS (SELECT 1 FROM identity.run_execution_binding AS binding
@@ -474,6 +592,7 @@ BEGIN
     'state', debate_deletion.state_of(v_request.marked_at, v_request.finished_at, v_request.last_code),
     'marked', COALESCE((SELECT pg_catalog.jsonb_agg(intent.request_ref ORDER BY mine.own DESC, mine.run_id)
       FROM debate_deletion.member AS mine JOIN serve.private_run_key_cleanup_intent AS intent ON intent.run_id = mine.run_id
+      JOIN identity.private_erasure_audit_binding AS binding ON binding.request_ref = intent.request_ref
       WHERE mine.request_run_id = p_request), '[]'::jsonb),
     'code', v_request.last_code);
 END
@@ -503,7 +622,7 @@ $$;
 
 -- 7. What the person and their pages read -----------------------------------------------------------------------------------------------------
 -- {state, asked_at}, or null: no such deletion of this account's. A deletion the release before began has no request: it reads by its own
--- records. The account is the request's own (0171).
+-- records. So does a dig that was already marked when its debate turned out to be public. The account is the request's own (0171).
 CREATE OR REPLACE FUNCTION debate_deletion.read_own(p_owner_ref uuid, p_run_id uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -515,6 +634,10 @@ BEGIN
   WHERE request.owner_ref = p_owner_ref AND (request.run_id = p_run_id
     OR request.run_id = (SELECT mine.request_run_id FROM debate_deletion.member AS mine WHERE mine.run_id = p_run_id))
   ORDER BY request.run_id = p_run_id DESC LIMIT 1;
+  IF v_answer->>'state' = 'WENT_PUBLIC' AND EXISTS (SELECT 1 FROM debate_deletion.member AS mine WHERE mine.run_id = p_run_id) THEN
+    RETURN pg_catalog.jsonb_set(v_answer, '{state}', pg_catalog.to_jsonb(CASE WHEN EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS erased
+      WHERE erased.run_id = p_run_id) THEN 'DONE' ELSE 'MARKED' END::text));
+  END IF;
   IF v_answer IS NOT NULL THEN RETURN v_answer; END IF;
   IF p_owner_ref IS DISTINCT FROM (SELECT event.owner_ref FROM core.run_ownership_event AS event WHERE event.run_id = p_run_id ORDER BY event.at_seq DESC LIMIT 1) THEN
     RETURN NULL;
@@ -655,14 +778,20 @@ DECLARE
     'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'];
 BEGIN
   -- What its functions read, write and call on earlier objects, as their owner: a step that could not would refuse every Delete later.
-  FOREACH v_table IN ARRAY ARRAY['identity.publish_wait', 'identity.step_up_grant', 'identity.private_erasure_audit_binding', 'core.run', 'core.work_item',
-    'serve.private_run_key_cleanup_intent', 'serve.publication_key_provision_intent', 'identity.saved_question'] LOOP
+  FOREACH v_table IN ARRAY ARRAY['identity.publish_wait', 'identity.step_up_grant', 'identity.private_erasure_audit_binding', 'identity.synthesis_check_erasure_binding',
+    'core.run', 'core.work_item', 'serve.private_run_key_cleanup_intent', 'serve.publication_key_provision_intent', 'identity.saved_question'] LOOP
     IF NOT pg_catalog.has_table_privilege(v_owner, v_table, 'SELECT') THEN
       RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='DEBATE_DELETION_OWNER_UNABLE ' || v_table;
     END IF;
   END LOOP;
   FOREACH v_table IN ARRAY ARRAY['identity.publish_wait', 'identity.step_up_grant', 'core.work_item', 'serve.publication_key_provision_intent'] LOOP
     IF NOT pg_catalog.has_table_privilege(v_owner, v_table, 'UPDATE') THEN
+      RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='DEBATE_DELETION_OWNER_UNABLE ' || v_table;
+    END IF;
+  END LOOP;
+  FOREACH v_table IN ARRAY ARRAY['core.publication_ref_tombstone', 'identity.private_erasure_audit_binding', 'identity.synthesis_check_erasure_binding',
+    'serve.private_run_key_cleanup_intent'] LOOP
+    IF NOT pg_catalog.has_table_privilege(v_owner, v_table, 'INSERT') THEN
       RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='DEBATE_DELETION_OWNER_UNABLE ' || v_table;
     END IF;
   END LOOP;
@@ -689,6 +818,7 @@ BEGIN
       ('overdue(integer)', 'debateai_rls_all_accounts'), ('take_questions(integer)', 'debateai_rls_all_accounts'),
       ('live_list_marks(uuid[])', 'debateai_rls_all_accounts'), ('live_debate_marks(uuid[],uuid[])', 'debateai_rls_all_accounts'),
       ('find_members(uuid,uuid)', NULL), ('close_work(uuid)', NULL), ('stop_publishing(uuid)', NULL), ('mark_run(uuid,boolean)', NULL),
+      ('write_down(uuid,uuid[],uuid,uuid,uuid,uuid,timestamptz)', NULL), ('keep_for_the_passes(uuid,uuid,uuid,uuid,text)', NULL),
       ('settle(uuid)', NULL), ('state_of(timestamptz,timestamptz,text)', NULL)) AS promised (name, caller) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure('debate_deletion.' || v_item.name)
       AND p.proowner = v_owner AND p.prosecdef AND 'search_path=pg_catalog' = ANY(p.proconfig)) THEN
@@ -702,7 +832,7 @@ BEGIN
       END IF;
     END LOOP;
   END LOOP;
-  IF (SELECT count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = 'debate_deletion'::regnamespace) <> 20 THEN
+  IF (SELECT count(*) FROM pg_catalog.pg_proc AS p WHERE p.pronamespace = 'debate_deletion'::regnamespace) <> 22 THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='DEBATE_DELETION_0285_DRIFT';
   END IF;
 END

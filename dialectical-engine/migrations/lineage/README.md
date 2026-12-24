@@ -5523,12 +5523,13 @@ From this step the press is kept first, in one transaction with the person's con
 - `0285_debate_deletion_request.sql`, `debate-deletion-request-forward0285.json`, `packages/db/src/migration-forward0285.ts`
   (`loadForward0285`, appended last to `STEPS`, `MIGRATION_FORWARD0285_` refusals): a schema of its own, `debate_deletion`, as 0247's
   `erasure_digs`: the release before counts what the erasure login may run in the schemas it knows when it starts. Three tables with ids,
-  codes and times only, no login's to touch, and twenty functions, `SECURITY DEFINER`, kept by the migration's owner.
+  codes and times only, no login's to touch, and twenty-two functions, `SECURITY DEFINER`, kept by the migration's owner.
   - `debate_deletion.request`, `debate_deletion.member`, `debate_deletion.question_request`: a debate its person asked to delete; the runs
     that go with it, its own and its digs; a kept question whose Delete was pressed.
   - `debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)`: uses the confirmation once, closes the work of every run, ends an open wait to
     become public and a half made publication, marks what is free. It takes the person's own lock first, as every start does, then a
-    publish's locks in a publish's order: of a Delete and a start, a publish or a Continue pressed at the same moment, one wins.
+    publish's locks in a publish's order: of a Delete and a start, a publish or a Continue pressed at the same moment, one wins. When one
+    of those locks does not come in time it is kept all the same (`keep_for_the_passes`), and the passes do what needed the lock.
   - `debate_deletion.advance(uuid)`, `debate_deletion.due(integer)`: one pass over one request, and which are due.
   - `debate_deletion.is_leaving(uuid)`: asked before anything is done for a debate. `debate_deletion.publish_may_go_on(uuid)`: the same
     question under the debate's row lock, inside the publishing transaction.
@@ -5538,14 +5539,18 @@ From this step the press is kept first, in one transaction with the person's con
     `debate_deletion.take_questions(integer)`: across accounts, on the API's system login: what an open page is told by, the alarm's count,
     the kept questions whose moment has come.
   - `debate_deletion.find_members(uuid,uuid)`, `debate_deletion.close_work(uuid)`, `debate_deletion.stop_publishing(uuid)`,
-    `debate_deletion.mark_run(uuid,boolean)`, `debate_deletion.settle(uuid)`, `debate_deletion.state_of(timestamptz,timestamptz,text)`: the
+    `debate_deletion.mark_run(uuid,boolean)`, `debate_deletion.settle(uuid)`, `debate_deletion.state_of(timestamptz,timestamptz,text)`,
+    `debate_deletion.write_down(uuid,uuid[],uuid,uuid,uuid,uuid,timestamptz)`, `debate_deletion.keep_for_the_passes(uuid,uuid,uuid,uuid,text)`: the
     others' helpers; no login runs them. A new way to ask for a publication is stopped in `stop_publishing`, and nowhere else. A Make public
     kept as a request of its own is ended there by its own step's `identity.end_publish_request_internal(uuid,text,jsonb)`, where the
     database has it.
 - The step refuses to apply (`DEBATE_DELETION_OWNER_UNABLE`) where its owner could not read, write or call what its functions need on
   earlier objects.
 - A run is marked with the rows 0123 and 0247 write, under one confirmation and one instant for all the runs of a debate, so 0247's resume and
-  finalize finish it, called by this release or by the one before. A run whose attestation secret is already gone is marked too, and
+  finalize finish it, called by this release or by the one before. 0247 finishes a dig only beside a run of its debate marked under the same
+  confirmation at the same instant, so a dig is marked only after its debate, under the confirmation and instant of that mark, whoever made
+  it: the release before, when it deletes the debate while this request waits, included. When the end-of-debate check deletes the debate,
+  its digs go under 0126's record, as that check marks them itself. Until its debate is marked a dig is whole. A run whose attestation secret is already gone is marked too, and
   `member.proof_missing` says so.
 - Grants: the press and the passes to `debateai_erasure_runtime`; the two questions about leaving to `debateai_runtime`; the person's own to
   `debateai_billing_runtime`; the rest to `debateai_rls_all_accounts`.

@@ -390,6 +390,9 @@ tests/integration/live-marks-0276.test.ts
 # publish at the same moment, a server that stops half way, a run that is still held, a key that cannot be destroyed; a kept question's
 # Delete and its Undo; who may call what.
 tests/integration/debate-deletion-0285.test.ts
+# What a kept Delete must never do: leave a dig half deleted when its debate goes by another road, keep an account from closing, refuse a
+# press because somebody holds the debate, or take a run that is not the person's own private one.
+tests/integration/debate-deletion-protections-0285.test.ts
 # The runner after a Delete: a call that was on its way ends and is counted, no try after it and no other call or web search is sent,
 # another debate of the same person goes on.
 tests/integration/debate-deletion-runner.test.ts

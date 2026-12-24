@@ -26,7 +26,7 @@ const states = async (runs: readonly string[]): Promise<readonly string[]> => {
 };
 const own = <T>(who: Person, use: (repository: PostgresOwnDeletionsRepository) => Promise<T>): Promise<T> =>
   inAccountRequest(who.identity.rawSessionToken, () => use(new PostgresOwnDeletionsRepository(world.pools.runtime)));
-const waits = async (runId: string) => new RunWaitRepository(world.database.pool).isWaiting(world.database.pool as never, runId);
+const waits = async (runId: string) => (await world.database.pool.query<{ waiting: boolean }>("SELECT EXISTS (SELECT 1 FROM core.run_waiting_v WHERE run_id=$1) AS waiting", [runId])).rows[0]!.waiting;
 
 describe("the press", () => {
   it("a debate whose work runs: its work closed, nothing given back or continued, gone for its person, and erased when it comes free", async () => {
@@ -87,16 +87,6 @@ describe("the press", () => {
     expect(await waits(run)).toBe(false);
     expect(await world.jobs(run)).toEqual([]);
     expect(await world.stateOf(run)).toBe("MARKED");
-    // Its content still read by someone: nothing is kept, the confirmation stays good, and the line is as it was.
-    const read = await world.waiting("Should the ferry stop at noon?", ana);
-    const free = await world.holdContent(read);
-    const grant = await world.confirmation(ana, read);
-    expect(await world.repository().press(world.pressed(ana, read, grant.hash), 200)).toBe("BUSY");
-    expect(await world.used(grant.hash)).toBe(false);
-    expect(await waits(read)).toBe(true);
-    expect(await world.stateOf(read)).toBe("LIVE");
-    await free();
-    expect(await world.repository().press(world.pressed(ana, read, grant.hash), 200)).toBe("KEPT");
   }, 120_000);
 
   it("the calls made before Start: a person's own Delete gives none back, at the press or after it; what we gave back when we stopped a debate stays given back", async () => {
@@ -476,11 +466,11 @@ describe("who may call what", () => {
     keep_question: "debateai_billing_runtime", leaving_questions: "debateai_billing_runtime", overdue: "debateai_rls_all_accounts",
     take_questions: "debateai_rls_all_accounts", live_list_marks: "debateai_rls_all_accounts", live_debate_marks: "debateai_rls_all_accounts"
   };
-  it("each function only its own login, no table anyone, and the six helpers nobody", async () => {
+  it("each function only its own login, no table anyone, and the eight helpers nobody", async () => {
     const rows = (await world.database.pool.query<{ name: string; callers: string[] }>(`SELECT p.proname AS name,
         ARRAY(SELECT pg_get_userbyid(a.grantee) FROM aclexplode(p.proacl) AS a WHERE a.grantee<>p.proowner AND a.grantee<>0 ORDER BY 1)::text[] AS callers
       FROM pg_proc p WHERE p.pronamespace='debate_deletion'::regnamespace ORDER BY 1`)).rows;
-    expect(rows).toHaveLength(20);
+    expect(rows).toHaveLength(22);
     for (const row of rows) expect(row.callers, row.name).toEqual(CALLER[row.name] === undefined ? [] : [CALLER[row.name]]);
     await expect(world.pools.runtime.query("SELECT * FROM debate_deletion.request")).rejects.toThrow(/permission denied/u);
   }, 60_000);

@@ -25,7 +25,7 @@ export type DebateDeletionPress = Readonly<{ runId: string; userId: string; owne
 export class PostgresDebateDeletionRepository {
   constructor(private readonly erasurePool: Executor) {}
 
-  /** `lockMs`: the longest the press waits for each lock before it answers BUSY, with nothing kept and the confirmation unused. */
+  /** `lockMs`: the longest the press waits for each lock before it is kept without it. BUSY: not even its own rows were free, and nothing is kept or used. */
   async press(input: DebateDeletionPress, lockMs: number): Promise<DebateDeletionPressOutcome> {
     return (await this.erasurePool.query<{ outcome: DebateDeletionPressOutcome }>("SELECT debate_deletion.press($1,$2,$3,$4,$5,$6) AS outcome",
       [input.runId, input.userId, input.ownerRef, input.sessionId, input.grantTokenHash, lockMs])).rows[0]!.outcome;
@@ -105,7 +105,7 @@ export class DebateDeletionCoordinator {
     private readonly log: (line: string) => void = (line) => console.error(line)
   ) {}
 
-  /** BUSY only when a lock the press needs did not come free in several tries: nothing is kept then, and nothing used. */
+  /** BUSY only when the rows of the account itself were not free in several tries: nothing is kept then, and nothing used. */
   async press(input: DebateDeletionPress): Promise<DebateDeletionPressOutcome> {
     for (let attempt = 1; ; attempt += 1) {
       const outcome = await this.repository.press(input, DEBATE_DELETION_DEFAULTS.lockMs);
