@@ -1133,7 +1133,7 @@ describe("data export over a real database and encrypted file store", () => {
         { dig_reference: running, step: "CONTRIBUTION", attempt: 2, opened_by: "SITE", opened_at: time, ended_at: null, outcome: "FAILED" },
         { dig_reference: running, step: "CONTRIBUTION", attempt: 3, opened_by: "SITE", opened_at: time, ended_at: null, outcome: null }
       ].sort((a, b) => `${a.dig_reference}${a.attempt}`.localeCompare(`${b.dig_reference}${b.attempt}`)));
-      expect(Object.keys(accountJson).at(-6)).toBe("dig_attempts");
+      expect(Object.keys(accountJson).at(-7)).toBe("dig_attempts");
       const all = JSON.stringify(archive);
       for (const absent of [theirs, staffSecret, operation, "e17-release", "e17-writer-model", "e17-checker-model", other.ownerRef]) expect(all, absent).not.toContain(absent);
       // The account's erasure deletes its user row: every attempt of its digs goes with it (owner_ref ON DELETE CASCADE), and each

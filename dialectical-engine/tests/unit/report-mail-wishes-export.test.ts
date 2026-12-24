@@ -53,12 +53,12 @@ describe("the reports a person asked to get by email, in account.json", () => {
   it("holds each wish as the debate, the version, when, and how it ended, oldest first, and nothing else; before 0241's two sections", async () => {
     const snapshot = await collect(rawRows(TWO));
     expect(snapshot.account.reports_by_email).toEqual(TWO_OUT);
-    expect(Object.keys(snapshot.account).at(-5)).toBe("reports_by_email");
+    expect(Object.keys(snapshot.account).at(-6)).toBe("reports_by_email");
     const files = readZip(buildArchive(snapshot, loadArchiveCatalog("en")).zip);
     const text = files.find((entry) => entry.name === "account.json")!.bytes.toString("utf8");
     const account = JSON.parse(text) as Record<string, unknown>;
     expect(account.reports_by_email).toEqual(TWO_OUT);
-    expect(Object.keys(account).at(-5)).toBe("reports_by_email");
+    expect(Object.keys(account).at(-6)).toBe("reports_by_email");
     for (const absent of ["secret-owner", "owner_ref"]) expect(text, absent).not.toContain(absent);
   });
 
@@ -109,7 +109,7 @@ describe("the worker reads 0198's reader", () => {
     expect(sql[0]).toContain("identity.read_data_export_report_mail_wishes($1,$2) report_mail_wishes");
     expect(raw.report_mail_wishes).toEqual(TWO);
     // 0200's two sections, 0201's one, 0208's one and 0241's two follow it.
-    expect(RAW_SECTIONS.at(-9)).toBe("report_mail_wishes");
+    expect(RAW_SECTIONS.at(-10)).toBe("report_mail_wishes");
     expect(KEEP_COLUMNS.report_mail_wishes).toEqual(["run_id", "public", "report_version", "requested_at", "outcome", "settled_at"]);
   });
 });

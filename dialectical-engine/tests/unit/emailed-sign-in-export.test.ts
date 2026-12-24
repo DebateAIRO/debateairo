@@ -105,7 +105,7 @@ describe("the worker reads 0200's reader", () => {
     expect(raw.email_code_setting).toEqual(SETTING);
     expect(raw.sign_in_steps).toEqual(STEPS);
     // 0201's one, 0208's one and 0241's two follow them.
-    expect(RAW_SECTIONS.slice(-8, -6)).toEqual(["email_code_setting", "sign_in_steps"]);
+    expect(RAW_SECTIONS.slice(-9, -7)).toEqual(["email_code_setting", "sign_in_steps"]);
     const empty = await new PostgresDataExportSource(answer(null) as never).readRaw("export", "worker");
     expect("email_code_setting" in empty || "sign_in_steps" in empty).toBe(false);
   });
