@@ -659,6 +659,9 @@ describe("0283: a debate that started and found its AIs away goes back in line",
     await refused(async () => ({ workerId: "runner:another" }));
     await refused(async ({ runId }) => seeded([["UPDATE core.work_item SET claim_deadline=clock_timestamp()-interval '1 second' WHERE run_id=$1", [runId]]]));
     await refused(async ({ runId }) => seeded([["INSERT INTO ledger.call_prompt (attempt_id, run_id, prompt_text) VALUES (gen_random_uuid(), $1, 'a prompt sent')", [runId]]]));
+    // An answered call alone is enough, too: its prompt may have been taken off the record since.
+    await refused(async ({ runId }) => seeded([[`INSERT INTO ledger.ledger_entry (sequence, run_id, attempt_id, action_kind, call_site_key, subject_item_id, stance_at_action, outcome, actor_ref, input_hash, contract_hash, started_at, finished_at)
+      VALUES (ledger.allocate_sequence(),$1,gen_random_uuid(),'MODEL_CALL','JUDGE:x','report-1','UNASSIGNED','OK','provider-1','input','contract',now(),now())`, [runId]]]));
     await refused(async ({ runId }) => seeded([["DELETE FROM ledger.model_spend_hold WHERE run_id=$1", [runId]]]));
     await refused(async (_job, who) => seeded([["UPDATE identity.\"user\" SET state='suspended' WHERE owner_ref=$1", [who.ownerRef]]]));
   });
@@ -669,11 +672,11 @@ describe("0283: a debate that started and found its AIs away goes back in line",
     world.down.add(DEEPSEEK).add(GLM);
     await foundThemAway(run);
     const line = new RunWaitRepository(pools.runtime);
-    const start = async () => {
+    const start = async (runId = run) => {
       const client = await pools.roomDecision.connect();
       try {
         await client.query("BEGIN");
-        const outcome = await line.startReturned(client, { runId: run, at: now, to: null });
+        const outcome = await line.startReturned(client, { runId, at: now, to: null });
         await client.query("COMMIT");
         return outcome;
       } finally { client.release(); }
@@ -681,6 +684,9 @@ describe("0283: a debate that started and found its AIs away goes back in line",
     expect(await inside(bo, () => line.backInLine([run]))).toEqual(new Set());
     expect(await inside(ana, () => line.backInLine([run]))).toEqual(new Set([run]));
     expect((await Promise.all([start(), start()])).sort()).toEqual(["NOT_WAITING", "STARTED"]);
+    // One that waits for its first start is in line, but not back in it: that start is 0279's.
+    const { run_ref: first } = await press(ana, { question_line: "Would a second ferry fill?" });
+    expect([await inLine(first), await start(first)]).toEqual([true, "NOT_WAITING"]);
     await expect(inside(ana, () => pools.runtime.query("SELECT core.return_run_to_line($1,$1,'w',now())", [run]))).rejects.toMatchObject({ code: "42501" });
     await expect(inside(ana, () => pools.runtime.query("SELECT * FROM core.runs_restarted_since(now())"))).rejects.toMatchObject({ code: "42501" });
     for (const table of ["core.run_line_return", "core.run_line_restart"]) {

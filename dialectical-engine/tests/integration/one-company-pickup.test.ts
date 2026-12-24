@@ -167,6 +167,24 @@ describe("too few companies' AIs at the first pickup, and the debate may wait: b
     expect(await placeOf(debate.runId)).toMatchObject({ waits: [] });
   }, 900_000);
 
+  it("an AI this release has no address for is not one that comes back: stopped as before, not put in line for it", async () => {
+    const opts = options("back-gone-ai", { backInLine: backInLine() });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await heldAsStarted(debate.runId);
+    // The same debate as an earlier release admitted it, with an AI that this one does not have.
+    const client = await database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query("UPDATE core.run SET discovered_panel = replace(discovered_panel::text, $2, 'preview:of-an-earlier-release')::jsonb WHERE run_id=$1", [debate.runId, MIMO_REF]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+    const claimed = await claimedOnce(debate, opts);
+    expect(claimed.item).toEqual(STOPPED);
+    expect([claimed.asked, claimed.waivers]).toEqual([0, [{ reason: "OWNER_STOPPED" }]]);
+    expect(await placeOf(debate.runId)).toMatchObject({ waits: [] });
+  }, 900_000);
+
   it("a debate that asked an AI already never goes back: a failure of ours with Continue, as before", async () => {
     const opts: PathsDebateOptions = { label: "back-after-a-call", owner: owner!, question: "preview-one-company-pickup-back-after-a-call" };
     const { debate } = await admittedPathsRun(harness, database.pool, opts);
