@@ -2161,6 +2161,10 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
   it('GATESBEFORE reads the three older gates before piece 1 and changes nothing; GATELIVE asks every gate the new api file names, through the release\'s own reader', async () => {
     const before = named('GATESBEFORE'), live = named('GATELIVE');
     expect(flat.indexOf('# GATESBEFORE: ')).toBeLessThan(flat.indexOf('**Piece 1, before SB3'));
+    // The brakes' block that opens the gates again never holds the line of the gate that was taken out of use; that line stands alone.
+    const reopen = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').split('### 6.5 ')[1]!.split('(b) **Close the site')[0]!.split('```sh\n').slice(1).map(block => block.split('```')[0]!.trim().split('\n'))
+      .filter(lines => lines.some(line => line.includes(' activate ')));
+    expect(reopen.map(lines => lines.map(line => /operator\/([a-z]+)-budget/u.exec(line)![1]))).toEqual([['anthropic', 'deepinfra', 'perplexity', 'openai'], ['nanogpt']]);
     expect(flat.indexOf('# GATELIVE: ')).toBeGreaterThan(flat.indexOf('# GATEREADY: '));
     // GATESBEFORE runs each gate's own start checks as its unit does (the release's unit files name the same commands).
     for (const [unit, check] of [['debateai-preview-provider-budget.service', 'deepinfra_addresses.py" check --dropin /etc/systemd/system/debateai-preview-provider-budget.service.d/50-deepinfra-addresses.conf'],

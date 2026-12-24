@@ -3640,9 +3640,16 @@ force seats one of its AIs:
   (`SETTINGS_GATE_LIVE_CHECK_FAILED`, codes `SETTINGS_GATE_UNANSWERED:<gate>`);
 - the rollback (WB2, WB3): it leaves such a gate off and names it in `gatesSkipped`. Do not run the gate's `activate`
   for a rollback. Before it touches anything it asks the release it goes back to whether the settings version it leaves
-  in force seats one of that gate's AIs. `ROLLBACK_NEEDS_GATE` (with the `gates` and the `version`) means that it does,
-  and `SETTINGS_GATES_NEEDED_UNREAD` that the answer could not be read: nothing was changed, and switching the gate on
-  again is the owner's decision, so ask. Every other gate must be `active` (`ROLLBACK_PRECONDITION_FAILED`, `gates`).
+  in force seats one of that gate's AIs. When it refuses with one of these reasons, nothing was changed:
+  - `ROLLBACK_NEEDS_GATE` (with the `gates` and the `version`): it does. Switching the gate on again is the owner's
+    decision: ask;
+  - `SETTINGS_GATES_NEEDED_UNREAD`: the answer could not be read, for example because the database did not answer for a
+    moment. Run WB2 once more; the same reason again: ask;
+  - `ROLLBACK_PRECONDITION_FAILED`, `gates`: another gate is not `active`. The tools of a release older than this one
+    give this same reason for the switched-off gate too: ask, and do not `activate` it.
+
+  The rollback does not check the Perplexity gate (web search), and neither do the live release's tools: it is not on
+  their list of gates. Read its state with MAIN-SITE.md's GATESTATE (6.2).
 A gate whose boot drop-in is in place is checked fully, as every other gate is.
 
 **At SB4.** SB4 runs the running release's tools. After a piece 1 the gates' folders and GOs differ from what the last
@@ -4519,8 +4526,10 @@ installed, redeployed, restarted or activated. So:
 **The way back.** The OpenAI gate can stay, `active` or stopped (its own `stop`). An older release's files never name
 its socket or its row, so it is simply not asked. After piece 1 the gates keep this release's code, so the release
 before's settings activations are refused until the next upload of this code (`SETTINGS_GATE_HELPER_DIFFERS`), as after
-any piece 1. A way back seats NanoGPT's Luna again (the old release's settings version): do not run NANOGPT_OFF then, or
-run that gate's `activate` again.
+any piece 1. On the upload that brings the OpenAI gate, a way back seats NanoGPT's Luna again (the old release's settings
+version): do not run NANOGPT_OFF after it; if it already ran, ask. On every later upload the NanoGPT gate was off already
+while the old release was live: it stays off, and nobody runs its `activate` for a way back. WB2 asks the old release
+itself whether it needs that gate, and refuses if it does ("A gate with a switch of its own", in the Amazon section).
 
 ### Taking the NanoGPT gate out of use
 
