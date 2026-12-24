@@ -63,8 +63,10 @@ import {
   createPreviewBusyCoordinator,
   createPreviewGuardedFetch,
   observeClaimTimeTarget,
+  personGatePortsOf,
   PREVIEW_GLM_DEADLINE_MS,
   previewFinalWriterTierUnreadLine,
+  previewModelRowForRef,
   previewProbeControls,
   previewRunResilience,
   previewSealedRoleFallbackCovered,
@@ -99,6 +101,9 @@ import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, prev
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
+import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import { createClaimProbes } from "../../apps/runner/src/claim-probes.js";
+import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -111,6 +116,7 @@ import {
 } from "../../apps/runner/src/run-settings.js";
 import { createRunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
+import type { PracticeSockets } from "./practice-settings.js";
 import { PracticeCallStats } from "./practice-parallel.js";
 
 /** The runner settings the practice needs: the non-secret runner.env keys the operator exports (README step S-2). */
@@ -183,6 +189,8 @@ export async function composePracticeRunner(input: Readonly<{
   budgetPorts: PreviewBudgetPorts;
   /** Each gate's read-only `/remaining` (the forwarded sockets): the call scheduler's gate slots, read once. */
   remaining: Readonly<Partial<Record<PreviewProviderName, () => Promise<PreviewGateRemaining>>>>;
+  /** The forwarded sockets, where each gate's own count is read; the settings name the server's. */
+  sockets: PracticeSockets;
   /** The claim renewals' own pool (main.ts: RUNNER_DATABASE_POOLS.keepAlive), distinct from `pool`. */
   keepAlivePool: Pool;
   /** The practice's --call-concurrency: used as it is, instead of the register's row. Absent: the register's row (main.ts). */
@@ -341,7 +349,16 @@ export async function composePracticeRunner(input: Readonly<{
    * target (the practice proof exercises it); without a Haiku target it is null and nothing is wrapped. Its repair calls
    * ask the debate's lane for the repair model's slots the original call does not hold (`structureRepairThroughLane`).
    */
-  const targetGateways = new Map(providerTargets.map((target) => [target.providerRef, targetGateway(target)] as const));
+  // As main.ts: one count of each gate for the whole process, and every check and every small call of a pickup held to it.
+  const forwarded = Object.freeze({ ...previewGate, budget_socket: input.sockets.deepinfra, anthropic_budget_socket: input.sockets.anthropic,
+    ...(input.sockets.nanogpt === undefined ? {} : { nanogpt_budget_socket: input.sockets.nanogpt }),
+    ...(input.sockets.openai === undefined ? {} : { openai_budget_socket: input.sockets.openai }) });
+  const gateBook = createGateBook({ readGate: previewGateStateReader(forwarded) });
+  const checksSpareGates = createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook,
+    ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
+  const claimProbes = createClaimProbes({ book: gateBook, gates: personGatePortsOf(forwarded) });
+  const targetGateways = new Map(providerTargets.map((target) =>
+    [target.providerRef, checksSpareGates.gateway(target.providerRef, targetGateway(target))] as const));
   // As main.ts: a run admitted with no structure repair (its receipt says so) never reaches the route.
   const structureRepairRoute = runStructureRepairChoice(structureRepairThroughLane(
     previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate)),
@@ -392,15 +409,16 @@ export async function composePracticeRunner(input: Readonly<{
     priceOf: (providerRef) => closingPrices.get(providerRef) ?? null,
     settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
   function observeClaimTarget(target: (typeof providerTargets)[number]) {
-    return observeClaimTimeTarget({
+    const gate = previewModelRowForRef(target.providerRef)?.provider ?? null;
+    return claimProbes.shared(target.providerRef, () => observeClaimTimeTarget({
       preview: true,
       ...(input.sleep === undefined ? {} : { sleep: input.sleep }),
       target,
       timeoutMs: PREVIEW_GLM_DEADLINE_MS,
       ...previewProbeControls(target),
-      fetchImplementation: previewFetch,
+      fetchImplementation: gate === null ? previewFetch : claimProbes.fetchAt(gate, previewFetch),
       clock: () => new Date()
-    });
+    }));
   }
   const wait = input.wait ?? ((cooldownMs: number) => new Promise<void>((resolve) => setTimeout(resolve, cooldownMs)));
   // V4 start step, Tasks 53 and 56, as main.ts: the one chosen paths store, read by a path debate and marking a ticked first debate DUE.
@@ -473,7 +491,8 @@ export async function composePracticeRunner(input: Readonly<{
     callScheduler: runnerCallScheduler,
     callSubjects: previewCallSubjects(previewGate),
     // As main.ts: a one-company debate's checks by its own AIs never close the gate it stands on.
-    oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), readGate: previewGateStateReader(previewGate) }),
+    checksSpareTheirGates: true as const,
+    oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), book: gateBook }),
     // As main.ts: the targets whose calls have the vendor's own count, for a path story's checker the 100K line kept from its draft.
     countedProviderRefs: Object.freeze(providerTargets.filter(targetCountsTokens).map((target) => target.providerRef)),
     // Perplexity plan W3-1, as main.ts: the web step where the practice's gate names the search socket; a debate whose
