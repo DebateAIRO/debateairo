@@ -1167,7 +1167,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     const passedOver = toReadAgain.slice(WEB_TOP_COUNT_BY_MODE[input.mode]).filter((pageId) => !targets.includes(pageId)).length;
     if (passedOver > 0) log("WEB_RESUME_PAGES_NOT_READ_AGAIN", { runId, path: index, pages: passedOver });
     let found: readonly Readonly<{ pageId: string; quote: string }>[] = [];
-    let foundExamples: readonly Readonly<{ pageId: string; quote: string }>[] = [];
+    let markedPages: readonly Readonly<{ pageId: string } & PageExamples>[] = [];
     if (targets.length > 0 && context.topMembers.length > 0) {
       const readerOneMaker = context.readersOne[0]?.maker ?? "";
       const again = await runWebTopReaders({
@@ -1185,27 +1185,28 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
         ...(input.openReplayStep === undefined ? {} : { openReplayStep: (members) => input.openReplayStep!(members, input.contractHash) })
       });
       found = again.extracts;
-      foundExamples = targets.flatMap((pageId) => examplesOfPage(pageOf.get(pageId)!.text, copiesOfPage(pageId, again.readings)).whole
-        .map(({ quote }) => ({ pageId, quote })));
+      markedPages = targets.map((pageId) => ({ pageId, ...examplesOfPage(pageOf.get(pageId)!.text, copiesOfPage(pageId, again.readings)) }));
     }
+    const foundExamples = markedPages.flatMap(({ pageId, whole }) => whole.map(({ quote }) => ({ pageId, quote })));
     // These readers do not repeat among their passages what they mark as an example, so a cut passage may stand there. It is then a complete
     // example like any other, with its mark, and never the whole example as an ordinary quote: it takes one of the path's places. Where its
     // page already has that example under another label it only began at the same words, and stays the quote it was; past the path's
-    // number it stays so too, and its page has lost one.
+    // number it is the beginning of a lost example like any other, and its page has lost one. The places taken are those of the examples the
+    // path still has: never cut, or found whole now. One just lost takes none.
     const beginsAt = (quote: CarriedQuote): string => `${quote.pageId} ${quote.shown}`;
     const held = new Set(carried.quotes.filter((quote) => quote.kind !== "QUOTE").map(beginsAt));
-    const lostOne = new Set<string>();
-    let room = EXAMPLE_LIMITS.perPath - carried.quotes.filter((quote) => quote.kind === "EXAMPLE").length;
+    const wholeIn = (among: typeof found, quote: CarriedQuote) => among.find((one) => one.pageId === quote.pageId && cutQuoteAtWordEdge(one.quote) === quote.shown);
+    let room = EXAMPLE_LIMITS.perPath - carried.quotes.filter((quote) => quote.kind !== "QUOTE"
+      && (quote.cut ? wholeIn(foundExamples, quote) !== undefined : quote.kind === "EXAMPLE")).length;
     const quotes = carried.quotes.map((quote): CarriedQuote => {
       if (!quote.cut) return quote;
-      const wholeIn = (among: typeof found) => among.find((one) => one.pageId === quote.pageId && cutQuoteAtWordEdge(one.quote) === quote.shown);
-      const passage = quote.kind === "QUOTE" ? wholeIn(found) : undefined;
+      const passage = quote.kind === "QUOTE" ? wholeIn(found, quote) : undefined;
       if (passage !== undefined) return Object.freeze({ ...quote, quote: passage.quote, cut: false });
-      const example = wholeIn(foundExamples);
+      const example = wholeIn(foundExamples, quote);
       if (example === undefined) return quote;
       if (quote.kind === "QUOTE") {
         if (held.has(beginsAt(quote))) return quote;
-        if (room <= 0) { lostOne.add(quote.pageId); return quote; }
+        if (room <= 0) return Object.freeze({ ...quote, kind: "PART" as const });
         held.add(beginsAt(quote));
         room -= 1;
       }
@@ -1214,16 +1215,24 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     // An example not found whole again is no example any more: its beginning stays under its label as an ordinary quote, so what cites it
     // still names its page, and the page says that its example was not kept. Nobody who argues is shown that beginning (`example_part`).
     const isExample = (quote: CarriedQuote): boolean => quote.kind === "EXAMPLE" && !quote.cut;
-    const examples = [...new Set([...quotes.filter((quote) => quote.kind !== "QUOTE").map((quote) => quote.pageId), ...lostOne])].map((pageId): WebPackExamplePage => {
+    // What the readers marked on a page they read again and the path does not keep marks that page too, by the rule of a first reading
+    // (`packExamplesOf`): one past the size, one found whole that no quote kept here holds, or a copy that could not be used where the page keeps no example.
+    const unkept = new Set(markedPages.filter(({ pageId, whole, lost: pastSize, unused }) => {
+      for (const { code, readers } of unused) log(code, { runId, path: index, pageId, readers });
+      const here = quotes.filter((quote) => quote.pageId === pageId && quote.kind !== "PART" && !quote.cut);
+      const held = ({ quote }: Readonly<{ quote: string }>): boolean => here.some((kept) => onOneLine(kept.quote).includes(onOneLine(quote)));
+      return pastSize || !whole.every(held) || unused.length > 0 && !here.some(isExample);
+    }).map(({ pageId }) => pageId));
+    const examples = [...new Set([...quotes.filter((quote) => quote.kind !== "QUOTE").map((quote) => quote.pageId), ...unkept])].map((pageId): WebPackExamplePage => {
       const here = quotes.filter((quote) => quote.kind !== "QUOTE" && quote.pageId === pageId);
-      return Object.freeze({ pageId, lost: lostOne.has(pageId) || here.some((quote) => !isExample(quote)), examples: Object.freeze(here.filter(isExample)
+      return Object.freeze({ pageId, lost: unkept.has(pageId) || here.some((quote) => !isExample(quote)), examples: Object.freeze(here.filter(isExample)
         .map((quote) => Object.freeze({ quote: quote.quote, foundBy: quote.foundBy, label: quote.label }))) });
     });
     const lost = examples.filter((page) => page.lost).length;
     if (lost > 0) log("WEB_RESUME_EXAMPLE_LOST", { runId, path: index, pages: lost });
     // The marks of examples never kept stood only in the pack that is gone, and a stop in the middle of writing the quotes leaves no trace of
-    // an example not yet written: nothing says now which pages had one. DECIDED (24 December): this line is enough. No row is kept that would
-    // outlive the pack for it, so in these two cases a person is not told that an example was lost.
+    // an example not yet written: nothing says now which pages had one (a page read again just now says so itself, above). DECIDED (24 December):
+    // this line is enough. No row is kept that would outlive the pack for it, so in these two cases a person is not told that an example was lost.
     if (group.readers?.wanted !== undefined) log("WEB_RESUME_EXAMPLE_MARKS_GONE", { runId, path: index });
     log("WEB_RESUME_READING_CARRIED", { runId, path: index, top: carried.keptTop.length, quotes: quotes.length,
       cut: recover.length, recovered: quotes.filter((quote, at) => carried.quotes[at]!.cut && !quote.cut).length });
@@ -1553,6 +1562,8 @@ export async function storePack(context: PackContext, args: Readonly<{
   }
   if (args.keptTop.length > 0) written(await store.recordPicks(runId, group.pathRef, args.keptTop));
   // Not even an empty pack fits (its pages and notes alone are past the room): the path goes on without one, as before, with its line.
+  // DECIDED (24 December): this line is enough here too. The mark of a lost example stands in the pack, and there is none; no other row is kept
+  // for it, so in this case a person is not told that an example was lost.
   if (pack === null) {
     log("WEB_PACK_OVER_ROOM", { runId, path: index, pages: packPages.length });
     return Object.freeze({ packId: null, labels: Object.freeze([]) });
