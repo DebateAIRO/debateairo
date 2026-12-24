@@ -5599,13 +5599,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // answered here, before the question check and before anything is charged or sealed: 400 INVALID or TOO_MANY, 409 STALE or NARROWED.
     // Task 36b (spec: "Digs work the same way"): the dig the hand-over reads, own or public, by one rule: its parent's run and its picks.
     // A public dig's parent is the run behind the page (admitPublicDig's, never one the page sends), and its picks are never passed off as
-    // an AI's here: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`. (The picks the
-    // dig keeps for its check after the dig carry the decision below, typedTextsOfPublicDig's.)
+    // an AI's here: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`, and the check before
+    // Start reads them so. (Who wrote them is said once that check has passed, from the decision below, `publicDigStartDecision`'s, which the
+    // picks kept for the check after the dig carry too.)
     // A dig under a place of the person's own private dig reads that dig's own suggestions, as a dig of their own debate does.
     const ownParentOfStart = digParent ?? (heldParent !== null ? ask.parent : undefined);
     const digOfStart = ownParentOfStart !== undefined ? { parentRunId: ownParentOfStart.parent_run_id, picks: ownParentOfStart.picks ?? [], places: ownParentOfStart.places, own: true }
       : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, places: publicAdmission.places, own: false };
     let start: StartHandOverAtAsk | null = null;
+    let startFrom: Parameters<typeof startHandOverOf>[0] | null = null;
     if (owner !== null && (ask.start_check !== undefined || ask.start_paths !== undefined || (digOfStart?.picks.length ?? 0) > 0)) {
       const view = await viewOnce();
       // Where the switch is off nothing runs, so no plan is read for a binding (null: a menu is STALE, the rest is today's ask).
@@ -5618,7 +5620,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         pickAuthors: Object.freeze(await Promise.all(digOfStart.picks.map(async (pick) => digPickAuthorOf(pick,
           pick.suggestion_id === null || !digOfStart.own ? null : await digSuggestionText(owner.ownerRef, digOfStart.parentRunId, pick.suggestion_id))))) });
       try {
-        start = startHandOverOf({ key: options.startStepKey, ownerRef: owner.ownerRef, ask, binding, view, dig, now: new Date() });
+        startFrom = { key: options.startStepKey, ownerRef: owner.ownerRef, ask, binding, view, dig, now: new Date() };
+        start = startHandOverOf(startFrom);
       } catch (error) {
         if (error instanceof TypedDomainError && START_PATHS_REFUSAL_STATUS.has(error.code)) {
           return refusedWith({ status: askRefusalStatus(error.code), body: { error: error.code, message: error.code } });
@@ -5781,6 +5784,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : oneViewRewrite !== undefined ? { ...withoutAlternative(outcome), alternative: oneViewRewrite } : withoutAlternative(outcome);
     const answer = fitted === null ? null : answerForOutcome(fitted, asker.edgeCountry, extras.readsTypedTexts === true ? typedTexts : []);
     if (answer !== null) return refusedWith(answer);
+    // The check has passed. On somebody else's public page, a pick Start found to be a suggestion that page offers now, by its id and word for
+    // word, is the AIs' and is handed on as theirs, as on the person's own debate; any other stays the person's. The same paths are read once
+    // more with those authors, so a path joined from such picks says the same.
+    if (start !== null && startFrom !== null && startFrom.dig !== null && digOfStart?.own === false && typed !== null) {
+      const { picks } = typed.decision;
+      const { dig } = startFrom;
+      start = startHandOverOf({ ...startFrom, dig: Object.freeze({ ...dig, pickAuthors: Object.freeze(dig.pickAuthors.map((author, at) =>
+        (picks[at]?.asOffered === true ? "AI_SUGGESTION" as const : author))) }) });
+    }
     // V4 start step, Task 36: `submit` gets the hand-over as its fourth argument, and three arguments without one; the ask keeps its
     // whole `question_line`, as the person sent it. Task 56: the carry-on's dig adds its `carryOn` to the server principal.
     const handOver: readonly [] | readonly [AskStartHandOver] = start === null ? []
