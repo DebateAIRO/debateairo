@@ -113,9 +113,10 @@ it("the rule for which calls are checks agrees with what the scripted vendors we
   // Its receipt has no answer that is attacked before it is shown: none of those calls is made.
   expect([seen.asked.filter((call) => call.kind.startsWith("END_GAME")), run.calls.filter((call) => call.call_site_key.startsWith("ENDGAME:"))]).toEqual([[], []]);
   gates.close();
-  // With every company there the rule changes nothing: the same calls by the same AIs as without it.
+  // With every company there the rule changes nothing: the same calls by the same AIs as without it. Which AI reviews a point is left out: the
+  // reviewers' turn starts at the run's own id, so it differs between any two debates.
   const without = await debateOf("kinds", { before: counting(() => false).before });
-  const calls = (one: Run) => one.calls.map((call) => `${call.call_site_key.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gu, "id")} ${String(call.actor_ref)} ${call.outcome}`).sort();
+  const calls = (one: Run) => one.calls.map((call) => `${call.call_site_key.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gu, "id")} ${call.call_site_key.startsWith("JUDGE:review:") ? "a reviewer" : String(call.actor_ref)} ${call.outcome}`).sort();
   expect(calls(run)).toEqual(calls(without));
 }, 900_000);
 
