@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "PDF jest zbyt duży, by wysłać go e-mailem, dlatego ta wiadomość zawiera tylko link do Państwa raportu.",
   "mail.reportReady.noPdf": "Tym razem nie udało nam się utworzyć pliku PDF, dlatego ta wiadomość zawiera tylko link do Państwa raportu.",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "Ten raport został napisany przez modele AI na podstawie argumentów z debaty i może zawierać nieścisłości.",
   "mail.reportReady.notAdvice": "Nie stanowi porady medycznej, psychologicznej, prawnej, finansowej ani żadnej innej porady zawodowej.",
   "mail.reportReady.why": "Otrzymują Państwo tę wiadomość, ponieważ prosząc o raport, zaznaczyli Państwo pole, aby otrzymać go e-mailem.",

@@ -189,8 +189,10 @@ describe("Accounts S8 publication architecture", () => {
     expect(schema).toContain("end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional()");
     // The advice line of a page that serves no end game now: a fixed yes, worked out at each read, never sealed in the snapshot.
     expect(schema).toContain("advice_line: z.literal(true).optional()");
+    // That no AI could check the answer shown: a fixed yes, worked out at each read, never sealed in the snapshot.
+    expect(schema).toContain("answer_unchecked: z.literal(true).optional()");
     expect([...schema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "one_company", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "answer", "story_short", "language", "floor", "map_view", "contributions", "main_answer_update", "author_name_gone", "changed_after_review", "reports", "branches", "reading_level", "calls", "one_company", "other_company_checked", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line", "answer_unchecked"]);
     // Their schemas: every level strict, their keys pinned, nothing owner-only, no run, account, model or amount.
     const digResult = await read("packages/contract/src/dig-result.ts");
     const slice = (from: string, to: string) => digResult.slice(digResult.indexOf(from), digResult.indexOf(to));
@@ -251,8 +253,9 @@ describe("Accounts S8 publication architecture", () => {
     // Whether the answer its page shows now was rewritten by a dig of one company: a yes alone, from the page, last.
     expect(summarySchema).toContain("main_answer_one_company: z.literal(true).optional()");
     expect(summarySchema).toContain("  one_company: z.literal(true).optional()");
+    expect(summarySchema).toContain("answer_unchecked: z.literal(true).optional()");
     expect([...summarySchema.matchAll(/^  ([a-z_]+):/gmu)].map((match) => match[1]))
-      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals", "language", "main_answer_one_company", "one_company"]);
+      .toEqual(["public_ref", "author_pseudonym", "question", "published_at", "models", "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals", "language", "main_answer_one_company", "one_company", "answer_unchecked"]);
     for (const forbidden of [...ownerOnly, "leading_node_id", "basis_incomplete", "floor_reason"]) {
       expect(summarySchema).not.toContain(forbidden);
     }

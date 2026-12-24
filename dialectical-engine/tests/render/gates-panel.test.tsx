@@ -145,6 +145,18 @@ describe("the Gates tab", () => {
     expect(block("nanogpt").textContent).toBe(`NanoGPT${S["staff.gates.noAnswer"]}`);
   });
 
+  it("a stopped gate that tries by itself says so, with its next try, in place of what to check; the count says what comes after four in a row", async () => {
+    await mount(server({ gates: [{ ...REOPENABLE, next_try_at: "2026-12-06T09:16:03+00:00" }] }));
+    const check = block("anthropic").querySelector("[data-gate-check]")?.textContent ?? "";
+    const time = new Intl.DateTimeFormat("en-GB", { minute: "2-digit" }).format(new Date("2026-12-06T09:16:03Z"));
+    expect(check).toMatch(/^The gate tries by itself and opens when the vendor answers\. Next try: .*2026.*\.$/);
+    expect(check).toContain(`:${time}`);
+    expect(check).not.toContain("status page");
+    expect(block("anthropic").querySelector('[data-gate-count="unsent_streak"]')?.textContent)
+      .toBe("5 calls in a row that never reached the vendor (after four in a row the gate holds new calls back and asks the vendor itself)");
+    expect(buttonIn(block("anthropic"), S["staff.gates.reopen.button"]!)).toBeTruthy();
+  });
+
   it("a stopped gate the gate lets the page re-open: the reason, what to check, and the button; the press asks the key for exactly this halt", async () => {
     const api = server(PAGE);
     await mount(api);

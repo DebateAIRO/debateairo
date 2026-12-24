@@ -611,8 +611,9 @@ describe("the runner's wiring (source pins)", () => {
     const open = execute.indexOf("callScheduler.openLane(claimedRunId, settings.callLaneLimits)");
     expect(claim).toBeGreaterThan(0);
     expect(open).toBeGreaterThan(claim);
-    // The outermost finally: it ends the method (then the class), after the story ran inside the try.
-    expect(execute).toMatch(/\} finally \{\s*callLane\?\.close\(\);\s*keepAlive\.stop\(\);\s*releaseRunPassages\(claimedRunId\);\s*\}\s*\}\s*\}\s*$/u);
+    // The outermost finally: it ends the method (then the class), after the story ran inside the try, and the watch for returned
+    // companies ends there with the lane its checks go through.
+    expect(execute).toMatch(/\} finally \{\s*callLane\?\.close\(\);\s*returning\?\.ended\(\);\s*keepAlive\.stop\(\);\s*releaseRunPassages\(claimedRunId\);\s*\}\s*\}\s*\}\s*$/u);
     expect(execute.indexOf("await storyWriter.writeAfterSettle(")).toBeLessThan(execute.lastIndexOf("callLane?.close();"));
     // S20 re-pin — final fix wave S12 (d9d6e73cc): the lane now opens BEFORE the keep-alive starts, so a keep-alive that
     // cannot start closes it in its own catch and rethrows, before the outermost try (whose finally holds the other close)
@@ -655,7 +656,7 @@ describe("the runner's wiring (source pins)", () => {
     expect(code.match(/\bsitOutMaker\(/gu) ?? []).toHaveLength(7);
     expect(code).toContain("const recordFirst = replayedMaker(Object.freeze({ ...configured!,\n          provider: others?.guarded(run.runId, providerRef, leavesWhileTheDebateRuns(configured!.provider, () => keepAlive.assertMayCall())) ?? neverAsked(providerRef) }));");
     expect(code).toContain("const laned = sitOutMaker(Object.freeze({ ...recordFirst, provider: outsideCallAsFailed(recordFirst.provider) }));");
-    expect(code).toContain("const provider = others?.inTurn(providerRef, laned.provider) ?? laned.provider;");
+    expect(code).toContain("const provider = others?.inTurn(run.runId, providerRef, laned.provider) ?? laned.provider;");
     expect(code).toContain("checkersHeld.set(providerRef, made);");
     expect(code.split("members: [...configuredByProviderRef.values()].map((maker) => ({ provider: sitOutMaker(maker).provider,")).toHaveLength(3);
     expect(code).toContain("const wrapped = pathsMapOnly.get(aiRef) ?? sitOutMaker(configured);\n          pathsMapOnly.set(aiRef, wrapped);");

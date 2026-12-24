@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "PDF가 너무 커서 이메일로 보낼 수 없어, 이 이메일에는 보고서 링크만 담겨 있습니다.",
   "mail.reportReady.noPdf": "이번에는 PDF를 만들지 못해, 이 이메일에는 보고서 링크만 담겨 있습니다.",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "이 보고서는 AI 모델이 토론의 주장을 바탕으로 작성한 것으로, 정확하지 않을 수 있습니다.",
   "mail.reportReady.notAdvice": "이 보고서는 의료, 심리, 법률 또는 금융 조언이 아니며, 그 밖의 어떤 전문적 조언도 아닙니다.",
   "mail.reportReady.why": "보고서를 요청하실 때 이메일로 받기 상자에 체크하셨기 때문에 이 이메일을 받으셨습니다.",

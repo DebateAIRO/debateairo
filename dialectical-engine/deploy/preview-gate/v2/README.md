@@ -143,6 +143,11 @@ The gate's own code is not here. It is `packages/providers/ops/preview_budget_au
   marker from an older watcher has neither: the watcher then counts its first run as the first
   email, so the first reminder comes an hour later, never several at once. The Google gate has
   no reminder.
+- **A gate that tries by itself.** While a gate that could not reach its company still tries by itself (`trial` in
+  `status`), its halt email and its reminder say so and that nothing has to be done, and one more email says when it
+  opened by itself. Such halt emails go out at most once an hour for each gate: a halt inside that hour is announced when
+  the hour is over, if the gate is still halted. When the gate stops trying (its window ended, its GO changed, its service
+  is down), the ordinary halt email follows once.
 - **One warning a day for many unbilled refusals (owner ruling 2026-10-12: alert, never halt).**
   The same watcher reads `today_unbilled_releases` from `status` (calls the vendor refused
   without billing them: busy or rejected). When it reaches `--unbilled-alert-at` (default 100,
@@ -153,8 +158,7 @@ The gate's own code is not here. It is `packages/providers/ops/preview_budget_au
 - **A warning for answers that could not be handed over.** When an answer was paid for and
   recorded, but the call that asked for it was gone (for example the API or the runner
   restarted while the call was out), the gate stays on. The watcher reads `today_undelivered`
-  from `status` and sends one email each time that count goes up on the gate's Bucharest day,
-  as it does for calls booked at their set-aside amount. The day and count are recorded first in
+  from `status` and sends one email each time that count goes up on the gate's Bucharest day. The day and count are recorded first in
   `announced-undelivered.json`, next to the `--state` file. A gate whose `status` has no such
   count is skipped quietly. The Google gate has none.
 - **An email each time the website re-opens a gate.** The Owner can re-open some halts from the

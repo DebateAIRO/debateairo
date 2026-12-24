@@ -684,6 +684,14 @@ export function trustOfPoint(point: TrustRulePoint, where: Readonly<{ free: bool
   return { trust: "SURE_FOR_CASE", basis: "LOOKED_UP_AND_AGREED" };
 }
 
+/**
+ * What AIs of another company checked in a debate one company's AIs wrote, once one could be reached again and took over the checks still
+ * to come. ANSWER: the main answer as it was served, whatever else; SOME: something else of it (a point, a path's answer, the story),
+ * while the answer's own check is not made yet or was made by the writers' own company. Read from the recorded checks at each read.
+ */
+export const OtherCompanyCheckedSchema = z.enum(["SOME", "ANSWER"]);
+export type OtherCompanyChecked = z.infer<typeof OtherCompanyCheckedSchema>;
+
 /** A debate ran on Free when its web part has a path NOT_ON_PLAN (Free never searches): its points are never "Sure". */
 export function webRanOnFree(web: Readonly<{ paths: readonly Readonly<{ search: Readonly<{ status: string }> }>[] }> | null | undefined): boolean {
   return (web?.paths ?? []).some((path) => path.search.status === "NOT_ON_PLAN");
@@ -859,7 +867,12 @@ function finishedRewrite<S extends "READY" | "READY_WITH_RESERVATION">(state: S)
      * Migration 0260: the rewrite was served with no check, because the second AI that checks it could never be asked (our own size line kept
      * the call from being sent): the page says "A second AI could not check this answer." Absent: checked, or a server older than it.
      */
-    not_checked: z.literal(true).optional()
+    not_checked: z.literal(true).optional(),
+    /**
+     * The dig that rewrote it ran on the AIs of one company (its own receipt's `one_company` member, read at each read), so nothing calls what
+     * it found confirmed. Last and optional: absent on every other rewrite, and from a server older than it.
+     */
+    one_company: z.literal(true).optional()
   }).strict();
 }
 
@@ -1411,6 +1424,11 @@ export const MainAnswerVersionSchema = z.object({
    */
   one_company: z.literal(true).optional(),
   /**
+   * Beside `one_company`: an AI of another company, reachable again when this version was written, checked it (the last answered check of
+   * it, read at each read). Absent: the writers' own company checked it, or a server older than it.
+   */
+  other_company_checked: z.literal(true).optional(),
+  /**
    * Whose dig this version was written after, to the debate's own reader: their own, or a visitor's on its public page. Read at each read,
    * never stored. Last and optional: absent when it cannot be told (the digger's account is gone, or the read failed), and then nobody is named.
    */
@@ -1913,7 +1931,9 @@ export const PublicMainAnswerSchema = z.object({
    * This version was written and checked by the AIs of one company: the dig whose change made it ran on one company (its own receipt's
    * `one_company` member, kept with its copy). Last and optional: absent on every other version, and on a page read before it.
    */
-  one_company: z.literal(true).optional()
+  one_company: z.literal(true).optional(),
+  /** Beside `one_company`: an AI of another company, reachable again when this version was written, checked it (kept with its copy). */
+  other_company_checked: z.literal(true).optional()
 }).strict();
 export type PublicMainAnswer = z.infer<typeof PublicMainAnswerSchema>;
 

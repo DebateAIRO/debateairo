@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readRunReceiptOneCompany } from "./web-researched.js";
+import { versionsCheckedElsewhere } from "./one-company-tree.js";
 import {
   DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicBranches, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
@@ -91,10 +92,10 @@ export type PublicPathCopy = Readonly<{
 /**
  * A main-answer version as the page keeps it; `moved`, what moved in the answer because of the dig (absent on one written before). Its end
  * game is no member: it is kept beside the copy, in a piece of its own (0281).
- * `one_company`, the dig that wrote it ran on one company (as on a path's copy).
+ * `one_company`, the dig that wrote it ran on one company (as on a path's copy); `other_company_checked`, beside it: another company's AI checked it.
  */
 export type PublicAnswerCopy = Readonly<{ v: 1; segments: readonly string[]; written_at: string; counts_ref?: StoredPageCounts; first_searches?: number; moved?: string;
-  one_company?: true }>;
+  one_company?: true; other_company_checked?: true }>;
 
 /** 0250: a copy's marks of the texts its owner's version changed, each kept only when it reads as the contract's. */
 function editedOfCopy(value: Readonly<Record<string, unknown>>): Readonly<{ edited?: readonly PublicDigTextEdit[] }> {
@@ -178,8 +179,8 @@ const AUTHOR_GONE = "a contributor";
  * Nor its end game, what its paths settled for it, or the advice line: the release before parses this copy strictly, so they go in rows of
  * their own beside it (migration 0281) and the page merges them in (`mergedPublicPage`'s `pieces`).
  */
-export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone" | "end_game" | "advice_line"> {
-  const { author_pseudonym: _name, author_name_gone: _gone, end_game: _endGame, advice_line: _advice, ...stored } = debate;
+export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone" | "end_game" | "advice_line" | "answer_unchecked"> {
+  const { author_pseudonym: _name, author_name_gone: _gone, end_game: _endGame, advice_line: _advice, answer_unchecked: _unchecked, ...stored } = debate;
   return stored.branches === undefined ? stored : { ...stored, branches: branchesSettledBy(stored.branches, () => undefined) };
 }
 /** The page's paths, each with what `settledOf` says it settled, last; none where it says nothing. */
@@ -275,6 +276,12 @@ const sameTexts = (a: readonly string[], b: readonly string[]): boolean => a.len
 const stringsIn = (value: unknown): readonly string[] => typeof value === "string" ? [value]
   : typeof value === "object" && value !== null ? Object.values(value).flatMap(stringsIn) : [];
 
+/** The stored structure of the text the page shows, only when its two plain texts are the texts that were written; null otherwise. */
+function structureOfText(piece: unknown, shown: ShownAnswer): EndGame | null {
+  const parsed = PublicEndGamePieceSchema.safeParse(piece);
+  return parsed.success && sameTexts(endGamePlainTexts(parsed.data.end_game), shown.written) ? parsed.data.end_game : null;
+}
+
 /**
  * The structure of the answer the page shows, as the page may serve it. A version's structure is served only under its own text: its two
  * plain texts are the texts that were written, else it is none.
@@ -289,17 +296,18 @@ const stringsIn = (value: unknown): readonly string[] => typeof value === "strin
  *    public dig, so a removal alone leaves its structure.
  * What decides is that the change was made, never a comparison of words: the clean-up after six months puts the corrected words in the stored
  * copy (0151), while each place's newest correction and the review's log stay for good. Where the shown answer itself was corrected, its two
- * texts as corrected are served, cut into their lines, with the harm mark.
+ * texts as corrected are served, cut into their lines, with the harm mark and the one of an answer no AI could check.
  * Older than the end game, and as they were: staff's page does not show each path's `outcome.text.line` and `.summary`, its
  * `outcome.what_changed[]`, `story_short.confidence`, or the short codes (`NOT_TEXT` above), and a visitor still reads them.
  */
 function servedEndGameOf(piece: unknown, shown: ShownAnswer, plainOnly: boolean): EndGame | CorrectedEndGame | null {
-  const parsed = PublicEndGamePieceSchema.safeParse(piece);
-  if (!parsed.success || !sameTexts(endGamePlainTexts(parsed.data.end_game), shown.written)) return null;
-  if (!plainOnly) return parsed.data.end_game;
+  const endGame = structureOfText(piece, shown);
+  if (endGame === null) return null;
+  if (!plainOnly) return endGame;
   if (!shown.corrected) return null;
   const [answer, details] = shown.served.map((text) => text.split(/\n{2,}/u).map((line) => line.trim()).filter((line) => line !== ""));
-  const served = CorrectedEndGameSchema.safeParse({ harm: parsed.data.end_game.harm, corrected: { answer, details } });
+  const served = CorrectedEndGameSchema.safeParse({ harm: endGame.harm, corrected: { answer, details },
+    ...(endGame.unchecked === true ? { unchecked: true as const } : {}) });
   return served.success ? served.data : null;
 }
 
@@ -390,7 +398,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
       const moved = movedOf(opened);
       const parsed = PublicDebateSchema.shape.main_answer_update.safeParse({ updated_at: new Date(update.recorded_at).toISOString(),
         segments: Array.isArray(opened.segments) ? opened.segments.map((text) => ({ text })) : [], ...(moved === undefined ? {} : { moved }),
-        ...(opened.one_company === true ? { one_company: true } : {}) });
+        ...(opened.one_company === true ? { one_company: true } : {}),
+        ...(opened.one_company === true && opened.other_company_checked === true ? { other_company_checked: true } : {}) });
       if (parsed.success && parsed.data !== undefined) {
         main = parsed.data;
         const segmentsOf = (value: unknown): readonly string[] => isRecord(value) && Array.isArray(value.segments) ? value.segments.map(String) : [];
@@ -450,6 +459,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const plainOnly = opened.length > 0 || (input.overlay?.changed === true && shownAnswer.piece !== "first");
   const endGame = servedEndGameOf(pieceOfVersion(shownAnswer.piece), shownAnswer, plainOnly);
   const advice = PublicAdvicePieceSchema.safeParse(input.pieces?.get("advice"));
+  // No AI could check the text shown: said also where its end game may not be served (a correction elsewhere on the page checks nothing).
+  const unchecked = structureOfText(pieceOfVersion(shownAnswer.piece), shownAnswer)?.unchecked === true;
   const answerMembers = endGame !== null ? { end_game: endGame }
     : (advice.success ? advice.data.harm === 1 : input.hadEndGame === true) ? { advice_line: true as const } : {};
   // What each path settled, which staff's page does not show either: none where the page serves its plain texts alone (`plainOnly`), and none
@@ -484,7 +495,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const reportAsked = newestReport === null ? Number.NaN : Date.parse(newestReport.requested_at);
   const reportOlder = shownAt.some((at) => at > reportAsked);
   const results = publicDigResultsOf(snapshot, contributions);
-  const { end_game: _snapshotEndGame, advice_line: _snapshotAdvice, ...shown } = snapshot;
+  const { end_game: _snapshotEndGame, advice_line: _snapshotAdvice, answer_unchecked: _snapshotUnchecked, ...shown } = snapshot;
   const debate = PublicDebateSchema.parse({ ...shown,
     ...(input.overlay?.changed === true ? { changed_after_review: true } : {}),
     ...results,
@@ -496,7 +507,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     ...(calls === undefined ? {} : { calls }),
     ...(reportOlder ? { report_older: true } : {}),
     ...(branches === undefined ? {} : { branches }),
-    ...answerMembers });
+    ...answerMembers,
+    ...(unchecked ? { answer_unchecked: true as const } : {}) });
   return { severalCompanyDigShown, debate, ...(input.forDig === undefined ? {} : { endGameBase: endGameBaseOf(debate, { shown: shownAnswer, piece: pieceOfVersion(shownAnswer.piece),
     advice: advice.success ? advice.data.harm === 1 : null, changed: opened.length > 0 || input.overlay?.changed === true,
     hadEndGame: advice.success || firstPiece.success || input.forDig.hadEndGame }) }) };
@@ -1604,9 +1616,13 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       }
       // Whether the dig this copy comes from ran on one company, from its own receipt, kept with the copy: the page's later-dig rule
       // reads it (a first debate's one-company notes drop once a several-company dig is on it). A read that fails waits for the next pass.
+      // Beside it, for a main-answer version, whether another company's AI checked it.
       let oneCompany: boolean;
+      let checkedElsewhere = false;
       try {
         oneCompany = await readRunReceiptOneCompany(deps.pool, owed.dig_run_id);
+        checkedElsewhere = oneCompany && owed.kind === "MAIN_ANSWER"
+          && (await versionsCheckedElsewhere(deps.pool, [{ update_id: owed.source_id, trigger_run_id: owed.dig_run_id }])).size > 0;
       } catch (error) {
         log("PUBLIC_PAGE_ONE_COMPANY_UNREAD", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
         continue;
@@ -1626,7 +1642,8 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       // the next pass; past the give-up the version goes without it.
       if (piece !== null && !await pieceKept(deps, owed, piece, log) && !tooOld(owed.recorded_at, giveUp)) continue;
       const counted = counts === null ? content : { ...content, ...pageCountsCopyOf(counts) };
-      const copy = { ...counted, ...(oneCompany ? { one_company: true as const } : {}), ...(cards !== null && cards > 1 ? { joined_count: cards } : {}) };
+      const copy = { ...counted, ...(oneCompany ? { one_company: true as const, ...(checkedElsewhere ? { other_company_checked: true as const } : {}) } : {}),
+        ...(cards !== null && cards > 1 ? { joined_count: cards } : {}) };
       const sealed = await deps.withPublicationKey(owed.publication_ref, (cipher) => cipher.encrypt(copy));
       if (sealed === null) continue;
       const stored = await deps.contributions.recordPageUpdate({ updateId: owed.source_id, publicationRef: owed.publication_ref, kind: owed.kind, positionRef: owed.position_ref, digRunId: owed.dig_run_id, content: sealed });

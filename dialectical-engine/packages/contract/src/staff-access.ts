@@ -913,7 +913,9 @@ export const GateStateSchema = z.object({
     /** The page's re-opens, newest first, at most 10. */
     reopens: z.array(z.object({ at: GateInstantSchema, reason: GateHaltReasonSchema }).strict()).max(10),
     /** The command root runs on the server to open the gate again. */
-    server_command: z.string().min(1).max(2048)
+    server_command: z.string().min(1).max(2048),
+    /** When a halted gate next tries its vendor by itself; absent when it does not try, or is too old to say. */
+    next_try_at: GateInstantSchema.optional()
 }).strict();
 export type GateState = z.infer<typeof GateStateSchema>;
 /** One gate the site has a socket for that did not answer in time, or answered something else. */

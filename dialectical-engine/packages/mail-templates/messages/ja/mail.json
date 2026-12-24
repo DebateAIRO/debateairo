@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "PDF のサイズがメールで送るには大きすぎるため、このメールにはレポートへのリンクのみを記載しています。",
   "mail.reportReady.noPdf": "今回は PDF を作成できなかったため、このメールにはレポートへのリンクのみを記載しています。",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "このレポートは、AI モデルがディベートでの議論をもとに作成したもので、不正確な場合があります。",
   "mail.reportReady.notAdvice": "医療、心理、法律、金融に関する助言ではなく、その他の専門的な助言でもありません。",
   "mail.reportReady.why": "このメールは、レポートを依頼した際に、メールで受け取るためのチェックボックスにチェックを入れたためお送りしています。",

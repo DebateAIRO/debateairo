@@ -2,6 +2,7 @@ import { STORY_NOT_CHECKED_RESERVATION, type Answer, type AnswerStory } from "@d
 import { reportSupportedForLocale } from "../report/reportLanguage.js";
 import type { LiveVerdictState } from "../types.js";
 import type { ResolvedFloor } from "./floorAnswer.js";
+import { labelOfAnswer } from "../v4/trust.js";
 import { liveVerdictState } from "./labels.js";
 import { countStoryPositions, type StoryFateValue, type StoryLabel } from "./storyWords.js";
 
@@ -93,7 +94,7 @@ export function toStoryView(
   // carries the same label (fix round 1). Only a components-only answer can
   // have a floor; the answer's own label always wins.
   const storyLabel = answer.terminal === "COMPONENTS_ONLY" ? story?.verdict_basis?.label ?? null : null;
-  const verdict = answer.verdict_state ?? floor?.label ?? storyLabel;
+  const verdict = labelOfAnswer(answer, answer.verdict_state ?? floor?.label ?? storyLabel);
   const label = {
     label: verdict,
     verdictState: verdict === null ? null : liveVerdictState(verdict)
@@ -125,7 +126,8 @@ export function toStoryView(
   return {
     status,
     ...label,
-    confidence: body.short.confidence,
+    // An answer no AI could check says nothing of how sure it is.
+    confidence: answer.end_game?.unchecked === true ? null : body.short.confidence,
     headline: body.short.headline,
     summary: body.short.summary,
     paths,

@@ -11,6 +11,7 @@ import {
   type DigBriefRequest,
   type DigLinks,
   type DigSuggestion,
+  type OtherCompanyChecked,
   type OwnerPublicChanges,
   type RunProjection,
   type RunTotals
@@ -117,7 +118,7 @@ import {
   buildV4Map, buildV4PendingMap, buildV4RunMap, composedText, rewriteByDig, rewriteWaiting, uniqueOpenQuestions, v4FailedWritingPaths
 } from "@/lib/v4/mapModel";
 import { updatedByOwnersDig, v4EndGameOf } from "@/lib/v4/endGameModel";
-import { wordsOfMap } from "@/lib/v4/trust";
+import { sameCompanyAnswer, wordsOfMap } from "@/lib/v4/trust";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLines, typicalShareLine, type MoneyLine, type RunShareRead } from "@/lib/v4/money";
 import { cardDigsOf, severalFit } from "@/lib/v4/severalDigs";
@@ -176,11 +177,14 @@ import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { useDigProgress } from "@/lib/v4/useDigProgress";
 import { useDigsBelow, type DigsBelowReads } from "@/lib/v4/useDigsBelow";
 import { useRunCallsFollow } from "@/lib/v4/runCalls";
-import { companyLineKey, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
+import { answerStateOf, companyLineKey, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
 import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
 import { useLeaveLinkGuard, useTypedWords } from "@/lib/v4/useLeaveGuard";
-import { useWordsKept } from "@/lib/v4/wordsInBoxes";
+import type { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
+import { V4OwnDebateSession } from "@/components/v4/V4OwnDebateSession";
+import { useFieldWrittenIn, V4PageChangedLine } from "@/components/v4/V4PageChangedLine";
+import { useOwnDebateNews } from "@/lib/v4/useOwnDebateNews";
 import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4PublicFlag";
 import { usePicksUndo } from "@/lib/v4/usePicksUndo";
 import { useAddressPicks, useQuestionAddress } from "@/lib/v4/useQuestionAddress";
@@ -388,7 +392,12 @@ export function V4DebateClient(props: V4DebateClientProps) {
     >
       {() => (
         // Keyed by id: moving between two debates (a dig's back link) starts fresh, never with the last one's state.
-        <V4Debate key={props.id} {...props} publicCatalog={props.publicCatalog ?? publicEnglish} handOff={handOff} />
+        <V4OwnDebateSession key={props.id} catalog={props.catalog}>
+          {({ afresh, wordsKept }) => (
+            <V4Debate {...props} publicCatalog={props.publicCatalog ?? publicEnglish} handOff={afresh ? null : handOff}
+              wordsKept={wordsKept} {...(afresh ? { initialLoad: null, initialTotals: null } : {})} />
+          )}
+        </V4OwnDebateSession>
       )}
     </AuthGate>
   );
@@ -521,8 +530,9 @@ function V4Debate({
   initialTotals = null,
   leavePage = replacePage,
   privateCopyOn = false,
-  goTo = goToPage
-}: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null }>) {
+  goTo = goToPage,
+  wordsKept
+}: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null; wordsKept: ReturnType<typeof useWordsKept> }>) {
   const layout = useLayout(phoneFirst ? "phone" : "desktop");
   const [digMode, setDigMode] = useState<DigMode>("quick");
 
@@ -594,11 +604,14 @@ function V4Debate({
 
   const servedLoad = load?.kind === "SERVED" ? load : null;
   // The fact as read again since the debate was served (a dig landed while the page was open: lib/v4/oneCompanyFollow.ts).
-  const [followedOneCompany, setFollowedOneCompany] = useState<Readonly<{ runId: string; oneCompany: boolean }> | null>(null);
+  const [followedOneCompany, setFollowedOneCompany] = useState<Readonly<{ runId: string; oneCompany: boolean; otherChecked?: OtherCompanyChecked | undefined }> | null>(null);
   // Only AIs from one company take part in this debate (its run read's `one_company`, a fact of its tree): its head and its answer say so.
   const oneCompany = load?.kind === "RUN" ? load.run.one_company === true
     : servedLoad !== null && (followedOneCompany !== null && followedOneCompany.runId === servedLoad.runId
       ? followedOneCompany.oneCompany : servedLoad.oneCompany === true);
+  // What AIs of another company checked in it, from the same read as the fact (`other_company_checked`).
+  const otherChecked = load?.kind === "RUN" ? load.run.other_company_checked
+    : followedOneCompany !== null && followedOneCompany.runId === servedLoad?.runId ? followedOneCompany.otherChecked : servedLoad?.otherChecked;
   // W4-6: the answer as read again since (paths a dig rewrote), when it is still this debate's.
   const [freshAnswer, setFreshAnswer] = useState<Answer | null>(null);
   const served = useMemo(() => (servedLoad === null ? null
@@ -716,7 +729,6 @@ function V4Debate({
   // The server said this debate is hidden or no longer public (`round`: the times it was made public here by then): nothing of its page is
   // shown until a newer read finds it, or it is made public again.
   const [publicGone, setPublicGone] = useState<Readonly<{ runId: string; round: number }> | null>(null);
-  const wordsKept = useWordsKept();
   // TIME-6/FIT-5: once the page stops waiting, the map says the summary is unavailable, not "still being written".
   // The map as the answer gives it; the page draws and reads `map` below, once its digs' own reads say which AIs wrote them.
   const servedMap = useMemo<V4Map | null>(
@@ -1196,11 +1208,12 @@ function V4Debate({
   useRunCallsFollow(servedRunId, callsSettledKey);
   // A dig finishing (here or below), or its change reaching the main answer (a newer version in the answer the page reads again), can end
   // the debate being one company's (a dig of several companies served: its notes drop), so the debate's fact is read again at those
-  // moments, once the page knows its digs' states.
+  // moments, once the page knows its digs' states. In a debate of one company also once its story landed: an AI of another company that came
+  // back late may have checked that alone.
   const doneKey = `${digs.filter((dig) => dig.state === "DONE").map((dig) => dig.link.childRunId).join(",")}|${below.busy ? "moving" : "still"}`
-    + `|${String(served?.answer.main_answer?.current?.version ?? 0)}`;
+    + `|${String(served?.answer.main_answer?.current?.version ?? 0)}${servedLoad?.oneCompany === true && !storyPending ? "|told" : ""}`;
   useOneCompanyFollow(servedRunId, digsSettled ? doneKey : null,
-    useCallback((runId: string, value: boolean) => setFollowedOneCompany({ runId, oneCompany: value }), []));
+    useCallback((runId: string, value: boolean, checked?: OtherCompanyChecked) => setFollowedOneCompany({ runId, oneCompany: value, otherChecked: checked }), []));
 
   // One loop per debate, one round of reads in flight; a new link "kicks" it instead of starting a second loop.
   const digLoop = useRef<Readonly<{ kick: () => void; seenKey: () => string }> | null>(null);
@@ -1547,6 +1560,27 @@ function V4Debate({
     }
   });
   useEffect(() => { readMapAgainRef.current = readMapAgain; });
+  // What happens to this debate elsewhere (another tab, another device, a dig that lands) shows by itself.
+  const { showNow } = useOwnDebateNews({
+    runId: loadProblem === "NOT_FOUND" || deletedHere !== null || removedByCheck !== null ? null : runId,
+    answer: served?.answer ?? null,
+    draw: setFreshAnswer,
+    // A debate that runs is watched by the reads above; one that had stopped may have been continued elsewhere.
+    readRun: () => { if (load === null || runRead?.state === "FAILED") setLoadAttempt((count) => count + 1); },
+    readDigs: () => {
+      digLoop.current?.kick();
+      return Promise.all([indexLoop.current?.read(), recordsLoop.current?.read()]);
+    },
+    readStage: () => setStageRound((round) => round + 1),
+    publicChanges,
+    readPublic: publicRef === null ? null : readMapAgain,
+    gone: () => setLoadProblem("NOT_FOUND"),
+    typed: () => [...new Set([...typed.all(), ...draftRef.current.picks.flatMap((pick) => (pick.kind === "OWN_VIEW" || (pick.kind === "SUGGESTION" && isEdited(pick)) ? [pick.text] : []))])],
+    wordsLost: wordsKept.keep
+  }, startedServed !== null);
+  // None of a debate that is not there any more stays, wherever the page learned it.
+  if (loadProblem === "NOT_FOUND" && load !== null && deletedHere === null) setLoad(null);
+  const fieldWrittenIn = useFieldWrittenIn();
   // The person's own report hid the debate: what its page added leaves the map as after such a refusal, and the answer is said here.
   const [reportHid, setReportHid] = useState<string | null>(null);
   const onReportHidIt = useCallback((): void => {
@@ -2457,6 +2491,7 @@ function V4Debate({
           {/* journey-f18 / read-f25: the waiting and paused screens are on the map's step of the four (a running one draws them in
               its head, below). */}
           {firstRun !== null && !runningFirst ? <V4Steps current="map" shape="line" catalog={catalog} /> : null}
+          {load === null ? <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={catalog} /> : null}
           {load === null || load.kind !== "RUN" ? (
             <StatusScreen
               problem={loadProblem}
@@ -2499,7 +2534,7 @@ function V4Debate({
                 {/* A question about to go public says so from the start, as the head says it once the map is drawn. */}
                 <V4PublicMark stage={publicStage} catalog={catalog} />
                 {/* Only AIs from one company are taking part: said from the start, as the head says it once the map is drawn. */}
-                {load.run.one_company === true ? <V4OneCompanyLine when="RUNNING" catalog={catalog} /> : null}
+                {load.run.one_company === true ? <V4OneCompanyLine when="RUNNING" otherChecked={otherChecked} catalog={catalog} /> : null}
                 {deleteLine}
               </header>
               <section className="mp-map mp-run" aria-label={t(catalog, "v4.debate.mapRegion")}>
@@ -2690,6 +2725,7 @@ function V4Debate({
         locale={locale}
         folded={answerFolded}
         updatedAfterDig={updatedByOwnersDig(served?.answer.main_answer?.current)}
+        sameCompanyOnly={sameCompanyAnswer(view, oneCompany, otherChecked, served?.answer.main_answer?.current)}
         howSure={(
           <>
             <div className="m4AnswerSure">
@@ -2705,14 +2741,15 @@ function V4Debate({
               {...(view.oneCompany === true ? { only: wordsOfMap(view) } : {})}
             />
             {oneCompany || view.answerOneCompany === true
-              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, companyLineKey("ONE", "ANSWER")!)}</p> : null}
+              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog,
+                companyLineKey(answerStateOf(served?.answer.main_answer?.current, otherChecked), "ANSWER")!)}</p> : null}
           </>
         )}
       />
       {/* A phone away from the question's own screen keeps the card's title alone. */}
       {answerFolded ? null : (
         <>
-          <V4EndGameDetails game={endGame} catalog={catalog} />
+          <V4EndGameDetails game={endGame} catalog={catalog} sameCompanyOnly={sameCompanyAnswer(view, oneCompany, otherChecked, served?.answer.main_answer?.current)} />
           <V4AnswerHistory map={view} mainAnswer={served?.answer.main_answer} answeredAt={served?.answer.as_of ?? null}
             firstText={served === null ? null : composedText(served.answer)} lang={endGame.lang} catalog={catalog} locale={locale}>
             {shareLine}
@@ -2748,6 +2785,7 @@ function V4Debate({
       // report waits for digs or is written: digging rests then).
       canDigNow={canDig && startsWait === null && !report.digsRest}
       oneCompany={oneCompany}
+      otherChecked={otherChecked}
       // A question that asked for a thing on a subject that could harm, answered in plain text: the warning line above its paragraphs.
       adviceLine={served?.answer.advice_line === true}
       folded={answerFolded}
@@ -2963,11 +3001,12 @@ function V4Debate({
               byline={byline}
               {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
-              {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const } : {})}
+              {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const, otherChecked } : {})}
+              answerUnchecked={view.answerUnchecked === true}
               owner={<V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
                 makePublic={canMakePublic && servedRunId !== null ? (
                   <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
-                    holdRoom={served === null || !ranOnFree(served.answer)}
+                    holdRoom={served === null || !ranOnFree(served.answer)} round={stageRound}
                     onPublished={(visibility, because) => {
                       if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
                         setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1, because }));
@@ -3195,7 +3234,7 @@ function V4Debate({
         <V4BottomStack
           phone={layout === "phone"}
           // journey-f17 / wait-f4 (the ready-digs track): the ready note sits with the Undo notes, above the pinned bar.
-          notes={<>{ready.note}{digNotes}{picksClearedNote}</>}
+          notes={<>{showNow === null ? null : <V4PageChangedLine showNow={showNow} field={fieldWrittenIn} catalog={catalog} />}{ready.note}{digNotes}{picksClearedNote}</>}
           // dig-f18: the tour's pinned "Next change › · Done" sits right above the phone's bar.
           pinned={ready.phoneTourBar}
           // dig-f4: the tray is docked in the panel column on a computer; a phone's "Your picks ▸" opens the Map sheet.

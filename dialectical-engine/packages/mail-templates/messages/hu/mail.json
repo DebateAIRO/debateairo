@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "A PDF túl nagy ahhoz, hogy e-mailben elküldjük, ezért ez az e-mail csak a jelentésére mutató hivatkozást tartalmazza.",
   "mail.reportReady.noPdf": "Ezúttal nem tudtuk elkészíteni a PDF-et, ezért ez az e-mail csak a jelentésére mutató hivatkozást tartalmazza.",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "Ezt a jelentést MI-modellek írták a vita érvei alapján, és pontatlanságokat tartalmazhat.",
   "mail.reportReady.notAdvice": "Nem minősül orvosi, pszichológiai, jogi, pénzügyi vagy más szakmai tanácsadásnak.",
   "mail.reportReady.why": "Azért kapja ezt az e-mailt, mert a jelentés kérésekor bejelölte, hogy e-mailben szeretné megkapni.",

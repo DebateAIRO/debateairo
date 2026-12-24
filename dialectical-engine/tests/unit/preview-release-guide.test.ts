@@ -2094,13 +2094,20 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     const rows = amazon.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When') && !line.startsWith('|---') && !line.startsWith('| Gate')
       && !['| DeepInfra', '| Anthropic', '| Perplexity', '| NanoGPT', '| OpenAI'].some(gate => line.startsWith(gate)));
     expect(rows.map(row => row.split('|')[1]!.trim())).toEqual([
-      'before SB2, on the Mac', 'after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file', 'SB4',
+      'before SB2, on the Mac', 'right before piece 1, when A2 lists `alert.mjs` among the lifecycle files', 'after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file', 'SB4',
       'right after the env files (SB5; on the drained path, DR1)', 'right before the owner\'s yes (SB6; on the drained path, the yes before DR2)',
       'once the old release is retired (right after DR6 on the drained path; SB14\'s receipt side by side), on the owner\'s yes, once'
     ]);
-    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate)',
+    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'ALERTLIVE', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate)',
       'GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section, and LINELOOK, at the end)', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
     expect(named('GATES4').join('\n')).not.toContain('InaccessiblePaths');
+    // The e-mail texts are in place before a gate's new watcher can send its first e-mail: before piece 1, in both guides.
+    const mailsFirst = ['**ALERTLIVE first, right before piece 1, when A2 lists `alert.mjs` among the lifecycle files', 'start piece 1 only after `ALERTLIVE_DONE`', '**Piece 1, before SB3'];
+    for (const text of mailsFirst) expect(flat, text).toContain(text);
+    expect(mailsFirst.map(text => flat.indexOf(text))).toEqual(mailsFirst.map(text => flat.indexOf(text)).sort((one, other) => one - other));
+    const runbookPiece1 = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ').split('**3. Piece 1: the gates\' new code**')[1]!;
+    expect(runbookPiece1).toContain('When A2 lists `alert.mjs` among the lifecycle files, run ALERTLIVE before anything else of this step');
+    expect(runbookPiece1.indexOf('run ALERTLIVE before anything else')).toBeLessThan(runbookPiece1.indexOf('Then run GATESTAND'));
     for (const text of ['**Removed.** From the release that carries this change on, the app has no route to Amazon Bedrock',
       'the new API and runner refuse to start while their files name the socket or the address',
       'The old release\'s files stay as they are: the running code still needs Luna\'s Amazon address while its register version lists it, and refuses to start without it (`PROVIDER_DISCOVERY_TARGET_SET_MISMATCH`)',
@@ -5375,7 +5382,8 @@ describe('the OpenAI gate in place of NanoGPT: its upload section and the owner\
       const stubs = ['install() { cp "${@: -2:1}" "${@: -1}"; }'];
       const out = step(dir, named('ALERTLIVE'), stubs);
       expect(out.at(-1), out.join('\n')).toBe('ALERTLIVE_DONE');
-      for (const notice of ['openai-halted-provider_key_refused', 'openai-unbilled-1_2026_12_16', 'openai-addresses-mismatch', 'nanogpt-halted-provider_no_credit', 'gate-halted-provider_unreachable', 'anthropic-booked-1_2026_12_16'])
+      for (const notice of ['openai-halted-provider_key_refused', 'openai-unbilled-1_2026_12_16', 'openai-addresses-mismatch', 'nanogpt-halted-provider_no_credit', 'gate-halted-provider_unreachable', 'anthropic-booked-1_2026_12_16',
+        'gate-halted-provider_unreachable_retrying', 'gate-selfopened-2026_12_16_0114', 'gate-booked-11of12_2026_12_16'])
         expect(out, notice).toContain(`${notice}: taken`);
       expect(readFileSync(liveAlert, 'utf8')).toBe(readFileSync(join(ROOT, 'deploy/preview-lifecycle/v1/alert.mjs'), 'utf8'));
       const kept = readdirSync(join(live, 'preview-lifecycle', 'v1')).filter(name => name.startsWith('alert.mjs.before-openai-'));

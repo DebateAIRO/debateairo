@@ -60,7 +60,7 @@ export function canonicalGateReopenBinding(gate: contract.GateName, haltedAt: st
 
 /**
  * One port per gate the gate settings name a socket for, in the tab's order. Off the preview there are none. `details`: each state is asked
- * with what the gate says of its own calls.
+ * with what the gate says of its own calls, its own trial calls among them, which the tab shows.
  */
 export function gateStatePortsOf(settings: PreviewGateSettings, asks: Readonly<{ details?: boolean }> = {}): Readonly<Partial<Record<contract.GateName, PreviewGateStatePort>>> {
   const ports: Partial<Record<contract.GateName, PreviewGateStatePort>> = {};
@@ -84,7 +84,8 @@ export function gateRowOf(gate: contract.GateName, state: PreviewGateState): con
     reopen: { offered: state.reopen.offered, allowed_now: state.reopen.allowedNow, refusal: state.reopen.refusal, used_today: state.reopen.usedToday,
       day_limit: state.reopen.dayLimit },
     reopens: state.reopens.map((reopened) => ({ at: reopened.at, reason: reopened.reason })),
-    server_command: state.serverCommand
+    server_command: state.serverCommand,
+    ...(state.trials?.waiting === true && state.trials.nextAt !== null ? { next_try_at: state.trials.nextAt } : {})
   };
 }
 

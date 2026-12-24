@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "קובץ ה-PDF גדול מכדי לשלוח אותו בדוא״ל, ולכן הודעה זו כוללת רק את הקישור לדוח שלך.",
   "mail.reportReady.noPdf": "הפעם לא הצלחנו ליצור את קובץ ה-PDF, ולכן הודעה זו כוללת רק את הקישור לדוח שלך.",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "דוח זה נכתב על ידי מודלים של בינה מלאכותית על סמך הטיעונים בדיון, וייתכן שאינו מדויק.",
   "mail.reportReady.notAdvice": "הוא אינו ייעוץ רפואי, פסיכולוגי, משפטי או פיננסי, וגם לא ייעוץ מקצועי מכל סוג אחר.",
   "mail.reportReady.why": "קיבלת הודעה זו כי סימנת את התיבה לקבלת הדוח בדוא״ל כשביקשת אותו.",

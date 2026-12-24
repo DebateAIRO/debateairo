@@ -61,6 +61,7 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   pdfTooLarge: "false",
   // The report mail's one-company line (shown when "true"; the variant leaves it out).
   oneCompany: "true",
+  otherCompanyChecked: "true",
   statementUrl: "https://dezbatere.ro/settings/notices#22222222-2222-4222-8222-222222222222",
   // Its flags all "true" here, each sentence of a chain shown in turn by the variant ("false") and the cases below.
   sourceReport: "true",

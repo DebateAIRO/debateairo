@@ -231,6 +231,23 @@ describe("GET and HEAD /public/debate/{public_ref}/report/pdf", () => {
   }, 120_000);
 });
 
+describe("no AI could check the page's answer (the public read's answer_unchecked)", () => {
+  it("the PDF says so where the thing asked for is not served, as its own document; with the thing, once, over it", async () => {
+    const cache = new PublicReportPdfCache();
+    const made: Made[] = [];
+    const render = vi.fn(async (given: Made) => { made.push(given); return Buffer.from(`%PDF-${String(made.length)}`); });
+    expect((await handlePublicReportRequest(input({ cache, render }))).status).toBe(200);
+    expect(made[0]).not.toHaveProperty("answerUnchecked");
+    expect((await handlePublicReportRequest(input({ cache, render }, twoReports({ answer_unchecked: true })))).status).toBe(200);
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(buildInvestigationReportPdfModel(made[0]!)).not.toHaveProperty("uncheckedLine");
+    expect(buildInvestigationReportPdfModel(made[1]!).uncheckedLine).toBe("No AI could check this answer.");
+    const thing = buildInvestigationReportPdfModel({ ...made[1]!, version: { ...made[1]!.version, end_game: { ...RECIPE, unchecked: true } } });
+    expect(thing).not.toHaveProperty("uncheckedLine");
+    expect(thing.endGame!.unchecked).toBe("No AI could check this answer.");
+  });
+});
+
 describe("only AIs from one company took part (the public read's one_company)", () => {
   it("the PDF is told so, and is kept apart from the same report without the line; without the fact nothing new is handed over", async () => {
     const cache = new PublicReportPdfCache();
@@ -245,6 +262,10 @@ describe("only AIs from one company took part (the public read's one_company)", 
     await handlePublicReportRequest(input({ cache, render }));
     await handlePublicReportRequest(input({ cache, render }, twoReports({ one_company: true })));
     expect(render).toHaveBeenCalledTimes(2);
+    // Another company's AIs joined in to check it since: its own document, never the one that says nobody else did.
+    expect((await handlePublicReportRequest(input({ cache, render }, twoReports({ one_company: true, other_company_checked: "SOME" })))).status).toBe(200);
+    expect(render).toHaveBeenCalledTimes(3);
+    expect(made[2]).toMatchObject({ oneCompany: true, otherChecked: "SOME" });
   });
 });
 

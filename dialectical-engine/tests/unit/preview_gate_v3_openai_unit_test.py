@@ -203,7 +203,7 @@ class GateUnitTests(unittest.TestCase):
 
     def test_the_alert_mails_each_openai_notice_with_this_gates_own_command(self):
         text = ALERT.read_text()
-        self.assertIn('openai-halted|openai-addresses|openai-unbilled|openai-booked|openai-undelivered|openai-reminder|openai-reopened)', text)
+        self.assertIn('openai-halted|openai-addresses|openai-unbilled|openai-booked|openai-undelivered|openai-reminder|openai-reopened|openai-selfopened)', text)
         self.assertIn("OPENAI_PRIVATE = '%s'" % PRIVATE, text)
         self.assertIn("OPENAI_FOLDER = '%s'" % OPERATOR.rstrip('/'), text)
         self.assertIn("OPENAI_UNIT = '%s'" % UNIT.name, text)

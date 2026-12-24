@@ -906,6 +906,8 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 /* The V4 layout's root (.v4Root, app/debates/layout.tsx) sits between the shell's column and the map's stage: it passes the
    column on, so .mp-stage fills to the footer and a page that says one thing (.mp-one.mp-mid) is centred, as 12-map.js draws it. */
 .v4Root:has(> .mp-stage){display:flex;flex-direction:column;flex:1;min-height:0}
+/* V4OwnDebateSession: it is not known whose the session is, or the browser has put the page away; the page keeps all it holds */
+[data-page-unseen] ~ *{display:none !important}
 
 /* MapRunning: the stage holds the threads while the AIs look into it (.mp-stage.flowHost in 12-map.js). The canvas is laid
    under the page's column (V4DebateClient RunThreads), sized to the stage, so the stage needs no overflow clip. */

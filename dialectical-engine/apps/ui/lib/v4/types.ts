@@ -354,6 +354,12 @@ export type V4Map = Readonly<{
    * one-company note (lib/v4/trust.ts answerOneCompanyMap). Only the answer: the paths and points keep their own words. Absent otherwise.
    */
   answerOneCompany?: true;
+  /**
+   * No AI could check the main answer as it stands (its end game's `unchecked`): it has no word of how sure it is and no sentence on it, and
+   * the page says that no AI could check it (lib/v4/trust.ts answerUncheckedMap, which sets `answerOneCompany` too: whatever that withholds
+   * from the answer is withheld here, and its note, which says the answer was checked, is not drawn). Absent otherwise.
+   */
+  answerUnchecked?: true;
 }>;
 
 /** Row D / sieve 2026-10-26: the reading level is chosen once; ids follow the D1 prototype's three choices. */

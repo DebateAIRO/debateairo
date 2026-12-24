@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "PDF on e-postiga saatmiseks liiga suur, seega sisaldab see e-kiri ainult linki teie aruandele.",
   "mail.reportReady.noPdf": "Seekord ei õnnestunud meil PDF-i koostada, seega sisaldab see e-kiri ainult linki teie aruandele.",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "Selle aruande kirjutasid tehisintellekti mudelid väitluse argumentide põhjal ja see võib olla ebatäpne.",
   "mail.reportReady.notAdvice": "See ei ole meditsiini-, psühholoogia-, õigus-, finants- ega muu kutsealane nõuanne.",
   "mail.reportReady.why": "Saate selle e-kirja, sest aruannet paludes märkisite kasti, et saada oma aruanne e-postiga.",
