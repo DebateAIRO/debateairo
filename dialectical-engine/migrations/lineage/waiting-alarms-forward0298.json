@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0298_waiting_alarms.sql",
-    "sha256": "858e594efe5198db4b1622eca58ec0b2aeb9911d058da32f5fb1345617cf0f2c"
+    "sha256": "97480523ac0c95af4ed7e7544a7be1a88e971f0e7a892b619d3bfc50c3573f42"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

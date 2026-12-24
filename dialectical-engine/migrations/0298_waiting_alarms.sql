@@ -103,8 +103,9 @@ BEGIN
   END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('core:work-alarm:' || p_kind, 0));
   -- Whatever waits, and of every kind: a kind that nobody looks at any more keeps nothing either. Looks at two kinds never wait for each other.
+  -- 90 days in hours, so that a change of the clock does not move them.
   DELETE FROM core.work_alarm AS old WHERE old.spell_id IN (SELECT gone.spell_id FROM core.work_alarm AS gone
-    WHERE gone.closed_at <= p_at - interval '90 days' FOR UPDATE SKIP LOCKED);
+    WHERE gone.closed_at <= p_at - interval '2160 hours' FOR UPDATE SKIP LOCKED);
   IF EXISTS (SELECT 1 FROM core.work_alarm AS seen WHERE seen.kind = p_kind AND seen.looked_at > p_at) THEN
     RETURN pg_catalog.jsonb_build_object('spell_id', NULL, 'raised', NULL, 'closed', false);
   END IF;
