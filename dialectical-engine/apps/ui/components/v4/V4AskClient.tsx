@@ -1359,7 +1359,9 @@ function V4AskForm({
    * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED, or not read yet on a page loaded on step 2),
    * a press first reads the room once more, with "Checking your plan…" on what was pressed and nothing waiting. A read that
    * answers names the plan the press goes on with; one that fails says "We couldn't check your plan. Try again." and nothing is
-   * sent (the coordinator's ruling: a wrong shape cannot be undone after the send), so null. The next press tries again.
+   * sent (the coordinator's ruling: a wrong shape cannot be undone after the send), so null. The next press tries again. Null too,
+   * with nothing sent: the read names Free and the notice that the debate will be public was not on the page at the press (it stands
+   * above Start then, and the next press carries it).
    */
   async function planAtPress(press: StartPress): Promise<Readonly<{ free: boolean; room: AskRoom | null; readNow: boolean }> | null> {
     if (ask.planState === "KNOWN") return { free: freePlan, room: ask.room, readNow: false };
@@ -1370,6 +1372,7 @@ function V4AskForm({
       setPlanUnknown(true);
       return null;
     }
+    if (roomIsFree(fresh) && !ask.freePublicNotice) return null;
     return { free: roomIsFree(fresh), room: fresh, readNow: true };
   }
 
@@ -1945,16 +1948,18 @@ function V4AskForm({
       // The paths were chosen while the plan was unknown (no cap shown): over Free's, they wait for the person, never dropped.
       if (known.readNow && free && chosenBy === "PERSON" && (plan?.paths.length ?? 0) > PATH_PLAN_LIMITS.freePathsMax) return;
       const menu = start.menu;
+      // What the page holds goes with Start (the paths, the saved question, the box for the report), also when the room was first read at
+      // this press, or its reads failed: a site that offers no paths any more refuses them (START_PATHS_STALE), and the person is told;
+      // they are never left out in silence.
+      const handsOver = startRoom !== null || plan !== null;
       beginPending({
-        press, chosenBy, mode, carryOn: (carryOnOffered || plan !== null) && carryOn, line, basis: boxWords,
+        press, chosenBy, mode, carryOn: CARRY_ON_BUILT && handsOver && carryOn, line, basis: boxWords,
         // Design Document v2 (16b; owner answer of 17 Nov 2026): while the sentence is on screen, each assumption left unchanged goes
         // with the answers, marked as assumed; with the person's own words in its place (boxStands), none does.
         // Intent first (plan 2026-12-21, Task 4): the outcome question's own assumed answer always goes while it is unanswered,
         // first among the assumptions, and the reply's `harm` mark rides the lines (never lines of its own).
         purposeLines: startPurposeLines(),
-        // The paths the page holds go with Start, also before the room was read, or after its reads failed: a site that offers none any more
-        // refuses them (START_PATHS_STALE), and the person is told; they are never left out in silence.
-        handsOver: startRoom !== null || plan !== null,
+        handsOver,
         topPaths: chosenBy === "AIS" && start.phase === "READY" && menu !== null ? pathPlanFromMenu(menu.menu, start.width, free) : null,
         share: startPathsShareLine(start.sharePercent, free)
       }, stepTwo.current?.querySelector(".a4AskCard") ?? null);

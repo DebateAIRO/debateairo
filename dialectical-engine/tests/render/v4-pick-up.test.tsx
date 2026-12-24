@@ -889,9 +889,8 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     noAiCall();
   });
 
-  /** The page is loaded again on step 2 of the question the account keeps, with its five paths ticked, whatever the room read does. */
-  async function reloaded(): Promise<unknown[]> {
-    const kept = keptOf();
+  /** The page is loaded again on step 2 of the question the account keeps (five paths ticked, unless `kept` says other), whatever the room read does. */
+  async function reloaded(kept: V4StartKept = keptOf()): Promise<unknown[]> {
     keep(kept);
     window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
     await mount();
@@ -912,19 +911,59 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     noAiCall();
   }
 
+  /** The room reads wait for the test: `answers` gives every one that waits this room; `first`, only the page's own first read. */
+  function heldReads(): Readonly<{ first(value: unknown): Promise<void>; answers(value: unknown): Promise<void> }> {
+    let waiting: Array<(value: unknown) => void> = [];
+    server.roomAnswer = () => new Promise((answer) => { waiting.push(answer); });
+    const give = async (which: ReadonlyArray<(value: unknown) => void>, value: unknown): Promise<void> => {
+      waiting = waiting.filter((one) => !which.includes(one));
+      await act(async () => { for (const answer of which) answer(value); });
+      await settle();
+      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      await settle();
+    };
+    return {
+      first: (value) => give(waiting.slice(0, 1), value),
+      answers: async (value) => {
+        const now = waiting;
+        server.roomAnswer = () => Promise.resolve(value);
+        await give(now, value);
+      }
+    };
+  }
+
   it("Start pressed before the room was read once waits for the plan, then sends the chosen paths at the chosen depth", async () => {
-    const answers: Array<(value: unknown) => void> = [];
-    server.roomAnswer = () => new Promise((answer) => { answers.push(answer); });
+    const reads = heldReads();
     const paths = await reloaded();
     await press(startButton());
     // Whose plan it is was not read yet: sent now, a paid person's thorough debate would go as a free quick look.
     expect(server.createDebate).not.toHaveBeenCalled();
     expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
-    await act(async () => { for (const answer of answers) answer(room()); });
-    await settle();
-    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
-    await settle();
+    await reads.answers(room());
     sentAsChosen(paths);
+    // A paid person's debate is their own plan's, and is not public: nothing says that they read the notice of the free plan.
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject({ plan_tier: "premium" });
+    expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
+  });
+
+  it("Start pressed before the room was read once, on Free: nothing is sent until the notice that the debate is public stands on the page", async () => {
+    const reads = heldReads();
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    const paths = await reloaded(kept);
+    expect(paths).toHaveLength(3);
+    expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
+    await press(startButton());
+    await reads.answers(room({ plan_id: "FREE" }));
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(onStepTwo()).toBe(true);
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")?.textContent).toBe(NEW_DEBATE["newDebate.freePublicNotice"]);
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((lane()?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    expect(lane()!.savedQuestionId).toBe(PICKED);
+    expect(server.createDebate.mock.calls[0]![7]).toEqual({ freePublicNotice: true });
+    noAiCall();
   });
 
   it("Start pressed after the room could not be read twice, and read at the press, sends the chosen paths", async () => {
