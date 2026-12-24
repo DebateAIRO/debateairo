@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { publicAddedPathRefOf } from "@debateai/contract";
 import { MENU_PATH_REF_PATTERN } from "@debateai/kernel";
 import { loadMigrationPlan } from "../../packages/db/src/migration-lineage.js";
 import { parseN1Header } from "../../packages/db/src/migration-n1.js";
@@ -14,7 +15,8 @@ import {
 
 /**
  * 0202: one dig per card under a public debate's main question. One definer of the API's billing role: the card's state (FREE, DIGGING or
- * DUG, nothing else), for the three kinds of card reference the contract makes and no other. A card dig joins with 0147's join, as every
+ * DUG, nothing else), for the three kinds of card reference the contract made then and no other: the contract has a fourth since, an open
+ * point (`added:op:<32 signs>`), whose state a later step answers and this one never does. A card dig joins with 0147's join, as every
  * public dig does: the step has no join of its own. No table, no earlier function replaced. No database here: the behaviour on real
  * logins is tests/integration/public-card-dig-0202.test.ts.
  */
@@ -130,7 +132,7 @@ describe("0202: one dig per card under a public debate's main question", () => {
     expect(body).not.toMatch(/jsonb|owner_ref|content_ciphertext/u);
   });
 
-  it("C-R knows only the contract's three kinds of card reference: what would change the answer, an objection, a path left out before Start", () => {
+  it("C-R knows its three kinds of card reference (what would change the answer, an objection, a path left out before Start) and has no answer for the contract's fourth, an open point", () => {
     const body = flat(code(read(SQL_PATH)), STATE);
     // The start menu's item pattern is the kernel's, as publicAddedPathRefOf builds it; at most 150 characters, as a page's rows store a reference.
     const menu = MENU_PATH_REF_PATTERN.source.replace(/^\^|\$$/gu, "");
@@ -138,7 +140,12 @@ describe("0202: one dig per card under a public debate's main question", () => {
     expect(body).toContain(`WHEN p_publication_ref IS NULL OR p_position_ref IS NULL OR pg_catalog.length(p_position_ref) > 150 OR p_position_ref !~ '^added:(w|o:(0|[1-9][0-9]*)|more-${menu})$' THEN NULL`);
     const contract = read("packages/contract/src/web.ts");
     expect(contract).toContain('export const PUBLIC_ADDED_PATH_PREFIX = "added:";');
-    expect(contract).toContain("const PUBLIC_ADDED_PATH_PLACE = new RegExp(`^(?:w|o:(?:0|[1-9][0-9]*)|more-${MENU_PATH_REF_PATTERN.source.replace(/^\\^|\\$$/gu, \"\")})$`, \"u\");");
+    expect(contract).toContain("const PUBLIC_ADDED_PATH_PLACE = new RegExp(`^(?:w|o:(?:0|[1-9][0-9]*)|more-${MENU_PATH_REF_PATTERN.source.replace(/^\\^|\\$$/gu, \"\")}|op:[0-9a-f]{32})$`, \"u\");");
+    // The contract's kinds are these four and no more; 0202's own pattern, as the database holds it, takes the first three and never the fourth.
+    const known = new RegExp(/p_position_ref !~ '([^']+)'/u.exec(body)![1]!, "u");
+    const made = ["w", "o:0", "o:12", "more-kp07", `op:${"0123456789abcdef".repeat(2)}`].map((place) => publicAddedPathRefOf(place));
+    expect(made.map((ref) => ref !== null && known.test(ref))).toEqual([true, true, true, true, false]);
+    expect(made).not.toContain(null);
     expect(contract).toContain("const PUBLIC_STORED_REF = /^[\\x21\\x23-\\x5b\\x5d-\\x7e]{1,150}$/u;");
   });
 

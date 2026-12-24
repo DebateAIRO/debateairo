@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readRunReceiptOneCompany } from "./web-researched.js";
 import {
-  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
+  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, PUBLIC_OPEN_POINT_PLACE, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicBranches, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigRefusalCause, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
@@ -16,7 +16,7 @@ import {
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
-import { locatorSourcesOf } from "@debateai/serve";
+import { locatorSourcesOf, publicOpenPointPlaceOf } from "@debateai/serve";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
 import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
@@ -719,13 +719,26 @@ function wouldChangeTextOf(debate: PublicDebate): string {
 }
 
 /**
+ * The open point of the page's own answer whose place that is (`publicOpenPointPlaceOf`): one still open, not checked, or found and left out.
+ * One the debate settled and the answer leaves out is no question to dig. Null: the page shows no such point, or it has no end game, or staff
+ * corrected its answer, which then holds no single point.
+ */
+function publicOpenPointAt(debate: PublicDebate, place: string): string | null {
+  const endGame = debate.end_game;
+  if (endGame === undefined || !("open" in endGame)) return null;
+  return endGame.open.find((item) => item.mark !== "SETTLED_LEFT_OUT" && publicOpenPointPlaceOf(item.text) === place)?.text ?? null;
+}
+
+/**
  * The text of the card a dig under the main question names, from a source the person cannot write: the page for what would change the answer
  * ("w") and an objection ("o:<n>", by its place in the page's whole list, as the page numbers them); the debate's owner's own list for a path
- * left out before Start ("more-<id>"), which only `leftOutText` reads, and only for the owner. Empty: the page does not show that card.
+ * left out before Start ("more-<id>"), which only `leftOutText` reads, and only for the owner; and the page again for an open point that belongs
+ * to no path ("op:<32 signs>"), found by its own words. Empty: the page does not show that card.
  */
 export async function cardTextOf(debate: PublicDebate, place: string, leftOutText: ((place: string) => Promise<string | null>) | undefined): Promise<string> {
   if (place === "w") return wouldChangeTextOf(debate);
   if (place.startsWith("o:")) return debate.answer.residual_objections[Number(place.slice("o:".length))]?.trim() ?? "";
+  if (PUBLIC_OPEN_POINT_PLACE.test(place)) return publicOpenPointAt(debate, place)?.trim() ?? "";
   return (await leftOutText?.(place).catch(() => null))?.trim() ?? "";
 }
 
@@ -795,7 +808,8 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   // Under the main question: one card, named by every place and every pick, on the debate itself.
   const places = new Set([...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)]);
   const place = parent.places[0];
-  const cardRef = place === undefined || places.size !== 1 || parent.dig_ref !== undefined ? null : publicAddedPathRefOf(place);
+  // An open point's own name ("op:…") is worked out here, on the server, and never taken from outside: such a place is no card.
+  const cardRef = place === undefined || places.size !== 1 || parent.dig_ref !== undefined || PUBLIC_OPEN_POINT_PLACE.test(place) ? null : publicAddedPathRefOf(place);
   if (place === undefined || cardRef === null) {
     // One checked point the page no longer holds went with its path; a point still there that no path cites only has no path to dig.
     const node = place !== undefined && places.size === 1 && place.startsWith("p:") ? place.slice("p:".length) : null;

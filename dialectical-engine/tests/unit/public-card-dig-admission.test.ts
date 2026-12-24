@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, PublicMaterialSchema, publicNotebookOf, type DigPick, type PublicDebate, type PublicDigParent } from "@debateai/contract";
 import type { PublicCardState } from "@debateai/db";
+import { publicOpenPointPlaceOf } from "@debateai/serve";
 import { admitPublicDig, publicMaterialOf } from "../../apps/api/src/public-tree.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -72,6 +73,16 @@ describe("a dig on a card under a public debate's main question", () => {
     expect(await admitPublicDig({ parent: parentAt(["q:1"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
     expect(await admitPublicDig({ parent: parentAt([]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
     // None of these asked whether the card was taken: they were refused first.
+    expect(asked).toEqual([]);
+  });
+
+  it("an open point's own name (op:<digest>) is never taken from outside, as before it had one: refused without a cause, nothing asked, the right digest too", async () => {
+    const page = PublicDebateSchema.parse({ ...PAGE, end_game: publicEndGame() });
+    const place = publicOpenPointPlaceOf("Nobody checked the salt.");
+    const { ports, asked } = portsOf(page);
+    for (const parent of [parentAt([place]), parentAt([place], [view(place)]), parentAt([], [view(place)]), parentAt(["w"], [view(place)]), parentAt([place], [], { keep_private: true })]) {
+      expect(await admitPublicDig({ parent, free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    }
     expect(asked).toEqual([]);
   });
 
