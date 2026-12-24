@@ -331,8 +331,24 @@ describe("a dig on the owner's map refused because the map is out of date", () =
  * keeps every dig from the owner's map private while it is held.
  */
 describe("the owner's map while the public page cannot be read as public", () => {
+  it("shown again while the map stays open: the server refuses the dig that asked to stay private, said in the site's own words, and it is not sent again to go public", async () => {
+    const words = CATALOG["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_INVALID"]!;
+    publicState.shown = null;
+    client.page = vi.fn(async () => { throw new ContractHttpError("SERVER_FAILURE", 410, "DEBATE_UNDER_REVIEW: x", "DEBATE_UNDER_REVIEW"); });
+    harness.submit.mockImplementation(async (_line, _mode, _origin, parent) => (parent?.stays_private === true ? { kind: "REFUSED", message: words } : { kind: "STARTED", runId: DIG }));
+    await mountMap(1600);
+    await settle();
+    await openPath(PATHS.renew);
+    // Two picks: a dig of theirs has no brief before it.
+    for (let pick = 0; pick < 2; pick += 1) await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)")!);
+    await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(page().textContent).toContain(words);
+  });
+
   it.each([["under review", "SERVER_FAILURE", 410, "DEBATE_UNDER_REVIEW"], ["no such public debate", "NOT_FOUND", 404, "DEBATE_NOT_FOUND"]] as const)(
-    "%s: no box says that a dig goes public, and the dig is sent as a private debate's", async (_name, kind, status, code) => {
+    "%s: no box says that a dig goes public, and the dig asks to stay private, so it never goes public once the page is shown again", async (_name, kind, status, code) => {
       publicState.shown = null;
       client.page = vi.fn(async () => { throw new ContractHttpError(kind, status, `${code}: x`, code); });
       const runId = await mountMap(1600);
@@ -349,7 +365,7 @@ describe("the owner's map while the public page cannot be read as public", () =>
       await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
       await advance(DIG_UNDO_MS + 100);
       expect(harness.submit).toHaveBeenCalledTimes(1);
-      expect(harness.submit.mock.calls[0]![3]).toMatchObject({ parent_run_id: runId });
+      expect(harness.submit.mock.calls[0]![3]).toMatchObject({ parent_run_id: runId, stays_private: true });
       expect(harness.submit.mock.calls[0]![6]).toBeUndefined();
     });
 });

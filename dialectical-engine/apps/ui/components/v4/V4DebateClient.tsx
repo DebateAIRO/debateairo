@@ -1422,7 +1422,8 @@ function V4Debate({
   // page; the map of such a private dig says nothing, but a dig of a public debate that is no contribution to its page is one.
   const digsStayPrivate = served !== null && (served.answer.holds_private_dig === true
     || (isDigMap && publicStage?.kind === "PUBLIC" && served.answer.contribution === undefined));
-  // While the public page is hidden or not there, the server keeps every dig from here private too, and the answer names no private dig.
+  // While the public page is hidden or not there, the server keeps every dig from here private too, and the answer names no private dig. Each dig
+  // then asks to stay private as well: this page is not told when the public one is shown again, and no dig goes public from it unsaid.
   const digsKeptOffPage = digsStayPrivate || publicHidden;
   const digsStayPrivateNote = useMemo(() => (!digsStayPrivate ? undefined
     : { holdsPrivateDig: served?.answer.holds_private_dig === true,
@@ -1751,7 +1752,7 @@ function V4Debate({
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.
-    digsGoPublic: publicStage?.kind === "PUBLIC" && !digsKeptOffPage, digsStayPrivate,
+    digsGoPublic: publicStage?.kind === "PUBLIC" && !digsKeptOffPage, digsStayPrivate: digsKeptOffPage,
     onPageChanged: readMapAgain,
     // A dig kept private from the author's map: the author goes to their private copy of the public debate, where it shows.
     onKeptPrivate: () => { if (publicRef !== null) goTo(privateCopyHref(publicRef)); },

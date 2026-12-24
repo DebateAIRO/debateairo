@@ -403,6 +403,16 @@ describe("the author's own map of their public debate that holds a private dig",
     expect(sent()[0]).toMatchObject({ parent_run_id: runId, stays_private: true });
   });
 
+  it("the map of the author's own public dig, on a debate that holds a private dig: no dig is offered there, so nothing is said of one", async () => {
+    stage.value = null;
+    const root = crypto.randomUUID();
+    harness.ancestors = { [root]: seededAnswer(root, { holds_private_dig: true }) };
+    await holding(1600, null, { holds_private_dig: true, dig: digPart(root, 1), contribution: { public_ref: PUBLIC_REF, state: "ON_THE_PAGE", rewrite: null } });
+    await openPath(PATHS.smr);
+    expect(digButton()).toBeNull();
+    expect(note(page())).toBeNull();
+  });
+
   it("refused because it cannot stay private: said in the site's own words, sent once, and nothing goes public instead", async () => {
     const words = CATALOG["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_INVALID"]!;
     harness.submit.mockResolvedValue({ kind: "REFUSED", message: words });
