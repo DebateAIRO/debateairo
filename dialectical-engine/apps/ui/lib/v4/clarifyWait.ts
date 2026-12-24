@@ -24,7 +24,7 @@ export const ASK_CLARIFY_LISTEN_MS = 25_000;
 export const ASK_CLARIFY_LISTEN_AGAIN_MS: readonly number[] = Object.freeze([2_000, 4_000, 8_000, 15_000]);
 /**
  * The page stops waiting after this, in all, and shows no questions: the largest value of the call's own limit on the server
- * (ASK_CLARIFY_CALL_LIMIT_MAX_MS, packages/register) plus 2 s, so the server always answers first.
+ * (ASK_CLARIFY_POLICY_BOUNDS.callLimitMaxMs, packages/register) plus 2 s, so the server always answers first.
  */
 export const ASK_CLARIFY_PAGE_WAIT_MS = 182_000;
 /** read-f23: the pale rows that hold the questions' place while they are read. */

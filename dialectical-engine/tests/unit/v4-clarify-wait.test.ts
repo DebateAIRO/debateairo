@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { ASK_CLARIFY_CALL_LIMIT_MAX_MS, askClarifyPolicyStartValues } from "@debateai/register";
+import { ASK_CLARIFY_POLICY_BOUNDS, askClarifyPolicyStartValues } from "@debateai/register";
 import { describe, expect, it } from "vitest";
 import {
   ASK_CLARIFY_GO_ON_MS,
@@ -46,7 +46,7 @@ describe("the clarifying call's wait lines (ask-d3)", () => {
 
   // Stage 1 repairs, Task 4b: the call's own limit is a server setting, so the page's whole wait is reckoned from its largest value.
   it("the page's whole wait is the largest limit the server's setting allows, plus 2 seconds; the person may go on after the setting's own start value", () => {
-    expect(ASK_CLARIFY_PAGE_WAIT_MS).toBe(ASK_CLARIFY_CALL_LIMIT_MAX_MS + 2_000);
+    expect(ASK_CLARIFY_PAGE_WAIT_MS).toBe(ASK_CLARIFY_POLICY_BOUNDS.callLimitMaxMs + 2_000);
     expect(ASK_CLARIFY_GO_ON_MS).toBe(askClarifyPolicyStartValues().go_on_ms);
   });
 
