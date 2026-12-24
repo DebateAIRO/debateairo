@@ -580,6 +580,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Valitettavasti tämä syväluotaus ei voi jatkua meidän päässämme olevan ongelman vuoksi, mutta älä huoli: korjaamme sitä, eikä kiintiöstäsi ole käytetty mitään. Voit silti kirjoittaa raporttisi; se käyttää kaikkea, mikä valmistui.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Tätä syväluotausta ei voitu aloittaa, koska sen tarvitsemat tekoälymallit eivät olleet käytettävissä.",
   "v4.digFailed.nothingTaken": "Tästä ei käytetty mitään kiintiöstäsi.",
   "v4.digFailed.reason.NOT_STARTED": "Meidän päässämme meni jotain pieleen, ennen kuin tämä syväluotaus alkoi.",

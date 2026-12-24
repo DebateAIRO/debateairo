@@ -607,6 +607,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Sfortunatament, din it-tħaffira ma tistax tkompli minħabba problema min-naħa tagħna, imma tinkwetax: qed naħdmu biex insewwuha, u ma ttieħed xejn mill-kwota tiegħek. Xorta tista’ tikteb ir-rapport tiegħek; juża dak kollu li tlesta.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Din it-tħaffira ma setgħetx tibda għax il-mudelli tal-IA li għandha bżonn ma kinux disponibbli.",
   "v4.digFailed.nothingTaken": "Ma ttieħed xejn mill-kwota tiegħek għal dan.",
   "v4.digFailed.reason.NOT_STARTED": "Ġrat problema min-naħa tagħna qabel ma bdiet din it-tħaffira.",

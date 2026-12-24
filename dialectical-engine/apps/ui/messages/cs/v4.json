@@ -598,6 +598,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Toto hlubší zkoumání bohužel nemůže pokračovat kvůli problému na naší straně, ale nebojte se: pracujeme na opravě a z vaší kvóty se nic nevyčerpalo. Svou zprávu můžete napsat i tak; použije vše, co se dokončilo.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Toto hlubší zkoumání se nemohlo spustit, protože modely AI, které potřebuje, nebyly k dispozici.",
   "v4.digFailed.nothingTaken": "Za toto se z vaší kvóty nic nevyčerpalo.",
   "v4.digFailed.reason.NOT_STARTED": "Před začátkem tohoto hlubšího zkoumání se na naší straně něco pokazilo.",

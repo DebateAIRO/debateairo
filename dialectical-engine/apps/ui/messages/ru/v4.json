@@ -598,6 +598,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "К сожалению, этот разбор не может продолжиться из-за проблемы с нашей стороны, но не волнуйтесь: мы работаем над её устранением, и из вашей квоты ничего не списано. Вы всё равно можете написать отчёт: в нём будет всё, что успело завершиться.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Этот разбор не удалось запустить, потому что нужные ему модели ИИ были недоступны.",
   "v4.digFailed.nothingTaken": "За это квота не списана.",
   "v4.digFailed.reason.NOT_STARTED": "До начала этого разбора у нас что-то пошло не так.",

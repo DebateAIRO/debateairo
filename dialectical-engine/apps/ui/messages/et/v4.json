@@ -580,6 +580,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Kahjuks ei saa see süvauuring meiepoolse probleemi tõttu jätkuda, aga ärge muretsege: me töötame selle parandamise kallal ja teie kvoodist pole midagi võetud. Saate oma aruande ikkagi kirjutada; see kasutab kõike, mis lõpuni jõudis.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Seda süvauuringut ei saanud alustada, sest selleks vajalikud tehisintellektid polnud saadaval.",
   "v4.digFailed.nothingTaken": "Selle eest ei võetud teie kvoodist midagi.",
   "v4.digFailed.reason.NOT_STARTED": "Enne selle süvauuringu algust läks meie poolel midagi valesti.",

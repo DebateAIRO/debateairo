@@ -589,6 +589,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Purtroppo questo approfondimento non può continuare a causa di un problema da parte nostra, ma non preoccuparti: stiamo lavorando per risolverlo e non è stato usato nulla della tua quota. Puoi comunque scrivere il tuo rapporto; usa tutto ciò che è stato completato.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Questo approfondimento non è potuto partire perché i modelli di IA di cui ha bisogno non erano disponibili.",
   "v4.digFailed.nothingTaken": "Per questo non è stato usato nulla della tua quota.",
   "v4.digFailed.reason.NOT_STARTED": "Da parte nostra c’è stato un problema prima che questo approfondimento iniziasse.",

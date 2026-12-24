@@ -580,6 +580,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Desværre kan fordybelsen ikke fortsætte på grund af et problem hos os, men bare rolig: Vi arbejder på at løse det, og der er ikke taget noget fra din kvote. Du kan stadig skrive din rapport; den bruger alt, hvad der blev færdigt.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Denne fordybelse kunne ikke starte, fordi de AI'er, den har brug for, ikke var tilgængelige.",
   "v4.digFailed.nothingTaken": "Der blev ikke taget noget fra din kvote for dette.",
   "v4.digFailed.reason.NOT_STARTED": "Noget gik galt hos os, før denne fordybelse begyndte.",

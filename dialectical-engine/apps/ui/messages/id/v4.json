@@ -571,6 +571,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Sayangnya, penelusuran ini tidak dapat dilanjutkan karena masalah di pihak kami, tetapi jangan khawatir, kami sedang memperbaikinya, dan tidak ada kuota Anda yang terpakai. Anda tetap dapat menulis laporan Anda; laporan memakai semua yang sudah selesai.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Penelusuran ini tidak dapat dimulai karena AI yang dibutuhkannya sedang tidak tersedia.",
   "v4.digFailed.nothingTaken": "Tidak ada kuota Anda yang terpakai untuk ini.",
   "v4.digFailed.reason.NOT_STARTED": "Ada yang salah di pihak kami sebelum penelusuran ini dimulai.",

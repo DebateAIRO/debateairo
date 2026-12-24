@@ -598,6 +598,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Niestety to pogłębienie nie może być kontynuowane z powodu problemu po naszej stronie, ale nie martw się: pracujemy nad naprawą, a z Twojej puli nic nie zostało pobrane. Nadal możesz napisać raport: wykorzysta wszystko, co zostało ukończone.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "To pogłębienie nie mogło się rozpocząć, bo modele AI, których potrzebuje, były niedostępne.",
   "v4.digFailed.nothingTaken": "Nic za to nie pobrano z Twojej puli.",
   "v4.digFailed.reason.NOT_STARTED": "Coś poszło nie tak po naszej stronie, zanim to pogłębienie się rozpoczęło.",

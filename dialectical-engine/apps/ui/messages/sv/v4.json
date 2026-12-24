@@ -580,6 +580,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Tyvärr kan den här fördjupningen inte fortsätta på grund av ett problem hos oss, men oroa dig inte: vi arbetar på att lösa det, och inget har tagits från din kvot. Du kan ändå skriva din rapport; den använder allt som blev klart.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Den här fördjupningen kunde inte starta eftersom AI-modellerna den behöver inte var tillgängliga.",
   "v4.digFailed.nothingTaken": "Inget togs från din kvot för det här.",
   "v4.digFailed.reason.NOT_STARTED": "Något gick fel hos oss innan den här fördjupningen började.",

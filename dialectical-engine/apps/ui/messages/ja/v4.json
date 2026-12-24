@@ -571,6 +571,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "申し訳ありませんが、こちら側の問題により、この掘り下げは続行できません。ただしご安心ください。修正に取り組んでおり、利用枠は一切使われていません。レポートは作成できます。完了した部分はすべてレポートに使われます。",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "必要なAIが利用できなかったため、この掘り下げを開始できませんでした。",
   "v4.digFailed.nothingTaken": "これについては、利用枠は使われていません。",
   "v4.digFailed.reason.NOT_STARTED": "この掘り下げが始まる前に、こちら側で問題が発生しました。",

@@ -217,6 +217,7 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.suggest.oneGroup",
   "v4.suggest.otherPath",
   "v4.suggest.full",
+  "v4.digFailed.tooManyCards",
   "v4.suggest.cardsFull",
   "v4.suggest.empty",
   "v4.suggest.tooLong",

@@ -571,6 +571,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Rất tiếc, lần đào sâu này không thể tiếp tục do sự cố ở phía chúng tôi, nhưng đừng lo, chúng tôi đang khắc phục, và không có gì bị trừ khỏi hạn mức của bạn. Bạn vẫn có thể viết báo cáo; báo cáo sẽ dùng mọi phần đã hoàn tất.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Lần đào sâu này không thể bắt đầu vì các AI cần thiết không khả dụng.",
   "v4.digFailed.nothingTaken": "Không có gì bị trừ khỏi hạn mức của bạn cho việc này.",
   "v4.digFailed.reason.NOT_STARTED": "Đã có sự cố ở phía chúng tôi trước khi lần đào sâu này bắt đầu.",

@@ -583,6 +583,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Unfortunately, this dig cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and nothing has been taken from your quota. You can still write your report; it uses everything that finished.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "This dig could not start because the AIs it needs were unavailable.",
   "v4.digFailed.nothingTaken": "Nothing was taken from your quota for this.",
   "v4.digFailed.reason.NOT_STARTED": "Something went wrong on our side before this dig began.",

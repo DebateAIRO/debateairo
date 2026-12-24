@@ -571,6 +571,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "很遗憾，由于我们这边的问题，这次深挖无法继续。不过别担心，我们正在修复，并且没有消耗您的任何额度。您仍可以撰写报告；报告会使用所有已完成的内容。",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "这次深挖所需的 AI 不可用，因此无法开始。",
   "v4.digFailed.nothingTaken": "这次没有消耗您的任何额度。",
   "v4.digFailed.reason.NOT_STARTED": "这次深挖开始前，我们这边出了问题。",

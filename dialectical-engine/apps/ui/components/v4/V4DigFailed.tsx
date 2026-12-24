@@ -94,6 +94,7 @@ export function V4DigFailed({ dig, failed, digBusy, rest: pageRest = null, catal
       {retry.kind === "OFFER" && rest !== null ? (
         <p key={replay} id={restId} className={`sm t2 m4PanelHint${replay > 0 ? " v4Highlight" : ""}`} data-dig-rest="">{rest}</p>
       ) : null}
+      {retry.kind === "TOO_MANY_CARDS" ? <p className="sm t2 m4PanelText" data-dig-too-many="">{t(catalog, "v4.digFailed.tooManyCards")}</p> : null}
       {retry.kind === "KEEPS_FAILING" && retry.ended !== true ? (
         <p className="sm t2 m4PanelText m4DigFailedAgain">
           {t(catalog, !withTeam ? "v4.digFailed.keepsFailing" : untouched ? "v4.digFailed.keepsFailingUntouched" : "v4.digFailed.keepsFailingContinues")}

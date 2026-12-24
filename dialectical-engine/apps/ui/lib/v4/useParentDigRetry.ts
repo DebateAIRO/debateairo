@@ -6,7 +6,7 @@ import type { MessageCatalog } from "../i18n/translate.js";
 import { mergeDigLinks } from "./accountMemory.js";
 import { sameDigAsked } from "./askText.js";
 import { digLinksFor, type IndexEntry } from "./digIndex.js";
-import { digRetryOf, type DigRetry } from "./digRetry.js";
+import { asOneDig, digRetryOf, type DigRetry } from "./digRetry.js";
 import { buildV4Map, storyReadFailed } from "./mapModel.js";
 import type { DigLink, DigView } from "./types.js";
 import { sentDigOf } from "./useSentDigs.js";
@@ -69,8 +69,8 @@ export async function readParentDigRetry(input: ParentDigRetryInput, parentRunId
   if (!links.some((link) => link.childRunId === runId)) return undefined;
   const digs = await Promise.all(links.map((link) => reads.loadDigView(link)));
   const dig = digs.find((view) => view.link.childRunId === runId)!;
-  return digRetryOf(dig, digs, map, sentDigOf(runId), (target) =>
-    dig.questionLine !== undefined && sameDigAsked(target, answer.question_line, dig.questionLine, catalog)).kind;
+  return asOneDig(digRetryOf(dig, digs, map, sentDigOf(runId), (target) =>
+    dig.questionLine !== undefined && sameDigAsked(target, answer.question_line, dig.questionLine, catalog))).kind;
 }
 
 /** What the map a failed dig was dug from offers for it, once read; undefined while unknown (V4FailedScreen: as it was). */

@@ -592,6 +592,7 @@
   "v4.digFailed.keepsFailingUntouched": "Lucrăm la rezolvarea problemei. Apoi aprofundarea continuă de la sine, de unde s-a oprit.",
   "v4.digFailed.stoppedKept": "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această aprofundare din cota dumneavoastră.",
   "v4.digFailed.ended": "Din păcate, această aprofundare nu poate continua din cauza unei probleme din partea noastră, dar nu vă faceți griji: lucrăm la rezolvarea ei și nu s-a consumat nimic din cota dumneavoastră. Puteți totuși să scrieți raportul; el folosește tot ce s-a terminat.",
+  "v4.digFailed.tooManyCards": "Această aprofundare avea mai mult de 7 carduri, iar acum o aprofundare cuprinde cel mult 7. Bifați cardurile dorite și porniți din nou.",
   "v4.digFailed.unavailableKeepsFailing": "Această aprofundare nu a putut porni, deoarece modelele de IA de care are nevoie nu erau disponibile.",
   "v4.digFailed.nothingTaken": "Nu s-a consumat nimic din cota dumneavoastră pentru aceasta.",
   "v4.digFailed.reason.NOT_STARTED": "A apărut o problemă din partea noastră înainte ca această aprofundare să pornească.",

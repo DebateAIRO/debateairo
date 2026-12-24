@@ -607,6 +607,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Ar an drochuair, ní féidir leis an tochailt seo leanúint ar aghaidh mar gheall ar fhadhb ar ár dtaobh, ach ná bíodh imní ort: táimid ag obair ar í a réiteach, agus níor tógadh aon rud ó do chuóta. Is féidir leat do thuarascáil a scríobh fós; úsáideann sí gach a bhfuil críochnaithe.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Níorbh fhéidir an tochailt seo a thosú mar nach raibh na samhlacha IS a bhí de dhíth uirthi ar fáil.",
   "v4.digFailed.nothingTaken": "Níor tógadh aon rud ó do chuóta dó seo.",
   "v4.digFailed.reason.NOT_STARTED": "Chuaigh rud éigin mícheart ar ár dtaobh sular thosaigh an tochailt seo.",

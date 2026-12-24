@@ -580,6 +580,7 @@
   "v4.digFailed.keepsFailingUntouched": "We're working on fixing this. Your dig then continues on its own from where it stopped.",
   "v4.digFailed.stoppedKept": "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.digFailed.ended": "Helaas kan deze verdieping niet verdergaan door een probleem aan onze kant, maar maak u geen zorgen: we werken aan een oplossing, en er is niets van uw quotum afgeschreven. U kunt uw rapport nog steeds schrijven; het gebruikt alles wat klaar is.",
+  "v4.digFailed.tooManyCards": "This dig had more than 7 cards, and one dig now takes up to 7. Tick the cards you want and dig again.",
   "v4.digFailed.unavailableKeepsFailing": "Deze verdieping kon niet starten omdat de AI’s die ze nodig heeft niet beschikbaar waren.",
   "v4.digFailed.nothingTaken": "Hiervoor is niets van uw quotum afgeschreven.",
   "v4.digFailed.reason.NOT_STARTED": "Er ging aan onze kant iets mis voordat deze verdieping begon.",
