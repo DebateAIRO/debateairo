@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { cutQuoteAtWordEdge } from "@debateai/contract";
 import type { WebSealed } from "@debateai/db";
 import { LENGTH_GUIDANCE_START, type LengthGuide } from "@debateai/kernel";
-import { Judge, framedJudgePromptForTest } from "@debateai/judgement";
+import { Judge, WEB_READ_TOP_EXAMPLE_CONTRACT_ID, WEB_READ_TOP_RESULT_CONTRACT_ID, framedJudgePromptForTest } from "@debateai/judgement";
 import { createPerplexitySearchPort, readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import { legWithWebSources, readDebateWebPacks, webReviewInput } from "../../apps/runner/src/web-packs.js";
@@ -82,7 +82,7 @@ describe("a complete example through the web step", () => {
     expect(sitesIn(run.pack)).toEqual([...TOP3, "seven"]);
     expect(run.pack!.extracts[0]).toEqual({ label: "S1-1", page_id: idOf(run.world, "seven"), quote: RECIPE, found_by: [1], example: true });
     expect(run.pack!.pages.at(-1)).toMatchObject({ rank: 4, url: "https://seven.example/page", title: "Page seven" });
-    expect(run.pack!.extracts.slice(1).every((extract) => !("example" in extract))).toBe(true);
+    expect(run.pack!.extracts.slice(1).map((extract) => "example" in extract)).toEqual(TOP3.map(() => false));
     expect(picksIn(run.world)).toEqual(TOP3.map((site) => idOf(run.world, site)));
     expect(run.path.top).toEqual(picksIn(run.world));
     expect(run.path.extractLabels).toEqual(run.pack!.extracts.map((extract) => extract.label));
@@ -253,6 +253,31 @@ describe("a debate that lost its passages: a carried example is only its first 1
     expect(again.pack).toEqual(first.pack);
     expect([extractOf(again.world, "S1-1"), shownOf(again.world)]).toEqual([{ quote: RECIPE, example: true }, shown]);
     expect(eventsOf(again.logged)).not.toContain("WEB_RESUME_EXAMPLE_LOST");
+  });
+
+  it("in a debate that already argues it is found whole again too, by the reader that copies complete examples; no planner is asked", async () => {
+    const contractsOf = (run: Awaited<ReturnType<typeof step>>) => run.ais.all.flatMap((vendor) => vendor.requests.map((request) => readPromptFrame(request.packet)))
+      .map((frame) => [frame.contractId, frame.fields.find((field) => field.name === "wanted")?.content]);
+    const swept = async (textGone: boolean) => {
+      const first = await step();
+      first.world.sweep();
+      if (textGone) first.world.store.texts.delete(idOf(first.world, "seven"));
+      return first;
+    };
+    for (const textGone of [false, true]) {
+      const first = await swept(textGone);
+      const again = await step({ world: first.world, mode: { ...FIRST, argued: true }, readers: { deepseek: marks(COPY) } });
+      // Everything it asked: readers 2 and 3, in the wording that copies examples, told what the person asked for.
+      expect(contractsOf(again), String(textGone)).toEqual([[WEB_READ_TOP_EXAMPLE_CONTRACT_ID, WANTED], [WEB_READ_TOP_EXAMPLE_CONTRACT_ID, WANTED]]);
+      expect(again.search.queries, String(textGone)).toEqual(textGone ? ["panettone doubts"] : []);
+      expect([again.pack, lostIn(again.pack), again.path.extractLabels, again.path.top], String(textGone)).toEqual([first.pack, [], first.path.extractLabels, first.path.top]);
+      expect(extractOf(again.world, "S1-1"), String(textGone)).toEqual({ quote: RECIPE, example: true });
+    }
+    // The control: the same debate without its wish asks the older reader, whose form has no place for an example, and the recipe is lost.
+    const first = await swept(false);
+    const older = await step({ world: first.world, mode: { result: true, argued: true }, readers: { deepseek: marks(COPY) } });
+    expect(contractsOf(older)).toEqual([[WEB_READ_TOP_RESULT_CONTRACT_ID, undefined], [WEB_READ_TOP_RESULT_CONTRACT_ID, undefined]]);
+    expect([examplesIn(older.pack), lostIn(older.pack)]).toEqual([[], ["seven"]]);
   });
 
   it("is never stored as an example when no reader marks it: its page gets the mark, and its label still names its page", async () => {
