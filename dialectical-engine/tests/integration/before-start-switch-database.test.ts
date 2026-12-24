@@ -7,7 +7,7 @@
 // month that has ended. Then the two forms of the one setting (packages/budget/src/before-start-rule.ts), and the release before running beside this one. Data is made up.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordAskClarifyCharge, recordPreStartCharge, reserveAskClarifyCharge,
   type AskClarifyChargeEntry, type BeforeStartRule, type PreStartChargeEntry
@@ -16,9 +16,11 @@ import { WorkItemRepository } from "@debateai/battery";
 import type { AskRequest } from "@debateai/contract";
 import { crossAccountPool, migrate, type Pool } from "@debateai/db";
 import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
+import { createCheckCharges } from "../../apps/api/src/check-charge.js";
 import { createBeforeStartLinks, startFailedWithRun, type BeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { beforeStartServer, type BeforeStartServer } from "../support/before-start-server.js";
 import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, type TestHttpIdentity } from "../support/httpSession.js";
+import { CHECK_MICROS, LANGUAGE_MICROS, checksWithCounts } from "../support/checks-with-counts.js";
 import { AS_THE_RELEASE_BEFORE, linkPreStartTry } from "../support/release-before-link.js";
 import { apiTestPools, runnerPoolOrSuperuser, type ApiTestPools } from "../support/rls-logins.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -71,7 +73,8 @@ const record = (entry: AskClarifyChargeEntry | PreStartChargeEntry): Promise<voi
   ? recordPreStartCharge(pools.runtime, entry) : recordAskClarifyCharge(crossAccountPool(pools.runtime, "X32"), entry);
 
 /** The site for one person, and what the next Start's setup does. */
-async function site(who: Person) {
+async function site(who: Person, checks?: ReturnType<typeof checksWithCounts>, refusesStart?: () => Error | null,
+  timing?: NonNullable<Parameters<typeof beforeStartServer>[0]>["timing"]) {
   let inForce = links();
   /** The debates the next Starts make, their rows written before the press: no fixture writes inside a request. */
   const coming: Readonly<{ run: string; fails: boolean }>[] = [];
@@ -87,13 +90,22 @@ async function site(who: Person) {
     coming.push({ run, fails });
     return run;
   };
-  const here = await beforeStartServer({ identities: [who.identity], money: {
+  const beforeStart: BeforeStartLinks = { started: (input) => inForce.started(input), making: (tryRef) => inForce.making(tryRef),
+    reused: (tryRef, paidBy) => { inForce.reused(tryRef, paidBy); } };
+  const here = await beforeStartServer({ identities: [who.identity], ...(timing === undefined ? {} : { timing }),
+    ...(checks === undefined ? {} : { takesStart: true, checks: { ...checks, charges: createCheckCharges({ record, making: beforeStart.making, clock: () => new Date(), report: (line) => { giving.push(line.event); } }) } }),
+    money: {
     record, reserve: (entry) => reserveAskClarifyCharge(pools.runtime, entry),
     // The process in force, so that `restarted` forgets the book of Starts as a real one does.
-    beforeStart: { started: (input) => inForce.started(input), making: (tryRef) => inForce.making(tryRef),
-      reused: (tryRef, paidBy) => { inForce.reused(tryRef, paidBy); } },
-    application: { submit: async (_ask, _session, principal) => {
+    beforeStart,
+    application: { submit: async (ask, _session, principal, handOver, admitted) => {
       expect(principal).toMatchObject({ ownerRef: who.ownerRef });
+      // As the site's own submit: the language is decided here only when the check at Next did not.
+      if (checks !== undefined && (handOver?.lock ?? null) === null) {
+        await checks.questionLanguage.decide({ ask: ask as AskRequest, ownerScope: `owner:${who.ownerRef}`, fastCheckAllowed: true, ...(admitted?.languageBill === undefined ? {} : { bill: admitted.languageBill }) });
+      }
+      const refusal = refusesStart?.() ?? null;
+      if (refusal !== null) throw refusal;
       const { run, fails } = coming.shift()!;
       if (fails) throw startFailedWithRun(new Error("the work queue is down"), run);
       return { run_ref: run, status: "QUEUED" as const };
@@ -108,11 +120,14 @@ async function site(who: Person) {
     expect([answer.status, (await answer.json() as { source: string }).source]).toEqual([200, "AI"]);
   };
   const step = (line: string) => ({ question_line: line, reading_level: "plain", site_language: "en" });
-  /** The check at Next: the site's own cost, and it signs which question the lists and the Start are for. */
-  const next = async (line: string, id?: string): Promise<string> => {
-    const checked = await post("/v1/asks/paths/check", { ...step(line), ...(id === undefined ? {} : { before_start_id: id }) });
+  /** The check at Next, which signs which question the lists and the Start are for. */
+  const pressNext = async (line: string, id?: string, more: object = {}): Promise<string> => {
+    const checked = await post("/v1/asks/paths/check", { ...step(line), ...(id === undefined ? {} : { before_start_id: id }), ...more });
     expect(checked.status).toBe(200);
-    const ref = /"check_ref":"([^"]+)"/u.exec(await checked.text())?.[1];
+    return checked.text();
+  };
+  const next = async (line: string, id?: string): Promise<string> => {
+    const ref = /"check_ref":"([^"]+)"/u.exec(await pressNext(line, id))?.[1];
     expect(ref).toBeDefined();
     return ref!;
   };
@@ -134,7 +149,7 @@ async function site(who: Person) {
     if (fails) expect(answer.status).toBeGreaterThanOrEqual(500); else expect(answer.status).toBe(202);
     return run;
   };
-  return { here, post, clarify, next, lists, askOf, made, start, uploaded: (): void => { here.restarted(); inForce = links(); } };
+  return { here, post, clarify, next, pressNext, lists, askOf, made, start, uploaded: (): void => { here.restarted(); inForce = links(); } };
 }
 afterEach(async () => { await server?.close(); server = null; });
 
@@ -483,6 +498,180 @@ describe("one question at a time", () => {
     await stoppedForGood(await his.start(LINE, id));
     expect((await used(maria)).thisMonth).toBe(sum(await rows(maria)));
     expect(await used(ion)).toEqual(NOTHING);
+  }, 300_000);
+});
+
+describe("the check of the question and the choice of its language", () => {
+  const LINE = "Should Harbour Town build a second pier?";
+  const BOTH = CHECK_MICROS + LANGUAGE_MICROS;
+
+  it("count on the person's quota at once, for a plan and for a team member, come back when we stop the debate, and count again when it finishes after all", async () => {
+    for (const team of [false, true]) {
+      const who = await person();
+      const checks = checksWithCounts();
+      const s = await site(who, checks);
+      if (team) s.here.account.funding = who.grant;
+      const month = async (): Promise<number> => { const all = await used(who); return team ? all.thisTeam : all.thisMonth; };
+      const id = randomUUID();
+      const check = await s.next(LINE, id);
+      expect(await month()).toBe(BOTH);
+      // The same words again: the check is remembered, so nothing is bought and nothing more counts.
+      await s.next(LINE, id);
+      expect(await month()).toBe(BOTH);
+      const run = await s.start(LINE, id, check);
+      // Start asks for no language again: the check at Next decided it.
+      const atStart = await month();
+      const calls = checks.asked.length;
+      expect(atStart).toBe(checks.asked.reduce((total, one) => total + (one === "QUESTION" ? CHECK_MICROS : LANGUAGE_MICROS), 0));
+      expect(checks.asked.filter((one) => one === "LANGUAGE")).toHaveLength(1);
+      const item = await job(run);
+      await waive(run, "BACKSTOP");
+      await become(item, "FAILED", SET_ASIDE);
+      expect(await month()).toBe(0);
+      await become(item, "CLAIMED");
+      await seeded(["INSERT INTO ledger.set_aside_continue (work_item_id,reopen_no,run_id) VALUES ($1,1,$2)", [item, run]]);
+      expect(await month()).toBe(0);
+      await finishes(item);
+      expect(await month()).toBe(atStart);
+      // Each call was paid by one of the two, never by both.
+      expect([checks.sites, checks.asked.length]).toEqual([[], calls]);
+      await s.here.close();
+      server = null;
+    }
+  }, 300_000);
+
+  it("a question the check refuses, or that no AI could check, counts for neither call; they are the site's own cost", async () => {
+    for (const verdict of ["REFUSE", "CRISIS", "UNREADABLE"] as const) {
+      const who = await person();
+      const checks = checksWithCounts({ verdict: () => verdict });
+      const s = await site(who, checks);
+      expect(await s.pressNext(LINE, randomUUID())).not.toContain("check_ref");
+      expect(await used(who)).toEqual(NOTHING);
+      expect(checks.sites.length).toBe(checks.asked.length);
+      expect(await rows(who)).toEqual([]);
+      await s.here.close();
+      server = null;
+    }
+  }, 300_000);
+
+  it("a reply that could not be read counts beside the one that passed; one whose vendor named no counts does not", async () => {
+    const who = await person();
+    let first = true;
+    const checks = checksWithCounts({ verdict: () => { const verdict = first ? "UNREADABLE" as const : "PASS" as const; first = false; return verdict; } });
+    const s = await site(who, checks);
+    await s.next(LINE, randomUUID());
+    expect((await used(who)).thisMonth).toBe(2 * CHECK_MICROS + LANGUAGE_MICROS);
+    await s.here.close();
+    const other = await person();
+    const uncounted = checksWithCounts({ verdict: () => "NO_COUNTS" });
+    const there = await site(other, uncounted);
+    await there.next(LINE, randomUUID());
+    expect((await used(other)).thisMonth).toBe(LANGUAGE_MICROS);
+    expect(uncounted.sites).toHaveLength(1);
+  }, 300_000);
+
+  it("an offer of another wording counts, and so do the checks of the wording the person then takes", async () => {
+    const who = await person();
+    const REWRITE = "Should Harbour Town build a second pier now?";
+    const checks = checksWithCounts({ rewriteOf: (line) => (line === LINE ? REWRITE : null) });
+    const s = await site(who, checks);
+    const id = randomUUID();
+    const offered = await s.pressNext(LINE, id);
+    const ref = /"check_ref":"([^"]+)"/u.exec(offered)![1]!;
+    expect(offered).toContain(REWRITE);
+    expect((await used(who)).thisMonth).toBe(BOTH);
+    await s.pressNext(REWRITE, id, { question_language_choice: { check_ref: ref, choice: "USE_REWRITE", original_question_line: LINE } });
+    expect((await used(who)).thisMonth).toBe(BOTH + CHECK_MICROS);
+    expect(checks.sites).toEqual([]);
+  }, 300_000);
+
+  it("the answers a person gives after Next are checked with the question before the paths are written: that call counts too, once", async () => {
+    const who = await person();
+    const checks = checksWithCounts();
+    const s = await site(who, checks);
+    const check = await s.next(LINE, randomUUID());
+    const press = async (): Promise<number> => {
+      const answer = await s.post("/v1/asks/paths/lists", { question_line: LINE, reading_level: "plain", site_language: "en", check, box_line: LINE, said: { answers: [{ question: "Until when?", answer: "Up to 2050" }] } });
+      expect(answer.status).toBe(200);
+      await answer.text();
+      return sum(await rows(who), (row) => !row.lists);
+    };
+    expect(await press()).toBe(BOTH + CHECK_MICROS);
+    expect(await press()).toBe(BOTH + CHECK_MICROS);
+    expect(checks.asked).toEqual(["QUESTION", "LANGUAGE", "QUESTION"]);
+    expect((await used(who)).thisMonth).toBe(sum(await rows(who)));
+  }, 300_000);
+
+  it("a Start with no check at Next has both of its own, given to its debate; a Start the site itself does not make used nothing", async () => {
+    const who = await person();
+    const checks = checksWithCounts();
+    let busy: Error | null = new Error("the AIs are busy");
+    const s = await site(who, checks, () => busy);
+    s.here.outOfReach.add("CLARIFY");
+    const id = randomUUID();
+    const refusedStart = await s.post("/v1/asks", s.askOf(LINE, id));
+    expect(refusedStart.status).toBeGreaterThanOrEqual(400);
+    expect(await used(who)).toEqual(NOTHING);
+    expect(checks.sites).toHaveLength(2);
+    busy = null;
+    const run = await s.start(LINE, id);
+    expect((await used(who)).thisMonth).toBe(BOTH);
+    expect(checks.sites).toHaveLength(2);
+    await stoppedForGood(run);
+    expect(await used(who)).toEqual(NOTHING);
+    // One whose setup failed was made, so its calls are its own and come back with it.
+    await s.start(LINE, randomUUID(), undefined, true);
+    expect(await rows(who)).toHaveLength(4);
+    expect(await used(who)).toEqual(NOTHING);
+  }, 300_000);
+
+  it("with no room left in the month a Start's own checks are the site's, so nobody is taken past their quota by them", async () => {
+    const who = await person();
+    const checks = checksWithCounts();
+    const s = await site(who, checks);
+    s.here.account.room = false;
+    await s.start(LINE, randomUUID());
+    expect(await used(who)).toEqual(NOTHING);
+    expect(checks.sites).toHaveLength(2);
+  }, 300_000);
+});
+
+describe("the words two paths are joined with", () => {
+  const LINE = "Should Harbour Town build a second pier?";
+  it("count when the AI answered in time; answered after the person was told that no AI wrote them, they count for nobody, not even once the debate is made", async () => {
+    for (const late of [false, true]) {
+      const who = await person();
+      const s = await site(who, undefined, undefined, late ? { combineDeadlineMs: 300 } : undefined);
+      const id = randomUUID();
+      const check = await s.next(LINE, id);
+      const before = await used(who);
+      if (late) s.here.hold("COMBINE");
+      const answer = await s.post("/v1/asks/paths/combine", { context: { kind: "MENU", question_line: LINE, check_ref: check, menu_id: "AAAAAAAAAAAAAAAAAAAAAA" },
+        reading_level: "plain", members: [{ viewpoint_id: "pt11", pick_no: null, title: "Queues", question: "Would shorter queues at the old pier make a second one needless?" },
+          { viewpoint_id: "pt12", pick_no: null, title: "Winters", question: "Would a second pier stand empty through the quiet winter months?" }] });
+      expect(answer.status).toBe(200);
+      const said = await answer.json() as Record<string, unknown>;
+      if (late) {
+        expect(said).toEqual({ source: "NONE", reason: "DEADLINE" });
+        s.here.letGo("COMBINE");
+        await vi.waitFor(() => { expect(s.here.reported).toContain("api.start_step.late_call_not_counted"); }, 10_000);
+      } else {
+        expect(said.source).toBe("AI");
+      }
+      // The check at Next goes with the Start, so it asks no clarifying question of its own.
+      const run = await s.start(LINE, id, check);
+      const after = await used(who);
+      if (late) expect([after, await rows(who)]).toEqual([before, []]);
+      else {
+        expect(after.thisMonth).toBeGreaterThan(before.thisMonth);
+        expect(await rows(who)).toMatchObject([{ lists: true, micros: after.thisMonth }]);
+        // It is the debate's: stopped by us, it comes back.
+        await stoppedForGood(run);
+        expect(await used(who)).toEqual(NOTHING);
+      }
+      await s.here.close();
+      server = null;
+    }
   }, 300_000);
 });
 

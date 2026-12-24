@@ -17,6 +17,7 @@ import { CHECK_BACKUP_AIS_CHOSEN as CHOSEN, type CheckBackupAi } from "../../app
 import type { QuestionCheckSpendEntry } from "../../apps/api/src/question-check/check.js";
 import { composeQuestionCheck } from "../../apps/api/src/question-check/compose.js";
 import { readQuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
+import type { CheckSend } from "../../apps/api/src/check-charge.js";
 import type { SupportModelTarget } from "../../apps/api/src/support/model.js";
 
 const SOCKET = "/run/debateai-v3-preview/anthropic-budget.sock";
@@ -248,6 +249,21 @@ describe("the question check's backup AIs on a site with the other gates", () =>
       { event: "api.question_check.second_try_failed", code: "QUESTION_CHECK_HTTP_STATUS" },
       { event: "api.question_check.first_backup_answered", code: "QUESTION_CHECK_HTTP_STATUS" }
     ]);
+  });
+
+  it("with a person's bill: the vendor's own counts of the AI that answered, at its own price; a send the vendor did not answer counts for nobody", async () => {
+    const pass = (input: PreviewBudgetExecution) => ({ status: 200, body: chatReply(input.requestBody, { subject: "NONE", healthy: true }) });
+    for (const [behaviour, provider, model] of [[(input: PreviewBudgetExecution) => ({ status: 200, body: vendorReply(input.requestBody, { subject: "NONE", healthy: true }) }), "anthropic", "claude-haiku-5-5"],
+      [busy, "deepinfra", DEEPSEEK]] as const) {
+      const g = gates({ anthropic: behaviour, deepinfra: pass });
+      const site = await siteCheck({ preview: { fetch: g.fetch, anthropicSocket: SOCKET, backupGates: BOTH, backupOrder: CHOSEN } });
+      const counted: CheckSend[] = [];
+      expect(await site.check.check(QUESTION, { bill: { count: async (send) => { counted.push(send); } } })).toEqual({ outcome: "PASS" });
+      expect(counted).toEqual([{ provider, model, inputTokens: 700, outputTokens: 20, chargeMicros: expect.any(Number) }]);
+      expect(counted[0]!.chargeMicros).toBeGreaterThan(0);
+      // The gate settles the site's money, so nothing is recorded beside the person's.
+      expect(site.entries).toEqual([]);
+    }
   });
 
   it("a halted first gate is not asked twice; the DeepInfra backup fails; the OpenAI backup's refusal stands", async () => {

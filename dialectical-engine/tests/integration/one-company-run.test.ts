@@ -15,8 +15,9 @@
 // hands over a thing) one-company-result-door. CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every
 // question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
+import { CostEnvelopeGuard, ONE_COMPANY_RECEIPT_MEMBER, PostgresModelSpendStore, parseCostEnvelopeBasis } from "@debateai/budget";
 import type { PurposeLines } from "@debateai/contract";
+import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION } from "@debateai/register";
 import { WorkItemRepository } from "@debateai/battery";
 import { PostgresDigModelRepository, PostgresPathResultsRepository, migrate, type Pool } from "@debateai/db";
@@ -24,11 +25,12 @@ import { runnerTerminalFailureReason } from "@debateai/runner";
 import { ServeRepository } from "@debateai/serve";
 import { StoryRepository, endGameText } from "@debateai/story";
 import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-sources.js";
+import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
 import { postgresTrustWordReads, trustWordsOf } from "../../apps/runner/src/trust-words.js";
 import { pointChecks } from "../support/one-company-checks.js";
 import { gateStateFor, ownCompanyChecksOf } from "../support/other-company-gates.js";
-import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
+import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, TARGETS, previewDebateHarness, type PreviewRunnerMoney } from "../support/preview-debate-harness.js";
 import {
   admittedPathsRun, composedPathsRunner, materialOf, refusedPathsRun, runPathsDebate, type PathsDebateOptions
 } from "../support/paths-run-harness.js";
@@ -62,6 +64,17 @@ const WITH_OLDER_DEEPSEEK = Object.freeze({ deepinfra: [GLM, DEEPSEEK, DS_OLDER_
 /** An AI of another company. */
 const MIMO_AI = Object.freeze({ providerRef: "preview:mimo-v2-6-pro", maker: "Xiaomi", model: MIMO });
 const STRONG = new Set(["SURE", "SURE_FOR_CASE"]);
+
+/** One token, one micro, for every AI: each answered call of a debate is charged. */
+function chargedMoney(): PreviewRunnerMoney {
+  const price = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
+  const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(database.pool),
+    policy: { perRunCeilingMicros: 50_000_000, dailyCeilingMicros: Number.MAX_SAFE_INTEGER }, inFlight: createRunInFlight() });
+  const free: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, recordCall: () => undefined, assertUsageReported: () => undefined };
+  return { buildCostEnvelopeSeam: () => (runId, phase, sharedWall) => guard.providerSeam({ runId, price, requireReportedUsage: true, phase, sharedWall }),
+    buildStoryCostEnvelopeSeam: () => () => free, buildDigStepsCostEnvelopeSeam: () => () => free,
+    providerPrices: new Map(TARGETS.map((target) => [target.providerRef, price])) };
+}
 
 const q = (pool: Pool, sql: string, id: string) => pool.query(sql, [id]).then((result) => result.rows);
 const options = (label: string, extra: Partial<PathsDebateOptions> = {}): PathsDebateOptions =>
@@ -225,7 +238,8 @@ const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What s
 
 /*
  * The end game × one company: the answer the person asked for is made within the company. Its writer writes and repairs it, another of its
- * models checks it, and on a paid plan its own models attack it, each once: the other models first, then the writer's own on a fresh call, so
+ * models checks it, and on a paid plan its other models attack it, each once; the writer's own does only when it is alone, or when none of their
+ * attacks came back, on a fresh call. So
  * a company of fewer models than the plan's attackers has fewer attackers, and that is no error. A one-company receipt keeps its plan's
  * attackers, 0 to 3; one that holds more (no door writes that) is refused by the receipt's own reader before any call.
  */
@@ -234,7 +248,7 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
   const reply = (body: unknown): GateOverride => ({ content: JSON.stringify(body) });
   const endGameRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("END_GAME_"));
 
-  it("two models of one company, three attackers on the receipt: both models attack, the writer repairs once, the checker reads again, the story is told of it", async () => {
+  it("two models of one company, three attackers on the receipt: only the model that did not write it attacks, the writer repairs once, the checker reads again, the story is told of it", async () => {
     let checks = 0;
     const run = await runPathsDebate(harness, database.pool, options("result", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK,
       endGameAttackers: 3, purposeLines: RESULT_LINES,
@@ -254,11 +268,11 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
     await expectOneCompanyDebate(run, [DS, DS_OLDER]);
     const calls = run.calls.filter((call) => /^(COMPOSER|POST_COMPOSE_R9|ENDGAME|RESULT):/u.test(call.call_site_key));
     expect(calls.map((call) => `${call.call_site_key} ${call.outcome}`).sort()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "COMPOSER:SYNTHESIZER:RETRY:2 OK",
-      "ENDGAME:ATTACK:1 OK", "ENDGAME:ATTACK:2 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK", "POST_COMPOSE_R9:EVALUATOR:2 OK"]);
+      "ENDGAME:ATTACK:1 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK", "POST_COMPOSE_R9:EVALUATOR:2 OK"]);
     const by = (key: string) => calls.find((call) => call.call_site_key === key)!.actor_ref;
     const [writer, checker] = [by("COMPOSER:SYNTHESIZER:INITIAL:1"), by("POST_COMPOSE_R9:EVALUATOR:1")];
     expect(new Set([writer, checker])).toEqual(new Set([DS, DS_OLDER]));
-    expect([by("COMPOSER:SYNTHESIZER:RETRY:2"), by("POST_COMPOSE_R9:EVALUATOR:2"), by("ENDGAME:ATTACK:1"), by("ENDGAME:ATTACK:2")]).toEqual([writer, checker, checker, writer]);
+    expect([by("COMPOSER:SYNTHESIZER:RETRY:2"), by("POST_COMPOSE_R9:EVALUATOR:2"), by("ENDGAME:ATTACK:1")]).toEqual([writer, checker, checker]);
     // The answer is stored, and the story was told of it by the company's own models.
     const endGame = await new PostgresPathResultsRepository(database.pool).readEndGame(runId, "first");
     expect(endGame).not.toBeNull();
@@ -266,7 +280,7 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
       .find((entry) => entry.name === "answer_asked_for")?.content);
     expect(told.length).toBeGreaterThan(0);
     expect(new Set(told)).toEqual(new Set([endGameText(endGame!)]));
-    expect(endGameRequests(run.gates.requests)).toHaveLength(6);
+    expect(endGameRequests(run.gates.requests)).toHaveLength(5);
   }, 900_000);
 
   it("one model, three attackers on the receipt: one attack, the writer's own model on a fresh call", async () => {
@@ -298,7 +312,7 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
       await neverSure(run);
     }, 900_000);
 
-  it("a backup writer wrote it: that one's model attacks last, and the writer that failed not at all", async () => {
+  it("a backup writer wrote it: neither its model nor the writer that failed attacks, only the other company's AI", async () => {
     let planned: string | null = null;
     const run = await runPathsDebate(harness, database.pool, options("result-backup-writer", { ...TWO_MODELS, otherCheckers: () => [MIMO_AI],
       // The company's gate counts one undelivered call: only a check of a model's own words is still sent there.
@@ -308,18 +322,80 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
         planned ??= request.model;
         return request.model === planned ? { content: "not an answer" } : null;
       } }));
-    expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:1", MIMO_AI.providerRef, "OK"], ["ENDGAME:ATTACK:2", writerOf(run), "OK"]]);
+    expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:1", MIMO_AI.providerRef, "OK"]]);
     await neverSure(run);
   }, 900_000);
 
-  it.each([[1, 1], [4, 0]])("its gate counts %i undelivered call(s) when the attacks start: %i sent, never another model's, and the answer is served", async (unsent, sent) => {
+  it.each([[1, 1], [4, 0]])("its gate counts %i undelivered call(s) when the attacks start: the other model is not sent there, the writer's own as the last resort %i time(s), and the answer is served", async (unsent, sent) => {
     let counted = 0;
     const run = await runPathsDebate(harness, database.pool, options(`result-gate-at-${String(unsent)}`, { ...TWO_MODELS,
       ownChecks: ownCompanyChecksOf(async (gate) => gateStateFor(gate, { unsent: counted })),
       before: (request) => { if (request.kind === "END_GAME_CHECK") counted = unsent; return null; } }));
     expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:2", writerOf(run), "OK"]].slice(0, sent));
-    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).not.toBeNull();
+    const endGame = await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first");
+    expect(endGame).not.toBeNull();
+    // The other model had read and checked the answer before, so it was checked with or without an attack.
+    expect(endGame!.unchecked).toBeUndefined();
     await neverSure(run);
+  }, 900_000);
+
+  it("the gate lets neither model through from the writing on: no check and no attack is sent, and the stored answer says it is unchecked", async () => {
+    let counted = 0;
+    const run = await runPathsDebate(harness, database.pool, options("result-gate-shut-to-checks", { ...TWO_MODELS,
+      ownChecks: ownCompanyChecksOf(async (gate) => gateStateFor(gate, { unsent: counted })),
+      before: (request) => { if (request.kind === "END_GAME_WRITE") counted = 4; return null; } }));
+    expect(attacksOf(run)).toEqual([]);
+    expect(run.gates.requests.filter((request) => request.kind === "END_GAME_CHECK")).toEqual([]);
+    expect((await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first"))!.unchecked).toBe(true);
+    await neverSure(run);
+  }, 900_000);
+
+  it("the other model cannot check: the writer's own model does, so the answer is checked, never sure, and charged for no more checks than the price counts", async () => {
+    for (const [name, failure] of [["refused", { gateRefuses: "PROVIDER_NOT_REACHED" }], ["unusable", { content: "not an answer" }]] as const) {
+      let writer: string | null = null;
+      const run = await runPathsDebate(harness, database.pool, options(`result-writer-checks-${name}`, { ...TWO_MODELS, money: chargedMoney(),
+        before: (request) => {
+          if (request.kind === "END_GAME_WRITE") writer ??= request.model;
+          return request.kind === "END_GAME_CHECK" && request.model !== writer ? failure as GateOverride : null;
+        } }));
+      const checks = run.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:"));
+      const answered = checks.filter((call) => call.outcome === "OK");
+      expect(answered.length, name).toBeGreaterThan(0);
+      expect(new Set(answered.map((call) => call.actor_ref)), name).toEqual(new Set([writerOf(run)]));
+      expect((await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first"))!.unchecked, name).toBeUndefined();
+      const [charged] = await q(database.pool, `SELECT count(*)::int AS calls FROM ledger.model_spend AS spend
+        JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+        WHERE spend.run_id=$1 AND entry.call_site_key ~ '^(COMPOSER|POST_COMPOSE_R9):'`, run.debate.runId) as readonly { calls: number }[];
+      // The price before Start holds the answer's writes and checks at the receipt's own number of sites; its attackers are priced apart.
+      const [receipt] = await q(database.pool, `SELECT (envelope_basis->'serve_leg'->>'synthesis_loop_sites')::int AS sites FROM core.run WHERE run_id=$1`,
+        run.debate.runId) as readonly { sites: number }[];
+      expect(charged!.calls, name).toBeGreaterThan(0);
+      expect(charged!.calls, name).toBeLessThanOrEqual(receipt!.sites);
+      await neverSure(run);
+    }
+  }, 900_000);
+
+  it("the other model's attack fails: the writer's own takes the next seat, and the person is charged for no more attacks than ran, nor than the price counts", async () => {
+    for (const [name, failure, paidSeats] of [["refused", { gateRefuses: "PROVIDER_NOT_REACHED" }, ["ENDGAME:ATTACK:2"]],
+      ["unusable", { content: "not an answer" }, ["ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2"]]] as const) {
+      let writer: string | null = null;
+      const run = await runPathsDebate(harness, database.pool, options(`result-last-resort-${name}`, { ...TWO_MODELS, money: chargedMoney(),
+        before: (request) => {
+          if (request.kind === "END_GAME_WRITE") writer ??= request.model;
+          return request.kind === "END_GAME_ATTACK" && request.model !== writer ? failure as GateOverride : null;
+        } }));
+      const attacks = attacksOf(run);
+      expect(attacks.filter(([, , outcome]) => outcome === "OK"), name).toEqual([["ENDGAME:ATTACK:2", writerOf(run), "OK"]]);
+      expect(attacks.filter(([key]) => key === "ENDGAME:ATTACK:1").every(([, actor, outcome]) => actor !== writerOf(run) && outcome !== "OK"), name).toBe(true);
+      const charged = await q(database.pool, `SELECT entry.call_site_key AS key, count(*)::int AS calls FROM ledger.model_spend AS spend
+        JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+        WHERE spend.run_id=$1 AND entry.call_site_key LIKE 'ENDGAME:%' GROUP BY 1 ORDER BY 1`, run.debate.runId) as readonly { key: string; calls: number }[];
+      // The price counts an attack for each of the company's two models.
+      expect(charged.map(({ key }) => key), name).toEqual(paidSeats);
+      const answeredAt = (key: string) => run.gates.requests.filter((request) => request.kind === "END_GAME_ATTACK" && (request.model === writer) === (key === "ENDGAME:ATTACK:2")).length;
+      for (const { key, calls } of charged) expect(calls, `${name} ${key}`).toBeLessThanOrEqual(answeredAt(key));
+      await neverSure(run);
+    }
   }, 900_000);
 
   it("the new kind of answer switched off (a receipt without it): none of its calls is made, the ordinary answer is written, checked by the other company, and never sure", async () => {
@@ -363,7 +439,7 @@ describe("a one-company debate that asked for a thing: its answer is written, ch
     expect([...new Set(calls.filter((call) => call.call_site_key.startsWith("COMPOSER:")).map((call) => call.call_site_key))].slice(0, 3))
       .toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:5", "COMPOSER:SYNTHESIZER:RETRY:9"]);
     expect(ok.filter((call) => /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME):/u.test(call.call_site_key)).map((call) => call.call_site_key).sort())
-      .toEqual(expect.arrayContaining(["COMPOSER:SYNTHESIZER:RETRY:9", "ENDGAME:ATTACK:7", "ENDGAME:ATTACK:8", "POST_COMPOSE_R9:EVALUATOR:9"]));
+      .toEqual(expect.arrayContaining(["COMPOSER:SYNTHESIZER:RETRY:9", "ENDGAME:ATTACK:7", "POST_COMPOSE_R9:EVALUATOR:9"]));
     expect(new Set(calls.map((call) => call.actor_ref))).toEqual(new Set([DS, DS_OLDER]));
     const answered = ok.map((call) => `${call.call_site_key}|${call.actor_ref}`);
     expect(answered.filter((call, at) => answered.indexOf(call) !== at)).toEqual([]);

@@ -44,7 +44,8 @@ import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNo
 import { DIG_CHECK_LIMITS, LIVE_TOKEN_HEADER } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
-import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
+import { heldBill, type CheckBill, type CheckCharges } from "./check-charge.js";
+import { answerForOutcome, withoutAlternative, type AskQuestionCheck, type QuestionCheckAsk } from "./question-check/ask-gate.js";
 import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionCheckFirstPart } from "./question-check/verdict.js";
 import {
@@ -1988,7 +1989,7 @@ export interface AskApplication {
    * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
    */
   submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>): Promise<AskAccepted>;
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; languageBill?: CheckBill }>): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -2473,6 +2474,8 @@ export interface ApiOptions {
   readonly startStepKey?: StartStepKey;
   /** Gives the calls before Start to the debate they were made for (./start-step/before-start.ts). Absent: none is given, and all stay counted. */
   readonly beforeStart?: BeforeStartLinks;
+  /** Counts Start's question check and language check on the person's quota (./check-charge.ts). Absent: they are the site's own cost. */
+  readonly checkCharges?: CheckCharges;
   /**
    * V4 start step, Task 30: the two streams' heartbeat and longest life (START_STEP_TIMING's two members, as numbers: tests shorten
    * them). Absent in production: START_STEP_TIMING's.
@@ -5696,12 +5699,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // no assumed answer) leaves the ask exactly as sent.
     // Its cost names the question's own try, or one made here for a page that named none, and Start gives it to the debate with the others.
     let askedHere: string | null = null;
+    const triesOfStart = startTriesOf(asker, ask, extras, digOfStart !== null && digOfStart.picks.length > 0 ? digOfStart.parentRunId : null);
+    /** The person's month as it is now, read once: a pool that cannot be read is treated as empty. */
+    let poolRead: Promise<Readonly<{ empty: boolean; funding: FundingBasis | null }>> | undefined;
+    const poolOnce = (ownerRef: string): Promise<Readonly<{ empty: boolean; funding: FundingBasis | null }>> =>
+      poolRead ??= options.askRoom?.readPersonPool === undefined ? Promise.resolve({ empty: false, funding: null })
+        : options.askRoom.readPersonPool(ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (owner !== null && newQuestion && ask.start_check === undefined && ask.start_paths === undefined && ask.purpose_lines === undefined
       && extras.principal?.carryOn === undefined && options.askClarify !== undefined) {
       const reader = options.askClarify;
       const assumed = await (async () => {
-        const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
-          : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
+        const pool = await poolOnce(owner.ownerRef);
         if (pool.empty) return null;
         // Task 10 follow-up: a page that goes away never cuts this wait short, since the Start goes on without it: the debate takes the
         // answers it is charged for. The read's own deadline (8 s, retries included) bounds the call, and aborts the vendor call when it
@@ -5808,9 +5816,22 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : start === null ? wholeText
       : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
         startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
+    // Start's own two checks, of what it sends for the first time and of the language when Next did not decide it, count on the person's quota
+    // like Next's (./check-charge.ts), for the question's try, which Start then gives to the debate. With no room left in the month, or nobody
+    // signed in, they are the site's. They are held until the Start has ended: one the site itself did not start used nothing.
+    const decidesLanguage = start === null || start.lock === null;
+    const checkCharges = options.checkCharges;
+    const startBill: ReturnType<typeof heldBill> | undefined = owner === null || checkCharges === undefined || (checkedText === null && !decidesLanguage) ? undefined : await (async () => {
+      const pool = await poolOnce(owner.ownerRef);
+      if (pool.empty) return undefined;
+      askedHere ??= triesOfStart[0] ?? newStartTryRef();
+      return heldBill(checkCharges.billFor({ ownerRef: owner.ownerRef, funding: pool.funding, tryRef: askedHere }));
+    })();
+    const bill = startBill?.bill;
+    const judgedAs: QuestionCheckAsk = { ...(textGoesPublic || judgedTyped !== null ? { textGoesPublic: true } : {}),
+      ...(judgedTyped === null ? {} : { typed: judgedTyped.forJudge }), ...(bill === undefined ? {} : { bill }) };
     const outcome = checkedText === null ? null
-      : judgedTyped !== null ? await options.questionCheck.check(checkedText, { textGoesPublic: true, typed: judgedTyped.forJudge })
-      : textGoesPublic ? await options.questionCheck.check(checkedText, { textGoesPublic: true }) : await options.questionCheck.check(checkedText);
+      : Object.keys(judgedAs).length === 0 ? await options.questionCheck.check(checkedText) : await options.questionCheck.check(checkedText, judgedAs);
     // Each typed text the details were found in, by every place the person typed it, with its rewrite. A rewrite of the question goes
     // only where its first part is the person's: else there is no box it could go back in.
     const typedTexts: QuestionCheckTypedText[] = outcome?.outcome !== "REFUSE" || judgedTyped === null ? []
@@ -5856,19 +5877,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A dig's level, and the run id its place on a private copy or its cards were held under, come fifth, after the hand-over (undefined in its
     // place when there is none); an ask that is no dig is submitted as before.
     const chosenRunId = heldRunId ?? reservation.cards?.runId;
-    const admittedTail = digLevel === undefined && chosenRunId === undefined && !digRootResult ? undefined
+    const languageBill = decidesLanguage ? bill : undefined;
+    const admittedTail = digLevel === undefined && chosenRunId === undefined && !digRootResult && languageBill === undefined ? undefined
       : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(chosenRunId === undefined ? {} : { runId: chosenRunId }),
-        ...(digRootResult ? { rootResult: true as const } : {}) });
+        ...(digRootResult ? { rootResult: true as const } : {}), ...(languageBill === undefined ? {} : { languageBill }) });
     const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
-      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>];
-    const startTries = [...startTriesOf(asker, ask, extras, digOfStart !== null && digOfStart.picks.length > 0 ? digOfStart.parentRunId : null),
-      ...(askedHere === null ? [] : [askedHere])];
+      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; languageBill?: CheckBill }>];
+    const startTries = [...triesOfStart, ...(askedHere === null || triesOfStart.includes(askedHere) ? [] : [askedHere])];
     let submitted: Awaited<ReturnType<typeof options.application.submit>>;
     try {
       submitted = await options.application.submit(ask, request.session, principal, ...tail);
     } catch (error) {
       // The run was made and its setup failed: the calls before Start were for that debate, so they are given to it, and come back.
       const failedRun = runOfFailedStart(error);
+      // An offer of another wording is the language check's own answer, which the person goes on from: it counts, as at Next.
+      await startBill?.end(failedRun !== null || error instanceof QuestionLanguageChoiceNeeded);
       if (failedRun !== null && owner !== null) await options.beforeStart?.started({ ownerRef: owner.ownerRef, tryRefs: startTries, runId: failedRun });
       throw error;
     }
@@ -5876,6 +5899,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // stops first) is finished by the runner's sweep, which finds the run by the reservation.
     const reservationId = reservation.held?.id ?? null;
     reservation.held = null;
+    await startBill?.end(true);
     const accepted = AskAcceptedSchema.parse(submitted);
     // The debate takes the calls before Start of each try this Start names, so they come back if the site stops it. A giving that fails
     // never changes the 202 (the calls stay counted).
@@ -9374,7 +9398,7 @@ export class PostgresAskApplication implements AskApplication {
     session: Session,
     principal: AskPrincipal,
     startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true }>
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; languageBill?: CheckBill }>
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -9442,7 +9466,7 @@ export class PostgresAskApplication implements AskApplication {
       : shapePolicy === null || settings.questionLanguage === undefined || tierRefusedLater
       ? null
       : await settings.questionLanguage.decide({ ask: requestedAsk, ownerScope: ownerScopeOf(principal),
-        fastCheckAllowed: principal.kind === "server" })
+        fastCheckAllowed: principal.kind === "server", ...(admitted?.languageBill === undefined ? {} : { bill: admitted.languageBill }) })
         .catch((error: unknown) => {
           if (error instanceof TypedDomainError) markAskRefusal(error);
           throw error;

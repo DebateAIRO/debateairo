@@ -565,6 +565,65 @@ describe("the sign-in", () => {
   });
 });
 
+describe("once the page is left", () => {
+  const leave = async (): Promise<void> => { await act(async () => root!.unmount()); host!.remove(); };
+  const MINE = "Ask the bus drivers first.";
+  /** Two linked cards with an AI's words, the question of which the person wrote over, pressed. */
+  const pressed = async (): Promise<void> => {
+    await mount();
+    await tick("o:0");
+    await link("o:0", "o:1");
+    await click(act_(group(), "write"));
+    await type(field("QUESTION")!, MINE);
+    await click(startButton());
+  };
+
+  it.each([
+    ["a plain reason", { kind: "REFUSED", message: "Not now." }, "Not now."],
+    ["a change of the page", DIGGING, V4["v4.public.refusal.cardDigging"]],
+    ["a screen nobody saw", { kind: "STOPPED" }, V4["v4.public.dig.notStartedAway"]]
+  ])("refused for %s: the note keeps what the person typed for the link, and not the title an AI wrote", async (_why, answer, message) => {
+    answers({ "o:0": answer });
+    await pressed();
+    await leave();
+    await undoRunsOut();
+    expect(lane.submit).toHaveBeenCalledTimes(1);
+    expect(readDigUndo()[0]!.result).toMatchObject({ kind: "REFUSED", message, typed: [{ of: "QUESTION", text: MINE }] });
+  });
+
+  it("a send that breaks off keeps them too; on the page the list has them, and the note does not repeat them", async () => {
+    lane.submit = vi.fn(async () => { throw new Error("broken off"); });
+    await pressed();
+    await undoRunsOut();
+    expect(readDigUndo()[0]!.result).toEqual({ kind: "REFUSED", message: V4["v4.dig.failed"] });
+    expect(field("QUESTION")!.value).toBe(MINE);
+    await click(startButton());
+    await leave();
+    await undoRunsOut();
+    expect(lane.submit).toHaveBeenCalledTimes(2);
+    expect(readDigUndo().at(-1)!.result).toMatchObject({ message: V4["v4.dig.failed"], typed: [{ of: "QUESTION", text: MINE }] });
+  });
+
+  it("the words an AI is writing for a pressed dig are waited for: it goes once, with the AI's sign, and the next to open the page finds nothing of it", async () => {
+    let answer: (words: unknown) => void = () => undefined;
+    let stopped = false;
+    lane.combine = vi.fn((_ask: unknown, signal: AbortSignal) => new Promise((resolve) => { answer = resolve; signal.addEventListener("abort", () => { stopped = true; }); }));
+    await mount();
+    await tick("o:0");
+    await link("o:0", "o:1");
+    await click(startButton());
+    await undoRunsOut();
+    expect(lane.combine).toHaveBeenCalledTimes(1);
+    await leave();
+    expect(stopped).toBe(false);
+    await act(async () => answer({ source: "AI", title: AI_TITLE, question: AI_QUESTION, combine_ref: REF }));
+    await flush();
+    expect(sent()).toMatchObject([{ places: ["o:0", "o:1"], paths: [{ title: AI_TITLE, combine_ref: REF }] }]);
+    await mount();
+    expect([ticked(), group()]).toEqual([[], null]);
+  });
+});
+
 describe("beside the counting and the taking back of a waiting dig", () => {
   const idsAsked = (): (string | undefined)[] => lane.combine.mock.calls.map((call) => (call[0] as { context: { before_start_id?: string } }).context.before_start_id);
   const idsSent = (): (string | undefined)[] => lane.submit.mock.calls.map((call) => (call[6] as { beforeStartId?: string } | undefined)?.beforeStartId);
@@ -584,6 +643,52 @@ describe("beside the counting and the taking back of a waiting dig", () => {
     expect(second).not.toBe(first);
     expect(sent().map((one) => one.places)).toEqual([["o:0", "o:1"], ["o:2", "o:3"], ["w"]]);
     expect(idsSent()).toEqual([first, second, undefined]);
+  });
+
+  it.each([["w", "o:1"], ["o:1", "w"]])("linked %s first, then %s: the call and the dig say one id, whatever the order, and the AI's sign goes", async (card, other) => {
+    await mount();
+    await tick(card);
+    await link(card, other);
+    await click(act_(group(), "write"));
+    await click(startButton());
+    await undoRunsOut();
+    expect(idsSent()).toEqual(idsAsked());
+    expect((sent()[0]!.paths as { combine_ref?: string }[])[0]!.combine_ref).toBe(REF);
+  });
+
+  it("linked the other way round between the call and the dig: still that one id", async () => {
+    await mount();
+    await tick("w");
+    await link("w", "o:1");
+    await click(act_(group(), "write"));
+    await click(act_(group(), "apart"));
+    await link("o:1", "w");
+    await click(startButton());
+    await undoRunsOut();
+    expect(lane.combine).toHaveBeenCalledTimes(1);
+    expect(idsSent()).toEqual(idsAsked());
+  });
+
+  it("a refused dig tried again says the same id; once it has started, the next dig of these cards does not", async () => {
+    answers({ "o:0": { kind: "REFUSED", message: "Not now." } });
+    await mount();
+    await tick("o:0");
+    await link("o:0", "o:1");
+    await click(act_(group(), "write"));
+    await click(startButton());
+    await undoRunsOut();
+    lane.submit.mockImplementation(async () => started(1));
+    await click(startButton());
+    await undoRunsOut();
+    const [id] = idsAsked();
+    expect(idsSent()).toEqual([id, id]);
+    await act(async () => { resetPublicDigs(); resetDigUndo(); });
+    await tick("o:0");
+    await link("o:0", "o:1");
+    await click(startButton());
+    await undoRunsOut();
+    expect(lane.submit).toHaveBeenCalledTimes(3);
+    expect(idsSent()[2]).not.toBe(id);
   });
 
   it("a dig of linked cards that waits in line is taken back: every card of it can be ticked again, the line that says so stands under the first", async () => {

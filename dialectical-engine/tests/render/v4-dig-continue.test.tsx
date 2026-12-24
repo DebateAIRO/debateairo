@@ -210,6 +210,17 @@ describe("what a dig that stopped partway keeps", () => {
       await unmountMap();
     }
   });
+  it("stopped by an update: right after 'It did not use your quota.', that it counts once continued and finished; not when the try starts afresh", async () => {
+    const update = { terminalReason: "RUN_SET_ASIDE:BACKSTOP", quotaUntouched: true };
+    expect(await panelOf({ ...update, continuable: true })).toContain(`${CATALOG["v4.digFailed.reason.SET_ASIDE"]} ${CATALOG["v4.failed.continueCounts"]}`);
+    await unmountMap();
+    for (const extra of [update, { ...update, keepsFailing: true }, { continuable: true, quotaUntouched: true }] as readonly Partial<DigView>[]) {
+      const said = await panelOf(extra);
+      expect(said, JSON.stringify(extra)).toMatch(/It did not use your quota\.|Nothing was taken from your quota/u);
+      expect(said, JSON.stringify(extra)).not.toContain(CATALOG["v4.failed.continueCounts"]);
+      await unmountMap();
+    }
+  });
   it("with the team and nothing taken: that is said, and nothing is promised back", async () => {
     const said = await panelOf({ keepsFailing: true, quotaUntouched: true });
     expect(said).toContain(CATALOG["v4.digFailed.keepsFailingUntouched"]);

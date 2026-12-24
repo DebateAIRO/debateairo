@@ -214,11 +214,13 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     // The words of a link stay in its list on this page, and are handed over with it when it goes; with the page gone, the note has them.
     const typedHere = (): readonly DigTypedWords[] => linked !== undefined ? mounted.current ? [] : linked.typed
       : [...typedViews(press.views), ...typedInBrief(press.brief)];
-    const declined = (): DigUndoResult => {
-      const kept = typedHere();
-      return { kind: "REFUSED", message: t(catalog, "v4.undo.cancelled"), ...(kept.length === 0 ? {} : { typed: kept }) };
-    };
+    const refusedWith = (message: string, kept: readonly DigTypedWords[]): DigUndoResult => ({ kind: "REFUSED", message, ...(kept.length === 0 ? {} : { typed: kept }) });
+    // A place still on the page keeps its words itself; with the page gone, whatever the reason, the note has them.
+    const typedAway = (): readonly DigTypedWords[] => (mounted.current ? [] : typedHere());
+    const declined = (): DigUndoResult => refusedWith(t(catalog, "v4.undo.cancelled"), typedHere());
     const send = async (dig: PendingDig): Promise<DigUndoResult> => {
+      // Whose dig this is, read before anything is waited for: the person on the page may be another one by the time it has started.
+      const sentIn = publicDigRound();
       // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
       if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return declined();
       let ask: Pick<typeof sent, "questionLine" | "startPaths"> = sent;
@@ -227,11 +229,10 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         // The joined words may have asked for the sign-in, and got no for an answer.
         if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return declined();
         const named = linkedAsk(linked.cards, words);
-        if (named === null) return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
+        if (named === null) return refusedWith(t(catalog, "v4.dig.failed"), typedAway());
         ask = named;
       }
       let outcome: V4AskOutcome;
-      const sentIn = publicDigRound();
       // The words of a link have no box of their own here for a found detail or an offered wording to go to.
       sentFrom.current = linked === undefined ? placeKeyOf(path) : null;
       sentViews.current = pickFields;
@@ -255,7 +256,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
             ? submitRef.current(ask.questionLine, dig.mode, "dig", parent, undefined, about)
             : submitRef.current(ask.questionLine, dig.mode, "dig", parent, undefined, about, handOver));
       } catch {
-        return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
+        return refusedWith(t(catalog, "v4.dig.failed"), typedAway());
       }
       if (outcome.kind === "STARTED") dropDigBoxId(boxKey);
       // A dig pressed from its brief whose signed paths Start found out of date: the box asks the brief again (V4PublicLane), saying whether
@@ -263,9 +264,9 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       if (outcome.kind === "REFUSED") {
         // The page is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of. A box still there
         // takes the refusal over with the words still in it; one that went leaves them in the site's note.
-        const typed = outcome.pageChanged === undefined && outcome.signInEnded !== true ? [] : typedHere();
         const own = several ? document.querySelector("[data-several-cards]") : digBoxAt(placeKeyOf(path));
         const shown = outcome.pageChanged !== undefined && mounted.current ? await readAgain(outcome.pageChanged, own) : NOT_DRAWN;
+        const typed = outcome.pageChanged === undefined && outcome.signInEnded !== true ? typedAway() : typedHere();
         const redrawn = outcome.pageChanged === undefined ? null : redrawnDigCauseKey(outcome.pageChanged, shown, sent.parent.places);
         // "Its path is on the page now" is said only once the page shows what was read.
         const taken = outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME" ? undefined : outcome.cardTaken;
@@ -285,7 +286,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       }
       // A screen took over: on this page it is on screen, so the note goes quietly. With the page gone nobody saw it, so
       // the note says the dig did not start and how to start it again (never a silent loss).
-      if (outcome.kind !== "STARTED") return mounted.current ? { kind: "STOPPED" } : { kind: "REFUSED", message: t(catalog, "v4.public.dig.notStartedAway") };
+      if (outcome.kind !== "STARTED") return mounted.current ? { kind: "STOPPED" } : refusedWith(t(catalog, "v4.public.dig.notStartedAway"), typedHere());
       const startedAt = new Date().toISOString();
       // A dig kept private is never remembered as a public dig of this page. Inside the copy the page reads the copy again, and the dig
       // shows as running where it was dug; from the public page the person is taken to their copy, where it shows.
@@ -329,6 +330,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       showMode: planTier !== "free",
       publicRef,
       send,
+      ...(linked === undefined ? {} : { before: linked.words }),
       failedLine: t(catalog, "v4.dig.failed"),
       // Given up on only once this page has gone (a send that may still start is never called failed while it is open).
       unconfirmedLine: t(catalog, "v4.public.dig.unconfirmed"),
