@@ -446,9 +446,11 @@ export function placeOf(callSiteKey: string, providerRef: string): string {
     .replace(/:BACKUP$/u, "");
   if (!site.startsWith("PANEL:")) return site;
   const [group, ending] = [site.replace(GRADES_PART, ""), `:${providerRef}`];
-  return group.endsWith(ending) ? group.slice(0, -ending.length) : group;
+  return `PANEL:${gradedPlaceOf((group.endsWith(ending) ? group.slice(0, -ending.length) : group).slice("PANEL:".length))}`;
 }
 const GRADES_PART = /:part\d+$/u;
+/** The first position's panel is asked at `PANEL:root`, the position itself at `JUDGE`; every other panel bears its point's own place. */
+const gradedPlaceOf = (named: string): string => named === "root" ? "JUDGE" : named;
 /** The places a point is argued at; a review is no such place. */
 const ARGUING_PLACE = /^JUDGE(?::(?!review:)|$)/u;
 /**
@@ -600,7 +602,7 @@ export function createReplayBook(input: Readonly<{
   /** The place a single grade was given at: `PANEL:<place>:<AI>`, the AI being the one asked; none for any other call. */
   const gradedSitesOf = (request: ReplayRequest): readonly string[] => {
     const [site, ending] = [seatBaseCallSiteKey(request.callSiteKey), `:${request.providerRef}`];
-    return site.startsWith("PANEL:") && site.endsWith(ending) ? [site.slice("PANEL:".length, -ending.length)] : [];
+    return site.startsWith("PANEL:") && site.endsWith(ending) ? [gradedPlaceOf(site.slice("PANEL:".length, -ending.length))] : [];
   };
   /** An end game's answer of another seal is passed over, for the same words too. */
   const countsFor = (call: RecordedCall, request: ReplayRequest): boolean => call.actorRef === request.providerRef

@@ -219,6 +219,22 @@ describe("an answer named by its place never stands for other material", () => {
     same.askedAnew!(PLACE, "a");
     expect(ask(same, grade, GRADER, "old-grade")?.stood).toBe(false);
   });
+
+  it("the first position's grades, asked at PANEL:root, do not stand once the position (JUDGE) was asked anew; they stand when it was handed back", () => {
+    const [PLACE, GRADER] = ["JUDGE", "preview:glm"];
+    const grade = `PANEL:root:${GRADER}`;
+    const record = () => book(answered(PLACE, "a", "old-point", OLD, "point"), answered(grade, GRADER, "old-grade", OLD, "grade"));
+    const back = record();
+    expect(ask(back, PLACE, "a", "new-words")?.stood).toBe(true);
+    expect(ask(back, grade, GRADER, "new-words")?.stood).toBe(true);
+    const anew = record();
+    anew.askedAnew!(`${PLACE}:seat:main`, "a");
+    expect(ask(anew, grade, GRADER, "new-words")).toBeNull();
+    // Another position asked anew says nothing about the first one's grades.
+    const other = record();
+    other.askedAnew!("JUDGE:root:secondary", "a");
+    expect(ask(other, grade, GRADER, "new-words")?.stood).toBe(true);
+  });
 });
 
 describe("the gateway", () => {

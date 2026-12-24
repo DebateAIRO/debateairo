@@ -814,6 +814,15 @@ describe("what an answer bought again stands in the place of is the site's too",
     expect(copy.left()).toEqual([]);
   });
 
+  it("the debate's first position argued anew, by the same AI or another: its old grades, asked at PANEL:root, are the site's too", async () => {
+    for (const asker of [ANA_AI, DAN_AI]) {
+      const copy = copyOver([paid("point", "JUDGE:seat:main", ANA_AI), paid("grade-b", `PANEL:root:${BEN_AI}`, BEN_AI), paid("review", `JUDGE:review:${POINT}`, CAZ_AI),
+        paid("second-position", `PANEL:JUDGE:root:secondary:${BEN_AI}`, BEN_AI)], saved);
+      await copy.ask("JUDGE:seat:main", asker);
+      expect(copy.left()).toEqual(["second-position"]);
+    }
+  });
+
   it("another AI argues it, the first one away: the first one's call, check and grades are the site's", async () => {
     const copy = copyOver([...pointAndChecks(), paid("other-review", "JUDGE:review:another-point", BEN_AI), paid("other-grade", `PANEL:${PLACE}1:${BEN_AI}`, BEN_AI)], saved);
     await copy.ask(`${PLACE}:seat:runnerUp`, DAN_AI);
@@ -1065,7 +1074,7 @@ describe("what an answer bought again stands in the place of is the site's too",
     for (const [key, ref, place] of [
       [`${PLACE}:seat:runnerUp`, ANA_AI, PLACE], [`REPAIR:STRUCTURE:${PLACE}:seat:main`, "preview:repairer", PLACE], ["PATH_OUTCOME:CHECKER:1:2:BACKUP", ANA_AI, "PATH_OUTCOME:CHECKER:1:2"],
       [`PANEL:path:b1:r1:${ANA_AI}:part2`, ANA_AI, "PANEL:path:b1:r1"], [`PANEL:${PLACE}:${ANA_AI}:seat:main`, ANA_AI, `PANEL:${PLACE}`], [`PANEL:${PLACE}:${ANA_AI}`, BEN_AI, `PANEL:${PLACE}:${ANA_AI}`],
-      ["JUDGE", ANA_AI, "JUDGE"]
+      ["JUDGE", ANA_AI, "JUDGE"], [`PANEL:root:${ANA_AI}`, ANA_AI, "PANEL:JUDGE"]
     ] as const) expect(placeOf(key, ref)).toBe(place);
   });
 });
