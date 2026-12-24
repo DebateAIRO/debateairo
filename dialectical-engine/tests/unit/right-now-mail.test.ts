@@ -143,7 +143,7 @@ describe("the other emails, and other causes", () => {
     const mail = await rendered(allClearMail(clear, APP));
     expect(mail.subject).toBe("All clear: nothing is waiting for AIs any more");
     expect(body(mail.text).split("\n\n").slice(0, 4)).toEqual([
-      "Nothing is waiting any more",
+      "Nothing is waiting for AIs any more",
       "No debate and no dig is waiting for AIs now. The line lasted one hour and 8 minutes, from 13:58 to 15:06. At most 14 waited at once.",
       "Anthropic still does not answer in time. Debates start with DeepInfra and OpenAI.", LINK]);
   });

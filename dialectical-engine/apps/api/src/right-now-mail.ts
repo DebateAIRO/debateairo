@@ -406,7 +406,7 @@ export function allClearMail(facts: AlarmFacts, publicAppUrl: string): RightNowM
   return {
     kind: "ALL_CLEAR",
     subject: "All clear: nothing is waiting for AIs any more",
-    headline: "Nothing is waiting any more",
+    headline: "Nothing is waiting for AIs any more",
     blocks: [
       paragraph("No debate and no dig is waiting for AIs now.", ...lasted),
       paragraph(silent.length === 0 ? "Every AI company answers. There is nothing you need to do."
