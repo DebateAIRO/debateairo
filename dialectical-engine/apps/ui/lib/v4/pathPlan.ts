@@ -274,6 +274,11 @@ export type PathPlanCarried = Readonly<{ plan: PathPlan; leftOut: number }>;
  *    viewpoints; a rewritten path of the AI's viewpoints becomes its rewritten question as their words, those viewpoints belonging
  *    to the old menu); their own words typed into a path of the AI's come as one path of their own (one in its own words; more,
  *    joined);
+ *  - paths of their own that they linked stay linked, with everything the link had: an AI's words written for them (asked for and
+ *    counted already), the person's changes, words on their way, or none yet, which Start then asks for;
+ *  - a link with a path of the old menu in it goes with that menu, and so do an AI's words for it, also those the person kept
+ *    without changing a letter: they are not words the person wrote. Their words for it come as said above; with none, each path of
+ *    their own in it comes as the path it was;
  *  - each own text once, as Start sends it (`own_text`; the server takes the same own words once in a Start): a path whose own
  *    words were all carried already comes as nothing (counted in `leftOut`); one with some left keeps those;
  *  - in the person's order and where they were, as the plan's own rules keep them: those on the list stay on it while How wide
@@ -281,8 +286,8 @@ export type PathPlanCarried = Readonly<{ plan: PathPlan; leftOut: number }>;
  *    count bounds "+ N more" (it is never sent at Start), so room never leaves one out;
  *  - the new menu's paths fill what is left of the list; one asking the words of a carried path on the list goes to "+ N more"
  *    beside the others (the person's own path stays chosen; a menu path off the list is never sent).
- * What names the old menu's paths (picks, combines, links, the selection, suggestions applied, Undo) cannot carry and goes. New keys
- * from the plan's own counter, so no key of the old plan is met again.
+ * What names the old menu's paths (picks, combines, links, the selection, suggestions applied, Undo) cannot carry and goes. A path of
+ * their own as it was keeps its key; any other takes a new one from the plan's own counter, so no two paths ever meet on one.
  */
 export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCarried {
   const keys = keyCounter(Math.max(fresh.nextKey, old.nextKey));
@@ -291,14 +296,30 @@ export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCar
   const sent = new Set<string>();
   let leftOut = 0;
   const ownOf = (question: string): PlanViewpoint => ({ key: keys.own(), source: { kind: "OWN" }, title: null, question, angleId: null });
-  const carried = (listed: PlanPath): PlanPath | null => {
+  const linkedOwn = (path: PlanPath): boolean => path.linked !== undefined && path.linked.from.every(isOwnOnly);
+  // These first: the same own text also alone elsewhere is the one left out, never the link an AI's words were written for.
+  const wholeLinks = new Set([...old.paths, ...old.more].map(adopted).filter(linkedOwn).filter((path) => {
+    const texts = path.viewpoints.map((viewpoint) => same(viewpoint.question));
+    if (texts.some((text) => sent.has(text))) return false;
+    for (const text of texts) sent.add(text);
+    return true;
+  }).map((path) => path.key));
+  const carried = (listed: PlanPath): readonly PlanPath[] => {
     const seen = adopted(listed);
+    if (wholeLinks.has(seen.key)) return [seen];
     // Linked paths whose words an AI is writing over the person's own: theirs are what they typed.
     const theirs = seen.wording === "WRITING" ? seen.linked?.own : undefined;
     const path: PlanPath = theirs === undefined ? seen : { ...seen, title: theirs.title, question: theirs.question, wording: "PERSON" };
     const typed = path.viewpoints.filter((viewpoint) => viewpoint.source.kind === "OWN");
-    const rewritten = path.wording === "PERSON";
-    if (typed.length === 0 && !rewritten) return null;
+    const byAi = seen.linked?.ai ?? null;
+    const rewritten = path.wording === "PERSON" && (byAi === null || !sameText(byAi, path));
+    if (typed.length === 0 && !rewritten) return [];
+    if (!rewritten && listed.linked !== undefined && seen.linked !== undefined) {
+      const theirPaths = seen.linked.from.filter((one) => isOwnOnly(one) && one.viewpoints.every((viewpoint) => !sent.has(same(viewpoint.question))));
+      for (const viewpoint of theirPaths.flatMap((one) => one.viewpoints)) sent.add(same(viewpoint.question));
+      if (theirPaths.length === 0) leftOut += 1;
+      return theirPaths;
+    }
     const left = typed.filter((viewpoint) => !sent.has(same(viewpoint.question))).map((viewpoint) => ({ ...viewpoint, key: keys.own() }));
     let made: PlanPath | null = null;
     if (rewritten) {
@@ -312,16 +333,16 @@ export function pathPlanWithOwnFrom(fresh: PathPlan, old: PathPlan): PathPlanCar
     }
     if (made === null) {
       leftOut += 1;
-      return null;
+      return [];
     }
     for (const viewpoint of made.viewpoints) sent.add(same(viewpoint.question));
-    return made;
+    return [made];
   };
-  const fromList = old.paths.map(carried).filter((path): path is PlanPath => path !== null);
-  const fromMore = old.more.map(carried).filter((path): path is PlanPath => path !== null);
+  const fromList = old.paths.flatMap(carried);
+  const fromMore = old.more.flatMap(carried);
   if (fromList.length === 0 && fromMore.length === 0) return { plan: fresh, leftOut };
   const onList = fromList.slice(0, fresh.width);
-  const asked = new Set(onList.map((path) => same(path.question)));
+  const asked = new Set(onList.flatMap((path) => [path, ...(path.linked?.from ?? [])]).map((path) => same(path.question)));
   const menuFirst = fresh.paths.filter((path) => !asked.has(same(path.question)));
   const menuAsked = fresh.paths.filter((path) => asked.has(same(path.question)));
   const room = Math.max(0, fresh.width - onList.length);
@@ -1543,6 +1564,12 @@ export function pathPlanToWrite(plan: PathPlan): readonly PlanPath[] {
 
 /** What an AI is asked with, and its words are known by, for a linked path. */
 export const pathPlanMembersKey = (path: PlanPath): string => combineMembersKey(pathPlanCombineMembers(path));
+
+/** Whether such a key names only the person's own words: nothing of a menu, so what was written for them outlasts it. */
+export function isOwnMembersKey(membersKey: string): boolean {
+  const members = JSON.parse(membersKey) as readonly Pick<StartCombineMember, "viewpoint_id" | "pick_no">[];
+  return members.length > 0 && members.every((member) => member.viewpoint_id === null && member.pick_no === null);
+}
 
 /**
  * Of those, the ones asking for would count: not the ones whose words are here already, or on their way (`asked`, by

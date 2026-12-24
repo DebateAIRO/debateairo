@@ -31,6 +31,7 @@ import { contractClient } from "../contractClient.js";
 import { SHARE_DELTA_SHOW_MS, startPathsShare } from "./money.js";
 import {
   combineMembersKey,
+  isOwnMembersKey,
   isPersonPath,
   pathPlanChanged,
   pathPlanCombineMembers,
@@ -1158,8 +1159,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
 
   /**
    * Intent first (Task 8): the menu written again replaces the old one, with its lists, late lists and material, at the width the
-   * person has; the old menu's combines and their words go (they name its paths), its stream says nothing more, and its late merges
-   * are let go. Then the new reading's own late merges.
+   * person has; the old menu's combines and their words go (they name its paths; not those of the person's own paths alone), its
+   * stream says nothing more, and its late merges are let go. Then the new reading's own late merges.
    */
   const swapAgain = useCallback((run: Run, no: number, menu: SignedStartMenu): void => {
     const current = readingRef.current;
@@ -1185,15 +1186,20 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     run.menus += 1;
     run.lateBusy = false;
     run.lateAsked.clear();
-    for (const { call } of run.combining.values()) call.abort();
-    run.combining.clear();
-    run.written.clear();
+    // An AI's words for the person's own paths stay good, here or on their way; those for the old menu's paths go with it.
+    for (const [key, { members, call }] of [...run.combining]) {
+      if (isOwnMembersKey(members)) continue;
+      call.abort();
+      run.combining.delete(key);
+    }
+    for (const members of [...run.written.keys()]) if (!isOwnMembersKey(members)) run.written.delete(members);
     if (run.landed !== null) clearTimeout(run.landed);
     const check = again.check;
     commit(run, (now) => ({ ...now, menu, plan, lists: again.lists, late: again.late, carried: NO_LISTS, listsFor: again.listsFor, again: null, refusal: null, againLine: null,
       ownLeftOut: carried.leftOut,
       ...(check === null ? {} : { checkRef: check.check_ref, language: check.language, seats: check.seats }),
-      wantedWidth: null, landedKeys: [...plan.paths, ...plan.more].map((path) => path.key), justLanded: true, written: NO_WRITTEN, asking: NO_ASKING }));
+      wantedWidth: null, landedKeys: [...plan.paths, ...plan.more].map((path) => path.key), justLanded: true,
+      written: writtenOf(run.written), asking: [...run.combining.values()].map((one) => one.members) }));
     run.landed = setTimeout(() => {
       run.landed = null;
       commit(run, (now) => ({ ...now, justLanded: false }));
@@ -1584,8 +1590,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const ask = (key: string, members: readonly StartCombineMember[], membersKey: string, context: StartCombineRequest["context"]): void => {
       const call = callOf(run);
       const menus = run.menus;
-      /** The list was written again since: the words asked for name paths that are gone. */
-      const replaced = (): boolean => runRef.current !== run || run.menus !== menus;
+      /** The list was written again since: these words are of use only when every path they are for is the person's own. */
+      const replaced = (): boolean => runRef.current !== run || (run.menus !== menus && !isOwnMembersKey(membersKey));
       run.combining.set(key, { members: membersKey, call });
       asking(run);
       let done = false;
@@ -1612,7 +1618,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       const request: StartCombineRequest = { context, reading_level: latest.current.readingLevel, members: [...members] };
       contractClient.startPathCombine(request, call.signal).then(settle, (error: unknown) => {
         if (done || runRef.current !== run) return;
-        if (isStale(error) && !replaced()) endStale(run);
+        if (isStale(error) && run.menus === menus) endStale(run);
         settle(null);
       });
     };

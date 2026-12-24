@@ -21,7 +21,9 @@ import { digPathPlanOf, digStartPaths } from "../../apps/ui/lib/v4/digPathPlan.j
 import { suggestionPick } from "../../apps/ui/lib/v4/suggestions.js";
 import { TypedDomainError, joinedPathWords } from "@debateai/kernel";
 import type { DebateShapePlanKey, DebateShapeWidths } from "@debateai/register";
-import { pathPlanFromMenu, pathPlanReduce, pathPlanRows, pathPlanToStartPaths, pathPlanWithOwnFrom, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
+import {
+  pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanRows, pathPlanToStartPaths, pathPlanToWrite, pathPlanWithOwnFrom, type PathPlan, type PathPlanAction
+} from "../../apps/ui/lib/v4/pathPlan.js";
 import type { DigPickAuthor } from "../../apps/api/src/dig-admission.js";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import {
@@ -860,6 +862,85 @@ describe("own paths carried into a list written again, read at Start", () => {
       const plan = carriedFrom({ ...writing, paths: writing.paths.with(at, joined) });
       expect({ title: plan.paths[0]!.title, question: plan.paths[0]!.question }).toEqual(MINE);
       passes(plan);
+    });
+
+    const WORKERS = "What about the workers in Cernavoda?";
+    const RIVER = "Do the plants need more water in summer?";
+    const AIS = { title: "Workers and water", question: "Who looks after the workers and the river in a hot summer?" };
+    const keyOf = (plan: PathPlan, question: string): string => [...plan.paths, ...plan.more].find((path) => path.question === question)!.key;
+    const withTheirs = (): PathPlan => [WORKERS, RIVER].reduce((plan, text) => act(plan, { type: "ADD_OWN_PATH", text, max: 7 }),
+      act(act(start(), { type: "UNTICK", key: start().paths[4]!.key }), { type: "UNTICK", key: start().paths[3]!.key }));
+    /** The person's own two, linked. */
+    const ownPair = (): PathPlan => {
+      const plan = withTheirs();
+      return act(plan, { type: "LINK", key: keyOf(plan, WORKERS), withKey: keyOf(plan, RIVER) });
+    };
+    const refFor = (plan: PathPlan): string => signStartCombine(KEY, { ownerScope: OWNER, context: { kind: "MENU", menuId: "o".repeat(22) }, ...AIS, questionLine: Q,
+      membersHash: startMembersHash(pathPlanCombineMembers(plan.paths.find((path) => path.key === linkOf(plan))!)) });
+    const written = (plan: PathPlan): PathPlan => act(act(plan, { type: "WRITE_JOINED", key: linkOf(plan) }),
+      { type: "COMBINE_WRITTEN", key: linkOf(plan), ...AIS, combineRef: refFor(plan) });
+    const linkIn = (plan: PathPlan) => pathPlanRows(plan).find((row) => row.kind === "LINKED")!;
+
+    it("two of the person's own stay linked with the AI's words written for them, and Start says an AI wrote those", () => {
+      const old = written(ownPair());
+      const plan = carriedFrom(old);
+      expect(linkIn(plan)).toMatchObject({ from: [{ question: WORKERS }, { question: RIVER }], words: { state: "WRITTEN", by: "AI", ...AIS, changed: null } });
+      expect(pathPlanToWrite(plan)).toEqual([]);
+      const sent = verify(ask({}, { paths: [...pathPlanToStartPaths(plan)], width: plan.width }));
+      expect(sent.paths.filter((path) => path.question === AIS.question).map((path) => path.author)).toEqual(["AI_COMBINED"]);
+      // And the paths themselves are still the person's, taken apart.
+      const apart = act(plan, { type: "TAKE_APART", key: linkOf(plan) });
+      expect(apart.paths.filter((path) => path.wording === "PERSON").map((path) => path.question)).toEqual([WORKERS, RIVER]);
+    });
+
+    it("the AI's words the person kept without a change stay the AI's; those they changed are theirs", () => {
+      const kept = act(written(ownPair()), { type: "KEEP_JOINED_WORDS", key: linkOf(ownPair()) });
+      expect(linkIn(carriedFrom(kept)).words).toMatchObject({ state: "WRITTEN", asAiWrote: true });
+      const changed = act(kept, { type: "SET_JOINED_WORDS", key: linkOf(kept), ...MINE });
+      expect(linkIn(carriedFrom(changed)).words).toMatchObject({ state: "WRITTEN", by: "PERSON", ...MINE, asAiWrote: false, hasAiWords: true });
+    });
+
+    it("two of the person's own with no words yet are still to be written, at a press or at Start", () => {
+      const plan = carriedFrom(ownPair());
+      expect(linkIn(plan).words).toEqual({ state: "NONE" });
+      expect(pathPlanToWrite(plan)).toHaveLength(1);
+    });
+
+    it("a link with a path of the old list goes, and the AI's words for it never come as the person's, kept or not", () => {
+      const three = act(ownPair(), { type: "LINK", key: ownPair().paths[0]!.key, withKey: linkOf(ownPair()) });
+      expect(linkIn(three)).toMatchObject({ from: { length: 3 } });
+      const words = written(three);
+      const kept = act(words, { type: "KEEP_JOINED_WORDS", key: linkOf(words) });
+      for (const old of [three, words, kept]) {
+        const { plan: next, leftOut } = pathPlanWithOwnFrom(start(), old);
+        expect(leftOut).toBe(0);
+        expect([...next.paths, ...next.more].some((path) => path.question === AIS.question || path.title === AIS.title)).toBe(false);
+        expect(next.paths.slice(0, 2).map((path) => [path.question, path.wording])).toEqual([[WORKERS, "PERSON"], [RIVER, "PERSON"]]);
+        passes(next);
+      }
+    });
+
+    it("the AI's words kept for two of the old list's paths come as nothing", () => {
+      const pair = written(linkedPair());
+      expect(carriedFrom(act(pair, { type: "KEEP_JOINED_WORDS", key: linkOf(pair) }))).toEqual(start());
+    });
+
+    it("the same own text also alone on an old kept list is the one left out, not the link; and it is sent once", () => {
+      const old = written(ownPair());
+      const twin = withTheirs().paths.find((path) => path.question === RIVER)!;
+      const { plan, leftOut } = pathPlanWithOwnFrom(start(), { ...old, paths: [{ ...twin, key: "p90" }, ...old.paths] });
+      expect(leftOut).toBe(1);
+      expect(linkIn(plan).words).toMatchObject({ by: "AI", ...AIS });
+      expect(ownTexts(pathPlanToStartPaths(plan)).filter((text) => text === RIVER)).toHaveLength(1);
+    });
+
+    it("a path of the new list that asks what an own path in a link asks waits off the list", () => {
+      const fresh = start();
+      const asking = { ...fresh, paths: fresh.paths.with(1, { ...fresh.paths[1]!, question: RIVER }) };
+      const { plan } = pathPlanWithOwnFrom(asking, ownPair());
+      expect(plan.paths.map((path) => path.wording)).toEqual(["FALLBACK", ...fresh.paths.slice(1).map(() => "AI")]);
+      expect(plan.paths.map((path) => path.question)).not.toContain(RIVER);
+      expect(plan.more.map((path) => path.question)).toContain(RIVER);
     });
 
     it("linked paths with no words of the person's come as nothing", () => {

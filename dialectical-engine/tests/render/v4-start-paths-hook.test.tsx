@@ -71,7 +71,7 @@ vi.mock("@/lib/api", () => ({
 import { contractClient } from "@/lib/api";
 import { START_PAGE_WAITS, useStartPaths, type V4StartCardState } from "../../apps/ui/lib/v4/useStartPaths.js";
 import {
-  pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanRows, pathPlanToStartPaths, pathPlanWithOwnFrom, type PathPlan, type PlanPath
+  pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanRows, pathPlanToAsk, pathPlanToStartPaths, pathPlanWithOwnFrom, type PathPlan, type PlanPath
 } from "../../apps/ui/lib/v4/pathPlan.js";
 import type { V4StartKept } from "../../apps/ui/lib/v4/startKept.js";
 import type { V4StartHandOver } from "../../apps/ui/lib/v4/types.js";
@@ -2235,5 +2235,81 @@ describe("the ticked list written again", () => {
       host?.remove();
       for (const calls of Object.values(server)) calls.length = 0;
     }
+  });
+
+  /** The person's own two, linked on the list. */
+  async function ownLinked(): Promise<void> {
+    await toReady({ box: { line: Q, answers: [NORTH] } });
+    await dispatch({ type: "UNTICK", key: "kp05" }, { type: "UNTICK", key: "kp04" });
+    await dispatch({ type: "ADD_OWN_PATH", text: OWN, max: 7 }, { type: "ADD_OWN_PATH", text: OWN_IN_LINK, max: 7 });
+    await dispatch({ type: "LINK", key: rowKey(OWN), withKey: rowKey(OWN_IN_LINK) });
+  }
+  const ownLink = () => pathPlanRows(card!.plan!).find((row) => row.kind === "LINKED")!;
+  const write = async (): Promise<void> => dispatch({ type: "WRITE_JOINED", key: ownLink().key });
+
+  it("an AI's words for two of the person's own paths stay: shown, sent, and here again after taking them apart, with no other call", async () => {
+    await ownLinked();
+    await write();
+    await answerCombine();
+    await writtenAgain();
+    expect(ownLink()).toMatchObject({ words: { state: "WRITTEN", by: "AI" }, from: [{ question: OWN }, { question: OWN_IN_LINK }] });
+    expect(card!.asked.size).toBe(1);
+    expect(card!.written).toHaveLength(1);
+    const words = ownLink().path;
+    await dispatch({ type: "TAKE_APART", key: ownLink().key });
+    await dispatch({ type: "LINK", key: rowKey(OWN), withKey: rowKey(OWN_IN_LINK) });
+    expect(ownLink().path).toMatchObject({ wording: "COMBINED", question: words.question, combineRef: words.combineRef });
+    const sent = (await handOver("PERSON")).startPaths!;
+    expect(sent.paths.filter((path) => path.combine_ref !== undefined)).toHaveLength(1);
+    expect(server.combines).toHaveLength(1);
+  });
+
+  it("words for them that are on their way are not cut off, and land on the new list", async () => {
+    await ownLinked();
+    await write();
+    await writtenAgain();
+    expect(server.combines[0]!.signal?.aborted).toBe(false);
+    expect(ownLink().words).toEqual({ state: "WRITING" });
+    expect(card!.asked.size).toBe(1);
+    await answerCombine();
+    expect(ownLink().words).toMatchObject({ state: "WRITTEN", by: "AI" });
+    expect(server.combines).toHaveLength(1);
+  });
+
+  it("a refusal of the old check for them leaves the new list as it is, with the words still to be written", async () => {
+    await ownLinked();
+    await write();
+    await writtenAgain();
+    await act(async () => { server.combines[0]!.fail(STALE_409()); });
+    await flush();
+    expect(card!.phase).toBe("READY");
+    expect(ownLink().words).toEqual({ state: "FAILED" });
+    expect(card!.asked.size).toBe(0);
+  });
+
+  it("two of them with no words yet: Start still has an AI write them, for the new list", async () => {
+    await ownLinked();
+    await writtenAgain();
+    expect(ownLink().words).toEqual({ state: "NONE" });
+    expect(pathPlanToAsk(card!.plan!, card!.asked)).toHaveLength(1);
+    let sent: V4StartHandOver | null = null;
+    await act(async () => { void card!.handOver({ chosenBy: "PERSON", questionLine: Q }).then((given) => { sent = given; }); });
+    await flush();
+    expect(server.combines.map((call) => call.input.context)).toMatchObject([{ kind: "MENU", menu_id: MENU_B.menu_id }]);
+    await answerCombine();
+    expect(sent!.startPaths!.paths.filter((path) => path.combine_ref !== undefined)).toHaveLength(1);
+  });
+
+  it("the AI's words the person kept as they are never come as the person's: with a path of the old list they go", async () => {
+    await toReady({ box: { line: Q, answers: [NORTH] } });
+    await dispatch({ type: "ADD_OWN_PATH", text: OWN, max: 7 });
+    await dispatch({ type: "LINK", key: "kp01", withKey: rowKey(OWN) });
+    await dispatch({ type: "WRITE_JOINED", key: linkedWith("kp01").key });
+    await answerCombine();
+    const kept = linkedWith("kp01").question;
+    await dispatch({ type: "KEEP_JOINED_WORDS", key: linkedWith("kp01").key });
+    await writtenAgain();
+    expect([...card!.plan!.paths, ...card!.plan!.more].map((path) => path.question)).not.toContain(kept);
+    expect(card!.plan!.paths.filter((path) => path.wording === "PERSON").map((path) => path.question)).toEqual([OWN]);
   });
 });
