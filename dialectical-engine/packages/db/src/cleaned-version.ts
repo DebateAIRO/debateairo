@@ -47,6 +47,8 @@ export type CleanedVersionCurrent = Readonly<{
   made_before: boolean;
   /** The answers nothing could be made of, over every round for this text with this wording. */
   useless_answers: number;
+  /** The cleaned copies of this very text that the check refused, by digest. */
+  refused_versions: readonly string[];
   accepted_digest: string | null; publication_ref: string | null;
   /** The debate moved past it: it can be neither offered nor published. */
   changed: boolean;
@@ -111,11 +113,11 @@ export class PostgresCleanedVersionRepository {
   begin(input: CleanedVersionBase & Readonly<{ runId: string; newProposalId: string; refused: readonly CleanedVersionRefusal[]; possiblyIllegal: boolean;
     /** The wording it is made with (packages/judgement CLEANED_VERSION_POLICY, both joined). */
     madeWith: string;
-    /** The check refused the cleaned copy itself, and `refused` says what for: another round, or NOT_POSSIBLE after the second. */
-    versionRefused?: boolean }>): Promise<CleanedVersionBegun> {
+    /** The digest of the cleaned copy, when the check refused that itself, and `refused` says what for: another round, or NOT_POSSIBLE after the second. */
+    refusedVersion?: string }>): Promise<CleanedVersionBegun> {
     return this.one("cleaned_version.begin($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10)", [input.runId, input.newProposalId, input.answerId, input.answerVersion,
       input.copyDigest, input.debateStand, JSON.stringify(input.refused), input.possiblyIllegal, input.madeWith,
-      input.versionRefused === true]);
+      input.refusedVersion ?? null]);
   }
 
   /** The debates whose version is prepared and whose turn it is. */

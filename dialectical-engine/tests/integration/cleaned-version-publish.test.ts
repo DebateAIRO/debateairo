@@ -92,7 +92,7 @@ const server = () => {
 
 const isCheck = (packet: PromptPacket): boolean => !readPromptFrame(packet).contractId.startsWith("publication.debate-clean");
 /** One debate's site: its routes, its tries and the preparing, with everything any AI was sent. */
-function site(run: Run, over: Readonly<{ allowsAll?: () => boolean; refuses?: (text: string) => boolean }> = {}) {
+function site(run: Run, over: Readonly<{ allowsAll?: () => boolean; refuses?: (text: string) => boolean; illegal?: () => boolean }> = {}) {
   const sent: Readonly<{ check: boolean; packet: PromptPacket }>[] = [];
   let answer = run.answer;
   const ai = (providerRef: string): PublicationJudgePort => ({ providerRef, modelId: `${providerRef}-model`, async complete({ packet }) {
@@ -100,7 +100,7 @@ function site(run: Run, over: Readonly<{ allowsAll?: () => boolean; refuses?: (t
     if (!isCheck(packet)) return { text: JSON.stringify({ call: digCheckCallValue(packet), ...standInReply(ANSWERS, packet, "en") }), usage: { input_tokens: 10, output_tokens: 5 } };
     const bad = over.allowsAll?.() === true ? [] : fieldsOf(packet).filter((field) => LEAK.test(field.content) || over.refuses?.(field.content) === true).map((field) => field.name);
     return { text: bindJudgeAnswer(JSON.stringify(bad.length === 0 ? { verdict: "ALLOW", rules: [], parts: [], possibly_illegal: false }
-      : { verdict: "BLOCK", rules: [PERSONAL_DETAILS_RULE_TOKEN], parts: [...new Set(bad)], possibly_illegal: false }), packet) };
+      : { verdict: "BLOCK", rules: [PERSONAL_DETAILS_RULE_TOKEN], parts: [...new Set(bad)], possibly_illegal: over.illegal?.() === true }), packet) };
   } });
   const judge = ai("one"), backups = [ai("two")];
   const requests = new PostgresPublishRequestRepository(request), publications = server();
@@ -261,6 +261,26 @@ describe("the refused text pressed again", () => {
     expect(await on.press("SHOWN")).toBe(202);
     expect(await on.pass()).toEqual(["PUBLISHED"]);
     expect(JSON.stringify(await on.page((await refOf(run.runId))!))).not.toMatch(LEAK);
+  }, 300_000);
+});
+
+describe("no version could be made, and Make public is pressed again", () => {
+  it("nobody is asked again, though the AIs would now allow the cleaned text they had refused as possibly illegal", async () => {
+    let strict = true;
+    const run = await askedRun("no-version"), on = site(run, { refuses: (text) => strict && text.includes("the tenant"), illegal: () => strict && on.sent.some((one) => !one.check) });
+    await on.press(null);
+    await on.pass();
+    for (let round = 0; round < 3; round += 1) await on.prepare();
+    expect((await on.read()).state).toBe("NOT_POSSIBLE");
+    const rounds = (await database.pool.query("SELECT possibly_illegal, refused_digest IS NOT NULL AS refused FROM cleaned_version.proposal WHERE run_id=$1 ORDER BY round", [run.runId])).rows;
+    // The first refusal was for the name alone; the cleaned texts were refused as possibly illegal.
+    expect(rounds).toEqual([{ possibly_illegal: false, refused: true }, { possibly_illegal: true, refused: true }, { possibly_illegal: true, refused: false }]);
+    strict = false;
+    const before = on.sent.length;
+    await on.press(null);
+    expect(await on.pass()).toEqual(["ENDED REFUSED"]);
+    for (let round = 0; round < 3; round += 1) await on.prepare();
+    expect([on.sent.length - before, (await on.read()).state, await refOf(run.runId)]).toEqual([0, "NOT_POSSIBLE", null]);
   }, 300_000);
 });
 

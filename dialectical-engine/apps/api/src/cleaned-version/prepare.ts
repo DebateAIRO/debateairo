@@ -60,7 +60,9 @@ export type KeptVersion = Readonly<{ v: 1; version: CleanedVersion;
 export type CleanableCopy = Readonly<{ debate: PublicDebate; digest: string; answerId: string; answerVersion: number;
   /** The digest another copy of this debate has, by the same rule. */
   digestOf(debate: PublicDebate): string }>;
-export type RefusedCopy = CleanableCopy & Readonly<{ runId: string; debateStand: string; refused: readonly RefusedKind[]; possiblyIllegal: boolean; versionRefused?: boolean }>;
+export type RefusedCopy = CleanableCopy & Readonly<{ runId: string; debateStand: string; refused: readonly RefusedKind[]; possiblyIllegal: boolean;
+  /** The digest of the cleaned copy, when that is what was refused. */
+  refusedVersion?: string }>;
 
 export const cleanRefusalsOf = (refused: readonly RefusedKind[]): readonly CleanedVersionRefusal[] =>
   refused.map(({ kind, refusedFor }) => Object.freeze({ kind, refusedFor: Object.freeze([...refusedFor]) }));
@@ -115,7 +117,7 @@ function cleanAiOf(port: PublicationJudgePort, company: string, callMs: number, 
 export function openProposal(proposals: Pick<Proposals, "begin">, copy: RefusedCopy): Promise<CleanedVersionBegun> {
   return proposals.begin({ runId: copy.runId, newProposalId: randomUUID(), answerId: copy.answerId, answerVersion: copy.answerVersion, copyDigest: copy.digest,
     debateStand: copy.debateStand, refused: cleanRefusalsOf(copy.refused), possiblyIllegal: copy.possiblyIllegal, madeWith: CLEANED_VERSION_MADE_WITH,
-    ...(copy.versionRefused === true ? { versionRefused: true } : {}) });
+    ...(copy.refusedVersion === undefined ? {} : { refusedVersion: copy.refusedVersion }) });
 }
 
 /** Both refusals, each kind once. */
@@ -256,6 +258,15 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
     const cleaned = cleanedCopyOf(copy.debate, version);
     if (cleaned === null) return await over("CANNOT");
     if (!await hold()) return null;
+    const cleanedDigest = copy.digestOf(cleaned);
+    const refusedNow = async (refused: readonly RefusedKind[], possiblyIllegal: boolean): Promise<null> => {
+      const begun = await openProposal(deps.proposals, { ...copy, runId, debateStand: kept.debate_stand, refusedVersion: cleanedDigest,
+        refused: joinedRefusals(kept.refused, refused), possiblyIllegal: kept.possibly_illegal || possiblyIllegal });
+      log("CLEANED_VERSION_REFUSED", { runId, next: begun.outcome });
+      return null;
+    };
+    // The same words the check refused before are not put to it again: AIs do not always answer the same.
+    if (kept.refused_versions.includes(cleanedDigest)) return await refusedNow([], false);
     // As in Make public's own tries: a check in which an AI answered and no part more was allowed counts as an answer of no use.
     let replied = false, allowedMore = false;
     const heard = ports.map((port): PublicationJudgePort => ({ providerRef: port.providerRef, modelId: port.modelId, async complete(call) {
@@ -278,13 +289,8 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
       return useless + noUse >= limits.uselessAnswersMost || kept.sends + 1 >= limits.sendsMost ? await giveUp(runId, id, kept.sends + 1, useless + noUse) : waitAfter(taken.tries);
     }
     allowed.delete(id);
-    if (checked.outcome !== "ALLOW") {
-      const begun = await openProposal(deps.proposals, { ...copy, runId, debateStand: kept.debate_stand, versionRefused: true,
-        refused: joinedRefusals(kept.refused, checked.refused ?? []), possiblyIllegal: kept.possibly_illegal || checked.statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL" });
-      log("CLEANED_VERSION_REFUSED", { runId, next: begun.outcome });
-      return null;
-    }
-    const value: KeptVersion = { v: 1, version, cleaned_digest: copy.digestOf(cleaned), language: input.page.language, ...((shown) => ({ changes: shown.changes, dropped_sources: shown.droppedSources }))(shownChangesOf(copy.debate, cleaned, version)) };
+    if (checked.outcome !== "ALLOW") return await refusedNow(checked.refused ?? [], checked.statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL");
+    const value: KeptVersion = { v: 1, version, cleaned_digest: cleanedDigest, language: input.page.language, ...((shown) => ({ changes: shown.changes, dropped_sources: shown.droppedSources }))(shownChangesOf(copy.debate, cleaned, version)) };
     const content = await deps.seal(runId, CLEANED_VERSION_CARRIERS.proposal, id, value);
     if (content === null) return null;
     const stored = await deps.proposals.finish(id, { outcome: "READY", content });

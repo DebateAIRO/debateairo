@@ -216,14 +216,36 @@ describe("0299: a cleaned version kept until its owner answers", () => {
   it("a cleaned copy the check refuses is made again with what it named, once; a narrower refusal later buys nothing new", async () => {
     const asked = await preparing("again");
     const wider: readonly CleanedVersionRefusal[] = [{ kind: "ARGUMENTS", refusedFor: ["PERSONAL"] }, { kind: "STORY", refusedFor: ["PERSONAL", "UNSURE"] }];
-    const second = await begin(asked.runId, { refused: wider, versionRefused: true });
+    const second = await begin(asked.runId, { refused: wider, refusedVersion: digestOf("cleaned once") });
     expect(second).toMatchObject({ outcome: "NEW", round: 2 });
     expect(await site.holdTry(asked.proposalId, randomUUID(), 60)).toBe(false);
     expect(await begin(asked.runId)).toMatchObject({ outcome: "RESUMED", round: 2 });
-    expect(await begin(asked.runId, { refused: wider, versionRefused: true })).toMatchObject({ outcome: "NOT_POSSIBLE", round: 3 });
+    expect(await begin(asked.runId, { refused: wider, refusedVersion: digestOf("cleaned once") })).toMatchObject({ outcome: "NOT_POSSIBLE", round: 3 });
     expect(await readOwn(asked.runId)).toMatchObject({ state: "NOT_POSSIBLE", outcome: "CANNOT", content: null });
     expect(await begin(asked.runId)).toMatchObject({ outcome: "NOT_POSSIBLE", round: 3 });
     expect(await site.readDue(100)).not.toContain(asked.runId);
+    expect(await begin(asked.runId, { possiblyIllegal: true })).toMatchObject({ outcome: "NEW", round: 4 });
+  }, 180_000);
+
+  it("a round for the same text adds to the answers of no use, and knows the cleaned copies refused before; another text starts with neither", async () => {
+    const asked = await preparing("rounds");
+    expect(await site.noteUnanswered(asked.proposalId, 5, 5, 0)).toBe(true);
+    const second = await begin(asked.runId, { refusedVersion: digestOf("cleaned once") }) as { proposal_id: string };
+    expect(await site.noteUnanswered(second.proposal_id, 3, 3, 0)).toBe(true);
+    expect(await site.readCurrent(asked.runId)).toMatchObject({ round: 2, sends: 3, useless_answers: 8, made_before: true, refused_versions: [digestOf("cleaned once")] });
+    await begin(asked.runId, { copyDigest: digestOf("another text") });
+    expect(await site.readCurrent(asked.runId)).toMatchObject({ round: 3, useless_answers: 0, made_before: false, refused_versions: [] });
+  }, 180_000);
+
+  it("a version refused as possibly illegal covers the first refusal, which did not say so, and not the other way round", async () => {
+    const asked = await preparing("illegal");
+    const refusedVersion = digestOf("cleaned once");
+    expect(await begin(asked.runId, { possiblyIllegal: true, refusedVersion })).toMatchObject({ outcome: "NEW", round: 2 });
+    expect(await begin(asked.runId)).toMatchObject({ outcome: "RESUMED", round: 2 });
+    expect(await begin(asked.runId, { possiblyIllegal: true, refusedVersion })).toMatchObject({ outcome: "NOT_POSSIBLE", round: 3 });
+    expect(await begin(asked.runId)).toMatchObject({ outcome: "NOT_POSSIBLE", round: 3 });
+    const milder = await preparing("milder");
+    expect(await begin(milder.runId, { possiblyIllegal: true })).toMatchObject({ outcome: "NEW", round: 2 });
   }, 180_000);
 
   it("their own list knows which debates wait for their answer, and nobody else's list does", async () => {

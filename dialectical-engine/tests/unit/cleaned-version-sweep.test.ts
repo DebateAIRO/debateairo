@@ -26,7 +26,7 @@ const REFUSED: readonly CleanedVersionRefusal[] = [{ kind: "ARGUMENTS", refusedF
 
 const digestOf = (copy: PublicDebate): string => agreedCopyDigestOf(copy, copy.author_pseudonym);
 function site(over: Readonly<{ ai?: (packet: PromptPacket, nth: number) => string; check?: (...asked: Parameters<CleanedVersionSweepDeps["contentCheck"]>) => PublicationCheckResult | Promise<PublicationCheckResult>; copy?: () => CleanableCopy | "LATER" | null;
-  hold?: (nth: number) => boolean; mayAsk?: () => boolean; madeBefore?: boolean; useless?: number; language?: string }> = {}) {
+  hold?: (nth: number) => boolean; mayAsk?: () => boolean; madeBefore?: boolean; useless?: number; language?: string; refusedVersions?: readonly string[] }> = {}) {
   const state = { state: "PREPARING", parts: new Map<string, unknown>(), sends: 0, useless: over.useless ?? 0, content: null as KeptVersion | null, outcome: null as string | null, refused: REFUSED,
     next: [] as number[], outOfDate: [] as string[], sent: 0, holds: 0, charged: { PERSON: [] as string[], SITE: [] as string[] }, asking: "", checked: [] as PublicDebate[], log: [] as string[], begun: [] as unknown[], tries: 0, due: true };
   const text = over.language === undefined ? debate : { ...debate, language: over.language } as PublicDebate;
@@ -45,7 +45,7 @@ function site(over: Readonly<{ ai?: (packet: PromptPacket, nth: number) => strin
       holdTry: async () => { state.holds += 1; return over.hold?.(state.holds) ?? true; },
       endTry: async (_id, _try, seconds) => { state.next.push(seconds); return true; },
       readCurrent: async () => ({ proposal_id: PROPOSAL, answer_id: "answer-1", answer_version: 1, copy_digest: copy.digest, debate_stand: "b".repeat(64), refused: state.refused, possibly_illegal: false,
-        sends: state.sends, useless_answers: state.useless, made_before: over.madeBefore === true, changed: false, part_answers: [...state.parts].map(([call_key, content]) => ({ call_key, content })) }) as unknown as CleanedVersionCurrent,
+        sends: state.sends, useless_answers: state.useless, made_before: over.madeBefore === true, refused_versions: over.refusedVersions ?? [], changed: false, part_answers: [...state.parts].map(([call_key, content]) => ({ call_key, content })) }) as unknown as CleanedVersionCurrent,
       recordPartAnswer: async ({ callKey, sends, content }) => { state.parts.set(callKey, content); state.sends += sends; return "RECORDED"; },
       noteUnanswered: async (_id, sends, useless) => { state.sends += sends; state.useless += useless; return true; },
       finish: async (_id, finished) => { state.state = finished.outcome === "READY" ? "OFFERED" : "NOT_POSSIBLE"; state.outcome = finished.outcome; if ("content" in finished) state.content = finished.content as unknown as KeptVersion; return "STORED"; },
@@ -112,6 +112,16 @@ describe("the site prepares a version by itself", () => {
     expect([unread.state.sent, unread.state.state, unread.state.next]).toEqual([0, "PREPARING", [60]]);
   });
 
+  it("a cleaned copy the check refused before is refused again without asking it", async () => {
+    const first = site();
+    await first.run();
+    const refusedVersions = [first.state.content!.cleaned_digest];
+    const again = site({ refusedVersions });
+    await again.run();
+    expect([again.state.checked, again.state.outcome]).toEqual([[], null]);
+    expect(again.state.begun).toEqual([expect.objectContaining({ refusedVersion: refusedVersions[0], refused: REFUSED })]);
+  });
+
   it("asks nobody while every AI's gate is shut, and tries again later", async () => {
     const { state, run } = site({ mayAsk: () => false });
     await run();
@@ -122,7 +132,7 @@ describe("the site prepares a version by itself", () => {
     const refused = site({ check: () => ({ outcome: "BLOCK", statement: { ground: "TERMS_BREACH" } as never, refused: [{ kind: "STORY", refusedFor: ["PERSONAL"] }] }) });
     await refused.run();
     expect(refused.state.content).toBeNull();
-    expect(refused.state.begun).toEqual([expect.objectContaining({ versionRefused: true, madeWith: CLEANED_VERSION_MADE_WITH,
+    expect(refused.state.begun).toEqual([expect.objectContaining({ refusedVersion: digestOf(refused.state.checked[0]!), madeWith: CLEANED_VERSION_MADE_WITH,
       refused: [{ kind: "ARGUMENTS", refusedFor: ["PERSONAL"] }, { kind: "STORY", refusedFor: ["PERSONAL"] }] })]);
     const waits = site({ check: () => ({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED" }) });
     await waits.run();

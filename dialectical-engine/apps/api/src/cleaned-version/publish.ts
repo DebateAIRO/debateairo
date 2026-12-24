@@ -41,7 +41,7 @@ export function cleanedVersionAtPublish(deps: Readonly<{ runId: string; proposal
       try {
         if (debateStand === null || refused.length === 0) return;
         const begun = await openProposal(deps.proposals, { ...copy, runId, debateStand,
-          ...(of === null ? { refused, possiblyIllegal } : { versionRefused: true, refused: joinedRefusals(of.refused, refused), possiblyIllegal: possiblyIllegal || of.possiblyIllegal }) });
+          ...(of === null ? { refused, possiblyIllegal } : { refusedVersion: of.cleanedDigest, refused: joinedRefusals(of.refused, refused), possiblyIllegal: possiblyIllegal || of.possiblyIllegal }) });
         deps.log?.("CLEANED_VERSION_ASKED", { runId, outcome: begun.outcome });
         if (begun.outcome === "NEW" || begun.outcome === "RESUMED") deps.wake();
       } catch (error) {
