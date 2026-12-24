@@ -1090,6 +1090,24 @@ describe("the dialog", () => {
     expect(loadAnew).toHaveBeenCalledTimes(1);
   });
 
+  it("the person moves while the server cannot say who is signed in: it is asked again by itself, and another account's page is then loaded anew", async () => {
+    for (const [account, times] of [["OWNER", 0], ["OTHER", 1]] as const) {
+      const loadAnew = vi.fn();
+      const { host, root } = await mount(<SignInAgainHost catalog={HOST_WORDS} loadAnew={loadAnew} />);
+      await settle();
+      signedIn(account);
+      net.session = () => new Response(null, { status: 503 });
+      nav.path = `/settings/${account}`;
+      await act(async () => { root.render(<SignInAgainHost catalog={HOST_WORDS} loadAnew={loadAnew} />); });
+      await settle();
+      expect(loadAnew, account).not.toHaveBeenCalled();
+      net.session = sessionAnswer;
+      await act(async () => { await new Promise((done) => setTimeout(done, 1_300)); });
+      expect(loadAnew, account).toHaveBeenCalledTimes(times);
+      await unmount(root, host);
+    }
+  });
+
   it("the tab was hidden for an hour: nothing goes by itself, the page says to press again, and that press goes", async () => {
     const { sends } = await showPage();
     const now = Date.now();
