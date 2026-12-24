@@ -528,10 +528,19 @@ describe("a clarifying answer is given late too, and only the person who got it 
     const secondFailed = stage([{ after: 1_000, text: noPurpose }, { after: 1_000, fails: new Error("down") }]);
     expect(await after(secondFailed.port.read(OWNER, QUESTION, null, null, false, here), 2_000)).toEqual({ source: "AI", questions: [WHERE] });
     expect(payers(secondFailed)).toEqual({ person: ["charge-1"], site: ["charge-2"] });
+    // Why the second try gave nothing, though the first reply is given: an error's own code, never its message; a good second try names none.
+    expect(secondFailed.lines.at(-1)).toEqual({ event: "api.ask_clarify.answered", code: "AI", cause: "RECEIVED", second: "UNKNOWN", ms: 2_000, tries: 2 });
+    expect(secondGood.lines.at(-1)).not.toHaveProperty("second");
+    const coded = stage([{ after: 1_000, text: noPurpose }, { after: 1_000, fails: Object.assign(new Error(QUESTION), { code: "MADE_UP_REFUSAL" }) }]);
+    await after(coded.port.read(OWNER, QUESTION, null, null, false, here), 2_000);
+    expect(coded.lines.at(-1)).toMatchObject({ second: "MADE_UP_REFUSAL" });
+    const unread = stage([{ after: 1_000, text: noPurpose }, { after: 1_000, text: "nope" }]);
+    await after(unread.port.read(OWNER, QUESTION, null, null, false, here), 2_000);
+    expect(unread.lines.at(-1)).toMatchObject({ second: "UNREADABLE" });
     const cut = stage([{ after: 30_000, text: noPurpose }, { after: 200_000, text: good }]);
     expect(await after(cut.port.read(OWNER, QUESTION, null, null, false, here), THE_LIMIT)).toEqual({ source: "AI", questions: [WHERE] });
     expect(payers(cut)).toEqual({ person: ["charge-1"], site: ["charge-2"] });
-    expect(cut.lines.at(-1)).toEqual({ event: "api.ask_clarify.answered", code: "AI", cause: "RECEIVED", ms: THE_LIMIT, tries: 2 });
+    expect(cut.lines.at(-1)).toEqual({ event: "api.ask_clarify.answered", code: "AI", cause: "RECEIVED", second: "DEADLINE", ms: THE_LIMIT, tries: 2 });
   });
 
   it("a page that joins a Start's call gives it the full limit", async () => {

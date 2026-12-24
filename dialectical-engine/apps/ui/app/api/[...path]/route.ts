@@ -58,9 +58,9 @@ const UPSTREAM_TIMEOUT_MS = 30_000;
 /**
  * An ask can spend 15 s on questionCheckPolicy's largest deadline_ms, 15 s on
  * questionLanguagePolicy's largest timeoutMs and, sent from step 1 with "Just
- * answer it", 15 s waiting for the clarifying call (ASK_CLARIFY_START_WAIT_MS).
- * The 25 s margin is the publish ceiling's allowance for preflight, persistence
- * and the transition.
+ * answer it", 20 s waiting for the clarifying call (askClarifyPolicy's largest
+ * go_on_ms; 15 s unless the server says otherwise). The rest, 20 s, is for
+ * preflight, persistence and the transition.
  */
 const ASK_UPSTREAM_TIMEOUT_MS = 70_000;
 const ASK_PATH = /^v1\/asks$/u;

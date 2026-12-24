@@ -1556,6 +1556,8 @@ export {
 export {
   ASK_CLARIFY_CALL_LIMIT_MAX_MS,
   ASK_CLARIFY_CALL_LIMIT_MIN_MS,
+  ASK_CLARIFY_GO_ON_MAX_MS,
+  ASK_CLARIFY_GO_ON_MIN_MS,
   ASK_CLARIFY_POLICY_ROW_KEY,
   askClarifyPolicyRow,
   askClarifyPolicyStartValues,

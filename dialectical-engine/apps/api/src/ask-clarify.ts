@@ -53,10 +53,11 @@ import { anthropicFastCheckTransport, type FastCheckUsage } from "./question-lan
 const ASK_CLARIFY_LIMIT_MS = askClarifyPolicyStartValues().call_limit_ms;
 
 /**
- * How long a Start waits for a clarifying call ("Just answer it" on step 1; the owner's 15 seconds): then the debate starts as sent. A call
- * the Start began ends there; one a page began goes on.
+ * After how long the person may go on without the clarifying call, where the register holds no askClarifyPolicy row: the owner's 15 seconds. A
+ * Start ("Just answer it" on step 1) waits that long and then starts the debate as sent. A call the Start began ends there (one the preview's
+ * guard still holds back may yet be sent, for nobody: its cost stands in the guard's own book); one a page began goes on.
  */
-export const ASK_CLARIFY_START_WAIT_MS = 15_000;
+export const ASK_CLARIFY_START_WAIT_MS = askClarifyPolicyStartValues().go_on_ms;
 
 /** The site's code for a try nobody pays for: the language check's own name, which 0118's writer accepts. Names no person. */
 export const ASK_CLARIFY_SITE_SPEND_REF = "language-check:anthropic:claude-haiku-5-5" as const;
@@ -138,8 +139,10 @@ export type AskClarifyListener = Readonly<{
 /** What became of a reply that was given: a caller had it, the kept question took it, or neither. */
 type AskClarifyHeard = "RECEIVED" | "KEPT" | "NOBODY";
 
-/** One content-free line. `cause`: an error's own typed code (typedCodeOf), or who had the reply; `ms`: the step's time; `tries`: the calls it made. */
-export type AskClarifyReportLine = Readonly<{ event: string; code: string; cause?: string; ms?: number; tries?: number }>;
+/**
+ * One content-free line. `cause`: an error's own typed code (typedCodeOf), or who had the reply; `ms`: the step's time; `tries`: the calls it made;
+ * `second`: the first try's reply was given because the second gave nothing: why (UNREADABLE, DEADLINE, or as `cause`). */
+export type AskClarifyReportLine = Readonly<{ event: string; code: string; cause?: string; second?: string; ms?: number; tries?: number }>;
 
 /** An error's own typed code, or null. Never its message: that may hold anything, a word of the question too. */
 function typedCodeOf(failure: unknown): string | null {
@@ -148,6 +151,8 @@ function typedCodeOf(failure: unknown): string | null {
 }
 
 export interface AskClarifyPort {
+  /** The setting: after how long the person may go on without the reply (the register's askClarifyPolicy row; absent, its start value). */
+  readonly goOnMs?: number;
   /**
    * `funding`: what funds this person now (the room's answer); a team member's call names its grant. V4 start step, Task 76d (read-f1):
    * `earlier`, the questions shown for an earlier wording and the person's answers, framed only once version 2 is sealed. It never
@@ -404,8 +409,8 @@ export function readAskClarifyReply(text: string, version: AskClarifyVersion = "
     restatement: restates(version) ? restatementOf(restatement, asked) : null, outcome: outcomeQuestion, harm: harmSaid });
 }
 
-/** A reading, and which of the step's calls gave it (0 for the first). */
-type Chosen = Readonly<{ reading: Reading; at: number }>;
+/** A reading, and which of the step's calls gave it (0 for the first). `second`: the first's, as the second call gave nothing: its code. */
+type Chosen = Readonly<{ reading: Reading; at: number; second?: string }>;
 /** Whether a reading has a question to show. */
 const hasSomething = (reading: Reading | null): reading is Reading => reading !== null
   && (reading.purpose !== null || reading.questions.length > 0 || reading.cares !== null || reading.outcome !== null);
@@ -438,10 +443,10 @@ async function readWithRecovery(questionLine: string, earlier: AskClarifyEarlier
     second = readAskClarifyReply(await transport({ packet: again, signal }), version);
   } catch (failure) {
     if (held === null) throw failure;
-    return held;
+    return Object.freeze({ ...held, second: typedCodeOf(failure) ?? "UNKNOWN" });
   }
   return hasSomething(second) && (second.purpose !== null || second.questions.length >= (first?.questions.length ?? 0))
-    ? Object.freeze({ reading: second, at: 1 }) : held;
+    ? Object.freeze({ reading: second, at: 1 }) : held === null || second !== null ? held : Object.freeze({ ...held, second: "UNREADABLE" });
 }
 
 /** The version a read is asked with: its sealed contract (null: version 1's packet), how its reply is read, and what the call is sent with. */
@@ -464,6 +469,8 @@ export function createAskClarify(deps: Readonly<{
   report: (line: AskClarifyReportLine) => void;
   /** The setting: how long the whole step may take (the register's askClarifyPolicy row; absent, its start value). */
   deadlineMs?: number;
+  /** The setting: after how long the person may go on without it (the same row). The step only passes it on: to a Start, and to the page. */
+  goOnMs?: number;
   newId?: () => string;
   /**
    * V4 start step, Task 76d: the sealed contracts of the call (ASK_CLARIFY_SEALED_CONTRACTS: versions 1, 3, 4 and 5); a test stands in
@@ -622,7 +629,7 @@ export function createAskClarify(deps: Readonly<{
       } catch (failure) {
         const ms = took();
         // The limit passed while the second try ran: the first reply that is held is the answer.
-        chosen = first.held;
+        chosen = first.held === null ? null : { ...first.held, second: "DEADLINE" };
         if (chosen === null) {
           await settle(null);
           return controller.signal.aborted && unsent.code === null ? fallback("DEADLINE", { ms, tries: tries.length })
@@ -652,7 +659,8 @@ export function createAskClarify(deps: Readonly<{
       const answer = read.data;
       const heard = await heardBy(listeners, answer);
       await settle(heard === "NOBODY" ? null : chosen.at);
-      deps.report({ event: "api.ask_clarify.answered", code: "AI", cause: heard, ms, tries: tries.length });
+      const second = chosen.second === undefined ? {} : { second: controller.signal.aborted ? "DEADLINE" : unsent.code ?? chosen.second };
+      deps.report({ event: "api.ask_clarify.answered", code: "AI", cause: heard, ...second, ms, tries: tries.length });
       cache.set(key, Object.freeze({ at: now, answer }));
       if (cache.size > CACHE.entries) cache.delete(cache.keys().next().value!);
       return answer;
@@ -664,6 +672,8 @@ export function createAskClarify(deps: Readonly<{
     createHash("sha256").update(cacheKey).update(ownerRef).update("\0").update(questionLine).update("\0")
       .update(asking.later?.contractId ?? "v1").digest("base64url");
   return Object.freeze({
+    goOnMs: deps.goOnMs ?? ASK_CLARIFY_START_WAIT_MS,
+
     async joined(ownerRef: string, questionLine: string, outcomeAsked?: boolean, listener?: AskClarifyListener): Promise<AskClarifyResponse> {
       const key = keyOf(ownerRef, questionLine, outcomeAsked === true ? withOutcome : today);
       const known = cache.get(key);
@@ -705,7 +715,7 @@ export function createAskClarify(deps: Readonly<{
  * question with no answers). The same read as POST /v1/asks/clarify's for a page that shows the outcome question: the port's call with
  * version 5 (when sealed), its charge reservation on the request's connection, the person's limits and the 10-minute cache. Its caller
  * has made the route's checks first (crisis, consent, the preview's team, the country, the pool, whose `funding` it passes in `owner`).
- * Null on any refusal, timeout or failure (the port's NONE), and when the caller's `signal` or the Start's 15 seconds end the wait first.
+ * Null on any refusal, timeout or failure (the port's NONE), and when the caller's `signal` or the setting's wait (the port's `goOnMs`) ends first.
  * POST /v1/asks passes a signal that never ends: a Start goes on whatever becomes of the page. The Start pays for the answers it takes and
  * for no others: the moment it is asked whether it still waits, it has either stopped (the debate starts as sent, and the call it began ends
  * there, the site's), or it stays for that reply while it is recorded. A page's call it had joined goes on for the page.
@@ -714,23 +724,24 @@ export async function clarifyForAsk(input: Readonly<{
   owner: Readonly<{ ownerRef: string; funding: FundingBasis | null }>; questionLine: string; signal: AbortSignal; port: AskClarifyPort
 }>): Promise<AskClarifyResponse | null> {
   const { owner, questionLine, signal, port } = input;
+  const waitMs = port.goOnMs ?? ASK_CLARIFY_START_WAIT_MS;
   if (signal.aborted) return null;
   let waiting: "YES" | "NO" | "TAKES_IT" = "YES";
   let stop: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const read = port.read(owner.ownerRef, questionLine, owner.funding, null, true, {
-      limitMs: ASK_CLARIFY_START_WAIT_MS,
+      limitMs: waitMs,
       listening: () => {
         if (waiting === "YES") waiting = "TAKES_IT";
         return waiting === "TAKES_IT";
       }
     });
-    // After the port's own timer, set in `read`: at 15 seconds a call this Start began ends first, and a first reply it holds is still given.
+    // After the port's own timer, set in `read`: at that moment a call this Start began ends first, and a first reply it holds is still given.
     const gone = new Promise<null>((resolve) => {
       stop = () => { waiting = "NO"; resolve(null); };
       signal.addEventListener("abort", stop, { once: true });
-      timer = setTimeout(() => { if (waiting === "YES") stop!(); }, ASK_CLARIFY_START_WAIT_MS);
+      timer = setTimeout(() => { if (waiting === "YES") stop!(); }, waitMs);
     });
     const reply = await Promise.race([read, gone]);
     return reply === null || reply.source === "NONE" ? null : reply;

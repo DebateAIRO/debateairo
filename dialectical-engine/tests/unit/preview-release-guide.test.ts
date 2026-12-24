@@ -4042,7 +4042,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(read('apps/ui/lib/v4/useAskClarify.ts')).toContain('contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal)');
     const api = read('apps/api/src/index.ts');
     const route = api.slice(api.indexOf('if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema'));
-    expect(route.slice(0, route.indexOf('return reply.send(answer)'))).toContain('body.data.with_outcome === true ? await reader.read(');
+    expect(route.slice(0, route.indexOf('return reply.send(answer)'))).toContain('await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier, body.data.with_outcome === true, listener)');
     expect(read('apps/api/src/ask-clarify.ts')).not.toMatch(/policyWritesEndGame|endGameAttackers|debateShapePolicy/u);
   });
 

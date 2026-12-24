@@ -878,7 +878,7 @@ const siteAdmission = await loadAdmissionSettings(pool, environment.REGISTER_VER
 const askClarifyDayCeiling = siteAdmission.costEnvelope?.guardPolicy.dailyCeilingMicros ?? null;
 // Stage 1 repairs (2026-12-24): a clarifying call nobody got an answer from is the site's cost, so its writer is asked for too: without it, no call.
 const askClarifySiteWriter = await boot.run("ask-clarify-site-writer", () => siteCheckSpend.writerPresent());
-// The owner's setting for how long that call may run; absent, its start value (120 s). A row that does not parse refuses the start.
+// The owner's setting for how long that call may run and after how long the person may go on; absent, 120 s and 15 s. A row that does not parse refuses the start.
 const askClarifyPolicy = await boot.run("ask-clarify-policy", async () =>
   (await readAskClarifyPolicy(pool, environment.REGISTER_VERSION)) ?? askClarifyPolicyStartValues());
 const askClarifyWriter = await boot.run("ask-clarify-writer", async () => await askClarifyChargeWriterPresent(crossAccountPool(pool, "X32"))
@@ -888,6 +888,7 @@ const abuseLimits = await boot.run("abuse-limits", () => readAbuseLimits(pool, e
 const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
   limits: abuseLimits.askClarify,
   deadlineMs: askClarifyPolicy.call_limit_ms,
+  goOnMs: askClarifyPolicy.go_on_ms,
   transportFor: !askClarifyWriter || !askClarifySiteWriter || (previewGate === undefined && askClarifyDayCeiling === null) ? null : askClarifyTransportFor(await questionLanguageSiteRoute({
     mode: environment.DEPLOYMENT_MODE,
     policy: ASK_CLARIFY_ROUTE_POLICY,

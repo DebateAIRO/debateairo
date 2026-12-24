@@ -358,7 +358,7 @@ describe('publish kit v3: the optional debateShapePolicy row and the sealed map 
 
 describe('publish kit v3: the optional askClarifyPolicy row (stage 1 repairs 2026-12-24)', () => {
   const KEY = 'askClarifyPolicy';
-  const policy = { kind: 'ASK_CLARIFY_POLICY', version: 1, call_limit_ms: 120_000 };
+  const policy = { kind: 'ASK_CLARIFY_POLICY', version: 1, call_limit_ms: 120_000, go_on_ms: 15_000 };
   /** v3's fourteenth argument is v2's thirteenth. */
   const v3 = async (askClarify?: unknown) => [...await (buildPreviewSourceRowsV3 as (...args: unknown[]) => Promise<readonly Row[]>)(await loadBootstrapRegister(), runtime, ON, undefined, undefined,
     null, null, null, null, null, null, null, null, askClarify)] as Row[];
@@ -474,7 +474,7 @@ describe('the native operator chooses the kit by the plan', () => {
     expect(body).toContain("const hosted=Object.hasOwn(plan,'hostedBilling');");
     expect(body).toContain("tsImport(hosted?'./publish-register-v3.ts':'./publish-register-v2.ts',import.meta.url)");
     expect(body.split('publisher.buildPreviewSourceRowsV3(')).toHaveLength(2);
-    expect(body.split('publisher.buildPreviewSourceRowsV3(')[1]).toMatch(/^await register\.loadBootstrapRegister\(\),observation,plan\.hostedBilling,plan\.checkerChoice,plan\.roleRotation,plan\.callConcurrency\?\?null,plan\.debateShape\?\?null,plan\.questionLanguage\?\?null,plan\.lengthGuidance\?\?null,plan\.engineVersion\?\?null,plan\.lineUp\?\?null,plan\.answerSeats\?\?null,plan\.panelScoring\?\?null\)/);
+    expect(body.split('publisher.buildPreviewSourceRowsV3(')[1]).toMatch(/^await register\.loadBootstrapRegister\(\),observation,plan\.hostedBilling,plan\.checkerChoice,plan\.roleRotation,plan\.callConcurrency\?\?null,plan\.debateShape\?\?null,plan\.questionLanguage\?\?null,plan\.lengthGuidance\?\?null,plan\.engineVersion\?\?null,plan\.lineUp\?\?null,plan\.answerSeats\?\?null,plan\.panelScoring\?\?null,plan\.askClarifyPolicy\?\?null\)/);
     expect(body).toContain('return hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);');
     // Only plan and publish compose: apply-and-plan has returned before, and verify skips it.
     expect(body.split('composeNextVersion(')).toHaveLength(3);

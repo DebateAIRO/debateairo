@@ -35,7 +35,7 @@
 // v2's builder the same way (v2's seventh argument); a carried questionLanguagePolicy row is parsed; and when the
 // composed rows hold the debate shape in force, the hosted API's own question-language boot refusals (an owner text
 // carrying a frame token, a fast-check model the preview's Anthropic gate does not review) are asked before sealing.
-// The clarifying call's limit (stage 1 repairs, 2026-12-24): an optional askClarifyPolicy row passes through to v2's builder (its
+// The clarifying call's two waits (stage 1 repairs, 2026-12-24): an optional askClarifyPolicy row passes through to v2's builder (its
 // thirteenth argument, v3's fourteenth); a carried one is parsed, and so is the composed rows', as the API reads it at its start.
 // Engine redesign (R1d): the operator's optional engineVersionPolicy row passes through to v2's builder (v2's ninth argument);
 // the sealed engineContractHash (a required v2 key) is parsed; a carried engineVersionPolicy row is parsed; the composed
@@ -204,7 +204,7 @@ const withSuffix = (sourceRef:string,suffix:string) => {
  * is v2's eighth (default null: no row; LG-C); `engineVersion` is v2's ninth (default null: no row, the base's is carried;
  * the word 'off' refuses, engine-row-required; R1d); `lineUp` is v2's tenth (default null: no row; addition D23) and
  * `answerSeats` v2's eleventh (default null: today's seats; the hosted story rows follow the same seats); `askClarify` is
- * v2's thirteenth (default null: no row, the code's start value).
+ * v2's thirteenth (default null: no row, the code's start values).
  */
 export async function buildPreviewSourceRowsV3(bootstrap:BootstrapRegister, runtime:RuntimeObservation, hosted:unknown, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null, askClarify:AskClarifyPolicy|null=null):Promise<readonly RegisterPublicationRow[]> {
   const choice=previewHostedBillingChoice(hosted);

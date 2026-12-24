@@ -25,7 +25,7 @@
 //       [--publication <publish output>] [--checker glm|deepseek --deepseek-enabled-on-gate yes] --out <file>
 //       [--role-rotation on|off] [--call-concurrency '<JSON object>'] [--debate-shape off|'<JSON object>'] [--question-language '<JSON object>']
 //       [--length-guidance '<JSON object>'] [--engine-version '<JSON object>'] [--line-up <line-up file>] [--answer-seats '<JSON object>']
-//       [--hosted-billing '<JSON object>'] [--panel-scoring per-path|per-argument]
+//       [--hosted-billing '<JSON object>'] [--panel-scoring per-path|per-argument] [--ask-clarify-policy '<JSON object>']
 //       (--checker, --role-rotation, --call-concurrency and --hosted-billing only with --operation plan; publish carries the plan's choices;
 //        defaults glm, on and the base's call-concurrency row kept as it is (or none); --role-rotation off publishes the rotation row disabled: the preview's rollback;
 //        --call-concurrency '{"perDebate":12,"perModelPerDebate":3,"perModelPerRunner":{"default":50}}' publishes that row;
@@ -38,6 +38,8 @@
 //        policy switches the fast language check off)
 //       (--length-guidance only with --operation plan; publish carries the plan's choice; default: the base's length-guidance row
 //        kept as it is, or none)
+//       (--ask-clarify-policy only with --operation plan; publish carries the plan's choice; default: the base's askClarifyPolicy row
+//        kept as it is, or none: the clarifying call may take 120 s and the person may go on after 15 s)
 //       (--panel-scoring only with --operation plan; publish carries the plan's choice; default: the base's panelScoringPolicy row
 //        kept as it is, or none, which is one panel call per argument and model; per-path scores a path debate's round in one call
 //        per grading model; per-argument publishes the row back to one call per argument: the way back, no code change)
@@ -175,7 +177,7 @@ const COMMANDS = Object.freeze({
   verify: { required: ['--source'], optional: ['--ui-build'] },
   'operator-digest': { required: ['--source'], optional: [] },
   'launch-plan': { required: ['--service', '--slot', '--from', '--root', '--source-manifest', '--native-attestation', '--out'], optional: ['--ui-build', '--publication'] },
-  'native-plan': { required: ['--operation', '--from', '--source-manifest', '--out'], optional: ['--proposal', '--approved-delta-sha256', '--publication', '--checker', '--deepseek-enabled-on-gate', '--role-rotation', '--call-concurrency', '--debate-shape', '--question-language', '--length-guidance', '--engine-version', '--line-up', '--answer-seats', '--hosted-billing', '--panel-scoring'] },
+  'native-plan': { required: ['--operation', '--from', '--source-manifest', '--out'], optional: ['--proposal', '--approved-delta-sha256', '--publication', '--checker', '--deepseek-enabled-on-gate', '--role-rotation', '--call-concurrency', '--debate-shape', '--question-language', '--length-guidance', '--engine-version', '--line-up', '--answer-seats', '--hosted-billing', '--panel-scoring', '--ask-clarify-policy'] },
   'database-ahead': { required: ['--older-source-manifest', '--newer-source-manifest', '--out'], optional: [] },
   'site-inputs': { required: ['--operation', '--from', '--site'], optional: ['--change', '--limits', '--out'] },
   'team-funding-env': { required: ['--site'], optional: [] }
@@ -563,6 +565,12 @@ async function nativePlanCommand(options, { layout, deps }) {
   if (lengthText !== undefined && operation !== 'plan') refuse('ARGUMENTS_REFUSED', ['--length-guidance']);
   let lengthValue;
   if (lengthText !== undefined) try { lengthValue = strictJson(Buffer.from(lengthText, 'utf8')); } catch { refuse('ARGUMENTS_REFUSED', ['--length-guidance']); }
+  // The clarifying call's two waits (stage 1 repairs, 2026-12-24): the same plumbing, one JSON object only; native-operator.mjs
+  // validateAskClarifyPolicyChoice below, and the register's own parser in either kit.
+  const clarifyText = options['--ask-clarify-policy'];
+  if (clarifyText !== undefined && operation !== 'plan') refuse('ARGUMENTS_REFUSED', ['--ask-clarify-policy']);
+  let clarifyValue;
+  if (clarifyText !== undefined) try { clarifyValue = strictJson(Buffer.from(clarifyText, 'utf8')); } catch { refuse('ARGUMENTS_REFUSED', ['--ask-clarify-policy']); }
   // The engine row (owner E5: engine 2 goes on with R22): for a new `plan` only, one JSON object (validateEngineVersionChoice below refuses the word off).
   const engineText = options['--engine-version'];
   if (engineText !== undefined && operation !== 'plan') refuse('ARGUMENTS_REFUSED', ['--engine-version']);
@@ -607,6 +615,11 @@ async function nativePlanCommand(options, { layout, deps }) {
   if (lengthText !== undefined) {
     const check = deps.validateLengthGuidanceChoice ?? (await nativeOperator()).validateLengthGuidanceChoice;
     try { lengthChoice = check(lengthValue); } catch { refuse('ARGUMENTS_REFUSED', ['--length-guidance']); }
+  }
+  let clarifyChoice;
+  if (clarifyText !== undefined) {
+    const check = deps.validateAskClarifyPolicyChoice ?? (await nativeOperator()).validateAskClarifyPolicyChoice;
+    try { clarifyChoice = check(clarifyValue); } catch { refuse('ARGUMENTS_REFUSED', ['--ask-clarify-policy']); }
   }
   let engineChoice;
   if (engineText !== undefined) {
@@ -700,6 +713,8 @@ async function nativePlanCommand(options, { layout, deps }) {
   // The same for grouped panel scoring: the mode the plan's operator named, as the row writes it.
   const panelScoring = operation === 'plan' ? (panelScoringText === undefined ? undefined : panelScoringText === 'per-path' ? 'PER_PATH' : 'PER_ARGUMENT')
     : operation === 'publish' ? from.value.panelScoring : undefined;
+  // The same for the clarifying call's two waits: the policy object the plan's operator gave.
+  const askClarifyPolicy = operation === 'plan' ? clarifyChoice : operation === 'publish' ? from.value.askClarifyPolicy : undefined;
   // The hosted inputs: a new plan's own; every other operation carries the --from plan's, so publish recomposes the
   // approved snapshot and verify and apply-and-plan load kit v3 from a hosted base (neither composes a version).
   const hostedBilling = operation === 'plan' ? hostedChoice : from.value.hostedBilling;
@@ -717,6 +732,7 @@ async function nativePlanCommand(options, { layout, deps }) {
     ...(lineUp === undefined ? {} : { lineUp }),
     ...(answerSeats === undefined ? {} : { answerSeats }),
     ...(panelScoring === undefined ? {} : { panelScoring }),
+    ...(askClarifyPolicy === undefined ? {} : { askClarifyPolicy }),
     ...(hostedBilling === undefined ? {} : { hostedBilling })
   };
   try { validateNativePlan(plan); } catch { refuse('NATIVE_PLAN_INVALID'); }
