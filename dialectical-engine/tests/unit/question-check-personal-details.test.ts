@@ -283,7 +283,9 @@ type CarryOn = Readonly<{ rootRunId: string; suggestion: string }>;
  * `mark`: the page's mark now.
  */
 function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: false; carryOn?: CarryOn; offers?: string; debateQuestion?: string; page?: Readonly<Record<string, unknown>>;
-  ownSuggestion?: string; readsOfPage?: number; mark?: () => Promise<PublicPageMark | null> }>) {
+  ownSuggestion?: string; readsOfPage?: number; mark?: () => Promise<PublicPageMark | null>;
+  /** Details were taken out of the page before it was published; an Error: that read fails. */
+  takenOut?: boolean | Error }>) {
   let pageReads = 0;
   const calls: unknown[][] = [];
   const submitted: unknown[][] = [];
@@ -327,6 +329,8 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
     admissionView: async () => viewOf(input.view === "OFF" ? debateShapePolicyStartValues() : POLICY_ON),
     savedQuestions: { remove: async () => { stored.push("savedQuestionRemoved"); return "REMOVED"; } } as never,
     purposeLines: { record: async () => { stored.push("purposeLines"); return "RECORDED" as const; } },
+    ...(input.takenOut === undefined ? {} : { cleanedVersions: { tookDetailsOut: async () => { if (input.takenOut instanceof Error) throw input.takenOut; return input.takenOut; },
+      mayGoOnPage: async () => true } }),
     publicTree: {
       readPageMark: input.mark ?? (async () => MARK),
       pool: {} as never,
@@ -503,6 +507,15 @@ describe("a dig started from its brief: the brief's lines the server signed, kep
     // The reference is read by the check alone: the ask handed on carries none of it.
     expect(JSON.stringify(h.submitted[0]![0])).not.toContain("dig_brief_ref");
     await h.api.close();
+  });
+
+  it("on a page some details were taken out of before it was published, a brief of the person's own debate proves nothing: its question is judged", async () => {
+    for (const [takenOut, judged] of [[false, undefined], [true, ["question"]]] as const) {
+      const h = apiOver({ plan: "PLUS", takenOut });
+      await expectStarted(h, briefDig(GOAL, [], ref()));
+      expect([takenOut, h.calls.length === 0 ? undefined : typedOf(h)?.typed.map((one) => one.id)]).toEqual([takenOut, judged]);
+      await h.api.close();
+    }
   });
 
   it("the brief's question kept and one view typed: only the view is judged, the question goes as context", async () => {
@@ -733,6 +746,15 @@ describe("which picks the person typed: decided on the server, from the suggesti
     await expectStarted(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(STORED)]) }));
     expect(typedOf(h)?.typed).toEqual([{ id: "pick:0", text: STORED }, { id: "question", text: LINE }]);
     await h.api.close();
+  });
+
+  it("on the person's own map of a page some details were taken out of before it was published, a suggestion the page does not hold is judged as theirs", async () => {
+    for (const [takenOut, typed] of [[false, ["question"]], [true, ["pick:0", "question"]], [new Error("away"), ["pick:0", "question"]]] as const) {
+      const h = apiOver({ plan: "PLUS", ownSuggestion: STORED, takenOut });
+      await expectStarted(h, digOf("premium", { parent: ownParent(OWN_PUBLIC_RUN, [suggestion(STORED)]) }));
+      expect([takenOut, typedOf(h)?.typed.map((one) => one.id)]).toEqual([takenOut, typed]);
+      await h.api.close();
+    }
   });
 
   it("on the person's own map while the page cannot be read, so nobody knows whether a review changed it: a suggestion picked is judged as theirs", async () => {

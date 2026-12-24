@@ -5356,7 +5356,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * which a dig's question and picks may carry from it and which no person typed for the dig. A page that cannot be read gives none.
    */
   const publicDebateTextsOf = async (publicationRef: string): Promise<Readonly<{ question: readonly string[]; texts: readonly string[];
-    suggestions: ReadonlySet<string>; openQuestions: OpenQuestionTexts; suggestionsById: ReadonlyMap<string, string | null>; changedAfterReview: boolean; read: boolean }>> => {
+    suggestions: ReadonlySet<string>; openQuestions: OpenQuestionTexts; suggestionsById: ReadonlyMap<string, string | null>; changedAfterReview: boolean; wordsTakenOut: boolean; read: boolean }>> => {
     const debate = await options.publicTree?.readPublicDebate(publicationRef).catch(() => null);
     const question: unknown = debate?.question;
     const openQuestions: OpenQuestionTexts = debate === null || debate === undefined ? new Map<string, string | null>() : openQuestionTextsOfPage(debate);
@@ -5364,7 +5364,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       suggestions: debate === null || debate === undefined ? new Set<string>() : suggestionTextsOf(debate),
       suggestionsById: debate === null || debate === undefined ? new Map<string, string | null>()
         : new Map([...openQuestions, ...pageSuggestionsByIdOf(debate)]),
-      changedAfterReview: debate?.changed_after_review === true };
+      changedAfterReview: debate?.changed_after_review === true,
+      // Migration 0299: details were taken out before it was published, so the person's own debate says what its page does not, as after a
+      // review. A read that fails counts as so.
+      wordsTakenOut: debate?.changed_after_review === true || await Promise.resolve().then(() => options.cleanedVersions?.tookDetailsOut(publicationRef) ?? false).catch(() => true) };
   };
   /**
    * V4 start step, Task 56: POST /v1/asks after the body's checks, as one step the route and the carry-on share: the Free notice
@@ -5694,7 +5697,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const storedSuggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined
         ? { pageSuggestions: debate.suggestions, openQuestions: debate.openQuestions }
         : { ownSuggestionText: (suggestionId) =>
-          ownSuggestionAsServed(suggestionId, debate, () => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId)) });
+          ownSuggestionAsServed(suggestionId, { ...debate, changedAfterReview: debate.wordsTakenOut }, () => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId)) });
       const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);
       const chosen = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
       // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,
@@ -5712,13 +5715,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const signedSlots = options.startStepKey === undefined || extras.digBriefRef === undefined ? null
         : places.map((place) => digBriefSlotsOf(options.startStepKey!, { ownerScope, parentRunId: briefParentOf(publicAdmission.parentRunId), place,
           publicationRef: briefPageOf(publicAdmission.publicationRef), ...copyBinding }, extras.digBriefRef, now)).find((found) => found !== null) ?? null;
-      // Once a review has changed the page, a brief written before it, or from the person's own debate (which still holds the words the review
-      // took out), proves nothing: its lines are judged, and so are its candidates. Only a brief of the page as it is since the newest
-      // review does: it says so of itself, by the page's mark. The mark is asked for after the page was read, so a review step in between
+      // Once a review has changed the page, or when details were taken out before it was published, a brief written before it, or from the
+      // person's own debate (which still holds the words taken out), proves nothing: its lines are judged, and so are its candidates. Only a
+      // brief of the page as it is since the newest review does: it says so of itself, by the page's mark. The mark is asked for after the page was read, so a review step in between
       // makes the brief too old, never too new. A page that could not be read may have been changed.
       const briefOfPageNow = debate.read && signedSlots !== null && signedSlots.reviewed === debate.changedAfterReview && (!debate.changedAfterReview
         || (signedSlots.pageMark !== null && signedSlots.pageMark === briefPageMarkOf(await options.publicTree?.readPageMark?.(publicAdmission.publicationRef).catch(() => null) ?? null)));
-      const mayHoldRemovedWords = held === null && (debate.changedAfterReview || !debate.read);
+      const mayHoldRemovedWords = held === null && (debate.wordsTakenOut || !debate.read);
       const briefLines = mayHoldRemovedWords && !briefOfPageNow ? null : signedLines;
       // A brief signed for a copy carries no slots, and none is read for a dig on a live copy whatever it carries.
       const slots = briefOfPageNow ? signedSlots : null;
