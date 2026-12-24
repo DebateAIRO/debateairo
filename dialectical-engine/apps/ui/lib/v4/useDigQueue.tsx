@@ -154,6 +154,8 @@ export function useDigQueue(input: Readonly<{
   onSending?: (pickKeys: readonly string[]) => void;
   /** The debate is public, so its digs go public too (they read a refusal named text by text). Absent or false: a private debate. */
   digsGoPublic?: boolean;
+  /** Every dig from this page stays private, and the page says so or says nothing of public: each dig pressed here asks for exactly that (`stays_private`). */
+  digsStayPrivate?: boolean;
   /** Each card under this map's main question is a dig of its own unless linked (the person's own map of their public debate). */
   cardsApart?: boolean;
   /**
@@ -171,7 +173,7 @@ export function useDigQueue(input: Readonly<{
 }>): DigQueue {
   const {
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
-    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic, cardsApart
+    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic, digsStayPrivate, cardsApart
   } = input;
   const keptPrivateRef = useRef(input.onKeptPrivate);
   const keptPrivateHrefRef = useRef(input.keptPrivateHref);
@@ -255,7 +257,10 @@ export function useDigQueue(input: Readonly<{
       const question = dig.questionLine ?? digQuestion(dig.target, parentQuestionLine, catalog, digLanguageOf(debateLanguage, locale), dig.brief);
       // The box ticked on the author's map: the same dig, asked to go on their private copy (never public, decided by the server).
       const asked = askParentOf(parentRunId, dig.target, dig.mode);
-      const parent = asked !== null && dig.keepPrivate === true ? { ...asked, keep_private: true } : asked;
+      // Without its parent a dig would go as a question of its own, which on Free is public: one that stays private is not sent at all.
+      if (asked === null && dig.staysPrivate === true) return notStarted(t(catalog, "v4.privateCopy.refused.KEEP_PRIVATE_PLACE_INVALID"), typedIn(dig));
+      const parent = asked !== null && dig.keepPrivate === true ? { ...asked, keep_private: true }
+        : asked !== null && dig.staysPrivate === true ? { ...asked, stays_private: true as const } : asked;
       // Where each pick sent sits on the tray, so a note about the n-th one goes under it.
       onSending?.(digPickKeysOf(dig.target));
       // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
@@ -377,7 +382,9 @@ export function useDigQueue(input: Readonly<{
   const clickCheck = useDigClickCheck({ ensureConsent: ask.ensureConsent, offerCrisisHelp: ask.offerCrisisHelp });
 
   /** A dig as it enters the site's list, priced from the quota as it reads now. */
-  const waitingInput = useCallback((dig: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): AddDigInput => {
+  const waitingInput = useCallback((pressed: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): AddDigInput => {
+    // What the page said at the press goes with the dig, whichever button pressed it.
+    const dig: PendingDig = digsStayPrivate === true ? { ...pressed, staysPrivate: true } : pressed;
     const quota = digQuotaRef.current;
     const sharePeriod = sharePeriodOf(quota.room);
     return {
@@ -399,7 +406,7 @@ export function useDigQueue(input: Readonly<{
       unconfirmedLine: t(catalog, "v4.dig.unconfirmed"),
       alive: () => mounted.current
     };
-  }, [aboveRunIds, digQuotaRef, planTier, catalog]);
+  }, [aboveRunIds, digQuotaRef, planTier, catalog, digsStayPrivate]);
 
   const queueDig = useCallback((dig: PendingDig): void => {
     // W3-4: nothing is dug from the deepest level (the page offers no button there; this holds it). report-d2: nor while

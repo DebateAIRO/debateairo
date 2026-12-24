@@ -56,11 +56,13 @@ const MAX_PROXY_BODY_BYTES = 1_048_576;
 /** L3-F12: ceiling for a non-stream upstream request; event streams are open-ended by design. */
 const UPSTREAM_TIMEOUT_MS = 30_000;
 /**
- * An ask can spend 15 s on questionCheckPolicy's largest deadline_ms and
- * 15 s on questionLanguagePolicy's largest timeoutMs. The 25 s margin is the
- * publish ceiling's allowance for preflight, persistence and the transition.
+ * An ask can spend 15 s on questionCheckPolicy's largest deadline_ms, 15 s on
+ * questionLanguagePolicy's largest timeoutMs and, sent from step 1 with "Just
+ * answer it", 20 s waiting for the clarifying call (askClarifyPolicy's largest
+ * go_on_ms; 15 s unless the server says otherwise). The rest, 20 s, is for
+ * preflight, persistence and the transition.
  */
-const ASK_UPSTREAM_TIMEOUT_MS = 55_000;
+const ASK_UPSTREAM_TIMEOUT_MS = 70_000;
 const ASK_PATH = /^v1\/asks$/u;
 /**
  * Publish may wait up to 60 s for the synthesis check and then up to 60 s for

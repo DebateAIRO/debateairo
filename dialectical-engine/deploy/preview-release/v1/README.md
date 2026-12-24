@@ -1,5 +1,7 @@
 # Preview release staging tool v1
 
+**Before any upload:** what comes first for the new answers (the end game), the owner's written yes too, is in "Before the first upload with results", below.
+
 ## In plain words
 
 Putting a new version on the v3 preview needs a handful of JSON files: a fingerprint of every
@@ -83,7 +85,7 @@ writing, so they take a few minutes each. `ui-build` refuses a folder that alrea
 | `operator-digest --source <file>` | prints `operatorManifestSha256` (the shared function the launchers use) and the operator file count |
 | `launch-plan --service api\|ui\|runner --slot A\|B --from <existing plan> --root <release root> --source-manifest <file> [--ui-build <file>] --native-attestation <file> --out <dir>/<service>-launch.json` | new launch plan: release fields from the manifests, the ports from the slot (A: website 3100, API 3101; B: 3200, 3201; never from `--from`), the env file `/etc/debateai-v3-preview/auth-dev-v1/<service>-<label>.env` of the release the root names (`--root` ends in `-<label>-<service>`), everything else from `--from`; for `--service runner` the API plan may be `--from` (identity from the runner OS account, `runner-<label>.env` custody); `validateLaunchPlan` before writing |
 | `native-plan --operation apply-and-plan\|verify --from <existing native plan> --source-manifest <candidate api manifest> --out <file>` | new native plan for a candidate API root; `verify` carries the `approval` of `--from` over unchanged; the reviewed `validateNativePlan` before writing |
-| `native-plan --operation plan --from <live verify plan> --source-manifest <candidate api manifest> [--checker glm\|deepseek --deepseek-enabled-on-gate yes] [--role-rotation on\|off] [--call-concurrency '<JSON object>'] [--debate-shape off\|'<JSON object>'] [--question-language '<JSON object>'] [--length-guidance '<JSON object>'] [--engine-version '<JSON object>'] [--line-up <file>] [--answer-seats '<JSON object>'] [--panel-scoring per-path\|per-argument] [--end-game on\|off] --out <file>` | register publication, step 1: the base is the publication the preview runs now (`approval.publication` of the live verify plan: its version and snapshot hash, never typed); no approval. The answer checker stays GLM unless `--checker deepseek` is given together with `--deepseek-enabled-on-gate yes` (your statement that the gate's GO switches DeepSeek on). Role rotation stays on unless `--role-rotation off` is given: the rotation row is then published disabled (the preview's rollback for rotation; a later plan without the flag switches it back on, and its delta shows that row changing). `--call-concurrency` sets the call-concurrency row as one JSON object; without it the current value is kept, or there is no row if the base has none (see "Publishing the call-concurrency row" below). `--hosted-billing '<JSON object>'` composes a HOSTED version with publish kit v3 from the owner's billing switch, ceilings and room-read budget (see "Hosted preview with NETOPIA sandbox billing" below); a plan from a hosted base needs it (`HOSTED_BILLING_REQUIRED`). `publish` carries the plan's choices; `verify` and `apply-and-plan` carry `--from`'s hosted inputs. `--debate-shape` sets the debate shape row. `off` publishes it disabled: the start values with `enabled: false`, so the API asks today's shape, and a runner on that version still finishes the debates admitted with the shape. `--end-game` switches results on or off in that row; without it they stay as the base has them (see "The result policy in the upload's own settings version" below). A JSON object (the whole policy, with its kind) publishes that policy; the register's own parser checks it on the server before any row is built. Without the option the current row is kept, or there is none. `--question-language` sets the optional `questionLanguagePolicy` row (the policy without its `kind`; `deploy/vps/register/README.md`); `"fastCheck": null` in it switches the fast language check off. Before anything is sealed the kit asks the API's own question-language boot refusals while the debate shape is in force (a reserved prompt-frame token in the instruction, a fast-check model the preview gate does not list). Without the option the base's row is kept, or there is none (the code's start values). Length guidance (LG-C) is optional: `--length-guidance '<JSON object>'` carries the whole policy, with its `kind`; use `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/length-policy-start.json)"` for the owners' start values (the preview practice's start file). Every option value must be one line: the tool refuses a value with any control character, a line break or a tab included (`ARGUMENTS_REFUSED` naming the flag; R22, 2 November 2026: the start files are written over many lines, so `cat` alone is refused). The policy is about 4-5 KB, inside the native plan's 32 KiB limit. There is no `off` word: a version without the row is the rollback. Left out, the base's length-guidance row is kept as it is, or none. Only `plan` takes the flag; `publish` carries the plan's choice. `--engine-version` sets the numbers of the `engineVersionPolicy` row: `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/engine-policy-start.json)"` for the owners' start values. There is no `off` word: the kit refuses a version without the engine row in force (`engine-row-required`). The row needs the length row beside it, and the debate shape on. Left out, the base's engine row is kept as it is. Only `plan` takes the flag; `publish` carries the plan's choice. The line-up and the answer seats (side-by-side spec §13 addition D23) are optional too. `--line-up <file>` names a root-owned 0644 JSON file in the artifacts folder holding the plan member that `dialectical-engine/tools/preview-practice/check-thinking-levels.ts --print-line-up --settings <api.env>` prints (`{"lineUp":{…}}`), or the bare line-up (`free_model_ids`, `premium_model_ids`, `thinking_levels`); it seals the `previewLineUpPolicy` row. Left out, the base's line-up row is kept as it is, or none (the env's line-up). `--answer-seats '{"writer":"preview:…","checker":"preview:…"}'` (optional `storyteller` and `storyChecker`, which otherwise follow the writer and the checker) chooses the four answer seats from the reviewed preview refs; never beside `--checker` (one way to set the checker), never with the writer as its own checker, and never with the storyteller as its own story checker (a seat left out counts as the seat it follows: storyteller → writer, story checker → checker). Left out, the seats are today's. Only `plan` takes these two flags; `publish` carries the plan's choices. |
+| `native-plan --operation plan --from <live verify plan> --source-manifest <candidate api manifest> [--checker glm\|deepseek --deepseek-enabled-on-gate yes] [--role-rotation on\|off] [--call-concurrency '<JSON object>'] [--debate-shape off\|'<JSON object>'] [--question-language '<JSON object>'] [--length-guidance '<JSON object>'] [--engine-version '<JSON object>'] [--line-up <file>] [--answer-seats '<JSON object>'] [--panel-scoring per-path\|per-argument] [--ask-clarify-policy '<JSON object>'] [--end-game on\|off] --out <file>` | register publication, step 1: the base is the publication the preview runs now (`approval.publication` of the live verify plan: its version and snapshot hash, never typed); no approval. The answer checker stays GLM unless `--checker deepseek` is given together with `--deepseek-enabled-on-gate yes` (your statement that the gate's GO switches DeepSeek on). Role rotation stays on unless `--role-rotation off` is given: the rotation row is then published disabled (the preview's rollback for rotation; a later plan without the flag switches it back on, and its delta shows that row changing). `--call-concurrency` sets the call-concurrency row as one JSON object; without it the current value is kept, or there is no row if the base has none (see "Publishing the call-concurrency row" below). `--hosted-billing '<JSON object>'` composes a HOSTED version with publish kit v3 from the owner's billing switch, ceilings and room-read budget (see "Hosted preview with NETOPIA sandbox billing" below); a plan from a hosted base needs it (`HOSTED_BILLING_REQUIRED`). `publish` carries the plan's choices; `verify` and `apply-and-plan` carry `--from`'s hosted inputs. `--debate-shape` sets the debate shape row. `off` publishes it disabled: the start values with `enabled: false`, so the API asks today's shape, and a runner on that version still finishes the debates admitted with the shape. `--end-game` switches results on or off in that row; without it they stay as the base has them (see "The result policy in the upload's own settings version" below). A JSON object (the whole policy, with its kind) publishes that policy; the register's own parser checks it on the server before any row is built. Without the option the current row is kept, or there is none. `--question-language` sets the optional `questionLanguagePolicy` row (the policy without its `kind`; `deploy/vps/register/README.md`); `"fastCheck": null` in it switches the fast language check off. Before anything is sealed the kit asks the API's own question-language boot refusals while the debate shape is in force (a reserved prompt-frame token in the instruction, a fast-check model the preview gate does not list). Without the option the base's row is kept, or there is none (the code's start values). `--ask-clarify-policy` sets the optional `askClarifyPolicy` row, the clarifying call's two waits (`deploy/preview-auth-dev/v1/README.md` has the object and when it may be published); without the option the base's row is kept, or there is none (120 s and 15 s). Length guidance (LG-C) is optional: `--length-guidance '<JSON object>'` carries the whole policy, with its `kind`; use `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/length-policy-start.json)"` for the owners' start values (the preview practice's start file). Every option value must be one line: the tool refuses a value with any control character, a line break or a tab included (`ARGUMENTS_REFUSED` naming the flag; R22, 2 November 2026: the start files are written over many lines, so `cat` alone is refused). The policy is about 4-5 KB, inside the native plan's 32 KiB limit. There is no `off` word: a version without the row is the rollback. Left out, the base's length-guidance row is kept as it is, or none. Only `plan` takes the flag; `publish` carries the plan's choice. `--engine-version` sets the numbers of the `engineVersionPolicy` row: `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/engine-policy-start.json)"` for the owners' start values. There is no `off` word: the kit refuses a version without the engine row in force (`engine-row-required`). The row needs the length row beside it, and the debate shape on. Left out, the base's engine row is kept as it is. Only `plan` takes the flag; `publish` carries the plan's choice. The line-up and the answer seats (side-by-side spec §13 addition D23) are optional too. `--line-up <file>` names a root-owned 0644 JSON file in the artifacts folder holding the plan member that `dialectical-engine/tools/preview-practice/check-thinking-levels.ts --print-line-up --settings <api.env>` prints (`{"lineUp":{…}}`), or the bare line-up (`free_model_ids`, `premium_model_ids`, `thinking_levels`); it seals the `previewLineUpPolicy` row. Left out, the base's line-up row is kept as it is, or none (the env's line-up). `--answer-seats '{"writer":"preview:…","checker":"preview:…"}'` (optional `storyteller` and `storyChecker`, which otherwise follow the writer and the checker) chooses the four answer seats from the reviewed preview refs; never beside `--checker` (one way to set the checker), never with the writer as its own checker, and never with the storyteller as its own story checker (a seat left out counts as the seat it follows: storyteller → writer, story checker → checker). Left out, the seats are today's. Only `plan` takes these two flags; `publish` carries the plan's choices. |
 | `native-plan --operation publish --from <the plan above> --proposal <what the native operator printed for it> --source-manifest <same manifest> --out <file>` | step 2, after the owner reviewed the proposal: re-hashes every value the proposal shows and its `deltaSha256`, checks it belongs to that plan (release, operator digest, base), copies the approval from it, picks a fresh `publicationId`, and prints the approval it wrote |
 | `native-plan --operation verify --from <the publish plan> --publication <what the native operator printed for publish> --source-manifest <manifest> --out <file>` | step 3: the verify plan for the NEW publication (same id, base and snapshot as the publish plan) |
 | `launch-plan … --publication <what the native operator printed for publish>` | launch plans that carry the new publication instead of the old plan's; the `--native-attestation` proof must already name it |
@@ -1250,11 +1252,11 @@ allow-listed: open the pricing page, choose Plus, pick the United States as the 
 "Do you live in …" question with yes, give a state, press **Subscribe and pay**, and on NETOPIA's
 sandbox page pay with the test card 9900 0048 1022 5098 (any future expiry, CVV 111). Expect: back on
 the site, the plan active within seconds; the confirmation (M1) and the receipt (M2) at that
-allow-listed inbox. M1 attaches the Terms the account accepted when the archive holds that text: an
-account that accepted Terms 1.0 (every account made since the launch texts went live) gets the file;
-an account made before them gets M1 without a file, saying where the current Terms are online, and the
+allow-listed inbox. M1 attaches the Terms the account accepted when the archive holds that very text: an
+account made since the Terms text now online went live gets the file; an account that accepted an earlier
+text, also one numbered 1.0, gets M1 without a file, saying where the current Terms are online, and the
 API's journal shows `billing.mail.attachment_missing` with `MAIL_TERMS_NOT_ARCHIVED` (expected, not a
-fault); Settings shows the saved card; the invoice in Quaderno's
+fault: "Changed texts that stay version 1.0", in "Side-by-side release"); Settings shows the saved card; the invoice in Quaderno's
 sandbox. Then, on a second allow-listed account (the first already has Plus), the 3-D Secure test card
 9900 0091 8421 4768: write down how the bank's check looked. A Romanian buyer's purchase goes to the
 dummy SmartBill and fails harmlessly: do not pay as one here. Renewals need the moved billing clock,
@@ -2779,11 +2781,12 @@ CC=''                                                      # call-concurrency JS
 LG=''                                                      # length-guidance JSON on one line (jq -c, or tr -d '\n\r\t' < a file), or empty
 SHAPE=''                                                   # debate-shape JSON on one line (as LG), or off, or empty
 PANEL=''                                                   # per-path or per-argument (grouped panel scoring; the way back), or empty
+CLARIFY=''                                                 # ask-clarify-policy JSON on one line; a site rule, so leave it empty here: a new value goes in at an upload's SB3 (the check refuses a settings-only change, SETTINGS_SITE_MEMBER_DIFFERS)
 ENDGAME=''                                                 # on or off: switches results on or off ("The result policy in the upload's own settings version"), or empty: as the active version has them
 cmp -s "$S/native-plan.before.json" "$NP" || { echo "SV1_NOT_DONE: the live verify plan moved since SV0"; exit 1; }
 [ "$(jq -cS '{billing,dailyCeilingMicros,askRoomReads,teamFunding}' <<<"$HB")" = "$(jq -cS '.hostedBilling | {billing,dailyCeilingMicros,askRoomReads,teamFunding}' "$FROM")" ] || { echo "SV1_NOT_DONE: HB changes a site rule (billing, the day's ceiling, the room-read budget or team funding): only perRunCeilingMicros may change"; exit 1; }
 [ ! -e "$SART/native-plan-plan.json" ] && [ ! -e "$SART/register-proposal.json" ] || { echo "SV1_NOT_DONE: an earlier plan or proposal exists in $SART (look first)"; exit 1; }
-rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${ENDGAME:+--end-game "$ENDGAME"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} ${CC:+--call-concurrency "$CC"} ${LG:+--length-guidance "$LG"} ${SHAPE:+--debate-shape "$SHAPE"} --out "$SART/native-plan-plan.json" || { echo "SV1_NOT_DONE: the release tool refused the plan"; exit 1; }
+rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${CLARIFY:+--ask-clarify-policy "$CLARIFY"} ${ENDGAME:+--end-game "$ENDGAME"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} ${CC:+--call-concurrency "$CC"} ${LG:+--length-guidance "$LG"} ${SHAPE:+--debate-shape "$SHAPE"} --out "$SART/native-plan-plan.json" || { echo "SV1_NOT_DONE: the release tool refused the plan"; exit 1; }
 put "$SART/native-plan-plan.json" || { put "$S/native-plan.before.json"; echo "SV1_NOT_DONE: put of the plan failed (the verify plan is back)"; exit 1; }
 OUT=$(nat "$SART/register-proposal.json"); echo "nat: $OUT"
 put "$S/native-plan.before.json" || { echo "SV1_NOT_DONE: PUT THE VERIFY PLAN BACK BY HAND: put \"$S/native-plan.before.json\""; exit 1; }
@@ -5226,6 +5229,16 @@ with results off too, and until the last of them ends the release before refuses
 
 ### Before the first upload with results
 
+**The stop below stands.** What the owner answered on 24 December 2026. May the shared branch go up before the owner's
+yes: "Yes, as it is". May this work go live without its second stage: "Yes, alone, once repaired". Is the trial with
+real AIs ordered: "No trial"; and, asked whether that means no trial at all or none before the upload: "no trial before
+the upload". Does the first answer also cover switching the new results on at the next upload: "Yes, switch on". That is
+for the next upload, and for no later one. None of it replaces the yes that is asked before each upload as always (SB6,
+or the one before DR2), and the stop below is the careful reading of the first answer. Every point (a) to (i) stands and
+is the operator's to do, except (b) before the upload: only the owner orders that trial, and has not ordered it before
+the upload, so the yes before the upload says by name that results go up without a trial before it. What is done after
+the upload is in the stop's own exceptions.
+
 **The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner's
 written yes for that upload, given after every point below is done, with no exception but those named here.** An upload of
 anything else from the shared branch carries this work too. So until that yes, no upload is made from a commit that holds
@@ -5256,15 +5269,24 @@ it needs that yes as well. Only two things in the list are about results alone: 
 new answer itself. The owner may leave these two open for such an upload, and only for such an upload, by name, in the
 same yes. They are then due before results are switched on: SV1 with `ENDGAME='on'` does not run without the owner's written
 yes, given after them.
-Everything else is due before the upload either way: the other new pages in (c) (the ask screen, a debate of one
-company's AIs, a private copy), (d), (e), (f), (g) and (h). The lines in (f) came with other work, and people meet them with
+Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one
+company's AIs, a private copy), (d), (e), (f), (g), (h) and (i). The lines in (f) came with other work, and people meet them with
 results off too. Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with
 results off as well.
 
 The points, each to be done first but for the exceptions above:
 
+- **(a) Check that the commit's privacy page says when a question is sent.** `apps/ui/legal/en/privacy-policy.md` must say
+  "When you press Next, an AI checks your question and an AI suggests a few questions back to you …" and, on the check before
+  a debate starts, "It reads the question, and again the question with the answers …". The owner approved the new words on
+  24 December 2026; version 1.0 stays, and the page's date is the upload day. If the page still says
+  "When you press Next, several AIs, …" or "we send only the question and your answers …", which are untrue with this work,
+  do not upload that commit: ask.
 - **(b) Try the five questions of the design's section 10 with real AIs** (`2026-12-22-end-game-design.md`, kept outside this
   repository). The owner orders this trial, because it costs money. No real AI has answered any of the new instructions.
+  The owner's answers of 24 December 2026 are "No trial" and "no trial before the upload": it is not ordered before the
+  upload. Results come on only when the operator types `ENDGAME='on'` at SB3 and the owner's yes is asked at SB6 as
+  always; that question says by name that results go up without a trial before the upload.
 - **(c) Look at the new pages, the report and the PDF in a browser,** on a phone too, and in one right-to-left language
   (Hebrew or Arabic).
 - **(d) Rehearse this upload and the way back once** on a copy of the site's database, with the real release before,
@@ -5274,12 +5296,13 @@ The points, each to be done first but for the exceptions above:
   What it cannot read is said under "What people see while the release before is live" ("Side-by-side release", the way
   back). Other tests name `835a6d892`: that is a later state of the shared branch, which was never live. When another
   release than r49 is live, the proof is made again for that one first.
-- **(f) Translate the lines still in English, and have the owner read the Romanian lines.** The first half, the
-  translation, is done. The end game's own lines (the result, its notes, and the same in the report, the PDF and on the
+- **(f) Lines still in English may go up; have the owner read the Romanian lines.** The owner decided so on 24 December 2026.
+  The translation is done. The end game's own lines (the result, its notes, and the same in the report, the PDF and on the
   public page) are in all 35 languages of the site, and so are the lines that came with other work. None of them still
   stands in English in the other languages, but for what is meant to be: the site's name, and the templates of an ask and a
-  dig. A line added in English later gets its key here until it is translated:
-  `tests/unit/preview-release-guide.test.ts` asks for it.
+  dig. The privacy page and the terms page are translated whole as well.
+  A line added in English later gets its key here until it is translated: `tests/unit/preview-release-guide.test.ts` asks
+  for it.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
   Each is closed first, but for two that no change closes before this upload. The operator and the owner read these two
@@ -5288,22 +5311,50 @@ The points, each to be done first but for the exceptions above:
     by the AIs of one company, so its count may not reach 0 for weeks. Waiting does not help: only the debate's person ends
     the pause, by pressing Continue, which works from the start of their next month or once their month has room again. A new
     month alone does not end it, and neither does the forced stop of a release that retires. WBCOUNT prints these debates
-    apart. What to do then is the owner's decision: ask before going back.
-  - *A failed debate of the new kind, or of one company's AIs, must NOT be continued while the release before serves,* not by
-    its person and not by the team. That release may open it again, cannot read its cost record, and fails it again; until
-    then it refuses every new question on the site. Two such failures end its chance to continue for good, also after the
-    new release is back. WBCOUNT lists these debates: read its list before going back, and tell the team.
+    apart. What to do then is the owner's decision: ask before going back. "First: can people
+    use the site?", in "The way back, side by side", says what the owner answered.
+  - *A failed or paused debate of the new kind, or of one company's AIs, must NOT be continued while the release before
+    serves,* not by its person and not by the team. That release may open it again, cannot read its cost record, and fails
+    it; until then it refuses every new question on the site. Two such failures end its chance to continue for good, also
+    after the new release is back. WBCOUNT lists these debates: read its list before going back, and tell the team.
+
+  Not built yet: the Team page does not show every text of a public answer that visitors read (what a path settled, for
+  example), so the team may not find a line that somebody reports; and a dig that stored no path at all, or whose paths
+  failed before any AI was asked for their answer, is not given back by itself.
 - **(h) Run the database tests of the migration chain whole on the head that is uploaded,** because GitHub does not run them:
   `tests/integration/migration-database-ahead.test.ts`, `tests/integration/forward-chain-replay-verifiers.test.ts` and
   `tests/integration/migration-per-step.test.ts`.
+- **(i) Upload the repairs of 24 December whole, never one of their branches alone.** Some hold only together. The commit
+  must have both halves of each pair; the pull request says which it holds. If one is missing, ask:
+  - the clarifying call that may take longer, on the server, and the page that waits for it;
+  - a dig that writes a result only where the debate keeps one, on the site and in the runner;
+  - an answer of the AIs recorded before an upload never stands for other points, and what is asked anew is charged once
+    (the first never without the second, and with both the repair of the round that looks for missing points, whole);
+  - the author's own page of a public debate, on the site and in the runner, and the digs made from it.
+
+**One setting that waits: `askClarifyPolicy`,** how long the clarifying call may run (start value 120,000 ms) and after how
+long the person may go on without it (start value 15,000 ms). The brief before a dig may run as long as that call, and at
+least 20 seconds. The start values hold without the row, so leave `CLARIFY` empty on this upload. Publish the row only once
+the release before can no longer come back (SB15): that release does not know it. A new value needs an upload.
 
 ### What people see after the switch
 
 - **A dig on a debate with a result** writes the whole answer again. A dig on any other debate changes its answer as
   before.
-- **A dig that found no answer on any of its paths** changes nothing: the answer before it stays. The AI calls that
-  answered are charged. On a person's own debate the team does not see such a dig under "Failed steps": nothing failed
-  on our side.
+- **A dig that found no answer on any of its paths** changes nothing: the answer before it stays. The AI calls of such a
+  dig are given back to its person by themselves, within about half an hour after the dig has ended; after failures on our
+  side it can take up to about a day. The runner's log says `EMPTY_DIG_GIVEN_BACK`. Nothing on the site tells the person.
+  What stays charged: a dig with an answer on even one path; one more than three days old when the runner first looks; one
+  on a private copy its person deleted; one whose public page and debate are gone; one whose text the page refused (it was
+  written); and one whose end the site has not on record. The person may still read on the dig's own map what the AIs
+  wrote there. On a person's own debate the team does not see such a dig under "Failed steps": nothing failed on our side.
+- **A debate or a dig that an upload stopped, and that goes on in the new release:** an answer of the AIs recorded before is
+  used again only for the very points it was given for. Where the points changed, the AIs are asked anew, and the person's
+  quota gets the old call back. Not built for two things: when another AI then writes an ordinary answer (the kind before the
+  end game), the old writing stays charged; and so do repeated and failed tries of the checks above a dug path.
+- **The author's own page of their public debate, once it holds a private dig of theirs,** stands still: later public digs of
+  other people no longer change it, and every dig from it stays private, with a line that says so. To dig publicly the
+  author opens the public debate.
 - **When the AIs of one company are all that can be reached,** the page says so before Start, and the finished debate
   says that no AI from another company checked it. A result is still tested: by that company's own AIs, its other
   models first, then the one that wrote it, asked afresh.
@@ -5333,6 +5384,23 @@ The first two are under "Failed steps" on the Team page, and the third may be. T
 | `DIG_MATERIAL_TOO_LARGE` | A long page's copy was too large for a dig, so the dig was given the page's plain text. | Nothing. |
 | `DIG_MATERIAL_STILL_TOO_LARGE` | Even the plain text was too large, so the dig may not get its copy of the page. | Ask, with the line. |
 | `INVESTIGATION_REPORT_INPUT_UNREAD` | What a report is written from could not be read, most often because the database did not answer. The report is tried again by itself after 5 minutes, then after longer and longer waits of up to 2 hours, for 24 hours. Then it is given up, and one email goes to the team. | Nothing in the first day. After the email: "Try again" on the Team page gives it one more day. |
+| `END_GAME_WRITE_FAILED` | No AI could write the result, or it was too large to keep. The line says why. The debate stops as a fault of ours and is tried again. | Nothing for one debate. When it comes back on several: ask, with the lines. |
+| `END_GAME_CHECK_FAILED` | An AI could not check a result. Another one is asked; when nobody can, the result goes out and its page says so. | Nothing. When it comes back on many debates: ask. |
+| `END_GAME_NOT_RECORDED` | A first result was not stored: it was stored already (`ALREADY`), or the debate was deleted meanwhile. | Nothing. |
+| `END_GAME_PARTS_NOT_KEPT` | An answer or a report was not written, because its result could not be stored with it. Nothing half stands. | Ask, with the line, unless it says `RUN_ERASED` (the debate was deleted). |
+| `END_GAME_PART_TOO_LARGE` | A result, or its notes, is larger than its place in the database, so that answer was not written. | Ask, with the line. |
+| `api.publication.end_game_not_published` | A debate was made public without its result, because the result could not be read or is not the text of the answer. The page shows the answer as plain text. | Ask, with the line. |
+| `api.publication.result_not_recorded` | A debate was made public, but its result could not be stored beside the page. A write that failed is tried a second time by itself. One line can also mean that the result was never stored: it could not be made ready for storing, or was larger than its place. Then the page shows the answer as plain text. | Open the page. It shows the result: nothing. It shows plain text: ask, with the line. |
+| `api.publication.result_unread` | A public page's result could not be read, so the page showed the answer as plain text this time. | Nothing for one line. When it stays: ask. |
+| `PUBLIC_PAGE_END_GAME_UNREAD` | A dig's new answer waits to go on its public page, because its result cannot be read. It is tried again by itself; in the end the answer goes on the page as plain text. | Nothing for one line. When it stays: ask, with the line. |
+| `PUBLIC_RESULT_NOT_PURGED` | The team took a text off a public page, and the result stored beside it could not be deleted yet. The page does not show it meanwhile, and the next pass tries again. | Nothing for one line. When it stays: ask. |
+| `serve.end_game_unread` | A person's own page could not read the result, or it is not the text of the answer. The page shows the answer as plain text. | Ask, with the line, when it stays. |
+| `api.private_copy.end_game_unread` | A private copy could not read its result, and showed the answer as plain text. | Nothing for one line. When it stays: ask. |
+| `api.dig.root_result_unread` | Before a dig, the site could not see whether the debate has a result, so it reckoned the dig as one without. The dig starts all the same. | Nothing for one line. When it stays: ask. |
+| `api.ask_clarify.none` | The clarifying call gave no questions, with its cause and ms. The person goes on without them. | Nothing for one line. A rising count means a fault on our side: ask, with the causes. `RATE_LIMITED` alone is a person's own limit. |
+| `api.ask_clarify.answered` | The clarifying call answered. Its ms says whether the 15 and 120 seconds of `askClarifyPolicy` are right; `RECEIVED`, `KEPT` or `NOBODY` says who had the answer. | Nothing. |
+| `api.dig_brief.none` | The brief before a dig was not written, with its cause and ms. The person sees the point's own words. | As `api.ask_clarify.none`. `BUSY`: too many briefs are being written at once. |
+| `api.dig_brief.answered` | The brief before a dig was written, with its ms. `NOBODY`: its page had stopped waiting; the site pays, and the person finds it when they open that dig again within ten minutes. | Nothing. |
 | `INVESTIGATION_REPORT_END_GAME_UNREAD` with `NUMBER_EVICTED` | The report was written without the result, because a number in the answer was withdrawn and the page does not show the result either. | Nothing. Without that second code, or with another one: ask, with the line. |
 
 ## Transition release T (one last drained upload)
@@ -6675,6 +6743,23 @@ the day it has in that commit; any other text must carry today (Bucharest). A te
 `legal-date`. The main-site runbook (`deploy/preview-auth-dev/v1/MAIN-SITE.md`) follows the same rule in both places it
 checks the day: 1.8 step 3, in the preparation, and 2.1 step 1, on the upload day before the downtime.
 
+**Changed texts that stay version 1.0.** The words of the Terms and of the Privacy Policy changed after the upload of 16
+December 2026, and both kept version 1.0. The owner decided so on 24 December 2026. For the Terms: "Terms
+should stay version 1.0, since nobody is on the website besides us for now." For the Privacy Policy: "Keep 1.0,
+knowingly". What follows from it:
+- The archive holds one 1.0 text for each language, the newest. The earlier ones are no longer in it.
+- A person who accepted an earlier 1.0 text and buys a plan afterwards gets the purchase mail (M1) without the file. It says
+  only where the current Terms are online, and the API's journal shows `MAIL_TERMS_NOT_ARCHIVED`. This is expected.
+- That person is not asked to accept again: the site asks only below version 1.0.
+- `/terms/versions/<hash of an earlier 1.0 text>` answers "not found", and so does the same address of the Privacy Policy.
+- Knowingly not met: section 14 of both texts (a new version with a summary of what changed; the earlier versions stay
+  available), and section 3 of the Terms (we email the version the person accepted).
+- Their date did move: it is no longer 16 December 2026, but the day set for this upload. When the upload is on another
+  day, give them that day first ("The legal texts' day", above).
+- The pages that list the versions say "No earlier version has been published", which is not true of these two texts.
+
+Before the next change of either text, ask the owner whether it takes a new version number.
+
 ### SB1. Names, the archive `$S` and the copies the way back needs
 
 The old release is the release table's CURRENT one, read through `release-check.mjs status`, never typed; the new
@@ -6893,6 +6978,7 @@ NEWNUM=''                                                 # the numbers this upl
 LIMITS=''                                                 # only with billingPlans in NEWNUM: the plans whose limits change, up or down (read "What a change does to the people who already have a plan" below first), e.g. 'PLUS PRO'; else empty
 STARTSTEP=''                                              # yes: this upload switches the step before Start on (SHAPEON ran first); else empty
 PANEL=''                                                  # per-path: this upload switches grouped panel scoring on (see "Grouped panel scoring"); per-argument: back to one call per argument; empty: the base's row kept, or none
+CLARIFY=''                                                # ask-clarify-policy JSON on one line: this upload changes the clarifying call's two waits, and with the first how long a dig's brief may run (see `askClarifyPolicy` in deploy/preview-auth-dev/v1/README.md); empty: the base's row kept, or none
 ENDGAME=''                                                # on: this upload comes up with results on (the owner's written yes first: "Before the first upload with results"); empty: results as the active version has them, off on the first upload
 REG0=$(cat "$S/register-before"); AV=$(cat "$S/active-before"); OSITE=${OKEY%%-*}; OSITE=${OSITE#r}
 [ "$(jq -r .billing <<<"$HB_ON")" = on ] || { echo "SB3_NOT_DONE: HB_ON is not the billing-on JSON (hosted-billing-v1.json does not read as JSON: put its last good copy back)"; exit 1; }
@@ -6926,7 +7012,7 @@ else
 fi
 SEATS=$(jq -c '.answerSeats // empty' "$CP"); ROT=$(jq -r '.roleRotation // empty' "$CP"); DS=$(jq -r 'if .answerSeats == null and .checkerChoice.checker == "deepseek" then "yes" else empty end' "$CP")
 echo "active settings version $AV; numbers taken from the file: ${NEWNUM:-none}; plans named in LIMITS: ${LIMITS:-none}; checker $([ -n "$DS" ] && echo deepseek || echo "${SEATS:-glm}"); rotation ${ROT:-on}"
-rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${SHAPE:+--debate-shape "$SHAPE"} ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${ENDGAME:+--end-game "$ENDGAME"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} --out "$ART/native-plan-plan.json" || { echo "SB3_NOT_DONE: the release tool refused the plan"; exit 1; }
+rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${SHAPE:+--debate-shape "$SHAPE"} ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${CLARIFY:+--ask-clarify-policy "$CLARIFY"} ${ENDGAME:+--end-game "$ENDGAME"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} --out "$ART/native-plan-plan.json" || { echo "SB3_NOT_DONE: the release tool refused the plan"; exit 1; }
 [ "$(jq -r .operation "$ART/native-plan-plan.json")" = plan ] && [ "$(jq -r '.hostedBilling.billing // "none"' "$ART/native-plan-plan.json")" = on ] && [ "$(jq -r .sourceRoot "$ART/native-plan-plan.json")" = "$CAPI" ] || { echo "SB3_NOT_DONE: the plan is not this release's billing-on plan"; exit 1; }
 put "$ART/native-plan-plan.json" || { echo "SB3_NOT_DONE: put of the plan failed"; exit 1; }
 OUT=$(nat "$ART/register-proposal.json"); echo "nat: $OUT"
@@ -7671,6 +7757,8 @@ Right before SB7, fresh in the live chat; SB7 to SB13 run on it. It names:
 - only when SB3's `NEWNUM` is not empty: the inputs it names; and, with plans in `LIMITS`, those plans, and for each
   one whose limit goes lower or is said to have changed either that nobody holds it or the date the people on it were
   told, and for each one whose limit goes higher that the number was checked twice;
+- only when SB3's `ENDGAME` is `on`: that results come on with this upload, and that they go up without a trial with
+  real AIs before it;
 - the new commit and its release key;
 - the switch;
 - only when this upload adds a new AI company: that the Privacy Policy §14 notice went out (by email and in the
@@ -7934,6 +8022,18 @@ website's own `/readyz` is read too: a reason that waiting cannot clear (anythin
 reasons, instead of after the whole 30 seconds.
 It arms the old release's backstop (switch + 27,000 s, an absolute UTC time) and points the boot target at the new pair.
 The old runner is never stopped: it finishes its debates and retires by itself.
+
+**A stopped API may end with an error, or by force.** It happens while a clarifying answer or a dig's brief is still
+being written, in one of two ways:
+- *Its page is still waiting:* the API ends itself after 20 seconds (`API_SHUTDOWN_DEADLINE_EXCEEDED`, exit 1).
+- *Its page has left:* the API lives on, up to the call limit (120 seconds; 180 at the highest setting), unless its unit
+  ends it first. The VPS unit in this repository does so after 30 seconds (`TimeoutStopSec=30`). The preview's own unit
+  is not in the repository, so its stop time is not known here.
+
+The unit then counts as failed, and where failed units are mailed to the owner (the preview), that email comes. A person
+loses only that answer or brief. But the AI's call is cut: the gate charges it all the same, counts it and mails the
+owner, and five in a row, with no answer handed over in between, halt that gate (`ipc_or_delivery_failure`, in
+`deploy/preview-gate/v3/README.md`). The same can come at any restart of the API, so do not restart it again and again.
 
 **The settings step (side-by-side spec §13).** The same database write passes the settings pointer the tool saw and
 activates `--activate <v>` in the same transaction. A new release has passed only its own site version (until a
@@ -8577,6 +8677,44 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 | SB13 said `SWITCH_OUTCOME_UNKNOWN`, or `bad` names `BACKSTOP` or `TARGET` | WB4 (finish) |
 | SB13 said `SWITCH_REVERT_FAILED` or `SWITCH_REVERT_UNCONFIRMED` | stop and ask: read `release-check.mjs status` first |
 
+**First: can people use the site?** Two answers of the owner of 24 December 2026 decide.
+
+- "May the operator go back at once?": "Only if the site is unusable". That means: "The operator goes back at once when
+  people cannot use the site; in every other case the wait stays." The owner's example: "After the upload no page
+  opens." The same card says: "A debate paused for weeks is question A6."
+- Question A6, "Going back while a debate is paused": "Repair, end it only if needed". That means: "The operator repairs
+  the new version; a paused debate is ended, with its quota given back and its person told, only when no repair is
+  possible."
+
+If you are not sure that people cannot use the site, ask; until the owner answers, treat the site as usable.
+
+**Look before you decide.** Load this upload's names file in a root shell (`. /root/preview-archive/rNN-names.sh`) and
+run, once each: WBCOUNT; then the look for private digs of step 3, in its order (its third line only when the first two
+send you there). Write down what they print. Both only read. WBCOUNT prints numbers, and the ids of the paused and the
+failed debates, and ends in `WBCOUNT_NOT_DONE` while it counts a debate: that is expected here. Only paused debates that
+WBCOUNT counts matter here. If it prints 0, none does, whatever the line of MAIN-SITE.md 5.12 prints: the old release
+can read the others. WBCOUNT's line for them begins "debates that the release before may not read and are paused".
+
+- **A paused debate is named by WBCOUNT, whether people can use the site or not:** do not go back on your own. Ask the owner, and
+  start to repair the new version meanwhile, so that the debate goes on there. No step of this guide ends a paused
+  debate: ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
+- **They cannot, and no paused debate is named:** go back at once, without asking first: PWON, ASKS_CLOSE, then WB2,
+  without the wait of step 3 (WBCOUNT's "do not go back while one is running" is for the other case). Before WB2, list
+  the failed debates of point (g) and tell the team (WBCOUNT's note names them), and run WBCOUNT once more: a paused
+  debate now, ask. End no debate. A private dig that the look names does not stop you (the owner has not ruled on this case; told straight
+  after): tell the owner straight after WB2, by its id, of every such dig, and that it can be lost. Until the debates
+  that WBCOUNT counts have ended, the old release refuses every new question, the team's too.
+- **They can, and no paused debate is named:** the wait of step 3 stays. Do not go back while a debate that WBCOUNT
+  counts is running, and ask the owner before going back when the look names a private dig.
+
+*What a paused debate means for going back.* A debate paused at its person's month limit is counted too, when the
+old release may not read it, and no waiting of ours ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer
+than seven hours, and WBCOUNT prints the paused ones apart. If the owner decides to go back all the same: a paused debate
+is kept as long as nobody presses Continue on it while the old release serves. That release takes it over, cannot read
+its cost record, and fails it (point (g)). WBCOUNT's line about paused debates ends with
+the same: "nobody presses Continue on them while the release before serves". And while such a debate is unfinished, the
+old release refuses every new question.
+
 **After SB13, in this order.** PWON, ASKS_CLOSE, ASKS_OPEN, PWOFF1 and PWOFF2 are steps of
 `deploy/preview-auth-dev/v1/MAIN-SITE.md` (parts 8.4, 6.3, 6.1 and 8); the others are below.
 
@@ -8597,12 +8735,25 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
    cannot start debates, nothing in the line starts at all. What can happen: a question in line starts by itself, whatever
    the password, and it can be one for a thing. If one that the old release cannot read starts while WB2 runs, that
    release refuses every new question until the debate ends. A debate that keeps running ends within seven hours; one that
-   stops at its person's month limit ends only after that person presses Continue. Nothing is lost. So run WBCOUNT again
-   just before step 4: then only the minutes WB2 takes are left.
+   stops at its person's month limit ends only after that person presses Continue. It waits, and is kept as long as nobody
+   presses Continue on it while the old release serves (above). So run WBCOUNT again just before step 4: then only the minutes WB2 takes are left.
    **When WBCOUNT stops because of a paused debate, waiting does not help.** Ask the owner, who decides: put the fault
-   right on the new release instead, wait for that person to continue, or go back knowing that the site refuses every new
-   question until then. And read WBCOUNT's list of failed debates: nobody presses Continue on one of them while the old
+   right on the new release instead, wait for that person to continue while the new release still serves, or go back
+   knowing that the site refuses every new question until then. And read WBCOUNT's list of failed debates: nobody presses Continue on one of them while the old
    release serves.
+   **Look for private digs too:** going back can end them for good, but only when two things are true of the old
+   release: its own runner file switches private copies on, and its commit has no `0280_path_result.sql` ("What going
+   back loses", below). In a root shell, with this upload's names file:
+   `. /root/preview-archive/rNN-names.sh; grep '^PRIVATE_COPY_OFFERED' "$E/runner-$OLABEL.env"`.
+   It prints nothing, or a line that ends in `false`: the old release ends no private dig; go on. It prints a line that
+   ends in `true`: run
+   `. /root/preview-archive/rNN-names.sh; ls "$OCAPI/dialectical-engine/migrations/0280_path_result.sql"`.
+   It prints the file's name: the old release can read what such a dig starts from, and nothing is lost; go on. It says
+   that there is no such file: run this too, which only reads:
+   `. /root/preview-archive/rNN-names.sh; psqlq "SELECT count(*)||' '||coalesce(string_agg(d.dig_run_id::text, ',' ORDER BY d.dig_run_id), '-') FROM held_copy.dig AS d JOIN held_copy.copy AS c ON c.copy_id = d.copy_id WHERE c.deleted_at IS NULL AND (held_copy.read_round(d.dig_run_id)->>'open')::boolean AND (core.run_has_end_game(c.root_run_id) OR EXISTS (SELECT 1 FROM identity.public_debate_result AS r WHERE r.publication_ref = c.publication_ref))"`.
+   It prints how many digs on somebody's private copy, of a debate with a result, wait, run, or stopped and may still go
+   on, and their ids. `0 -`: go on. Any other number: while people can use the site, ask the owner before WB2; when they
+   cannot, go on, and tell the owner straight after. An error: take it that there are some.
 4. **WB2: the old release serves again.** A gate that is switched off stays off: do not run its `activate` for this. WB2 asks
    the old release whether it needs that gate, and refuses, with nothing changed, when it does ("A gate with a switch of its
    own" says what each reason means). Right after `WB2_DONE`, someone of the team asks one question, to see that the site
@@ -8658,7 +8809,32 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
   `psqlq "SELECT run_id, stage, asked_at FROM identity.publish_request WHERE ended_at IS NULL"`. No line: nothing waits.
   Any line: ask the owner first, who asks each of those people whether they still want it.
 
-The rest is back when the new release serves again: nothing stored is lost.
+**What going back loses.** What happens to private copies ("Keep this dig private") depends on the old release's runner
+file, `runner-<old label>.env`, and on whether it holds the line that switches them on (MAIN-SITE.md 5.12):
+
+- *It does not hold the line.* So it is on the first way back after the switch-on, because 5.12 writes the lines only
+  into the files of the release that serves then. The old release reads no private copy at all. While it serves, nobody
+  can open or delete their private copy, or keep a new dig private. A dig on a copy is not ended there, and nothing is
+  written onto the copy: it waits. The copies are kept, and can be read again when the new release serves again.
+- *It holds the line, with `true`, and its commit has no `0280_path_result.sql`.* That is so only when somebody switched
+  copies on in a release from before results. The copies can be read. But a dig on a private copy of a public debate
+  with a result, when it waits or runs at the moment of going back, can be lost: the release before cannot read what
+  such a dig starts from, and ends it as `HELD_COPY_MATERIAL_MALFORMED`. Nothing is written, and it cannot be tried
+  again. Step 3 looks for them.
+- *It holds the line, with `true`, and its commit has that file.* So it is on every way back to a release that served
+  when 5.12 was done. That release reads such a dig: nothing is lost, and there is nothing to ask.
+
+A dig on the public page itself only waits, and the new release finishes it. One more thing does not come back by itself
+when the new release serves again:
+
+- *A debate made public while the release before serves:* its page is plain text until a later dig on that page writes the
+  answer again, also when the new release is back.
+
+A failed or paused debate that is continued there can lose its last tries: point (g) of "Before the first upload with
+results". The rest is back when the new release serves again: nothing else that is stored is lost.
+
+**From a later stage.** A way back from the second stage of this work goes only to a release that holds both of these: an
+answer recorded before never stands for other points, and what is asked anew is charged once (point (i) there).
 
 **The settings each way back activates (side-by-side spec §11, §13).** Nothing to do by hand, and no gate is asked:
 putting back a known state must work while a gate is down. WB2's rollback keeps the active version when the old release
@@ -8731,7 +8907,7 @@ has no such end:** only its person's own Continue ends the pause; a new month al
 stop of a release that retires. So the step prints the paused ones apart, with their ids, and stops with a line of its own:
 then do not wait, ask the owner. It also lists the failed debates of these kinds. They stop nothing, but nobody presses
 Continue on one while the release before serves. With no such debate running or paused: WB2. While one runs, wait and run it
-again; do not go back.
+again; do not go back, unless people cannot use the site.
 
 ```sh
 set -euo pipefail
@@ -8750,7 +8926,7 @@ echo "debates that the release before may not read and are still running: $N"
 echo "debates that the release before may not read and are paused at their person's month limit: $P$([ "$P" = 0 ] || echo " ($PIDS)")"
 [ "$B" = 0 ] || echo "note: $B failed debate(s) that the release before may not read; nobody presses Continue on one while it serves: $BIDS"
 [ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again (one that keeps running ends within seven hours); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
-[ "$P" = 0 ] || { echo "WBCOUNT_NOT_DONE: $P debate(s) that the release before may not read are paused at their person's month limit: waiting does not end a pause, only that person's Continue does. Do not go back: ask the owner. Gone back anyway: every new question is refused until those debates are continued and end; nothing is lost"; exit 1; }
+[ "$P" = 0 ] || { echo "WBCOUNT_NOT_DONE: $P debate(s) that the release before may not read are paused at their person's month limit: waiting does not end a pause, only that person's Continue does. Do not go back: ask the owner. Gone back anyway: every new question is refused until they have ended; nobody presses Continue on them while the release before serves"; exit 1; }
 [ "$W" = 0 ] || echo "note: $W question(s) wait in line; one may start by itself while WB2 runs. If the old release cannot read it, every new question is refused until that debate ends; nothing is lost"
 echo WBCOUNT_DONE
 ```
@@ -8758,7 +8934,7 @@ echo WBCOUNT_DONE
 The `3600` is the release before's own story window (`PREVIEW_STORY_HOLD_WINDOW_SECONDS` in its
 `apps/api/src/preview-budget-estimate.ts`, which its estimate passes as `$2`). If WB2 already ran while such a debate was
 unfinished: nothing to undo; new questions start again by themselves once it ends (this step, run then, says how many are
-left, and which are paused: those end only after their person's Continue).
+left, and which are paused: nobody presses Continue on those while the release before serves).
 
 **WB2: after the switch.** `rollback --to <old> --from <new>` turns off the old release's stale backstop and check
 timers, stages it again, starts its runner first (in database-ahead mode, from its lock pin), then its API and its
@@ -8844,6 +9020,9 @@ pgrep -f '[r]elease-switch.mjs' || mv /etc/debateai-v3-preview/lifecycle/release
 
 ### Drained upload on the template layout
 
+**First, before any step:** what comes first for the end game, the owner's written yes too, is in "Before the first upload with
+results", on this path too.
+
 **When.** SB4 said `DRAINED_PATH`: a new migration lacks `-- n1: expand` or `-- n1: keeps-verifier`, so the old release
 could not run beside the new database (spec §5's escape hatch). Then the upload goes the old way once more, on the
 template layout: a quiet moment, the old release stopped with nothing open, a cold copy, the migrations, and a switch
@@ -8886,6 +9065,8 @@ start step added, nothing else), the Anthropic gate's four calls at once, and MA
 sign-ups. On the upload that brings the OpenAI gate, it also names whether Luna comes through OpenAI (its probe passed)
 or the upload goes on without Luna ("If OpenAI's probe fails"), and the notice to OpenAI as a new recipient as that
 section says.
+When SB3's `ENDGAME` is `on`, the yes before DR2 also says that results come on with this upload, and that they go up
+without a trial with real AIs before it.
 When this upload adds the Caddy payment-marks rule, the yes before DR2 names PM2 too, and comes before MT1.
 When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice and the dated
 Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same six lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`. When
@@ -9132,6 +9313,10 @@ missing one reads as a restore. `database-roles` on a database 0178 has not reac
 evidence would refuse: stop and ask either way. `legal-date` means a text with a new version
 does not carry the upload day, or a text the live release already carries does not keep its day there: stop, a new
 day needs a new commit ("The legal texts' day", before SB1). The `legal day:` lines say how each text was read.
+The Terms and the Privacy Policy changed and kept version 1.0 ("Changed texts that stay version 1.0", in the same place).
+Their date is the day set for this upload, so on another day they stop here with `legal-date` when the live release holds
+the older words: a changed text reads as new. Side by side nothing asks it. Here, ask the owner. The way through is `pnpm run legal:redate --date <upload day>`, by a pull
+request: the number stays 1.0, and the day moves on every text that the live release does not hold word for word.
 `open-transactions` names the program that holds the transaction: close it, then PRECHECK again. `release-lock`: run SB4
 again (with the lock full it stops before the release check and names the retired release to archive), then SB15 with
 that label on the owner's yes, then PRECHECK again. Every other subject: stop and ask; it is a reviewed step before any

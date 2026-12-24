@@ -39,7 +39,7 @@ import {
   type StartMergeEvent, type StartMergeRequest, type StartStepRoom
 } from "../../packages/contract/src/index.js";
 import { startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
-import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
+import { ASK_CLARIFY_GO_ON_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
 
 export type StartMockPlan = "PLUS" | "FREE";
 type Timed = Readonly<{ atMs: number; event: StartListsEvent }>;
@@ -69,10 +69,10 @@ const LATE_MERGE_MS = 1_000;
 const COMBINE_MS = 1_000;
 const FIT_MS = 800;
 const HEARTBEAT_MS = 10_000;
-/** The clarifying call: as before; `#late` (ask-d3) at 9 s; `#slow` always past the page's own wait (5 s more), whatever that is. */
+/** The clarifying call: as before; `#late` (ask-d3) at 9 s; `#slow` always 5 s past the moment the person may go on without it. */
 const CLARIFY_MS = 900;
 const CLARIFY_LATE_MS = 9_000;
-const CLARIFY_SLOW_MS = ASK_CLARIFY_PAGE_WAIT_MS + 5_000;
+const CLARIFY_SLOW_MS = ASK_CLARIFY_GO_ON_MS + 5_000;
 const SEATS: Readonly<Record<StartMockPlan, number>> = Object.freeze({ PLUS: 4, FREE: 2 });
 /** Made-up shares of today (Free: of the month) a debate of 1, 2, … paths takes: Plus at depth 1, Plus deeper, Free. */
 const PLUS_FIRST_SHARES = Object.freeze([6, 9, 12, 15, 18, 21, 24]);
@@ -611,7 +611,7 @@ function clarifyReplyOf(line: string, reworded: boolean, withOutcome = false): A
 let firstClarifyLine: string | null = null;
 
 /**
- * POST /v1/asks/clarify's answer and when it comes: `#fail` 503, `#late` after 9 s (ask-d3), `#slow` past the page's own wait, else
+ * POST /v1/asks/clarify's answer and when it comes: `#fail` 503 (and none to a page that only listens), `#late` after 9 s (ask-d3), `#slow` after 20 s, else
  * after 0.9 s. A second, different line from the mock's person after a first reading with questions gets that reading's questions
  * reworded ("Over what time?" becomes "By when?", its answers kept but the last), so the page shows kept and set-aside answers.
  * Intent first (Task 9): asked `with_outcome`, the reply also has the outcome question (OUTCOME).
@@ -619,7 +619,9 @@ let firstClarifyLine: string | null = null;
 export function mockClarify(request: AskClarifyRequest): Readonly<{ delayMs: number; status: 200 | 503; body: unknown }> {
   const line = request.question_line.trim();
   const delayMs = line.endsWith("#slow") ? CLARIFY_SLOW_MS : line.endsWith("#late") ? CLARIFY_LATE_MS : CLARIFY_MS;
-  if (line.endsWith("#fail")) return { delayMs, status: 503, body: { error: "MOCK_FAILURE", message: "MOCK_FAILURE" } };
+  if (line.endsWith("#fail")) {
+    return request.join_only === true ? { delayMs, status: 200, body: { source: "NONE" } } : { delayMs, status: 503, body: { error: "MOCK_FAILURE", message: "MOCK_FAILURE" } };
+  }
   const withOutcome = request.with_outcome === true;
   const plain = clarifyReplyOf(line, false, withOutcome);
   if (plain.source !== "AI" || plain.questions.length === 0) return { delayMs, status: 200, body: plain };
@@ -627,19 +629,19 @@ export function mockClarify(request: AskClarifyRequest): Readonly<{ delayMs: num
   return { delayMs, status: 200, body: line === firstClarifyLine ? plain : clarifyReplyOf(line, true, withOutcome) };
 }
 
-/** Final review A9 (c): the API's own clarifying call at Start is bounded at 8 s, retries included (apps/api ask-clarify.ts). */
-const START_CLARIFY_DEADLINE_MS = 8_000;
+/** Final review A9 (c): the API's Start waits 15 s for its own clarifying call, retries included (ASK_CLARIFY_START_WAIT_MS, apps/api ask-clarify.ts). */
+const START_CLARIFY_DEADLINE_MS = 15_000;
 /**
  * Final review A9 (c): the purpose lines a new question's Start takes when the page sent none (step 1's "Just answer it"), as the API's
  * Start asks the clarifying call itself and takes the answers its AI assumed (with the harm mark). A page that came by step 2 (a start
- * check or paths) or sent lines keeps what it sent. `#fail`, and `#late` / `#slow` (past the API's 8 s), give none: the debate runs as
+ * check or paths) or sent lines keeps what it sent. `#fail`, and `#slow` (at the API's 15 s), give none: the debate runs as
  * sent. The first reading of the clarifying route (read-f1's reworded second reading) is left as it was.
  */
 export function mockStartPurposeLines(ask: AskRequest): AskRequest["purpose_lines"] {
   if (ask.purpose_lines !== undefined || ask.start_check !== undefined || ask.start_paths !== undefined) return ask.purpose_lines;
   const line = ask.question_line.trim();
   const delayMs = line.endsWith("#slow") ? CLARIFY_SLOW_MS : line.endsWith("#late") ? CLARIFY_LATE_MS : CLARIFY_MS;
-  if (line.endsWith("#fail") || delayMs > START_CLARIFY_DEADLINE_MS) return undefined;
+  if (line.endsWith("#fail") || delayMs >= START_CLARIFY_DEADLINE_MS) return undefined;
   const reply = clarifyReplyOf(line, false, true);
   if (reply.source !== "AI") return undefined;
   const answers = assumedPurposeAnswersOf(reply);

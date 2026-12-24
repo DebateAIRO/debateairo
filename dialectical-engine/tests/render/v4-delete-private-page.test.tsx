@@ -101,7 +101,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const opener = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-head] [data-delete-private-open]");
+const opener = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-under-answer] [data-delete-private-open]");
 const named = (name: string): HTMLButtonElement =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => (button.textContent ?? "").trim() === name)!;
 async function press(element: HTMLElement): Promise<void> {
@@ -121,10 +121,10 @@ async function deleteIt(): Promise<void> {
 }
 
 describe("where the page draws Delete", () => {
-  it("the owner's finished private debate: under the Private mark, in the head's owner lines", async () => {
+  it("the owner's finished private debate: under the Private mark, in the owner's lines under the answer", async () => {
     await mountMap(1600);
     expect(opener()?.textContent).toBe(CATALOG["v4.deletePrivate.open"]);
-    const owner = page().querySelector("[data-debate-head] [data-debate-owner]")!;
+    const owner = page().querySelector("[data-debate-under-answer] [data-debate-owner]")!;
     const lines = [...owner.children];
     expect(lines.findIndex((line) => line.hasAttribute("data-make-public"))).toBeLessThan(lines.findIndex((line) => line.hasAttribute("data-delete-private")));
   });

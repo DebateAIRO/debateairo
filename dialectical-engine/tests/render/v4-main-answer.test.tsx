@@ -181,4 +181,4 @@ describe("an ordinary debate's page", () => {
   });
 });
 
-const TODAY_NO_RESULT_DIGEST = "0097bc75ef02387000e2cd314ba1856671892aa7d3cee8da89625afd43c35975";
+const TODAY_NO_RESULT_DIGEST = "e1e7f9097aa787d5c98cf28f1bd5e3a0a7c0958bcc779d56f7c6dd7df1b2cab8";

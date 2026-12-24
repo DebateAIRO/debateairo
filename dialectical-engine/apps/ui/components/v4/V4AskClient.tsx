@@ -67,7 +67,8 @@ import {
   usedUpLine, type MoneyLine
 } from "@/lib/v4/money";
 import {
-  PATH_PLAN_LIMITS, pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanOwnWords, pathPlanToWrite, type PathPlan
+  PATH_PLAN_LIMITS, pathPlanEmptyJoined, pathPlanFromMenu, pathPlanFromPicks, pathPlanMembersKey, pathPlanOwnWords,
+  pathPlanToWrite, type PathPlan
 } from "@/lib/v4/pathPlan";
 import {
   boxChanged, boxDropped, boxLine, boxOf, boxOwnWords, boxPlace, boxRekey, boxRemove, boxTyped, type QuestionBox
@@ -421,6 +422,8 @@ type PendingSend = PendingStart & Readonly<{
   topPaths: PathPlan | null;
   /** The share the note names (the bar's on step 2, step 1's own on step 1); null: none. */
   share: MoneyLine | null;
+  /** Whether the notice that a Free debate is public was on the page at the press: only then does the ask say so. */
+  noticeShown: boolean;
 }>;
 
 /**
@@ -511,19 +514,24 @@ function foldFrom(target: HTMLElement, from: FoldRect | null): boolean {
  * there keeps it whole as the bold line.
  */
 function FreeNotice({ words }: Readonly<{ words: string }>) {
+  const id = useId();
   const cut = /^(.+?[.!?\u3002\uFF01\uFF1F\u06D4\u0964])(\s*)(\S.*)$/su.exec(words);
   // The space between the sentences stays in the text (a reader that joins the lines hears the words as written); between
   // two blocks it draws nothing.
   return (
-    <div className="note tell a4AskPublicNotice" role="note">
+    <div className="note tell a4AskPublicNotice" role="note" tabIndex={-1} aria-labelledby={cut === null ? `${id}-1` : `${id}-1 ${id}-2`}>
       <I.info />
       <div>
-        <p className="b">{cut === null ? words : cut[1]}</p>
-        {cut === null ? null : <>{cut[2]}<p className="t2">{cut[3]}</p></>}
+        <p id={`${id}-1`} className="b">{cut === null ? words : cut[1]}</p>
+        {cut === null ? null : <>{cut[2]}<p id={`${id}-2`} className="t2">{cut[3]}</p></>}
       </div>
     </div>
   );
 }
+
+/** The ticked paths as the person chose them, for telling whether they changed them: words an AI writes for linked paths are no change. */
+const chosenPathsOf = (plan: PathPlan | null): string => JSON.stringify((plan?.paths ?? []).map((path) =>
+  [path.key, pathPlanMembersKey(path), ...(path.wording === "PERSON" ? [path.title, path.question] : [])]));
 
 export function V4AskClient({
   catalog,
@@ -658,6 +666,9 @@ function V4AskForm({
   // read failed too, its one line. ask-f8: which step-2 press a declined consent stopped. Answer Q13: "Cancelled." shows.
   const [checkingPlan, setCheckingPlan] = useState<StartPress | null>(null);
   const [planUnknown, setPlanUnknown] = useState(false);
+  // A press on this step was dropped: the person changed something while their plan was read for it.
+  const [changedAtCheck, setChangedAtCheck] = useState<typeof step | null>(null);
+  const changedLine = useRef<HTMLParagraphElement>(null);
   const [declinedAtStart, setDeclinedAtStart] = useState<"PERSON" | "AIS" | null>(null);
   const [undone, setUndone] = useState(false);
   const undoneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -726,7 +737,7 @@ function V4AskForm({
     onAlternative: (text) => { putAlternative(text); }
   });
   // The room read again while the page is open (every 5 minutes, on focus and on becoming visible: refreshRoom); its latest room is the start step's, so new widths reach the card.
-  // A read that failed only because Start's lines changed (`roomBeforeLines`) takes the card away no more than one of its own does.
+  // Any other read that failed (`roomBeforeLines`: the depth, the level or Start's lines changed) takes the card away no more than one of its own.
   const site = useSiteVersion({ room: ask.room ?? ask.roomBeforeLines ?? null, refresh: ask.refreshRoom });
   // Finding 22 (design C): each depth's room at this level as last read under its own query (none read yet: neither).
   const depthRooms = ask.depthRooms ?? NO_DEPTH_ROOMS;
@@ -737,9 +748,9 @@ function V4AskForm({
   // its line is read); null once another line is read.
   const [restored, setRestored] = useState<V4StartKept | null>(null);
   /**
-   * The restored step 2's clarifying questions had not come. JOIN: the server may still have them, so the page listens and asks no AI; ASK:
-   * they are asked for, by the call Next makes (the server lets it join one still on its way): the person pressed Next, or no path was asked
-   * for yet, and the questions come before the paths; null: the page shows none.
+   * The restored step 2's clarifying questions had not come. JOIN: the server may still have them, or the kept copy may by now, so the page
+   * listens and asks no AI; ASK: the person pressed Next, and they are asked for (the server lets it join a call still on its way); null: the
+   * page shows none. Stage 1 repairs (Task 4b): opening a kept question never asks an AI.
    */
   const [clarifyGoOn, setClarifyGoOn] = useState<"JOIN" | "ASK" | null>(null);
   // Task 76f (owner answers S1 A, S3 A): the question the account keeps for the step 2 this page holds (its first save's answer,
@@ -943,11 +954,21 @@ function V4AskForm({
   // Task 76e (read-f23): a restored step 2's questions as shown come back without a call while its line is the one read.
   // None had come when the person left: they are waited for while the server still has them, and otherwise the page shows none.
   const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? (clarifyGoOn !== null ? undefined : NO_CLARIFY) : undefined;
+  /** Task 4b: the reply the account's copy of this question holds by now, read before an AI is asked for one and before the page says there are none. */
+  async function keptClarifyAnswer(): Promise<AskClarifyResponse | null> {
+    if (savedIdRef.current === null) return null;
+    const { doc } = await contractClient.readSavedQuestion(savedIdRef.current);
+    const kept = SavedQuestionDocSchema.safeParse(doc).success ? keptOfSaved(doc as SavedQuestionDoc) : null;
+    return kept !== null && kept.readLine === clarifyLine ? kept.clarify : null;
+  }
+  // Task 4b: what the paths were asked for with, as `start` (below) holds it: Start's lines are worked out before it.
+  const [writtenFor, setWrittenFor] = useState<V4StartKept["listsFor"]>(null);
   const clarify = useAskClarify({ active: step === "read" && clarifyLine !== null, question: clarifyLine ?? "", mayCall: consented, earlier,
     joinOnly: clarifyGoOn === "JOIN", beforeStartId: questionIdOf(tried),
+    goOnMs: site.latestRoom?.clarify_go_on_ms, keptAnswer: keptClarifyAnswer,
     ...(clarifySeed === undefined ? {} : { seed: clarifySeed }) });
   // Task 76f: the clarifying reply as the account keeps it. Questions that could not be had (nobody asked, or the call failed or was refused)
-  // are kept as not come yet: a late reply still goes into the copy, and the next opening asks once more while no path was asked for. A copy
+  // are kept as not come yet: a late reply still goes into the copy, and the person's own Next asks once more. A copy
   // that already says "no questions" goes on saying it.
   const clarifyToKeep = clarify.line === null || clarify.line !== clarifyLine || clarify.waiting ? null
     : clarify.answered ? clarify.reply : clarifySeed === undefined ? null : restored!.clarify;
@@ -1057,8 +1078,9 @@ function V4AskForm({
   // Task 76e: the start step of the latest room read (a failed read of the update check keeps the one before; useSiteVersion).
   const startRoom = site.latestRoom?.start_step ?? null;
   // The end game, stage 1: the shares are said from a read of the lines Start would send now, never from one of other lines (that one
-  // would promise too little, or too much). Until theirs answers, or after it failed: the one this page already has for them, else none.
-  const sharesRoom = ask.roomForLines === false ? depthRooms[mode] : site.latestRoom;
+  // would promise too little, or too much), and never from a room that is only kept because a read failed (it may be another depth's).
+  // Until theirs answers, or after it failed: the one this page already has for them, else none.
+  const sharesRoom = ask.roomForLines === false || ask.room === null ? depthRooms[mode] : site.latestRoom;
   const sharesStep = sharesRoom?.start_step ?? null;
   const start = useStartPaths({
     active: step === "read" && readLine !== null && consented,
@@ -1069,16 +1091,18 @@ function V4AskForm({
     // answer, the sentence's assumptions; never `harm`, which the lists and the merge have no place for), read at the press.
     box: { line: boxWords, answers: startPurposeLines()?.answers ?? NO_ANSWERS },
     room: startRoom,
+    noStartStep: ask.room !== null && startRoom === null,
     shareRoom: sharesStep,
     freePlan,
-    // Intent first (Task 8): while a Start is pressed (its Undo window, its send), a list written again waits, so the debate starts
-    // with the list the person saw.
-    holdMenu: pending !== null,
+    // Intent first (Task 8): while a Start is pressed (its plan's read, its Undo window, its send), a list written again waits, so the
+    // debate starts with the list the person saw.
+    holdMenu: pending !== null || checkingPlan !== null,
     // Task 8 review, round 2: signed in again, a write-again's signed-out line goes.
     signedIn: session === "IN",
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
     ...(restored === null ? {} : { kept: restored }), beforeStartId: questionIdOf(tried)
   });
+  if (writtenFor !== start.listsFor) setWrittenFor(start.listsFor);
   const plan = start.plan;
   // The path being linked, for the list and for the bar under it, while the list shows; and the joined words Start found empty.
   const [linkingPath, setLinkingPath] = useState<string | null>(null);
@@ -1402,29 +1426,67 @@ function V4AskForm({
     if (step === "read" && focusIsLost()) readHeading.current?.focus();
   }, [languageOver, step]);
 
+  /** A press was stopped for the notice that the debate is public, and the keyboard has not gone to the notice yet. */
+  const [noticeHeld, setNoticeHeld] = useState(false);
   /** Task 76b: a new press clears what the last one said (its refusal, its declined consent, its plan line, "Cancelled."). */
   function clearPressLines(): void {
     setRefusal(null);
     setOneCompany(null);
     setRefusalWaits(false);
     setPlanUnknown(false);
+    setChangedAtCheck(null);
     setDeclinedAtStart(null);
     setUndone(false);
+    setNoticeHeld(false);
   }
 
+  // What a press is made of, as it was at the press and as it is now (planAtPress).
+  const madeOf = [step, question, boxWords, goal, mode, carryOn, ownBox] as const;
+  // What the site itself may bring meanwhile (the questions' reply, another list of paths): a press dropped then is not the person's change.
+  const brought = [clarify.reply, start.menu?.menu.menu_id] as const;
+  const madeOfNow = useRef<Readonly<{ parts: readonly unknown[]; plan: PathPlan | null; brought: readonly unknown[] }>>({ parts: madeOf, plan, brought });
+  madeOfNow.current = { parts: madeOf, plan, brought };
+  useEffect(() => {
+    // The keyboard goes to the line, never out of a text box the person is typing in (the line is announced there).
+    if (changedAtCheck !== null && !textFocused && !boxFocused) changedLine.current?.focus();
+  }, [changedAtCheck]);
+  // A press stopped for the notice that the debate is public: the keyboard goes to the notice, once it is drawn and the button is back
+  // (never out of a text box, as above).
+  useEffect(() => {
+    if (!noticeHeld || !ask.freePublicNotice || pendingShown || checkingPlan !== null) return;
+    setNoticeHeld(false);
+    if (textFocused || boxFocused) return;
+    (step === "ask" ? stepOne : stepTwo).current?.querySelector<HTMLElement>(".a4AskPublicNotice")?.focus();
+  }, [noticeHeld, ask.freePublicNotice, pendingShown, checkingPlan]);
   /**
-   * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED), a press first reads the room once more, with
-   * "Checking your plan…" on what was pressed and nothing waiting. A read that answers names the plan the press goes on with;
-   * one that fails says "We couldn't check your plan. Try again." and nothing is sent (the coordinator's ruling: a wrong shape
-   * cannot be undone after the send), so null. The next press tries again.
+   * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED, or not read yet on a page loaded on step 2),
+   * a press first reads the room once more, with "Checking your plan…" on what was pressed and nothing waiting. A read that
+   * answers names the plan the press goes on with; one that fails says "We couldn't check your plan. Try again." and nothing is
+   * sent (the coordinator's ruling: a wrong shape cannot be undone after the send), so null. The next press tries again. Null too,
+   * with nothing sent: the person changed what the press was made of, or went back, while it read; or the read names Free and the
+   * notice that the debate will be public was not on the page at the press (it stands above Start then, and the next press carries it).
+   * `noticeStood`: whether it was; for a press that waited for the lists, at that press, not when the lists came.
    */
-  async function planAtPress(press: StartPress): Promise<Readonly<{ free: boolean; room: AskRoom | null; readNow: boolean }> | null> {
-    if (ask.planState !== "FAILED") return { free: freePlan, room: ask.room, readNow: false };
+  async function planAtPress(press: StartPress, noticeStood: boolean): Promise<Readonly<{ free: boolean; room: AskRoom | null; readNow: boolean }> | null> {
+    if (ask.planState === "KNOWN") {
+      if (!ask.freePublicNotice || noticeStood) return { free: freePlan, room: ask.room, readNow: false };
+      setNoticeHeld(true);
+      return null;
+    }
     setCheckingPlan(press);
     const fresh = await ask.refreshRoom().catch(() => null);
     setCheckingPlan(null);
+    const now = madeOfNow.current;
+    if (madeOf.some((part, at) => part !== now.parts[at]) || (press === "start" && plan !== null && chosenPathsOf(plan) !== chosenPathsOf(now.plan))) {
+      if (now.parts[0] === step && brought.every((part, at) => part === now.brought[at])) setChangedAtCheck(step);
+      return null;
+    }
     if (fresh === null) {
       setPlanUnknown(true);
+      return null;
+    }
+    if (roomIsFree(fresh) && !noticeStood) {
+      setNoticeHeld(true);
       return null;
     }
     return { free: roomIsFree(fresh), room: fresh, readNow: true };
@@ -1556,8 +1618,10 @@ function V4AskForm({
       // Which question it is: what was asked for it before Start is given to the debate. Step 1's press of other words starts another one.
       const question = sending.press !== "quick" || sending.basis === readLine ? questionIdOf(triedRef.current) : undefined;
       if (question !== undefined) handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), beforeStartId: question };
-      const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver);
+      const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver,
+        { noticeShown: sending.noticeShown });
       if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
+      setNoticeHeld(outcome.kind === "STOPPED" && outcome.noticeNeeded === true);
     } catch {
       setRefusal(t(catalog, "v4.ask.failed"));
       setRefusalWaits(false);
@@ -1580,10 +1644,13 @@ function V4AskForm({
     setOneCompanyBusy(true);
     try {
       const outcome = await ask.submit(held.handOver?.questionLine ?? held.sending.line, held.sending.mode, "ask", null, held.sending.purposeLines,
-        undefined, held.handOver, { oneCompany: held.ask, ...(waitForOthers ? { waitForOthers: true as const } : {}) });
+        undefined, held.handOver, { oneCompany: held.ask, noticeShown: held.sending.noticeShown, ...(waitForOthers ? { waitForOthers: true as const } : {}) });
       setOneCompany(null);
-      // Not started (refused again, or a screen took over): focus goes back to the button that was pressed, as after any refused Start.
-      if (!settleOutcome(outcome, held.sending, held.handOver, held.paths)) focusPressedSoon(held.sending.press);
+      // Not started (refused again, or a screen took over): focus goes back to the button that was pressed, as after any refused Start;
+      // held for the notice that the debate is public, it goes to that notice.
+      if (settleOutcome(outcome, held.sending, held.handOver, held.paths)) return;
+      if (outcome.kind === "STOPPED" && outcome.noticeNeeded === true) setNoticeHeld(true);
+      else focusPressedSoon(held.sending.press);
     } catch {
       setOneCompany(null);
       setRefusal(t(catalog, "v4.ask.failed"));
@@ -1689,11 +1756,11 @@ function V4AskForm({
       const agreed = await ask.ensureConsent().catch(() => false);
       setDeclinedAtNext(!agreed);
       if (!agreed) return;
-      const known = await planAtPress("quick");
+      const known = await planAtPress("quick", ask.freePublicNotice);
       if (known === null) return;
       beginPending({
         press: "quick", chosenBy: "AIS", mode: "quick", carryOn: false, line: quickLine, basis: plain, purposeLines: undefined,
-        handsOver: false, topPaths: null, share: startPathsShareLine(stepOnePercentOf(known.room, known.free), known.free)
+        handsOver: false, topPaths: null, share: startPathsShareLine(stepOnePercentOf(known.room, known.free), known.free), noticeShown: ask.freePublicNotice
       }, stepOneQuestion.current);
     } finally {
       startFlight.current = false;
@@ -1714,6 +1781,7 @@ function V4AskForm({
     if (continuesStopped()) return;
     setRefusal(null);
     setRefusalStart(null);
+    setChangedAtCheck(null);
     setNextPress("CONSENT");
     const agreed = await ask.ensureConsent().catch(() => false);
     if (!agreed) {
@@ -1934,16 +2002,19 @@ function V4AskForm({
 
   /**
    * Start's purpose lines: the person's answers (an answer to the care question marked `cares`, one to the outcome question with
-   * its marks), then the assumptions (Design Document v2, 16b: each one the sentence still shows, while it is on screen). Intent
+   * its marks), then the assumptions (Design Document v2, 16b: those the sentence still shows, while it is on screen; the last lines here
+   * say which of them stay behind). Intent
    * first (plan 2026-12-21, Task 4): the outcome question's own assumed answer goes first among them whenever that question is
    * unanswered, whether or not the sentence shows (outcomeAssumedAnswerOf; the sentence's stretch for it is then not sent again),
    * and the reply's `harm` mark rides lines that have something to carry it. Intent first (Task 8): the assumptions are the server's
    * own reading of the reply (assumedAnswersLeft over assumedPurposeAnswersOf), so a person who changes nothing sends exactly the
-   * answers the server assumes for them.
+   * answers the server assumes for them. Task 4b: once the paths were asked for (`writtenFor`), an assumption goes only when its question was
+   * among the answers they were asked for with. Any other is on screen but stays behind until the person ticks it: one in questions that came
+   * later, or one the sentence shows again after the paths were asked for from the person's own box.
    */
   function startPurposeLines(): PurposeLines | undefined {
     const reply = clarifyReplyShown !== null && shown.seen?.reply === clarifyReplyShown ? clarifyReplyShown : null;
-    const lines = withAssumedAnswers(purposeLinesOfGoal(goal, caresAsked), assumedAnswersLeft(reply, goal, !boxStands));
+    const lines = withAssumedAnswers(purposeLinesOfGoal(goal, caresAsked), assumedAnswersLeft(reply, goal, !boxStands, writtenFor));
     return lines !== undefined && reply?.source === "AI" && reply.harm === true ? { ...lines, harm: true } : lines;
   }
   const askForThing = purposeLinesAskForResult(startPurposeLines());
@@ -1957,8 +2028,10 @@ function V4AskForm({
    * line shows and the press waits until the paths fit (never a silent drop; Thorough simply goes as a quick look; intent first,
    * Task 4: Free answers every question, so its answers never hold the press);
    * (3) the Undo window, with the map (sendPending above takes the hand-over at the send).
+   * `noticeStood`: whether the notice that the debate is public was on the page at the person's own press ("Just answer it" may wait
+   * for the lists before it comes here); when it was not and is due now, the press stops for it.
    */
-  async function pressStart(chosenBy: "PERSON" | "AIS"): Promise<void> {
+  async function pressStart(chosenBy: "PERSON" | "AIS", noticeStood: boolean = ask.freePublicNotice): Promise<void> {
     if (busy || startFlight.current || pendingRef.current !== null) return;
     const line = sentLine;
     const inCrisis = ask.offerCrisisHelp([line, ...ownPathWords]);
@@ -1983,22 +2056,26 @@ function V4AskForm({
         return;
       }
       setDeclinedAtStart(null);
-      const known = await planAtPress(press);
+      const known = await planAtPress(press, noticeStood);
       if (known === null) return;
       const free = known.free;
       // The paths were chosen while the plan was unknown (no cap shown): over Free's, they wait for the person, never dropped.
       if (known.readNow && free && chosenBy === "PERSON" && (plan?.paths.length ?? 0) > PATH_PLAN_LIMITS.freePathsMax) return;
       const menu = start.menu;
+      // What the page holds goes with Start (the paths, the saved question, the box for the report), also when the room was first read at
+      // this press, or its reads failed: a site that offers no paths any more refuses them (START_PATHS_STALE), and the person is told;
+      // they are never left out in silence.
+      const handsOver = startRoom !== null || plan !== null || known.room?.start_step !== undefined;
       beginPending({
-        press, chosenBy, mode, carryOn: carryOnOffered && carryOn, line, basis: boxWords,
+        press, chosenBy, mode, carryOn: CARRY_ON_BUILT && handsOver && carryOn, line, basis: boxWords,
         // Design Document v2 (16b; owner answer of 17 Nov 2026): while the sentence is on screen, each assumption left unchanged goes
         // with the answers, marked as assumed; with the person's own words in its place (boxStands), none does.
         // Intent first (plan 2026-12-21, Task 4): the outcome question's own assumed answer always goes while it is unanswered,
         // first among the assumptions, and the reply's `harm` mark rides the lines (never lines of its own).
         purposeLines: startPurposeLines(),
-        handsOver: startRoom !== null,
+        handsOver,
         topPaths: chosenBy === "AIS" && start.phase === "READY" && menu !== null ? pathPlanFromMenu(menu.menu, start.width, free) : null,
-        share: startPathsShareLine(start.sharePercent, free)
+        share: startPathsShareLine(start.sharePercent, free), noticeShown: noticeStood
       }, stepTwo.current?.querySelector(".a4AskCard") ?? null);
     } finally {
       startFlight.current = false;
@@ -2132,14 +2209,18 @@ function V4AskForm({
   // lists call is only ever asked by a press, once: a refusal or any end that brings the reading back to CHECKED lets the press go,
   // so nothing asks the lists again by itself.
   const [justAfterLists, setJustAfterLists] = useState<"WAITING" | "ASKED" | null>(null);
+  /** Whether the notice that the debate is public was on the page at that press. */
+  const justNoticeStood = useRef(false);
   const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
-  const justAsksLists = justWaitsOnLists && !clarify.waiting;
+  // Task 4b: the press waits as long as the button for the paths does (15 s, the server's setting), and then goes without them.
+  const justAsksLists = justWaitsOnLists && clarify.mayGoOn;
   async function pressJustAnswer(): Promise<void> {
     if (justWaitsOnLists) {
       // Final review A6: crisis words in the box open the help screen first and nothing is asked, as "Show me the paths" does
       // (the keystroke-time test that greys nothing may not tell yet, while the check's patterns are still compiling).
       const inCrisis = ask.offerCrisisHelp([boxWords]);
       if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
+      justNoticeStood.current = ask.freePublicNotice;
       if (justAsksLists) askLists();
       setJustAfterLists(justAsksLists ? "ASKED" : "WAITING");
       return;
@@ -2155,7 +2236,7 @@ function V4AskForm({
     }
     if (step === "read" && barState === "READY") {
       setJustAfterLists(null);
-      void pressStart("AIS");
+      void pressStart("AIS", justNoticeStood.current);
       return;
     }
     if (justAfterLists === "WAITING" && justWaitsOnLists) {
@@ -2172,7 +2253,7 @@ function V4AskForm({
   // Before that nothing is on its way, so the bar's button is "Show me the paths" too, pressable when the one under the questions is.
   const pathsNotAsked = barState === "PATHS_COMING" && BEFORE_LISTS_PHASES.has(start.phase) && start.listsFor === null && justAfterLists === null;
   const barShows: StartBarState = !pathsNotAsked ? barState
-    : start.phase === "CHECKED" && !clarify.waiting && showPathsReady ? "SHOW_PATHS" : "SHOW_PATHS_WAIT";
+    : start.phase === "CHECKED" && clarify.mayGoOn && showPathsReady ? "SHOW_PATHS" : "SHOW_PATHS_WAIT";
 
   // Answer Q8: once the paths fit the site's new widest again, the narrowed refusal has nothing more to say.
   const wasNarrowed = useRef(false);
@@ -2321,7 +2402,7 @@ function V4AskForm({
    * verifies (NEEDS_READING), marked to be read again (Back, then Next). Pick up puts step 1's entry behind step 2's (`push`);
    * a reload is already on step 2's entry. A reading that had not finished goes on from where it was (startGoOnOf). `by`: how the person
    * came to it. Only Next with its words ("NEXT", `typed` as the person typed them) asks for what is missing, and only for that; a reload
-   * and Pick up ask no AI, but for clarifying questions that never came to a question whose paths were not asked for yet.
+   * and Pick up ask no AI.
    */
   async function openSaved(read: SavedQuestionRead, by: "PICK_UP" | "RELOAD" | "NEXT", typed?: string): Promise<"OPENED" | "UNREADABLE" | "HELP"> {
     const checked = SavedQuestionDocSchema.safeParse(read.doc);
@@ -2363,9 +2444,9 @@ function V4AskForm({
     const otherCapitals = typed !== undefined && sameWords(typed) !== sameWords(words);
     takeQuestion({ id: read.id, revision: read.revision,
       page: how === "AGAIN" || otherCapitals ? null : pageHalfText(read.doc) ?? null });
-    // Questions that were lost, or failed, before any path was asked for are asked for now, once: the button for the paths would else come without them.
+    // Opening never asks for the questions. While no path was asked for, the page listens for them first: the button for the paths would else come without them.
     const questionsFirst = kept.clarify === null && kept.listsAsked === false && read.state === "READY";
-    setClarifyGoOn(by === "NEXT" || questionsFirst ? "ASK" : startJoinable(kept, now) ? "JOIN" : null);
+    setClarifyGoOn(by === "NEXT" ? "ASK" : questionsFirst || startJoinable(kept, now) ? "JOIN" : null);
     staleOnOpen.current = read.state === "NEEDS_READING" && how === null ? kept.check.ref : null;
     if (!restoreStepTwo(kept)) return "UNREADABLE";
     if (otherCapitals) {
@@ -2676,14 +2757,16 @@ function V4AskForm({
   // a refusal at Start, one line each: not while sentence D says it (read-f17), not while the card says a stale reading or the
   // site's new widest (answer Q8), whose way forward the bar says: how many to untick or link.
   const cardSaysQuota = startRoom !== null && start.phase === "NONE" && start.noneLine === "QUOTA";
-  const stepTwoRefusal = refusal === null || (refusalWaits && waitingShown) || refusalStart === "STALE"
+  const stepTwoRefusal = refusal === null || (refusalWaits && waitingShown) || (refusalStart === "STALE" && startRoom !== null)
     || (refusalStart === "NARROWED" && start.narrowedTo !== null) ? null : <p className="err a4AskRefusal" role="alert"><I.warn /><span>{refusal}</span></p>;
   // Task 76b: a press's own lines, one at a time: the plan still unknown after its read at the press (read-f3; step 1: under
   // the buttons), a declined consent at Start (ask-f8: Task 70b's line, "Show it again" pressing the same button again), and
   // after Undo the shared note's confirmation (answer Q13), which goes after a few seconds.
   const planUnknownLine = planUnknown
     ? <p className="err a4AskRefusal a4AskPlanUnknown" role="alert"><I.warn /><span>{t(catalog, "v4.ask.planUnknown")}</span></p>
-    : null;
+    : changedAtCheck === step
+      ? <p ref={changedLine} className="err a4AskRefusal a4AskChanged" role="alert" tabIndex={-1}><I.warn /><span>{t(catalog, "v4.ask.changedWhileChecking")}</span></p>
+      : null;
   const declinedAtStartLine = declinedAtStart === null ? null : (
     <p className="sm t2 a4AskDeclined" role="status">
       {t(catalog, "v4.ask.consentDeclined")}{" "}
@@ -3105,10 +3188,10 @@ function V4AskForm({
                 locale={locale}
               />
               {/* Intent first (plan 2026-12-21, Task 7; spec §5 step 2): no path is written yet. At the bottom of the questions, once
-                  the check passed and they are on screen, "Show me the paths" asks for them from the question and the answers; again
+                  the check passed and they are on screen (or the page waited long enough for them: mayGoOn), "Show me the paths" asks for them from the question and the answers; again
                   after a lists call that broke or whose check could not run (final review A5: useStartPaths' startListsAskAgain). */}
               {(start.phase === "CHECKED" || startListsAskAgain(start.phase, start.noneReason, start.listsFor !== null))
-                && !clarify.waiting ? (
+                && clarify.mayGoOn ? (
                 <p className="a4ReadShowPaths">
                   <button type="button" className="btn out a4ReadShowPathsBtn" disabled={!showPathsReady} onClick={() => void showPaths()}
                     {...(showPathsReady || stepTwoWhy === undefined ? {} : { "aria-describedby": stepTwoWhy })}>
@@ -3159,7 +3242,7 @@ function V4AskForm({
                 locale={locale}
                 tone="slab"
                 meter={stepTwoMeter}
-                ready={readyLineOf((depthRooms[mode] ?? site.latestRoom)?.start_step, stepTwoPaths)}
+                ready={readyLineOf((depthRooms[mode] ?? sharesRoom)?.start_step, stepTwoPaths)}
                 noEstimate={sharesRoom !== null && stepTwoTypical === null && start.sharePercent === null}
               />
             )}

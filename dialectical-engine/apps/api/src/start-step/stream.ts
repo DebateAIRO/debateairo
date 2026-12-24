@@ -27,10 +27,24 @@ export type StartStreamStop = "DRAINING" | "MAX_LIFE";
 export function startClientGoneOf(reply: FastifyReply): AbortSignal {
   const gone = new AbortController();
   const raw = reply.raw;
+  // Closed before the route began (while the session was read): no "close" comes any more.
+  if (raw.destroyed) gone.abort();
   raw.once("close", () => {
     if (!raw.writableEnded) gone.abort();
   });
   return gone.signal;
+}
+
+/** `answer`, or DRAINING (asked every START_STREAM_DRAIN_POLL_MS) once this process drains before it comes; `answer` itself runs on. */
+export async function startAnswerOrDraining<T>(answer: Promise<T>, draining: () => boolean): Promise<T | "DRAINING"> {
+  let drainPoll: ReturnType<typeof setInterval> | undefined;
+  try {
+    return await Promise.race([answer, new Promise<"DRAINING">((resolve) => {
+      drainPoll = setInterval(() => { if (draining()) resolve("DRAINING"); }, START_STREAM_DRAIN_POLL_MS);
+    })]);
+  } finally {
+    clearInterval(drainPoll);
+  }
 }
 
 const frameOf = (event: string, data: unknown): string => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;

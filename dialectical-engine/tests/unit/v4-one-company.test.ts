@@ -10,6 +10,7 @@ import {
 } from "../../apps/ui/lib/v4/oneCompany.js";
 import type { PendingDig } from "../../apps/ui/lib/v4/types.js";
 import en from "../../packages/mail-templates/messages/en/mail.json" with { type: "json" };
+import fr from "../../packages/mail-templates/messages/fr/mail.json" with { type: "json" };
 import ro from "../../packages/mail-templates/messages/ro/mail.json" with { type: "json" };
 
 /*
@@ -187,9 +188,12 @@ describe("the report mail (S11)", () => {
     expect(fact.text.replace(`${S11}\n\n`, "")).toBe(plain.text);
     expect(fact.html).toContain(S11);
     expect(fact.subject).toBe(plain.subject);
-    // Another language says it in its own words.
-    const own = (ro as Record<string, string>)["mail.reportReady.oneCompany"]!;
-    expect(own).not.toBe(S11);
-    expect(renderMail("REPORT_READY", "ro", { ...params, oneCompany: "true" }).text).toContain(own);
+    // Every other language says it in its own words, Romanian in the owner's.
+    for (const [language, own] of [["ro", (ro as Record<string, string>)["mail.reportReady.oneCompany"]!], ["fr", (fr as Record<string, string>)["mail.reportReady.oneCompany"]!]] as const) {
+      const mail = renderMail("REPORT_READY", language, { ...params, oneCompany: "true" }).text;
+      expect(own, language).not.toBe(S11);
+      expect(mail, language).toContain(own);
+      expect(mail, language).not.toContain(S11);
+    }
   });
 });

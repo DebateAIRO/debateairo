@@ -1,3 +1,4 @@
+import { withoutUnshownMark } from "@debateai/serve";
 import type { DebateEntry, DigFacts, DigsOnPublicDebate, DigsWhoseDebateIsGone, Row } from "./types.js";
 import type { ExportDecryptors, OwnerViewPort, RawExportRows } from "./snapshot.js";
 import { DataExportBuildError, project, row, rows, string, type RawRow } from "./raw-rows.js";
@@ -9,7 +10,8 @@ import { DataExportBuildError, project, row, rows, string, type RawRow } from ".
  * records the account keeps of it: its picks, the rewrites and updates it made, and its contribution to a public debate.
  *
  * What is never exported: another person's debate by its own reference (a public debate is named by its public reference
- * only), the AIs' lineage and rounds, internal artifact references, and any record the readers do not return.
+ * only), the AIs' lineage and rounds, internal artifact references, a visitor's version of the person's answer that the public page
+ * does not show (refused by its check, or still waiting), and any record the readers do not return.
  */
 
 /** The readers whose answers this file arranges, each kept whole as one raw section. */
@@ -145,7 +147,7 @@ class Seals {
   }
 
   content(source: RawRow): unknown {
-    return this.state(source)?.value ?? null;
+    return withoutUnshownMark(this.state(source)?.value ?? null);
   }
 
   /** The worst status among the sealed records listed with one debate; undefined when it lists none. */
@@ -183,7 +185,7 @@ const emptyBucket = (): Bucket => ({ levels: [], rewrites: [], pauses: [], webPl
 const without = (source: Row, ...names: string[]): Row => Object.fromEntries(Object.entries(source).filter(([name]) => !names.includes(name)));
 
 export async function arrangeDigs(input: {
-  raw: RawExportRows; entries: DebateEntry[]; newestOf: ReadonlyMap<string, string>; ownerView: OwnerViewPort; decrypt: ExportDecryptors;
+  raw: RawExportRows; ownerRef: string; entries: DebateEntry[]; newestOf: ReadonlyMap<string, string>; ownerView: OwnerViewPort; decrypt: ExportDecryptors;
 }): Promise<{ debates: DebateEntry[]; digs_on_public_debates: DigsOnPublicDebate[]; digs_whose_debate_is_gone: DigsWhoseDebateIsGone[];
   digs_on_debates_not_yours: DebateEntry[]; records_of_debates_not_listed: Row[]; public_report_requests: Row[]; public_reports_written: Row[] }> {
   const { raw, entries, newestOf } = input;
@@ -262,7 +264,28 @@ export async function arrangeDigs(input: {
     seals.add(source, string(source.run_id), "identity.path_update", string(source.update_id));
     bucket(source.run_id).pathUpdates.push(source);
   }
+  // Which dig of the person's a main-answer version came from: the dig whose own rewrite or update started it.
+  const madeBy = new Map<string, string>();
+  for (const source of model.path_rewrites) if (source.rewrite_id != null) madeBy.set(string(source.rewrite_id), ref(source.run_id));
+  for (const source of updates.path_updates) madeBy.set(string(source.update_id), ref(source.run_id));
+  // A version left out is never opened. Where it cannot be told which may stay, only those the person's own private digs started do
+  // (0164's PATH_ADDED names the dig itself): their own public dig's may hold a visitor's text the page refused, which only that read can tell.
+  const publicDigs = new Set(pub.public_contributions.map((source) => ref(source.dig_run_id)));
+  const exportable = new Map<string, ReadonlySet<string> | null>();
+  for (const runId of new Set(updates.main_answer_updates.map((source) => string(source.run_id)))) {
+    exportable.set(runId, await input.ownerView.readExportableVersions(input.ownerRef, runId).catch(() => {
+      console.error(JSON.stringify({ event: "api.data_export.versions_unread" }));
+      return null;
+    }));
+  }
+  const mayHold = (source: RawRow): boolean => {
+    const told = exportable.get(string(source.run_id)) ?? null;
+    if (told !== null) return told.has(string(source.update_id));
+    const dig = source.trigger_id == null ? null : madeBy.get(string(source.trigger_id)) ?? ref(source.trigger_id);
+    return dig !== null && own(dig) && !publicDigs.has(dig);
+  };
   for (const source of updates.main_answer_updates) {
+    if (!mayHold(source)) continue;
     seals.add(source, string(source.run_id), "identity.main_answer_update", string(source.update_id));
     bucket(source.run_id).mainAnswers.push(source);
   }
@@ -302,11 +325,6 @@ export async function arrangeDigs(input: {
     bucket(source.run_id).cleanedAnswers.push(source);
   }
   await seals.open(new Set(rows(raw.erasure_tombstones).map((item) => string(item.run_id))), input.ownerView, input.decrypt);
-
-  // Which dig a main-answer version came from: the dig whose own rewrite or update started it.
-  const madeBy = new Map<string, string>();
-  for (const source of model.path_rewrites) if (source.rewrite_id != null) madeBy.set(string(source.rewrite_id), ref(source.run_id));
-  for (const source of updates.path_updates) madeBy.set(string(source.update_id), ref(source.run_id));
 
   const sealed = (source: RawRow, columns: readonly string[], ...drop: string[]): Row =>
     ({ ...without(project(source, columns), "content", ...drop), content: seals.content(source) });

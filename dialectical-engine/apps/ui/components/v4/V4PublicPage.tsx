@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FocusEve
 import { openPointPathOf, type OpenNowItem, type OtherCompanyChecked, type PublicDebate } from "@debateai/contract";
 import { I, Mix, ShadeKey, Stance, Tile } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
+import { UNKNOWN_DEBATE_LANGUAGE } from "@/lib/i18n/debateLanguages";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { localeDirection } from "@/lib/i18n/questionLocale";
 import { floorAnswerView, publicFloorHost, resolveFloor } from "@/lib/v3/floorAnswer";
@@ -23,7 +24,7 @@ import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
 import { answerSureSentence } from "./V4TrustBar";
-import { V4EndGameCard, V4EndGameDetails } from "./V4EndGame";
+import { marksOf, V4EndGameCard, V4EndGameDetails } from "./V4EndGame";
 import { v4EndGameOf } from "@/lib/v4/endGameModel";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
 import { digFromWords, useDigMakers } from "./V4PublicLane";
@@ -31,13 +32,14 @@ import { SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
 
 /*
  * A public debate's page body, the same for every reader (the owner's design of 2 December: one debate page for everyone). Under the page's
- * head (V4DebateHead: the question, the byline, the totals line, the report button and Report a problem):
+ * head (V4DebateHead: the question and the byline):
  *   - the answer now, in the owner's own answer card (V4AnswerCard): the short answer in large type, "Read the whole answer", how sure, what
  *     would change it now and the earlier versions; this page's reads fill it (its changed main answer, the floor answer, the debate's own
  *     word and the storyteller's sentence for how sure);
  *     When the person asked for a thing (a recipe, a plan), that thing stands there instead (V4EndGame.tsx), never folded, with what could
  *     still change it, why this version and what was set aside, and the debate's story after the map; one the team corrected shows their
  *     plain lines and says so. An ordinary answer to a question that could harm carries the line that it is no professional advice;
+ *   - what the page hands it (`beforeMap`): the totals line, the report button, Copy link and Report a problem, in one block (V4DebateUnderAnswer);
  *   - the map, the body: the owner's map drawing (V4MapTree on a computer, V4Outline on a phone and a tablet) fed from the public read, with a
  *     side panel (V4PublicPanel) that reads a path, an open point or a path a dig found, and digs it: every open point and path offers its dig
  *     with its brief to a signed-in reader, and "To dig into this: Create a free account · Log in" to a visitor, which comes back to the same
@@ -97,7 +99,10 @@ type V4PublicPageProps = Readonly<{
   reviewDoors?: Readonly<{ onDetails: () => void; onRead: (nodeId: string) => void }>;
   /** The plans page's address while paid plans are sold: a debate that looked nothing up on the web then says what a paid plan adds. */
   plansHref?: string;
-  /** The owner's own notes, between the answer and the map (what their digs did, a dig at work): drawn only when the page's owner reads it. */
+  /**
+   * What stands between the answer and the map: the page's block with its buttons, right after the answer (V4DebateUnderAnswer), then the
+   * owner's own notes (what their digs did, a dig at work), only when the page's owner reads it. None on a publication review.
+   */
   beforeMap?: ReactNode;
 }>;
 
@@ -272,8 +277,13 @@ function Sides({ forSide, againstSide, catalog, publicCatalog, storyLocale, onRe
   );
 }
 
-/** Debate shape P2c: what came up but was not debated, in the question's language; with no map, nothing (AlsoRaisedList's rule). */
-function AlsoRaised({ debate, storyCatalog, storyLocale }: Readonly<{ debate: PublicDebate; storyCatalog: MessageCatalog; storyLocale: string }>) {
+/**
+ * Debate shape P2c: what came up but was not debated; with no map, nothing (AlsoRaisedList's rule). The points are in the debate's own
+ * language (`ownLanguage`) and laid out in its direction; the heading is the site's.
+ */
+function AlsoRaised({ debate, storyCatalog, storyLocale, ownLanguage }: Readonly<{
+  debate: PublicDebate; storyCatalog: MessageCatalog; storyLocale: string; ownLanguage: string;
+}>) {
   const view = debate.map_view;
   if (view === null || view === undefined) return null;
   return (
@@ -282,7 +292,7 @@ function AlsoRaised({ debate, storyCatalog, storyLocale }: Readonly<{ debate: Pu
       {view.also_raised.length === 0 ? (
         <div className="fact pd-none"><Tile icon="tick" size="sm" /><p className="alsoRaisedEmpty">{t(storyCatalog, "public.alsoRaised.empty")}</p></div>
       ) : (
-        <ul className="facts" data-ai-generated="true">
+        <ul className="facts" {...marksOf(ownLanguage)}>
           {view.also_raised.map((claim, index) => (
             <li key={`${String(index)}:${claim}`} className="fact alsoRaisedItem"><Tile icon="info" size="sm" /><div><p>{claim}</p></div></li>
           ))}
@@ -461,8 +471,10 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   const bandCalls = props.plansHref === undefined ? null : publicBandCalls(debate, map);
   const update = debate.main_answer_update;
   const firstPaths = update === undefined ? [] : (debate.story_short?.paths ?? []).map((path) => path.line.trim()).filter((line) => line.length > 0);
-  // The thing the person asked for, in the answer's place; the AIs' words in the debate's language. None: the answer card, as always.
-  const endGame = v4EndGameOf(debate.end_game, storyLocale, catalog);
+  // The thing the person asked for, in the answer's place; the AIs' words in the debate's own language, which may be none of the site's (the
+  // page's story locale is then the reader's), or in that locale when the debate names none. None: the answer card, as always.
+  const ownLanguage = debate.language === undefined || debate.language === UNKNOWN_DEBATE_LANGUAGE ? storyLocale : debate.language;
+  const endGame = v4EndGameOf(debate.end_game, ownLanguage, catalog);
   const changed = update === undefined ? null : { at: update.updated_at, segments: update.segments.map((segment) => segment.text), moved: update.moved, other_company_checked: update.other_company_checked };
   // Among the earlier versions, the first answer keeps its paths as they first read (the sealed snapshot's lines).
   const firstPathLines = firstPaths.length === 0 ? null : (
@@ -484,7 +496,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
   );
   return (
     <div className="pd-wrap" data-public-answer-first>
-      {/* The reader's page has the totals line in its head; a publication review, which has no such head, keeps it here. */}
+      {/* The reader's page has the totals line in its block under the answer; a publication review, which has no such block, keeps it here. */}
       {props.reviewDoors === undefined ? null : <V4Totals totals={debate.calls?.totals} catalog={catalog} locale={locale} className="pd-totals" />}
       <div data-public-answer {...(endGame === null ? {} : { className: "stack g24" })}>
       {endGame !== null ? (
@@ -589,7 +601,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         <V4PaidPlanBand calls={bandCalls} plansHref={props.plansHref} catalog={catalog} locale={locale} />
       )}
 
-      <AlsoRaised debate={debate} storyCatalog={storyCatalog} storyLocale={storyLocale} />
+      <AlsoRaised debate={debate} storyCatalog={storyCatalog} storyLocale={storyLocale} ownLanguage={ownLanguage} />
     </div>
   );
 }

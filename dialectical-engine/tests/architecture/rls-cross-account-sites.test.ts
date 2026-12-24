@@ -60,9 +60,10 @@ const EXPECTED_SITES: Readonly<Record<string, readonly string[]>> = Object.freez
  * run release key (readPublicDebate's #runReleaseKey: the author's run, read on the shared lease's connection, NV-31);
  * since upload check Task 9, X29 the report press's seal under the public
  * debate's own run; since the security review (0171), X38 the Report button's settlement, after its
- * judge, and the writers of the site's day a request pays for, each the marker's alone: X30 the language check's probe and record,
- * X31 the question check's, X32 the clarify charge's, which the dig brief's call and the question's two checks record through too (its reservation stays the request
- * login's), and which gives a call that ended after its Start to the debate it was made for (its person may have signed out by then), and X33 the synthesis check's
+ * judge, and the writers of the site's day a request pays for, each the marker's alone: X30 the language check's probe and record
+ * (and a clarifying call or a dig's brief the site pays), X31 the question check's, X32 the clarify charge's, which the dig brief's call and the question's two checks
+ * record through too (its reservation stays the request login's), and which gives a call that ended after its Start to the debate it was made
+ * for (its person may have signed out by then), and X33 the synthesis check's
  * record; and X37 the ask-time discovery's writer of a provider's probe, the marker's alone too (its reader stays the request pool's);
  * and since 0186, X39 the Owner's list of the preview's approved buyers: an account found by its address's blind index, and each
  * listed account's address opened to be shown shortened, one site both use; and since 0188, X40 the Owner's list of asks to get back

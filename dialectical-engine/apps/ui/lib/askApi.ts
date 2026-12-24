@@ -214,7 +214,7 @@ export async function createDebate(
   const purpose = ask.parent === undefined && ask.public_parent === undefined ? "START" as const : "DIG" as const;
   // A server of an earlier release reads every ask against its own strict shape and refuses the members it does not know as malformed: the
   // same ask goes again without the newest, then without the ones before (the older shape is the safe one, and the server judges the ask as
-  // it always did).
+  // it always did). Never without `parent.stays_private`: the page told the person the dig stays private, and a server that does not know the word could start it publicly.
   const { may_wait: _wait, wait_for_others: _others, ...cannotWait } = ask;
   const { before_start_id: _id, ...unnamed } = cannotWait;
   const { dig_brief_ref: _ref, reads_typed_texts: _reads, ...older } = unnamed;

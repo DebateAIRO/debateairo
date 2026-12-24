@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { V4ShareChange } from "@/components/v4/V4ShareChange";
-import { V4KeepPrivateBox, type KeepPrivateTick } from "@/components/v4/V4KeepPrivateBox";
+import { V4KeepPrivateBox, V4OnlyYouNote, type DigsStayPrivate, type KeepPrivateTick } from "@/components/v4/V4KeepPrivateBox";
 import { I } from "@/components/ui/kit";
 import { noArrow, unDot } from "@/components/v4/V4MapUndoNote";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -44,7 +44,9 @@ export type V4BarJob =
     /** What the press costs beside its share, said right above the bar before it. */
     note?: string;
     /** The author's map of their public debate, offered to keep a dig private: the box beside this button, for the very dig it starts. */
-    keepPrivate?: KeepPrivateTick }>
+    keepPrivate?: KeepPrivateTick;
+    /** Every dig from this page stays private: said by the bar, the dig button here. */
+    digsStayPrivate?: DigsStayPrivate }>
   /** dig-f31: with nothing picked, "Choose what to dig ›" takes the person to the choices instead of digging at once. */
   | Readonly<{ kind: "choose"; label: string; onChoose: () => void }>
   /**
@@ -297,6 +299,9 @@ export function V4BottomStack(props: Readonly<{
         <div className="mp-sKeep m4DebPhoneKeep" data-phone-keep-private="">
           <V4KeepPrivateBox {...job.keepPrivate} disabled={job.waiting === true} catalog={catalog} />
         </div>
+      ) : null}
+      {job.kind === "dig" && job.digsStayPrivate !== undefined ? (
+        <div className="mp-sKeep m4DebPhoneKeep" data-phone-only-you=""><V4OnlyYouNote {...job.digsStayPrivate} catalog={catalog} /></div>
       ) : null}
       {job.kind === "status" && job.meter !== undefined ? <div className="mp-sBarMeter" data-bar-meter="">{job.meter}</div> : null}
       <div className="mp-sBar m4DebPhoneBar">

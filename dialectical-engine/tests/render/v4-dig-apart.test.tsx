@@ -132,7 +132,7 @@ const rowFor = (runId: string, extra: Record<string, unknown>) => ({
 
 /** Nothing on the page offers what a debate of its own has: its head, answer block, report, Make public, public buttons, digging. */
 function noDebateParts(): void {
-  for (const part of ["[data-debate-head]", "[data-make-public]", "[data-debate-report]", "[data-public-acts]", "[data-public-acts-held]",
+  for (const part of ["[data-debate-head]", "[data-debate-under-answer]", "[data-make-public]", "[data-debate-report]", "[data-public-acts]", "[data-public-acts-held]",
     "[data-debate-title]", ".m4DebDeepest", "a[href$='/report']"]) {
     expect(page().querySelector(part), part).toBeNull();
   }

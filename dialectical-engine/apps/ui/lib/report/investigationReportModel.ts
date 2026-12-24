@@ -287,6 +287,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   const unchecked = input.answerUnchecked === true || (version.end_game !== undefined && version.end_game.unchecked === true);
   const companyLine = companyHeadKey(company, "PDF", unchecked);
   const paths = (oneCompany ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
+  const endGame = pdfEndGameOf(version.end_game, catalogs, company);
   const { tree, question: onQuestion } = apartFromQuestion(paths);
   const questionRow: InvestigationReportPdfPath = Object.freeze({ level: 0, trustWords: null, line: question, summary: null, points: Object.freeze([]), dig: null });
   const items = [...tree.map((path) => pdfPathOf(path, catalogs, oneCompany)),
@@ -305,7 +306,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
     webNote: input.free === true ? t(publicCatalog, "public.report.investigation.notOnWeb") : null,
     ...(companyLine === null ? {} : { oneCompany: t(publicCatalog, companyLine) }),
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
-    endGame: pdfEndGameOf(version.end_game, catalogs, company),
+    endGame,
     adviceLine: version.end_game === undefined && version.advice_line === true ? t(publicCatalog, "public.report.result.notAdvice") : null,
     ...(version.end_game === undefined && input.answerUnchecked === true ? { uncheckedLine: t(publicCatalog, "public.answer.uncheckedByAny") } : {}),
     pointsTo: Object.freeze({
@@ -313,8 +314,10 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
       lead: story?.short_answer ?? null,
       storyNotChecked: story !== null && version.story_not_checked === true ? t(publicCatalog, "public.story.notChecked") : null,
       paragraphs: Object.freeze([...answer.segments]),
-      // An answer served with no check (migration 0260) says so in place of the reservation line.
-      reservation: version.answer_not_checked === true ? t(publicCatalog, "public.answer.notChecked")
+      // An answer served with no check (migration 0260) says so in place of the reservation line; neither where "No AI could check this
+      // answer." stands above.
+      reservation: version.answer_not_checked === true && (endGame === null ? input.answerUnchecked === true : endGame.unchecked !== undefined) ? null
+        : version.answer_not_checked === true ? t(publicCatalog, "public.answer.notChecked")
         : version.state === "READY_WITH_RESERVATION" ? t(publicCatalog, "public.story.reservation") : null
     }),
     graphics: Object.freeze([...(version.graphics ?? [])]),

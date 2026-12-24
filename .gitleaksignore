@@ -190,3 +190,5 @@ ce0a887d101e7278ffdc88fbfcdda4f99942b19e:dialectical-engine/tests/unit/preview-l
 6852048558ba0d82988530f87d5be0d7e0fd8f80:dialectical-engine/apps/ui/messages/it/v4.json:generic-api-key:1822
 # Polish page sentence (v4.pick.again): the button "Write it again". Translated words, not a secret.
 6852048558ba0d82988530f87d5be0d7e0fd8f80:dialectical-engine/apps/ui/messages/pl/v4.json:generic-api-key:1676
+# 2026-12-24 — the repairs before the first upload with results: generic-api-key matched the name of a sentence (a message key) that a test compares with, not a secret. The owner allowed this one line on 24 December 2026. It holds only while the branch is merged with a merge commit; a squash or a rebase gives the commit another id.
+fb2bb3e9ed5a0c450c782e1a43474ce27ebcadac:dialectical-engine/tests/unit/below-the-answer-words.test.ts:generic-api-key:22

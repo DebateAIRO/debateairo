@@ -17,6 +17,7 @@ import { debateShapePolicyStartValues, resolveDebateShapeV2, type DebateShapePla
 import type { DebateShapeSettings } from "@debateai/contract";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
+import type { RunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import type { BackInLine } from "../../apps/runner/src/back-in-line.js";
@@ -187,6 +188,8 @@ export type PathsDebateOptions = Readonly<{
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
   /** A hosted runner's money (each call charged through its guard); absent, no money bound and nothing charged. */
   money?: PreviewRunnerMoney;
+  /** The release's retirement signal (an upload stops this copy at its next call), as main.ts passes it; absent, the runner never retires. */
+  retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
   /** How long each gate request takes to be answered (milliseconds), so calls overlap; absent, every one is answered at once. */
   delayMs?: (request: GateRequest) => number;
   /** The path rewrite switched on, as main.ts composes it: a settled dig rewrites its parent's path in its story's place. GLM then answers. */
@@ -285,6 +288,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.backInLine === undefined ? {} : { backInLine: options.backInLine }),
     ...(options.atPickup === undefined ? {} : { atPickup: options.atPickup }),
     ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
+    ...(options.retirement === undefined ? {} : { retirement: options.retirement }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });
   return { gates, composed, web };

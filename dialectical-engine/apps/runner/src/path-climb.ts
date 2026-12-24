@@ -160,8 +160,9 @@ export type TreeUpdatePorts = Readonly<{
   parentPathOf: (input: Readonly<{ parentRunId: string; positionRef: string; baseRewriteId: string | null; baseUpdateId?: string | null }>) => Promise<PathRewriteParentPath>;
   /** The debate below: its picks and its own paths, each at its current text. Null: it has none stored. */
   childOf: (runId: string) => Promise<ClimbChild | null>;
-  sealUpdate: (digRunId: string, updateId: string, content: PathRewriteContent) => Promise<WebSealed>;
-  sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent) => Promise<WebSealed>;
+  /** `reused`: some of its words were written from an earlier reading of the sources than this step's own (`wordsReused`), so this one tells nothing of them. Asked of every caller: left out, a text would pass for one written on shown words alone. */
+  sealUpdate: (digRunId: string, updateId: string, content: PathRewriteContent, reused: boolean) => Promise<WebSealed>;
+  sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent, reused: boolean) => Promise<WebSealed>;
   /**
    * A version's structure and notebook, sealed under the run whose key seals its text, as the parts `endgame:<version>` and
    * `notebook:<version>`: stored with it in one statement. Absent: a dig of this lane writes no end game, and its answer is updated as an ordinary one.
@@ -169,6 +170,16 @@ export type TreeUpdatePorts = Readonly<{
   sealEndGameParts?: (rootRunId: string, updateId: AnswerVersionKey, parts: Readonly<{ endGame: EndGame; notebook: Notebook }>) => Promise<EndGameParts>;
   /** The first debate's own pages, whose words the notebook's examples are read in, and each page's address. Absent: none is read. */
   pagesOf?: (rootRunId: string) => Promise<Readonly<{ packs: DebateWebPacks | null; pageLinkOf: (pageId: string) => Promise<string | null> }>>;
+  /**
+   * The rows of a debate's line that the words are read from, when not all of it: on the author's own page, those of ./own-page-rows.ts. The row
+   * that is written still names the newest of the whole line, as the database asks. Absent: the whole line.
+   */
+  ownPageLineOf?: (runId: string, entries: readonly PathLineEntry[]) => Promise<readonly PathLineEntry[]>;
+  /**
+   * The version of the answer the next one is written from, when that is not the newest one stored (the author's own page again); null: the
+   * first answer. The new version still names the newest one stored. Absent: the newest one stored.
+   */
+  standingAnswerOf?: (rootRunId: string) => Promise<MainAnswerUpdateRead | null>;
   /** A stored version's answer, opened under the root's key; null when it does not open. */
   openMainAnswer: (rootRunId: string, row: MainAnswerUpdateRead) => Promise<readonly string[] | null>;
   /** The tree as the report reads it, with the version before as the earlier answer. Null: the root cannot be read. */
@@ -187,6 +198,8 @@ export type TreeUpdatePorts = Readonly<{
    * pays each call once. Absent: such a call is bought again as before.
    */
   waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>;
+  /** Of a path level, `waiveCalls` takes answered calls alone: a try that got no answer stays charged to the dig, as said above. */
+  failedLevelTriesStay?: true;
   /**
    * The earliest moment a step's give-up clock may count from (ms), or null: a private copy's page put back after a review, so the time the
    * review took never makes a step fail for good at its first failure after it. Absent: the clock counts from the turn or its cause.
@@ -225,6 +238,11 @@ export type TreeUpdateSettings = Readonly<{
   /** Decision 28: Anthropic's free token count for the writer's calls; absent: the byte guard alone. */
   tokenCount?: TokenCounter;
   wait?: Readonly<{ pollMs: number; maxWaitMs: number; sleep?: (ms: number) => Promise<void> }>;
+  /**
+   * Asked once when a turn waits behind others: ends those on that path that a page hidden by staff left open for good (public-contribution.ts
+   * `endTurnsLeftOpen`). It never rejects. Absent: the turn waits, as before.
+   */
+  endTurnsLeftOpen?: (parentRunId: string, positionRef: string) => Promise<void>;
   /** Shared with the rewrite and both sweeps, so nothing runs a second copy beside a live one (paid twice). */
   inFlight?: PathRewriteInFlight;
   /**
@@ -401,7 +419,8 @@ async function rewriteChanged(settings: TreeUpdateSettings, entry: PathRewriteEn
   const ports = settings.ports;
   const line = await ports.tree.readLine(entry.parent_run_id);
   if (line === null) return null;
-  const front = pathLineFrontOf(line, entry.position_ref, (candidate) => candidate.source === "PATH_REWRITE"
+  const read = ports.ownPageLineOf === undefined ? line : await ports.ownPageLineOf(entry.parent_run_id, line);
+  const front = pathLineFrontOf(read, entry.position_ref, (candidate) => candidate.source === "PATH_REWRITE"
     && candidate.run_id.toLowerCase() === entry.run_id.toLowerCase());
   if (front === null) return null;
   const before = await ports.parentPathOf({ parentRunId: entry.parent_run_id, positionRef: entry.position_ref,
@@ -550,8 +569,9 @@ export async function writePublicDigRound(settings: TreeUpdateSettings, input: R
       record = Object.freeze({ updateId, basedOn: base, outcome: notChecked === null ? "READY" as const : "READY_WITH_RESERVATION" as const, failureCode: null,
         changed: levelReallyChanged(parent, { line: text.line, summary: text.summary, fate: text.fate }), fateBefore: parent.fate, fateAfter: text.fate,
         writerLineage: judged!.writerLineage, checkerLineage: notChecked === null ? judged!.checkerLineage : null, rounds: judged!.rounds, artifactRefs: judged!.artifactRefs,
+        // The words of the round before, written from what was read then.
         content: await ports.sealUpdate(input.digRunId, updateId, notChecked === null ? version.applied
-          : Object.freeze({ ...version.applied, not_checked: true as const, not_checked_code: notChecked })),
+          : Object.freeze({ ...version.applied, not_checked: true as const, not_checked_code: notChecked }), true),
         notChecked });
     } else {
       record = await composeLevel(settings, level, updateId, base, log, () => undefined, FIRST_ATTEMPT, roundAttemptOf(input.round, tryNo));
@@ -675,6 +695,7 @@ async function frontOf(settings: TreeUpdateSettings, updateId: string, digRunId:
   const wait = settings.wait ?? DEFAULT_WAIT;
   const sleep = settings.wait?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const started = Date.now();
+  let asked = false;
   for (let waited = 0; ; waited += wait.pollMs) {
     const turn = await settings.ports.tree.readTurn(updateId);
     if (turn === null) {
@@ -682,6 +703,11 @@ async function frontOf(settings: TreeUpdateSettings, updateId: string, digRunId:
       return null;
     }
     if (turn.state !== "WAITING") return turn;
+    if (!asked && settings.endTurnsLeftOpen !== undefined) {
+      asked = true;
+      await settings.endTurnsLeftOpen(turn.parent_run_id, turn.position_ref);
+      continue;
+    }
     if (waited >= wait.maxWaitMs || Date.now() - started >= wait.maxWaitMs) {
       log("PATH_CLIMB_LEFT_TO_SWEEP", { runId: digRunId, updateId, waitingFor: turn.waiting_for });
       return null;
@@ -725,6 +751,12 @@ async function tryOf(ports: TreeUpdatePorts, runId: string, base: string, lease:
   return Object.freeze({ subject, book });
 }
 
+/**
+ * Whether a reply given under another release's AI instructions stood in this step (./run-replay.ts): it answers although what is asked now differs, so it
+ * may hold words of a text this step's own reading was not given. A reply taken again under the same instructions answers only the very same words.
+ */
+const wordsReused = (book: ReplayBook | null): boolean => book !== null && book.stood > 0;
+
 /** A level that ends with nothing to read: no text, and its turn no longer holds the path. */
 export function failedLevel(updateId: string, base: PathLineBase | null, fateBefore: StoryFate, failureCode: string, written: PathRewriteWritten | null): PathUpdateRecord {
   const rounds = written?.rounds ?? [];
@@ -737,6 +769,15 @@ export function failedLevel(updateId: string, base: PathLineBase | null, fateBef
     artifactRefs: Object.freeze(rounds.flatMap((round) => [round.writer.artifactRef, ...(round.checker === null ? [] : [round.checker.artifactRef])])),
     content: null
   });
+}
+
+/** The row whose text a level is written on: the newest before its turn, among those the words may be read from (`ownPageLineOf`). */
+async function levelTextBaseOf(ports: TreeUpdatePorts, level: Level, updateId: string, base: PathLineBase | null): Promise<PathLineBase | null> {
+  if (ports.ownPageLineOf === undefined || base === null) return base;
+  const line = await ports.ownPageLineOf(level.parentRunId, (await ports.tree.readLine(level.parentRunId)) ?? []);
+  const front = pathLineFrontOf(line, level.positionRef, (entry) => entry.source === "PATH_UPDATE" && entry.entry_id?.toLowerCase() === updateId.toLowerCase());
+  if (front === null) throw new TypedDomainError("PATH_REWRITE_SOURCE_UNREAD", "The level's own turn is not on its path's line");
+  return front.base;
 }
 
 export const pathClimbSubjectOf = (updateId: string): string => `path-climb:${updateId}`;
@@ -755,8 +796,10 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       ? Object.freeze({ delayed: record.failureCode }) : record;
   let parent: PathRewriteParentPath;
   try {
+    // The words it starts from; the row itself names `base`, the newest of the whole line.
+    const text = await levelTextBaseOf(ports, level, updateId, base);
     parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
-      baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null });
+      baseRewriteId: text?.kind === "PATH_REWRITE" ? text.id : null, baseUpdateId: text?.kind === "PATH_UPDATE" ? text.id : null });
   } catch (error) {
     log("PATH_CLIMB_PARENT_UNREAD", { runId, step: level.step, code: codeOf(error) });
     return keptOr(failedLevel(updateId, base, "SET_ASIDE", "PATH_REWRITE_PARENT_UNREAD", null));
@@ -795,7 +838,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     const resumed = seats.resumedFrom(book);
     const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
-      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
+      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls, undefined, ports.failedLevelTriesStay);
       return level.lease(() => gateway.call(request));
     };
     const question = level.dig.question;
@@ -838,7 +881,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
         await publicCheckedOf(ports, level.lease, level.below, level.dig.free, child.digPaths, (event, detail) => log(event, { runId, step: level.step, ...detail }))),
         ...(notChecked === null ? {} : { not_checked: true as const, not_checked_code: notChecked }) });
     const content = level.round?.finish(drafted) ?? drafted;
-    const sealed = await ports.sealUpdate(runId, updateId, content);
+    const sealed = await ports.sealUpdate(runId, updateId, content, level.round !== undefined || wordsReused(book));
     onWritten(Object.freeze({ step: level.step, workItemId: subject, free: level.dig.free, question, line: body.line, points: parent.points,
       whatChanged: content.what_changed, writer, send, log: (event: string, detail: Record<string, unknown>) => log(event, { runId, step: level.step, ...detail }) }));
     return Object.freeze({
@@ -1017,8 +1060,9 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       : ended(failureCode, rounds, artifactRefs);
   let stepOver: () => void = () => undefined;
   try {
-    const earlierSegments = newest === null ? null : await ports.openMainAnswer(root, newest);
-    const earlier = newest === null || earlierSegments === null ? null : Object.freeze({ version: newest.answer_seq, segments: earlierSegments });
+    const standing = newest === null || ports.standingAnswerOf === undefined ? newest : await ports.standingAnswerOf(root);
+    const earlierSegments = standing === null ? null : await ports.openMainAnswer(root, standing);
+    const earlier = standing === null || earlierSegments === null ? null : Object.freeze({ version: standing.answer_seq, segments: earlierSegments });
     const read = await ports.answerInputOf(root, earlier);
     if (read === null) return await failed("MAIN_ANSWER_INPUT_UNREAD", 0, []);
     // The update's own writer is told which dig this version is for: its card ref, and for a dig under the main question that added a path
@@ -1094,7 +1138,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
         const artifactRefs = Object.freeze([written.writerArtifactRef, ...written.checkerArtifactRefs]);
         // A version names the AI that checked it (0138). With no checker to be had the update waits for one, its writing already paid and kept.
         if (written.checkerLineage === null) return await failed("MAIN_ANSWER_CHECK_UNAVAILABLE", rounds, artifactRefs);
-        const content = await ports.sealMainAnswer(root, updateId, sealedContent(endGameSegmentsOf(again.endGame), again.update, again.basis));
+        const content = await ports.sealMainAnswer(root, updateId, sealedContent(endGameSegmentsOf(again.endGame), again.update, again.basis), wordsReused(book));
         return Object.freeze({ ...base, outcome: again.reserved ? "READY_WITH_RESERVATION" as const : "READY" as const, failureCode: null,
           writerLineage: lineageRecord(written.writerLineage), checkerLineage: lineageRecord(written.checkerLineage), rounds, artifactRefs,
           spentMicros: await spentOf(ports, runId), content,
@@ -1130,7 +1174,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     // What the result rests on: a point of the dig's own that was looked up, among what the answer rests on.
     const sourced = dossier.digSourcedRefs.get(runId.toLowerCase()) ?? new Set<string>();
     const basis = outcome.body.segments.some((segment) => segment.rests_on.some((name) => sourced.has(name))) ? "SOURCES" as const : "REASONING" as const;
-    const sealed = await ports.sealMainAnswer(root, updateId, sealedContent(outcome.body.segments.map((segment) => segment.text), body, basis));
+    const sealed = await ports.sealMainAnswer(root, updateId, sealedContent(outcome.body.segments.map((segment) => segment.text), body, basis), wordsReused(book));
     return Object.freeze({ ...base, outcome: outcome.outcome, failureCode: null,
       writerLineage: lineageRecord(served.writer.lineage),
       checkerLineage: served.checker === null ? null : lineageRecord(served.checker.lineage),

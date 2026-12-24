@@ -25,6 +25,7 @@ type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeRespon
 
 const server = vi.hoisted(() => ({
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
+  free: false,
   checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
@@ -54,8 +55,9 @@ vi.mock("@/lib/api", () => ({
     readDigLinks: async () => ({ parent: null, children: [] }),
     readReadingLevel: async () => ({ reading_level: "plain" }),
     saveReadingLevel: async () => ({ reading_level: "plain" }),
-    getAskRoom: async () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS",
-      start_step: { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [4, 6, 8, 10, 12, 14, 16] } }),
+    getAskRoom: async () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: server.free ? "FREE" : "PLUS",
+      start_step: server.free ? { lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [5, 8, 11] }
+        : { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [4, 6, 8, 10, 12, 14, 16] } }),
     clarifyAsk: async (input: { question_line: string }) => server.clarifyAnswer(input.question_line),
     startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((done, reject) => {
       abortable(signal, reject);
@@ -73,6 +75,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { ASK_CLARIFY_GO_ON_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
 import { pathPlanFromMenu, pathPlanFromPicks } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf } from "../../apps/ui/lib/v4/questionBox.js";
 import { keptOfSaved, savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
@@ -118,6 +121,7 @@ let host: HTMLDivElement | null = null;
 
 beforeEach(() => {
   server.clarifyAnswer = () => Promise.resolve(AI);
+  server.free = false;
   server.checks = [];
   server.lists = [];
   server.merges = [];
@@ -127,6 +131,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
@@ -510,15 +515,37 @@ describe("review of Task 7", () => {
     await emitCheck(CHECK, DONE);
     await click(justLink());
     expect(server.lists).toHaveLength(0);
-    await act(async () => { reply.reject(new TypeError("Failed to fetch")); });
+    await act(async () => { reply.reject(new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED")); });
     await settle();
     expect(server.lists).toHaveLength(1);
     expect(server.lists[0]!.input).toMatchObject({ box_line: Q, said: { answers: [] } });
   });
 
+  // The press waits for the lists; the notice that a Free debate is public stood when it was made, so nothing asks for a second one.
+  it.each([["the questions are there", true], ["they are still coming at 15 seconds", false]])("Free, the public notice on the page: 'Just answer it' before any list goes in one press, with the notice's sign, when %s", async (_when, came) => {
+    vi.useFakeTimers();
+    server.free = true;
+    if (!came) server.clarifyAnswer = () => new Promise(() => undefined);
+    await checked();
+    expect(host!.querySelector(".a4AskPublicNotice")).not.toBeNull();
+    await click(justLink());
+    if (!came) {
+      expect(server.lists).toHaveLength(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(ASK_CLARIFY_GO_ON_MS); });
+      await settle();
+    }
+    expect(server.lists).toHaveLength(1);
+    await emitLists(list(1), list(2), cut(2));
+    await answerMerge();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![7]).toEqual({ freePublicNotice: true });
+  });
+
   it("a failed clarifying call (or one with no questions) still shows the button, and the lists go with no answers", async () => {
     for (const fails of [true, false]) {
-      server.clarifyAnswer = () => fails ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve({ source: "NONE" });
+      server.clarifyAnswer = () => fails ? Promise.reject(new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED")) : Promise.resolve({ source: "NONE" });
       server.checks = [];
       server.lists = [];
       await checked();

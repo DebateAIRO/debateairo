@@ -10,14 +10,16 @@ import {
   providerRegister,
   SUPPORT_PROVIDER
 } from "../../apps/ui/lib/legal/pages.js";
-import { cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine } from "../support/legalText.js";
+import { approvedPlaces, cells, legalEnglishTranslatedFrom, legalLines, legalText, sectionLine, WORD_FOR_WORD } from "../support/legalText.js";
 
 /**
  * What the Privacy Policy says happens when you press Next, and about the questions not started yet: an AI checks the
- * question and an AI suggests questions back; several AIs read it when the person asks for the paths; and those calls count in
- * the allowance (the calls made before a debate started are taken back out when it stops on our side and cannot be
- * continued); the account keeps a question not started yet, up to 20 of them, each under a key of its own, until
- * its debate starts, Delete or the account's closing; and the browser tab keeps the question's words and the boxes of digs not started, and, on the way to Google for a sign-in, what was about to be sent. Section 2 has a row for
+ * question and an AI suggests questions back; several AIs, usually from several companies, read it with the answers when the
+ * person asks for the paths, even if the debate never starts; and those calls count in the allowance (the calls made before a
+ * debate started are taken back out when it stops on our side and cannot be continued); the account keeps a question not
+ * started yet, up to 20 of them, each under a key of its own, until its debate starts, Delete or the account's closing; and the
+ * browser tab keeps the question's words and the boxes of digs not started, and, on the way to Google for a sign-in, what was
+ * about to be sent. Section 2 has a row for
  * it and a paragraph on Next, and section 7 has a row that names section 2's. English is pinned word for word; the
  * translations are checked by their structure, and the Register gives the two jobs before a debate starts to the
  * companies that do them.
@@ -83,6 +85,47 @@ const FIRST_TWO_SENTENCES: Readonly<Record<string, string>> = {
   zh: "92ff38757b1b3b3b09f3ce222119daf1243edaf147f8a8efa1b442192c90f766"
 };
 
+/** Each language's old bracket, in both places: such a dig was said never to be checked. No page may say it now. */
+const DIG_NEVER_CHECKED: Readonly<Record<string, string>> = {
+  ar: "(باستثناء تعمّق لم يُكتب فيه شيء ولم تُقرأ فيه أي صفحة ويب)",
+  bg: "(освен задълбочаване, в което не е въведено нищо и не е прочетена нито една уеб страница)",
+  cs: "(kromě ponoření se do debaty, při kterém nebylo nic napsáno a nebyla přečtena žádná webová stránka)",
+  da: "(undtagen en dybdegående undersøgelse, hvor intet blev skrevet, og ingen webside blev læst)",
+  de: "(außer einer Vertiefung, in der nichts eingegeben und keine Webseite gelesen wurde)",
+  el: "(εκτός από μια εμβάθυνση στην οποία δεν πληκτρολογήθηκε τίποτα και δεν διαβάστηκε καμία ιστοσελίδα)",
+  en: "(except a dig in which nothing was typed and no web page was read)",
+  es: "(salvo una profundización en la que no se escribió nada y no se leyó ninguna página web)",
+  et: "(välja arvatud süvenemine, milles midagi ei kirjutatud ja ühtegi veebilehte ei loetud)",
+  fi: "(paitsi perehtymistä, johon ei kirjoitettu mitään ja jossa ei luettu yhtään verkkosivua)",
+  fr: "(sauf un approfondissement dans lequel rien n’a été saisi et aucune page web n’a été lue)",
+  ga: "(seachas tochailt nár clóscríobhadh aon ní inti agus nár léadh aon leathanach gréasáin inti)",
+  he: "(למעט התעמקות שבה לא הוקלד דבר ולא נקרא אף דף אינטרנט)",
+  hi: "(उस खंगाल को छोड़कर जिसमें कुछ भी टाइप नहीं किया गया और कोई वेब पेज नहीं पढ़ा गया)",
+  hr: "(osim istraživanja u kojem ništa nije upisano i nije pročitana nijedna web-stranica)",
+  hu: "(kivéve az olyan vizsgálatot, amelybe semmit sem írtak be, és amely egyetlen weboldalt sem olvasott)",
+  id: "(kecuali penelusuran yang di dalamnya tidak ada yang diketik dan tidak ada halaman web yang dibaca)",
+  it: "(tranne un approfondimento in cui non è stato scritto nulla e non è stata letta alcuna pagina web)",
+  ja: "（何も入力されず、ウェブページも読まれなかった調査を除きます）",
+  ko: "(아무것도 입력되지 않고 웹페이지도 읽지 않은 깊이 살펴보기는 제외합니다)",
+  lt: "(išskyrus gilinimąsi, kuriame nieko neįvesta ir neperskaityta jokio žiniatinklio puslapio)",
+  lv: "(izņemot izpēti, kurā nekas netika ierakstīts un netika lasīta neviena tīmekļa lapa)",
+  mt: "(ħlief esplorazzjoni li fiha ma nkiteb xejn u ma nqrat l-ebda paġna tal-web)",
+  nl: "(behalve een uitdieping waarin niets werd getypt en geen webpagina werd gelezen)",
+  pl: "(z wyjątkiem zagłębienia się w debatę, w którym nic nie zostało wpisane i nie przeczytano żadnej strony internetowej)",
+  pt: "(exceto uma exploração em que nada foi escrito e nenhuma página web foi lida)",
+  ro: "(cu excepția unei aprofundări în care nu s-a scris nimic și nu s-a citit nicio pagină web)",
+  ru: "(кроме изучения, в котором ничего не было введено и не была прочитана ни одна веб-страница)",
+  sk: "(okrem preskúmania, v ktorom sa nič nenapísalo a neprečítala sa žiadna webová stránka)",
+  sl: "(razen raziskovanja, v katerem ni bilo nič vneseno in ni bila prebrana nobena spletna stran)",
+  sv: "(utom en fördjupning där inget skrevs och ingen webbsida lästes)",
+  tr: "(hiçbir şeyin yazılmadığı ve hiçbir web sayfasının okunmadığı bir inceleme hariç)",
+  uk: "(крім дослідження, у якому нічого не було введено й не було прочитано жодної веб-сторінки)",
+  vi: "(trừ một lượt tìm hiểu mà trong đó không có gì được nhập và không có trang web nào được đọc)",
+  zh: "（未输入任何内容且未读取任何网页的深入查看除外）",
+};
+
+const TURKISH_WITH_THE_EXCEPTION = "(hiçbir şeyin yazılmadığı ve hiçbir web sayfasının okunmadığı bir inceleme, herkese açık yanıt istenen şeyin kendisi olarak yazılmadığı sürece, hariç)";
+
 /** Each language's words for "after a site update": the tab sentence once said them, and no line may say them now. */
 const SITE_UPDATE_CLAUSE: Readonly<Record<string, string>> = {
   ar: "وبعد تحديث الموقع",
@@ -122,6 +165,45 @@ const SITE_UPDATE_CLAUSE: Readonly<Record<string, string>> = {
   zh: "网站更新后"
 };
 
+/** Each language's words for "we send only the question" in that sentence, as the page had them before 24 December 2026. */
+const QUESTION_ALONE: Readonly<Record<string, string>> = {
+  ar: "ولا نرسل سوى السؤال،",
+  bg: "изпращаме само въпроса,",
+  cs: "posíláme pouze otázku,",
+  da: "vi sender kun spørgsmålet",
+  de: "wir senden nur die Frage,",
+  el: "αποστέλλουμε μόνο την ερώτηση,",
+  en: "we send only the question,",
+  es: "enviamos únicamente la pregunta,",
+  et: "saadame ainult küsimuse,",
+  fi: "lähetämme vain kysymyksen,",
+  fr: "nous n’envoyons que la question,",
+  ga: "ní sheolaimid ach an cheist,",
+  he: "אנו שולחים רק את השאלה,",
+  hi: "हम केवल प्रश्न भेजते हैं,",
+  hr: "šaljemo samo pitanje,",
+  hu: "csak a kérdést küldjük el,",
+  id: "kami hanya mengirim pertanyaannya,",
+  it: "inviamo solo la domanda,",
+  ja: "送信するのは質問のみで、",
+  ko: "당사는 질문만 전송하며,",
+  lt: "siunčiame tik klausimą,",
+  lv: "mēs nosūtām tikai jautājumu,",
+  mt: "nibagħtu biss il-mistoqsija,",
+  nl: "wij sturen alleen de vraag,",
+  pl: "wysyłamy wyłącznie pytanie,",
+  pt: "enviamos apenas a pergunta,",
+  ro: "trimitem numai întrebarea,",
+  ru: "мы отправляем только вопрос,",
+  sk: "odosielame iba otázku,",
+  sl: "pošljemo samo vprašanje,",
+  sv: "vi skickar bara frågan,",
+  tr: "yalnızca soruyu göndeririz,",
+  uk: "ми надсилаємо лише запитання,",
+  vi: "chúng tôi chỉ gửi câu hỏi,",
+  zh: "我们只发送问题，"
+};
+
 /** The two purpose labels of the Register, as approved in English. */
 const LABELS = {
   suggestPaths: "Before a debate starts: suggesting what to look into",
@@ -147,6 +229,11 @@ const savedRow = (lines: readonly string[], code: string): string =>
   sectionLine(lines, 2, placeOf(code, 2, (line) => line === SAVED_ROW));
 const nextParagraph = (lines: readonly string[], code: string): string =>
   sectionLine(lines, 2, placeOf(code, 2, (line) => line.startsWith(NEXT_SENTENCE)));
+const allowanceRow = (lines: readonly string[], code: string): string =>
+  sectionLine(lines, 2, placeOf(code, 2, (line) => line.startsWith("| **AI calls and your allowance** |")));
+/** Section 5's paragraph on what is sent, which holds the sentence on the check before a debate starts. */
+const whatIsSent = (lines: readonly string[], code: string): string =>
+  sectionLine(lines, 5, placeOf(code, 5, (line) => line.startsWith("**What is sent.**")));
 const savedRetentionRow = (lines: readonly string[], code: string): string =>
   sectionLine(lines, 7, placeOf(code, 7, (line) => line === SAVED_RETENTION_ROW));
 
@@ -154,7 +241,7 @@ const savedRetentionRow = (lines: readonly string[], code: string): string =>
  * The languages whose paragraph on Next is still its first translation: English, and each translation that
  * apps/ui/legal/translated-from.json does not record as translated from the current English text or from an English
  * text released since launch (the archive keeps each one). A translation brought up to date for a release was written
- * again from the English, so its first two sentences are not pinned here; `legal-documents-locale-complete` holds it
+ * again from the English, so its structure is not checked here; `legal-documents-locale-complete` holds it
  * to the English structure, and the release check (`legal-english-first`) to the current English text.
  */
 const englishNow = createHash("sha256").update(legalText("PRIVACY", "en"), "utf8").digest("hex");
@@ -194,6 +281,52 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(LOCALES).toHaveLength(35);
     expect(Object.keys(FIRST_TWO_SENTENCES).sort()).toEqual(LOCALES.map(({ code }) => code).sort());
     expect(Object.keys(SITE_UPDATE_CLAUSE).sort()).toEqual(LOCALES.map(({ code }) => code).sort());
+  });
+
+  it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: who reads the question before it starts, which calls that makes and what the check reads: the approved words, each once in its place", (code) => {
+    const approved = approvedPlaces(code);
+    const lines = legalLines("PRIVACY", code);
+    const paragraph = nextParagraph(lines, code);
+    expect(paragraph.startsWith(`${approved.firstTwoSentences} `), `${code}: the paragraph on Next opens with the approved sentences`).toBe(true);
+    expect(paragraph.split(`${approved.tenMinutes} `), `${code}: the 10 minutes, once`).toHaveLength(2);
+    expect(cells(savedRow(lines, code))[2], `${code}: who reads a question not started yet`).toBe(approved.whoReads);
+    expect(cells(allowanceRow(lines, code))[1]!.split(approved.callsBeforeADebate), `${code}: the calls before a debate exists, once`).toHaveLength(2);
+    expect(whatIsSent(lines, code).split(approved.whatTheCheckReads), `${code}: what the check before a debate starts reads, once`).toHaveLength(2);
+  });
+
+  it("no page leaves out any more that an AI also reads the question when paths are joined or one of your own is added", () => {
+    const before = [
+      "You, and the AIs that read your question when you press Next and when you ask for the paths",
+      "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe” și când cereți căile",
+      "(when you press Next, when you ask for the paths, and when you have a report written on a public debate)",
+      "(când apăsați „Mai departe”, când cereți căile și când cereți scrierea unui raport despre o dezbatere publică)"
+    ];
+    for (const { code } of LOCALES) for (const words of before) expect(legalText("PRIVACY", code), code).not.toContain(words);
+  });
+
+  it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: a dig with nothing typed and no web page read may go unchecked, in both places that name the check", (code) => {
+    const lines = legalLines("PRIVACY", code);
+    const words = approvedPlaces(code).digMayGoUnchecked;
+    const holding = lines.filter((line) => line.includes(words));
+    expect(legalText("PRIVACY", code).split(words), `${code}: twice on the page`).toHaveLength(3);
+    expect(holding, `${code}: in two paragraphs`).toHaveLength(2);
+    expect(holding[0], `${code}: first where section 5 says what is sent`).toBe(whatIsSent(lines, code));
+  });
+
+  it.each(LOCALES.map(({ code }) => [code]))("%s: nowhere is a dig with nothing typed and no web page read said never to be checked, with or without the exception for an answer written as the thing asked for", (code) => {
+    expect(Object.keys(DIG_NEVER_CHECKED).sort()).toEqual(LOCALES.map((locale) => locale.code).sort());
+    // Without its closing bracket, the old one is also found where the exception followed it; Turkish put the exception inside.
+    for (const words of [DIG_NEVER_CHECKED[code]!.slice(0, -1), ...(code === "tr" ? [TURKISH_WITH_THE_EXCEPTION] : [])]) expect(legalText("PRIVACY", code), code).not.toContain(words);
+  });
+
+  it("no page says any more that the check before a debate starts is sent the question alone", () => {
+    expect(Object.keys(QUESTION_ALONE).sort()).toEqual(LOCALES.map(({ code }) => code).sort());
+    for (const { code } of LOCALES) expect(legalText("PRIVACY", code), code).not.toContain(QUESTION_ALONE[code]!);
+  });
+
+  it("no page says any more that the check before a debate starts is sent only the question and the person's answers", () => {
+    const before = ["we send only the question and your answers", "trimitem numai întrebarea și răspunsurile dumneavoastră"];
+    for (const { code } of LOCALES) for (const words of before) expect(legalText("PRIVACY", code), code).not.toContain(words);
   });
 
   it("leaves out of the first-translation checks only the translations brought up to date from an English text released since launch", () => {

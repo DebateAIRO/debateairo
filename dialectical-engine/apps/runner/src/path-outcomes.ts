@@ -388,27 +388,32 @@ export async function runPathOutcomes(job: PathOutcomesJob): Promise<ReadonlyMap
  * it, for the main answer, whose loop ends FAILED the same way: the stop leaves as it came, as at every other step of the runner.
  * The end game goes through the same store when it has one: read as it is, written only while no stop was kept (an answer written by a
  * copy that has lost the run is never stored).
+ * Repairs of stage 1, Task 30: the stop can also come from a layer over this gateway. A copy that takes a run on reads recorded answers back
+ * in one, which asks the copy whether it may go on before each. `guard` lays the same keeping over such a gateway: always the outermost layer.
  */
 export type PathCopyStore = PathOutcomesJob["store"] & Partial<Pick<PathResultsStore, "readEndGame" | "readNotebook" | "recordEndGame">>;
 export function pathCopyStops<S extends PathCopyStore>(gateway: ProviderGateway, store: S, endsCopy: (error: unknown) => boolean): Readonly<{
   gateway: ProviderGateway;
+  guard: (over: ProviderGateway) => ProviderGateway;
   store: S;
   stopped: () => Readonly<{ error: unknown }> | null;
   throwIfStopped: () => void;
 }> {
   let stop: Readonly<{ error: unknown }> | null = null;
   const { readEndGame, readNotebook, recordEndGame } = store;
-  return Object.freeze({
-    gateway: Object.freeze({
-      call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
-        try {
-          return await gateway.call(request);
-        } catch (error) {
-          if (stop === null && endsCopy(error)) stop = Object.freeze({ error });
-          throw error;
-        }
+  const guard = (over: ProviderGateway): ProviderGateway => Object.freeze({
+    call: async (request: ProviderCallRequest): Promise<ProviderCallResult> => {
+      try {
+        return await over.call(request);
+      } catch (error) {
+        if (stop === null && endsCopy(error)) stop = Object.freeze({ error });
+        throw error;
       }
-    }),
+    }
+  });
+  return Object.freeze({
+    gateway: guard(gateway),
+    guard,
     // Read lazily: a run with no paths never reads or writes through it.
     store: Object.freeze({
       readPathOutcomes: (runId: string) => store.readPathOutcomes(runId),

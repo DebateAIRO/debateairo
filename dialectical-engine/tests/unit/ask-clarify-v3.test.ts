@@ -61,7 +61,7 @@ function gateway(replies: readonly (string | Error)[], sealed?: readonly PromptC
   const packets: PromptPacket[] = [];
   const reports: string[] = [];
   const left = [...replies];
-  const port = createAskClarify({ limits: { perHour: 11, perDay: 22 },
+  const port = createAskClarify({ recordSite: async () => undefined, limits: { perHour: 11, perDay: 22 },
     transportFor: () => async ({ packet }) => {
       packets.push(packet);
       const next = left.shift();
@@ -132,7 +132,7 @@ describe("the version gate", () => {
     const answer = await port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V4_CONTRACT_ID);
     expect(answer).toEqual({ ...QUESTIONS_ONLY, restatement: RESTATEMENT });
-    expect(reports).toEqual([]);
+    expect(reports).toEqual(["api.ask_clarify.answered:AI"]);
   });
 
   it("with version 1 alone on the list: asks with version 1 and reads no sentence, whatever the reply carries", async () => {
@@ -148,7 +148,7 @@ describe("the version gate", () => {
     const answer = await port.read(OWNER, QUESTION, null, { tryRef: null });
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V2_CONTRACT_ID);
     expect(answer).toEqual(QUESTIONS_ONLY);
-    expect(reports).toEqual([]);
+    expect(reports).toEqual(["api.ask_clarify.answered:AI"]);
   });
 
   it("with version 3 on a list stood in: asks with version 3, and the reply says the question back", async () => {
@@ -157,7 +157,7 @@ describe("the version gate", () => {
     expect(readPromptFrame(packets[0]!).contractId).toBe(ASK_CLARIFY_V3_CONTRACT_ID);
     expect(answer).toEqual({ ...QUESTIONS_ONLY, restatement: RESTATEMENT });
     expect(AskClarifyResponseSchema.parse(answer)).toEqual(answer);
-    expect(reports).toEqual([]);
+    expect(reports).toEqual(["api.ask_clarify.answered:AI"]);
   });
 
   it("with versions 2 and 3 both on the list: asks with version 3", async () => {
@@ -252,7 +252,7 @@ describe("a sentence the AI got wrong never fails the call", () => {
     expect(answer).toEqual(QUESTIONS_ONLY);
     expect(AskClarifyResponseSchema.safeParse(answer).success).toBe(true);
     expect(packets).toHaveLength(1);
-    expect(reports).toEqual(["api.ask_clarify.restatement_none:RESTATEMENT_UNUSABLE"]);
+    expect(reports).toEqual(["api.ask_clarify.restatement_none:RESTATEMENT_UNUSABLE", "api.ask_clarify.answered:AI"]);
   });
 
   it("the sentence goes with the reading that is kept: after a re-ask for the purpose question, the second reply's", async () => {

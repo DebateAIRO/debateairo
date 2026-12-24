@@ -242,18 +242,24 @@ describe("publication check record repository", () => {
 
   it.each(records)("persists $outcome ($ground, rules $rules) exactly once as debateai_runtime", async (record) => {
     const { PostgresPublicationCheckRecordRepository } = await import("../../packages/db/src/index.js");
+    // The caller's clock may be anywhere: the row's moment is the database's own (repair 22).
     const row = {
       run_id: runId, attempted_at: new Date("2027-01-02T03:04:05.678Z"),
       policy_version: "publication.content-check.v1@fedcba9876543210", ...record
     };
+    const databaseNow = async () => (await database.pool.query<{ at: Date }>("SELECT clock_timestamp() AS at")).rows[0]!.at;
+    const before = await databaseNow();
     await asRuntime(async (client) => {
       await new PostgresPublicationCheckRecordRepository(client).record(row);
     });
-    const persisted = await database.pool.query(`
+    const after = await databaseNow();
+    const persisted = await database.pool.query<{ attempted_at: Date }>(`
       SELECT * FROM serve.publication_check_record
-      WHERE run_id=$1 AND attempted_at=$2 AND outcome=$3 AND rules=$4::smallint[] AND ground IS NOT DISTINCT FROM $5 AND judge_call_count=$6
-    `, [runId, row.attempted_at, row.outcome, row.rules, row.ground, row.judge_call_count]);
-    expect(persisted.rows).toEqual([row]);
+      WHERE run_id=$1 AND policy_version=$2 AND outcome=$3 AND rules=$4::smallint[] AND ground IS NOT DISTINCT FROM $5 AND judge_call_count=$6
+    `, [runId, row.policy_version, row.outcome, row.rules, row.ground, row.judge_call_count]);
+    expect(persisted.rows).toEqual([{ ...row, attempted_at: expect.any(Date) as unknown }]);
+    expect(persisted.rows[0]!.attempted_at.getTime()).toBeGreaterThanOrEqual(before.getTime());
+    expect(persisted.rows[0]!.attempted_at.getTime()).toBeLessThanOrEqual(after.getTime());
   });
 });
 

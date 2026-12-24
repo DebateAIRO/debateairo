@@ -346,7 +346,11 @@ describe("Next", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(START_PAGE_WAITS.giveUpMs); });
     expect(last("check").signal!.aborted).toBe(true);
     expect(calls("check")).toHaveLength(2);
-    expect(calls("clarify")).toHaveLength(2);
+    // Asked before and after the sign-in, and only listened for since then (stage 1 repairs, Task 4b).
+    const listens = calls("clarify").map((call) => (call.input as { join_only?: boolean }).join_only === true);
+    expect(listens.slice(0, 2)).toEqual([false, false]);
+    expect(listens.length).toBeGreaterThan(2);
+    expect(listens.slice(2).every(Boolean)).toBe(true);
   });
 });
 

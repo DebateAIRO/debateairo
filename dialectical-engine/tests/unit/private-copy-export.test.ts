@@ -45,7 +45,7 @@ function harness(held: unknown = HELD, wayOut: unknown = { ends: [], reopens: []
     readRun: vi.fn(async (_owner: string, id: string) => ({ run_ref: id, question_line: `Q:${id}`, state: "SETTLED", terminal_reason: null, hold_until: null })),
     readRunAnswer: vi.fn(async () => null),
     readAnswer: vi.fn(), readInspection: vi.fn(), readLedgerDigest: vi.fn(), readStory: vi.fn(), readDisclosure: vi.fn(), readNode: vi.fn(),
-    resolveRunRef: vi.fn(async (id: string) => id),
+    readExportableVersions: async () => new Set<string>(), resolveRunRef: vi.fn(async (id: string) => id),
   };
   const decrypt = {
     openPublicFlag: vi.fn(async () => { throw new Error("none"); }), openUserField: vi.fn(async (_user: string, field: string) => `PLAIN:${field}`),

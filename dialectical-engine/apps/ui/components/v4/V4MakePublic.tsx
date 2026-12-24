@@ -26,10 +26,10 @@ import { Facts, Note, State, Tile } from "@/components/ui/kit";
 import publicEnglish from "@/messages/en/public.json";
 
 /*
- * "Make public" on the owner's own debate page, beside the quiet "Private" mark in the head: the place the "Public" mark takes once the
+ * "Make public" on the owner's own debate page, beside the quiet "Private" mark under the answer: the place the "Public" mark takes once the
  * debate is public. The server says where it is offered (the visibility read's `may_publish`: the owner's own finished private debate that
  * is not a dig and did not run on Free); the page guesses nothing. The press is the publish route as it is (lib/publication/publishDebate.ts,
- * shared with the older debate page), and everything after it happens in one dialog over the page, so the head never grows: first the
+ * shared with the older debate page), and everything after it happens in one dialog over the page, so the page never grows: first the
  * warning (Cancel holds focus, Escape closes it, nothing is sent before its own "Make public"), then the security check, then the press.
  *
  * The site keeps the press and finishes it by itself (migration 0296): the dialog closes, and the mark says where it stands, whenever the

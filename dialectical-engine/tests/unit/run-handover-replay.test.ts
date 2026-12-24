@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { buildFramedPrompt, type ContentClassification, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  RUN_HANDOVER_IMPOSSIBLE, createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt, type ReplayBook
+  RUN_HANDOVER_IMPOSSIBLE, checkedSitesOf, createReplayBook, endGameOfAnotherSeal, recordedCalls, replayingGateway, standsOnlyForItsBytes,
+  type RecordedAttempt, type ReplayBook
 } from "../../apps/runner/src/run-replay.js";
 
 const OLD = "contract:old-release";
@@ -103,6 +104,136 @@ describe("one step never mixes two wordings", () => {
     const empty = book();
     empty.openStep(members, NEW);
     expect(empty.pending).toBe(0);
+  });
+});
+
+// Repairs of stage 1, Task 16: a name that only says where an answer stands ("path 1, round 2") never lets it stand for other material.
+describe("an answer named by its place never stands for other material", () => {
+  it.each(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PANEL:path:b1:r2:a", "VERDICT:investigate:1"])(
+    "%s: another seal and other bytes, asked again; the same bytes, handed back under any seal", (site) => {
+      const other = book(answered(site, "a", "old-points", OLD, "1"));
+      expect(ask(other, site, "a", "new-points")).toBeNull();
+      expect([other.pending, other.stood]).toEqual([1, 0]);
+      for (const seal of [OLD, NEW]) {
+        expect(ask(book(answered(site, "a", "same-points", seal, "1")), site, "a", "same-points")).toMatchObject({ stood: false, accepted: { ledgerEntryRef: "ledger-1" } });
+      }
+    });
+
+  it("only those three families: a name that says what it reads, or a single grade, keeps the hand-over rule", () => {
+    for (const site of ["PATH_OUTCOME:CHECKER:2:1:BACKUP", "PANEL:path:b1:r1:a:part2"]) expect(standsOnlyForItsBytes(site)).toBe(true);
+    for (const site of ["JUDGE", "JUDGE:review:n1", "PANEL:JUDGE:root:2:a", "VERDICT:judge", "COMPOSER:SYNTHESIZER:INITIAL:1", "WEB:plan"]) {
+      expect(standsOnlyForItsBytes(site)).toBe(false);
+      expect(ask(book(answered(site, "a", "old", OLD, "1")), site, "a", "new")?.stood).toBe(true);
+    }
+  });
+
+  const END_GAME = [["COMPOSER:SYNTHESIZER:INITIAL:1", "end-game.write.v1"], ["POST_COMPOSE_R9:EVALUATOR:1", "end-game.check.v1"],
+    ["COMPOSER:SYNTHESIZER:RETRY:2", "end-game.repair.v1"], ["ENDGAME:ATTACK:1", "end-game.attack.v1"], ["ANSWER_UPDATE:ANSWER:1", "end-game.write.after-dig.v2"]] as const;
+  const under = (site: string, contractId: string | null, seal: string | null, id = "1"): RecordedAttempt => {
+    const { contractHash: _seal, ...rest } = answered(site, "a", "same", OLD, id);
+    return { ...rest, contractId, ...(seal === null ? {} : { contractHash: seal }) };
+  };
+
+  it("an end game's writing, check, repair and attack of another seal are asked again; an ordinary answer's still stands", () => {
+    for (const [site, contractId] of END_GAME) {
+      // Other words, the same words, and a record that names no seal: none of them is handed back.
+      for (const seal of [OLD, null]) for (const words of ["other", "same"]) {
+        const older = book(under(site, contractId, seal));
+        expect([site, seal, words, older.holds({ callSiteKey: site, providerRef: "a", fingerprint: words, contractHash: NEW }), ask(older, site, "a", words)])
+          .toEqual([site, seal, words, false, null]);
+      }
+      // Nor is one handed to a request that names no seal, even when neither does.
+      for (const seal of [NEW, null]) expect(book(under(site, contractId, seal)).take({ callSiteKey: site, providerRef: "a", fingerprint: "same" })).toBeNull();
+      // Under one seal nothing changes: the same words are handed back, others are asked.
+      expect(ask(book(under(site, contractId, NEW)), site, "a", "same")?.accepted.ledgerEntryRef).toBe("ledger-1");
+      expect(ask(book(under(site, contractId, NEW)), site, "a", "other")).toBeNull();
+      // An ordinary answer's, and one whose instruction is not known, keep the hand-over rule.
+      for (const ordinary of ["report.answer.v6", null]) {
+        expect(ask(book(under(site, ordinary, OLD)), site, "a", "other")?.stood).toBe(true);
+        expect(ask(book(under(site, ordinary, OLD)), site, "a", "same")?.stood).toBe(false);
+      }
+    }
+    // It is passed over, never in the way: an ordinary answer beside it still stands, and this seal's own is still found.
+    const [site, contractId] = END_GAME[0];
+    expect(ask(book(under(site, "report.answer.v6", OLD, "ordinary"), under(site, contractId, OLD, "end-game")), site, "a", "other")?.accepted.ledgerEntryRef).toBe("ledger-ordinary");
+    expect(ask(book(under(site, contractId, OLD, "old"), under(site, contractId, NEW, "new")), site, "a", "same")?.accepted.ledgerEntryRef).toBe("ledger-new");
+  });
+
+  it("another seal: the two seals differ, or one of them is missing; only of an end game's instruction", () => {
+    expect(endGameOfAnotherSeal("end-game.write.v1", OLD, NEW)).toBe(true);
+    expect(endGameOfAnotherSeal("end-game.write.v1", NEW, NEW)).toBe(false);
+    for (const [recorded, asked] of [[null, NEW], [undefined, NEW], [NEW, undefined], [null, undefined], [undefined, undefined]] as const) {
+      expect(endGameOfAnotherSeal("end-game.write.v1", recorded, asked)).toBe(true);
+    }
+    for (const contractId of ["report.answer.v6", "not-end-game.v1", null, undefined]) expect(endGameOfAnotherSeal(contractId, OLD, NEW)).toBe(false);
+  });
+
+  it("a path's old check, its backup's too, never passes a draft written anew; nor does the ordinary main answer's", () => {
+    for (const ending of ["", ":BACKUP"]) {
+      expect(checkedSitesOf(`PATH_OUTCOME:CHECKER:3:2${ending}`)).toEqual(["PATH_OUTCOME:WRITER:3:2"]);
+      expect(checkedSitesOf(`POST_COMPOSE_R9:EVALUATOR:2${ending}`)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:2", "COMPOSER:SYNTHESIZER:RETRY:2"]);
+    }
+    expect(checkedSitesOf("PATH_REWRITE:CHECKER:2")).toEqual(["PATH_REWRITE:WRITER:2"]);
+    expect(checkedSitesOf("POST_COMPOSE_R9:EVALUATOR")).toEqual([]);
+    for (const [check, writer] of [["PATH_OUTCOME:CHECKER:1:1", "PATH_OUTCOME:WRITER:1:1"], ["PATH_OUTCOME:CHECKER:1:1:BACKUP", "PATH_OUTCOME:WRITER:1:1"]] as const) {
+      const record = book(answered(check, "b", "old-draft", OLD, "check"));
+      record.askedAnew!(writer, "a");
+      expect(ask(record, check, "b", "new-draft")).toBeNull();
+    }
+    for (const [check, writer] of [["POST_COMPOSE_R9:EVALUATOR:1", "COMPOSER:SYNTHESIZER:INITIAL:1"], ["POST_COMPOSE_R9:EVALUATOR:3:BACKUP", "COMPOSER:SYNTHESIZER:RETRY:3"]] as const) {
+      // The draft handed back: its check stands with it. Written anew, or at another round alone: judged by that round's own writing.
+      expect(ask(book(answered(check, "b", "old-draft", OLD, "check")), check, "b", "new-words")?.stood).toBe(true);
+      const elsewhere = book(answered(check, "b", "old-draft", OLD, "check"));
+      elsewhere.askedAnew!("COMPOSER:SYNTHESIZER:RETRY:2", "a");
+      expect(ask(elsewhere, check, "b", "new-words")?.stood).toBe(true);
+      const anew = book(answered(check, "b", "old-draft", OLD, "check"));
+      anew.askedAnew!(writer, "a");
+      expect(ask(anew, check, "b", "new-words")).toBeNull();
+    }
+  });
+
+  it("the names are compared without their seat ending", () => {
+    const record = book(answered("PATH_REWRITE:CHECKER:1:seat:main", "b", "old-draft", OLD, "check"));
+    record.askedAnew!("PATH_REWRITE:WRITER:1:seat:runnerUp", "a");
+    expect(ask(record, "PATH_REWRITE:CHECKER:1:seat:main", "b", "new-draft")).toBeNull();
+  });
+
+  it("a single grade does not stand once its point's place was asked anew; it stands when the point was handed back", () => {
+    const [PLACE, GRADER] = ["JUDGE:attack:root0:r1:p0", "preview:glm"];
+    const grade = `PANEL:${PLACE}:${GRADER}`;
+    const record = (at = "") => book(answered(PLACE, "a", "old-point", OLD, "point"), answered(`${grade}${at}`, GRADER, "old-grade", OLD, "grade"));
+    const back = record();
+    expect(ask(back, PLACE, "a", "new-words")?.stood).toBe(true);
+    expect(ask(back, grade, GRADER, "new-words")?.stood).toBe(true);
+    for (const at of ["", ":seat:main"]) {
+      const anew = record(at);
+      anew.askedAnew!(`${PLACE}:seat:runnerUp`, "a");
+      expect(ask(anew, `${grade}${at}`, GRADER, "new-words")).toBeNull();
+    }
+    // Another place asked anew, the first root's own name ("JUDGE") among them, says nothing about this one.
+    const other = record();
+    for (const place of ["JUDGE", "JUDGE:attack:root0:r1", "JUDGE:attack:root0:r1:p1", "JUDGE:review:n1"]) other.askedAnew!(place, "a");
+    expect(ask(other, grade, GRADER, "new-words")?.stood).toBe(true);
+    // The same words are the same grade, whoever wrote the point.
+    const same = record();
+    same.askedAnew!(PLACE, "a");
+    expect(ask(same, grade, GRADER, "old-grade")?.stood).toBe(false);
+  });
+
+  it("the first position's grades, asked at PANEL:root, do not stand once the position (JUDGE) was asked anew; they stand when it was handed back", () => {
+    const [PLACE, GRADER] = ["JUDGE", "preview:glm"];
+    const grade = `PANEL:root:${GRADER}`;
+    const record = () => book(answered(PLACE, "a", "old-point", OLD, "point"), answered(grade, GRADER, "old-grade", OLD, "grade"));
+    const back = record();
+    expect(ask(back, PLACE, "a", "new-words")?.stood).toBe(true);
+    expect(ask(back, grade, GRADER, "new-words")?.stood).toBe(true);
+    const anew = record();
+    anew.askedAnew!(`${PLACE}:seat:main`, "a");
+    expect(ask(anew, grade, GRADER, "new-words")).toBeNull();
+    // Another position asked anew says nothing about the first one's grades.
+    const other = record();
+    other.askedAnew!("JUDGE:root:secondary", "a");
+    expect(ask(other, grade, GRADER, "new-words")?.stood).toBe(true);
   });
 });
 

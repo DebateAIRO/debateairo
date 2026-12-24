@@ -89,12 +89,13 @@ const MINE = Object.freeze({
   settingsClass: Object.freeze({ planTier: "free" as const, compositionBudgetTier: "low" as const, makerCount: 2, depth: 1 })
 });
 
-async function readRoute(askRoom?: AskRoomReader, url = ROOM_URL) {
+async function readRoute(askRoom?: AskRoomReader, url = ROOM_URL, clarifyGoOnMs?: number) {
   const api = buildApi({
     application: fixtureApplication(),
     sessions: testSessionApplication([OWNER]),
     allowedOrigin: TEST_APP_ORIGIN,
-    ...(askRoom === undefined ? {} : { askRoom })
+    ...(askRoom === undefined ? {} : { askRoom }),
+    ...(clarifyGoOnMs === undefined ? {} : { askClarify: { goOnMs: clarifyGoOnMs, read: async () => ({ source: "NONE" as const }) } })
   });
   try {
     return await api.inject({ method: "GET", url, headers: testSessionHeaders(OWNER) });
@@ -151,6 +152,16 @@ describe("B7a GET /v1/asks/room on the wire", () => {
     const response = await readRoute();
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: null });
+  });
+
+  it("tells the page after how long the person may go on without the clarifying questions, only when the server's setting is not the 15 seconds the page knows", async () => {
+    const today = { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: null };
+    expect((await readRoute(undefined, ROOM_URL, 15_000)).json()).toEqual(today);
+    const set = await readRoute(undefined, ROOM_URL, 12_000);
+    expect(AskRoomResponseSchema.parse(set.json())).toEqual({ ...today, clarify_go_on_ms: 12_000 });
+    // A team member's read carries it too.
+    expect(AskRoomResponseSchema.safeParse({ ...today, funding: { kind: "INTERNAL", expires_at: MONTH_RESET.toISOString() }, clarify_go_on_ms: 12_000 }).success).toBe(true);
+    expect(AskRoomResponseSchema.safeParse({ ...today, clarify_go_on_ms: 0 }).success).toBe(false);
   });
 
   it("never carries a figure: no estimate, no spend, no limit, no count", async () => {

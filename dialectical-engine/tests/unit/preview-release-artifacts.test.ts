@@ -1159,6 +1159,37 @@ describe('native-plan: publish kit v2 (plan -> owner review -> publish -> verify
     expect(existsSync(out)).toBe(false);
   });
 
+  /** The clarifying call's two waits (stage 1 repairs, 2026-12-24), with their kind, as the operator would type them. */
+  const CLARIFY = JSON.parse(JSON.stringify(registerModule.askClarifyPolicyStartValues()));
+
+  it('plan --ask-clarify-policy: the plan names askClarifyPolicy, publish carries it on, and none is the default; the operator takes it on plan and publish only', async () => {
+    const t = await staged();
+    const out = join(t.s.art, 'native-plan-clarify.json');
+    const plan = read(await run(t.nativePlan('plan', ['--ask-clarify-policy', JSON.stringify(CLARIFY)]).with(-1, out), t.s.layout));
+    expect(plan).toEqual({ ...t.plan, askClarifyPolicy: CLARIFY });
+    expect(operator.validateNativePlan(plan)).toEqual(plan);
+    const proposal = t.writeProposal(t.proposalOf());
+    const publish = read(await run(t.nativePlan('publish', ['--proposal', proposal.path, '--approved-delta-sha256', t.snapshot.deltaSha256], out), t.s.layout, deps));
+    expect(publish.askClarifyPolicy).toEqual(CLARIFY);
+    expect(operator.validateNativePlan(publish)).toEqual(publish);
+    expect(Object.hasOwn(t.plan, 'askClarifyPolicy')).toBe(false);
+    for (const operation of ['verify', 'apply-and-plan']) expect(() => operator.validateNativePlan({ ...plan, operation })).toThrow('PREVIEW_NATIVE_PLAN_REFUSED');
+    for (const bad of [null, [CLARIFY], 'off', 120_000]) expect(() => operator.validateNativePlan({ ...t.plan, askClarifyPolicy: bad })).toThrow('PREVIEW_NATIVE_PLAN_REFUSED');
+  });
+
+  it.each([
+    ['the word off', 'plan', ['--ask-clarify-policy', 'off']],
+    ['a JSON array', 'plan', ['--ask-clarify-policy', '[1]']],
+    ['JSON null', 'plan', ['--ask-clarify-policy', 'null']],
+    ['the option on verify', 'verify', ['--ask-clarify-policy', '{}']],
+    ['the option on apply-and-plan', 'apply-and-plan', ['--ask-clarify-policy', '{}']]
+  ])('refuses --ask-clarify-policy with %s and writes nothing', async (_name, operation, extra) => {
+    const t = await staged();
+    const out = join(t.s.art, 'native-plan-refused.json');
+    await expect(run(t.nativePlan(operation, extra).with(-1, out), t.s.layout)).rejects.toMatchObject({ code: 'ARGUMENTS_REFUSED', fields: ['--ask-clarify-policy'] });
+    expect(existsSync(out)).toBe(false);
+  });
+
   /** Length guidance (LG-C): the owners' start values, with their kind, as the operator would type them. */
   const LENGTH = JSON.parse(JSON.stringify(registerModule.lengthGuidancePolicyStartValues()));
 

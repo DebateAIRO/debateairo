@@ -24,7 +24,7 @@ import { closingRandomBytes } from "./investigation-close.js";
 import { dossierFieldsWith, dossierRefsOf, investigationReportGuard, type Dossier, type DossierInput } from "./investigation-dossier.js";
 import { examplePageIdsOf, exampleSourcesOf, notebookOf, withExamplesNotRead, type PageLinks } from "./notebook.js";
 import { PATHS_MAIN_ANSWER_SUBJECT, pathsDossierInput, refToNodeOf, type PathsDossierPath, type PathsMainAnswerInput } from "./paths-main-answer.js";
-import type { ReplayBook } from "./run-replay.js";
+import { END_GAME_CONTRACT, endGameOfAnotherSeal, type ReplayBook } from "./run-replay.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import { webDigPackBytes, webPackShown, type DebateWebPacks, type WebPack, type WebPackPage } from "./web-packs.js";
 
@@ -78,14 +78,14 @@ export function endGameKeysOfTurn(turn: number): readonly string[] {
 /** Who an earlier copy's record holds an end game's answer of, still to be handed back, at the keys `matches` accepts. */
 export type AnsweredBy = (matches: (callSiteKey: string) => boolean) => readonly string[];
 
-/** The ids of an end game's own contracts begin so; no other step's does (packages/story end-game-prompts.ts). */
-const END_GAME_CONTRACT = /^end-game\./u;
 /**
  * The end game's own calls on record. An ordinary main answer of the same debate (its other fallbacks) was asked at the same keys, its second
- * round at the repair's: the contract each recorded prompt names tells them apart, so an ordinary round is never read as a repair.
+ * round at the repair's: the contract each recorded prompt names tells them apart, so an ordinary round is never read as a repair. One asked
+ * under another seal than `contractHash`, this copy's, is left out: it is never handed back, so it steers nothing.
  */
-export function endGameAnsweredBy(book: Pick<ReplayBook, "answeredBy">): AnsweredBy {
-  return (matches) => book.answeredBy((callSiteKey, contractId) => contractId !== null && END_GAME_CONTRACT.test(contractId) && matches(callSiteKey));
+export function endGameAnsweredBy(book: Pick<ReplayBook, "answeredBy">, contractHash: string = engineContractHash()): AnsweredBy {
+  return (matches) => book.answeredBy((callSiteKey, contractId, recordedHash) => contractId !== null && END_GAME_CONTRACT.test(contractId)
+    && !endGameOfAnotherSeal(contractId, recordedHash, contractHash) && matches(callSiteKey));
 }
 /** Whether an ordinary main answer's call is on record, answered and not read back yet. */
 export const ordinaryAnswerOnRecord = (book: Pick<ReplayBook, "answeredBy">): boolean =>

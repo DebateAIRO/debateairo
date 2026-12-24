@@ -148,10 +148,10 @@ describe("who checks a step done after a one-company run ended", () => {
   it("a later try: who already answered a check of the step comes first, an AI gone again too, asked for nothing but its record", async () => {
     const made = runner({ up: ["alpha"] });
     const seats = await seatsOf(made);
-    const book = (...refs: readonly string[]) => ({ answeredBy: (matches: (key: string, contract: string | null) => boolean) =>
-      matches("INVESTIGATION_REPORT:ANSWER_CHECK:1", null) && matches("PATH_REWRITE:CHECKER:2:BACKUP", null) && matches("PATH_CLIMB:CHECKER:1", null)
-        && matches("ANSWER_UPDATE:ANSWER_CHECK:1", null) && matches("INVESTIGATION_REPORT:STORY_CHECK:1", null)
-        && !matches("PATH_REWRITE:WRITER:1", null) && !matches("INVESTIGATION_REPORT:ANSWER:1", null) ? refs : [] });
+    const book = (...refs: readonly string[]) => ({ answeredBy: (matches: (key: string, contract: string | null, contractHash: string | null) => boolean) =>
+      matches("INVESTIGATION_REPORT:ANSWER_CHECK:1", null, null) && matches("PATH_REWRITE:CHECKER:2:BACKUP", null, null) && matches("PATH_CLIMB:CHECKER:1", null, null)
+        && matches("ANSWER_UPDATE:ANSWER_CHECK:1", null, null) && matches("INVESTIGATION_REPORT:STORY_CHECK:1", null, null)
+        && !matches("PATH_REWRITE:WRITER:1", null, null) && !matches("INVESTIGATION_REPORT:ANSWER:1", null, null) ? refs : [] });
     expect(refsOf(seats.resumedFrom(book()))).toEqual(["alpha", "own-checker"]);
     expect(refsOf(seats.resumedFrom(book("own-checker")))).toEqual(["own-checker", "alpha"]);
     const gone = seats.resumedFrom(book("beta"));

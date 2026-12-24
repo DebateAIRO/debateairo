@@ -2,6 +2,7 @@
 
 This is the owner's runbook for the test server (the "preview kit" in this folder). It starts with the preparation
 for the upload and ends with every lock closed again. Read part 0 and the order rules first. Then do the parts in order.
+Before an upload, read "Before the first upload with results" in the release guide (`deploy/preview-release/v1/README.md`).
 
 ## 0. What this is
 
@@ -39,8 +40,8 @@ setting stops that service, and the journal names the setting with a short code.
   editing the service file itself.
 - *The release guide* is `deploy/preview-release/v1/README.md`.
 - *The upload folder* is the folder on your Mac at exactly the commit you upload (REV), made in the preparation (1.8).
-- *M1, M2, M8* are mails to the buyer: M1 is the confirmation (with the Terms the account accepted, as a file, when they
-  are the launch texts: 7.8), M2 the receipt, M8 the mail that confirms a withdrawal's refund. *O2_REFUND_DUE*, *O2*,
+- *M1, M2, M8* are mails to the buyer: M1 is the confirmation (with the Terms the account accepted, as a file, when the
+  archive holds that very text: 7.8), M2 the receipt, M8 the mail that confirms a withdrawal's refund. *O2_REFUND_DUE*, *O2*,
   *O2_WITHDRAWAL* and *O3* are mails to you. The site sends each refund to NETOPIA by itself; O2_REFUND_DUE comes only
   when it could not reach NETOPIA for about 15 hours, and asks you to make that refund in NETOPIA's admin. O2 is a
   refund that NETOPIA refused or whose outcome stayed unknown; O2_WITHDRAWAL is a withdrawal whose refund you must
@@ -1072,6 +1073,8 @@ notice and its time to object, when owed) is done before the upload day. Databas
 
 ## 2. The upload day, with every lock closed
 
+First read the release guide's "Before the first upload with results": what comes first for the new answers, the owner's written yes too.
+
 Upload with the release guide's "Drained upload on the template layout". SB1, the staging and the practice (SB2) ran
 in the preparation (1.8). Then come the gates, SB3 and SB4, DR1 and the steps after it, your yes, the downtime (DR2 to
 DR6), and the checks after it. Do not restate or change the recipe. Every lock stays closed during it: add no
@@ -1415,6 +1418,8 @@ the commit with its release key), it names:
   two, if POTS said `no` and you chose two);
 - the UNFINISHED count, for example "UNFINISHED: 37";
 - your numbers, when `NEWNUM` is not empty (step 5);
+- when SB3's `ENDGAME` is `on`: that results come on with this upload, and that they go up without a trial with real
+  AIs before it;
 - on the upload that brings the OpenAI gate: whether Luna comes through OpenAI (its probe passed, 1.8b) or the upload
   goes on without Luna (OPENAI_OFF ran: "If OpenAI's probe fails"), and the notice to OpenAI as a new recipient, as the
   release guide's OpenAI section says.
@@ -2758,7 +2763,7 @@ Then, by hand:
    screens are off. That is expected. Your ordinary passkey (step 4) is separate, and it works. Part 8 waits for
    5.7: once the site is open to everyone, Hide now is the only way you can take a published debate down yourself.
 6. Open `/sign-up` and see the Turnstile check pass.
-7. Start one team question and check it is not cut at 55 seconds.
+7. Start one team question and check it is not cut at 70 seconds.
 
 ### 5.5 The way back (close the name; it stays prepared)
 
@@ -3648,7 +3653,8 @@ exit 0
 ```
 
 Expect the diff (one `< basic_auth {` line and the window's lines), the two handler lines, and a line that says nothing
-is linked from `/terms/versions` (its one entry, version 1.0, is `/terms` itself). Then three information lines:
+is linked from `/terms/versions` (its one entry, version 1.0, is `/terms` itself). That is right, although the earlier texts
+numbered 1.0 are no longer kept (the release guide's "Changed texts that stay version 1.0"). Then three information lines:
 NETOPIA's logo `1 time(s) for the light theme, 1 for the dark`; the test-mode note `1` or more `time(s)` while payments
 are on NETOPIA's sandbox (0 once real payments are on, 7.6); what is open now. Then `REVIEW_OPEN_DONE`. A 0 for either
 logo, or for the note while payments are on the sandbox: ask before 5.8b. A `LOOK:` line changes nothing: read it, and
@@ -3671,7 +3677,8 @@ on mobile data.
 1. Open https://dezbatere.ro. You must see no password box: not while the page loads, not while you scroll, and not
    in the next minute.
 2. Open every page link in the footer, and the Privacy Policy's versions page (`/privacy/versions`) with its one entry,
-   version 1.0 (its Read link; no earlier version exists yet, and the page says so). Each opens with no password box,
+   version 1.0 (its Read link; the page says that no earlier version has been published, although an earlier text, also
+   numbered 1.0, was online: the release guide's "Changed texts that stay version 1.0"). Each opens with no password box,
    except Settings (Setări), which shows the password box as Log in does. The phone and
    e-mail links open your phone and mail apps; the NETOPIA, ANPC and DB-IP links open those sites. **Report a problem**
    (Raportați o problemă) is no page: it opens your mail program with a draft to the company's address, as does the
@@ -5328,9 +5335,44 @@ an older release's file, not even "to be ready": absent is already off. Each upl
 from the old one's, byte for byte, so once a release's files hold the lines every later release carries them. Never
 change one during an upload.
 
-**Before it goes on.** The release being served must carry private copies and the Terms and the Privacy Policy that
-describe them. No key, no secret and no database step is needed beyond that release's own. No step of this document
-turns the switches on yet: ask.
+**Before it goes on.** The owner decided on 24 December 2026 that it goes on at the next upload. The release being served must
+carry private copies and the Terms and the Privacy Policy that describe them, and the owner has read the Romanian lines of
+the box, the copy's page and its emails. No key, no secret and no database step is needed beyond that release's own.
+
+**Switching it on.** After the upload is finished and checked, never during one: the release guide's SB14 wrote the old
+release's receipt (on the drained way, the checks after DR6 are done). In a root shell, `. /root/preview-archive/main-site/names.sh`
+names the three files (`$RF`, `$A`, `$UF`) and the three programs (`$RUN`, `$API`, `$WEB`). For each file: keep a copy
+beside it, then add one line at its end, the setting's name, an equals sign and `true`. Then the SAME check above, and
+only when it prints no `BAD` line, the restart:
+
+1. **The runner's file, then the runner.** Its restart must cut no AI call: the gate charges a cut call all the same,
+   counts it and mails the owner, and five in a row, with no answer handed over in between, halt that gate. So choose a
+   moment when no debate is running or queued. This line only reads, and prints one line for each piece of open work,
+   the debate's id and `paused` or `running or queued`:
+   `psqlq "SELECT w.run_id, CASE WHEN identity.run_work_is_parked(w.run_id, w.state, w.claim_deadline) THEN 'paused' ELSE 'running or queued' END FROM core.work_item AS w WHERE w.state IN ('READY','CLAIMED') ORDER BY 2, 1"`.
+   Nothing printed, or only `paused` lines: go on. And no gate has a call in flight: `gs "$GD" "$PD" | jq .in_flight`
+   prints 0, and the same for `"$GAN" "$PAN"`, `"$GPX" "$PPX"`, and for `"$GNG" "$PNG"` and `"$GOA" "$POA"` where that
+   gate is installed. If that moment does not come, ask. Then `systemctl restart "$RUN"`, and look for
+   `PREVIEW_RUNNER_STARTED` in `journalctl -u "$RUN" -n 30 -o cat`.
+2. **The API's file, then the API:** `apiup`. It waits for the API and for the website behind it, and says what failed.
+3. **The website's file, then the website:** `webup`.
+
+If a program does not start, put its file's copy back and start it again; then ask. Nobody has tried these steps on the
+server yet. Then open a public debate signed in on a paid plan: under a dig the box "Keep this dig private" stands, not ticked.
+
+**Switching it off.** Off: the website first, then the API, then the runner, each line to `false` or out, with the same
+checks and restarts.
+
+**What people meet.** On a paid plan, and in the team, the box stands on a public page's dig, and on the author's map of
+their published debate while it holds no private dig. A dig with the box ticked uses the person's own quota, never changes
+the public page, and stands on their one private copy of that debate. On the Free plan the box is not shown. The copy stands
+still. Not built yet: nobody is told when the public debate changes, and a copy cannot be brought up to date or made
+public. When a paid plan ends, the copies stay and can be read.
+
+**Going back.** Before a way back to a release from before private copies, switch it off as above and take the three lines out,
+not to `false`: such a release refuses the name itself. Any other way back leaves them as they are. While
+a release whose files do not hold the lines serves, nobody can open their private copy; the copies are kept. First look for
+private digs that going back would end (the release guide's "The way back, side by side", step 3).
 
 
 ---
@@ -6649,8 +6691,9 @@ total on the checkout before you press **Abonați-vă și plătiți**. On NETOPI
 Secure.
 
 Expect: back on the site the plan is active; M1; NETOPIA's own e-mail; then M2 with SmartBill's PDF. M1 carries the
-Terms as a file only for an account that accepted the launch Terms (version 1.0): every account made after this upload.
-For an account made before it (yours, and the team's), M1 says where the current Terms are online and carries no file,
+Terms as a file only for an account that accepted the very text of the Terms that is online now: every account made after
+this upload, until an upload changes that text, also when it stays version 1.0 (the release guide's "Changed texts that stay
+version 1.0"). For an account made before it (yours, and the team's), M1 says where the current Terms are online and carries no file,
 and the API's journal shows `billing.mail.attachment_missing` with `MAIL_TERMS_NOT_ARCHIVED`: that is expected, not a
 fault. Every team account on this server was made before this upload, and this document adds none to the team (7.2), so
 this first real payment's M1 comes without the file. That is expected too.
