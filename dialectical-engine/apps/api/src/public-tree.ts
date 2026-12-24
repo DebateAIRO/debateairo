@@ -16,7 +16,7 @@ import {
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
-import { isFromShown, isOnOwnPage, locatorSourcesOf } from "@debateai/serve";
+import { isFromShown, isOnOwnPage, locatorSourcesOf, saysNothing } from "@debateai/serve";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
 import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
@@ -1425,9 +1425,10 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
     const stillOwed = new Set(owedNow.map((owed) => owed.source_id));
     for (const id of [...memory.allowed.keys(), ...memory.plain]) if (!stillOwed.has(id)) forget(id);
   }
-  // 0250: a dig with nothing new to check goes public with no check, and so does what it changed above itself. Unread: all are checked.
-  const nothingNew = deps.digChecks === undefined || owedRows.length === 0 ? new Set<string>()
-    : await deps.digChecks.readNothingNew(owedRows.map((owed) => owed.dig_run_id)).catch(() => new Set<string>());
+  // 0250: a dig with nothing new to check goes public with no check, and so does what it changed above itself. Unread (null): all are checked.
+  const nothingNewRead = deps.digChecks === undefined || owedRows.length === 0 ? new Set<string>()
+    : await deps.digChecks.readNothingNew(owedRows.map((owed) => owed.dig_run_id)).catch(() => null);
+  const nothingNew: ReadonlySet<string> = nothingNewRead ?? new Set<string>();
   for (const owed of owedRows) {
     try {
       let opened: unknown;
@@ -1462,13 +1463,17 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
           if (!tooOld(owed.recorded_at, giveUp)) continue;
         }
       }
-      // A dig's own rewrite was checked before it was allowed; what the climb and the main answer wrote since has not been.
+      // A dig's own rewrite was checked before it was allowed; what the climb and the main answer wrote since has not been. But a release from before the
+      // signs let one through as nothing new without asking whether the page showed what it was written on, and such a rewrite says nothing of it: it is
+      // checked here. One of this release that names its rows was let through only once the page had taken them.
       // The record names the dig's run; the sweeps' turn is this update's own, so a failing update of a dig holds back no later one of it.
       // 0250: a dig allowed with nothing new to check has its texts above it copied with no check, each recorded as such first; never a version
       // with an end game, whose structure and notebook no check has read, nor a text that does not say the page showed all it was written on (`isFromShown`).
-      const unchecked = piece === null && isFromShown(opened) && !(owed.kind === "PATH" && owed.step === 0) && nothingNew.has(owed.dig_run_id.toLowerCase())
+      const ownRewrite = owed.kind === "PATH" && owed.step === 0;
+      const judged = ownRewrite && !(saysNothing(opened) && (nothingNewRead === null || nothingNew.has(owed.dig_run_id.toLowerCase())));
+      const unchecked = piece === null && isFromShown(opened) && !ownRewrite && nothingNew.has(owed.dig_run_id.toLowerCase())
         && await deps.digChecks!.recordPageUnchecked(owed.source_id, owed.dig_run_id, owed.kind) !== "NOT_NOTHING_NEW";
-      if (!(owed.kind === "PATH" && owed.step === 0) && !unchecked) {
+      if (!judged && !unchecked) {
         const snapshot = owed.kind === "PATH" ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)
           : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved, piece);
         // The very texts an earlier pass had allowed, before a write failed: that answer stands, and no judge is paid again.

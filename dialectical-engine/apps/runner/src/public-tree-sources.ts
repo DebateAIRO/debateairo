@@ -7,7 +7,7 @@ import {
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError, questionLanguageOf, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
-import { NO_ROW_ID, isFromShown, withShownMark, withUnshownMark, withoutUnshownMark } from "@debateai/serve";
+import { NO_ROW_ID, isFromShown, saysNothing, withShownMark, withUnshownMark, withoutUnshownMark } from "@debateai/serve";
 import { MAIN_ANSWER_PAGE_REVIEWED } from "./dig-retry.js";
 import type { EndGameBasis, InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText } from "./investigation-dossier.js";
@@ -367,8 +367,9 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
    * (`withUnshownMark`), and is never copied to the page, nor lets the dig go public, with no check; with none it says so (`withShownMark`). They are
    * the newest text of a path, another dig's from a level above, that the page has not taken; a row of the dig's own that does not say that the page showed
    * all of it (it has the mark, or says nothing: a release from before the signs wrote it); and a version that waits. A dig's own rewrite, whoever's, was
-   * read by the one check, or was written on shown words only. Words written from an earlier reading than this one (`reused`) are marked with `NO_ROW_ID`,
-   * whatever was read now: nobody can tell what they were written on.
+   * read by the one check, or was written on shown words only; but one that says nothing may have been let through unread by a release from before the signs,
+   * so it counts while the page has not taken it. Words written from an earlier reading than this one (`reused`) are marked with `NO_ROW_ID`, whatever was
+   * read now: nobody can tell what they were written on.
    */
   const readUnshown = new Set<string>();
   const marked = <T extends object>(sealed: T, reused: boolean): T => {
@@ -382,9 +383,11 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
     const newest = new Map(rows.map((row) => [row.entry.position_ref.toLowerCase(), row] as const));
     const takes = pageTakesOf(pool, digRunId, pageListsOf(pool, digRunId, log), log);
     for (const [path, { entry, content }] of newest) {
-      if ((onlyPath !== null && path !== onlyPath.toLowerCase()) || (entry.climb_step ?? 0) < 1) continue;
-      const contribution = same(entry.run_id, digRunId) ? null : await contributions.readContribution(entry.run_id);
-      const unshown = same(entry.run_id, digRunId) ? !isFromShown(content) : contribution === null || await takes.pathTakenAt(lineRunId, entry, contribution) === null;
+      const ownRewrite = (entry.climb_step ?? 0) < 1;
+      if ((onlyPath !== null && path !== onlyPath.toLowerCase()) || (ownRewrite && !saysNothing(content))) continue;
+      const ownLevel = same(entry.run_id, digRunId) && !ownRewrite;
+      const contribution = ownLevel ? null : await contributions.readContribution(entry.run_id);
+      const unshown = ownLevel ? !isFromShown(content) : contribution === null || await takes.pathTakenAt(lineRunId, entry, contribution) === null;
       if (unshown) readUnshown.add(entry.entry_id!.toLowerCase());
     }
   };

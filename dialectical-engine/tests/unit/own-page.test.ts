@@ -250,9 +250,10 @@ describe("whether a version of the answer is on the author's own page", () => {
       expect(list(one("a", "UP", "UP"), one("v", "UP", "FELL", left), one("p", "FELL", null))).toEqual(["a", "p"]);
       // What failed after the gap stays with what came after it.
       expect(list(one("a", "UP", "UP"), one("x", "UP", null), one("v", "UP", "FELL", left), one("y", "FELL", null), one("p", "FELL", "UP"))).toEqual(["y", "p"]);
-      // One left out that did not finish made nothing of the path; with none left out it is not this rule's.
-      expect(list(one("a", "UP", "UP"), one("v", "UP", null, left), one("p", "FELL", "UP"))).toEqual(["a", "p"]);
-      expect(list(one("a", "UP", "UP"), one("p", "FELL", "UP"))).toEqual(["a", "p"]);
+      // The dig between them is deleted, and its row with it: nothing is left out, and still they do not follow on.
+      expect(list(one("a", "UP", "UP"), one("v", "UP", null, left), one("p", "FELL", "UP"))).toEqual(["p"]);
+      expect(list(one("a", "UP", "UP"), one("p", "FELL", "UP"), one("q", "UP", "UP"))).toEqual(["p", "q"]);
+      expect(list(one("a", "UP", "UP"), one("p", "UP", "UP"))).toEqual(["a", "p"]);
     });
     it("each path for itself", () => {
       expect(list(one("a", "UP", "UP"), one("v", "UP", "FELL", left), one("b", "UP", "UP", { position_ref: "b2" }), one("p", "FELL", "UP"))).toEqual(["b", "p"]);

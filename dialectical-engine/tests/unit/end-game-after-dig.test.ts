@@ -151,23 +151,26 @@ const [WRITE, CHECK, REPAIR, CHECK_AGAIN] = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_U
 /* ----------------------------------------------------------------- the calls */
 
 describe("a dig's calls", () => {
-  it("are the words of another release's draft where it stands, and the version is sealed as such; one written now is not", async () => {
-    // An ordinary answer: an end game begun under another seal is another matter.
-    const script = says((key) => (key.includes("CHECK") ? { satisfied: true, problem: null, part: null }
-      : { segments: [{ text: "Five boats an hour carry the crowd.", rests_on: ["A1"] }], moved: "It moved.", ...NOTHING_OPEN }));
-    const before = treeOf({ script, basis: null });
+  it("are the words of another release's draft of an ordinary answer, which stands, and the answer is sealed as such; one written now is not", async () => {
+    const reply = (text: string) => ({ segments: [{ text, rests_on: ["A1"] }], moved: "It moved.", ...NOTHING_OPEN });
+    const saying = (text: string): Says => says((key) => (key.includes("CHECK") ? { satisfied: true, problem: null, part: null } : reply(text)));
+    const before = treeOf({ script: saying("Drafted before the release."), basis: null });
     await before.run();
+    expect(before.keys()).toEqual([WRITE, CHECK]);
     const reused: unknown[] = [];
-    const seal = treeOf().settings.ports.sealMainAnswer;
-    // The answer it goes on from has moved since, so what is asked now is not what was asked then.
-    const over: Partial<TreeUpdatePorts> = { answerInputOf: async () => ({ free: false, questionLine: "Q",
-      input: { ...treeInput(), earlier: { version: 1, segments: ["Another dig came in between."] } }, endGame: null }),
-      sealMainAnswer: async (root, update, content, old) => { reused.push(old); return seal(root, update, content, old); } };
-    const after = treeOf({ script, basis: null, book: bookOf(before.sent, { contractHash: "contract:the-release-before" }), over });
+    const over: Partial<TreeUpdatePorts> = { sealMainAnswer: async (_root, _update, content, old) => {
+      reused.push([content.segments, old]);
+      return { envelope: { sealed: true } as never, attestation: Buffer.from("made-up") };
+    } };
+    // A path has moved since, so what is asked now is not what was asked then.
+    const moved = { basis: null, over, script: saying("Written now."), paths: [PATHS[0]!, { ...PATHS[1]!, storyLine: "Buses: 9 an hour" }] };
+    const after = treeOf({ ...moved, book: bookOf(before.sent, { contractHash: "the release before" }) });
     await after.run();
-    expect(after.keys().filter((key) => key === WRITE)).toEqual([]);
-    await treeOf({ script, basis: null, over }).run();
-    expect(reused).toEqual([true, false]);
+    expect(after.keys()).toEqual([]);
+    const now = treeOf(moved);
+    await now.run();
+    expect(now.callOf(WRITE).packet.messages).not.toEqual(before.callOf(WRITE).packet.messages);
+    expect(reused).toEqual([[["Drafted before the release."], true], [["Written now."], false]]);
   });
 
   it("are the update's own: one writing and one check, on the dig's run and the update's subject, on the story lane; nobody attacks", async () => {
