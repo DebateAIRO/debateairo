@@ -5,10 +5,11 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { AskRefusal, type PlannedAskAdmission } from "@debateai/api";
-import type { DiscoveredPanelMember, StoredAsk } from "@debateai/db";
+import type { PathId, PurposeLines } from "@debateai/contract";
+import type { DiscoveredPanelMember, StoredAsk, StoredStartPathSet } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues
+  END_GAME_ATTACKERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues
 } from "@debateai/register";
 import { engineForAsk } from "../../apps/api/src/engine-ask.js";
 import { askShapesForPanel } from "../../apps/api/src/debate-shape-ask.js";
@@ -90,5 +91,48 @@ describe("what becomes of a run that waited through an upload", () => {
     const refused = (code: string) => plan({ answer: new AskRefusal(new TypedDomainError(code, "test")) }).result;
     expect(await refused("STRUCTURAL_CEILING_DEPTH_ABOVE_SEALED_MAXIMUM")).toEqual({ kind: "ASK_AGAIN" });
     expect(await refused("ASK_PLAN_TIER_MODEL_UNAVAILABLE")).toEqual({ kind: "NOT_NOW", code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" });
+  });
+
+  // The end game, stage 1: a debate whose person asked for a thing. The run itself goes on, so its receipt, its lines and its paths stay as they are; what is
+  // decided here is only whether they can still be read, by the re-admission's own rule.
+  const THING: PurposeLines = Object.freeze({ harm: true as const, answers: [
+    Object.freeze({ question: "What do you want to get?", answer: "A full plan", result: true as const, brief: "Every step, with its date" }),
+    Object.freeze({ question: "Who is it for?", answer: "The whole village", assumed: true as const })] });
+  const START_POLICY = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+  const withAnswer = computeStructuralCeilingBasis({ ...TERMS, panelSize: 3, depth: 1, backupSequencesProvisioned: 0, engine, ...(length === null ? {} : { length }),
+    shapeV2: askShapesForPanel({ ...START_POLICY, endGameAttackers: END_GAME_ATTACKERS_START }, { depth: 1 }, "free", 2, { paths: 2, pathsSource: "MENU", result: true }).shapeV2! });
+  const PATHS: StoredStartPathSet = Object.freeze({ runId: "11111111-1111-4111-8111-111111111111", source: "MENU", width: 3, chosenBy: "PERSON", carryOnToReport: false, menu: null,
+    paths: Object.freeze([1, 2].map((no) => Object.freeze({ pathId: `b${String(no)}` as PathId, pathNo: no, author: "AI_SUGGESTION" as const, title: `Path ${String(no)}`,
+      question: `What does path ${String(no)} weigh?`, ownWords: Object.freeze([]), viewpoints: Object.freeze([{ viewpointId: `pt1${String(no)}`, pickNo: null, title: `Path ${String(no)}`,
+        question: `What does path ${String(no)} weigh?`, own: false }]) }))) });
+  const planThing = (lines: PurposeLines | null | "UNREADABLE" | "GONE", dig = false) => {
+    const asked = vi.fn(async (): Promise<PlannedAskAdmission | AskRefusal> => ({ envelopeBasis: withAnswer, discoveredPanel: PANEL,
+      risk: { effectiveRiskTier: "casual", tierSource: "ASKER", tierProvenanceRef: "asker:test" }, criticUnavailableCap: { applied: false } } as unknown as PlannedAskAdmission));
+    const own = stored();
+    return { asked, result: planWaitingHandover({ stored: dig ? { ...own, askContract: { ...own.askContract, dig_run: true } } : own, planId: null, evaluate: () => asked,
+      offered: ["red-1", "blue-1"], startPaths: PATHS, startedAttackers: dig ? null : 0, readPurposeLines: async () => lines,
+      startWidths: () => ({ options: [3], default: 3 }), settings: { debateShapePolicy: START_POLICY, lengthGuidancePolicy: lengthGuidancePolicyStartValues() },
+      admission: { panel: PANEL, receipt: dig ? receipt() : withAnswer } }) };
+  };
+
+  it("a debate that asked for a thing is handed over with it, though this version writes no such answers", async () => {
+    const { asked, result } = planThing(THING);
+    expect(await result).toEqual({ kind: "HAND_OVER", planId: null });
+    expect(asked).toHaveBeenCalledWith(expect.anything(), "free", expect.objectContaining({ paths: 2, pathsSource: "MENU", result: true, keptAttackers: 0 }));
+  });
+
+  it("its lines cannot be read now: it keeps its place; gone or never stored: it is closed by the code the operator reads, nothing evaluated", async () => {
+    const later = planThing("UNREADABLE");
+    expect(await later.result).toEqual({ kind: "NOT_NOW", code: "READMISSION_PURPOSE_LINES_UNREADABLE" });
+    for (const lines of ["GONE", null] as const) {
+      const lost = planThing(lines);
+      expect(await lost.result, String(lines)).toEqual({ kind: "ASK_AGAIN", code: "READMISSION_END_GAME_NOT_KEPT" });
+      expect(lost.asked).not.toHaveBeenCalled();
+    }
+    expect(later.asked).not.toHaveBeenCalled();
+  });
+
+  it("a dig has no lines of its own: it is handed over, whatever a read of them would say", async () => {
+    expect(await planThing("UNREADABLE", true).result).toEqual({ kind: "HAND_OVER", planId: null });
   });
 });

@@ -66,7 +66,7 @@ describe("publication review production composition", () => {
         ({ renderedVersion: answer.answer_version }),
       RepositoryPublicationStoryReader: EmptyReader,
       PostgresPublicationRepository: EmptyReader,
-      storyRepository: {}, pool: {}, auditContextHasher: {}, mapViews: {}
+      storyRepository: {}, pool: {}, auditContextHasher: {}, mapViews: {}, publicEndGames: {}
     });
 
     expect(await deps.readReviewBody({

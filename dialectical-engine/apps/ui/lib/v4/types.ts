@@ -124,6 +124,9 @@ export type V4PathTag = (typeof V4_PATH_TAGS)[number];
  */
 export type V4PathProgress = Readonly<{ step: RunPathStep | null; dots: readonly RunPathPointState[] }>;
 
+/** What a path decides and what it settled; `lang`: the language the debate was argued in, when the page knows it (its texts carry it). */
+export type V4Decides = Readonly<{ question: string; settled: readonly string[]; lang?: string }>;
+
 /**
  * Task 60: one path the person chose before Start (`Answer.branches`, Task 16), as the map shows it: its menu words, its
  * viewpoints, its state and, once argued, its answer so far (the outcome's line and summary), what changed, the point of
@@ -144,6 +147,11 @@ export type V4Branch = Readonly<{
   trust: TrustWord | null;
   /** LOOKING on the run read only; null otherwise. */
   progress: V4PathProgress | null;
+  /**
+   * Only in a debate whose answer is the thing the person asked for (the end game): what this path decides, its question, and what it
+   * settled, one item to a line (none on a path a dig has rewritten: what it settled was the first answer's). Absent on every other debate.
+   */
+  decides?: V4Decides;
 }>;
 
 /** Task 60 (wait-d1): a "+ N more to explore" item: a menu path the person did not choose (its id `more-<path_ref>`). */
@@ -199,6 +207,11 @@ export type V4Path = Readonly<{
    * text). The owner's map reads it from `branch`; absent on every other path.
    */
   title?: Readonly<{ text: string; theirs: boolean }>;
+  /**
+   * On a public page's map, where the answer is the thing the person asked for: what this path decides and what it settled, as `V4Branch.decides`
+   * says it on the owner's map, and whether the question is the person's own (then never marked as AI text). Absent on every other path.
+   */
+  decides?: V4Decides & Readonly<{ theirs: boolean }>;
   /**
    * What the newest dig that wrote or added this path gave back (its result word, what it settled, what it left open), shown in place of
    * any fate word. Absent: no dig gave this path a result (a path no dig touched, or one dug before results were kept).
@@ -370,8 +383,11 @@ export type DigLink = Readonly<{
 /**
  * Decision 29: one clarifying question the person answered, as the AI (or, when no AI read the question, the page's generic purpose question)
  * asked it. `other`: the person pressed "Other", so `answer` is what they typed, blank until they do.
+ * Intent first (plan 2026-12-21, Task 4): on an answer to the outcome question ("What should the answer give you?") that asks for a
+ * thing, `result: true` and, for an offered answer, `brief`, the outcome question's brief for it (a typed "Other…" answer's brief is
+ * its own words, read when it is sent). Absent on every other answer.
  */
-export type V4GoalAnswer = Readonly<{ question: string; answer: string; other: boolean }>;
+export type V4GoalAnswer = Readonly<{ question: string; answer: string; other: boolean; result?: true; brief?: string }>;
 
 /** D2 "How we read your question": the optional parts a person may set. Every part is optional and starts unset. */
 export type V4Goal = Readonly<{
