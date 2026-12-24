@@ -126,6 +126,8 @@
   "v4.answer.uncheckedByAny": "On a debate's page, its public page and its report, over an answer that no AI could check after it was written, so it stands as its writer left it. Shown for an answer that is the very thing the person asked for (a recipe, a plan, a letter). Not the same as `v4.answer.notChecked`, which says that a second AI could not.",
   "public.answer.uncheckedByAny": "In the PDF of a report. The same words, for the same place, as the site's `v4.answer.uncheckedByAny`; translate both alike.",
   "v4.oneCompany.checking.onceMore": "One line while a person waits, in a debate that started with only one company's AIs: the answer is written, and an AI reads it once more. It does not say whose AI, because the page cannot know that while the check runs. Every other debate says `v4.paths.checkingEndGame` there.",
+  "v4.oneCompany.head.unchecked": "At the head of a finished debate in which only one company's AIs took part, and on its report's cover, when no AI could check its answer. The first sentence of `v4.oneCompany.head.done`, word for word; translate it alike.",
+  "public.report.investigation.oneCompanyUnchecked": "In the PDF of a report. The same words as `v4.oneCompany.head.unchecked`; translate both alike.",
   "v4.oneCompany.answerOnlyChecked": "A grey line over an answer that is the very thing the person asked for: no other company's AI checked it.",
   "v4.oneCompany.partAgreed": "In place of `v4.paths.partSettled` (\"What this part settled\") in a debate in which only one company's AIs took part.",
   "v4.oneCompany.agreedLeftOut": "In place of `v4.endGame.settledLeftOut` (\"Settled in the debate, not in the answer\") in such a debate.",

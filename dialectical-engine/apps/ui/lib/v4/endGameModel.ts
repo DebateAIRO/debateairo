@@ -152,7 +152,8 @@ export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lan
     open: [...endGame.open],
     setAside: endGame.set_aside.map(({ what, why }) =>
       (why === null ? { what, why: t(catalog, "v4.endGame.notReadInFull"), site: true as const } : { what, why })),
-    checkingChanged: endGame.checking_changed,
+    // Never on one no AI could check: another AI's objection may have changed it, but nobody checked it.
+    checkingChanged: endGame.unchecked === true ? null : endGame.checking_changed,
     anyUnargued: parts.some((part) => part.lines.some((line) => line.unargued)),
     buildsOn: endGame.builds_on === null ? null
       : endGame.builds_on.map((page) => ({ label: page.title ?? page.site, link: webLink(page.link) })),

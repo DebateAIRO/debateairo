@@ -146,6 +146,8 @@ export function V4PublicReportPage({ debate, version, pdfOffered, catalog, publi
           oneCompany={debate.one_company === true}
           otherChecked={debate.other_company_checked}
           points={publicMapOf(debate).map.points}
+          // Every report opens with the page's own answer as it stands (the API gives it at each read), so the page's yes speaks for each.
+          answerUnchecked={debate.answer_unchecked === true}
           // The page's main answer as it stands one company's AIs rewrote, and this version was written after it: capped, with the note.
           // An earlier version, or one the page cannot place, keeps its words (the page knows only the newest main answer's fact).
           answerOneCompany={debate.one_company !== true && mainAnswerOneCompany(debate.main_answer_update)

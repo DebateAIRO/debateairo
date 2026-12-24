@@ -224,6 +224,7 @@
   "v4.oneCompany.head.runningJoined": "Modele de IA de la o singură companie scriu această dezbatere. Li s-au alăturat modele de IA de la altă companie, ca să o verifice.",
   "v4.oneCompany.head.done": "La această dezbatere au participat doar modele de IA de la o singură companie. A verificat-o un model de IA al aceleiași companii, nu unul de la altă companie.",
   "v4.oneCompany.head.doneJoined": "Modele de IA de la o singură companie au scris această dezbatere, iar modele de IA de la altă companie li s-au alăturat ca să o verifice. Punctele verificate doar de un model de IA al aceleiași companii sunt marcate.",
+  "v4.oneCompany.head.unchecked": "La această dezbatere au participat doar modele de IA de la o singură companie.",
   "v4.oneCompany.trust": "One company's AIs wrote and checked this answer, so read it with more care than usual.",
   "v4.oneCompany.trustJoined": "Modele de IA de la o singură companie au scris acest răspuns, iar un model de IA de la altă companie l-a verificat.",
   "v4.oneCompany.checking.onceMore": "Răspunsul este verificat încă o dată",

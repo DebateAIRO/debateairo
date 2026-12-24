@@ -4,7 +4,7 @@ import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
 import { v4EndGameOf, type V4EndGameLine } from "../v4/endGameModel.js";
 import { totalsLine } from "../v4/runTotals.js";
-import { companyLineKey, companyStateOf, otherCheckedOnReport, type CompanyState } from "../v4/oneCompany.js";
+import { companyHeadKey, companyLineKey, companyStateOf, otherCheckedOnReport, type CompanyState } from "../v4/oneCompany.js";
 import { oneCompanyReportPaths, oneCompanyWord } from "../v4/trust.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
@@ -104,6 +104,8 @@ export type InvestigationReportPdfModel = Readonly<{
   endGame: InvestigationReportPdfEndGame | null;
   /** No `endGame` to say it, and the read says the answer is no professional advice: the warning line above what the debate points to. */
   adviceLine: string | null;
+  /** No `endGame` to say it, and the read says that no AI could check the answer: the line in the same place. Absent otherwise. */
+  uncheckedLine?: string;
   /**
    * `storyNotChecked`: "A second AI could not check this summary." under the short answer, when the story was served with no check
    * (migration 0259: its checker could never be asked); null otherwise.
@@ -273,6 +275,8 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   oneCompany?: boolean;
   /** With it: what AIs of another company checked in the debate since (its read's `other_company_checked`), which the line then says. */
   otherChecked?: OtherCompanyChecked | undefined;
+  /** No AI could check the answer (the public read's `answer_unchecked`): said also where the thing asked for may not be served. */
+  answerUnchecked?: boolean;
 }>): InvestigationReportPdfModel {
   const { question, version, catalogs } = input;
   const { publicCatalog, locale } = catalogs;
@@ -280,7 +284,8 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   // A one-company debate: its paths' own words withheld as its pages show them (lib/v4/trust.ts), whatever the stored version says.
   const oneCompany = input.oneCompany === true;
   const company = companyStateOf(oneCompany, otherCheckedOnReport((version.paths ?? []).flatMap((path) => path.points ?? []), input.otherChecked));
-  const companyLine = companyLineKey(company, "PDF");
+  const unchecked = input.answerUnchecked === true || (version.end_game !== undefined && version.end_game.unchecked === true);
+  const companyLine = companyHeadKey(company, "PDF", unchecked);
   const paths = (oneCompany ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
   const { tree, question: onQuestion } = apartFromQuestion(paths);
   const questionRow: InvestigationReportPdfPath = Object.freeze({ level: 0, trustWords: null, line: question, summary: null, points: Object.freeze([]), dig: null });
@@ -302,6 +307,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
     endGame: pdfEndGameOf(version.end_game, catalogs, company),
     adviceLine: version.end_game === undefined && version.advice_line === true ? t(publicCatalog, "public.report.result.notAdvice") : null,
+    ...(version.end_game === undefined && input.answerUnchecked === true ? { uncheckedLine: t(publicCatalog, "public.answer.uncheckedByAny") } : {}),
     pointsTo: Object.freeze({
       title: t(publicCatalog, "public.report.investigation.pointsTo"),
       lead: story?.short_answer ?? null,

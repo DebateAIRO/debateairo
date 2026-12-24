@@ -13,6 +13,7 @@ import { END_GAME_FOLD_LINES, v4EndGameOf, type V4EndGame } from "../../apps/ui/
 import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
 import { createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf } from "../../tools/v4-mock-api/seed.js";
 import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
+import { companyHeadKey } from "../../apps/ui/lib/v4/oneCompany.js";
 import { correctedGame } from "../support/end-game-corrected.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, resetHarness, seededAnswer, seededStory, settle, text, unmountMap } from "./v4-debate-harness.js";
 
@@ -82,6 +83,12 @@ describe("(a) a debate whose answer is the thing asked for", () => {
         expect(text().split(UNCHECKED)).toHaveLength(2);
         expect(follows(line, card().querySelector("h2")!)).toBe(true);
         expect(rows().length).toBeGreaterThan(0);
+        // The head's one-company line is the one for an answer nobody checked, or none.
+        const headLine = oneCompany ? companyHeadKey("ONE", "HEAD_DONE", true) : null;
+        expect([...page().querySelectorAll("[data-one-company='DONE']")].map(flat)).toEqual(headLine === null ? [] : [CATALOG[headLine]]);
+        // The recipe was changed after an objection: that is not said to be a check.
+        expect(text()).not.toContain("What checking changed");
+        expect(text()).not.toContain(RECIPE.checking_changed!);
         // The answer's card: no bar, no word, no key, and no line that says its writers checked it.
         expect(card().querySelector(".m4Bar, .howSure, .key, [data-one-company-trust], [data-same-company-answer]")).toBeNull();
         expect(text()).not.toContain(CATALOG["v4.oneCompany.trust"]);

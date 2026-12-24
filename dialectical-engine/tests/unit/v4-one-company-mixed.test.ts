@@ -6,7 +6,7 @@ import { loadReportCatalogs, type ReportCatalogLoader, type ReportCatalogs } fro
 import { buildReportModel } from "../../apps/ui/lib/report/reportModel.js";
 import { STORY_FIXTURE_ANSWER, STORY_FIXTURE_DEBATE_ID, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
 import { toStoryView } from "../../apps/ui/lib/v3/storyView.js";
-import { companyLineKey, partSettledKey } from "../../apps/ui/lib/v4/oneCompany.js";
+import { companyHeadKey, companyLineKey, partSettledKey } from "../../apps/ui/lib/v4/oneCompany.js";
 import { totalsLine } from "../../apps/ui/lib/v4/runTotals.js";
 import { sameCompanyAnswer } from "../../apps/ui/lib/v4/trust.js";
 
@@ -115,6 +115,15 @@ describe("an answer only the same company's AIs checked", () => {
     for (const place of PLACES) {
       expect(companyLineKey("ONE", place), place).toBeTypeOf("string");
       for (const state of ["JOINED", "JOINED_ANSWER", "SEVERAL"] as const) expect(companyLineKey(state, place), `${state} ${place}`).toBeNull();
+    }
+  });
+
+  it("where no AI could check the answer, the debate's line says only who took part, and there is none where another company had joined in", () => {
+    for (const place of ["HEAD_DONE", "PDF"] as const) {
+      expect(companyHeadKey("ONE", place, true), place).not.toBe(companyLineKey("ONE", place));
+      expect(companyHeadKey("ONE", place, false), place).toBe(companyLineKey("ONE", place));
+      for (const state of ["JOINED", "JOINED_ANSWER", "SEVERAL"] as const) expect(companyHeadKey(state, place, true), `${state} ${place}`).toBeNull();
+      expect(companyHeadKey("JOINED", place, false), place).toBe(companyLineKey("JOINED", place));
     }
   });
 

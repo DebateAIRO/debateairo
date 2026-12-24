@@ -21,6 +21,7 @@ import {
   handleInvestigationReportHeadRequest, handleInvestigationReportRequest, type InvestigationReportReader, type InvestigationReportRequestInput
 } from "../../apps/ui/lib/report/reportRoute.js";
 import { ReportRenderGate } from "../../apps/ui/lib/report/reportRenderGate.js";
+import { companyHeadKey } from "../../apps/ui/lib/v4/oneCompany.js";
 
 /*
  * R22 decision 17 — the report's PDF: a plain layout for the current version, made by code from the stored version, in the
@@ -609,8 +610,17 @@ describe("the thing the person asked for prints first", () => {
       expect(pages.indexOf(LINE)).toBeLessThan(pages.findIndex((words) => words === "Two-day panettone" || words === "Panettone for a home oven"));
       const checked = modelOf({ end_game: game });
       expect(checked.endGame).not.toHaveProperty("unchecked");
+      expect(pages).not.toContain("What checking changed");
+      expect(pages).not.toContain("The butter was lowered after an objection.");
       expect(printed(checked)).not.toContain(LINE);
     }
+  });
+
+  it("no thing to print, and the read says that no AI could check the answer: the line, once, above what the debate points to", () => {
+    const of = (answerUnchecked: boolean) => printed(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, { advice_line: true }), catalogs: english, answerUnchecked }));
+    expect(of(true).filter((one) => one === "No AI could check this answer.")).toHaveLength(1);
+    expect(of(true).indexOf("No AI could check this answer.")).toBe(of(true).indexOf(ADVICE) + 1);
+    expect(of(false)).not.toContain("No AI could check this answer.");
   });
 
   it("one only the same company checked says so above the thing, and calls a point it leaves out agreed, not settled", () => {
@@ -630,7 +640,13 @@ describe("the thing the person asked for prints first", () => {
       expect(printedOne).not.toContain("Agreed in the debate, not in the answer");
     }
     // Never beside the line of one no AI could check, nor over our team's own words.
-    expect(of({ oneCompany: true }, { end_game: { ...NO_DIGIT_OUTSIDE_PARTS, unchecked: true } })).not.toContain(LINE);
+    const nobody = of({ oneCompany: true }, { end_game: { ...NO_DIGIT_OUTSIDE_PARTS, unchecked: true } });
+    expect(nobody).not.toContain(LINE);
+    // Its head line is the one for an answer nobody checked, or none.
+    const [checkedHead, uncheckedHead] = [false, true].map((unchecked) => companyHeadKey("ONE", "PDF", unchecked));
+    expect(one).toContain(english.publicCatalog[checkedHead!]);
+    if (uncheckedHead === null) expect(nobody).not.toContain(english.publicCatalog[checkedHead!]);
+    else expect(nobody).toContain(english.publicCatalog[uncheckedHead!]);
     expect(of({ oneCompany: true }, { end_game: correctedGame(true) })).not.toContain(LINE);
   });
 

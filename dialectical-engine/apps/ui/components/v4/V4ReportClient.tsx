@@ -51,7 +51,7 @@ import {
   type PointCounts
 } from "@/lib/v4/trust";
 import { digQuestionIsAi } from "@/lib/v4/mapLooks";
-import { companyLineKey, companyStateOf, otherCheckedOnReport, reportCheckedKey, SAME_COMPANY_MARK_KEY, SAME_COMPANY_MEANING_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
+import { companyHeadKey, companyLineKey, companyStateOf, otherCheckedOnReport, reportCheckedKey, SAME_COMPANY_MARK_KEY, SAME_COMPANY_MEANING_KEY, stillArguedMeaningKey } from "@/lib/v4/oneCompany";
 import { mergeDigLinks, readDigRecords } from "@/lib/v4/accountMemory";
 import { waitForDigs } from "@/lib/v4/digUndo";
 import { loadedLevelOf } from "@/lib/v4/debateLevel";
@@ -2117,7 +2117,8 @@ function versionCounts(version: FinishedReportVersion): PointCounts | null {
  * drawn by what it holds itself: one read can hold a full one beside a corrected one.
  */
 export function ReportVersion({ version: given, isCurrent, webNote, question, mapHref, locale, language, catalog, after, actions, versions = null,
-  totals = null, byline = null, publicWords, oneCompany = false, otherChecked, points = [], answerOneCompany = false, answerOtherChecked = false }: Readonly<{
+  totals = null, byline = null, publicWords, oneCompany = false, otherChecked, points = [], answerOneCompany = false, answerOtherChecked = false,
+  answerUnchecked = false }: Readonly<{
   version: FinishedReportVersion;
   /** Under the version line: who wrote it (a public report names its writer only as a reference). */
   byline?: ReactNode;
@@ -2154,6 +2155,11 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   answerOneCompany?: boolean;
   /** With `answerOneCompany`: an AI of another company checked that main answer. */
   answerOtherChecked?: boolean;
+  /**
+   * The public page says that no AI could check its answer, which this report opens with. Said here also where the thing asked for may not be
+   * served (our team corrected something else on the page), so the version itself cannot say it.
+   */
+  answerUnchecked?: boolean;
 }>) {
   // A one-company debate's version: its paths' own words withheld as on its map (lib/v4/trust.ts), whatever the stored version says.
   const version: FinishedReportVersion = oneCompany && given.paths !== undefined ? { ...given, paths: oneCompanyReportPaths(given.paths) } : given;
@@ -2173,9 +2179,10 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
   const quiet = sentence.length === 0 || (answerOneCompany && answerWord === null);
   const game = v4EndGameOf(version.end_game, language ?? undefined, catalog);
   // No AI could check the thing on the cover: its card says so, and the cover says nothing of how sure it is, nor that anyone checked it.
-  const unchecked = game?.unchecked === true;
+  const unchecked = game?.unchecked === true || answerUnchecked;
   const measured = sure !== null && !unchecked;
-  const footed = measured || webNote === "FREE" || version.shortened || oneCompany || (answerOneCompany && !unchecked);
+  const companyLine = companyHeadKey(company, "HEAD_DONE", unchecked);
+  const footed = measured || webNote === "FREE" || version.shortened || companyLine !== null || (answerOneCompany && !unchecked);
   const storyNotChecked = story !== null && version.story_not_checked === true
     // Migration 0259: a story served with no check, its checker never asked; our own words, so not marked as AI text.
     ? <p className="sm t2" data-report-story-not-checked="">{t(catalog, "v4.story.notChecked")}</p> : null;
@@ -2212,6 +2219,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               {byline}
             </div>
             {game === null && version.advice_line === true ? <p className="m4ResultWarn" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
+            {game === null && unchecked ? <p className="sm" data-answer-unchecked="">{t(catalog, "v4.answer.uncheckedByAny")}</p> : null}
             <div>
               <h2 className="sr" id="rp-answer-h">{t(catalog, "v4.investigation.heading.answer")}</h2>
               {/* The thing asked for, as a light card (22-report.css) so its page colours stay readable on the dark cover: whole, never folded. */}
@@ -2230,7 +2238,7 @@ export function ReportVersion({ version: given, isCurrent, webNote, question, ma
               <div className="rp-covFoot">
                 {webNote === "FREE" ? <ReportWebNote note={webNote} catalog={catalog} /> : null}
                 {version.shortened ? <p className="sm" data-report-shortened="">{t(catalog, "v4.investigation.shortened")}</p> : null}
-                {oneCompany ? <p className="sm" data-report-one-company="">{t(catalog, companyLineKey(company, "HEAD_DONE")!)}</p> : null}
+                {companyLine === null ? null : <p className="sm" data-report-one-company="">{t(catalog, companyLine)}</p>}
                 {answerOneCompany && !unchecked ? <p className="sm" data-one-company-trust="">{t(catalog, companyLineKey(answerOtherChecked ? "JOINED_ANSWER" : "ONE", "ANSWER")!)}</p> : null}
                 {!measured ? null : (
                   <>

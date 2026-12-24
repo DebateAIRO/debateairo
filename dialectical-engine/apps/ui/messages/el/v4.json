@@ -224,6 +224,7 @@
   "v4.oneCompany.head.runningJoined": "AIs from one company are writing this debate. AIs from another company have joined in to check it.",
   "v4.oneCompany.head.done": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
   "v4.oneCompany.head.doneJoined": "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.",
+  "v4.oneCompany.head.unchecked": "Only AIs from one company took part in this debate.",
   "v4.oneCompany.trust": "One company's AIs wrote and checked this answer, so read it with more care than usual.",
   "v4.oneCompany.trustJoined": "One company's AIs wrote this answer, and an AI from another company checked it.",
   "v4.oneCompany.checking.onceMore": "It is being checked once more",
