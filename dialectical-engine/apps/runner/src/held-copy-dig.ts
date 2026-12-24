@@ -10,6 +10,7 @@ import {
   HELD_COPY_ANSWER_CARRIER, HELD_COPY_FRESH_MATERIAL_CARRIER, HELD_COPY_INPUT_CARRIER, HELD_COPY_LINE_CARRIER, HELD_COPY_MATERIAL_CARRIER, PostgresHeldCopyRunnerRepository,
   type HeldCopyDigForRunner, type HeldCopyLineEntry
 } from "../../../packages/db/src/held-copy.js";
+import type { CopyDigFacts } from "./empty-dig.js";
 import type { InvestigationCloseInput } from "./investigation-close.js";
 import type { DossierDig, DossierSource } from "./investigation-dossier.js";
 import { DIG_RESULT_RETRY, climbFrom, writePublicDigLevel, type MainAnswerContent, type TreeUpdatePorts, type TreeUpdateSettings } from "./path-climb.js";
@@ -591,12 +592,31 @@ async function reviewedOf(settings: PublicTreeRunnerSettings, held: PostgresHeld
 
 /** The round's written rows when a pass began (its own rows on the copy's line and its main answers). */
 type Progress = Readonly<{ before: number }>;
-/** Exported for empty-dig.ts: a dig with none left its person nothing on the copy. Null: not known (the copy deleted, or its page taken down). */
-export async function writtenCountOf(held: PostgresHeldCopyRunnerRepository, digRunId: string): Promise<number | null> {
+/** A dig with none left its person nothing on the copy. Null: not known (the copy deleted, or its page taken down). */
+async function writtenCountOf(held: PostgresHeldCopyRunnerRepository, digRunId: string): Promise<number | null> {
   const [line, answers] = [await held.readLine(digRunId), await held.readAnswers(digRunId)];
   if (line === null || answers === null) return null;
   return line.filter((entry) => same(entry.run_id, digRunId) && finished(entry.state)).length
     + answers.filter((answer) => same(answer.run_id, digRunId) && finished(answer.outcome)).length;
+}
+/**
+ * What the look at digs that gave their person nothing (empty-dig.ts) is told of a dig of a copy, handed to it by the composition: whether it
+ * is one, whether it has ended, whether a text of it stands. Yes, no or not known; the copy and its rows stay here. Reads only.
+ */
+export function copyDigFacts(pool: Pool): CopyDigFacts {
+  const held = new PostgresHeldCopyRunnerRepository(pool);
+  return Object.freeze({
+    isDig: async (runId: string) => await held.readDig(runId) !== null,
+    ended: async (runId: string) => {
+      const copy = await held.readDig(runId);
+      if (copy === null) return null;
+      return copy.finished && !copy.deleted && (await held.readRound(runId))?.open === false;
+    },
+    textStands: async (runId: string) => {
+      const written = await writtenCountOf(held, runId);
+      return written === null ? null : written > 0;
+    }
+  });
 }
 /** Waits that are no failure: the dig's own debate has not stored its result yet, or a re-open's material is being kept. */
 const NOT_YET_CODES: ReadonlySet<string> = new Set(["HELD_COPY_DIG_INPUT_NOT_YET", "HELD_COPY_MATERIAL_NOT_YET"]);

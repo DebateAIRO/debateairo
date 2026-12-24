@@ -25,6 +25,7 @@ import { ServeRepository } from "@debateai/serve";
 import { endGameText } from "@debateai/story";
 import { pointsOf, postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
 import { advanceTree } from "../../apps/runner/src/path-climb.js";
+import { copyDigFacts } from "../../apps/runner/src/held-copy-dig.js";
 import { giveBackEmptyDig, postgresEmptyDigPorts, sweepEmptyDigs, type EmptyDigPorts } from "../../apps/runner/src/empty-dig.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewrite } from "../../apps/runner/src/path-rewrite-composition.js";
 import { postgresInvestigationCloseSources } from "../../apps/runner/src/investigation-close-sources.js";
@@ -588,7 +589,7 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
 
   /* What a dig in which its person received nothing takes from their quota (apps/runner/src/empty-dig.ts). */
   const quota = () => quotaOf(database.pool, own().ownerRef);
-  const emptyDigPorts = (over: Partial<EmptyDigPorts> = {}): EmptyDigPorts => ({ ...postgresEmptyDigPorts(database.pool, { copies: true, log: () => undefined }), ...over });
+  const emptyDigPorts = (over: Partial<EmptyDigPorts> = {}): EmptyDigPorts => ({ ...postgresEmptyDigPorts(database.pool, { copies: copyDigFacts(database.pool), log: () => undefined }), ...over });
   /** One pass of the sweep an hour later, as a runner that just started makes it. */
   const emptyDigPass = (over: Partial<EmptyDigPorts> = {}) => sweepEmptyDigs({ ...emptyDigPorts(over), now: () => new Date(Date.now() + 60 * 60_000) });
   let emptyParent: ReturnType<typeof parentOf> | null = null;

@@ -2,8 +2,6 @@ import {
   PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository, PostgresPathResultsRepository, PostgresPublicDebateRunnerRepository,
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, type PathClimbNext, type PathLineEntry, type Pool
 } from "@debateai/db";
-import { PostgresHeldCopyRunnerRepository } from "../../../packages/db/src/held-copy.js";
-import { writtenCountOf } from "./held-copy-dig.js";
 import { readArguedDigs, type ArguedDig } from "./path-climb-sources.js";
 import { callWaiverAlarm, waiveRedoneCalls } from "./run-replay.js";
 
@@ -125,16 +123,24 @@ export function startEmptyDigSweep(settings: EmptyDigPorts & SweepOptions & Read
   return Object.freeze({ stop: () => { clearInterval(timer); }, idle: () => running.then(() => undefined) });
 }
 
-/** The facts in PostgreSQL, on the runner's pool. `copies`: whether private copies are offered; without it no copy is read, and a copy's dig is never "ended" here. */
-export function postgresEmptyDigPorts(pool: Pool, options: Readonly<{ copies: boolean; log: EmptyDigPorts["log"] }>): EmptyDigPorts {
+/** What this sweep is told of a dig kept on a private copy, by the runner's own branch for such digs: yes, no or not known, never the copy or a text of it. */
+export type CopyDigFacts = Readonly<{
+  isDig(runId: string): Promise<boolean>;
+  /** Its end mark stands, its copy is not deleted and no round is open; null: no dig of a copy. */
+  ended(runId: string): Promise<boolean | null>;
+  /** Whether a finished text of a copy's dig stands on its copy; null: not known. */
+  textStands(runId: string): Promise<boolean | null>;
+}>;
+
+/** The facts in PostgreSQL, on the runner's pool. `copies`: given while private copies are offered; without it no copy is read, and a copy's dig is never "ended" here. */
+export function postgresEmptyDigPorts(pool: Pool, options: Readonly<{ copies?: CopyDigFacts; log: EmptyDigPorts["log"] }>): EmptyDigPorts {
+  const { copies } = options;
   const picks = new PostgresDigPicksRunnerRepository(pool);
   const results = new PostgresPathResultsRepository(pool);
   const tree = new PostgresTreeUpdateRunnerRepository(pool);
   const publicTree = new PostgresPublicTreeRunnerRepository(pool);
   const publicDebates = new PostgresPublicDebateRunnerRepository(pool);
   const digModel = new PostgresDigModelRunnerRepository(pool);
-  const held = new PostgresHeldCopyRunnerRepository(pool);
-  const copyDigOf = async (runId: string) => options.copies ? held.readDig(runId) : null;
 
   /** The dig's rows on the line of every debate above it, by the readers of its own lane; null: a line that cannot be read. */
   const onLinesAbove = async (runId: string, next: (run: string) => Promise<PathClimbNext | null>,
@@ -161,16 +167,11 @@ export function postgresEmptyDigPorts(pool: Pool, options: Readonly<{ copies: bo
         `SELECT (SELECT bool_and(item.state = 'DONE') FROM core.work_item AS item WHERE item.run_id = $1) AS done, identity.dig_is_settled($1) AS settled`,
         [runId])).rows[0];
       if (facts?.done !== true) return false;
-      const copy = await copyDigOf(runId);
-      if (copy === null) return facts.settled;
-      return copy.finished && !copy.deleted && (await held.readRound(runId))?.open === false;
+      return (copies === undefined ? null : await copies.ended(runId)) ?? facts.settled;
     },
     pathStates: async (runId: string) => [...(await results.readPathOutcomes(runId)).values()].map((outcome) => outcome.state),
     textStands: async (runId: string) => {
-      if (await copyDigOf(runId) !== null) {
-        const written = await writtenCountOf(held, runId);
-        return written === null ? null : written > 0;
-      }
+      if (copies !== undefined && await copies.isDig(runId)) return copies.textStands(runId);
       const isPublic = (await publicDebates.readContribution(runId)) !== null;
       if (!isPublic) {
         const own = await digModel.readPathRewrites(runId);
