@@ -12,6 +12,7 @@ import { V4EndGameCard, V4EndGameDetails } from "../../apps/ui/components/v4/V4E
 import { END_GAME_FOLD_LINES, v4EndGameOf, type V4EndGame } from "../../apps/ui/lib/v4/endGameModel.js";
 import * as storyFixtures from "../../apps/ui/lib/v3/storyFixture.js";
 import { createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf } from "../../tools/v4-mock-api/seed.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
 import { correctedGame } from "../support/end-game-corrected.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, resetHarness, seededAnswer, seededStory, settle, text, unmountMap } from "./v4-debate-harness.js";
 
@@ -95,7 +96,7 @@ describe("(a) a debate whose answer is the thing asked for", () => {
   for (const width of [1600, 375] as const) {
     it(`one company alone checked it: one line over the thing says so, and what it agreed on is not called settled (${String(width)} px)`, async () => {
       const runId = crypto.randomUUID();
-      harness.answer = answerOf("RECIPE", runId);
+      harness.answer = sameCompanyBody("TWO_MODELS", answerOf("RECIPE", runId), () => undefined) as Answer;
       facts.oneCompany = true;
       await mountMap(width, runId);
       const line = card().querySelector<HTMLElement>("[data-same-company-answer]")!;

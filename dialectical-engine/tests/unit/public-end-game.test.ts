@@ -482,7 +482,7 @@ describe("the advice line, where no end game is served", () => {
     const page = merged(await health(), { pieces: { advice: publicAdvicePieceOf(true) }, corrections, reports: [reportRow(REPORT_COPY)], hadEndGame: true });
     expect(page).not.toHaveProperty("end_game");
     expect(page).toMatchObject({ advice_line: true, reports: [{ advice_line: true }] });
-    expect(Object.keys(PublicDebateSchema.shape).slice(-2)).toEqual(["end_game", "advice_line"]);
+    expect(Object.keys(PublicDebateSchema.shape).slice(-3)).toEqual(["end_game", "advice_line", "answer_unchecked"]);
     const recipePage = merged(await firstCopy(), { pieces: { advice: publicAdvicePieceOf(false) }, corrections, reports: [reportRow(REPORT_COPY)], hadEndGame: true });
     expect(recipePage).not.toHaveProperty("advice_line");
     expect(recipePage.reports![0]).not.toHaveProperty("advice_line");

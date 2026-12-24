@@ -360,7 +360,7 @@ describe("the run read says whether the answer is being written or checked", () 
     const checking = async (receipt: boolean, seats: number): Promise<string> => {
       const runId = await debate({ receipt: true });
       if (receipt) await seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [runId]]]);
-      if (seats > 1) await seeded([["UPDATE core.run SET discovered_panel = $2::jsonb WHERE run_id = $1", [runId, JSON.stringify(fixtureDiscoveredPanel(seats))]]]);
+      if (seats > 1) await seeded([["UPDATE core.run SET discovered_panel = $2::jsonb, agent_count = jsonb_array_length($2::jsonb) WHERE run_id = $1", [runId, JSON.stringify(fixtureDiscoveredPanel(seats))]]]);
       await pathsDone(runId);
       expect((await runRead(runId)).answer_step).toBe("WRITING");
       expect(await runRead(runId)).not.toHaveProperty("single_model");

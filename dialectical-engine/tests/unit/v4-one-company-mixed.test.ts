@@ -77,9 +77,9 @@ describe("S12, the totals line of a debate of one company's AIs", () => {
 });
 
 describe("the classic answer drawer's label", () => {
-  it("is the first answer's stored label, as the drawer has always said it (no cap reads a later version there)", () => {
+  it("is the first answer's stored label, as the drawer has always said it (no cap reads a later version there; only one no AI could check is capped)", () => {
     const drawer = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/AnswerHonestyDrawer.tsx"), "utf8");
-    expect(drawer).toContain("{storyLabelWords(answer.verdict_state, publicCatalog)}");
+    expect(drawer).toContain("{storyLabelWords(labelOfAnswer(answer, answer.verdict_state), publicCatalog)}");
     expect(drawer).not.toContain("main_answer");
   });
 });

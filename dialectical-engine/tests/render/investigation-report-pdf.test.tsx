@@ -603,7 +603,8 @@ describe("the thing the person asked for prints first", () => {
 
   it("one only the same company checked says so above the thing, and calls a point it leaves out agreed, not settled", () => {
     const LINE = "Only the same company's AI checked this whole answer.";
-    const of = (extra: Partial<Parameters<typeof buildInvestigationReportPdfModel>[0]>, holds: Parameters<typeof modelOf>[0]) => printed(modelOf(holds, extra));
+    const of = (extra: Readonly<{ oneCompany?: boolean }>, holds: Holds) =>
+      printed(buildInvestigationReportPdfModel({ question: "Q?", version: versionWith(words, holds), catalogs: english, ...extra }));
     const one = of({ oneCompany: true }, { end_game: NO_DIGIT_OUTSIDE_PARTS });
     expect(one.filter((words) => words === LINE)).toHaveLength(1);
     expect(one).toContain("Agreed in the debate, not in the answer");
