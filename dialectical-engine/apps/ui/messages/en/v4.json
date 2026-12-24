@@ -105,8 +105,6 @@
   "v4.ask.leaveUnsaved": "Leave this page? Your latest changes are not saved yet.",
   "v4.ask.started": "This question has started.",
   "v4.ask.openItsMap": "Open its map",
-  "v4.ask.siteUpdated": "We've updated the site. Reload to get the newest version; your question and your paths stay.",
-  "v4.ask.siteUpdatedReload": "Reload",
   "v4.saved.title": "Not started yet",
   "v4.saved.pickUp": "Pick up",
   "v4.saved.delete": "Delete",

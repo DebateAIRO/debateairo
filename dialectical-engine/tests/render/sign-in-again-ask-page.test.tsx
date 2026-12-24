@@ -70,6 +70,7 @@ vi.mock("@/lib/api", async (original) => {
 });
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { SignInAgainDialog } from "../../apps/ui/components/SignInAgainDialog.js";
 import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { closeSignInAgain, hostSignInAgain, readSignInAgain, signInAgainPageOpened } from "../../apps/ui/lib/signInAgain.js";
@@ -79,7 +80,7 @@ import { boxOf } from "../../apps/ui/lib/v4/questionBox.js";
 import { useAskClarify } from "../../apps/ui/lib/v4/useAskClarify.js";
 import { START_PAGE_WAITS, useStartPaths } from "../../apps/ui/lib/v4/useStartPaths.js";
 import { resetSignInTrip } from "../../apps/ui/lib/signInTrip.js";
-import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
+import { resetTabKept, tabIsOf } from "../../apps/ui/lib/v4/tabKept.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
 import { toGoogleAndBack, type Trip } from "../support/sign-in-trip.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
@@ -198,12 +199,14 @@ async function answer(route: Route, value: unknown): Promise<void> {
   await act(async () => { last(route).answer(value); });
   await settle();
 }
-async function mount(): Promise<void> {
+async function mount(initialQuestion = Q): Promise<void> {
+  // The page's gate, stood in here, says whose the tab is before it draws the page.
+  if (server.account !== null) tabIsOf({ asker_id: server.account });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => root!.render(<V4AskClient catalog={CATALOG} homeCatalog={messages("home")} newDebateCatalog={NEW_DEBATE}
-    billingCatalog={messages("billing")} locale="en" crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" />));
+    billingCatalog={messages("billing")} locale="en" crisisCountryHint={null} initialQuestion={initialQuestion} initialLevel="plain" />));
   await settle();
 }
 async function toChecked(): Promise<void> {
@@ -427,6 +430,23 @@ describe("the paths on the card", () => {
     expect(buttonNamed(AGAIN)).toBeUndefined();
   });
 
+  it("\"Write the paths again\": the sign-in ends while the AIs write, and their lists are put together once after it", async () => {
+    await toPaths();
+    await click(buttonNamed("Up to 2050.")!);
+    vi.useFakeTimers();
+    await click(buttonNamed(AGAIN)!);
+    holds(null);
+    await emit("lists", ...LISTS, CUT);
+    asks("merge");
+    await act(async () => { await vi.advanceTimersByTimeAsync(START_PAGE_WAITS.giveUpMs); });
+    expect(rows()).toBe(5);
+    await signsIn();
+    await sentOnce("merge");
+    expect(calls("lists")).toHaveLength(2);
+    await answer("merge", { source: "AI", menu: signedMenu(NUCLEAR_MENU) });
+    expect(buttonNamed(AGAIN)).toBeUndefined();
+  });
+
   it("\"Write the paths again\" cancelled: the list stands, its line says to sign in, and nothing goes by itself", async () => {
     await toPaths();
     await click(buttonNamed("Up to 2050.")!);
@@ -549,7 +569,8 @@ describe("the question the account keeps", () => {
     await sentOnce("keptRead");
   });
 
-  it("saving stops with the sign-in, never asks by itself, and goes on after a press signed the person in", async () => {
+  it.each([["the API's 401", 401], ["no session cookie, a 409", 409]])("saving stops with the sign-in (%s), never asks by itself, and goes on after a press signed the person in", async (_how, status) => {
+    if (status === 409) server.refuse = () => new ContractHttpError("CONFLICT", 409, "COOKIE_SESSION_REQUIRED", "COOKIE_SESSION_REQUIRED");
     await toPaths();
     const saved = calls("keptSave").length;
     holds(null);
@@ -566,6 +587,59 @@ describe("the question the account keeps", () => {
     expect(last("keptSave").refused).toBe(false);
     expect(JSON.stringify(last("keptSave").input)).toContain("Up to 2050.");
     expect(host!.textContent).not.toContain(SIGNED_OUT);
+  });
+});
+
+describe("another account signs in while the dialog asks", () => {
+  const box = (): string => host!.querySelector<HTMLTextAreaElement>(".a4AskBox textarea, textarea")!.value;
+  const back = async (by = -1): Promise<void> => {
+    await act(async () => { const moved = new Promise((done) => window.addEventListener("popstate", done, { once: true })); window.history.go(by); await moved; });
+    await settle();
+  };
+  it("\"Close\": nothing is sent as them, and the page they get has none of the first person's words, by Back too", async () => {
+    await toChecked();
+    expect(window.sessionStorage.getItem("debateai.v4.kept")).toContain(Q);
+    holds(null);
+    await click(buttonNamed(SHOW)!);
+    const before = server.calls.length;
+    await signsIn("maria");
+    expect(readSignInAgain()).toMatchObject({ step: "OTHER_ACCOUNT" });
+    const dialogAt = document.body.appendChild(document.createElement("div"));
+    const dialog = createRoot(dialogAt);
+    const load = vi.fn();
+    await act(async () => dialog.render(<SignInAgainDialog view={readSignInAgain()!} catalog={{ ...messages("auth"), ...CATALOG }} load={load} />));
+    await click(document.querySelector("[data-sign-in-again-close]")!);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(server.calls).toHaveLength(before);
+
+    // The load: the page opens anew on the same place, for the person who is there.
+    await act(async () => { dialog.unmount(); root!.unmount(); });
+    dialogAt.remove();
+    host!.remove();
+    resetTabKept();
+    pageLoaded(heldSessionCookie, "/debates");
+    await mount("");
+    expect(box()).toBe("");
+    expect(onStepTwo()).toBe(false);
+    await back();
+    expect(box()).toBe("");
+    expect(JSON.stringify([window.history.state, { ...window.sessionStorage }])).not.toContain(Q);
+    expect(document.body.textContent).not.toContain(Q);
+  });
+
+  it("they sign out in the dialog and the first person signs in: her page is there, and the press goes once", async () => {
+    await toChecked();
+    holds(null);
+    await click(buttonNamed(SHOW)!);
+    await signsIn("maria");
+    expect(readSignInAgain()).toMatchObject({ step: "OTHER_ACCOUNT" });
+    await act(async () => { holds(null); change(); });
+    await settle();
+    expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT" });
+    await signsIn();
+    await sentOnce("lists");
+    expect(onStepTwo()).toBe(true);
+    expect(window.sessionStorage.getItem("debateai.v4.kept")).toContain(Q);
   });
 });
 

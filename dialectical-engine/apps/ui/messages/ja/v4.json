@@ -105,8 +105,6 @@
   "v4.ask.leaveUnsaved": "このページを離れますか？最新の変更はまだ保存されていません。",
   "v4.ask.started": "この質問は開始されました。",
   "v4.ask.openItsMap": "マップを開く",
-  "v4.ask.siteUpdated": "サイトを更新しました。再読み込みすると最新版になります。質問と道筋はそのまま残ります。",
-  "v4.ask.siteUpdatedReload": "再読み込み",
   "v4.saved.title": "未開始",
   "v4.saved.pickUp": "再開",
   "v4.saved.delete": "削除",
