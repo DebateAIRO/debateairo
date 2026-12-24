@@ -3,7 +3,7 @@
 // no part of their own page. The pure rule, shared by the page's reads and by the runner. Data is made up.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { NO_ROW_ID, isFromUnshown, isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, ownVersionsResting, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, ownPageStandsSince, unshownReadBy, unshownReadOf, withShownMark, withUnshownMark, withoutUnshownMark, type OwnPageDig, type OwnPagePathText, type OwnPageReadText, type OwnPageStoredVersion, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
+import { authorsListOf, isFromShown, NO_ROW_ID, isFromUnshown, isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, ownVersionsResting, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, ownPageStandsSince, unshownReadBy, unshownReadOf, withShownMark, withUnshownMark, withoutUnshownMark, type OwnPageDig, type OwnPagePathText, type OwnPageReadText, type OwnPageStoredVersion, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
 
 const at = (minute: number, ms = 0) => new Date(Date.UTC(2026, 11, 24, 10, minute, 0, ms)).toISOString();
 const dig = (minute: number, over: Partial<OwnPageDig> = {}): OwnPageDig => ({ joinedAt: at(minute), publicSide: false, standing: "SERVED", ...over });
@@ -198,6 +198,14 @@ describe("whether a version of the answer is on the author's own page", () => {
       // One that says nothing, stored after a clean one: the careful rule goes on past it.
       expect(rest([row("v", 1, { visitors: true, authorsPublic: false }), row("a", 2, { basedOn: "v", read: [] }), row("old", 3, { basedOn: "a" })])).toEqual(["old"]);
     });
+    it("a row named that says nothing and is itself held, by a marked one under it, holds the one that names it; the whole way up", () => {
+      const own = (id: string, minute: number, read: OwnPageReadText["read"] = null) => text(id, minute, { byAuthor: true, read });
+      const line = [own("marked", 1, ["gone"]), own("old", 2), own("on it", 3, ["old"]), own("old 2", 4), own("on that", 5, ["old 2"]), own("clean", 6, [])];
+      expect([...pathTextsRestingOnUnshown(line)]).toEqual(["marked", "old", "on it", "old 2", "on that"]);
+      expect(rest([row("a", 7, { read: ["on that"] }), row("b", 7, { read: ["clean"] })], ...line)).toEqual(["a"]);
+      expect(rest([row("marked", 1, { read: ["gone"] }), row("old", 2, { basedOn: "marked" }), row("on it", 3, { basedOn: "old", read: ["old"] }), row("old 2", 4, { basedOn: "on it" }),
+        row("on that", 5, { basedOn: "old 2", read: ["old 2"] }), row("clean", 6, { basedOn: "on that", read: [] })])).toEqual(["marked", "old", "old 2", "on it", "on that"]);
+    });
     it("words of an earlier reading: the mark names a row that no row can be, so the page is asked whatever stands on the path now", () => {
       const read = unshownReadBy(withUnshownMark({ v: 1 }, [NO_ROW_ID]));
       expect(read).toEqual([NO_ROW_ID]);
@@ -220,6 +228,38 @@ describe("whether a version of the answer is on the author's own page", () => {
       expect(texts(own("v", { byAuthor: false }), own("a", { read: ["v"] }))).toEqual(["a"]);
       expect(texts(own("v", { byAuthor: false }), own("a", { read: [] }), own("b", { read: ["a"] }))).toEqual([]);
       expect(texts(own("v", { byAuthor: false }), own("a", { read: [] }), own("b"))).toEqual(["b"]);
+    });
+  });
+
+  it("whether a row says that the page showed all it was written on: one that says nothing does not", () => {
+    expect([withShownMark({ text: "Partly." }), withUnshownMark({ text: "Partly." }, ["a"]), { text: "Partly." }, { from_unshown: true, from_shown: true }, null].map(isFromShown))
+      .toEqual([true, false, false, false, false]);
+  });
+
+  describe("the author's list of a path (`authorsListOf`)", () => {
+    type Row = Readonly<{ run_id: string; position_ref: string; before: string; after: string | null; finished: boolean; listed: boolean }>;
+    const one = (run_id: string, before: string, after: string | null, over: Partial<Row> = {}): Row => ({ run_id, position_ref: "b1", before, after, finished: after !== null, listed: true, ...over });
+    const left = { listed: false } as const;
+    const list = (...line: readonly Row[]) => authorsListOf(line, { listed: (row) => row.listed, finished: (row) => row.finished, fatesOf: (row) => ({ before: row.before, after: row.after }) }).map((row) => row.run_id);
+    it("starts after a row left out that made something else of the path, and nowhere else", () => {
+      expect(list(one("a", "UP", "UP"), one("v", "UP", "FELL", left), one("p", "FELL", "UP"), one("q", "UP", "UP"))).toEqual(["p", "q"]);
+      expect(list(one("a", "UP", "UP"), one("v", "UP", "UP", left), one("p", "UP", "UP"))).toEqual(["a", "p"]);
+      // Written on the text before the one left out: they follow on.
+      expect(list(one("a", "UP", "UP"), one("v", "UP", "FELL", left), one("p", "UP", "UP"))).toEqual(["a", "p"]);
+      // Nothing after it is finished yet.
+      expect(list(one("a", "UP", "UP"), one("v", "UP", "FELL", left), one("p", "FELL", null))).toEqual(["a", "p"]);
+      // What failed after the gap stays with what came after it.
+      expect(list(one("a", "UP", "UP"), one("x", "UP", null), one("v", "UP", "FELL", left), one("y", "FELL", null), one("p", "FELL", "UP"))).toEqual(["y", "p"]);
+      // One left out that did not finish made nothing of the path; with none left out it is not this rule's.
+      expect(list(one("a", "UP", "UP"), one("v", "UP", null, left), one("p", "FELL", "UP"))).toEqual(["a", "p"]);
+      expect(list(one("a", "UP", "UP"), one("p", "FELL", "UP"))).toEqual(["a", "p"]);
+    });
+    it("each path for itself", () => {
+      expect(list(one("a", "UP", "UP"), one("v", "UP", "FELL", left), one("b", "UP", "UP", { position_ref: "b2" }), one("p", "FELL", "UP"))).toEqual(["b", "p"]);
+    });
+    it("holds a dig once a path, as its newest attempt, also when that one is left out", () => {
+      expect(list(one("a", "UP", null), one("a", "UP", "UP", { position_ref: "b2" }), one("A", "UP", "UP"), one("p", "UP", "UP"))).toEqual(["a", "A", "p"]);
+      expect(list(one("a", "UP", null), one("a", "UP", "UP", left), one("p", "UP", "UP"))).toEqual(["p"]);
     });
   });
 

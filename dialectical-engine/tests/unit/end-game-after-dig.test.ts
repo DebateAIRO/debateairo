@@ -139,13 +139,12 @@ function treeOf(input: Readonly<{ script?: Says; basis?: EndGameBasis | null; fr
   const callOf = (key: string): ProviderCallRequest => sent.find((call) => call.request.callSiteKey === key)!.request;
   return { settings, recorded, sealed, parts, logged, sent, callOf, keys: () => sent.map((call) => call.request.callSiteKey), run: () => advanceTree(settings, DIG) };
 }
-/** What an earlier copy got answered, as the ledger keeps it. */
-const bookOf = (sent: readonly Sent[], contractHash?: string) => createReplayBook({ earlierNodes: [], calls: recordedCalls(sent.map(({ request, content }, at): RecordedAttempt => ({
+/** What an earlier copy got answered, as the ledger keeps it. `over`: what of it was otherwise (the seal, or the instruction, of another release). */
+const bookOf = (sent: readonly Sent[], over: Partial<RecordedAttempt> = {}) => createReplayBook({ earlierNodes: [], calls: recordedCalls(sent.map(({ request, content }, at): RecordedAttempt => ({
   callSiteKey: request.callSiteKey, actorRef: request.providerRef, outcome: "OK", ledgerEntryRef: `ledger-${String(at)}`, rawArtifactRef: `raw:${request.callSiteKey}`, thinkingLevel: null,
-  promptFingerprint: canonicalPromptFingerprint(request.packet.messages), contractId: contractIdOf(JSON.stringify(request.packet.messages)),
-  ...(contractHash === undefined ? {} : { contractHash }),
+  promptFingerprint: canonicalPromptFingerprint(request.packet.messages), contractHash: request.contractHash, contractId: contractIdOf(JSON.stringify(request.packet.messages)),
   artifact: { rawText: JSON.stringify({ id: "x", model: "m", usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-    choices: [{ message: { content }, finish_reason: "stop" }] }), provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 } }))) });
+    choices: [{ message: { content }, finish_reason: "stop" }] }), provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 }, ...over }))) });
 
 const [WRITE, CHECK, REPAIR, CHECK_AGAIN] = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1", "ANSWER_UPDATE:ANSWER:2", "ANSWER_UPDATE:ANSWER_CHECK:2"] as const;
 
@@ -153,17 +152,21 @@ const [WRITE, CHECK, REPAIR, CHECK_AGAIN] = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_U
 
 describe("a dig's calls", () => {
   it("are the words of another release's draft where it stands, and the version is sealed as such; one written now is not", async () => {
-    const before = treeOf();
+    // An ordinary answer: an end game begun under another seal is another matter.
+    const script = says((key) => (key.includes("CHECK") ? { satisfied: true, problem: null, part: null }
+      : { segments: [{ text: "Five boats an hour carry the crowd.", rests_on: ["A1"] }], moved: "It moved.", ...NOTHING_OPEN }));
+    const before = treeOf({ script, basis: null });
     await before.run();
     const reused: unknown[] = [];
     const seal = treeOf().settings.ports.sealMainAnswer;
-    const over: Partial<TreeUpdatePorts> = { sealMainAnswer: async (root, update, content, old) => { reused.push(old); return seal(root, update, content, old); } };
     // The answer it goes on from has moved since, so what is asked now is not what was asked then.
-    const moved = basisOf({ notebook: { ...BOOK, entries: BOOK.entries.map((one) => (one.ref === "N5" ? { ...one, text: "Another dig came in between." } : one)) } });
-    const after = treeOf({ basis: moved, book: bookOf(before.sent, "the release before"), over });
+    const over: Partial<TreeUpdatePorts> = { answerInputOf: async () => ({ free: false, questionLine: "Q",
+      input: { ...treeInput(), earlier: { version: 1, segments: ["Another dig came in between."] } }, endGame: null }),
+      sealMainAnswer: async (root, update, content, old) => { reused.push(old); return seal(root, update, content, old); } };
+    const after = treeOf({ script, basis: null, book: bookOf(before.sent, { contractHash: "contract:the-release-before" }), over });
     await after.run();
-    expect(after.keys()).toEqual([]);
-    await treeOf({ basis: moved, over }).run();
+    expect(after.keys().filter((key) => key === WRITE)).toEqual([]);
+    await treeOf({ script, basis: null, over }).run();
     expect(reused).toEqual([true, false]);
   });
 

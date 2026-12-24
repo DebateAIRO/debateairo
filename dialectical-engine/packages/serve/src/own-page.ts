@@ -134,8 +134,10 @@ export function pathTextsRestingOnUnshown(line: readonly OwnPagePathText[]): Rea
       return { id: row.id, basedOn, visitors: !row.byAuthor, shown: row.shown || !row.climbed, readUnshown: named.has(row.id.toLowerCase()), read: row.read ?? null };
     }));
   };
-  const rows = namedTextsOf(publicRows, resting(new Set()));
-  const rests = resting(new Set(publicRows.filter((row) => row.byAuthor && row.read != null && restsOnNamed(row.read, rows)).map((row) => row.id.toLowerCase())));
+  const rests = restingWithNamed(resting, (known) => {
+    const rows = namedTextsOf(publicRows, known);
+    return new Set(publicRows.filter((row) => row.byAuthor && row.read != null && restsOnNamed(row.read, rows)).map((row) => row.id.toLowerCase()));
+  });
   return new Set(publicRows.filter((row) => row.climbed && rests.has(row.id.toLowerCase())).map((row) => row.id.toLowerCase()));
 }
 
@@ -162,6 +164,19 @@ function restsOnNamed(read: readonly string[], rows: ReadonlyMap<string, NamedRo
     return row.visitors || (row.read === null ? row.rests : row.read.some(unshown));
   };
   return read.some(unshown);
+}
+
+/**
+ * The rows that rest on something not shown, with those the marks tell of. A row that does not say may stand on a marked one that rests, and another may name
+ * that row in turn, so what is known is asked again until nothing is added.
+ */
+function restingWithNamed(resting: (named: ReadonlySet<string>) => ReadonlySet<string>, namedBy: (known: ReadonlySet<string>) => ReadonlySet<string>): ReadonlySet<string> {
+  let known = resting(new Set());
+  for (;;) {
+    const next = resting(namedBy(known));
+    if (next.size === known.size) return next;
+    known = next;
+  }
 }
 
 /** The same text, as a version of the answer written later read it. */
@@ -205,10 +220,42 @@ export function ownVersionsResting(versions: readonly OwnPageStoredVersion[], li
   const byTexts = new Set(versions.filter((version) => version.authorsPublic && version.read === null && readsUnshownText(line, version.writtenAt)).map((version) => version.id));
   const resting = (named: ReadonlySet<string>): ReadonlySet<string> => versionsRestingOnUnshown(versions.map((version) => ({ id: version.id, basedOn: version.basedOn, visitors: version.visitors,
     shown: version.shown, readUnshown: byTexts.has(version.id) || named.has(version.id), read: version.read })));
-  const before = resting(new Set());
-  const rows = new Map([...namedTextsOf(line, pathTextsRestingOnUnshown(line)),
-    ...versions.map((version) => [version.id.toLowerCase(), { visitors: version.visitors, shown: version.shown, read: version.read, rests: before.has(version.id.toLowerCase()) }] as const)]);
-  return resting(new Set(versions.filter((version) => version.authorsPublic && version.read !== null && restsOnNamed(version.read, rows)).map((version) => version.id)));
+  const texts = namedTextsOf(line, pathTextsRestingOnUnshown(line));
+  return restingWithNamed(resting, (known) => {
+    const rows = new Map([...texts,
+      ...versions.map((version) => [version.id.toLowerCase(), { visitors: version.visitors, shown: version.shown, read: version.read, rests: known.has(version.id.toLowerCase()) }] as const)]);
+    return new Set(versions.filter((version) => version.authorsPublic && version.read !== null && restsOnNamed(version.read, rows)).map((version) => version.id));
+  });
+}
+
+/**
+ * The rows of a path's line that the author's list holds, in order: those `listed`, each dig's newest attempt alone (0196, 0197: an attempt is a row of its own
+ * at the end of the line). A finished row left out, a visitor's, may have made something else of the path, and the author's next text was written on that: the
+ * list would then not follow on, so it starts after that row.
+ */
+export function authorsListOf<T extends Readonly<{ run_id: string; position_ref: string }>>(line: readonly T[],
+  row: Readonly<{ listed: (entry: T) => boolean; finished: (entry: T) => boolean; fatesOf: (entry: T) => Readonly<{ before: string | null; after: string | null }> }>): readonly T[] {
+  const digOf = (entry: T): string => `${entry.position_ref} ${entry.run_id}`.toLowerCase();
+  const newestOf = new Map(line.map((entry) => [digOf(entry), entry]));
+  type Path = { kept: T[]; /** What the newest finished text it holds came to. */ after: string | null; /** Where in `kept` the newest finished row left out since stood. */ gap: number | null };
+  const paths = new Map<string, Path>();
+  for (const entry of line) {
+    if (newestOf.get(digOf(entry)) !== entry) continue;
+    const path = paths.get(entry.position_ref) ?? { kept: [], after: null, gap: null };
+    paths.set(entry.position_ref, path);
+    if (!row.listed(entry)) {
+      if (row.finished(entry)) path.gap = path.kept.length;
+      continue;
+    }
+    if (row.finished(entry)) {
+      const { before, after } = row.fatesOf(entry);
+      if (path.gap !== null && path.after !== null && before !== path.after) path.kept.splice(0, path.gap);
+      [path.after, path.gap] = [after, null];
+    }
+    path.kept.push(entry);
+  }
+  const kept = new Set([...paths.values()].flatMap((path) => path.kept));
+  return line.filter((entry) => kept.has(entry));
 }
 
 /**
@@ -241,7 +288,7 @@ export const NO_ROW_ID = "00000000-0000-0000-0000-000000000000";
 export const withUnshownMark = <T extends object>(content: T, read: readonly string[]): T => Object.freeze({ ...content, from_unshown: Object.freeze([...read]) });
 /**
  * The other sign, kept in the same way: the page showed every word the row was written on. A row with neither sign is one from a release before this one, and says
- * nothing. It opens no door: what is copied to the page with no check asks `isFromUnshown` as before.
+ * nothing. It opens no door by itself: what is copied to the page with no check asks `isFromShown` beside the conditions it had.
  */
 export const withShownMark = <T extends object>(content: T): T => Object.freeze({ ...content, from_shown: true });
 const markOf = (content: unknown): Readonly<{ from_unshown?: unknown; from_shown?: unknown }> => (typeof content === "object" && content !== null ? content : {});
@@ -253,6 +300,8 @@ export function unshownReadOf(content: unknown): readonly string[] | null {
 }
 /** What a public row says it was written on, by either sign. */
 export const unshownReadBy = (content: unknown): UnshownRead => (!isFromUnshown(content) && markOf(content).from_shown === true ? [] : unshownReadOf(content));
+/** Whether a row says that the page showed all it was written on. One that says nothing, of a release from before the signs, does not: nobody knows. */
+export const isFromShown = (content: unknown): boolean => unshownReadBy(content)?.length === 0;
 /** The same content without either sign, for a person's own copy of it. */
 export function withoutUnshownMark(content: unknown): unknown {
   return isFromUnshown(content) || markOf(content).from_shown !== undefined

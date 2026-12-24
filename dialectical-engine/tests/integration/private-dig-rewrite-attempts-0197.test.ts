@@ -13,6 +13,7 @@ import {
   PostgresDigPicksRepository, PostgresInvestigationRepository, type Pool
 } from "@debateai/db";
 import { createPostgresProviderGateway } from "@debateai/runner";
+import { ServeRepository } from "@debateai/serve";
 import { StoryRepository } from "@debateai/story";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { retryOf } from "../../packages/serve/src/path-rewrites.js";
@@ -181,6 +182,23 @@ describe("0197: a private dig's rewrite gets another try", () => {
     // Finished: the next release opens nothing for it.
     await openAttemptsAfterRelease(composed(team.members, "r-0197-shape-1b").publicTree);
     expect(await new PostgresDigAttemptRunnerRepository(runner).read(dig)).toHaveLength(1);
+  });
+
+  it("the person's own page lists the path's texts, a dig that came out on its second attempt once, and the dig's own answer has its text", async () => {
+    const { parent, position } = await parentDebate();
+    const { dig, workItemId } = await settledDig(parent, position);
+    let unusable = true;
+    const team = vendors(() => unusable);
+    const rewrite = composed(team.members, "r-0197-own-page");
+    await runDigPathRewrite(later(rewrite.settings, DAY + 60_000), snapshotOf(dig, workItemId, team.members));
+    unusable = false;
+    await openAttemptsAfterRelease(rewrite.publicTree);
+    await sweepPathRewrites({ ...rewrite.sweep, now: () => new Date() });
+    expect((await rowsOf(dig)).map((row) => row.outcome)).toEqual(["FAILED", "READY"]);
+    const read = async (run: string) => (await new ServeRepository(database.pool).readRunAnswerProjection(run, { ownerRef: owner.ownerRef, legacyAskerId: null }))!;
+    const answer = await read(parent);
+    expect(answer.path_rewrites?.paths.map((path) => [path.position_ref, path.history.map((one) => [one.dig_run_id, one.dig_level, one.state])])).toEqual([[position, [[dig, 1, "READY"]]]]);
+    expect((await read(dig)).dig?.rewrite).toMatchObject({ dig_run_id: dig, state: "READY" });
   });
 
   it("live shape 2: the dig's stored input unreadable: FAILED INPUT_UNREAD past its give-up; the Owner's attempt with a writer and checker chosen finishes it", async () => {

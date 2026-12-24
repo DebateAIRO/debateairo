@@ -264,6 +264,8 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
  * `checkOwn` false: nor does the checker of a dig's own rewrite; `checkLevel` false: nor that of the level above a dig.
  */
 type Script = { title: string; line?: string;
+  /** What each rewritten path comes to; left out: it partly holds. */
+  fate?: "HELD_UP" | "PARTLY_HELD" | "FELL";
   /** The one check refuses the dig's own rewrite. */
   refuseOwn?: boolean;
   /** The one check gives nothing usable while this says so. */
@@ -295,7 +297,7 @@ function world(script: Script) {
     if (contract.includes("check") || isChecker(packet)) return SATISFIED;
     if (contract.startsWith("answer-update.")) return JSON.stringify({ segments: [{ text: script.ordinary ?? "An ordinary newer answer.", rests_on: [] }], moved: "The dig weighed the winter.", settled: "", still_open: null });
     drafts += 1;
-    return fittingRewrite(packet, { line: script.line ?? `Partly: draft ${String(drafts)} of the dough.`, ...(contract === "path-rewrite.writer.v5" ? script.result ?? {} : {}) });
+    return fittingRewrite(packet, { line: script.line ?? `Partly: draft ${String(drafts)} of the dough.`, ...(script.fate === undefined ? {} : { fate: script.fate }), ...(contract === "path-rewrite.writer.v5" ? script.result ?? {} : {}) });
   };
   const gateway = (name: string, model: string, maker: string) => createPostgresProviderGateway(runner, {
     endpoint: "http://fixture/v1", model, maker,
@@ -1498,6 +1500,16 @@ describe("a dig with nothing new to check, written on words the page does not sh
     expect(await callsOf(mine.run, "CONTRIBUTION_CHECK")).toBe(0);
   }, 300_000);
 
+  // What the release before this one wrote says nothing of what it was written on, and is met half way: nobody may take that for a page it was all on.
+  it("its own text of the release before, started from a waiting one: the one check reads it", async () => {
+    const { debate, under } = await dugOnce();
+    await waitingAbove(debate, under);
+    const mine = await signedOrNot(false, () => dug(debate, { title: "Mine", line: ON_IT }, quiet()));
+    expect(JSON.stringify(mine.by.sent)).toContain(UNREAD);
+    expect(await verdicts(mine.run)).toEqual(["ALLOWED"]);
+    expect(await callsOf(mine.run, "CONTRIBUTION_CHECK")).toBeGreaterThan(0);
+  }, 300_000);
+
   it("the answer after it, written on a waiting version: the page's check reads it before it is copied", async () => {
     const debate = await published({ game: null });
     await dug(debate, { title: "Theirs", line: "What their own dig found.", ordinary: UNREAD });
@@ -2194,15 +2206,110 @@ describe("a visitor's version the page's own check did not let through is not on
     expect(answer.path_rewrites!.paths[0]!.current?.line).toBe("Partly: only for me.");
     // A visitor's row is not in this list, on the page and in the download, whose login sees that person's run.
     expect(JSON.stringify(answer.path_rewrites)).not.toContain("theirs, for everybody");
-    const download = (await exported(debate)).text;
-    for (const line of ["Partly: mine, for everybody.", "Partly: mine, from below.", "Partly: only for me."]) expect(download).toContain(line);
-    expect(download).not.toContain("theirs, for everybody");
+    const download = await exported(debate);
+    expect(download.lists).toEqual([["Partly: mine, for everybody.", "Partly: mine, from below.", "Partly: only for me."]]);
+    expect(download.text).not.toContain("theirs, for everybody");
     expect(await page(debate)).toEqual(before);
     expect(JSON.stringify(before)).not.toMatch(/dig_level|path_rewrites/u);
     // Nobody else reads this list at all.
     for (const who of [visitors.who, await account()]) {
       expect(await asOwner(who, () => new ServeRepository(request).readRunAnswerProjection(debate.root, { ownerRef: who.ownerRef, legacyAskerId: null }))).toBeNull();
     }
+  }, 600_000);
+
+  /** The texts of its list, each path's in order; what is not finished by its state. */
+  function linesOf(answer: Pick<Awaited<ReturnType<typeof ownPage>>, "path_rewrites">): readonly string[] {
+    return answer.path_rewrites?.paths.flatMap((path) => path.history.map((one) => "text" in one ? one.text.line : one.state)) ?? [];
+  }
+
+  it.each(["PARTLY_HELD", "FELL"] as const)("a visitor's shown text between the author's public dig and their private ones made something else of the path (%s): their list starts after it, and holds no word of it", async (fate) => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "Mine for all", line: "Yes: mine, for everybody.", fate: "HELD_UP" }), {}, debate.author);
+    await visitorDig(debate, world({ title: "Theirs", line: "No more: theirs, for everybody.", fate }));
+    const before = await page(debate);
+    expect(JSON.stringify(before)).toContain("theirs, for everybody");
+    await ownDig(debate, world({ title: "Only for me", line: "Yes: only for me.", fate: "HELD_UP" }));
+    expect(linesOf(await ownPage(debate))).toEqual(["Yes: only for me."]);
+    await ownDig(debate, world({ title: "Once more", line: "Partly: once more, only for me." }));
+    const answer = await ownPage(debate);
+    expect(linesOf(answer)).toEqual(["Yes: only for me.", "Partly: once more, only for me."]);
+    expect(answer.path_rewrites!.paths[0]!.current?.line).toBe("Partly: once more, only for me.");
+    expect(JSON.stringify(answer.path_rewrites)).not.toContain("theirs, for everybody");
+    const download = await exported(debate);
+    expect(download.lists).toEqual([linesOf(answer)]);
+    expect(download.text).not.toContain("theirs, for everybody");
+    expect(await page(debate)).toEqual(before);
+  }, 600_000);
+
+  it("the author's public dig whose own text failed and came out on a later attempt: their list holds it once, as it came out, and their private one after it", async () => {
+    const debate = await published();
+    const script: Script = { title: "Mine for all", line: "Partly: mine, on the second try.", checkOwn: false };
+    const by = world(script);
+    const { run } = await visitorDig(debate, by, {}, debate.author);
+    const later = (hours: number) => () => new Date(Date.now() + hours * 60 * 60_000);
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: later(25) });
+    script.checkOwn = true;
+    expect(await new PostgresDigAttemptRunnerRepository(runner).open({ runId: run, step: "CONTRIBUTION", releaseKey: `list-${run}` })).toEqual({ outcome: "OPENED", attempt: 2 });
+    for (const hours of [26, 27]) {
+      await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0, now: later(hours) });
+      await pageSweep();
+    }
+    expect(await rowsOf("SELECT outcome FROM identity.path_update WHERE run_id=$1 ORDER BY recorded_at", [run])).toEqual([{ outcome: "FAILED" }, { outcome: "READY" }]);
+    await ownDig(debate, world({ title: "Only for me", line: "Partly: only for me." }));
+    expect(linesOf(await ownPage(debate))).toEqual(["Partly: mine, on the second try.", "Partly: only for me."]);
+  }, 600_000);
+
+  it("a visitor's waiting text beside the author's own shown one: the author's list holds theirs, and no word of the visitor's is in it or in the download", async () => {
+    const debate = await published();
+    const mine = await visitorDig(debate, world({ title: "Mine for all", line: "Partly: mine, for everybody." }), {}, debate.author);
+    const visitors = await written(debate, { title: "Theirs, waiting", line: "Partly: theirs, waiting." }, { under: { run: mine.run, position: await placeUnder(debate, mine.run) } });
+    const { trigger_run_id: theirs } = (await versionsOf(debate)).find((row) => row.update_id === visitors)!;
+    expect(await rowsOf("SELECT path_update.outcome FROM identity.path_update_turn AS turn JOIN identity.path_update AS path_update ON path_update.update_id = turn.update_id WHERE turn.run_id=$1 AND turn.parent_run_id=$2",
+      [theirs, debate.root])).toEqual([{ outcome: "READY" }]);
+    // Their page lists a path's texts once a private dig of theirs is on it; that one was not written on the waiting text.
+    await ownDig(debate, world({ title: "Only for me", line: "Partly: only for me." }));
+    const answer = await ownPage(debate);
+    expect(linesOf(answer)).toEqual(["Partly: mine, for everybody.", "Partly: only for me."]);
+    expect(JSON.stringify(answer)).not.toMatch(/theirs, waiting/iu);
+    const download = await exported(debate);
+    expect(download.lists).toEqual([linesOf(answer)]);
+    expect(download.text).not.toMatch(/theirs, waiting/iu);
+  }, 600_000);
+
+  it("a dig of the author's caught between a level and its answer by a release: the answer names the level that says nothing, and both wait for the page's check", async () => {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above" }));
+    const under = { under: { run: above.run, position: await placeUnder(debate, above.run) } };
+    const version = await written(debate, { title: "Theirs, waiting", line: "Partly: theirs, waiting." }, under);
+    const { trigger_run_id: theirs } = (await versionsOf(debate)).find((row) => row.update_id === version)!;
+    const levelOn = async (run: string) => (await rowsOf<{ update_id: string }>("SELECT update_id FROM identity.path_update_turn WHERE run_id=$1 AND parent_run_id=$2", [run, debate.root]))[0]!.update_id;
+    const { run } = await visitorStarts(debate, under, debate.author);
+    // The release before gives the dig the waiting text, writes its level with neither sign, and is stopped before the answer.
+    const old = world({ title: "Never written", line: "Partly: mine on theirs.", meanwhile: async (contract) => {
+      if (/^(?:end-game\.|answer-update)/u.test(contract)) throw new Error("the release goes up here");
+    } });
+    await asBeforeTheRule(() => signedOrNot(false, async () => {
+      await settled(run, old, {});
+      await advancePublicDig(old.composed.publicTree, run);
+    }));
+    expect(JSON.stringify(old.sent)).toContain("theirs, waiting");
+    expect(await rowsOf("SELECT outcome FROM identity.path_update WHERE update_id=$1", [await levelOn(run)])).toEqual([{ outcome: "READY" }]);
+    expect((await versionsOf(debate)).filter((row) => row.trigger_run_id === run)).toEqual([]);
+    for (const [id, kind] of [[await levelOn(theirs), "PATH"], [version, "MAIN_ANSWER"]] as const) {
+      expect(await new PostgresPublicPageRepository(api).recordSkip(id, debate.ref, kind, "REFUSED")).toBe("RECORDED");
+    }
+    const by = world({ title: "Mine on theirs" });
+    await advancePublicDig(by.composed.publicTree, run);
+    expect(JSON.stringify(by.sent)).toContain("mine on theirs");
+    expect((await versionBy(debate, run)).outcome).toBe("READY");
+    const seen = await ownPage(debate);
+    expect(seen.end_game?.title).toBe("The dig above");
+    const download = await exported(debate);
+    expect(JSON.stringify([seen, download.versions, download.lists])).not.toMatch(/mine on theirs|theirs, waiting/iu);
+    expect(download.text).not.toMatch(/theirs, waiting/iu);
+    // The page takes both: they are the author's own page's too.
+    await pageSweep();
+    expect((await ownPage(debate)).end_game?.title).toBe("Mine on theirs");
   }, 600_000);
 
   // The same for a path's text, which only a dig under another dig's path can bring there unchecked: it climbed up from below.
@@ -2301,7 +2408,8 @@ describe("a visitor's version the page's own check did not let through is not on
   }, 300_000);
 
   /** The author's data download, whole: the stored rows on the export's own narrow login, the author's view on the API's ordinary one, as main.ts composes it. */
-  async function exported(debate: Debate): Promise<Readonly<{ text: string; versions: readonly Record<string, unknown>[] }>> {
+  /** `lists`: the paths' texts of the debate as each kept answer of it lists them, the author's own page's list, apart from the records beside it. */
+  async function exported(debate: Debate): Promise<Readonly<{ text: string; versions: readonly Record<string, unknown>[]; lists: readonly (readonly string[])[] }>> {
     const [exportId, workerId] = [randomUUID(), randomUUID()];
     await database.pool.query(`INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,attempts,lease_owner,lease_until)
       VALUES ($1,$2,$3,'en','PREPARING',clock_timestamp(),1,$4,clock_timestamp()+interval '1 minute')`, [exportId, debate.author.userId, debate.author.sessionId, workerId]);
@@ -2314,8 +2422,11 @@ describe("a visitor's version the page's own check did not let through is not on
         openRunContent: runContentOpener(request), openRunRecords: runRecordsOpener(request) },
       now: () => new Date() });
     const files = readZip(buildArchive(snapshot, loadArchiveCatalog("en"), "https://site.example.test").zip).map((file) => [file.name, file.bytes.toString("utf8")] as const);
-    const listed = (JSON.parse(files.find(([name]) => name === "debates.json")![1]) as { debates: { reference: string; main_answer_updates?: Record<string, unknown>[] }[] }).debates;
-    return { text: files.map((file) => file.join("\n")).join("\n"), versions: listed.find((one) => one.reference === debate.root)!.main_answer_updates ?? [] };
+    const listed = (JSON.parse(files.find(([name]) => name === "debates.json")![1]) as { debates: { reference: string; main_answer_updates?: Record<string, unknown>[];
+      answers?: { versions: { answer: Pick<Awaited<ReturnType<typeof ownPage>>, "path_rewrites"> }[] }[] }[] }).debates;
+    const found = listed.find((one) => one.reference === debate.root)!;
+    return { text: files.map((file) => file.join("\n")).join("\n"), versions: found.main_answer_updates ?? [],
+      lists: (found.answers ?? []).flatMap((one) => one.versions.map(({ answer }) => linesOf(answer))) };
   }
   const said = (title: string): Script => ({ title: `${title} loaf`, ordinary: `${title} words.` });
 
