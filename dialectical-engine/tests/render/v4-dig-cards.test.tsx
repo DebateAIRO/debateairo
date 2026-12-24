@@ -233,6 +233,19 @@ describe("an older debate, where the cards have no ticked list", () => {
     expect(panel().textContent).not.toContain(CATALOG["v4.suggest.onePath"]!);
   });
 
+  it("under the main question: each card ticked is its own path; not said where the ticked list says it, nor while picks wait on a path", async () => {
+    const said = (): string | undefined => panel().querySelector("[data-each-card]")?.textContent ?? undefined;
+    const runId = crypto.randomUUID();
+    harness.answer = { ...seededAnswer(runId), residual_objections: ["First thing left open?", "Second thing left open?"] };
+    await mountMap(1600, runId);
+    expect(panel().querySelector(".pk")).toBeNull();
+    expect(said()).toBe(CATALOG["v4.suggest.eachCard"]);
+    await openOn(false, PATHS.renew);
+    await addOwnView("My view.");
+    await click(page().querySelector<HTMLButtonElement>(".m4MapRoot")!);
+    expect(said()).toBeUndefined();
+  });
+
   it("seven cards ticked: an eighth is refused, and the page says how many one dig takes", async () => {
     await mountOlder();
     await openOn(false, PATHS.renew);
