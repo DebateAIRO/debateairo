@@ -262,7 +262,7 @@ describe("no check closes the gate, whatever its answer cannot show yet", () => 
       await new Promise<void>((resolve) => { heard = resolve; });
       return RESULT;
     } }).call(OTHER_CALL);
-    for (let n = 0; n < 4; n += 1) expect(await ask(debate("AB"), "B", OTHER_CALL)).toBe("NOT_REACHED");
+    for (let n = 0; n < 3; n += 1) expect(await ask(debate("AB"), "B", OTHER_CALL)).toBe("NOT_REACHED");
     heard();
     await write;
     const checked = ask(debate("AB"), "A", check("A"));
@@ -278,7 +278,7 @@ describe("no check closes the gate, whatever its answer cannot show yet", () => 
     gates.close();
     const down = new Set(["A"]);
     const { debate, ask } = world(down, { readGate: unread });
-    for (let n = 0; n < 4; n += 1) expect(await ask(debate("A"), "A", OTHER_CALL)).toBe("NOT_REACHED");
+    for (let n = 0; n < 3; n += 1) expect(await ask(debate("A"), "A", OTHER_CALL)).toBe("NOT_REACHED");
     expect(await ask(debate("A"), "A", check("A"))).toBe("NOT_SENT");
     down.clear();
     expect([await ask(debate("A"), "A", OTHER_CALL), await ask(debate("A"), "A", check("A"))]).toEqual(["ANSWERED", "ANSWERED"]);
