@@ -12,10 +12,8 @@ import {
   type PlanPath
 } from "@/lib/v4/pathPlan";
 import { EMPTY_DRAFT, pathPicksOf, pickPointsOf, pickRefusal, type V4PlanTier } from "@/lib/v4/suggestions";
-import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick, V4Map } from "@/lib/v4/types";
+import type { DigTarget, ReadingLevel, V4DigDraft, V4DigPick } from "@/lib/v4/types";
 import { START_PAGE_WAITS } from "@/lib/v4/useStartPaths";
-import { digWordsLate, digWordsOf, dropDigKept, keepDigWords, openDigKept, useDigKeptLate, useDigKeptVersion } from "@/lib/v4/digKept";
-import { draftsTogether, draftWithKept } from "@/lib/v4/questionAddress";
 import { startRefusalLine } from "./V4StartCard";
 import { V4StartCombineBar } from "./V4StartCombineBar";
 import { V4StartList, type StartPlanProps } from "./V4StartRow";
@@ -209,11 +207,6 @@ export type DigPathsInput = Readonly<{
   commitDraft(draft: V4DigDraft): void;
   /** "Picks cleared · Undo" is offered: the picks may come back, so their rows are kept until the offer ends. */
   holding: boolean;
-  /**
-   * The map the picks are of, once it is drawn and the address's own ticks are back: the picks this tab kept over a reload then come back,
-   * as the person shaped them (lib/v4/digKept.ts). Null or absent: not yet, or no dig from this map.
-   */
-  map?: V4Map | null;
 }>;
 
 export type DigPaths = Readonly<{
@@ -286,44 +279,6 @@ export function useDigPaths(input: DigPathsInput): DigPaths {
     setShaped(next);
   }, []);
 
-  // The picks as put together, kept in this tab: they come back once after a reload, and are kept as they change from then on.
-  const keptVersion = useDigKeptVersion();
-  const keptKey = input.parentRunId === null ? null : digPicksKey(input.parentRunId);
-  const map = input.map ?? null;
-  const broughtBack = useRef<string | null>(null);
-  const keptNow = useRef((): void => undefined);
-  keptNow.current = () => {
-    if (keptKey === null || broughtBack.current !== keptKey) return;
-    if (draftRef.current.picks.length === 0) {
-      if (!holding) dropDigKept(keptKey);
-      return;
-    }
-    openDigKept(keptKey);
-    keepDigWords(keptKey, { draft: draftRef.current, shaped, apart: [...keptApart], written: [...written.current] });
-  };
-  // They may also come late, once the person has picked again: picks of the same path are then put together, and rows shaped since stay.
-  const late = useDigKeptLate();
-  const lateSeen = useRef(late);
-  useEffect(() => {
-    if (keptVersion === null || map === null || keptKey === null || (broughtBack.current === keptKey && lateSeen.current === late)) return;
-    broughtBack.current = keptKey;
-    lateSeen.current = late;
-    const before = digWordsLate(keptKey);
-    const held = before ?? digWordsOf(keptKey);
-    const now = draftRef.current;
-    const back = held === null ? null
-      : before !== null && now.picks.length > 0 ? draftsTogether(now, draftWithKept(map, before.draft, EMPTY_DRAFT), planTier) : draftWithKept(map, held.draft, now);
-    if (held === null || back === null) return;
-    const { picks } = back;
-    for (const [members, words] of Array.isArray(held.written) ? held.written as [string, Written][] : []) written.current.set(members, words);
-    if (Array.isArray(held.apart)) setKeptApart((pairs) => new Set([...pairs, ...held.apart as string[]]));
-    if (held.shaped !== null && typeof held.shaped === "object" && (before === null || shaped === null)) settle(digPathPlanWithPicks(held.shaped as PathPlan, picks));
-    commitDraft(back);
-  }, [keptVersion, late, map, keptKey, draftRef, commitDraft, planTier, settle, shaped]);
-  useEffect(() => {
-    keptNow.current();
-  }, [draft, shaped, keptApart, holding, keptVersion]);
-
   /** A combine's answer, for the path still being written with the members its call was asked for (else nothing). */
   const land = useCallback((key: string, members: string, action: PathPlanAction): void => {
     const now = planRef.current;
@@ -347,7 +302,6 @@ export function useDigPaths(input: DigPathsInput): DigPaths {
       if (answer !== null && answer.source === "AI") {
         const words: Written = { title: answer.title, question: answer.question, combineRef: answer.combine_ref };
         written.current.set(membersKey, words);
-        keptNow.current();
         land(key, membersKey, { type: "COMBINE_WRITTEN", key, ...words });
         return;
       }
