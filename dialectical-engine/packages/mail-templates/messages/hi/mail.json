@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "PDF ईमेल से भेजने के लिए बहुत बड़ा है, इसलिए इस ईमेल में केवल आपकी रिपोर्ट का लिंक है।",
   "mail.reportReady.noPdf": "इस बार हम PDF नहीं बना सके, इसलिए इस ईमेल में केवल आपकी रिपोर्ट का लिंक है।",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "यह रिपोर्ट AI मॉडलों ने वाद-विवाद के तर्कों से लिखी है, और हो सकता है कि यह सटीक न हो।",
   "mail.reportReady.notAdvice": "यह चिकित्सीय, मनोवैज्ञानिक, कानूनी या वित्तीय सलाह नहीं है, और न ही किसी अन्य प्रकार की पेशेवर सलाह।",
   "mail.reportReady.why": "आपको यह ईमेल इसलिए मिला है क्योंकि रिपोर्ट माँगते समय आपने उसे ईमेल से पाने वाले बॉक्स पर निशान लगाया था।",

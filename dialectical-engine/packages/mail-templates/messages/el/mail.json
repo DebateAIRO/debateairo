@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "Το PDF είναι πολύ μεγάλο για να σταλεί με email, οπότε αυτό το email περιέχει μόνο τον σύνδεσμο προς την αναφορά σας.",
   "mail.reportReady.noPdf": "Αυτή τη φορά δεν μπορέσαμε να δημιουργήσουμε το PDF, οπότε αυτό το email περιέχει μόνο τον σύνδεσμο προς την αναφορά σας.",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "Αυτή η αναφορά γράφτηκε από μοντέλα ΤΝ με βάση τα επιχειρήματα της αντιπαράθεσης και μπορεί να περιέχει ανακρίβειες.",
   "mail.reportReady.notAdvice": "Δεν αποτελεί ιατρική, ψυχολογική, νομική ή χρηματοοικονομική συμβουλή, ούτε οποιαδήποτε άλλη επαγγελματική συμβουλή.",
   "mail.reportReady.why": "Λαμβάνετε αυτό το email επειδή, όταν ζητήσατε την αναφορά σας, επιλέξατε το πλαίσιο για να τη λάβετε με email.",

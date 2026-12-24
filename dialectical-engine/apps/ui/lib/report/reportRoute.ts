@@ -1,4 +1,4 @@
-import { ContractHttpError, webRanOnFree, type Answer, type AnswerDisclosure, type AnswerStory, type ContractClient, type RunTotals } from "@debateai/contract";
+import { ContractHttpError, webRanOnFree, type Answer, type AnswerDisclosure, type AnswerStory, type ContractClient, type OtherCompanyChecked, type RunTotals } from "@debateai/contract";
 import publicEnglish from "../../messages/en/public.json" with { type: "json" };
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../aiDisclosure.js";
 import { DEFAULT_LOCALE, isLocale, LOCALE_COOKIE, type LocaleCode } from "../i18n/locales.js";
@@ -367,6 +367,8 @@ export type InvestigationReportRenderer = (input: Readonly<{
   totals?: RunTotals | null;
   /** Only AIs from one company took part in the debate (given only when they did). */
   oneCompany?: boolean;
+  /** With it: what AIs of another company checked in the debate since. */
+  otherChecked?: OtherCompanyChecked | undefined;
 }>) => Promise<Buffer>;
 
 export type InvestigationReportRequestInput = Readonly<{
@@ -398,6 +400,8 @@ interface ReadyInvestigationReport {
   readonly free: boolean;
   /** The first debate's run read says only AIs from one company took part (`one_company`). */
   readonly oneCompany: boolean;
+  /** And what AIs of another company checked in it since (`other_company_checked`). */
+  readonly otherChecked: OtherCompanyChecked | undefined;
 }
 
 /**
@@ -415,6 +419,7 @@ async function prepareInvestigationReport(input: InvestigationReportRequestInput
   let questionTag: string | null;
   let free: boolean;
   let oneCompany: boolean;
+  let otherChecked: OtherCompanyChecked | undefined;
   let version: FinishedInvestigationReport | undefined;
   let rootRunId: string;
   try {
@@ -428,6 +433,7 @@ async function prepareInvestigationReport(input: InvestigationReportRequestInput
     const rootRun = await client.readRun(read.root_run_id);
     questionTag = rootRun.argument_language?.tag ?? null;
     oneCompany = rootRun.one_company === true;
+    otherChecked = rootRun.other_company_checked;
     version = read.versions.find((entry): entry is FinishedInvestigationReport => entry.report_version === read.current
       && (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION"));
   } catch (failure) {
@@ -436,7 +442,7 @@ async function prepareInvestigationReport(input: InvestigationReportRequestInput
   const locale = questionLocale(questionTag, input.interfaceLocale);
   if (version === undefined) return refuse(404, locale, notAvailableLine);
   if (!(input.supported ?? reportSupportedForLocale)(locale)) return refuse(404, locale, unsupportedLine);
-  return { kind: "ready", client, rootRunId, question, version, questionTag, locale, free, oneCompany };
+  return { kind: "ready", client, rootRunId, question, version, questionTag, locale, free, oneCompany, otherChecked };
 }
 
 /** The totals of the investigation's first debate and its digs, read with the owner's session; null when they cannot be read. */
@@ -486,7 +492,7 @@ export async function handleInvestigationReportRequest(input: InvestigationRepor
   try {
     if (input.signal?.aborted === true) return busyResponse(503, gate, catalogs);
     pdf = await (input.render ?? renderInvestigationReportPdf)({ question: prepared.question, version: prepared.version, catalogs, free: prepared.free,
-      totals, ...(prepared.oneCompany ? { oneCompany: true } : {}) });
+      totals, ...(prepared.oneCompany ? { oneCompany: true, otherChecked: prepared.otherChecked } : {}) });
   } catch {
     console.error("[INVESTIGATION_REPORT_RENDER_FAILED]");
     return textResponse(500, tryAgainLine(catalogs.publicCatalog));

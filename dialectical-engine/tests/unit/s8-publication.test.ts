@@ -1203,6 +1203,31 @@ describe("S8 publication crypto and projection", () => {
     expect(await harness.application.readPublicDebate(ref)).not.toHaveProperty("one_company");
   });
 
+  it("says what AIs of another company checked in it, at each read; never stored, never on a row of the list, never asked of another debate", async () => {
+    let oneCompany = true, down = false, asked = 0;
+    let checked: "SOME" | "ANSWER" | null = null;
+    const harness = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null, readRunOneCompany: async () => oneCompany,
+      readRunOtherCompanyChecked: async () => { asked += 1; if (down) throw new Error("down"); return checked; } });
+    const published = await harness.publish(answerWithTree());
+    const ref = published.transition.public_ref;
+    expect(published.stored).not.toHaveProperty("other_company_checked");
+    expect(await harness.application.readPublicDebate(ref)).not.toHaveProperty("other_company_checked");
+    for (const now of ["SOME", "ANSWER"] as const) {
+      checked = now;
+      await expect(harness.application.readPublicDebate(ref)).resolves.toMatchObject({ one_company: true, other_company_checked: now });
+    }
+    down = true;
+    // The page never says less than is so; a row, which says nothing of it, stays.
+    await expect(harness.application.readPublicDebate(ref, { sayUnavailable: true })).rejects.toBeInstanceOf(PublicDebateUnavailableError);
+    const before = asked;
+    const row = (await harness.application.list(10, 0)).items[0]!;
+    expect(row).toMatchObject({ public_ref: ref, one_company: true });
+    expect(row).not.toHaveProperty("other_company_checked");
+    oneCompany = false;
+    expect(await harness.application.readPublicDebate(ref)).not.toHaveProperty("other_company_checked");
+    expect(asked).toBe(before);
+  });
+
   it("a one-company fact that cannot be read for the moment: the page is not served without it; a row of the list is", async () => {
     let down = false;
     const harness = publicationHarness({ ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,

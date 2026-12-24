@@ -1,7 +1,8 @@
 /**
  * The reads of a one-company debate (the door): the fact comes from the run's own receipt at each read, never stored twice. These
  * cases pin the pure parts; the database reads are walked end to end in tests/integration/one-company-ask.test.ts.
- *  - the report mail's params carry `oneCompany: "true"` only for such a debate, every other mail's params as before;
+ *  - the report mail's params carry `oneCompany: "true"` only for such a debate, every other mail's params as before; and
+ *    `otherCompanyChecked: "true"` only beside it, once AIs of another company checked something in it;
  *  - the totals count models (`models`) only for a run whose own receipt says one company, every other run's totals as before;
  *  - the dig brief reads a point as the trust rule reads it for one company: an agreed point is still argued, never "Sure".
  * Every value is made up.
@@ -24,6 +25,10 @@ describe("the report mail's one-company flag", () => {
     expect(reportMailParams({ appUrl: APP, rootRunId: RUN, missing: null, oneCompany: false })).toEqual(before);
     expect(reportMailParams({ appUrl: APP, rootRunId: RUN, missing: "SIZE", oneCompany: true }))
       .toEqual({ ...reportMailParams({ appUrl: APP, rootRunId: RUN, missing: "SIZE" }), oneCompany: "true" });
+    expect(reportMailParams({ appUrl: APP, rootRunId: RUN, missing: null, oneCompany: true, otherCompanyChecked: true }))
+      .toEqual({ ...before, oneCompany: "true", otherCompanyChecked: "true" });
+    // Never said of a debate several companies wrote.
+    expect(reportMailParams({ appUrl: APP, rootRunId: RUN, missing: null, oneCompany: false, otherCompanyChecked: true })).toEqual(before);
   });
 });
 

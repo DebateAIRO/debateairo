@@ -22,12 +22,12 @@ vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harne
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
 /** The debate's read says only one company's AIs took part. */
-const facts = vi.hoisted(() => ({ oneCompany: false }));
+const facts = vi.hoisted(() => ({ oneCompany: false, otherChecked: undefined as "SOME" | "ANSWER" | undefined }));
 vi.mock("@/lib/v4/load", async (original) => {
   const base = (await import("./v4-debate-harness.js")).loadMock(await original());
   return { ...base, loadV4: async (id: string) => {
     const served = await base.loadV4(id);
-    return served.kind === "SERVED" && facts.oneCompany ? { ...served, oneCompany: true as const } : served;
+    return served.kind === "SERVED" && facts.oneCompany ? { ...served, oneCompany: true as const, ...(facts.otherChecked === undefined ? {} : { otherChecked: facts.otherChecked }) } : served;
   } };
 });
 vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
@@ -60,7 +60,7 @@ const follows = (first: Node, second: Node): boolean => (first.compareDocumentPo
 const RECIPE = scene("RECIPE").endGame;
 const rowCount = (game: EndGame): number => game.parts.reduce((sum, part) => sum + part.lines.length + (part.heading === null ? 0 : 1), 0);
 
-beforeEach(() => { vi.useFakeTimers(); resetHarness(); facts.oneCompany = false; });
+beforeEach(() => { vi.useFakeTimers(); resetHarness(); facts.oneCompany = false; facts.otherChecked = undefined; });
 afterEach(async () => { await unmountMap(); vi.useRealTimers(); });
 
 describe("(a) a debate whose answer is the thing asked for", () => {
@@ -115,6 +115,19 @@ describe("(a) a debate whose answer is the thing asked for", () => {
       expect([...page().querySelectorAll("[data-end-game-mark]")].map(flat)).toContain("Agreed in the debate, not in the answer");
       expect(text()).not.toMatch(/Settled in the debate|What this part settled/u);
       if (width === 1600) expect(text()).toContain("What the AIs agreed on in this part");
+    });
+  }
+
+  for (const otherChecked of ["SOME", "ANSWER"] as const) {
+    it(`another company's AI joined in to check (${otherChecked}): neither the line over the thing nor "agreed" on a point it leaves out`, async () => {
+      const runId = crypto.randomUUID();
+      harness.answer = answerOf("RECIPE", runId);
+      facts.oneCompany = true;
+      facts.otherChecked = otherChecked;
+      await mountMap(1600, runId);
+      expect(page().querySelector("[data-same-company-answer]")).toBeNull();
+      expect([...page().querySelectorAll("[data-end-game-mark]")].map(flat)).toContain("Settled in the debate, not in the answer");
+      expect(flat(card().querySelector("[data-one-company-trust]"))).toBe(CATALOG[otherChecked === "ANSWER" ? "v4.oneCompany.trustJoined" : "v4.oneCompany.trust"]);
     });
   }
 

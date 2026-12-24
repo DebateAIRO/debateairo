@@ -519,6 +519,7 @@ apps/runner/src/month-pause.ts
 apps/runner/src/notebook.ts
 apps/runner/src/ordered-recorder.ts
 apps/runner/src/other-company-checkers.ts
+apps/runner/src/other-company-once-more.ts
 apps/runner/src/own-company-checks.ts
 apps/runner/src/own-error-skip.ts
 apps/runner/src/owner-bootstrap-cli.ts
@@ -558,6 +559,7 @@ apps/runner/src/recorded-codes.ts
 apps/runner/src/refused-prompt.ts
 apps/runner/src/result-amounts.ts
 apps/runner/src/result-debate.ts
+apps/runner/src/returning-companies.ts
 apps/runner/src/rotate-kek-cli.ts
 apps/runner/src/rotate-kek.ts
 apps/runner/src/run-debate-members.ts

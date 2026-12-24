@@ -1,10 +1,10 @@
-import type { InvestigationReportVersion, ReportGraphic, RunTotals } from "@debateai/contract";
+import type { InvestigationReportVersion, OtherCompanyChecked, ReportGraphic, RunTotals } from "@debateai/contract";
 import { formatDate, formatNumber, t } from "../i18n/translate.js";
 import type { LocaleCode } from "../i18n/locales.js";
 import { apartFromQuestion } from "../v4/reportPaths.js";
 import { v4EndGameOf, type V4EndGameLine } from "../v4/endGameModel.js";
 import { totalsLine } from "../v4/runTotals.js";
-import { companyHeadKey, companyLineKey, companyStateOf, type CompanyState } from "../v4/oneCompany.js";
+import { companyHeadKey, companyLineKey, companyStateOf, otherCheckedOnReport, type CompanyState } from "../v4/oneCompany.js";
 import { oneCompanyReportPaths, oneCompanyWord } from "../v4/trust.js";
 import { pathTrustWord } from "./pathTrust.js";
 import type { ReportCatalogs } from "./reportLanguage.js";
@@ -273,6 +273,8 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   totals?: RunTotals | null;
   /** Only AIs from one company took part in the debate (its read's `one_company`): the meta lines say so. Absent or false: no line. */
   oneCompany?: boolean;
+  /** With it: what AIs of another company checked in the debate since (its read's `other_company_checked`), which the line then says. */
+  otherChecked?: OtherCompanyChecked | undefined;
   /** No AI could check the answer (the public read's `answer_unchecked`): said also where the thing asked for may not be served. */
   answerUnchecked?: boolean;
 }>): InvestigationReportPdfModel {
@@ -281,8 +283,9 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
   const { story, answer, sources } = version;
   // A one-company debate: its paths' own words withheld as its pages show them (lib/v4/trust.ts), whatever the stored version says.
   const oneCompany = input.oneCompany === true;
+  const company = companyStateOf(oneCompany, otherCheckedOnReport((version.paths ?? []).flatMap((path) => path.points ?? []), input.otherChecked));
   const unchecked = input.answerUnchecked === true || (version.end_game !== undefined && version.end_game.unchecked === true);
-  const companyLine = companyHeadKey(companyStateOf(oneCompany), "PDF", unchecked);
+  const companyLine = companyHeadKey(company, "PDF", unchecked);
   const paths = (oneCompany ? oneCompanyReportPaths(version.paths) : version.paths) ?? [];
   const { tree, question: onQuestion } = apartFromQuestion(paths);
   const questionRow: InvestigationReportPdfPath = Object.freeze({ level: 0, trustWords: null, line: question, summary: null, points: Object.freeze([]), dig: null });
@@ -302,7 +305,7 @@ export function buildInvestigationReportPdfModel(input: Readonly<{
     webNote: input.free === true ? t(publicCatalog, "public.report.investigation.notOnWeb") : null,
     ...(companyLine === null ? {} : { oneCompany: t(publicCatalog, companyLine) }),
     shortened: version.shortened ? t(publicCatalog, "public.report.investigation.shortened") : null,
-    endGame: pdfEndGameOf(version.end_game, catalogs, companyStateOf(oneCompany)),
+    endGame: pdfEndGameOf(version.end_game, catalogs, company),
     adviceLine: version.end_game === undefined && version.advice_line === true ? t(publicCatalog, "public.report.result.notAdvice") : null,
     ...(version.end_game === undefined && input.answerUnchecked === true ? { uncheckedLine: t(publicCatalog, "public.answer.uncheckedByAny") } : {}),
     pointsTo: Object.freeze({

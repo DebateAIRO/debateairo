@@ -6,8 +6,9 @@ import { loadReportCatalogs, type ReportCatalogLoader, type ReportCatalogs } fro
 import { buildReportModel } from "../../apps/ui/lib/report/reportModel.js";
 import { STORY_FIXTURE_ANSWER, STORY_FIXTURE_DEBATE_ID, storyFixture } from "../../apps/ui/lib/v3/storyFixture.js";
 import { toStoryView } from "../../apps/ui/lib/v3/storyView.js";
-import { partSettledKey } from "../../apps/ui/lib/v4/oneCompany.js";
+import { companyHeadKey, companyLineKey, partSettledKey } from "../../apps/ui/lib/v4/oneCompany.js";
 import { totalsLine } from "../../apps/ui/lib/v4/runTotals.js";
+import { sameCompanyAnswer } from "../../apps/ui/lib/v4/trust.js";
 
 /*
  * The one-company pages, part 4, outside the V4 map: the classic pages, which show the first answer, keep its stored label whatever a later
@@ -106,3 +107,32 @@ describe("the mock's public list row", () => {
   });
 });
 
+
+describe("an answer only the same company's AIs checked", () => {
+  const PLACES = ["WHOLE_ANSWER", "LEFT_OUT", "PDF_WHOLE_ANSWER", "PDF_LEFT_OUT"] as const;
+
+  it("its line and the word \"agreed\" stand only where no other company's AI checked anything", () => {
+    for (const place of PLACES) {
+      expect(companyLineKey("ONE", place), place).toBeTypeOf("string");
+      for (const state of ["JOINED", "JOINED_ANSWER", "SEVERAL"] as const) expect(companyLineKey(state, place), `${state} ${place}`).toBeNull();
+    }
+  });
+
+  it("where no AI could check the answer, the debate's line says only who took part, and there is none where another company had joined in", () => {
+    for (const place of ["HEAD_DONE", "PDF"] as const) {
+      expect(companyHeadKey("ONE", place, true), place).not.toBe(companyLineKey("ONE", place));
+      expect(companyHeadKey("ONE", place, false), place).toBe(companyLineKey("ONE", place));
+      for (const state of ["JOINED", "JOINED_ANSWER", "SEVERAL"] as const) expect(companyHeadKey(state, place, true), `${state} ${place}`).toBeNull();
+      expect(companyHeadKey("JOINED", place, false), place).toBe(companyLineKey("JOINED", place));
+    }
+  });
+
+  it("another company's check of the debate, or of the version that stands, takes them away; an answer of several companies never has them", () => {
+    expect(sameCompanyAnswer({}, true, undefined, undefined)).toBe(true);
+    expect(sameCompanyAnswer({ answerOneCompany: true }, false, undefined, { one_company: true })).toBe(true);
+    for (const otherChecked of ["SOME", "ANSWER"] as const) expect(sameCompanyAnswer({ answerOneCompany: true }, true, otherChecked, null), otherChecked).toBe(false);
+    expect(sameCompanyAnswer({ answerOneCompany: true }, true, undefined, { one_company: true, other_company_checked: true })).toBe(false);
+    expect(sameCompanyAnswer({ answerOneCompany: true, answerUnchecked: true }, false, undefined, undefined)).toBe(false);
+    expect(sameCompanyAnswer({}, false, undefined, undefined)).toBe(false);
+  });
+});

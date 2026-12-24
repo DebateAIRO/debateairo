@@ -120,6 +120,7 @@
   "mail.reportReady.noPdfSize": "PDF 太大，无法通过邮件发送，因此本邮件仅包含您报告的链接。",
   "mail.reportReady.noPdf": "这次我们未能生成 PDF，因此本邮件仅包含您报告的链接。",
   "mail.reportReady.oneCompany": "Only AIs from one company took part in this debate.",
+  "mail.reportReady.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it.",
   "mail.reportReady.aiWritten": "本报告由 AI 模型根据辩论中的论点撰写，可能不准确。",
   "mail.reportReady.notAdvice": "它不构成医疗、心理、法律或财务建议，也不构成任何其他专业建议。",
   "mail.reportReady.why": "您收到这封邮件，是因为您在请求报告时勾选了通过邮件接收报告的选项。",

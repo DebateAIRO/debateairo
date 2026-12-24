@@ -68,7 +68,8 @@ import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteR
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
   RunCancelRequestSchema, RunCancelledSchema, RunContinuedSchema, RunNotCancelledSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
-  OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema, PublicCardsFields } from "./web.js";
+  OtherCompanyCheckedSchema, OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema,
+  PublicCardsFields } from "./web.js";
 export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
@@ -1208,6 +1209,8 @@ export const RunProjectionSchema = z.object({
   // the run's receipt at each read, never stored with the read. Absent: AIs from several companies, as on every debate so far, so
   // an older reader still parses.
   one_company: z.literal(true).optional(),
+  // Only beside `one_company`: an AI of another company has checked something in it (./web.ts). Absent: none has.
+  other_company_checked: OtherCompanyCheckedSchema.optional(),
   // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up), last: whether a FAILED debate used any of the person's
   // quota. NONE: nothing was taken (its path-list charge was given back, 0165, and nothing else ran); SOME: some was. Absent on every
   // other run, and where the server cannot say, so an older reader still parses.
@@ -2324,6 +2327,8 @@ export const PublicDebateSchema = z.object({
   // each read from the debate's first run's receipt, never sealed in the snapshot, so every snapshot keeps its bytes. Absent: AIs
   // from several companies, as on every debate published so far.
   one_company: z.literal(true).optional(),
+  // Only beside `one_company`, and read as it is: an AI of another company has checked something in the debate (./web.ts).
+  other_company_checked: OtherCompanyCheckedSchema.optional(),
   // Only on GET /v1/public/debates/{id}, for a page that says it reads them (./web.ts, "Cards under the main question").
   ...PublicCardsFields,
   // The newest report was asked for before a change that reached the page since: the report no longer covers the whole debate. Worked
