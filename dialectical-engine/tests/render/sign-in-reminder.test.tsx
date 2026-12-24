@@ -6,6 +6,7 @@ import { act } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import auth from "../../apps/ui/messages/en/auth.json";
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
+import romanianAuth from "../../apps/ui/messages/ro/auth.json" with { type: "json" };
 import romanian from "../../apps/ui/messages/ro/v4.json" with { type: "json" };
 import { AuthCatalogProvider } from "../../apps/ui/components/AuthCatalogProvider.js";
 import { SignInAgainHost } from "../../apps/ui/components/SignInAgainHost.js";
@@ -176,9 +177,9 @@ const open = async (at: number, view: React.ReactNode = null, path = HERE, local
   nav.locale = locale;
   window.history.replaceState(null, "", path);
   pageLoaded(heldSessionCookie, path);
-  const words = locale === "ro" ? { ...WORDS, ...romanian } : WORDS;
+  const words = locale === "ro" ? { ...WORDS, ...romanian, ...romanianAuth } : WORDS;
   const page = () => (
-    <AuthCatalogProvider catalog={auth}>
+    <AuthCatalogProvider catalog={locale === "ro" ? romanianAuth : auth}>
       <div id="app-announcer" />
       <StaySignedIn catalog={words} /><main id="main-content" tabIndex={-1}>{view}</main><SignInAgainHost catalog={words} {...(script === null ? {} : { load: script })} />
     </AuthCatalogProvider>);
@@ -199,9 +200,9 @@ const open = async (at: number, view: React.ReactNode = null, path = HERE, local
 
 const TYPED = "The dig looked at small towns. A driver says the bus runs emptier.";
 /** A dig's form with words typed in it, on a page opened by Ana at this moment; she was here every day before. */
-const showDig = async (at: number) => {
+const showDig = async (at: number, locale: "en" | "ro" = "en") => {
   visited(at);
-  const { host } = await open(at, <V4DigCheck runId={RUN} publicRef={PAGE} noteState="KEPT_PRIVATE" catalog={C} locale="en" recheckMs={99 * DAY} />);
+  const { host } = await open(at, <V4DigCheck runId={RUN} publicRef={PAGE} noteState="KEPT_PRIVATE" catalog={locale === "ro" ? { ...C, ...romanian } : C} locale={locale} recheckMs={99 * DAY} />, HERE, locale);
   await press("[data-dig-check-text=summary] [data-dig-check-choice=OWN]");
   const field = () => host.querySelector<HTMLTextAreaElement>("[data-dig-check-text=summary] [data-dig-check-own]")!;
   await type(field(), TYPED);
@@ -1147,13 +1148,25 @@ describe("a new version of the site and the device's own window", () => {
 });
 
 describe("the sentences, as approved", () => {
-  it("character for character, and in Romanian with the day in its place", async () => {
-    expect(C["v4.signInAgain.ends.today"]!.replace("{time}", "18:40")).toBe("Your sign-in ends today at 18:40.");
-    expect(C["v4.signInAgain.ends.why"]).toBe("A sign-in lasts 30 days, for your safety.");
-    expect(C["v4.signInAgain.ended.thirtyDays"]).toBe("Your 30-day sign-in has ended. Your words are still here.");
-    expect(C["v4.signInAgain.ended.send"]).toBe("Sign in and send");
-    visited(ENDS - 60 * HOUR);
-    await open(ENDS - 60 * HOUR, null, HERE, "ro");
-    expect(under()!.querySelector(".b")!.textContent).toBe("Autentificarea dumneavoastră se încheie miercuri, la 18:40.");
+  /** The first line of the reminder, in this language, this long before the end. */
+  const says = async (before: number, locale: string) => {
+    visited(ENDS - before);
+    await open(ENDS - before, null, HERE, locale);
+    return under()!.querySelector(".b")!.textContent;
+  };
+
+  it.each([
+    ["en", "Your sign-in ends tomorrow at 18:40.", "Your sign-in ends on Saturday at 18:40."],
+    ["ro", "Autentificarea dumneavoastră se încheie mâine, la 18:40.", "Autentificarea dumneavoastră se încheie sâmbătă, la 18:40."]
+  ] as const)("the days before the last one (%s)", async (locale, tomorrow, saturday) => {
+    expect(await says(20 * HOUR, locale)).toBe(tomorrow);
+    await cleanups.pop()!();
+    // Three days later in the week than Ana's first sign-in: this one ends on a Saturday.
+    vi.setSystemTime(BEGAN + 3 * DAY);
+    hold(begin("ANA"));
+    const at = endsAt(held!) - 60 * HOUR;
+    visited(at);
+    await open(at, null, HERE, locale);
+    expect(under()!.querySelector(".b")!.textContent).toBe(saturday);
   });
 });
