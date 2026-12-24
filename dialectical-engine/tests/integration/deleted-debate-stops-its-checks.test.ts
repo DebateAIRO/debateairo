@@ -13,14 +13,22 @@ import {
   DebateDeletionCoordinator, PostgresAccountErasureRepository, PostgresDebateDeletionRepository, PostgresOwnDeletionsRepository, PostgresPrivateRunErasureRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository,
   PostgresPublishWaitRepository, PrivateRunErasureCoordinator, configureContentEncryption, contentCipherFor, migrate, privateContentStays, runIsLeaving, withRunContentLease
 } from "@debateai/db";
+import { PreviewGateUnsent, ProviderCallFailedError, type ProviderCallRequest, type ProviderCallResult, type ProviderGateway } from "@debateai/providers";
+import { computeStructuralCeilingBasis, debateShapePolicyStartValues, resolveDebateShapeV2 } from "@debateai/register";
 import { PostgresAccountErasureApplication } from "../../apps/api/src/account-erasure.js";
 import { PostgresDebateDeletionApplication } from "../../apps/api/src/debate-deletion.js";
 import { createPublicationContentCheck, PublicationJudgeFailure, type PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { publishWaitsOf } from "../../apps/api/src/publish-wait.js";
 import { runSynthesisCheck } from "../../apps/api/src/synthesis-check/check.js";
+import { createCallScheduler } from "../../apps/runner/src/call-scheduler.js";
+import { mayStillBeAsked } from "../../apps/runner/src/leaving-stop.js";
+import { withOneMoreTry } from "../../apps/runner/src/other-company-once-more.js";
+import { PROBES_FROM_UPTIME_MS, composeReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import { TEST_APP_ORIGIN, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "../support/httpSession.js";
-import { apiTestPools, provisionRlsLogins, type ApiTestPools } from "../support/rls-logins.js";
+import { otherCompanyCheckersOf } from "../support/other-company-gates.js";
+import { DEEPSEEK, OWNER_CALL_CONCURRENCY, PREVIEW, TARGETS, previewDebateHarness } from "../support/preview-debate-harness.js";
+import { apiTestPools, provisionRlsLogins, runnerTestPool, type ApiTestPools } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
 import { createEncryptedStoryRun, createLegacyStoryRun } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -30,6 +38,7 @@ import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
  * A person presses Make public and deletes the debate while its check still waits for its first answers: not one more call may leave with
  * its text. Over embedded Postgres and the whole migration chain, with the product's own logins, routes, checks and deletion; only the AIs
  * are stand-ins, which count what they are sent and never answer well, so that without the question every second send and backup would go.
+ * The runner's two calls for a company that is away are here too: the second try of a check, and the look whether the company is back.
  */
 const SOURCE_HASHER = { hashSourceIp: async () => "33".repeat(32), hashUserAgent: async () => "44".repeat(32) } as unknown as AuditContextHasher;
 const DEADLINE_MS = 60_000;
@@ -245,5 +254,76 @@ describe("a deleted debate's text goes to no AI any more", () => {
       expect(await privateContentStays(database.pool, old)).toBe(true);
       expect(await privateContentStays(pools.runtime, randomUUID())).toBe(false);
     } finally { await api.close(); }
+  }, 120_000);
+});
+
+/** A debate held open by a reader while its person presses Delete: the Delete is kept and the content is still whole. */
+async function heldOpen(question: string) {
+  const debate = await finishedDebate(question);
+  const api = site(debate, standIns().first, [], [], [], true);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let reading!: Promise<void>;
+  await new Promise<void>((begun) => { reading = withRunContentLease(pools.runtime, [debate.runId], async () => { begun(); await held; }); });
+  return {
+    runId: debate.runId,
+    pressDelete: async (): Promise<void> => {
+      const deleted = await deleteIt(api, debate.runId);
+      expect([deleted.statusCode, deleted.json()]).toEqual([202, { status: "PENDING" }]);
+      expect(await privateContentStays(pools.runtime, debate.runId)).toBe(true);
+    },
+    end: async (): Promise<void> => { release(); await reading; await api.close(); }
+  };
+}
+
+describe("a company that is away is asked nothing more for a deleted debate", () => {
+  it.each([[true, 1], [false, 2]] as const)("a check it missed waits for its second try; deleted meanwhile: %s, calls sent: %i", async (deleted, calls) => {
+    const runnerPool = await runnerTestPool(database) ?? database.pool;
+    const debate = await heldOpen("Should the ferry run at night?");
+    try {
+      const ai = { providerRef: "preview:claude-haiku-5-5", maker: "another company", model: "claude-haiku-5-5" };
+      let sent = 0;
+      const provider: ProviderGateway = { call: async () => {
+        sent += 1;
+        if (sent === 1) throw new ProviderCallFailedError(new PreviewGateUnsent(), 1, "FAILED", "row");
+        return { content: "{}" } as unknown as ProviderCallResult;
+      } };
+      const checkers = withOneMoreTry(otherCompanyCheckersOf(() => [ai]), { back: { droppedOut: () => undefined },
+        stays: (runId) => mayStillBeAsked(runnerPool, runId), pause: async () => { if (deleted) await debate.pressDelete(); } });
+      const request = { runId: debate.runId, subjectItemId: "item", callSiteKey: "JUDGE:review:one" } as unknown as ProviderCallRequest;
+      const asked = checkers.guarded(debate.runId, ai.providerRef, provider).call(request);
+      if (deleted) await expect(asked).rejects.toBeInstanceOf(ProviderCallFailedError);
+      else await asked;
+      expect(sent).toBe(calls);
+    } finally { await debate.end(); }
+  }, 120_000);
+
+  it("nobody looks whether it is back", async () => {
+    const runnerPool = await runnerTestPool(database) ?? database.pool;
+    const closers: (() => Promise<void>)[] = [];
+    const debate = await heldOpen("Should the lighthouse stay lit?");
+    try {
+      const gates = await previewDebateHarness({ pool: () => database.pool, database: () => database, stubClosers: closers }).startGates({}, { unbilled: [] });
+      let clock = Date.now();
+      const companies = composeReturningCompanies({ pool: runnerPool, targets: TARGETS,
+        previewGate: { ...PREVIEW, budget_socket: gates.sockets.deepinfra!, anthropic_budget_socket: gates.sockets.anthropic! },
+        seatedModelsOf: () => PREVIEW.premium_model_ids, scheduler: createCallScheduler({ policy: OWNER_CALL_CONCURRENCY }), fetch: gates.guardedFetch,
+        now: () => clock, uptimeMs: () => PROBES_FROM_UPTIME_MS });
+      const envelopeBasis = computeStructuralCeilingBasis({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1, maxRecompose: 1,
+        maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5, reviewerCallsPerNode: 1,
+        synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, panelSize: 1, depth: 1, oneCompany: true,
+        shapeV2: { ...resolveDebateShapeV2(debateShapePolicyStartValues(), "plus", { depthMode: "adaptive", scrutiny: "standard",
+          answerLength: "standard", paths: 3, pathsSource: "MENU" }, 2), graders: 0, closeCallExtraGraders: 0 } });
+      const look = (): Promise<void> => companies.pickup({ runId: debate.runId, envelopeBasis,
+        panel: [{ maker: TARGETS.find((target) => target.model === DEEPSEEK)!.maker }] }).firstLook;
+      await look();
+      const asked = gates.requests.length;
+      expect(asked).toBeGreaterThan(0);
+      // Late enough that what the first look wrote down is too old to be read instead.
+      clock += 60 * 60_000;
+      await debate.pressDelete();
+      await look();
+      expect(gates.requests).toHaveLength(asked);
+    } finally { await debate.end(); await Promise.all(closers.map((close) => close())); }
   }, 120_000);
 });

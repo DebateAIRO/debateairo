@@ -408,7 +408,7 @@ export async function composePracticeRunner(input: Readonly<{
   });
   // As main.ts: one book of how a returned company's AIs are asked, for the debates and for the steps done after them.
   const oneCompanyOtherCheckers = withOneMoreTry(createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate),
-    readGate: previewGateStateReader(previewGate) }), { back: returningCompanies, stays: (runId) => privateContentStays(pool, runId) });
+    readGate: previewGateStateReader(previewGate) }), { back: returningCompanies, stays: (runId) => mayStillBeAsked(pool, runId) });
   const returnedForLater = { returned: Object.freeze({ companies: returningCompanies, checkers: oneCompanyOtherCheckers }) };
   const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],

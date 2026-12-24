@@ -481,7 +481,7 @@ const returningCompanies = previewGate === undefined ? undefined : composeReturn
  */
 const oneCompanyOtherCheckers = previewGate === undefined || returningCompanies === undefined ? undefined
   : withOneMoreTry(createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate), readGate: previewGateStateReader(previewGate) }),
-    { back: returningCompanies, stays: (runId) => privateContentStays(pool, runId) });
+    { back: returningCompanies, stays: (runId) => mayStillBeAsked(pool, runId) });
 const returnedForLater = returningCompanies === undefined || oneCompanyOtherCheckers === undefined ? {}
   : { returned: Object.freeze({ companies: returningCompanies, checkers: oneCompanyOtherCheckers }) };
 // A person's private copy of a public debate (0256): PRIVATE_COPY_OFFERED, off by default, and then no copy is read anywhere.
