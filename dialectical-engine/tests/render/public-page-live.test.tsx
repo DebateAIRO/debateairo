@@ -1512,6 +1512,9 @@ describe("a debate whose answer is the thing the person asked for", () => {
     await showTitle();
     await open();
     await fires("pagehide");
+    // As it is put away: what the browser keeps to show first is this.
+    expect(concealed()).toBe(true);
+    expect(document.title).toBe("Dialectical Engine");
     await goes(why);
     watch();
     await fires("pageshow");
