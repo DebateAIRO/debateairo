@@ -3,7 +3,7 @@
 // no part of their own page. The pure rule, shared by the page's reads and by the runner. Data is made up.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, ownPageStandsSince, type OwnPageDig, type OwnPagePathText, type OwnPageReadText, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
+import { isFromUnshown, isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, pathTextsRestingOnUnshown, readsUnshownText, versionsRestingOnUnshown, ownPageStandsSince, unshownReadOf, withUnshownMark, withoutUnshownMark, type OwnPageDig, type OwnPagePathText, type OwnPageReadText, type OwnPageVersion } from "../../packages/serve/src/own-page.js";
 
 const at = (minute: number, ms = 0) => new Date(Date.UTC(2026, 11, 24, 10, minute, 0, ms)).toISOString();
 const dig = (minute: number, over: Partial<OwnPageDig> = {}): OwnPageDig => ({ joinedAt: at(minute), publicSide: false, standing: "SERVED", ...over });
@@ -133,6 +133,13 @@ describe("whether a version of the answer is on the author's own page", () => {
     expect(reads(text("v", 3), text("u", 4, { unchecked: true }))).toBe(true);
     expect(reads(text("v", 3, { climbed: false }))).toBe(false);
     expect(reads(text("p", 3, { publicSide: false }))).toBe(false);
+  });
+
+  it("the mark of a text written on words the page did not show: it names the rows, one that names none counts too, and a person's copy is without it", () => {
+    const marked = withUnshownMark({ text: "Partly." }, ["a", "b"]);
+    expect([isFromUnshown(marked), unshownReadOf(marked), withoutUnshownMark(marked)]).toEqual([true, ["a", "b"], { text: "Partly." }]);
+    for (const from_unshown of [true, [], [1]]) expect([isFromUnshown({ from_unshown }), unshownReadOf({ from_unshown })]).toEqual([true, null]);
+    for (const none of [null, "text", { text: "Partly." }]) expect([isFromUnshown(none), unshownReadOf(none), withoutUnshownMark(none)]).toEqual([false, null, none]);
   });
 
   it("which of the author's texts of a path rest on one: by the public text before each on its path, climbed ones alone", () => {

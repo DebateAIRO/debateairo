@@ -211,20 +211,21 @@ export const ownPageLineOf = (pool: Pool, runId: string, entries: readonly PathL
   ownPageRowsOf(pool, runId, log).lineOf(runId, entries);
 
 /**
- * Whether a public dig's own text, marked as written on words the page did not show (`isFromUnshown`), may still rest on some: true while the line of
- * `lineRunId`, the debate it was dug on, holds any text of a level above that an allowed dig wrote and the page does not show now. The mark does not say
- * which text it was, so every one of them counts, on whatever path; false only once the page has them all. A page that cannot be read shows none.
+ * Whether a public dig's own text, marked as written on words the page did not show (`isFromUnshown`), still rests on some: false only when the page has
+ * taken every row the mark names since (`read`, of the line of `lineRunId`, the debate it was dug on). One that is not on that line any more, deleted with
+ * its dig, was never shown to have been taken; nor were those of a mark that names none (null), nor any on a page that cannot be read.
  */
-export async function mayRestOnUnshown(pool: Pool, runId: string, lineRunId: string, log?: Log): Promise<boolean> {
+export async function restsOnUnshown(pool: Pool, runId: string, lineRunId: string, read: readonly string[] | null, log?: Log): Promise<boolean> {
+  if (read === null) return true;
   const contributions = new PostgresPublicDebateRunnerRepository(pool);
   const { pathTakenAt } = pageTakesOf(pool, runId, pageListsOf(pool, runId, log), log);
-  const line = await new PostgresPublicTreeRunnerRepository(pool).readLine(lineRunId);
-  for (const entry of line ?? []) {
-    if (entry.source !== "PATH_UPDATE" || (entry.climb_step ?? 0) < 1 || !finished(entry.state) || isUncheckedLevel(entry)) continue;
-    const wrote = await contributions.readContribution(entry.run_id);
-    if (wrote?.outcome === "ALLOWED" && await pathTakenAt(lineRunId, entry, wrote) === null) return true;
+  const line = (await new PostgresPublicTreeRunnerRepository(pool).readLine(lineRunId)) ?? [];
+  for (const id of read) {
+    const entry = line.find((one) => one.entry_id !== null && lower(one.entry_id) === lower(id));
+    const wrote = entry === undefined ? null : await contributions.readContribution(entry.run_id);
+    if (entry === undefined || wrote?.outcome !== "ALLOWED" || await pathTakenAt(lineRunId, entry, wrote) === null) return true;
   }
-  return line === null;
+  return false;
 }
 
 /**

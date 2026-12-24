@@ -1,3 +1,4 @@
+import { withoutUnshownMark } from "@debateai/serve";
 import type { DebateEntry, DigFacts, DigsOnPublicDebate, DigsWhoseDebateIsGone, Row } from "./types.js";
 import type { ExportDecryptors, OwnerViewPort, RawExportRows } from "./snapshot.js";
 import { DataExportBuildError, project, row, rows, string, type RawRow } from "./raw-rows.js";
@@ -135,7 +136,7 @@ class Seals {
   }
 
   content(source: RawRow): unknown {
-    return this.state(source)?.value ?? null;
+    return withoutUnshownMark(this.state(source)?.value ?? null);
   }
 
   /** The worst status among the sealed records listed with one debate; undefined when it lists none. */

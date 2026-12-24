@@ -159,9 +159,19 @@ export function isVersionOnOwnPage(version: OwnPageVersion, since: string | null
 /**
  * A public dig's row (a path's text or a version of the answer) keeps this mark under its seal when its words were written on words the page did not
  * show at that moment: another dig's text of a level above, or another dig's version, that still waited for the page's check. The page may refuse
- * those later, so what was written on them is never copied without a check. A row the page's line no longer names could not be told from a clean one
- * afterwards; that is why the row itself says it. Read member by member: a release that does not know it reads the row as before.
+ * those later, or their owner delete them, so what was written on them is never copied without a check. The mark names the rows read (`update_id`, ids
+ * alone): what became of each can be asked later, and one that is not found any more is not shown. A mark that names none is one from before it did, and
+ * counts the same. Read member by member: a release that does not know it reads the row as before. It is the engine's own: no person is shown it.
  */
-export const withUnshownMark = <T extends object>(content: T): T & Readonly<{ from_unshown: true }> => Object.freeze({ ...content, from_unshown: true as const });
-export const isFromUnshown = (content: unknown): boolean =>
-  typeof content === "object" && content !== null && (content as Readonly<{ from_unshown?: unknown }>).from_unshown === true;
+export const withUnshownMark = <T extends object>(content: T, read: readonly string[]): T => Object.freeze({ ...content, from_unshown: Object.freeze([...read]) });
+const markOf = (content: unknown): unknown => (typeof content === "object" && content !== null ? (content as Readonly<{ from_unshown?: unknown }>).from_unshown : undefined);
+export const isFromUnshown = (content: unknown): boolean => markOf(content) !== undefined;
+/** The rows the mark names; null: there is no mark, or one that does not say which. */
+export function unshownReadOf(content: unknown): readonly string[] | null {
+  const read = markOf(content);
+  return Array.isArray(read) && read.length > 0 && read.every((id): id is string => typeof id === "string") ? read : null;
+}
+/** The same content without the mark, for a person's own copy of it. */
+export function withoutUnshownMark(content: unknown): unknown {
+  return isFromUnshown(content) ? Object.fromEntries(Object.entries(content as object).filter(([name]) => name !== "from_unshown")) : content;
+}

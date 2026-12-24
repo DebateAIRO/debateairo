@@ -226,7 +226,9 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
  */
 type Script = { title: string; line?: string;
   /** The one check refuses the dig's own rewrite. */
-  refuseOwn?: boolean; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
+  refuseOwn?: boolean;
+  /** The one check gives nothing usable while this says so. */
+  noDigCheck?: () => boolean; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
   /** The text of an ordinary update. */
   ordinary?: string;
   /** Run before each reply: what another copy of the runner does meanwhile. */
@@ -237,6 +239,7 @@ function world(script: Script) {
   const answerTo = (packet: PromptPacket): string => {
     const contract = contractOf(packet);
     if (contract === "public.dig-check.v1") {
+      if (script.noDigCheck?.() === true) return "not json";
       const call = /[0-9a-f]{32}/u.exec(readPromptFrame(packet).fence)?.[0] ?? "";
       const read = JSON.parse(fieldsOf(packet).get("would_be_public") ?? "{}") as { texts?: Array<{ pointer: string }> };
       if (script.refuseOwn === true && read.texts?.some((one) => one.pointer === "line") === true) {
@@ -1306,7 +1309,8 @@ describe("a dig with nothing new to check, written on words the page does not sh
     expect(await verdicts(mine.run)).toEqual(["NOTHING_NEW"]);
     expect(await climbedOf(mine.run)).toEqual([{ update_id: expect.any(String), parent_run_id: debate.root, changed: true }]);
     const asked = await swept();
-    expect(asked.some((one) => one.runId === mine.run && one.text.includes(ON_IT))).toBe(true);
+    // The path's own copy, not the answer's, which says the same.
+    expect(asked.filter((one) => one.runId === mine.run && one.text.includes(`"position_ref":"${debate.position}"`)).map((one) => one.text.includes(ON_IT))).toEqual([true]);
     const shown = JSON.stringify(await page(debate));
     for (const text of [UNREAD, ON_IT]) expect(shown).not.toContain(text);
     expect(await uncheckedOf(mine.run)).toEqual([]);
@@ -1335,6 +1339,105 @@ describe("a dig with nothing new to check, written on words the page does not sh
     const mine = await dug(debate, { title: "Mine", line: "What the card came to.", ordinary: ON_IT }, quiet({ card: "w" }));
     expect(JSON.stringify(mine.by.sent)).toContain(UNREAD);
     expect(await verdicts(mine.run)).toEqual(["NOTHING_NEW"]);
+    expect((await swept()).some((one) => one.runId === mine.run && one.text.includes(ON_IT))).toBe(true);
+    expect(JSON.stringify(await page(debate))).not.toContain(ON_IT);
+    expect(await uncheckedOf(mine.run)).toEqual([]);
+  }, 300_000);
+
+  it("the text it is written on is refused WHILE it is being written: the one check reads it, and refused there, nothing of either is on the page", async () => {
+    const { debate, under } = await dugOnce(null);
+    const theirs = await waitingAbove(debate, under);
+    const { run } = await visitorStarts(debate, quiet());
+    let once = false;
+    const by = world({ title: "Mine", line: ON_IT, ordinary: "The answer after mine.", refuseOwn: true, meanwhile: async (contract) => {
+      if (once || contract !== OWN_CHECK) return;
+      once = true;
+      await refuse(debate, (await climbedOf(theirs.run))[0]!.update_id, "PATH");
+      await refuse(debate, (await versionBy(debate, theirs.run)).update_id, "MAIN_ANSWER");
+    } });
+    await settled(run, by);
+    await advancePublicDig(by.composed.publicTree, run);
+    expect(once).toBe(true);
+    expect(JSON.stringify(by.sent)).toContain(UNREAD);
+    expect(await verdicts(run)).toEqual(["REFUSED"]);
+    expect(await callsOf(run, "CONTRIBUTION_CHECK")).toBeGreaterThan(0);
+    await swept();
+    const shown = JSON.stringify(await page(debate));
+    for (const text of [UNREAD, ON_IT]) expect(shown).not.toContain(text);
+  }, 300_000);
+
+  /** A dig of theirs is deleted: its rows go, and its key. */
+  const deleted = async (run: string): Promise<void> => {
+    await runKeys.destroy(run).catch(() => undefined);
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [run]]]);
+    await erasure.query("SELECT identity.forget_erased_debate_tree_updates($1)", [run]);
+    expect(await climbedOf(run)).toEqual([]);
+  };
+
+  it("the dig whose text it was written on is deleted while the one check gives no answer: the next try still asks the check", async () => {
+    const { debate, under } = await dugOnce(null);
+    const theirs = await waitingAbove(debate, under);
+    const { run } = await visitorStarts(debate, quiet());
+    let silent = true;
+    const script: Script = { title: "Mine", line: ON_IT, ordinary: "The answer after mine.", refuseOwn: true, noDigCheck: () => silent };
+    const first = world(script);
+    await settled(run, first, {});
+    expect(JSON.stringify(first.sent)).toContain(UNREAD);
+    expect(await verdicts(run)).toEqual([]);
+    await deleted(theirs.run);
+    silent = false;
+    // A runner started again: it holds nothing of the first try.
+    const next = world(script);
+    await advancePublicDig(next.composed.publicTree, run);
+    expect(await verdicts(run)).toEqual(["REFUSED"]);
+    await swept();
+    const shown = JSON.stringify(await page(debate));
+    for (const text of [UNREAD, ON_IT]) expect(shown).not.toContain(text);
+  }, 300_000);
+
+  it("another text of that line the page once refused does not count: the page has taken the one it was written on, so it has no check", async () => {
+    const { debate, under } = await dugOnce(null);
+    const old = await waitingAbove(debate, under);
+    await refuse(debate, (await climbedOf(old.run))[0]!.update_id, "PATH");
+    await refuse(debate, (await versionBy(debate, old.run)).update_id, "MAIN_ANSWER");
+    const theirs = await dug(debate, { title: "Theirs", line: "Partly: the cellar keeps the crumb soft for days.", result: { line: "What another dig found." }, ordinary: "The answer after the cellar." }, under);
+    expect(await climbedOf(theirs.run)).toHaveLength(1);
+    const { run } = await visitorStarts(debate, quiet());
+    let once = false;
+    const by = world({ title: "Mine", line: "A colder oven gives a thinner crust.", ordinary: "The answer after mine.", meanwhile: async (contract) => {
+      if (once || contract !== OWN_CHECK) return;
+      once = true;
+      await swept([UNREAD]);
+    } });
+    await settled(run, by);
+    await advancePublicDig(by.composed.publicTree, run);
+    expect(JSON.stringify(by.sent)).toContain("keeps the crumb soft for days");
+    expect(await verdicts(run)).toEqual(["NOTHING_NEW"]);
+    expect(await callsOf(run, "CONTRIBUTION_CHECK")).toBe(0);
+  }, 300_000);
+
+  it("stopped before its own text was finished, and gone on with by a runner started again: the one check reads it", async () => {
+    const { debate, under } = await dugOnce(null);
+    await waitingAbove(debate, under);
+    const { run } = await visitorStarts(debate, quiet());
+    const first = world({ title: "Mine", line: ON_IT, checkOwn: false });
+    await settled(run, first, {});
+    expect(JSON.stringify(first.sent)).toContain(UNREAD);
+    expect(await verdicts(run)).toEqual([]);
+    const next = world({ title: "Mine", line: ON_IT, ordinary: "The answer after mine." });
+    await advancePublicDig(next.composed.publicTree, run);
+    expect(await verdicts(run)).toEqual(["ALLOWED"]);
+    expect(await callsOf(run, "CONTRIBUTION_CHECK")).toBeGreaterThan(0);
+  }, 300_000);
+
+  it("the answer of a debate without an end game, written on the dig's own text one level above that has the mark: the page's check reads it", async () => {
+    const { debate, under } = await dugOnce(null);
+    const theirs = await waitingAbove(debate, under);
+    // Of what waits, only the path's text is left to be read: the mark reaches the answer by the dig's own level alone.
+    await refuse(debate, (await versionBy(debate, theirs.run)).update_id, "MAIN_ANSWER");
+    const mine = await dug(debate, { title: "Mine", line: "Partly: my own words over theirs about the cellar.", result: { line: "A colder oven gives a thinner crust." }, ordinary: ON_IT }, quiet(under));
+    expect(await verdicts(mine.run)).toEqual(["NOTHING_NEW"]);
+    expect(await climbedOf(mine.run)).toEqual([{ update_id: expect.any(String), parent_run_id: debate.root, changed: true }]);
     expect((await swept()).some((one) => one.runId === mine.run && one.text.includes(ON_IT))).toBe(true);
     expect(JSON.stringify(await page(debate))).not.toContain(ON_IT);
     expect(await uncheckedOf(mine.run)).toEqual([]);
