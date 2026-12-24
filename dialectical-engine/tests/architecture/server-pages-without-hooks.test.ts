@@ -9,7 +9,24 @@ import { describe, expect, it } from "vitest";
  */
 const UI = resolve(import.meta.dirname, "../../apps/ui");
 const HOOKS = /\buse(?:State|Effect|LayoutEffect|InsertionEffect|Ref|Reducer|SyncExternalStore|Transition|DeferredValue|ImperativeHandle|Optimistic|ActionState)\b/u;
-const forTheBrowser = (text: string): boolean => /^(?:\s|\/\*[\s\S]*?\*\/|\/\/.*\n)*["']use client["']/u.test(text);
+/** Whether "use client" is the first thing in a file after its blank lines and comments. Each character is read once. */
+function forTheBrowser(text: string): boolean {
+  let at = 0;
+  for (;;) {
+    while (at < text.length && text[at]!.trim() === "") at += 1;
+    const comment = text.startsWith("/*", at) ? "*/" : text.startsWith("//", at) ? "\n" : null;
+    if (comment === null) return text.startsWith('"use client"', at) || text.startsWith("'use client'", at);
+    const end = text.indexOf(comment, at + 2);
+    if (end === -1) return false;
+    at = end + comment.length;
+  }
+}
+/** Whether an import names types only: `{ type A, type B }`. */
+function namesOnlyTypes(what: string): boolean {
+  if (!what.startsWith("{") || !what.endsWith("}")) return false;
+  const names = what.slice(1, -1).split(",").map((name) => name.trim()).filter((name) => name !== "");
+  return names.length > 0 && names.every((name) => /^type\s/u.test(name));
+}
 
 function fileOf(from: string, name: string): string | null {
   const base = name.startsWith("@/") ? join(UI, name.slice(2)) : name.startsWith(".") ? resolve(dirname(from), name) : null;
@@ -20,7 +37,7 @@ function fileOf(from: string, name: string): string | null {
 /** What a file reads when it runs; types are gone by then. */
 const importsOf = (text: string): readonly Readonly<{ what: string; from: string }>[] =>
   [...text.matchAll(/^(?:import|export)\s+(?!type\b)([^;"']*?)\s*(?:from\s*)?["']([^"']+)["']/gmu)].map((found) => ({ what: found[1]!, from: found[2]! }))
-    .filter(({ what }) => !/^\{(?:\s*type\s[^,}]*,?)+\s*\}$/u.test(what));
+    .filter(({ what }) => !namesOnlyTypes(what));
 
 const roots: string[] = [];
 const walk = (dir: string): void => {
@@ -32,6 +49,15 @@ const walk = (dir: string): void => {
 walk(join(UI, "app"));
 
 describe("the pages drawn on the server", () => {
+  it("are read past comments and type names, however long", () => {
+    for (const text of ['"use client";', "\n'use client'", '/* a */ /* b\n*/\n// c\n"use client";', '/*'.concat("*//*".repeat(50_000), '*/"use client"')]) expect(forTheBrowser(text), text.slice(0, 60)).toBe(true);
+    for (const text of ['import "x";\n"use client";', '/* "use client" */ import "x";', '// "use client"\nimport "x";', '/* "use client"', "/*".concat("*//*".repeat(50_000)), ""]) expect(forTheBrowser(text), text.slice(0, 60)).toBe(false);
+    const read = (text: string): readonly string[] => importsOf(text).map(({ what }) => what);
+    for (const text of ['import type { A } from "x";', 'import { type A, type B } from "x";', 'import {\n  type A,\n  type B,\n} from "x";']) expect(read(text), text).toEqual([]);
+    for (const text of ['import { type A, b } from "x";', 'import { b, type A } from "x";', 'import { b } from "x";', 'import b, { type A } from "x";', 'export * from "x";']) expect(read(text), text).toHaveLength(1);
+    expect(namesOnlyTypes(`{${"type\t".repeat(50_000)}`)).toBe(false);
+  });
+
   it("read no file that takes a hook of the browser", () => {
     expect(roots.length).toBeGreaterThan(30);
     const cameFrom = new Map<string, string | null>(roots.map((root) => [root, null]));
