@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ContractHttpError, type DigBrief, type DigBriefCandidatePath, type DigBriefRequest, type DigBriefResponse, type PublicDigRefusalCause, type StartPaths } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { asServersKnowIt, digBoxId, saying } from "./beforeStartId.js";
 import { publicDigRefusalCauseOf } from "./digPageChange.js";
 import type { DigTypedWords } from "./digUndo.js";
 import type { DigBriefChoice } from "./types.js";
@@ -45,27 +46,22 @@ const NONE: DigBriefState = Object.freeze({ kind: "NONE" });
 /**
  * One brief read, bounded by DIG_BRIEF_PAGE_WAIT_MS. A card someone is digging or has dug, and a dig on the private copy that Start would
  * refuse for good (DIG_BRIEF_REFUSALS), is REFUSED (the dig would be refused too); any other refusal (one that may pass, as "try again"),
- * failure or wait past the bound is NONE.
+ * failure or wait past the bound is NONE. `boxId`: the dig box it is written for (lib/v4/beforeStartId.ts).
  */
 export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal,
-  read: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse> = (asked, stop) => contractClient.digBrief(asked, stop)): Promise<DigBriefState> {
+  read: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse> = (asked, stop) => contractClient.digBrief(asked, stop),
+  boxId?: string): Promise<DigBriefState> {
   const controller = new AbortController();
   const stop = (): void => controller.abort();
   signal.addEventListener("abort", stop, { once: true });
   const timer = setTimeout(stop, DIG_BRIEF_PAGE_WAIT_MS);
-  // A server of the release before reads the brief's request strictly and refuses `reads_words_ref` as malformed: once, the same request
-  // goes again without it, and its brief comes in the older shape (no signed lines, so the dig's question counts as the person's).
+  // A server of a release before reads the brief's request strictly and refuses a member it does not know as malformed: the same request then
+  // goes again without the box's id, and once more without `reads_words_ref`, when its brief comes in the older shape (no signed lines, so
+  // the dig's question counts as the person's).
   const { reads_words_ref: _reads, ...older } = request;
   void _reads;
-  const readOnce = async (): Promise<DigBriefResponse> => {
-    try {
-      return await read(request, controller.signal);
-    } catch (failure) {
-      if (request.reads_words_ref !== true || !(failure instanceof ContractHttpError) || failure.status !== 400
-        || failure.serverCode !== "MALFORMED_REQUEST") throw failure;
-      return await read(older as DigBriefRequest, controller.signal);
-    }
-  };
+  const readOnce = (): Promise<DigBriefResponse> => asServersKnowIt<DigBriefRequest, DigBriefResponse>(
+    [saying(request, boxId), request, older as DigBriefRequest], (shape) => read(shape, controller.signal));
   try {
     const answer = await Promise.race([readOnce(), new Promise<null>((resolve) => {
       controller.signal.addEventListener("abort", () => resolve(null), { once: true });
@@ -87,21 +83,21 @@ export async function readDigBrief(request: DigBriefRequest, signal: AbortSignal
 
 /**
  * The brief for `request` (null: none is asked), read once per point while the brief is on screen. `round`: a new number asks the same
- * request again (the brief already read was found out of date at Start).
+ * request again (the brief already read was found out of date at Start). `box`: the box's key (digBoxKey), whose id the read says.
  */
 export function useDigBrief(request: DigBriefRequest | null,
-  read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>, round = 0): DigBriefState {
+  read?: (request: DigBriefRequest, signal: AbortSignal) => Promise<DigBriefResponse>, round = 0, box?: string): DigBriefState {
   const key = request === null ? null : `${String(round)}|${JSON.stringify(request)}`;
   const [state, setState] = useState<Readonly<{ key: string | null; state: DigBriefState }>>({ key: null, state: WAITING });
   useEffect(() => {
     if (key === null) return undefined;
     const controller = new AbortController();
     setState({ key, state: WAITING });
-    void readDigBrief(JSON.parse(key.slice(key.indexOf("|") + 1)) as DigBriefRequest, controller.signal, read).then((next) => {
+    void readDigBrief(JSON.parse(key.slice(key.indexOf("|") + 1)) as DigBriefRequest, controller.signal, read, box === undefined ? undefined : digBoxId(box)).then((next) => {
       if (!controller.signal.aborted) setState({ key, state: next });
     });
     return () => controller.abort();
-    // `read` is a test's stand-in, fixed for the page's life.
+    // `read` is a test's stand-in, fixed for the page's life; the box is the request's own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return key === null ? NONE : state.key === key ? state.state : WAITING;

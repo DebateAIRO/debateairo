@@ -232,7 +232,7 @@
   "v4.debate.askAgainNote": "Pertanyaan dan pilihan Anda tetap disimpan. Daftar jalur dibuat ulang, yang memakai sedikit kuota Anda, seperti pertanyaan baru lainnya.",
   "v4.debate.askAgainNoteQuestion": "Pertanyaan Anda tetap disimpan. Daftar jalur dibuat ulang, yang memakai sedikit kuota Anda, seperti pertanyaan baru lainnya.",
   "v4.debate.failedNothingTaken": "Tidak ada kuota yang dipotong untuk percobaan yang gagal.",
-  "v4.debate.failedSomeTaken": "Bagian yang sempat berjalan memakai sebagian kuota Anda.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Anda dapat mencoba penelusuran ini lagi dari peta.",
   "v4.failed.continue": "Lanjutkan dari tempat berhenti",
   "v4.failed.continueLine": "Yang sudah berjalan tetap disimpan. Jika dilanjutkan, Anda hanya membayar bagian yang belum berjalan.",

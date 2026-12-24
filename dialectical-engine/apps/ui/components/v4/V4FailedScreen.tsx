@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Facts, Spot, type FactItem } from "@/components/ui/kit";
 import type { RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
-import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, quotaUntouched, stoppedKeptKey } from "@/lib/v4/failedRun";
+import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, quotaUntouched, stoppedKeptKey, takenBackKey } from "@/lib/v4/failedRun";
+import { takenBack } from "@/lib/v4/takenBack";
 import type { V4Path } from "@/lib/v4/types";
 import { AiNotice } from "@/components/AiNotice";
 import { textLangOf } from "@/components/debateTextLang";
@@ -29,8 +30,8 @@ import { branchIsTheirs, pathTitle, TitleText } from "./V4MapTree";
  *
  * The owner's answers of 5 Nov 2026: a dig's own page says its reason about the dig (question 3 A, the same line as its
  * panel), never the question's sentence. Under the reason, one quota line at most (question 20 A): a question says
- * "Nothing was taken for the failed try." when the server confirms nothing was used, and "The part that ran used some of
- * your quota." when it says some was; a dig says "Nothing was taken from your quota for this." only when nothing was used.
+ * "Nothing was taken for the failed try." when the server confirms nothing was used, and "This debate used some of your
+ * quota." when it says some was; a dig says "Nothing was taken from your quota for this." only when nothing was used.
  * The wave-4 browser check (5 Nov): a dig's own page names the dig, not a question: "Your dig" above it and "This dig didn't
  * finish" as its heading (so its tab says it too; a drafted line). It draws no classic-view link: "Open in the classic view"
  * is in the account menu only (question 12 B, the owner's answers of 5 Nov).
@@ -105,7 +106,7 @@ function V4FailedPaths(props: Readonly<{ paths: readonly V4Path[]; catalog: Mess
 }
 
 export function V4FailedScreen({
-  run, runId, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, deleteDebate, paths, catalog, homeCatalog
+  run, runId, askAgainHref, askHref, dig, takenBackHere, picksKept = false, digRetry, onContinue, continueNote, deleteDebate, paths, catalog, homeCatalog
 }: Readonly<{
   run: RunProjection;
   /** This debate's or dig's own id: where it keeps failing, the page offers "Email me when it has finished" for it. Absent: no tick. */
@@ -119,6 +120,8 @@ export function V4FailedScreen({
   askHref: string;
   /** This debate is a dig: the map it was dug from (null: not known), else null for a first debate. */
   dig: Readonly<{ backHref: string | null }> | null;
+  /** Its person took it back on this page just now, and whether its question is kept (the server's answer); absent: not on this visit. */
+  takenBackHere?: Readonly<{ questionKept: boolean }>;
   /**
    * The person's picks come back with the question (the start-step's paths ticked again, and the place, time and purpose
    * once the server sends them back): the grey line then says the picks are kept too. Until then it says the question is.
@@ -146,6 +149,9 @@ export function V4FailedScreen({
   catalog: MessageCatalog;
   homeCatalog: MessageCatalog;
 }>) {
+  if (takenBack(run.terminal_reason)) {
+    return <TakenBack run={run} askAgainHref={askAgainHref} askHref={askHref} dig={dig} here={takenBackHere ?? null} catalog={catalog} />;
+  }
   const continuing = onContinue !== undefined;
   // Task 57m: a question whose two continues failed again (the read's `keeps_failing`): no Continue, its own line, "Change the question".
   const questionKeepsFailing = dig === null && !continuing && run.keeps_failing === true;
@@ -262,6 +268,43 @@ export function V4FailedScreen({
           <V4FailedPaths paths={paths} catalog={catalog} />
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * A debate or a dig its person took back while it waited: their own act, so no failure, no reason and no line about the quota. A question
+ * that is kept waits under "Not started yet" on the ask page; "Ask this again" would read it a second time, so it is not offered then.
+ */
+function TakenBack({ run, askAgainHref, askHref, dig, here, catalog }: Readonly<{
+  run: RunProjection; askAgainHref: string; askHref: string; dig: Readonly<{ backHref: string | null }> | null;
+  here: Readonly<{ questionKept: boolean }> | null; catalog: MessageCatalog;
+}>) {
+  const title = useRef<HTMLHeadingElement | null>(null);
+  const pressedHere = here !== null;
+  // The pressed Cancel went with the waiting card: what became of it takes the focus, so it is read out and Tab goes on from here.
+  useEffect(() => {
+    if (pressedHere) title.current?.focus();
+  }, [pressedHere]);
+  return (
+    <div className="mp-sFailed m4DebFailed" data-taken-back="">
+      <div className="stack g8 mp-sFailedQ">
+        <p className="sm mut m4Eyebrow">{t(catalog, dig === null ? "v4.debate.yourQuestion" : "v4.seed.yourDig")}</p>
+        <p className="q m4Serif m4DebStatusQuestion">{ownWords(run.question_line)}</p>
+      </div>
+      <section className="says panel lg m4Card m4DebStatus">
+        <Spot icon="info" kind="tell" />
+        <div className="saysT">
+          <h1 ref={title} tabIndex={-1} className="h-page m4DebStatusTitle">{t(catalog, takenBackKey(dig !== null, here?.questionKept === true))}</h1>
+          <div className="saysA">
+            {dig !== null && dig.backHref !== null
+              ? <Link className="btn m4Btn m4BtnPrimary" href={dig.backHref}>{t(catalog, "v4.report.backToMap")}</Link> : null}
+            {dig === null && here?.questionKept !== true
+              ? <Link className="btn out m4Btn" href={askAgainHref}>{t(catalog, "v4.debate.askAgain")}</Link> : null}
+            <Link className="link sm m4Link m4DebFailedNew" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

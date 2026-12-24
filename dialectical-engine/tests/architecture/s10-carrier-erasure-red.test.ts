@@ -330,6 +330,9 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // member's gateway it wraps, once a slot is free, in the caller's own async context (its lease and keep-alive).
       // It opens no lease and reads no content.
       "apps/runner/src/call-lane-gateway.ts",
+      // Every check of the runner, held to its gate's count: sent, sent once more, or refused before anything is sent. It opens no lease and
+      // reads no content.
+      "apps/runner/src/checks-spare-gates.ts",
       // The end game: its writer, checker and attackers are called through the gateway the paths' serve step hands it (the run's leased
       // gateway, replaying the main answer's own record), on the served lane, naming the run; the pages it builds on are opened above.
       "apps/runner/src/end-game.ts",
@@ -342,6 +345,11 @@ describe("S10 carrier erasure — RED acceptance contracts", () => {
       // runner hands it (lane, sit-out book, keep-alive, the run-required leased gateway), naming the run. It opens
       // no lease and reads no content of its own; the map's storage goes through packages/map/src/repository.ts above.
       "apps/runner/src/map-stage.ts",
+      // A one-company debate's checks by other companies' AIs: each call goes to the member's gateway it wraps, marked to be sent once, or is
+      // refused before anything is sent. It opens no lease and reads no content.
+      "apps/runner/src/other-company-checkers.ts",
+      // The same for that debate's checks by its own company's AIs: sent, resent once, or refused before anything is sent.
+      "apps/runner/src/own-company-checks.ts",
       // R22 decision 7: the bottom gateway's wrapper names a passage on record and passes the call on, leased as it came.
       "apps/runner/src/passage-record.ts",
       // Dig-model revision W3-5: the path rewrite sends each writer and checker call through the member gateway the

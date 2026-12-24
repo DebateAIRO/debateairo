@@ -232,7 +232,7 @@
   "v4.debate.askAgainNote": "Teie küsimus ja valikud jäävad alles. Suundade loend koostatakse uuesti, mis kulutab nagu iga uus küsimus veidi teie kvoodist.",
   "v4.debate.askAgainNoteQuestion": "Teie küsimus jääb alles. Suundade loend koostatakse uuesti, mis kulutab nagu iga uus küsimus veidi teie kvoodist.",
   "v4.debate.failedNothingTaken": "Ebaõnnestunud katse eest ei võetud midagi.",
-  "v4.debate.failedSomeTaken": "Osa, mis jõudis töötada, kulutas veidi teie kvoodist.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Võite seda süvauuringut kaardilt uuesti proovida.",
   "v4.failed.continue": "Jätkake sealt, kus see peatus",
   "v4.failed.continueLine": "See, mis juba tehtud on, jääb alles. Jätkamisel maksate ainult selle eest, mida pole veel tehtud.",

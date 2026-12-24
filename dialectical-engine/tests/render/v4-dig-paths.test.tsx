@@ -355,7 +355,7 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     expect(digRows()).toHaveLength(1);
     expect(digRows()[0]!.textContent).toContain(CATALOG["v4.start.writing"]!);
     expect(combines.map((call) => call.input)).toEqual([{
-      context: { kind: "DIG", parent_run_id: runId }, reading_level: "background",
+      context: { kind: "DIG", parent_run_id: runId, before_start_id: expect.any(String) }, reading_level: "background",
       members: [
         { viewpoint_id: null, pick_no: 1, title: null, question: "How much land is needed?" },
         { viewpoint_id: null, pick_no: 2, title: null, question: "Can batteries cover a windless week?" }
@@ -370,7 +370,9 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     expect(harness.submit).toHaveBeenCalledTimes(1);
     const call = harness.submit.mock.calls[0] as unknown[];
     expect((call[3] as { picks: unknown[] }).picks).toHaveLength(2);
-    expect(call[6]).toEqual({ questionLine: call[0], startPaths: COMBINED_PATHS, ownWords: [], countedBefore: true });
+    // The id the combine was asked with is the one the dig starts with.
+    expect(call[6]).toEqual({ questionLine: call[0], startPaths: COMBINED_PATHS, ownWords: [], countedBefore: true,
+      beforeStartId: (combines[0]!.input as { context: { before_start_id: string } }).context.before_start_id });
     // Nothing of it is kept in the browser.
     expect(stored).not.toHaveBeenCalled();
     stored.mockRestore();
@@ -634,7 +636,10 @@ describe("Task 79: a dig's picks become paths on the choosing step's rows (spec 
     await click(buttonsNamed(CATALOG["v4.digFailed.retry"]!, panel())[0]!);
     await advance(DIG_UNDO_MS + 100);
     expect(harness.submit).toHaveBeenCalledTimes(2);
-    expect(handOverOf(1)).toEqual(handOverOf(0));
+    // The same dig, but for the id its combine was made under: that call was given to the first Start and is not taken again.
+    const { beforeStartId, ...again } = handOverOf(0) as { beforeStartId?: string };
+    expect(beforeStartId).toEqual(expect.any(String));
+    expect(handOverOf(1)).toEqual(again);
   });
 
   it("Free: three picks, two combined, go as two paths", async () => {

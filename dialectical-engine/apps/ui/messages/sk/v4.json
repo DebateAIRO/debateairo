@@ -232,7 +232,7 @@
   "v4.debate.askAgainNote": "Vaša otázka a vaše výbery zostanú uložené. Zoznam ciest sa vytvorí znova, čo spotrebuje trochu z vašej kvóty, ako každá nová otázka.",
   "v4.debate.askAgainNoteQuestion": "Vaša otázka zostane uložená. Zoznam ciest sa vytvorí znova, čo spotrebuje trochu z vašej kvóty, ako každá nová otázka.",
   "v4.debate.failedNothingTaken": "Za neúspešný pokus sa nič neodpočítalo.",
-  "v4.debate.failedSomeTaken": "Časť, ktorá bežala, spotrebovala niečo z vašej kvóty.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Toto prehĺbenie môžete z mapy skúsiť znova.",
   "v4.failed.continue": "Pokračovať tam, kde to zastalo",
   "v4.failed.continueLine": "Čo už bežalo, zostáva zachované. Ak budete pokračovať, z kvóty sa odpočíta len to, čo ešte nebežalo.",

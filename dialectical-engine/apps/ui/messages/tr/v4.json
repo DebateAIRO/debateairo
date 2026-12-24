@@ -232,7 +232,7 @@
   "v4.debate.askAgainNote": "Sorunuz ve seçimleriniz saklanır. Yol listesi yeniden hazırlanır; bu da yeni bir soru gibi kotanızdan biraz kullanır.",
   "v4.debate.askAgainNoteQuestion": "Sorunuz saklanır. Yol listesi yeniden hazırlanır; bu da yeni bir soru gibi kotanızdan biraz kullanır.",
   "v4.debate.failedNothingTaken": "Başarısız deneme için hiçbir şey alınmadı.",
-  "v4.debate.failedSomeTaken": "Çalışan kısım, kotanızdan bir miktar kullandı.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Bu derinlemesine incelemeyi haritadan yeniden deneyebilirsiniz.",
   "v4.failed.continue": "Durduğu yerden devam et",
   "v4.failed.continueLine": "Çalışmış olan kısımlar saklanır. Devam ederseniz yalnızca henüz çalışmamış kısımların bedelini ödersiniz.",

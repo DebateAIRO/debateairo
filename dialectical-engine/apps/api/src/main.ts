@@ -52,6 +52,7 @@ import {
 import { DIG_BRIEF_ROUTE_POLICY, createDigBrief, digBriefTransportFor } from "./dig-brief.js";
 // V4 start step, Task 31: the step before Start (Tasks 26–30), composed below on the preview route.
 import { createStartCharges } from "./start-step/charge.js";
+import { createBeforeStartLinks } from "./start-step/before-start.js";
 import { startStepKeyFrom } from "./start-step/signing.js";
 import { LiveLineEngine } from "./live/engine.js";
 import { LiveLineSlots, liveLineLimitsFrom } from "./live/limits.js";
@@ -66,7 +67,7 @@ import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
 import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
-import { PERSON_GATE, createPersonGates, personGatePortsOf } from "./start-step/person-gates.js";
+import { PERSON_GATE, createPersonGates, personGatePortsOf } from "@debateai/providers";
 import { createGateCountLog } from "./start-step/gate-count-log.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
@@ -182,6 +183,7 @@ import {
   reserveAskClarifyCharge,
   preStartChargeWriterPresent,
   recordPreStartCharge,
+  linkBeforeStartCalls,
   costEnvelopeDay,
   PostgresExpectedReadySampleSource,
   PostgresOwnRunReadyKindSource,
@@ -873,6 +875,15 @@ const askClarifyWriter = await boot.run("ask-clarify-writer", async () => await 
   && await onOwnConnections(() => askClarifyReservationPresent(pool)));
 // R22 decision 18: the abuse limits are the register's, on the server's own row; a version without it refuses here (ABUSE_LIMITS_UNRESOLVED).
 const abuseLimits = await boot.run("abuse-limits", () => readAbuseLimits(pool, environment.REGISTER_VERSION));
+/**
+ * The calls before Start and the Starts they were made for: given on the request's own connection at Start, and, for a call that ends after it,
+ * on the site of the clarifying call's charge (X32), the system login, for its person may have signed out by then.
+ */
+const beforeStart = createBeforeStartLinks({
+  give: (input) => linkBeforeStartCalls(pool, input),
+  giveLate: (input) => linkBeforeStartCalls(crossAccountPool(pool, "X32"), input),
+  report: (line) => console.error(JSON.stringify(line))
+});
 const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
   limits: abuseLimits.askClarify,
   transportFor: !askClarifyWriter || (previewGate === undefined && askClarifyDayCeiling === null) ? null : askClarifyTransportFor(await questionLanguageSiteRoute({
@@ -893,6 +904,7 @@ const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
   })),
   record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
   reserve: (entry) => reserveAskClarifyCharge(pool, entry),
+  making: beforeStart.making,
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line))
 }));
@@ -919,6 +931,8 @@ const digBrief = await boot.run("dig-brief", async () => createDigBrief({
   })),
   record: (entry) => recordAskClarifyCharge(crossAccountPool(pool, "X32"), entry),
   reserve: (entry) => reserveAskClarifyCharge(pool, entry),
+  making: beforeStart.making,
+  reused: beforeStart.reused,
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line))
 }));
@@ -1914,7 +1928,12 @@ const unfinishedSignupExpiryTimer=gatedInterval(releaseWatcher,triggerUnfinished
  * tick asks the waker only while it is current.
  */
 const triggerAskWake = createSingleFlightErasureReconciler(
-  async () => { await application.wakeWaitingRuns(); },
+  async () => {
+    await application.wakeWaitingRuns();
+    // 0293: the kept questions of the debates that have started, by this release or the one before. A pass that fails never stops the waker.
+    await savedQuestions.removeStarted?.((ownerRef) => readActiveAccountOf(pool, ownerRef))
+      .catch(() => { console.error(JSON.stringify({ event: "api.saved_question.started_unread" })); });
+  },
   () => console.error("[ASK_WAITING_LINE_WAKE_PENDING]")
 );
 let askWaker: Readonly<{ stop(): void }> | undefined;
@@ -2435,8 +2454,11 @@ const accountMemory = accountMemoryStoreFrom((text, values) => pool.query(text, 
 // five functions on the same runtime pool (EXECUTE for debateai_billing_runtime only), each sealed and opened with its own key from the
 // one question-key store, and kept only for a reading the start step's key signed (Task 31's, the same the step signs with).
 const savedQuestionStore = savedQuestionStoreFrom((text, values) => pool.query(text, values));
+// 0293: the question of a debate that waits stays kept until the debate starts, on the line's own rows.
+const waitingRuns = new RunWaitRepository(pool);
 const savedQuestions = createSavedQuestionService({
   store: savedQuestionStore,
+  waiting: waitingRuns,
   keys: savedQuestionKeys,
   key: startStepKey,
   report: (code, id) => { console.error(JSON.stringify({ event: code, ...(id === undefined ? {} : { saved_question_id: id }) })); }
@@ -2459,6 +2481,7 @@ const startStep = createStartStep({
     ? createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets }) : null,
   charges: createStartCharges({
     record: (entry) => recordPreStartCharge(pool, entry),
+    making: beforeStart.making,
     priceOf: (providerRef) => {
       const target = declaredProviderTargets.find((declared) => declared.providerRef === providerRef);
       return target === undefined ? null : previewTargetChargePrice(previewGate !== undefined, target, providerTargetPrice(target));
@@ -2580,6 +2603,7 @@ const api = buildApi({
   // stream opens; without it the four calls answer none OFF). The streams keep START_STEP_TIMING's heartbeat and longest life.
   startStep,
   startStepKey,
+  beforeStart,
   // V4 start step, Task 36: the same chosen paths store the AskApplication holds.
   startPaths,
   // V4 start step, Task 56b (owner answer Q20 B): a public debate's report counts, on this pool (0161 grants them to its billing role),
@@ -2627,6 +2651,8 @@ const api = buildApi({
   // 0257: the person's "Email me when it has finished" tick, on this pool inside the person's own request.
   finishedMail: { read: (ownerRef: string, runId: string) => new PostgresFinishedMailWishRepository(pool).read(ownerRef, runId),
     wish: (input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>) => new PostgresFinishedMailWishRepository(pool).wish(input) },
+  // 0293: Cancel on a debate or a dig that waits, inside the person's own request.
+  waitingRunCancel: waitingRuns,
   failedRunContinue: {
     // Every read inside the person's own request (./run-continue.ts `failedRunContinueStoreOf`, which says what an unseen run reads as).
     store: failedRunContinueStoreOf(new PostgresDigModelRepository(pool)),

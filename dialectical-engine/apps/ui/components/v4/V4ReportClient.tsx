@@ -26,6 +26,7 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { isLocale } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { takenBack } from "@/lib/v4/takenBack";
 import { refusalWhyKey } from "@/lib/v4/refusalWords";
 import { V4RefusalFacts } from "@/components/v4/V4RefusalFacts";
 import { pathTrustWord } from "@/lib/report/pathTrust";
@@ -644,7 +645,8 @@ function ReportBody({ id, locale, catalog }: Readonly<{
       loadDigView(link).then(done, () => done(null));
     }
   }, [digLinks]);
-  const digs: readonly ReportDig[] = digLinks.map((link) => ({ link, view: views.get(link.childRunId) }));
+  // A dig its person took back while it waited is no dig of this report.
+  const digs: readonly ReportDig[] = digLinks.map((link) => ({ link, view: views.get(link.childRunId) })).filter((dig) => !takenBack(dig.view?.terminalReason));
   // The report shows the totals as they stand: read again when it opens, and when a dig it reads changes state (its digs are
   // read again while the report waits for them), so a dig that settles while the report is open is counted (lib/v4/runCalls.ts).
   useRunCallsFollow(runId, digs.map((dig) => `${dig.link.childRunId}:${dig.view?.state ?? "unread"}`).join(","), { freshOnOpen: true });

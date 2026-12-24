@@ -232,7 +232,7 @@
   "v4.debate.askAgainNote": "A sua pergunta e as suas escolhas são mantidas. A lista de percursos é refeita, o que usa um pouco da sua quota, como qualquer pergunta nova.",
   "v4.debate.askAgainNoteQuestion": "A sua pergunta é mantida. A lista de percursos é refeita, o que usa um pouco da sua quota, como qualquer pergunta nova.",
   "v4.debate.failedNothingTaken": "Nada foi descontado pela tentativa que falhou.",
-  "v4.debate.failedSomeTaken": "A parte que correu usou parte da sua quota.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Pode tentar este aprofundamento outra vez a partir do mapa.",
   "v4.failed.continue": "Continuar onde parou",
   "v4.failed.continueLine": "O que já correu fica guardado. Ao continuar, só paga o que ainda não correu.",

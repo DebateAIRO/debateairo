@@ -1,5 +1,6 @@
 "use client";
 
+import { V4CancelWaiting } from "./V4CancelWaiting";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useId, useState } from "react";
 import type { DigSuggestion } from "@debateai/contract";
@@ -7,7 +8,8 @@ import { V4DigUndoHost } from "@/components/v4/V4DigUndo";
 import { Beam, I, State } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import {
-  newWordMarks, progressSettled, publicDigAnchor, publicPathAnchor, readPublicDigCheckStop, readPublicDigProgress, secondStopNeedsCheckRead, stopsReached,
+  newWordMarks, progressSettled, publicDigAnchor, publicDigTakenBack, publicPathAnchor, readPublicDigCheckStop, readPublicDigProgress, secondStopNeedsCheckRead, stopsReached,
+  wasPublicDigTakenBack,
   type PublicDigCheckStop, type PublicDigProgress, type PublicDigStarted, type PublicDigSuggestion
 } from "@/lib/v4/publicDig";
 import { ReadPageAgainContext } from "@/lib/v4/pageRedraw";
@@ -174,6 +176,8 @@ function Stops({ progress, check, catalog }: Readonly<{ progress: PublicDigProgr
 }
 /** What a dig says once a review touched its debate's page. */
 const AFTER_A_REVIEW: ReadonlySet<PublicDigProgress["kind"]> = new Set(["REMOVED", "KEPT_BY_REVIEW", "OFF_FOR_REVIEW"]);
+/** The page's own read changes with it: a review touched the page, or a card a waiting dig held is free again. */
+const PAGE_CHANGES_WITH: ReadonlySet<PublicDigProgress["kind"]> = new Set([...AFTER_A_REVIEW, "TAKEN_BACK"]);
 /** Before the dig's first read: it is being looked into. */
 const LOOKING: WaitState = Object.freeze({ kind: "LOOKING" });
 
@@ -190,7 +194,7 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   const readPageAgain = useContext(ReadPageAgainContext);
   const leadTo = useContext(PublicPathLeadContext);
   const oneCompany = useContext(PublicOneCompanyContext);
-  const [progress, setProgress] = useState<PublicDigProgress | null>(null);
+  const [progress, setProgress] = useState<PublicDigProgress | null>(() => wasPublicDigTakenBack(dig.childRunId) ? { kind: "TAKEN_BACK" } : null);
   /** What the dig's own check read said for the second stop; null until it answers. */
   const [check, setCheck] = useState<PublicDigCheckStop | null>(null);
   /** The last press on "See it on the page" could not read the page: said in the page's own words for it, beside the button. */
@@ -204,9 +208,11 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   const read = useCallback(() => {
     void readPublicDigProgress(dig.childRunId, dig.before).then((next) => {
       setProgress(next);
+      if (next.kind === "TAKEN_BACK") publicDigTakenBack(dig.childRunId);
       if (secondStopNeedsCheckRead(next)) readCheck();
-      // A review hid the debate, or took something off its page: the page's own read says which, and the page shows it.
-      if (AFTER_A_REVIEW.has(next.kind)) void readPageAgain?.({ cause: null }, null);
+      // A review hid the debate, or took something off its page: the page's own read says which, and the page shows it. A dig taken back
+      // frees the card it was pressed on.
+      if (PAGE_CHANGES_WITH.has(next.kind)) void readPageAgain?.({ cause: null }, null);
     }, () => undefined);
   }, [dig.childRunId, dig.before, readCheck, readPageAgain]);
   useEffect(() => {
@@ -286,6 +292,8 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
   ) : progress.kind === "DELAYED" || progress.kind === "NOT_FINISHED" ? (
     // A failure on our side, said as the dig's own page says it: delayed while the runner tries again, or not finished for good.
     <p className="sm t2" data-public-dig-ours={progress.kind}>{t(catalog, `v4.contribution.${progress.kind}`)}</p>
+  ) : progress.kind === "TAKEN_BACK" ? (
+    <p className="sm t2" data-public-dig-taken-back="">{t(catalog, "v4.undo.cancelled")}</p>
   ) : (
     <p className="sm t2">{t(catalog, "v4.state.DIDNT_FINISH")}</p>
   );
@@ -301,14 +309,16 @@ export function PublicDigCard({ dig, openHref, catalog, locale }: Readonly<{
       {runningWait !== null ? (
         <V4WaitCard variant="inline" state={runningWait} startedAt={dig.startedAt} catalog={catalog} locale={locale}>
           <Stops progress={progress} check={check} catalog={catalog} />
+          {runningWait.kind === "WAITING" || runningWait.kind === "WAITING_OWN"
+            ? <V4CancelWaiting runId={dig.childRunId} onOutcome={read} catalog={catalog} /> : null}
           <p className="sm t2" data-public-dig-result-here="">{t(catalog, "v4.public.digCard.resultShowsHere")}</p>
         </V4WaitCard>
-      ) : <Stops progress={progress} check={check} catalog={catalog} />}
+      ) : progress?.kind === "TAKEN_BACK" ? null : <Stops progress={progress} check={check} catalog={catalog} />}
       {/* The review of 9 Nov: the outcome's status line stays in place from the start, empty while the dig runs, so the outcome is
           read out when it comes (a status line that appears already filled is often not). */}
       <div role="status" data-public-dig-outcome="">{outcome}</div>
       {/* A dig on this page is shown here, where it is: its own address would only bring the person back (lib/v4/digApart.ts). */}
-      {progress?.kind === "ON_THE_PAGE" || progress?.kind === "CONFIRMED" ? null : <p className="sm" data-public-dig-open-it="">{openIt}</p>}
+      {progress?.kind === "ON_THE_PAGE" || progress?.kind === "CONFIRMED" || progress?.kind === "TAKEN_BACK" ? null : <p className="sm" data-public-dig-open-it="">{openIt}</p>}
     </div>
   );
 }
