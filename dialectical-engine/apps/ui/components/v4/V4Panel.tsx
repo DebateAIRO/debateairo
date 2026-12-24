@@ -1,5 +1,7 @@
 "use client";
 
+import { V4CancelWaiting } from "./V4CancelWaiting";
+import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx, I, State, Tile, TrustWord as TrustChip, type Trust } from "@/components/ui/kit";
@@ -39,6 +41,7 @@ import {
   type V4Selection
 } from "@/lib/v4/types";
 import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
+import { digBoxKey } from "@/lib/v4/beforeStartId";
 import { briefFallbackOf } from "@/lib/v4/digBrief";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
 import { textLangOf } from "@/components/debateTextLang";
@@ -174,6 +177,8 @@ type PanelProps = Readonly<{
    * point shows the brief first (components/v4/V4DigBrief.tsx), and the dig starts only from its Start. Absent: no brief anywhere.
    */
   digBrief?: (target: DigTarget) => DigBriefRequest | null;
+  /** The debate its dig boxes are of (lib/v4/beforeStartId.ts digBoxKey). Absent: a brief names no box. */
+  digsKeptOf?: string;
   /** How wide in the brief of a dig of `target`: one path for each candidate beside one path (undefined: one path only). */
   digBriefWide?: (target: DigTarget) => DigBriefWide | undefined;
   /** This person's plan searches the web (Free never does): the brief then says nothing about facts. */
@@ -231,6 +236,8 @@ type PanelProps = Readonly<{
    * again", "This keeps failing…"). Absent: its panel says only that it did not finish, as before.
    */
   failedDigs?: V4FailedDigs;
+  /** Told what a press of Cancel on a waiting dig came to; absent: no Cancel. */
+  onDigCancelOutcome?: (childRunId: string, outcome: CancelWaitingOutcome) => void;
   /**
    * map-d1 (3 Nov): the answer stands in its own card above the map (V4AnswerCard), so the panel of "Your question" shows
    * the evidence, not a second copy of the answer. Absent or false: the panel shows the answer as before.
@@ -803,6 +810,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           key={subject}
           {...(panel.choice?.questionOffer === undefined ? {} : { questionOffer: panel.choice.questionOffer })}
           request={briefRequest}
+          {...(panel.digsKeptOf === undefined ? {} : { box: digBoxKey(panel.digsKeptOf, briefRequest.place) })}
           fallback={briefFallbackOf(props.target)}
           searchesWeb={panel.searchesWeb === true}
           shareLine={shareLine}
@@ -1633,6 +1641,10 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
             </span>
           </p>
         )}
+        {pause === null && dig.state === "WAITING" && panel.onDigCancelOutcome !== undefined
+          ? <V4CancelWaiting key={dig.link.childRunId} runId={dig.link.childRunId} catalog={panel.catalog}
+            onOutcome={(outcome) => panel.onDigCancelOutcome?.(dig.link.childRunId, outcome)} />
+          : null}
         {panel.failedDigs !== undefined
           ? <V4DigFailed dig={dig} failed={panel.failedDigs} digBusy={panel.digBusy} rest={panel.digRest ?? null} catalog={panel.catalog} />
           : null}

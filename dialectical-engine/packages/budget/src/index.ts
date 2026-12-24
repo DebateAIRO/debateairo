@@ -94,11 +94,13 @@ export {
  * V-28: the persisted spend (migration 0066) and the two guards built on it —
  * the gateway's per-call seam and the daily gate a NEW run passes through.
  */
+export { BEFORE_START_RULE, type BeforeStartRule } from "./before-start-rule.js";
 export {
   CostEnvelopeGuard,
   DEFAULT_RESERVATION_TTL_MS,
   ASK_CLARIFY_CHARGE_RESERVATION,
   ASK_CLARIFY_CHARGE_WRITER,
+  ASK_CLARIFY_TRY_CHARGE_WRITER,
   LANGUAGE_CHECK_SPEND_WRITER,
   askClarifyChargeWriterPresent,
   askClarifyReservationPresent,
@@ -113,9 +115,9 @@ export {
   recordPreStartCharge,
   type PreStartChargeEntry,
   type PreStartChargeKind,
-  // V4 start step, Task 57c (0165): a charge's try, its link at Start, and a failed debate's quota read.
+  // Which question or dig box a call before Start was made for, its link at Start, and a failed debate's quota read.
   PRE_START_TRY_CHARGE_WRITER,
-  linkPreStartTry,
+  linkBeforeStartCalls,
   readRunQuotaUsed,
   type RunQuotaUsed,
   QUESTION_CHECK_SPEND_WRITER,

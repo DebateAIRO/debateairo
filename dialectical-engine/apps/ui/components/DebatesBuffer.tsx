@@ -266,6 +266,8 @@ export function PublicDebatesBuffer({
         const mix = debate.trust_counts === undefined ? null : publicCountsOf(debate.trust_counts);
         // Points only an AI of the writer's own company agreed with are the bar's grey part, and named in the words, which then never say sure.
         const agreed = mix?.sameCompanyAgreed ?? 0;
+        const sureWords = mix === null || debate.main_answer_one_company === true ? ""
+          : howSureSentence(mix.counts, cardWords, mix.unchecked, debate.one_company === true, agreed);
         const drawn = mix !== null && (agreed > 0 || TRUST_WORDS.some((word) => mix.counts[word] > 0)) ? mix : null;
         // The row's language: the one the debate was asked in, each language's debates its own (never a translation).
         const language = debate.language;
@@ -288,10 +290,11 @@ export function PublicDebatesBuffer({
             {drawn === null ? null : (
               <>
                 <Mix sure={drawn.counts.SURE} cased={drawn.counts.SURE_FOR_CASE} same={agreed} argued={drawn.counts.STILL_ARGUED} fell={drawn.counts.DIDNT_HOLD} />
-                {/* The answer its page shows was rewritten by one company's AIs: the count of the points never speaks for it there, nor here. */}
-                {debate.main_answer_one_company === true ? null : (
+                {/* The answer its page shows was rewritten by one company's AIs: the count of the points never speaks for it there, nor here.
+                    A debate one company's AIs ran never says that it is sure, whoever checked it, as on its page. */}
+                {sureWords === "" ? null : (
                   <span className="sr" data-library-sure="">
-                    {`${t(cardWords, "v4.panel.confidence")} ${howSureSentence(drawn.counts, cardWords, drawn.unchecked, false, agreed)}`}
+                    {`${t(cardWords, "v4.panel.confidence")} ${sureWords}`}
                   </span>
                 )}
               </>

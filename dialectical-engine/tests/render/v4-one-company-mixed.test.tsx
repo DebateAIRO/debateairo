@@ -835,6 +835,18 @@ describe("the public lists' rows: the row's own fact (`main_answer_one_company`)
     expect([...host.querySelectorAll("[data-library-sure]")]).toHaveLength(1);
   });
 
+  it("the library row of a debate one company's AIs ran: never sure, whoever checked its points; what is still argued is said", () => {
+    const said = (counts: Partial<NonNullable<PublicDebateSummary["trust_counts"]>>): string | null => {
+      const trust_counts = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0, ...counts };
+      const host = html(<PublicDebatesBuffer debates={[{ ...row(refs[0]!, false), one_company: true, trust_counts }]} catalog={HOME} cardWords={CATALOG} timeCatalog={{}} locale="en" />);
+      expect(host.querySelectorAll(".mix")).toHaveLength(1);
+      return host.querySelector("[data-library-sure]")?.textContent ?? null;
+    };
+    expect(said({ sure: 5 })).toBeNull();
+    expect(said({ sure: 4, still_argued: 1 })).toBe(`${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.argued.one"]}`);
+    expect(said({ same_company_agreed: 3 })).toBe(`${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.sameCompany.all"]}`);
+  });
+
   it("the landing's five most upvoted: the same, on its chip", () => {
     const top = refs.map((ref, at) => row(ref, at === 2));
     const host = html(<LandingSample catalog={HOME} locale="en" top={top} />);

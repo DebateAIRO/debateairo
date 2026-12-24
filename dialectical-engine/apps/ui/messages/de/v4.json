@@ -236,7 +236,7 @@
   "v4.debate.askAgainNote": "Ihre Frage und Ihre Auswahl bleiben erhalten. Die Liste der Pfade wird neu erstellt, was ein wenig Ihres Kontingents verbraucht, wie jede neue Frage.",
   "v4.debate.askAgainNoteQuestion": "Ihre Frage bleibt erhalten. Die Liste der Pfade wird neu erstellt, was ein wenig Ihres Kontingents verbraucht, wie jede neue Frage.",
   "v4.debate.failedNothingTaken": "Für den fehlgeschlagenen Versuch wurde nichts von Ihrem Kontingent verbraucht.",
-  "v4.debate.failedSomeTaken": "Der Teil, der gelaufen ist, hat einen Teil Ihres Kontingents verbraucht.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Sie können diese Vertiefung von der Karte aus erneut versuchen.",
   "v4.failed.continue": "Dort weitermachen, wo sie abbrach",
   "v4.failed.continueLine": "Was schon gelaufen ist, bleibt erhalten. Beim Weitermachen zahlen Sie nur für das, was noch nicht gelaufen ist.",

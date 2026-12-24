@@ -236,7 +236,7 @@
   "v4.debate.askAgainNote": "Uw vraag en uw keuzes blijven bewaard. De lijst met paden wordt opnieuw gemaakt, wat een klein deel van uw quotum gebruikt, zoals elke nieuwe vraag.",
   "v4.debate.askAgainNoteQuestion": "Uw vraag blijft bewaard. De lijst met paden wordt opnieuw gemaakt, wat een klein deel van uw quotum gebruikt, zoals elke nieuwe vraag.",
   "v4.debate.failedNothingTaken": "Voor de mislukte poging is niets afgeschreven.",
-  "v4.debate.failedSomeTaken": "Het deel dat wel is uitgevoerd, heeft een deel van uw quotum gebruikt.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "U kunt deze verdieping vanaf de kaart opnieuw proberen.",
   "v4.failed.continue": "Verdergaan waar het stopte",
   "v4.failed.continueLine": "Wat al is uitgevoerd, blijft bewaard. Bij verdergaan betaalt u alleen voor wat nog niet is uitgevoerd.",

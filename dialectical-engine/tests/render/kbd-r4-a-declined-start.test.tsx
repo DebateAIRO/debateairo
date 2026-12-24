@@ -561,7 +561,7 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     await nextWith(Q);
     await browserBack();
     await justAnswer();
-    expect(lane(), "what is sent is a plain step-1 ask").toBeUndefined();
+    expect(lane(), "what is sent is a plain step-1 ask, with the id its first calls were made under").toEqual({ beforeStartId: expect.any(String) });
     if (kind === "busy") expect(refusals()).toEqual(after.busy);
     else expect(noticeText()).toBe(after.held);
   });
@@ -578,8 +578,9 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     expect(server.lists, "the lists are being written").toHaveLength(1);
     await browserBack();
     await justAnswer();
-    // The question was read, so the account keeps it and the ask names that copy; nothing of the lists goes with it.
-    expect(Object.keys(lane() ?? {})).toEqual(["savedQuestionId"]);
+    // The question was read, so the account keeps it and the ask names that copy, and the id its first calls were made under; nothing of the
+    // lists goes with it.
+    expect(lane()).toEqual({ savedQuestionId: expect.any(String), beforeStartId: expect.any(String) });
     if (kind === "busy") expect(refusals()).toEqual(after.busy);
     else expect(noticeText()).toBe(after.held);
   });
@@ -591,6 +592,7 @@ describe("step 1's \"Just answer it\" after the reading step", () => {
     await browserBack();
     await typeQuestion("Should Harbour Town light the pier at night?");
     await justAnswer();
+    expect(lane()?.beforeStartId, "the calls made for the other words are not this question's").toBeUndefined();
     if (kind === "busy") expect(refusals()).toEqual(first.busy);
     else expect(noticeText()).toBe(first.held);
   });

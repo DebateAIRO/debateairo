@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BeforeStartIdSchema } from "./before-start.js";
 import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
 import { MENU_PATH_REF_PATTERN } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
@@ -1061,6 +1062,20 @@ export const RunNotContinuedSchema = z.object({
 }).strict().refine((refused) => refused.error === refused.message, { message: "the message names the refusal" });
 export type RunNotContinued = z.infer<typeof RunNotContinuedSchema>;
 
+/**
+ * POST /v1/runs/{id}/cancel: the person takes back their own debate or dig while it waits for its turn. It never starts, and nothing is taken
+ * for it. `question_kept`: the question it was started from is back under "Not started yet", with its answers. A second press answers the same.
+ */
+export const RunCancelRequestSchema = z.object({}).strict();
+export const RunCancelledSchema = z.object({ state: z.literal("CANCELLED"), question_kept: z.boolean() }).strict();
+export type RunCancelled = z.infer<typeof RunCancelledSchema>;
+/** Refused, nothing changed: it had started (STARTED: it goes on), or it was closed for another reason, which its own page says (CLOSED). */
+export const RUN_NOT_WAITING = "RUN_NOT_WAITING" as const;
+export const RunNotCancelledSchema = z.object({
+  error: z.literal(RUN_NOT_WAITING), message: z.literal(RUN_NOT_WAITING), state: z.enum(["STARTED", "CLOSED"])
+}).strict();
+export type RunNotCancelled = z.infer<typeof RunNotCancelledSchema>;
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The owner's changes of 31 Oct 2026 (plan 2026-10-31-r22-owner-changes.md): the shapes the lanes fill. Every member that rides an ask,
 // an answer or a public snapshot is OPTIONAL there, so everything made before reads exactly as before.
@@ -1274,7 +1289,8 @@ export type AskClarifyEarlier = z.infer<typeof AskClarifyEarlierSchema>;
 export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional(),
   with_outcome: z.literal(true).optional(),
   /** Only what is still being written, or was just written, for this line (as StartListsRequestSchema's): no AI is asked for it. */
-  join_only: z.literal(true).optional() }).strict();
+  join_only: z.literal(true).optional(),
+  before_start_id: BeforeStartIdSchema.optional() }).strict();
 export type AskClarifyRequest = z.infer<typeof AskClarifyRequestSchema>;
 
 /**
