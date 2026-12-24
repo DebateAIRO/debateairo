@@ -819,7 +819,7 @@ describe("a visitor's version the page's own check did not let through is not on
     for (const step of ["HIDE", "REPUBLISH"] as const) {
       for (const debate of [alone, both]) await act(debate, step);
       expect([await standsAt(alone), await standsAt(both)], step).toEqual([[undefined, undefined], ["Only for me", 1]]);
-      expect((await application().readPublicDebate(both.ref))?.end_game?.title, step).toBe(step === "HIDE" ? undefined : "Mine, in public");
+      expect(((await application().readPublicDebate(both.ref))?.end_game as EndGame | undefined)?.title, step).toBe(step === "HIDE" ? undefined : "Mine, in public");
     }
   }, 300_000);
 
