@@ -9,6 +9,10 @@
  *    So a call says when it begins (`making`), and once its charge is written the calls are given again to the Start that came meanwhile. A
  *    call begun after that Start is not its own and is left alone.
  *
+ * A third belongs to it under another name: a page that was loaded again names its dig box by a new id, and is given the brief its first id
+ * paid for. Whoever hands it out says so (`reused`), and the Start of the new id takes the calls of the first one too, unless a debate that
+ * still counts them has them already.
+ *
  * The book of Starts is this process's memory. While an upload runs, a call the process before began and a Start the new one made do not meet:
  * that call stays counted. Giving never fails a Start and never a call: what could not be given stays counted, with one line that names
  * the debate and no person or word.
@@ -16,8 +20,10 @@
 export type BeforeStartLinks = Readonly<{
   /** At Start, once the run is made: resolved when every try's calls are given, or could not be. */
   started(input: Readonly<{ ownerRef: string; tryRefs: readonly string[]; runId: string }>): Promise<void>;
-  /** A paid call for this try begins: what it returns is to be called once its charge is written. */
+  /** Paid work for this try begins: what it returns is to be called each time a charge of it is written. */
   making(tryRef: string): () => Promise<void>;
+  /** `tryRef` was given what the calls of `paidBy` had made: its Start takes them too. */
+  reused(tryRef: string, paidBy: string): void;
 }>;
 
 /** How often one giving is tried (two Starts of one question at once may turn one away), the waits between, and how many tries are remembered. */
@@ -42,6 +48,7 @@ export function createBeforeStartLinks(deps: Readonly<{
 }>): BeforeStartLinks {
   const wait = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
   const starts = new Map<string, readonly Start[]>();
+  const paidByOthers = new Map<string, readonly string[]>();
   let no = 0;
   const giving = async (give: Give, tryRef: string, start: Start): Promise<void> => {
     for (let at = 0; ; at += 1) {
@@ -62,7 +69,7 @@ export function createBeforeStartLinks(deps: Readonly<{
     async started({ ownerRef, tryRefs, runId }): Promise<void> {
       no += 1;
       const start: Start = Object.freeze({ no, ownerRef, runId });
-      const named = [...new Set(tryRefs)];
+      const named = [...new Set(tryRefs.flatMap((tryRef) => [tryRef, ...(paidByOthers.get(tryRef) ?? [])]))];
       // Written in the book first: a charge recorded from here on finds this Start, and one recorded before is there to be given.
       for (const tryRef of named) {
         const before = starts.get(tryRef) ?? [];
@@ -71,6 +78,13 @@ export function createBeforeStartLinks(deps: Readonly<{
       }
       while (starts.size > BEFORE_START_GIVING.tries) starts.delete(starts.keys().next().value!);
       for (const tryRef of named) await giving(deps.give, tryRef, start);
+    },
+    reused(tryRef: string, paidBy: string): void {
+      const known = paidByOthers.get(tryRef) ?? [];
+      if (tryRef === paidBy || known.includes(paidBy)) return;
+      paidByOthers.delete(tryRef);
+      paidByOthers.set(tryRef, Object.freeze([...known, paidBy]));
+      while (paidByOthers.size > BEFORE_START_GIVING.tries) paidByOthers.delete(paidByOthers.keys().next().value!);
     },
     making(tryRef: string): () => Promise<void> {
       const began = no;

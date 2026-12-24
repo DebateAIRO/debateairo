@@ -404,7 +404,7 @@ export function createAskClarify(deps: Readonly<{
   record: (entry: AskClarifyChargeEntry) => Promise<void>;
   /** Before each paid call, on the request's connection: the charge id it will be recorded under, reserved for the person (0171). */
   reserve: (entry: Readonly<{ spendId: string; ownerRef: string }>) => Promise<void>;
-  /** Called as a paid call that names its try begins; what it returns, once that call's charge is written (start-step/before-start.ts). */
+  /** Called as a reading that names its try begins; what it returns, once a call of it has its charge written (start-step/before-start.ts). */
   making?: BeforeStartLinks["making"];
   clock: () => Date;
   report: (line: Readonly<{ event: string; code: string }>) => void;
@@ -493,12 +493,13 @@ export function createAskClarify(deps: Readonly<{
     const { later, version } = asking;
     if (recordDown) return fallback("RECORD_DOWN");
     if (!admitted(ownerRef, now)) return fallback("RATE_LIMITED");
+    // Every call of this reading is of the Start that comes while it runs, the second try of an unreadable reply too, also when that begins after it.
+    const written = tryRef === null ? undefined : deps.making?.(tryRef);
     /** What stopped a call before it was sent, if anything: this request's own refusal, or the record's failure. */
     const unsent: { code: "REQUEST_OWNER_MISMATCH" | "RECORD_DOWN" | null } = { code: null };
     // Each paid call (the slip order may make two, one after the other) under its own charge id, reserved before it is sent and charged by it after.
     const transport: FastCheckTransport = async (input) => {
       const spendId = newId();
-      const written = tryRef === null ? undefined : deps.making?.(tryRef);
       try {
         await deps.reserve(Object.freeze({ spendId, ownerRef }));
       } catch (failure) {
