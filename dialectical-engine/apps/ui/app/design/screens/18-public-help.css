@@ -20,7 +20,8 @@
 }
 /* a place kept for a part whose read has not answered: its room, drawn empty */
 .v4HeadHeld{visibility:hidden}
-[data-debate-owner]:empty{display:none}
+/* the owner's lines, and the place at the top for a version that can go public (V4MakePublic): no room while there are none */
+[data-debate-owner]:empty,.v4VersionPlace:empty{display:none}
 /* "Make public" (V4MakePublic): the dialog's title wraps beside its tile on a phone */
 .v4MakePublicHead{flex-wrap:nowrap}
 .v4MakePublicTitle{min-width:0;white-space:normal;overflow-wrap:anywhere}

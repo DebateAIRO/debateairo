@@ -2483,6 +2483,8 @@ function V4Debate({
   const headTitleRef = useRef<HTMLHeadingElement | null>(null);
   /** The owner's mark's place, which keeps focus when the mark changes (a debate just made public). */
   const markPlaceRef = useRef<HTMLDivElement | null>(null);
+  /** The place in the head where a version of this debate that can go public is offered. */
+  const [versionPlace, setVersionPlace] = useState<HTMLDivElement | null>(null);
   // A debate just made public here: focus that was in the mark's place, or that the press left nowhere, goes to the new Public mark's link
   // (the mark itself is no control); what happened is said by the page's own region, which was there before the mark changed.
   useEffect(() => {
@@ -2784,6 +2786,7 @@ function V4Debate({
       usageNotes={borrowLines(borrowed)}
       // Review of Task 56c: no "Good time to write your report" while the report waits for the reset (its step says when instead).
       moment={moment === "GOOD" && report.waitLine !== null ? null : moment}
+      reportAtFoot={layout === "phone"}
       {...(report.rail === undefined ? {} : { report: report.rail })}
       reportHref={reportHref}
       catalog={catalog}
@@ -3079,7 +3082,7 @@ function V4Debate({
   const ownerLines = (
     <V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
       makePublic={canMakePublic && servedRunId !== null ? (
-        <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
+        <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef} versionPlace={versionPlace}
           holdRoom={served === null || !ranOnFree(served.answer)} round={stageRound}
           onPublished={(visibility, because) => {
             if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
@@ -3168,6 +3171,7 @@ function V4Debate({
               answerUnchecked={view.answerUnchecked === true}
               // While the debate runs there is no answer to stand above them: the owner's lines stay in the head.
               owner={runPhase ? ownerLines : null}
+              {...(canMakePublic ? { versionPlace: setVersionPlace } : {})}
               catalog={catalog}
               publicCatalog={publicCatalog}
               homeCatalog={homeCatalog}
