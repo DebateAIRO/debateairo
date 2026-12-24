@@ -772,7 +772,7 @@
   "v4.nest.tooDeep": "10階層より深くなるため、開始しませんでした。利用枠は使われていません。",
   "v4.nest.picksOnePath": "選んだ項目が別々の道筋にあるため、この掘り下げは開始しませんでした。1回の掘り下げでまとめられるのは、1つの道筋の項目だけです。利用枠は使われていません。",
   "v4.nest.freePicksMax": "無料プランでは、1回の掘り下げでまとめられる項目は最大{count}件のため、この掘り下げは開始しませんでした。利用枠は使われていません。",
-  "v4.nest.publicQuestionNotYet": "公開ディベートでは、元の質問の下での掘り下げは一度にカード1枚だけ、それもページに表示されているカードだけが対象です。そのため、この掘り下げは開始しませんでした。利用枠は使われていません。",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "公開ディベートで、このカードはすでにほかの人が掘り下げています。そのため、この掘り下げは開始しませんでした。利用枠は使われていません。",
   "v4.nest.publicCardDug": "このカードはすでに掘り下げられていて、それによって加わった道筋はディベートの公開ページにあります。その道筋を公開ページで掘り下げてください。利用枠は使われていません。",
   "v4.digPage.lookedInto": "この掘り下げで調べたこと：{picks}",

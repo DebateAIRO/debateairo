@@ -394,9 +394,12 @@ describe("0293: what open pages show of it", () => {
   it("a dig on a public debate: its card is free again for everyone, the person's list and the dig's page are told; a second press tells nobody again", async () => {
     const [ana, bo, cy] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
+    const card = (who: StoryEncryptedOwner) => inside(who, async () => (await new PostgresPublicTreeRepository(pools.runtime).readCards(debate.ref))!.taken.get("added:w") ?? "FREE");
+    const cards = async () => (await new PostgresLiveMarksRepository(pools.system).publicMarks([debate.ref])).map((each) => each.cards);
+    const free = await cards();
     const run = await publicDig(OLD, bo, debate, "added:w");
-    const card = (who: StoryEncryptedOwner) => inside(who, () => new PostgresPublicTreeRepository(pools.runtime).readCardState(debate.ref, "added:w"));
     expect([await card(ana), await card(cy)]).toEqual(["DIGGING", "DIGGING"]);
+    expect(await cards()).not.toEqual(free);
     const before = [await listMark(bo), await ownMark(bo, run)];
     const page = await publicMark(debate);
     await cancelled(bo, run);
@@ -404,7 +407,8 @@ describe("0293: what open pages show of it", () => {
     const after = [await listMark(bo), await ownMark(bo, run)];
     expect(after[0]).not.toBe(before[0]);
     expect(after[1]).not.toBe(before[1]);
-    // The page itself draws nothing about a dig that runs or waits (a taken card is said at the press), so its mark stays.
+    // Of a dig that runs or waits the page draws its cards alone, which have a mark of their own; the page's other mark stays.
+    expect(await cards()).toEqual(free);
     expect(await publicMark(debate)).toEqual(page);
     await cancelled(bo, run);
     expect([await listMark(bo), await ownMark(bo, run)]).toEqual(after);

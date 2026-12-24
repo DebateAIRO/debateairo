@@ -827,7 +827,7 @@
   "v4.nest.tooDeep": "Rachadh sé seo níos doimhne ná 10 leibhéal, mar sin níor tosaíodh é. Níor úsáideadh aon chuid de do chuóta.",
   "v4.nest.picksOnePath": "Tá do roghanna ar chosáin éagsúla, mar sin níor tosaíodh an tochailt seo. Ní chomhcheanglaíonn tochailt ach roghanna ó chosán amháin. Níor úsáideadh aon chuid de do chuóta.",
   "v4.nest.freePicksMax": "Ar an bplean Saor in aisce, comhcheanglaíonn tochailt suas le {count} rogha, mar sin níor tosaíodh an tochailt seo. Níor úsáideadh aon chuid de do chuóta.",
-  "v4.nest.publicQuestionNotYet": "Ar dhíospóireacht phoiblí, ní ghlacann tochailt faoin bpríomhcheist ach cárta amháin ag an am, agus cárta a thaispeánann an leathanach amháin, mar sin níor tosaíodh an tochailt seo. Níor úsáideadh aon chuid de do chuóta.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Tá duine éigin ag tochailt sa chárta seo cheana ar an díospóireacht phoiblí, mar sin níor tosaíodh an tochailt seo. Níor úsáideadh aon chuid de do chuóta.",
   "v4.nest.publicCardDug": "Rinneadh tochailt ar an gcárta seo cheana, agus tá an cosán a tháinig as ar leathanach poiblí na díospóireachta: tochail isteach sa chosán sin ansin. Níor úsáideadh aon chuid de do chuóta.",
   "v4.digPage.lookedInto": "D’fhiosraigh an tochailt seo: {picks}",

@@ -812,7 +812,7 @@
   "v4.nest.tooDeep": "Din kienet tmur aktar fil-fond minn 10 livelli, għalhekk ma bdietx. Ma ntuża xejn mill-kwota tiegħek.",
   "v4.nest.picksOnePath": "L-għażliet tiegħek jinsabu fuq toroq differenti, għalhekk din it-tħaffira ma bdietx. Tħaffira tgħaqqad għażliet minn triq waħda biss. Ma ntuża xejn mill-kwota tiegħek.",
   "v4.nest.freePicksMax": "Fuq il-pjan B’xejn tħaffira tgħaqqad sa {count} għażliet, għalhekk din it-tħaffira ma bdietx. Ma ntuża xejn mill-kwota tiegħek.",
-  "v4.nest.publicQuestionNotYet": "F’dibattitu pubbliku, tħaffira taħt il-mistoqsija ewlenija tieħu karta waħda kull darba, u biss karta li turi l-paġna, għalhekk din it-tħaffira ma bdietx. Ma ntuża xejn mill-kwota tiegħek.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Xi ħadd diġà qed iħaffer f’din il-karta fid-dibattitu pubbliku, għalhekk din it-tħaffira ma bdietx. Ma ntuża xejn mill-kwota tiegħek.",
   "v4.nest.publicCardDug": "Diġà saret tħaffira f’din il-karta, u t-triq li ħarġet minnha tinsab fuq il-paġna pubblika tad-dibattitu: ħaffer f’dik it-triq hemmhekk. Ma ntuża xejn mill-kwota tiegħek.",
   "v4.digPage.lookedInto": "Din it-tħaffira ħarset lejn: {picks}",

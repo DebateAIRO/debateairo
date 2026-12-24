@@ -782,7 +782,7 @@
   "v4.nest.tooDeep": "Bu, 10 düzeyden daha derin olurdu, bu yüzden başlatılmadı. Kotanızdan bir şey kullanılmadı.",
   "v4.nest.picksOnePath": "Seçimleriniz farklı yollarda olduğu için bu derinlemesine inceleme başlatılmadı. Bir derinlemesine inceleme yalnızca tek bir yoldaki seçimleri birleştirir. Kotanızdan bir şey kullanılmadı.",
   "v4.nest.freePicksMax": "Ücretsiz planda bir derinlemesine inceleme en fazla {count} seçimi birleştirir; bu yüzden bu derinlemesine inceleme başlatılmadı. Kotanızdan bir şey kullanılmadı.",
-  "v4.nest.publicQuestionNotYet": "Herkese açık bir tartışmada, ana sorunun altındaki bir derinlemesine inceleme aynı anda yalnızca bir kartı ve yalnızca sayfanın gösterdiği bir kartı ele alır; bu yüzden bu derinlemesine inceleme başlatılmadı. Kotanızdan bir şey kullanılmadı.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Herkese açık tartışmada biri bu kartı zaten derinlemesine inceliyor, bu yüzden bu derinlemesine inceleme başlatılmadı. Kotanızdan bir şey kullanılmadı.",
   "v4.nest.publicCardDug": "Bu kart zaten derinlemesine incelendi ve bundan çıkan yol tartışmanın herkese açık sayfasında: o yolu orada derinlemesine inceleyin. Kotanızdan bir şey kullanılmadı.",
   "v4.digPage.lookedInto": "Bu derinlemesine inceleme şunları araştırdı: {picks}",

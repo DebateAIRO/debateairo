@@ -772,7 +772,7 @@
   "v4.nest.tooDeep": "Ini akan lebih dalam dari 10 tingkat, jadi tidak dimulai. Tidak ada kuota Anda yang dipakai.",
   "v4.nest.picksOnePath": "Pilihan Anda ada di jalur yang berbeda, jadi penelusuran ini tidak dimulai. Satu penelusuran hanya menggabungkan pilihan dari satu jalur. Tidak ada kuota Anda yang dipakai.",
   "v4.nest.freePicksMax": "Pada paket Gratis, satu penelusuran menggabungkan hingga {count} pilihan, jadi penelusuran ini tidak dimulai. Tidak ada kuota Anda yang dipakai.",
-  "v4.nest.publicQuestionNotYet": "Pada debat publik, satu penelusuran di bawah pertanyaan utama hanya mengambil satu kartu dalam satu waktu, dan hanya kartu yang ditampilkan halaman, jadi penelusuran ini tidak dimulai. Tidak ada kuota Anda yang dipakai.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Seseorang sudah menelusuri kartu ini di debat publik, jadi penelusuran ini tidak dimulai. Tidak ada kuota Anda yang dipakai.",
   "v4.nest.publicCardDug": "Kartu ini sudah ditelusuri, dan jalur yang dihasilkannya ada di halaman publik debat: telusuri jalur itu di sana. Tidak ada kuota Anda yang dipakai.",
   "v4.digPage.lookedInto": "Penelusuran ini memeriksa: {picks}",

@@ -797,7 +797,7 @@
   "v4.nest.tooDeep": "Esto iría más allá de 10 niveles, así que no se inició. No se usó nada de su cuota.",
   "v4.nest.picksOnePath": "Sus selecciones están en caminos distintos, así que esta indagación no se inició. Una indagación combina selecciones de un solo camino. No se usó nada de su cuota.",
   "v4.nest.freePicksMax": "En el plan Gratuito una indagación combina hasta {count} selecciones, así que esta no se inició. No se usó nada de su cuota.",
-  "v4.nest.publicQuestionNotYet": "En un debate público, una indagación bajo la pregunta principal abarca una sola tarjeta a la vez, y solo una tarjeta que la página muestre, así que esta indagación no se inició. No se usó nada de su cuota.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Alguien ya está indagando en esta tarjeta en el debate público, así que esta indagación no se inició. No se usó nada de su cuota.",
   "v4.nest.publicCardDug": "Esta tarjeta ya se indagó, y el camino que añadió está en la página pública del debate: indague en ese camino allí. No se usó nada de su cuota.",
   "v4.digPage.lookedInto": "Esta indagación estudió: {picks}",

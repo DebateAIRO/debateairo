@@ -782,7 +782,7 @@
   "v4.nest.tooDeep": "Dette ville gå dybere end 10 niveauer, så det blev ikke startet. Der blev ikke brugt noget af din kvote.",
   "v4.nest.picksOnePath": "Dine valg ligger på forskellige argumentstier, så denne fordybelse blev ikke startet. En fordybelse samler kun valg fra én argumentsti. Der blev ikke brugt noget af din kvote.",
   "v4.nest.freePicksMax": "På Gratis-planen samler en fordybelse op til {count} valg, så denne fordybelse blev ikke startet. Der blev ikke brugt noget af din kvote.",
-  "v4.nest.publicQuestionNotYet": "I en offentlig debat tager en fordybelse under hovedspørgsmålet ét kort ad gangen, og kun et kort, som siden viser, så denne fordybelse blev ikke startet. Der blev ikke brugt noget af din kvote.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Nogen er allerede i gang med at fordybe sig i dette kort i den offentlige debat, så denne fordybelse blev ikke startet. Der blev ikke brugt noget af din kvote.",
   "v4.nest.publicCardDug": "Der er allerede fordybet i dette kort, og den argumentsti, det gav, er på debattens offentlige side: fordyb dig i den argumentsti dér. Der blev ikke brugt noget af din kvote.",
   "v4.digPage.lookedInto": "Denne fordybelse undersøgte: {picks}",

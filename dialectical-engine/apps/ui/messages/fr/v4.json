@@ -797,7 +797,7 @@
   "v4.nest.tooDeep": "Cela irait au-delà de 10 niveaux : l’approfondissement n’a donc pas été lancé. Rien n’a été prélevé sur votre quota.",
   "v4.nest.picksOnePath": "Vos choix se trouvent sur des pistes différentes : cet approfondissement n’a donc pas été lancé. Un approfondissement ne regroupe que les choix d’une seule piste. Rien n’a été prélevé sur votre quota.",
   "v4.nest.freePicksMax": "Avec la formule Gratuite, un approfondissement regroupe jusqu’à {count} choix : celui-ci n’a donc pas été lancé. Rien n’a été prélevé sur votre quota.",
-  "v4.nest.publicQuestionNotYet": "Dans un débat public, un approfondissement sous la question principale porte sur une seule carte à la fois, et seulement sur une carte affichée sur la page : cet approfondissement n’a donc pas été lancé. Rien n’a été prélevé sur votre quota.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Quelqu’un approfondit déjà cette carte dans le débat public : cet approfondissement n’a donc pas été lancé. Rien n’a été prélevé sur votre quota.",
   "v4.nest.publicCardDug": "Cette carte a déjà été approfondie, et la piste qui en est issue se trouve sur la page publique du débat : approfondissez cette piste là-bas. Rien n’a été prélevé sur votre quota.",
   "v4.digPage.lookedInto": "Cet approfondissement a examiné : {picks}",

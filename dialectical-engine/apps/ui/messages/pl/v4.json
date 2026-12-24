@@ -802,7 +802,7 @@
   "v4.nest.tooDeep": "To wykraczałoby poza 10 poziomów, więc nie zostało rozpoczęte. Nic nie pobrano z Twojej puli.",
   "v4.nest.picksOnePath": "Twoje wybory są na różnych ścieżkach, więc to pogłębienie nie zostało rozpoczęte. Pogłębienie łączy wybory tylko z jednej ścieżki. Nic nie pobrano z Twojej puli.",
   "v4.nest.freePicksMax": "W planie Bezpłatnym pogłębienie łączy do {count} wyborów, więc to pogłębienie nie zostało rozpoczęte. Nic nie pobrano z Twojej puli.",
-  "v4.nest.publicQuestionNotYet": "W publicznej debacie pogłębienie pod głównym pytaniem obejmuje jedną kartę naraz, i to tylko kartę widoczną na stronie, więc to pogłębienie nie zostało rozpoczęte. Nic nie pobrano z Twojej puli.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Ktoś już pogłębia tę kartę w publicznej debacie, więc to pogłębienie nie zostało rozpoczęte. Nic nie pobrano z Twojej puli.",
   "v4.nest.publicCardDug": "Ta karta została już pogłębiona, a powstała z niej ścieżka jest na publicznej stronie debaty: pogłęb tam tę ścieżkę. Nic nie pobrano z Twojej puli.",
   "v4.digPage.lookedInto": "To pogłębienie zbadało: {picks}",

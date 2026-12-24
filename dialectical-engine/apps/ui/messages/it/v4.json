@@ -797,7 +797,7 @@
   "v4.nest.tooDeep": "Andrebbe oltre 10 livelli, quindi non è partito. Non è stata usata la tua quota.",
   "v4.nest.picksOnePath": "Le tue scelte sono su percorsi diversi, quindi questo approfondimento non è partito. Un approfondimento unisce scelte di un solo percorso. Non è stata usata la tua quota.",
   "v4.nest.freePicksMax": "Nel piano Gratuito un approfondimento unisce fino a {count} scelte, quindi questo non è partito. Non è stata usata la tua quota.",
-  "v4.nest.publicQuestionNotYet": "In un dibattito pubblico, un approfondimento sotto la domanda principale riguarda una sola scheda alla volta, e solo una scheda mostrata nella pagina, quindi questo approfondimento non è partito. Non è stata usata la tua quota.",
+  "v4.nest.publicQuestionNotYet": "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.nest.publicCardDigging": "Qualcuno sta già approfondendo questa scheda nel dibattito pubblico, quindi questo approfondimento non è partito. Non è stata usata la tua quota.",
   "v4.nest.publicCardDug": "Questa scheda è già stata approfondita e il percorso che ne è nato è nella pagina pubblica del dibattito: approfondisci quel percorso lì. Non è stata usata la tua quota.",
   "v4.digPage.lookedInto": "Questo approfondimento ha esaminato: {picks}",
