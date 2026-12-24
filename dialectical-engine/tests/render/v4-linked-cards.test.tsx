@@ -611,6 +611,59 @@ describe("beside the counting and the taking back of a waiting dig", () => {
     await link("o:1", "o:0");
     expect(inGroup()).toEqual(["o:0", "o:1"]);
   });
+
+  it("the page was read while that dig held its cards: it is read again once the dig is taken back, and they can be ticked", async () => {
+    const back = new Set<string>();
+    lane.cancelRun = vi.fn(async (runId: string) => { back.add(runId); return { state: "CANCELLED", question_kept: false }; });
+    lane.readRun = vi.fn(async (runId: string) => back.has(runId)
+      ? { state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CANCELLED_BY_PERSON", hold_until: null } : { state: "WAITING", terminal_reason: null, hold_until: null });
+    // Another dig of the press is refused, so the page is read again while the linked cards are held.
+    answers({ "o:3": DIGGING });
+    lane.readPublicDebate = vi.fn(async () => ({ ...page(), held_cards: back.size === 0 ? ["o:0", "o:1", "o:3"] : ["o:3"] }));
+    await mount();
+    await tick("o:0", "o:3");
+    await link("o:0", "o:1");
+    await click(startButton());
+    await undoRunsOut();
+    await arrive();
+    expect(row("o:3").querySelector("[data-card-held]")).not.toBeNull();
+    const reads = lane.readPublicDebate.mock.calls.length;
+    await click(row("o:0").querySelector<HTMLElement>("[data-wait-cancel] button"));
+    await arrive();
+    expect(lane.readPublicDebate).toHaveBeenCalledTimes(reads + 1);
+    expect([box("o:0"), box("o:1")]).not.toContain(null);
+    expect(box("o:3")).toBeNull();
+  });
+
+  it("three linked cards whose dig started are all let go: nothing of the link stays on the list, and nothing stops the next press", async () => {
+    await mount();
+    await tick("o:0", "o:4");
+    await link("o:0", "o:1");
+    await click(act_(group(), "more"));
+    await click(find("[data-pick-target='o:2']"));
+    answers({ "o:4": { kind: "REFUSED", message: "Not now." } });
+    await click(startButton());
+    await undoRunsOut();
+    expect(sent().map((one) => one.places)).toEqual([["o:0", "o:1", "o:2"], ["o:4"]]);
+    expect(group()).toBeNull();
+    expect(ticked()).toEqual(["o:4"]);
+    expect(find("[data-several-stopped]")).toBeNull();
+  });
+
+  it("the words an AI was writing come during the Undo time: the dig goes with them, and no second call is made", async () => {
+    let answer: (words: unknown) => void = () => undefined;
+    lane.combine = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    await mount();
+    await tick("o:0");
+    await link("o:0", "o:1");
+    await click(act_(group(), "write"));
+    await click(startButton());
+    await act(async () => answer({ source: "AI", title: AI_TITLE, question: AI_QUESTION, combine_ref: REF }));
+    await flush();
+    await undoRunsOut();
+    expect(lane.combine).toHaveBeenCalledTimes(1);
+    expect(sent()[0]!.paths).toEqual([{ title: AI_TITLE, question: AI_QUESTION, combine_ref: REF, members: [{ pick_no: 1 }, { pick_no: 2 }] }]);
+  });
 });
 
 describe("the path linked cards added", () => {
