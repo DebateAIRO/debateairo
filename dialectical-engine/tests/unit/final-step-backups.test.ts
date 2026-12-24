@@ -55,6 +55,13 @@ describe("seatedBackupCandidates: the members whose model is seated, in their ow
     expect(refsOf(seatedBackupCandidates(extra, modelOf, [GLM, DEEPSEEK]))).toEqual(["ref-glm", "ref-deepseek"]);
   });
 
+  it("leaves out an AI that may not be asked, though the version seats it: its refusal would use up the step's one stand-in", () => {
+    const [qwen, nanoGpt] = ["Qwen/Qwen3.8-Flash", "openai/gpt-6-luna"];
+    const more = [member("ref-nanogpt", "OpenAI"), member("ref-qwen", "Alibaba"), ...MEMBERS];
+    const models = new Map([...modelOf, ["ref-nanogpt", nanoGpt], ["ref-qwen", qwen]]);
+    expect(refsOf(seatedBackupCandidates(more, models, [nanoGpt, qwen, GLM, MIMO]))).toEqual(["ref-glm", "ref-mimo"]);
+  });
+
   it("no seated list (no line-up): every member, the very same list", () => {
     expect(seatedBackupCandidates(MEMBERS, modelOf, null)).toBe(MEMBERS);
   });

@@ -21,7 +21,7 @@ import {
 } from "../../apps/api/src/start-step/transport.js";
 
 // Qwen stands here for any other company's AI, though the Provider Register's list keeps it from text (tests/unit/register-at-the-call.test.ts).
-vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true }));
+vi.mock("../../packages/providers/src/register-companies.js", async (original) => ({ ...await original<object>(), previewRowMayBeAsked: () => true, modelKeptFromText: () => false }));
 
 const GLM = "zai-org/GLM-5.3-Flash";
 const QWEN = "Qwen/Qwen3.8-Flash";

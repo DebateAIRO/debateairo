@@ -7,8 +7,10 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { PERPLEXITY_SEARCH_BOUNDS, PERPLEXITY_SEARCH_TYPE, PERPLEXITY_SEARCH_URL, PREVIEW_DEEPINFRA_BASE_URL, PREVIEW_PROVIDER_REF_MODELS, createPreviewGuardedFetch, modelKeptFromText, observeProviderTarget, parseProviderDiscoveryTargets,
+import { PERPLEXITY_SEARCH_BOUNDS, PERPLEXITY_SEARCH_TYPE, PERPLEXITY_SEARCH_URL, PREVIEW_DEEPINFRA_BASE_URL, PREVIEW_PROVIDER_REF_MODELS, createPreviewGuardedFetch, modelKeptFromText, previewModelRow, observeProviderTarget, parseProviderDiscoveryTargets,
   previewModelRowForRef, previewProbeControls, previewTargetJsonRow, providerCompaniesOfTargets } from "@debateai/providers";
+import { startSeatsFor } from "../../apps/api/src/start-step/seats.js";
+import { createStartTransport } from "../../apps/api/src/start-step/transport.js";
 
 /** The web search's company, taken off the list for one test. */
 const list = vi.hoisted(() => ({ withoutSearch: false }));
@@ -72,5 +74,13 @@ describe("a call leaves only for a company the Provider Register lists", () => {
     expect(named).toEqual(["packages/providers/src/kept-model-pass.ts", "packages/providers/src/preview-test.ts"]);
     const guard = readFileSync(join(root, "packages/providers/src/preview-test.ts"), "utf8");
     expect(guard).not.toContain("letKeptModelsPass");
+  });
+
+  it("the step before Start gives such an AI no seat: another company's writes the list, so none is lost to a refusal", () => {
+    const rows = ["claude-haiku-5-5", "Qwen/Qwen3.8-Flash", "openai/gpt-6-luna", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"];
+    const targets = rows.map((model) => ({ model, maker: previewModelRow(model)!.maker })) as never;
+    const transport = createStartTransport({ fetch, targets });
+    const { seats } = startSeatsFor({ roster: rows, targetOf: transport.targetOf, count: 3, busy: new Set() });
+    expect(seats.map((seat) => seat.aiRef)).toEqual(["claude-haiku-5-5", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"]);
   });
 });
