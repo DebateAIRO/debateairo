@@ -96,6 +96,8 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // answer them; its answer so far also says what the path settles (the writer's reply carries settled), and its check is today's.
   "start.list.result.v1": "START_LIST",
   "web.plan-dig.result.v1": "WEB_DIG_PLAN", "web.read-all.result.v1": "WEB_READ_ALL", "web.read-top.result.v1": "WEB_READ_TOP",
+  // The end game, stage 2 (Task 27): the page readers that also copy each page's complete examples; the kinds' defaults give none, in that form.
+  "web.read-all.result.v2": "WEB_READ_ALL", "web.read-top.result.v2": "WEB_READ_TOP",
   "path.outcome.result.v1": "PATH_OUTCOME_WRITER", "path.outcome-check.result.v1": "PATH_OUTCOME_CHECKER",
   // The end game, stage 1: the writing's four calls, each its own kind (after a dig the writer and the repair also say what moved, which
   // the kind's default reads from the contract id); the story, the report's answers and its check keep today's forms.
@@ -191,6 +193,8 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
   const satisfied = { satisfied: true, problem: null, part: null };
   // A kind's later versions may add to its form: the contract id says which version is asked.
   const contractId = readPromptFrame(wirePacket(chat) as unknown as PromptPacket).contractId;
+  // A page reader asked for complete examples (the end game, stage 2): none on any page.
+  const examples = contractId === "web.read-all.result.v2" || contractId === "web.read-top.result.v2" ? { examples: [] } : {};
   switch (kind) {
     // No block planned: the story keeps its text, and code still builds the ranking where it always does.
     case "STORY_CHARTS": return JSON.stringify({ question_form: "best-way", charts: [], tables: [] });
@@ -242,11 +246,11 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       ? { searches: list<{ pick_id: string }>("picks").map((pick) => ({ pick_id: pick.pick_id, pace: "normal", query: prose.question })) }
       : { country: null, needs_search: false, reason: prose.noSearch, pace: null, searches: [] });
     case "WEB_READ_ALL": return JSON.stringify({ pages: list<{ page_id: string }>("pages").map((page) => ({ page_id: page.page_id, grade: 2, adds: prose.adds,
-      ...(frame.contractId === "web.read-all.v1" ? {} : { note: prose.note }), extracts: [] })) });
+      ...(frame.contractId === "web.read-all.v1" ? {} : { note: prose.note }), extracts: [], ...examples })) });
     // Reader 1's choice of pages to read whole: the first ones it may read, in search order.
     case "WEB_PREPICK": return JSON.stringify({ read: list<{ page_id: string }>("pages").map((page) => page.page_id).slice(0, Number(text("top_count") ?? "5")) });
     case "WEB_PICK": return JSON.stringify({ top: list<{ page_id: string }>("pages").map((page) => page.page_id).slice(0, Number(text("top_count") ?? "3")) });
-    case "WEB_READ_TOP": return JSON.stringify({ pages: list<{ page_id: string }>("pages").map((page) => ({ page_id: page.page_id, grade: 3, extracts: [] })),
+    case "WEB_READ_TOP": return JSON.stringify({ pages: list<{ page_id: string }>("pages").map((page) => ({ page_id: page.page_id, grade: 3, extracts: [], ...examples })),
       worth_looking_into: [] });
     // The step before Start: one path from each angle given; every suggestion a path of its own, nothing marked a repeat, no card, no
     // suggestion; the combine's one path; the person's own view fits no chosen path.

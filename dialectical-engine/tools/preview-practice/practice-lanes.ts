@@ -36,6 +36,7 @@ import {
   webPickReplySchema,
   webPrePickReplySchema,
   webPlannerV2ReplySchema,
+  webReadTopExampleReplySchema,
   webReadTopReplySchema,
   webSuggestDigReplySchema,
   type JudgeAssessment,
@@ -661,7 +662,9 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   if (site.startsWith("WEB:read1:") || site.startsWith("WEB_RESEARCHED:read1")) return practiceReadAllReplySchema;
   if (site.startsWith("WEB:pick:")) return webPickReplySchema;
   if (site.startsWith("WEB:prepick:")) return webPrePickReplySchema;
-  if (site.startsWith("WEB:read-top:") || site.startsWith("WEB_RESEARCHED:read-top:")) return webReadTopReplySchema;
+  // The end game, stage 2: readers asked for a page's complete examples give them in a member of their own; either form is the step's.
+  if (site.startsWith("WEB:read-top:")) return z.union([webReadTopReplySchema, webReadTopExampleReplySchema]);
+  if (site.startsWith("WEB_RESEARCHED:read-top:")) return webReadTopReplySchema;
   return null;
 }
 

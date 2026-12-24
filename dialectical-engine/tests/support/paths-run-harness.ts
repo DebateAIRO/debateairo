@@ -87,18 +87,19 @@ export function plannedSearchFor(request: GateRequest, chat: string): GateOverri
     searches: [{ side: "for", local: false, query: `ferry pier queues path ${tag}` }, { side: "against", local: false, query: `ferry riders fall path ${tag}` }] }) };
 }
 
-/** Every page read, its first sentence one extract (web.read-all, and the thorough pass's read-top). */
+/** Every page read, its first sentence one extract (web.read-all, and the thorough pass's read-top); no complete example, where its form asks for them. */
 export function readEveryPage(request: GateRequest, chat: string): GateOverride | null {
   if (request.kind !== "WEB_READ_ALL" && request.kind !== "WEB_READ_TOP") return null;
   const frame = readFramedMaterial(wirePacket(chat));
   const pages = JSON.parse(frame.fields.find((field) => field.name === "pages")?.content ?? "[]") as { page_id: string; text?: string }[];
   const opening = (text: string | undefined): string[] => text === undefined ? [] : [text.slice(0, text.indexOf(".") + 1)];
+  const examples = /^web\.read-(?:all|top)\.result\.v2$/u.test(frame.contractId) ? { examples: [] } : {};
   if (request.kind === "WEB_READ_TOP") {
-    return { content: JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 3, extracts: opening(page.text) })),
+    return { content: JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 3, extracts: opening(page.text), ...examples })),
       worth_looking_into: [] }) };
   }
   return { content: JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 3, adds: "It adds a figure.",
-    ...(frame.contractId === "web.read-all.v1" ? {} : { note: "The page reports one figure." }), extracts: opening(page.text) })) }) };
+    ...(frame.contractId === "web.read-all.v1" ? {} : { note: "The page reports one figure." }), extracts: opening(page.text), ...examples })) }) };
 }
 
 export type PathsDebateOptions = Readonly<{
