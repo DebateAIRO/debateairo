@@ -83,7 +83,7 @@ writing, so they take a few minutes each. `ui-build` refuses a folder that alrea
 | `operator-digest --source <file>` | prints `operatorManifestSha256` (the shared function the launchers use) and the operator file count |
 | `launch-plan --service api\|ui\|runner --slot A\|B --from <existing plan> --root <release root> --source-manifest <file> [--ui-build <file>] --native-attestation <file> --out <dir>/<service>-launch.json` | new launch plan: release fields from the manifests, the ports from the slot (A: website 3100, API 3101; B: 3200, 3201; never from `--from`), the env file `/etc/debateai-v3-preview/auth-dev-v1/<service>-<label>.env` of the release the root names (`--root` ends in `-<label>-<service>`), everything else from `--from`; for `--service runner` the API plan may be `--from` (identity from the runner OS account, `runner-<label>.env` custody); `validateLaunchPlan` before writing |
 | `native-plan --operation apply-and-plan\|verify --from <existing native plan> --source-manifest <candidate api manifest> --out <file>` | new native plan for a candidate API root; `verify` carries the `approval` of `--from` over unchanged; the reviewed `validateNativePlan` before writing |
-| `native-plan --operation plan --from <live verify plan> --source-manifest <candidate api manifest> [--checker glm\|deepseek --deepseek-enabled-on-gate yes] [--role-rotation on\|off] [--call-concurrency '<JSON object>'] [--debate-shape off\|'<JSON object>'] [--question-language '<JSON object>'] [--length-guidance '<JSON object>'] [--engine-version '<JSON object>'] [--line-up <file>] [--answer-seats '<JSON object>'] [--panel-scoring per-path\|per-argument] --out <file>` | register publication, step 1: the base is the publication the preview runs now (`approval.publication` of the live verify plan: its version and snapshot hash, never typed); no approval. The answer checker stays GLM unless `--checker deepseek` is given together with `--deepseek-enabled-on-gate yes` (your statement that the gate's GO switches DeepSeek on). Role rotation stays on unless `--role-rotation off` is given: the rotation row is then published disabled (the preview's rollback for rotation; a later plan without the flag switches it back on, and its delta shows that row changing). `--call-concurrency` sets the call-concurrency row as one JSON object; without it the current value is kept, or there is no row if the base has none (see "Publishing the call-concurrency row" below). `--hosted-billing '<JSON object>'` composes a HOSTED version with publish kit v3 from the owner's billing switch, ceilings and room-read budget (see "Hosted preview with NETOPIA sandbox billing" below); a plan from a hosted base needs it (`HOSTED_BILLING_REQUIRED`). `publish` carries the plan's choices; `verify` and `apply-and-plan` carry `--from`'s hosted inputs. `--debate-shape` sets the debate shape row. `off` publishes it disabled: the start values with `enabled: false`, so the API asks today's shape, and a runner on that version still finishes the debates admitted with the shape. A JSON object (the whole policy, with its kind) publishes that policy; the register's own parser checks it on the server before any row is built. Without the option the current row is kept, or there is none. `--question-language` sets the optional `questionLanguagePolicy` row (the policy without its `kind`; `deploy/vps/register/README.md`); `"fastCheck": null` in it switches the fast language check off. Before anything is sealed the kit asks the API's own question-language boot refusals while the debate shape is in force (a reserved prompt-frame token in the instruction, a fast-check model the preview gate does not list). Without the option the base's row is kept, or there is none (the code's start values). Length guidance (LG-C) is optional: `--length-guidance '<JSON object>'` carries the whole policy, with its `kind`; use `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/length-policy-start.json)"` for the owners' start values (the preview practice's start file). Every option value must be one line: the tool refuses a value with any control character, a line break or a tab included (`ARGUMENTS_REFUSED` naming the flag; R22, 2 November 2026: the start files are written over many lines, so `cat` alone is refused). The policy is about 4-5 KB, inside the native plan's 32 KiB limit. There is no `off` word: a version without the row is the rollback. Left out, the base's length-guidance row is kept as it is, or none. Only `plan` takes the flag; `publish` carries the plan's choice. `--engine-version` sets the numbers of the `engineVersionPolicy` row: `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/engine-policy-start.json)"` for the owners' start values. There is no `off` word: the kit refuses a version without the engine row in force (`engine-row-required`). The row needs the length row beside it, and the debate shape on. Left out, the base's engine row is kept as it is. Only `plan` takes the flag; `publish` carries the plan's choice. The line-up and the answer seats (side-by-side spec §13 addition D23) are optional too. `--line-up <file>` names a root-owned 0644 JSON file in the artifacts folder holding the plan member that `dialectical-engine/tools/preview-practice/check-thinking-levels.ts --print-line-up --settings <api.env>` prints (`{"lineUp":{…}}`), or the bare line-up (`free_model_ids`, `premium_model_ids`, `thinking_levels`); it seals the `previewLineUpPolicy` row. Left out, the base's line-up row is kept as it is, or none (the env's line-up). `--answer-seats '{"writer":"preview:…","checker":"preview:…"}'` (optional `storyteller` and `storyChecker`, which otherwise follow the writer and the checker) chooses the four answer seats from the reviewed preview refs; never beside `--checker` (one way to set the checker), never with the writer as its own checker, and never with the storyteller as its own story checker (a seat left out counts as the seat it follows: storyteller → writer, story checker → checker). Left out, the seats are today's. Only `plan` takes these two flags; `publish` carries the plan's choices. |
+| `native-plan --operation plan --from <live verify plan> --source-manifest <candidate api manifest> [--checker glm\|deepseek --deepseek-enabled-on-gate yes] [--role-rotation on\|off] [--call-concurrency '<JSON object>'] [--debate-shape off\|'<JSON object>'] [--question-language '<JSON object>'] [--length-guidance '<JSON object>'] [--engine-version '<JSON object>'] [--line-up <file>] [--answer-seats '<JSON object>'] [--panel-scoring per-path\|per-argument] [--end-game on\|off] --out <file>` | register publication, step 1: the base is the publication the preview runs now (`approval.publication` of the live verify plan: its version and snapshot hash, never typed); no approval. The answer checker stays GLM unless `--checker deepseek` is given together with `--deepseek-enabled-on-gate yes` (your statement that the gate's GO switches DeepSeek on). Role rotation stays on unless `--role-rotation off` is given: the rotation row is then published disabled (the preview's rollback for rotation; a later plan without the flag switches it back on, and its delta shows that row changing). `--call-concurrency` sets the call-concurrency row as one JSON object; without it the current value is kept, or there is no row if the base has none (see "Publishing the call-concurrency row" below). `--hosted-billing '<JSON object>'` composes a HOSTED version with publish kit v3 from the owner's billing switch, ceilings and room-read budget (see "Hosted preview with NETOPIA sandbox billing" below); a plan from a hosted base needs it (`HOSTED_BILLING_REQUIRED`). `publish` carries the plan's choices; `verify` and `apply-and-plan` carry `--from`'s hosted inputs. `--debate-shape` sets the debate shape row. `off` publishes it disabled: the start values with `enabled: false`, so the API asks today's shape, and a runner on that version still finishes the debates admitted with the shape. `--end-game` switches results on or off in that row; without it they stay as the base has them (see "The result policy in the upload's own settings version" below). A JSON object (the whole policy, with its kind) publishes that policy; the register's own parser checks it on the server before any row is built. Without the option the current row is kept, or there is none. `--question-language` sets the optional `questionLanguagePolicy` row (the policy without its `kind`; `deploy/vps/register/README.md`); `"fastCheck": null` in it switches the fast language check off. Before anything is sealed the kit asks the API's own question-language boot refusals while the debate shape is in force (a reserved prompt-frame token in the instruction, a fast-check model the preview gate does not list). Without the option the base's row is kept, or there is none (the code's start values). Length guidance (LG-C) is optional: `--length-guidance '<JSON object>'` carries the whole policy, with its `kind`; use `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/length-policy-start.json)"` for the owners' start values (the preview practice's start file). Every option value must be one line: the tool refuses a value with any control character, a line break or a tab included (`ARGUMENTS_REFUSED` naming the flag; R22, 2 November 2026: the start files are written over many lines, so `cat` alone is refused). The policy is about 4-5 KB, inside the native plan's 32 KiB limit. There is no `off` word: a version without the row is the rollback. Left out, the base's length-guidance row is kept as it is, or none. Only `plan` takes the flag; `publish` carries the plan's choice. `--engine-version` sets the numbers of the `engineVersionPolicy` row: `"$(tr -d '\n\r\t' < dialectical-engine/tools/preview-practice/engine-policy-start.json)"` for the owners' start values. There is no `off` word: the kit refuses a version without the engine row in force (`engine-row-required`). The row needs the length row beside it, and the debate shape on. Left out, the base's engine row is kept as it is. Only `plan` takes the flag; `publish` carries the plan's choice. The line-up and the answer seats (side-by-side spec §13 addition D23) are optional too. `--line-up <file>` names a root-owned 0644 JSON file in the artifacts folder holding the plan member that `dialectical-engine/tools/preview-practice/check-thinking-levels.ts --print-line-up --settings <api.env>` prints (`{"lineUp":{…}}`), or the bare line-up (`free_model_ids`, `premium_model_ids`, `thinking_levels`); it seals the `previewLineUpPolicy` row. Left out, the base's line-up row is kept as it is, or none (the env's line-up). `--answer-seats '{"writer":"preview:…","checker":"preview:…"}'` (optional `storyteller` and `storyChecker`, which otherwise follow the writer and the checker) chooses the four answer seats from the reviewed preview refs; never beside `--checker` (one way to set the checker), never with the writer as its own checker, and never with the storyteller as its own story checker (a seat left out counts as the seat it follows: storyteller → writer, story checker → checker). Left out, the seats are today's. Only `plan` takes these two flags; `publish` carries the plan's choices. |
 | `native-plan --operation publish --from <the plan above> --proposal <what the native operator printed for it> --source-manifest <same manifest> --out <file>` | step 2, after the owner reviewed the proposal: re-hashes every value the proposal shows and its `deltaSha256`, checks it belongs to that plan (release, operator digest, base), copies the approval from it, picks a fresh `publicationId`, and prints the approval it wrote |
 | `native-plan --operation verify --from <the publish plan> --publication <what the native operator printed for publish> --source-manifest <manifest> --out <file>` | step 3: the verify plan for the NEW publication (same id, base and snapshot as the publish plan) |
 | `launch-plan … --publication <what the native operator printed for publish>` | launch plans that carry the new publication instead of the old plan's; the `--native-attestation` proof must already name it |
@@ -2094,7 +2094,7 @@ hosted kit must leave alone:
 
 ```sh
 jq -r '.delta[] | "\(.change) \(.rowKey) (\(.reason))\n  old: \(.oldValueJsonText)\n  new: \(.newValueJsonText)"' "$ART/register-proposal.json"
-jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | def resultonly: .rowKey == "debateShapePolicy" and .change == "changed" and ((.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($o | type) == "object" and ($n | type) == "object" and ((($n | keys) - ($o | keys)) as $add | (($add - ["mapStepBounds"]) == ["endGameAttackers"] and ($n.endGameAttackers | type) == "object" and ($n | del(.endGameAttackers) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == $o) or ($add == ["endGame"] and $n.endGame == false and ($n | del(.endGame)) == $o))); ([.delta[] | select(resultonly)] | if length == 0 then empty else "debateShapePolicy: only the result policy added (this release'"'"'s code, or the owner'"'"'s results switch): no stop; ENDGAMEPOLICY reads it" end), ([.delta[] | select(.rowKey as $k | $w | index($k)) | select(resultonly | not) | .rowKey] | if length == 0 then "WATCH_LIST_ABSENT" else "STOP: " + join(" ") end)' "$ART/register-proposal.json"
+jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | def resultonly: .rowKey == "debateShapePolicy" and .change == "changed" and ((.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($o | type) == "object" and ($n | type) == "object" and ((($n | keys) - ($o | keys)) as $add | (($add - ["mapStepBounds"]) == ["endGameAttackers"] and ($n.endGameAttackers | type) == "object" and ($n | del(.endGameAttackers) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == $o) or ($add == ["endGame"] and $n.endGame == false and ($n | del(.endGame)) == $o))); ([.delta[] | select(resultonly)] | if length == 0 then empty else "debateShapePolicy: only the result policy added (ENDGAME on, or the owner'"'"'s results switch): no stop; ENDGAMEPOLICY reads it" end), ([.delta[] | select(.rowKey as $k | $w | index($k)) | select(resultonly | not) | .rowKey] | if length == 0 then "WATCH_LIST_ABSENT" else "STOP: " + join(" ") end)' "$ART/register-proposal.json"
 ```
 
 - Expect exactly the rows this release's code moves, as the release's own notes list them, plus
@@ -2102,8 +2102,8 @@ jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelop
 - The second line must print `WATCH_LIST_ABSENT`. A row on that list is there only by an owner decision for this
   release (for example `lengthGuidancePolicy` with `--length-guidance`). Anything else: stop. One change of a watched
   row is never a stop, and it is the only one: the debate shape row gaining exactly the result policy (`endGameAttackers`,
-  written by the code of the release that builds results; `mapStepBounds` may come beside it when the active row was
-  written without it), or exactly the owner's `"endGame": false`. Then a line before it says `debateShapePolicy: only
+  written when SB3's `ENDGAME` is `on`; `mapStepBounds` may come beside it when the active row was written without it), or
+  exactly the owner's `"endGame": false`. Then a line before it says `debateShapePolicy: only
   the result policy added …`, the row is left off the watch line, and ENDGAMEPOLICY (after SB3) reads it. The same row
   with anything else changed (the start step too, for example) stays on the watch line.
 - R19's delta, on base 16:
@@ -2779,10 +2779,11 @@ CC=''                                                      # call-concurrency JS
 LG=''                                                      # length-guidance JSON on one line (jq -c, or tr -d '\n\r\t' < a file), or empty
 SHAPE=''                                                   # debate-shape JSON on one line (as LG), or off, or empty
 PANEL=''                                                   # per-path or per-argument (grouped panel scoring; the way back), or empty
+ENDGAME=''                                                 # on or off: switches results on or off ("The result policy in the upload's own settings version"), or empty: as the active version has them
 cmp -s "$S/native-plan.before.json" "$NP" || { echo "SV1_NOT_DONE: the live verify plan moved since SV0"; exit 1; }
 [ "$(jq -cS '{billing,dailyCeilingMicros,askRoomReads,teamFunding}' <<<"$HB")" = "$(jq -cS '.hostedBilling | {billing,dailyCeilingMicros,askRoomReads,teamFunding}' "$FROM")" ] || { echo "SV1_NOT_DONE: HB changes a site rule (billing, the day's ceiling, the room-read budget or team funding): only perRunCeilingMicros may change"; exit 1; }
 [ ! -e "$SART/native-plan-plan.json" ] && [ ! -e "$SART/register-proposal.json" ] || { echo "SV1_NOT_DONE: an earlier plan or proposal exists in $SART (look first)"; exit 1; }
-rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} ${CC:+--call-concurrency "$CC"} ${LG:+--length-guidance "$LG"} ${SHAPE:+--debate-shape "$SHAPE"} --out "$SART/native-plan-plan.json" || { echo "SV1_NOT_DONE: the release tool refused the plan"; exit 1; }
+rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${ENDGAME:+--end-game "$ENDGAME"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} ${CC:+--call-concurrency "$CC"} ${LG:+--length-guidance "$LG"} ${SHAPE:+--debate-shape "$SHAPE"} --out "$SART/native-plan-plan.json" || { echo "SV1_NOT_DONE: the release tool refused the plan"; exit 1; }
 put "$SART/native-plan-plan.json" || { put "$S/native-plan.before.json"; echo "SV1_NOT_DONE: put of the plan failed (the verify plan is back)"; exit 1; }
 OUT=$(nat "$SART/register-proposal.json"); echo "nat: $OUT"
 put "$S/native-plan.before.json" || { echo "SV1_NOT_DONE: PUT THE VERIFY PLAN BACK BY HAND: put \"$S/native-plan.before.json\""; exit 1; }
@@ -5091,39 +5092,47 @@ way back.
 **In plain words.** From this release, when a person asks for a thing (a recipe, a plan), the main answer is that thing
 itself. This guide calls it the result. Before a person sees it, other AIs look for faults in it: the testers.
 It is on only under a settings version whose debate shape row carries the result policy, the member `endGameAttackers`
-(how many testers, per plan). The release's code writes it into every settings
-version it publishes, with its own start values (Free 0, Plus 2, Pro 3, Max 3, Premium 3): nobody types it. So
-SB3's proposal shows `debateShapePolicy` among `changedKeys` with `endGameAttackers` added, on the first upload with
-this release (and on every later one whose active version still lacks it); SB3's watched-row line and A9's watch
-line say so (see "The watched rows, in words" under SB3). A version sealed before this release is never changed:
-under it, results stay off, and every debate is as before. Results come on for new asks at the switch (SB13; on the
-drained path, DR6), when the upload's own version becomes the active one. The settings check (`check-version`) says
-`END_GAME_OFF_UNDER_THIS_VERSION` on a `DEBATEAI_SETTINGS_WARNING` line for a version with no result policy: a note,
-never a failure.
+(how many testers, per plan). One word at the publish step decides it, `--end-game`:
 
-**The owner's own choices, kept by every publish.**
-- **Results off, and kept off:** the member `"endGame": false` in the debate shape row. Under it no debate builds a
-  result, whatever the testers say (they are kept for later); the price, the start, the receipt and the runner are as
-  before this release. A publish never takes it out, and never adds the start values beside it. Set it with SV1's
-  `SHAPE` ("Changing debate settings without an upload"): the whole row as the active version has it, plus
-  `"endGame": false`. Taking the member out again (the row without it) switches results back on. The settings check
-  then says `END_GAME_OFF_BY_OWNER_SETTING`: a note, never a failure. Only `false` is accepted.
-- **Other tester counts:** `endGameAttackers` with each plan's own number (0 to 3), set the same way. A publish keeps them.
-  Under 0 testers a result is still built and checked, only not tested: to switch results off, use
-  `"endGame": false`.
+- **no word** (`ENDGAME=''`): the new version's debate shape row is as the active version has it. A site without results
+  stays without them; a site with them keeps them. So the first upload with this release comes up with results OFF unless
+  `ENDGAME` says `on`.
+- **`on`**: the row gains the result policy with this release's start values (Free 0, Plus 2, Pro 3, Max 3, Premium 3), or
+  keeps the testers it already names. It also takes the owner's `"endGame": false` out. The native operator refuses it when
+  the version has no debate shape in force (`end-game-needs-debate-shape`).
+- **`off`**: the row loses the result policy (and `"endGame": false`), and is again the row from before this release, member
+  for member. The owner's own tester counts go with it: after a later `on` the start values are back, unless `SHAPE` names
+  others.
+
+**Switching results on or off never needs an upload, and no gate is touched.** Both are "Changing debate settings without
+an upload": SV0, SV1 with `ENDGAME='on'` (or `off`), the owner reads the one changed row, SV2, SV3, the owner's fresh yes,
+SV4, SV5. The instructions of the new AI calls are in the release's own code, the same whether results are on or off, and
+no gate file holds them. SV3 also checks that one debate at the widest choice still fits each spending gate's daily pot: a
+debate with results costs more, so `GATE_POT_BELOW_ONE_DEBATE` can stop the switch, and nothing has changed then. Off again
+is the same with `ENDGAME='off'`, or, when nothing else changed since, SV6 back to the version before.
+
+The settings check (`check-version`) says `END_GAME_OFF_UNDER_THIS_VERSION` on a `DEBATEAI_SETTINGS_WARNING` line for a
+version with no result policy: a note, never a failure.
+
+**Two finer choices in the row itself**, set with SV1's `SHAPE` (the whole row as the active version has it, with the
+member added) and kept by every publish that is given no word:
+- **`"endGame": false`** switches results off and keeps the tester counts for later. The release before this one cannot read
+  a row with this member, so `ENDGAME='off'` is the better way while a way back to that release may be needed. The settings
+  check then says `END_GAME_OFF_BY_OWNER_SETTING`: a note, never a failure. Only `false` is accepted.
+- **Other tester counts:** `endGameAttackers` with each plan's own number (0 to 3). Under 0 testers a result is still built
+  and checked, only not tested: to switch results off, use `ENDGAME='off'`.
 
 **What switching results off does, and does not do.** It stops only new ones: a debate started after the switch gets an
 ordinary answer. A debate that has a result keeps it, and a dig on it still writes the whole answer again and is
 priced for that, whichever way the switch stands. A question that waited in line during the change keeps the side it
 was asked on.
-- **The first upload with this release comes up with results on:** the upload's own version carries the policy, and no
-  step of the upload can say off. Off comes only after the upload, with "Changing debate settings without an upload".
-- **The switch does not reach the ask screen.** With results off it still asks what the answer should give and may offer
-  a thing, such as a complete recipe. The person who picks it then gets an ordinary answer, and nothing tells them so.
+- **The ask screen follows the settings.** With results off, the site does not ask "What should the answer give you?": the
+  person gets the other questions, as before this release. A question that somebody kept before Start while results were on
+  still shows that question when it is opened again, and gets an ordinary answer.
 
 | When | What | Its check |
 |---|---|---|
-| after SB3, before SB4 | ENDGAMEPOLICY: what the upload's version does with results: on (this release's values or the owner's counts), off by the owner's setting, or no debate shape in force | `ENDGAMEPOLICY_DONE` |
+| after SB3, before SB4 | ENDGAMEPOLICY: what the upload's version does with results: on (this release's values or the owner's counts), off (not switched on, or by the owner's setting), or no debate shape in force | `ENDGAMEPOLICY_DONE` |
 
 ### ENDGAMEPOLICY. The result policy in the upload's version (after SB3)
 
@@ -5133,7 +5142,7 @@ release's code, never typed). The site does not change.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# ENDGAMEPOLICY: what the upload's own settings version does with results: on (this release's start values, printed by its code, or the owner's own counts), off by the owner's setting, or no debate shape in force. The site does not change.
+# ENDGAMEPOLICY: what the upload's own settings version does with results: on (this release's start values, printed by its code, or the owner's own counts), off (not switched on, or by the owner's setting), or no debate shape in force. The site does not change.
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node
 AV=$(cat "$S/active-before")
 [ -s "$ART/register-proposal.json" ] || { echo "ENDGAMEPOLICY_NOT_DONE: no proposal $ART/register-proposal.json (SB3 first)"; exit 1; }
@@ -5144,20 +5153,21 @@ if [ -n "$NEW" ]; then ROW=$(jq -r . <<<"$NEW") || { echo "ENDGAMEPOLICY_NOT_DON
 if [ -z "$ROW" ] || ! jq -e '(has("enabled") | not) or .enabled == true' <<<"$ROW" > /dev/null 2>&1; then echo "results: off under the upload's version (no debate shape in force; from the $FROMWHERE)"; echo ENDGAMEPOLICY_DONE; exit 0; fi
 if jq -e '.endGame == false' <<<"$ROW" > /dev/null 2>&1; then echo "results: off by the owner's setting under the upload's version (kept by every publish; from the $FROMWHERE)"; echo ENDGAMEPOLICY_DONE; exit 0; fi
 RT=$(jq -cS '.endGameAttackers // empty' <<<"$ROW" 2>/dev/null) || { echo "ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) is unreadable: ask"; exit 1; }
-[ -n "$RT" ] || { echo "ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) carries no result policy, and no owner's setting switches results off: ask"; exit 1; }
+[ -n "$RT" ] || { echo "results: off under the upload's version (not switched on: ENDGAME was not on; from the $FROMWHERE)"; echo ENDGAMEPOLICY_DONE; exit 0; }
 jq -e 'keys == ["free","max","plus","premium","pro"] and all(.[]; type == "number" and . >= 0 and . <= 3)' <<<"$RT" > /dev/null || { echo "ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row (from the $FROMWHERE) names testers that are not one count per plan from 0 to 3: ask"; exit 1; }
 if [ "$RT" = "$(jq -cS . <<<"$RV")" ]; then WHOSE="this release's start values"; else WHOSE="the owner's own counts"; fi
 echo "results: on under the upload's version from the switch (SB13 or DR6; testers per plan $(jq -r '[.free, .plus, .pro, .max, .premium] | "Free \(.[0]), Plus \(.[1]), Pro \(.[2]), Max \(.[3]), Premium \(.[4])"' <<<"$RT"), $WHOSE; from the $FROMWHERE)"
 echo ENDGAMEPOLICY_DONE
 ```
 
-What to expect: `results: on under the upload's version from the switch …`, then `ENDGAMEPOLICY_DONE`. `results: off …`
-(no debate shape in force, or off by the owner's setting) is no stop either. `ENDGAMEPOLICY_NOT_DONE` changed nothing:
-run again after a database line; otherwise ask.
+What to expect: with `ENDGAME=''` on a site without results, `results: off under the upload's version (not switched on …)`;
+with `ENDGAME='on'`, `results: on under the upload's version from the switch …`; then `ENDGAMEPOLICY_DONE`. The line must
+say what the owner decided: when it does not, stop, SB3b, then SB3 again with the right word. `ENDGAMEPOLICY_NOT_DONE`
+changed nothing: run again after a database line; otherwise ask.
 
-**Its way back.** Results go off again with the owner's setting (`"endGame": false`, above), in a settings change
-without an upload. A way back to the release before has an order of its own: no new questions first, then WBCOUNT, then
-WB2 ("Side-by-side release", the way back).
+**Its way back.** Results go off again in a settings change without an upload (above). A way back to the release before has
+an order of its own: no new questions first, then WBCOUNT, then WB2 ("Side-by-side release", the way back). While results
+were never on, no debate that builds a result exists, so WBCOUNT counts only the debates of one company's AIs.
 
 ### Before the first upload with results
 
@@ -5165,6 +5175,12 @@ WB2 ("Side-by-side release", the way back).
 written yes for that upload, given after every point below is done.** An upload of anything else from the shared branch
 carries this work too. So until that yes, no upload is made from a commit that holds it. A commit holds it when its
 `migrations` folder has `0280_path_result.sql`.
+
+**An upload that leaves results off (`ENDGAME=''`)** still brings the code, the two database steps and the new ask screen, so
+it needs that yes as well. The points that are only about results are (b), the new answer's pages in (c), the first group of
+lines in (f), and in (g) the two faults named there: the owner may leave them open for such an upload, by name, in the same
+yes. They are then due before results are switched on: SV1 with `ENDGAME='on'` does not run without the owner's written yes,
+given after them. Points (a), (d), (e) and (h) are due before the upload either way.
 
 The points, each to be done first:
 
@@ -5177,7 +5193,8 @@ The points, each to be done first:
   (Hebrew or Arabic).
 - **(d) Rehearse this upload and the way back once** on a copy of the site's database, with the real release before,
   including one debate paused at a person's month limit and one failed debate.
-- **(e) Check which release is live that day.** The way-back proof holds for release `835a6d892` only
+- **(e) Check which release is live that day.** The way-back proof holds for release r49 (`78fcd1745`), the live one on
+  24 December 2026, and for `835a6d892`: what this release stores is read by the same rules in both
   (`tests/unit/way-back-end-game.test.ts`). When another release is live, the proof is made again for that one first.
 - **(f) Translate the lines still in English, and have the owner read the Romanian lines.** The end game's own lines
   (the result, its notes, and the same in the report, the PDF and on the public page) are in all 35 languages of the site.
@@ -6800,10 +6817,12 @@ NEWNUM=''                                                 # the numbers this upl
 LIMITS=''                                                 # only with billingPlans in NEWNUM: the plans whose limits change, up or down (read "What a change does to the people who already have a plan" below first), e.g. 'PLUS PRO'; else empty
 STARTSTEP=''                                              # yes: this upload switches the step before Start on (SHAPEON ran first); else empty
 PANEL=''                                                  # per-path: this upload switches grouped panel scoring on (see "Grouped panel scoring"); per-argument: back to one call per argument; empty: the base's row kept, or none
+ENDGAME=''                                                # on: this upload comes up with results on (the owner's written yes first: "Before the first upload with results"); empty: results as the active version has them, off on the first upload
 REG0=$(cat "$S/register-before"); AV=$(cat "$S/active-before"); OSITE=${OKEY%%-*}; OSITE=${OSITE#r}
 [ "$(jq -r .billing <<<"$HB_ON")" = on ] || { echo "SB3_NOT_DONE: HB_ON is not the billing-on JSON (hosted-billing-v1.json does not read as JSON: put its last good copy back)"; exit 1; }
 cmp -s "$S/native-plan.before.json" "$ONP" || { echo "SB3_NOT_DONE: the old release's verify plan moved since SB1"; exit 1; }
 [ ! -e "$NP" ] || { echo "SB3_NOT_DONE: $NP exists (look first)"; exit 1; }
+case "$ENDGAME" in ''|on) ;; *) echo "SB3_NOT_DONE: ENDGAME is on or empty (off is a settings change without an upload)"; exit 1;; esac
 [ ! -e "$ART/native-plan-plan.json" ] && [ ! -e "$ART/register-proposal.json" ] && [ ! -e "$ART/site-inputs.json" ] || { echo "SB3_NOT_DONE: an earlier plan, proposal or numbers record exists (look first; SB3b sets them aside)"; exit 1; }
 case "$STARTSTEP" in '') [ ! -e "$S/shape-on.json" ] || { echo "SB3_NOT_DONE: SHAPEON's row exists but STARTSTEP is empty: set STARTSTEP=yes, or move $S/shape-on.json aside first"; exit 1; }; SHAPE='';; yes) [ -s "$S/shape-on.json" ] && [ "$(wc -l < "$S/shape-on.json")" -eq 1 ] || { echo "SB3_NOT_DONE: STARTSTEP is yes but $S/shape-on.json is not SHAPEON's one-line row (SHAPEON first)"; exit 1; }; SHAPE=$(cat "$S/shape-on.json");; *) echo "SB3_NOT_DONE: STARTSTEP is yes or empty"; exit 1;; esac
 # The base is the active settings version (kit v3): the old release's own verify plan while that is its site version,
@@ -6831,7 +6850,7 @@ else
 fi
 SEATS=$(jq -c '.answerSeats // empty' "$CP"); ROT=$(jq -r '.roleRotation // empty' "$CP"); DS=$(jq -r 'if .answerSeats == null and .checkerChoice.checker == "deepseek" then "yes" else empty end' "$CP")
 echo "active settings version $AV; numbers taken from the file: ${NEWNUM:-none}; plans named in LIMITS: ${LIMITS:-none}; checker $([ -n "$DS" ] && echo deepseek || echo "${SEATS:-glm}"); rotation ${ROT:-on}"
-rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${SHAPE:+--debate-shape "$SHAPE"} ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} --out "$ART/native-plan-plan.json" || { echo "SB3_NOT_DONE: the release tool refused the plan"; exit 1; }
+rel native-plan --operation plan --from "$FROM" --source-manifest "$ART/candidate-api-source.json" ${SHAPE:+--debate-shape "$SHAPE"} ${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${ENDGAME:+--end-game "$ENDGAME"} --hosted-billing "$HB" ${LINEUP:+--line-up "$LINEUP"} --out "$ART/native-plan-plan.json" || { echo "SB3_NOT_DONE: the release tool refused the plan"; exit 1; }
 [ "$(jq -r .operation "$ART/native-plan-plan.json")" = plan ] && [ "$(jq -r '.hostedBilling.billing // "none"' "$ART/native-plan-plan.json")" = on ] && [ "$(jq -r .sourceRoot "$ART/native-plan-plan.json")" = "$CAPI" ] || { echo "SB3_NOT_DONE: the plan is not this release's billing-on plan"; exit 1; }
 put "$ART/native-plan-plan.json" || { echo "SB3_NOT_DONE: put of the plan failed"; exit 1; }
 OUT=$(nat "$ART/register-proposal.json"); echo "nat: $OUT"
@@ -6840,6 +6859,8 @@ OUT=$(nat "$ART/register-proposal.json"); echo "nat: $OUT"
 # The proposal is made from the database's own rows. Member by member, the numbers it changes there must be exactly
 # the inputs NEWNUM names: no more (the plan's numbers were not the database's) and no fewer (a change did not take).
 jq -e --argjson n "$NAMED" 'def pair(k): ([.delta[] | select(.rowKey == k)][0]) as $d | if $d == null then null else [($d.oldValueJsonText // "null" | fromjson), ($d.newValueJsonText | fromjson)] end; def moved(k; f): pair(k) as $v | ($v != null and (($v[0] | f) != ($v[1] | f))); {perRunCeilingMicros: moved("costEnvelopePolicy"; .per_run_ceiling_micros?), dailyCeilingMicros: moved("costEnvelopePolicy"; .daily_ceiling_micros?), askRoomReads: moved("admissionPolicy"; .ask_room_reads?), billingPlans: moved("billingPlans"; .), abuseLimits: moved("abuseLimits"; .), teamFunding: ([.delta[] | select(.reason == "owner-team-funding-input" and (.rowKey | IN("productRolePolicy", "staffAccessPolicy", "internalAllowancePolicy")))] | length > 0)} | [to_entries[] | select(.value) | .key] | sort == ($n | sort)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the numbers the proposal changes are not exactly the inputs NEWNUM names ($NAMED): the live plan's numbers are not the database's, or a named change did not take: ask (SB3b sets this plan aside)"; exit 1; }
+# Results come on, or go off, only as ENDGAME says: with it empty the row may neither gain nor lose the result policy or the owner's switch.
+[ "$ENDGAME" = on ] || jq -e '[.delta[] | select(.rowKey == "debateShapePolicy")] | all(.[]; (.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($n.endGameAttackers == $o.endGameAttackers) and ($n.endGame == $o.endGame))' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the proposal changes results although ENDGAME is empty: ask (SB3b sets this plan aside)"; exit 1; }
 if [ -n "$SHAPE" ]; then jq -e --argjson s "$(jq -c .startStep <<<"$SHAPE")" '[.delta[] | select(.rowKey == "debateShapePolicy")] | length == 1 and (.[0] | (.oldValueJsonText | fromjson) as $o | (.newValueJsonText | fromjson) as $n | ($n | del(.startStep) | del(.endGameAttackers) | if ($o | has("mapStepBounds")) then . else del(.mapStepBounds) end) == ($o | del(.endGameAttackers)) and $n.startStep == $s)' "$ART/register-proposal.json" > /dev/null || { echo "SB3_NOT_DONE: the debate shape row changes more than the start step: ask (SB3b sets this plan aside)"; exit 1; }; echo "debate shape: only the start step added"; fi
 # Every changed row of A9's watch list, in words: member names and counts only, never a value.
 jq -r '["billingPolicy","costEnvelopePolicy","admissionPolicy","storyCostEnvelopePolicy","evaluatorRoleRef","storyCheckerRoleRef","answerRoleRotationPolicy","callConcurrencyPolicy","debateShapePolicy","lengthGuidancePolicy","engineVersionPolicy"] as $w | .delta[] | select(.rowKey as $k | $w | index($k)) | (.oldValueJsonText // "null" | fromjson) as $o | (.newValueJsonText // "null" | fromjson) as $n | "watched row \(.rowKey) (\(.change)): " + (if ($o | type) == "object" and ($n | type) == "object" then "members added [" + ((($n | keys) - ($o | keys)) | join(",")) + "], removed [" + ((($o | keys) - ($n | keys)) | join(",")) + "], changed [" + ([$o | keys[] | select(. as $k | ($n | has($k)) and $n[$k] != $o[$k])] | map(. as $k | if ($o[$k] | type) == "array" and ($n[$k] | type) == "array" then "\($k): +\(($n[$k] - $o[$k]) | length) -\(($o[$k] - $n[$k]) | length)" else $k end) | join(", ")) + "]" else "the whole value" end)' "$ART/register-proposal.json" || { echo "SB3_NOT_DONE: the watched rows could not be read from the proposal: ask (SB3b sets this plan aside)"; exit 1; }
@@ -6891,14 +6912,13 @@ same upload that moves a watched row names it here, with how it changes. A `watc
 row` line then comes only from such a change or from the owner's own choices (`NEWNUM`, `LIMITS`, `STARTSTEP`). With
 none of them, SB3 prints no such line and A9's watch line is `WATCH_LIST_ABSENT`.
 
-On the first upload with the release that builds results (the thing a person asked for), its own code moves one
-watched row: `watched row debateShapePolicy (changed): members added [endGameAttackers], removed [], changed []` (with
-`mapStepBounds` among the added members when the active row was written without it, and `startStep` too when
-`STARTSTEP` is `yes`). That is the result policy ("The result policy in the upload's own settings version"). A9's watch
+On an upload with `ENDGAME='on'` one more watched row moves: `watched row debateShapePolicy (changed): members added
+[endGameAttackers], removed [], changed []` (with `mapStepBounds` among the added members when the active row was
+written without it, and `startStep` too when `STARTSTEP` is `yes`). With `ENDGAME=''` no such line comes, and SB3 stops
+if the proposal changes results all the same. That is the result policy ("The result policy in the upload's own settings version"). A9's watch
 line takes that change alone, or the owner's `"endGame": false` alone, as no stop: it prints `debateShapePolicy: only
 the result policy added …` before it and leaves the row off. Any other change of that row stays a stop, as above.
-After SB3, run ENDGAMEPOLICY from that section before SB4: it says whether results come on, stay off by the owner's
-setting, or stop the upload.
+After SB3, run ENDGAMEPOLICY from that section before SB4: it says whether results come on or stay off.
 
 **The expected changed rows.** The practice (SB2) prints the rows the next version changes and adds, in its line
 `practising on this code's next version`. SB3's `changedKeys` and `addedKeys` must be the same rows, plus

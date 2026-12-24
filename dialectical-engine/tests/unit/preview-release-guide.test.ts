@@ -826,7 +826,7 @@ const VARS: Readonly<Record<string, string>> = Object.freeze({
   CC: '{"perDebate":12,"perModelPerDebate":3,"perModelPerRunner":{"default":50}}',
   LG: '{"kind":"LENGTH_GUIDANCE_POLICY"}', SHAPE: 'off',
   // S18 fix round 1: the choices a plan does not take from its base, read from the active version's publish plan.
-  DS: 'yes', SEATS: '{"writer":"preview:claude-haiku-5-5","checker":"preview:fixture-b"}', ROT: 'off', PANEL: 'per-path',
+  DS: 'yes', SEATS: '{"writer":"preview:claude-haiku-5-5","checker":"preview:fixture-b"}', ROT: 'off', PANEL: 'per-path', ENDGAME: 'on',
   // SB3's two lists: the inputs the upload takes from the owner's file, and the plans whose limits change, up or down.
   NEWNUM: 'billingPlans dailyCeilingMicros', LIMITS: 'PLUS PRO',
   // A4's to A7's loops over the six release folders.
@@ -1331,7 +1331,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     const plan = sb3.findIndex(line => line.startsWith('rel native-plan --operation plan --from "$FROM" '));
     expect(from).toBeGreaterThan(-1);
     expect(plan).toBeGreaterThan(from);
-    expect(sb3[plan]).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} --hosted-billing "$HB"');
+    expect(sb3[plan]).toContain('${DS:+--checker deepseek --deepseek-enabled-on-gate yes} ${SEATS:+--answer-seats "$SEATS"} ${ROT:+--role-rotation "$ROT"} ${PANEL:+--panel-scoring "$PANEL"} ${ENDGAME:+--end-game "$ENDGAME"} --hosted-billing "$HB"');
     // The hosted inputs are the active version's, except where the owner's file is named (the site-inputs tests below).
     expect(sb3.some(line => line.startsWith('  HB=$(jq -c .hostedBilling "$ART/site-inputs.json") && NAMED=$(jq -c .change "$ART/site-inputs.json") && '))).toBe(true);
     expect(sb3).toContain('  HB=$(jq -c .hostedBilling "$FROM"); NAMED=\'[]\'');
@@ -3698,7 +3698,7 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
   });
 });
 
-// Final review B-I1 (completion round): the result policy is written by the code into every version it publishes; ENDGAMEPOLICY reads it back.
+// The result policy comes into a version, or goes out of it, by one word at the publish step; ENDGAMEPOLICY reads back what the version does.
 describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY', async () => {
   const START = '## The result policy in the upload\'s own settings version';
   const ROOT = resolve(import.meta.dirname, '../..');
@@ -3725,7 +3725,7 @@ describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY
     expect(spawnSync('bash', ['-n'], { input: lines.join('\n') }).status).toBe(0);
   });
 
-  it('reads the row from the proposal, else the active version\'s; on with the code\'s own values, off without a shape in force, else a stop', () => {
+  it('reads the row from the proposal, else the active version\'s; on with the code\'s own values, off when it was not switched on or no shape is in force', () => {
     const run = (proposalRow: unknown, activeRow: unknown, database = true) => {
       const dir = mkdtempSync(join(tmpdir(), 'guide-resultpolicy-'));
       try {
@@ -3749,8 +3749,9 @@ describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY
     expect(run(null, withResults).at(-2)).toMatch(/^results: on under the upload's version from the switch \(SB13 or DR6; .*from the version 23, carried\)$/);
     expect(run(null, null).at(-2)).toMatch(/^results: off under the upload's version \(no debate shape in force/);
     expect(run(null, { ...BASE, enabled: false }).at(-1)).toBe('ENDGAMEPOLICY_DONE');
-    expect(run(BASE, null).at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: the upload's debate shape row \(from the proposal\) carries no result policy, and no owner's setting switches results off/);
-    expect(run(null, BASE).at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: /);
+    // Not switched on: said in words, and no stop.
+    expect(run(BASE, null)).toEqual(["results: off under the upload's version (not switched on: ENDGAME was not on; from the proposal)", 'ENDGAMEPOLICY_DONE']);
+    expect(run(null, BASE)).toEqual(["results: off under the upload's version (not switched on: ENDGAME was not on; from the version 23, carried)", 'ENDGAMEPOLICY_DONE']);
     // Release guide round (E2, E3): the owner's own counts are printed and pass; the owner's off switch passes as off; a count out of
     // range is a stop; a database that does not answer is a NOT_DONE line, never a bare exit.
     const owned = run({ ...BASE, endGameAttackers: { ...shape.END_GAME_ATTACKERS_START, plus: 3 } }, null);
@@ -3894,6 +3895,8 @@ describe('the end game in the guide: the way back, what people and the team see'
   const ROOT = resolve(import.meta.dirname, '../..');
   const wayBackSection = sectionOf(guide, '### The way back, side by side');
   const policy = sectionOf(guide, '## The result policy in the upload\'s own settings version');
+  /** The script's own words, whatever its end: a stop is read, never thrown. */
+  const shell = (lines: string[]) => String(spawnSync('bash', ['-c', lines.join('\n')], { encoding: 'utf8' }).stdout).trim();
   const flat = (text: string) => text.replace(/\s+/gu, ' ');
   const mainSite = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
   const shapeV2 = await import('../../packages/register/src/debate-shape-v2.js');
@@ -3974,25 +3977,54 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(guide).toContain('switch + 27,000 s');
   });
 
-  it('says that the first upload comes up with results on, and that with results off the ask screen still offers a thing', async () => {
+  it('says how results come on and go off without an upload, that no gate is touched, and that the ask screen follows', async () => {
     const told = flat(policy);
-    for (const sentence of ['**The first upload with this release comes up with results on:** the upload\'s own version carries the policy, and no step of the upload can say off.',
-      'Off comes only after the upload, with "Changing debate settings without an upload".',
-      'The switch does not reach the ask screen.', 'With results off it still asks what the answer should give and may offer a thing, such as a complete recipe.',
-      'The person who picks it then gets an ordinary answer, and nothing tells them so.']) expect(told, sentence).toContain(sentence);
-    // What makes them true. A version this code publishes is on unless its row says `endGame: false`.
-    const { policyWritesEndGame, withEndGamePolicy } = await import('../../packages/register/src/debate-shape-policy.js');
+    for (const sentence of ['One word at the publish step decides it, `--end-game`:',
+      'So the first upload with this release comes up with results OFF unless `ENDGAME` says `on`.',
+      '**Switching results on or off never needs an upload, and no gate is touched.**',
+      'SV0, SV1 with `ENDGAME=\'on\'` (or `off`), the owner reads the one changed row, SV2, SV3, the owner\'s fresh yes, SV4, SV5.',
+      '**The ask screen follows the settings.** With results off, the site does not ask "What should the answer give you?"',
+      'While results were never on, no debate that builds a result exists, so WBCOUNT counts only the debates of one company\'s AIs.']) expect(told, sentence).toContain(sentence);
+    expect(told).not.toMatch(/comes up with results on|No step of the upload can say off|does not reach the ask screen/iu);
+    // What makes them true: the word alone changes the row, and the API asks the outcome question only under settings that write what it offers.
+    const { endGamePolicyFor, policyWritesEndGame } = await import('../../packages/register/src/debate-shape-policy.js');
     const { debateShapePolicyStartValues } = await import('../../packages/register/src/index.js');
-    const { endGameAttackers: _attackers, ...before } = debateShapePolicyStartValues();
-    expect(policyWritesEndGame(before)).toBe(false);
-    expect(policyWritesEndGame(withEndGamePolicy(before))).toBe(true);
-    expect(policyWritesEndGame(withEndGamePolicy({ ...before, endGame: false }))).toBe(false);
-    // The page always asks for the outcome question, and the server answers what the page asked for, whatever the settings say.
-    expect(read('apps/ui/lib/v4/useAskClarify.ts')).toContain('contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal)');
+    const before = debateShapePolicyStartValues();
+    expect(endGamePolicyFor(before, null)).toBe(before);
+    expect([before, endGamePolicyFor(before, 'on'), endGamePolicyFor(endGamePolicyFor(before, 'on'), 'off')].map(policyWritesEndGame)).toEqual([false, true, false]);
     const api = read('apps/api/src/index.ts');
-    const route = api.slice(api.indexOf('if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema'));
-    expect(route.slice(0, route.indexOf('return reply.send(answer)'))).toContain('body.data.with_outcome === true ? await reader.read(');
-    expect(read('apps/api/src/ask-clarify.ts')).not.toMatch(/policyWritesEndGame|endGameAttackers|debateShapePolicy/u);
+    expect(api).toContain('return policyWritesEndGame((await admissionView()).debateShapePolicy);');
+    expect(api).toContain('const withOutcome = body.data.with_outcome === true && await outcomeQuestionAsked();');
+    expect(api).toContain('withOutcome: await outcomeQuestionAsked() });');
+    // No gate file knows the new calls: neither switch needs a gate redeployed.
+    const gates = readdirSync(join(ROOT, 'deploy/preview-gate'), { recursive: true, encoding: 'utf8' }).filter(name => /\.(?:ts|mjs|js|json|py)$/u.test(name));
+    expect(gates.length).toBeGreaterThan(5);
+    for (const name of gates) expect(read(join('deploy/preview-gate', name)), name).not.toMatch(/end.?game/iu);
+  });
+
+  it('SB3 and SV1 take the word, and SB3 stops a proposal that changes results without it', () => {
+    const sb3 = scriptOf('SB3').lines, sv1 = guide.split('\n');
+    expect(sb3.filter(line => line.startsWith("ENDGAME='' "))).toHaveLength(1);
+    expect(sv1.filter(line => line.startsWith("ENDGAME='' "))).toHaveLength(2);
+    expect(guide.split('${ENDGAME:+--end-game "$ENDGAME"}')).toHaveLength(3);
+    const word = sb3.find(line => line.startsWith('case "$ENDGAME" in '))!, guard = sb3.findIndex(line => line.startsWith('[ "$ENDGAME" = on ] || jq -e '));
+    expect(guard).toBeGreaterThan(sb3.findIndex(line => line.startsWith('OUT=$(nat "$ART/register-proposal.json")')));
+    const pick = (value: string) => shell(['set -euo pipefail', `ENDGAME='${value}'`, word, 'echo TAKEN']);
+    expect([pick(''), pick('on')]).toEqual(['TAKEN', 'TAKEN']);
+    for (const bad of ['off', 'ON', 'yes']) expect(pick(bad)).toMatch(/^SB3_NOT_DONE: ENDGAME is on or empty/);
+    const dir = mkdtempSync(join(tmpdir(), 'guide-end-game-'));
+    try {
+      const run = (value: string, oldRow: unknown, newRow: unknown) => {
+        writeFileSync(join(dir, 'register-proposal.json'), JSON.stringify({ delta: [{ rowKey: 'nodeRuntimeVersion', oldValueJsonText: '{}', newValueJsonText: '{}' },
+          ...(newRow === null ? [] : [{ rowKey: 'debateShapePolicy', oldValueJsonText: oldRow === null ? null : JSON.stringify(oldRow), newValueJsonText: JSON.stringify(newRow) }])] }));
+        return shell(['set -euo pipefail', `ART='${dir}'; ENDGAME='${value}'`, sb3[guard]!, 'echo GUARD_PASSED']);
+      };
+      const TESTERS = { free: 0, plus: 2, pro: 3, max: 3, premium: 3 };
+      const plain = { kind: 'DEBATE_SHAPE_POLICY' }, on = { ...plain, endGameAttackers: TESTERS };
+      for (const [oldRow, newRow] of [[null, null], [plain, { ...plain, startStep: {} }], [on, { ...on, startStep: {} }], [null, plain]]) expect(run('', oldRow, newRow)).toBe('GUARD_PASSED');
+      for (const [oldRow, newRow] of [[plain, on], [on, plain], [on, { ...on, endGame: false }], [null, on]]) expect(run('', oldRow, newRow)).toMatch(/^SB3_NOT_DONE: the proposal changes results although ENDGAME is empty/);
+      expect(run('on', plain, on)).toBe('GUARD_PASSED');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it('says what the switch does, what one company\'s debate says, and that the translations come first', () => {
@@ -4028,7 +4060,7 @@ describe('the end game in the guide: the way back, what people and the team see'
       b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.'],
       c: ['in a browser', 'on a phone too', 'in one right-to-left language'],
       d: ['Rehearse this upload and the way back once', 'on a copy of the site\'s database', 'with the real release before', 'one debate paused at a person\'s month limit and one failed debate'],
-      e: ['Check which release is live that day.', 'The way-back proof holds for release `835a6d892` only', 'the proof is made again for that one first'],
+      e: ['Check which release is live that day.', 'The way-back proof holds for release r49 (`78fcd1745`), the live one on 24 December 2026, and for `835a6d892`', 'the proof is made again for that one first'],
       f: ['Translate the lines still in English, and have the owner read the Romanian lines.'],
       g: ['`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'WBCOUNT counts such a debate, so its count may not reach 0 for weeks',
         'What to do then is the owner\'s decision: ask before going back.', 'A failed debate of the new kind must NOT be continued while the release before serves,',
@@ -4238,7 +4270,7 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
         return bash(['set -euo pipefail', `ART='${dir}'; SHAPE='${JSON.stringify(shapeRow)}'`, sb3[check]!, 'echo SHAPE_CHECKED']).split('\n');
       };
       expect(delta(BASE, { ...BASE, startStep: START_VALUES })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
-      // Final review B-I1 (completion round): the code publishes the result policy with it (`endGameAttackers` added); that is no other change.
+      // The result policy may come with it (ENDGAME on); that is no other change.
       expect(delta(BASE, { ...BASE, startStep: START_VALUES, endGameAttackers: shape.END_GAME_ATTACKERS_START })).toEqual(['debate shape: only the start step added', 'SHAPE_CHECKED']);
       // A row written without mapStepBounds reads with the default one: that is no change.
       const { mapStepBounds: _bounds, ...withoutBounds } = BASE as Record<string, unknown>;
@@ -4300,7 +4332,7 @@ describe('the step before Start, switched on in the upload: SHAPEON, POTS, STEPC
         writeFileSync(join(dir, 'register-proposal.json'), JSON.stringify({ delta }));
         return bash(['set -euo pipefail', `ART='${dir}'`, a9]).split('\n');
       };
-      const NOTE = 'debateShapePolicy: only the result policy added (this release\'s code, or the owner\'s results switch): no stop; ENDGAMEPOLICY reads it';
+      const NOTE = 'debateShapePolicy: only the result policy added (ENDGAME on, or the owner\'s results switch): no stop; ENDGAMEPOLICY reads it';
       const TESTERS = { free: 0, plus: 2, pro: 3, max: 3, premium: 3 };
       const { mapStepBounds: _bounds, ...noBounds } = BASE as Record<string, unknown>;
       void _bounds;
