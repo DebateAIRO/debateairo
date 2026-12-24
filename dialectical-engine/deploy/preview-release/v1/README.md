@@ -5221,9 +5221,10 @@ The points, each to be done first:
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
-- **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
+- **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
-  Two of them concern the operator on the day:
+  Each is closed first, but for two that no change closes before this upload. The operator and the owner read these two
+  before the upload, and the operator follows them if the site goes back:
   - *Going back while a debate is paused at a month limit.* WBCOUNT counts such a debate when it builds a result or is argued
     by the AIs of one company, so its count may not reach 0 for weeks. Waiting does not help: only the debate's person ends
     the pause, by pressing Continue, which works from the start of their next month or once their month has room again. A new
@@ -8525,13 +8526,21 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
   The thing itself (the recipe, the plan) is not shown there until the new release serves again; "Read the whole answer"
   opens the longer story of the debate. Only when there is no summary, or when a dig has written the answer again, does
   the whole text stand there, as plain paragraphs, one for each line.
-- **The public page** shows the summary too, and the whole text under "Read the whole answer".
+- **The public page** shows the summary too, and the whole text under "Read the whole answer". The public page of a debate
+  argued by the AIs of one company does not open at all (below).
 - An answer about health, law or money is shown without the advice line.
-- **Two kinds of private report read there as "This report could not be written. You can write it again.",** with results off
-  too: one whose PDF has a graphic (this release picks them for a private debate's report, when one fits), and one of a debate
-  argued by the AIs of one company, when a point has the new grey mark. That release refuses a report with a member it does
-  not know. The report is kept, and is there again when the new release serves again. Nobody needs to press "Write it
-  again": it writes a new report, which is charged.
+- **Some reports and public pages made by the new release cannot be read there,** with results off too, because that release
+  refuses stored content with a member it does not know. Nothing is lost: all of them are back when the new release serves
+  again.
+  - **Two kinds of private report read there as "This report could not be written. You can write it again.":** one whose PDF
+    has a graphic (this release picks them for a private debate's report, when one fits), and one of a debate argued by the
+    AIs of one company, when a point has the new grey mark.
+  - **The public page of a debate argued by the AIs of one company cannot be opened there, and is not in the public list.**
+    A visitor reads "This was made by a newer version of the site. Reload the page, or try again in a few minutes."
+    Reloading does not help until the new release serves again.
+  - **A public report with the grey mark is missing from its page,** without a word.
+  - **What to tell people who ask:** the report or the page is kept and comes back by itself. Do not press "Write it again"
+    meanwhile: it writes a new report, which is charged.
 - A question that still waits in line and starts there starts as an ordinary debate, when it asked for a thing or is about
   health, law or money. That release cannot read any of the answers saved beside such a question. What the person ticked
   or typed is still in the question's own words. What the AIs assumed, what the person cares about most, the wish for a

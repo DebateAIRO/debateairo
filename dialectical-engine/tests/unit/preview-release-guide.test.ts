@@ -3952,8 +3952,14 @@ describe('the end game in the guide: the way back, what people and the team see'
     for (const words of ['shows the headline, the short summary and the paths', 'no "carry on"', 'is not shown there until the new release serves again',
       'Only when there is no summary, or when a dig has written the answer again', 'the whole text under "Read the whole answer"',
       'health, law or money', 'without the advice line',
-      '**Two kinds of private report read there as "This report could not be written. You can write it again.",** with results off too: one whose PDF has a graphic',
-      'is there again when the new release serves again', 'it writes a new report, which is charged']) expect(told, words).toContain(words);
+      '**Some reports and public pages made by the new release cannot be read there,** with results off too', 'all of them are back when the new release serves again',
+      '**Two kinds of private report read there as "This report could not be written. You can write it again.":** one whose PDF has a graphic',
+      'The public page of a debate argued by the AIs of one company does not open at all',
+      '**The public page of a debate argued by the AIs of one company cannot be opened there, and is not in the public list.**',
+      '**A public report with the grey mark is missing from its page,**', 'it writes a new report, which is charged']) expect(told, words).toContain(words);
+    // Both sentences it quotes are the release before's (78fcd1745), which serves the page then; the first reads otherwise in this release.
+    expect(told).toContain('"This was made by a newer version of the site. Reload the page, or try again in a few minutes."');
+    expect(JSON.parse(read('apps/ui/messages/en/v4.json'))['v4.investigation.failed']).toBe('This report could not be written. You can write it again.');
     // Its page draws the story's paths, so the guide never says there are none (Fix 1).
     expect(told).not.toMatch(/shows? no paths/u);
     // A question in line that that release itself starts: it cannot read any of the lines beside it (way-back-end-game.test.ts), not the wish alone.
@@ -4096,7 +4102,7 @@ describe('the end game in the guide: the way back, what people and the team see'
       e: ['Check which release is live that day.', 'The way-back proof (`tests/unit/way-back-end-game.test.ts`) holds for release r49 (`78fcd1745`), the live one on 24 December 2026',
         'Other tests name `835a6d892`: that is a later state of the shared branch, which was never live.', 'the proof is made again for that one first'],
       f: ['Translate the lines still in English, and have the owner read the Romanian lines.'],
-      g: ['`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'its count may not reach 0 for weeks',
+      g: ['the operator follows them if the site goes back:', '`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'its count may not reach 0 for weeks',
         'only the debate\'s person ends the pause, by pressing Continue', 'A new month alone does not end it, and neither does the forced stop of a release that retires.',
         'What to do then is the owner\'s decision: ask before going back.', 'A failed debate of the new kind, or of one company\'s AIs, must NOT be continued while the release before serves,',
         'That release may open it again', 'Two such failures end its chance to continue for good', 'read its list before going back, and tell the team.'],

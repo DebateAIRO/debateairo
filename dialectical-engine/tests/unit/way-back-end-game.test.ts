@@ -19,6 +19,7 @@ import {
   DEBATE_SHAPE_PLAN_KEYS, FORMULAS_NEW_TO_THIS_RELEASE, computeStructuralCeilingBasis, debateShapePolicyRow, debateShapePolicyStartValues,
   debateShapeStartStepStartValues, endGamePolicyFor, resolveDebateShapeV2
 } from "@debateai/register";
+import { publishableCallsOf } from "../../apps/api/src/publications.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
@@ -64,7 +65,7 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with
     ["a path's answer so far", wayBack.PathOutcomeSchema, "5445dde4a87620da"], ["the owner's Answer branches", wayBack.AnswerBranchesSchema, "ac854b8f280a20b6"],
     ["a debate's purpose lines", wayBack.PurposeLinesSchema, "c4c3356d6b2e7394"], ["a path debate's receipt", wayBack.debateShapeReceiptV2Schema, "3b4860e9ad68e3ef"],
     ["a piece of the first answer", wayBack.ComposedSegmentSchema, "949b6cf2e272623d"], ["an answer written again", wayBack.MainAnswerSegmentsSchema, "a27cfb0578925159"],
-    ["the story", StoryBodySchema, "bd4a6514876038ce"],
+    ["the story", StoryBodySchema, "bd4a6514876038ce"], ["a public page's totals", wayBack.RunTotalsSchema, "0d4280b82fa9b733"],
     // A kept question (way-back-saved-questions.test.ts runs what this release's page saves through these forms).
     ["a kept question", savedQuestions.SavedQuestionDocSchema, "69ac31b7904bfb9b"], ["its reading half", savedQuestions.SavedQuestionReadingSchema, "93f4a90807b5f9bd"],
     ["its page half", savedQuestions.SavedQuestionPageSchema, "c20351f61a502ebf"], ["its clarifying reply", savedQuestions.AskClarifyResponseSchema, "f54b74220ccfe924"]
@@ -134,6 +135,17 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stor
     expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(false);
     const { graphics: _graphics, ...rest } = content!;
     expect(wayBack.InvestigationReportContentSchema.safeParse(rest).success).toBe(true);
+  });
+
+  // The same gap on a public page, also named by the guide: the count of one company's AIs stands in the snapshot's totals, so that release
+  // refuses the page of such a debate whole and leaves it out of its list.
+  it("a public page's totals are read there; those of a debate one company's AIs argued are refused", () => {
+    const paths = [{ path_id: "b1", counts: [{ kind: "ARGUING" as const, calls: 3, retries: 0 }] }];
+    const totals = { ais: 1, calls: 3, searches: 0, pages: 0, digs: 0 };
+    const storedOf = (counted: Parameters<typeof publishableCallsOf>[1]) => publishableCallsOf(paths, counted)!.totals;
+    expect(wayBack.RunTotalsSchema.safeParse(storedOf(totals)).success).toBe(true);
+    expect(storedOf({ ...totals, models: 2 })).toMatchObject({ models: 2 });
+    expect(wayBack.RunTotalsSchema.safeParse(storedOf({ ...totals, models: 2 })).success).toBe(false);
   });
 
   // A grey mark comes only from a check by the writer's own company (0275), in a debate one company's AIs argued. The second half is the gap:

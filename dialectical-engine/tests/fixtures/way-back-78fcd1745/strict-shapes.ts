@@ -7,7 +7,7 @@
 import { z } from "zod";
 import {
   AnswerLengthSchema, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportSourceSchema,
-  InvestigationReportStorySchema, ScrutinySchema
+  InvestigationReportStorySchema, RUN_TOTALS_LIMITS, ScrutinySchema
 } from "@debateai/contract";
 import { START_PATHS_SOURCES } from "@debateai/kernel";
 import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
@@ -31,6 +31,22 @@ export const InvestigationReportContentSchema = z.object({
   paths: z.array(InvestigationReportPathSchema).max(INVESTIGATION_REPORT_LIMITS.pathsMax).optional(),
   shortened: z.boolean()
 }).strict();
+
+/* ---------------------------------------------------------------- packages/contract/src/run-calls.ts (the totals in a public page's snapshot) */
+// It has no `models`: a page stored with it, a debate of one company's AIs, is refused whole.
+
+const total = z.number().int().min(0).max(RUN_TOTALS_LIMITS.countMax);
+
+export const RunTotalsSchema = z.object({
+  ais: z.number().int().min(0).max(RUN_TOTALS_LIMITS.aisMax),
+  calls: total,
+  searches: total,
+  pages: total,
+  digs: z.number().int().min(0).max(RUN_TOTALS_LIMITS.digsMax),
+  first_searches: total.optional()
+}).strict().refine((totals) => totals.first_searches === undefined || totals.first_searches <= totals.searches, {
+  message: "The first debate's searches are part of all the searches", path: ["first_searches"]
+});
 
 /* ---------------------------------------------------------------- packages/register/src/debate-shape-v2.ts (the receipt it reads a path debate by) */
 // `graders` is 1 at least: the receipt of a debate one company's AIs argue, which has none, is refused.
