@@ -32,6 +32,8 @@ export type PublishRequestPress = "ASKED" | "ALREADY" | "ALREADY_PUBLIC" | "CONF
 /** One try, held by this server: what the person agreed to, and what the paid check answered before. */
 export type PublishRequestTry = Readonly<{
   claimId: string; runId: string; ownerRef: string; userId: string; answerId: string; answerVersion: number; publicCopyDigest: string;
+  /** The press, as the database wrote it, to the last digit. */
+  askedAt: string;
   passedCopyDigest: string | null; passedCalls: readonly string[];
   /** Which try in a row this is, from 1: the count begins again once a check answered. */
   tries: number;
@@ -42,7 +44,9 @@ export type PublishRequestTry = Readonly<{
 }>;
 /** How a try ended, other than by publishing. CHECKING: an AI answered and nothing usable came of it, which is counted. */
 export type PublishRequestResult = Readonly<{ stage: "WAITING_FOR_AIS" | "WAITING_FOR_SITE" | "CHECKING" }> | Readonly<{ stage: "NEEDS_TEAM"; reviewOrigin: number }>
-  | Readonly<{ stage: "ENDED"; reason: "REFUSED"; statement: unknown; refused: unknown }>
+  | Readonly<{ stage: "ENDED"; reason: "REFUSED"; statement: unknown;
+      /** What to keep of a no the check gave now, even when the try is no longer the request's; null: an earlier refusal told again. */
+      refusal: Readonly<{ refused: unknown; copyDigest: string; askedAt: string }> | null }>
   | Readonly<{ stage: "ENDED"; reason: Exclude<PublishRequestReason, "REFUSED"> }>;
 
 export class PostgresPublishRequestRepository {
@@ -93,12 +97,12 @@ export class PostgresPublishRequestRepository {
   /** Null: not due, over, or another server tries it. */
   async takeTry(runId: string, seconds: number): Promise<PublishRequestTry | null> {
     const taken = (await this.pool.query<{ taken: { outcome: "TAKEN" | "NOT_DUE" | "NOT_OPEN" | "ENDED"; claim_id: string; owner_ref: string; user_id: string;
-      answer_id: string; answer_version: number; public_copy_digest: string; passed_copy_digest: string | null; passed_calls: string[]; tries: number;
+      asked_at: string; answer_id: string; answer_version: number; public_copy_digest: string; passed_copy_digest: string | null; passed_calls: string[]; tries: number;
       useless_answers: number; refused_before: { statement: unknown; refused: unknown } | null } }>(
       "SELECT identity.take_publish_request_try($1,$2) AS taken", [runId, seconds])).rows[0]!.taken;
     return taken.outcome !== "TAKEN" ? null : Object.freeze({
       claimId: taken.claim_id, runId, ownerRef: taken.owner_ref, userId: taken.user_id, answerId: taken.answer_id, answerVersion: taken.answer_version,
-      publicCopyDigest: taken.public_copy_digest, passedCopyDigest: taken.passed_copy_digest, passedCalls: Object.freeze([...taken.passed_calls]),
+      publicCopyDigest: taken.public_copy_digest, askedAt: taken.asked_at, passedCopyDigest: taken.passed_copy_digest, passedCalls: Object.freeze([...taken.passed_calls]),
       tries: taken.tries, uselessAnswers: taken.useless_answers, refusedBefore: taken.refused_before
     });
   }
@@ -117,7 +121,8 @@ export class PostgresPublishRequestRepository {
     return (await this.pool.query<{ outcome: "RECORDED" | "NOT_TAKEN" }>("SELECT identity.record_publish_request_try($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7) AS outcome", [
       runId, claimId, result.stage, result.stage === "ENDED" ? result.reason : null,
       result.stage === "ENDED" && result.reason === "REFUSED" ? JSON.stringify(result.statement) : null,
-      result.stage === "ENDED" && result.reason === "REFUSED" ? JSON.stringify(result.refused) : null,
+      result.stage === "ENDED" && result.reason === "REFUSED" && result.refusal !== null
+        ? JSON.stringify({ refused: result.refusal.refused, copy_digest: result.refusal.copyDigest, asked_at: result.refusal.askedAt }) : null,
       result.stage === "NEEDS_TEAM" ? result.reviewOrigin : null])).rows[0]!.outcome;
   }
 

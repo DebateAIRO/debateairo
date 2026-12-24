@@ -275,7 +275,7 @@ export function createPublishRequestSweep(deps: PublishRequestSweepDeps): Publis
 }
 
 /** What a try writes at its end; null: nothing, because it published, was not its own any more, or is tried again soon with nothing to say. */
-function recordOf(outcome: RequestedPublishOutcome, tried: Readonly<{ tries: number; uselessAnswers: number; ownFailures: number }>,
+function recordOf(outcome: RequestedPublishOutcome, tried: PublishRequestTry & Readonly<{ ownFailures: number }>,
   limits: Pick<typeof PUBLISH_REQUEST_DEFAULTS, "ownFailuresTold" | "uselessAnswersMost">): PublishRequestResult | null {
   switch (outcome.kind) {
     case "WAITING_FOR_AIS": return Object.freeze({ stage: "WAITING_FOR_AIS" as const });
@@ -286,7 +286,8 @@ function recordOf(outcome: RequestedPublishOutcome, tried: Readonly<{ tries: num
       : tried.tries >= limits.ownFailuresTold ? Object.freeze({ stage: "WAITING_FOR_AIS" as const }) : null;
     case "NEEDS_TEAM": return Object.freeze({ stage: "NEEDS_TEAM" as const, reviewOrigin: outcome.reviewOrigin });
     case "ENDED": return outcome.reason === "REFUSED"
-      ? Object.freeze({ stage: "ENDED" as const, reason: outcome.reason, statement: outcome.statement, refused: outcome.refused })
+      ? Object.freeze({ stage: "ENDED" as const, reason: outcome.reason, statement: outcome.statement,
+        refusal: tried.refusedBefore !== null ? null : Object.freeze({ refused: outcome.refused, copyDigest: tried.publicCopyDigest, askedAt: tried.askedAt }) })
       : Object.freeze({ stage: "ENDED" as const, reason: outcome.reason });
     case "PUBLISHED": case "NOT_TAKEN": return null;
     default: return exhaustive(outcome);
