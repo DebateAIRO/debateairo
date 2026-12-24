@@ -53,7 +53,7 @@ import {
   PASSWORD_RESET_POLICY_REGISTER_ROW, BACKUP_EMAIL_POLICY_REGISTER_ROW, MFA_RECOVERY_POLICY_REGISTER_ROW,
   answerRoleRotationPolicyRow, callConcurrencyPolicyRow, callConcurrencyPolicyFromValue, CALL_CONCURRENCY_POLICY_ROW_KEY,
   PANEL_SCORING_POLICY_ROW_KEY, panelScoringPolicyFromValue, panelScoringPolicyRow, type PanelScoringMode,
-  DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyRow, debateShapePolicyStartValues, parseDebateShapePolicy, debateShapeInForce, withEndGamePolicy, type DebateShapePolicy,
+  DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyRow, debateShapePolicyStartValues, parseDebateShapePolicy, debateShapeInForce, endGamePolicyFor, type EndGameChoice, type DebateShapePolicy,
   QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyRow, parseQuestionLanguagePolicy, type QuestionLanguagePolicy,
   LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, parseLengthGuidancePolicy, type LengthGuidancePolicy,
   ENGINE_CONTRACT_HASH_ROW_KEY, parseEngineContractHash, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow,
@@ -251,8 +251,8 @@ export async function buildPreviewSourceRowsV2(bootstrap:BootstrapRegister, runt
   // Debate shape (P2b Task 6): 'off' = the START VALUES with enabled false (this function never sees the base), so the
   // row stays present, disabled (the preview's rollback): the API asks today's shape, the runner still finishes the
   // debates admitted with it, and the base-row-dropped refusal is never hit.
-  // Final review B-I1 (completion round): a policy the operator gives is published with the result policy (`withEndGamePolicy`).
-  const shapeRows=debateShape===null?[]:[debateShapePolicyRow(debateShape==='off'?{...debateShapePolicyStartValues(),enabled:false}:withEndGamePolicy(debateShape),'docs/superpowers/specs/2026-10-12-debate-shape-design.md; owner 2026-10-12')];
+  // The row is built as the operator gave it; whether it writes end games is the composer's one word (sourceRowsWithEndGameChoice).
+  const shapeRows=debateShape===null?[]:[debateShapePolicyRow(debateShape==='off'?{...debateShapePolicyStartValues(),enabled:false}:debateShape,'docs/superpowers/specs/2026-10-12-debate-shape-design.md; owner 2026-10-12')];
   // Question language (P2L Task 12): the register's own parser refuses a malformed policy here, before any row is built.
   const languageRows=questionLanguage===null?[]:[questionLanguagePolicyRow(questionLanguage,'question-language spec 2026-10-13 (owner rulings L1-L8); owner 2026-10-13')];
   // Length guidance (LG-C): the register's own parser refuses a malformed policy here, before any row is built.
@@ -391,21 +391,25 @@ export function assertPreviewEngineBootRows(rows:readonly RegisterPublicationRow
 }
 
 /**
- * Final review B-I1 (completion round): EVERY SETTINGS VERSION THIS CODE PUBLISHES CARRIES THE RESULT POLICY. When the source builds no
- * debate shape row, the base's is carried; a carried row in force that names no result testers is published instead with the start
- * values (`withEndGamePolicy`), as a source row, so the owner sees it in the delta (`debateShapePolicy` changed: `endGameAttackers` added).
- * Every other case returns the source rows as they are. Reading a stored version never adds it (the register's `policyWritesEndGame`).
+ * THE END GAME'S ONE WORD AT THE PUBLISH STEP (the register's `endGamePolicyFor`): `on`, `off`, or none. It is asked of the debate shape row the
+ * new version will hold: the source's when it builds one, else the one carried from the base. None: the row goes in exactly as given or as the
+ * base has it, so nothing comes on by itself and nothing goes off by itself. A word that changes a carried row makes it a source row, so
+ * the owner sees it in the delta; one that changes nothing leaves the rows, and the delta, as they are. `on` with no debate shape row, or with
+ * one that is not in force, refuses: it would be a switch that does nothing.
  */
-export function sourceRowsWithEndGamePolicy(sourceRows:readonly RegisterPublicationRow[],baseRows:readonly RegisterPublicationRow[]):readonly RegisterPublicationRow[] {
-  if(sourceRows.some(row=>row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY))return sourceRows;
-  const carried=baseRows.find(row=>row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY);
-  if(carried===undefined)return sourceRows;
-  const policy=parseDebateShapePolicy(JSON.parse(carried.valueJsonText));
-  const published=withEndGamePolicy(policy);
-  return published===policy?sourceRows:[...sourceRows,debateShapePolicyRow(published,carried.sourceRef)];
+export function sourceRowsWithEndGameChoice(sourceRows:readonly RegisterPublicationRow[],baseRows:readonly RegisterPublicationRow[],choice:EndGameChoice|null):readonly RegisterPublicationRow[] {
+  if(choice===null)return sourceRows;
+  if(choice!=='on'&&choice!=='off')fail('end-game-choice');
+  const own=sourceRows.find(row=>row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY),row=own??baseRows.find(row=>row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY);
+  if(row===undefined)return choice==='off'?sourceRows:fail('end-game-needs-debate-shape');
+  const policy=parseDebateShapePolicy(JSON.parse(row.valueJsonText));
+  if(choice==='on'&&debateShapeInForce(policy)===null)fail('end-game-needs-debate-shape');
+  const chosen=endGamePolicyFor(policy,choice);
+  if(debateShapePolicyRow(chosen,row.sourceRef).valueJsonText===debateShapePolicyRow(policy,row.sourceRef).valueJsonText)return sourceRows;
+  return [...sourceRows.filter(other=>other!==own),debateShapePolicyRow(chosen,row.sourceRef)];
 }
-export function composePreviewSnapshotV2(input:Readonly<{sourceRows:readonly RegisterPublicationRow[];baseRows:readonly RegisterPublicationRow[];baseRegisterVersion:string;baseSnapshotSha256:string}>) {
-  const source=canonicalRows(sourceRowsWithEndGamePolicy(input.sourceRows,input.baseRows)),base=canonicalRows(input.baseRows);
+export function composePreviewSnapshotV2(input:Readonly<{sourceRows:readonly RegisterPublicationRow[];baseRows:readonly RegisterPublicationRow[];baseRegisterVersion:string;baseSnapshotSha256:string;endGame?:EndGameChoice|null}>) {
+  const source=canonicalRows(sourceRowsWithEndGameChoice(input.sourceRows,input.baseRows,input.endGame??null)),base=canonicalRows(input.baseRows);
   const baseRegisterVersion=parseRegisterVersionText(input.baseRegisterVersion);
   if(computeRegisterSnapshotSha256(base)!==input.baseSnapshotSha256)fail('base-snapshot');
   const sourceMap=new Map(source.map(row=>[row.rowKey,row])),baseMap=new Map(base.map(row=>[row.rowKey,row]));

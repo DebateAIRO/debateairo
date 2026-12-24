@@ -359,7 +359,9 @@ describe("the lists call refuses, or finds the check unavailable, on its own", (
     await closeRefusalScreen();
     expect(host!.querySelector(".a4ReadAskedTitle")).not.toBeNull();
     expect(north().getAttribute("aria-pressed")).toBe("true");
-    expect(startButton().disabled).toBe(true);
+    // Nothing is on its way any more: the bar offers to ask for the paths again, as the button under the questions does.
+    expect(startButton().textContent).toBe("Show me the paths");
+    expect(startButton().disabled).toBe(false);
     expect(showButton()).toBeDefined();
     await click(showButton()!);
     expect(server.lists).toHaveLength(2);
