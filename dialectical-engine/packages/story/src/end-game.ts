@@ -201,10 +201,11 @@ export type EndGameCall = Readonly<{
    */
   attackersFor: (writerRef: string, failedRefs: readonly string[]) => readonly EndGameAttacker[];
   /**
-   * Present once the repair of this answer is on record: a new first check could only change what the repair is asked and buy it a second
-   * time, so nobody is asked for one. `checkerRef`: the checker whose first reading is on record, which is read back; null: nobody's is.
+   * Asked once, when the answer is written, with the AI that really wrote it. Not null once the repair of this very answer is on record: a new
+   * first check could only change what the repair is asked and buy it a second time, so nobody is asked for one. `checkerRef`: the checker whose
+   * first reading is on record, which is read back; null: nobody's is. Any other answer is checked as if nothing were on record.
    */
-  checkOnRecord?: Readonly<{ checkerRef: string | null }>;
+  checkOnRecord?: (writerRef: string) => Readonly<{ checkerRef: string | null }> | null;
   /**
    * After a dig: whether an earlier copy got exactly this reading answered. The checker it is on record with then reads it back, the planned one
    * or a backup; a reading of other material is on record with nobody, so it is asked as if nothing were. Absent: nothing is looked up.
@@ -594,9 +595,9 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
 
   /** The first check: asked, or, once the repair is bought, only read back (`EndGameCall.checkOnRecord`). */
   const firstCheck = (): Promise<readonly EndGameFinding[] | null> => {
-    const { checkOnRecord } = call;
-    if (checkOnRecord === undefined || checkOnRecord.checkerRef === call.checker.providerRef) return check("CHECK", 1, first, checkOnRecord === undefined);
-    const backup = call.checkerBackups.candidates.find((member) => member.providerRef === checkOnRecord.checkerRef);
+    const held = call.checkOnRecord?.(first.maker.providerRef) ?? null;
+    if (held === null || held.checkerRef === call.checker.providerRef) return check("CHECK", 1, first, held === null);
+    const backup = call.checkerBackups.candidates.find((member) => member.providerRef === held.checkerRef);
     log("END_GAME_CHECK_NOT_ASKED", { step: "CHECK", readBack: backup !== undefined });
     if (backup === undefined) return Promise.resolve(null);
     checking = { maker: backup, backup: true };

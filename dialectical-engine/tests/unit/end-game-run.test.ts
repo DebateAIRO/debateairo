@@ -753,19 +753,19 @@ describe("a debate that goes on under another release, with an end game's calls 
     CHECK_AGAIN: ["POST_COMPOSE_R9:EVALUATOR:2", END_GAME_CHECK_CONTRACT_ID, { gaps: [] }] } as const;
   type Older = Readonly<Partial<Record<keyof typeof STEPS, string>>>;
   /** An answered, charged call as the ledger keeps it; its charge is named after its step. */
-  const onRecord = (step: keyof typeof STEPS, actorRef: string, notebookHash: string): RecordedAttempt => {
+  const onRecord = (step: keyof typeof STEPS, actorRef: string, notebookHash: string, contractHash = OLD_SEAL): RecordedAttempt => {
     const [callSiteKey, contractId, reply] = STEPS[step];
-    return { callSiteKey, actorRef, contractId, notebookHash, contractHash: OLD_SEAL, outcome: "OK", ledgerEntryRef: `ledger:${step}`, rawArtifactRef: `raw:${step}`,
+    return { callSiteKey, actorRef, contractId, notebookHash, contractHash, outcome: "OK", ledgerEntryRef: `ledger:${step}`, rawArtifactRef: `raw:${step}`,
       thinkingLevel: null, promptFingerprint: `older:${step}`, attemptId: `old:${step}`, charged: true, artifact: { rawText: JSON.stringify({ id: "x", model: "m",
         usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }, choices: [{ message: { content: JSON.stringify(reply) }, finish_reason: "stop" }] }),
       provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 } };
   };
   /** One copy of this release over what an older one got answered, composed as the runner composes it. */
-  async function runWith(options: Readonly<{ older: Older; now?: number; sameNotebook?: boolean; script?: Says; writer?: string }>) {
+  async function runWith(options: Readonly<{ older: Older; now?: number; sameNotebook?: boolean; seal?: string; script?: Says; writer?: string }>) {
     const team = gatewayOf(options.script ?? says());
     const base = copyOf().input;
     const own = endGameNotebookHash(RUN, (await endGameMaterialOf(base))!.material)!;
-    const attempts = (Object.entries(options.older) as [keyof typeof STEPS, string][]).map(([step, ref]) => onRecord(step, ref, options.sameNotebook === true ? own : "f".repeat(64)));
+    const attempts = (Object.entries(options.older) as [keyof typeof STEPS, string][]).map(([step, ref]) => onRecord(step, ref, options.sameNotebook === true ? own : "f".repeat(64), options.seal));
     const book = createReplayBook({ earlierNodes: [], calls: recordedCalls(attempts), credits: callCreditsOf(attempts) });
     const waived: string[] = [];
     const waiveCalls = async (_runId: string, ids: readonly string[]): Promise<void> => { waived.push(...ids); };
@@ -819,6 +819,33 @@ describe("a debate that goes on under another release, with an end game's calls 
     const whole = await runWith({ older: WHOLE, sameNotebook: true });
     expect([whole.bought, whole.waived]).toEqual([[], []]);
     expect(whole.served!.endGame.title).toBe(REPAIRED.title);
+  });
+
+  it.each([["another release's", OLD_SEAL], ["this release's own", engineContractHash()]] as const)(
+    "beside the same notebook, a repair of %s record is of another AI's answer: the one written now is first checked all the same, by a backup too", async (_whose, seal) => {
+      const askedToCheck = (bought: readonly string[]) => askedOf(bought, "POST_COMPOSE_R9:").map((at) => at.split(" ")[0]);
+      const older = { sameNotebook: true, seal, writer: FOURTH } as const;
+      // Nobody could check the older answer, so no first check is on record.
+      const unread = await runWith({ ...older, older: { WRITE: WRITER, REPAIR: WRITER } });
+      expect(askedToCheck(unread.bought)).toEqual(["POST_COMPOSE_R9:EVALUATOR:1"]);
+      expect([unread.served!.endGame.title, unread.served!.endGame.unchecked]).toEqual([ANSWER.title, undefined]);
+      const away = says((key) => (key === "POST_COMPOSE_R9:EVALUATOR:1" ? down() : undefined));
+      for (const steps of [{ WRITE: WRITER, REPAIR: WRITER }, { WRITE: WRITER, CHECK: CHECKER, REPAIR: WRITER }]) {
+        const { bought, served } = await runWith({ ...older, older: steps, script: away });
+        expect(askedToCheck(bought)).toEqual(["POST_COMPOSE_R9:EVALUATOR:1", "POST_COMPOSE_R9:EVALUATOR:1:BACKUP"]);
+        expect(served!.endGame.unchecked).toBeFalsy();
+      }
+    });
+
+  it("who pays for that first check: the person, once, as part of the one answer they get; every older call of the other release is the site's", async () => {
+    const { bought, waived } = await runWith({ older: { WRITE: WRITER, REPAIR: WRITER }, sameNotebook: true, writer: FOURTH });
+    expect(bought.map((at) => at.split(" ")[0])).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1", "ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2"]);
+    expect(waived).toEqual(callsOf({ WRITE: WRITER, REPAIR: WRITER }));
+  });
+
+  it("the answer whose own repair is on record gets no new first check: it could only buy that repair a second time", async () => {
+    const { bought, waived } = await runWith({ older: { WRITE: WRITER, REPAIR: WRITER }, sameNotebook: true });
+    expect([askedOf(bought, "POST_COMPOSE_R9:EVALUATOR:1"), askedOf(bought, "COMPOSER:"), waived]).toEqual([[], [], []]);
   });
 
   it.each([["another AI writes, the older writer is not asked", { writer: FOURTH }], ["the same AI writes, and nothing needs a repair", { writer: WRITER }]] as const)(

@@ -586,12 +586,15 @@ export function codeFindingsOf(draft: EndGameDraft, notebook: Notebook, sources:
   });
 }
 
-/** Once this turn's repair is on record: whose first check is too, the planned checker's before a backup's (`EndGameCall.checkOnRecord`). */
-function checkOnRecordOf({ turn, answeredBy }: EndGameSteered, planned: string): Pick<EndGameCall, "checkOnRecord"> {
+/**
+ * Whose first check is on record, once the repair of the answer `writerRef` wrote is too: the planned checker's before a backup's. Read when that
+ * answer is written (`EndGameCall.checkOnRecord`): a repair by another AI, or one that may not stand beside a writing asked anew, is of another answer.
+ */
+const checkOnRecordOf = ({ turn, answeredBy }: EndGameSteered, planned: string): NonNullable<EndGameCall["checkOnRecord"]> => (writerRef) => {
   const at = (step: EndGameStep, backup: boolean): readonly string[] => answeredBy((key) => key === endGameCallSiteKey(step, backup, turn));
-  if ([...at("REPAIR", false), ...at("REPAIR", true)].length === 0) return {};
-  return { checkOnRecord: Object.freeze({ checkerRef: at("CHECK", false).includes(planned) ? planned : at("CHECK", true)[0] ?? null }) };
-}
+  if (![...at("REPAIR", false), ...at("REPAIR", true)].includes(writerRef)) return null;
+  return Object.freeze({ checkerRef: at("CHECK", false).includes(planned) ? planned : at("CHECK", true)[0] ?? null });
+};
 
 /** What the checker and the attackers still object to, for a person: what was found and why, never the change it asked the writer for. */
 export const standingOf = (findings: readonly EndGameFinding[]): readonly EndGameStanding[] => findings.filter((finding) => finding.by !== "CODE")
@@ -663,7 +666,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
     contracts: endGameContractsOf({ afterDig: false }), keyOf: (step, backup) => endGameCallSiteKey(step, backup, turn),
     attackKeyOf: (n) => endGameAttackKey(n, turn), writer: maker(input.seats.writer.providerRef), checker: maker(input.seats.checker.providerRef),
     writerBackups: input.writerBackups ?? none, checkerBackups: input.checkerBackups ?? none, attackersFor: steered.attackersFor,
-    ...checkOnRecordOf(steered, input.seats.checker.providerRef), secondReading: !input.free, afterDig: false, material: built.material,
+    checkOnRecord: checkOnRecordOf(steered, input.seats.checker.providerRef), secondReading: !input.free, afterDig: false, material: built.material,
     codeGaps: (draft) => codeFindingsOf(draft, notebook, { textsOfRef, alwaysArgued }),
     fits: (draft) => endGamePlainFits(finish(draft, [], null).endGame), textOf: endGameText, send, guard: investigationReportGuard,
     languageCheck: replyLanguageCheckFor(question.line, question.language, END_GAME_PROSE), randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
