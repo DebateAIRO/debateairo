@@ -192,9 +192,10 @@ type ReadSince = Readonly<{ drawn: PublicDebate; debate: PublicDebate }>;
  * The public page: what it shows of the debate the server drew (`drawn`), and the one function that reads it again. The next page the
  * server draws stands over what was read here, but never brings back a debate that is gone: only a newer read of this function does.
  * `wordsLost` takes what the person had typed in the boxes a drawing took away. Once the debate is gone, nothing read of it here is kept.
+ * Null: nothing is typed on this page, so a new version is drawn at once, whatever is open or selected.
  * `kept`: whether `drawn` was on the screen before, as the page began (keptPage.ts); one whose debate is known to be gone starts as gone.
  */
-export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: readonly DigTypedWords[]) => void,
+export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: ((words: readonly DigTypedWords[]) => void) | null,
   client: Pick<ContractClient, "readPublicDebate"> = contractClient): Readonly<{ debate: PublicDebate; gone: DebateGone | null; kept: KeptAs; readAgain: ReadPageAgain }> {
   const [kept] = useState(() => keptAs(drawn));
   const [readSince, setReadSince] = useState<ReadSince | null>(null);
@@ -211,7 +212,7 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
     // On screen before this answers: what a refusal says is said on the page it speaks of.
     const show = (draw: () => void): void => {
       const lost = wordsLostTo(() => flushSync(draw));
-      if (lost.length > 0) flushSync(() => latest.current.wordsLost(lost));
+      if (lost.length > 0) flushSync(() => latest.current.wordsLost?.(lost));
     };
     const at = latest.current.drawn;
     const remove = (why: DebateGone): PageRedraw => {
@@ -254,7 +255,11 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
       return { kind: "DRAWN", openPlaces };
     };
     // A debate that comes back takes the place of a note: nothing on the page is being written in, and no line there would say that it waits.
-    return order.stand(turn, shown === null ? draw() : drawOrHold(draw, own));
+    if (shown === null || latest.current.wordsLost === null) {
+      letGo();
+      return order.stand(turn, draw());
+    }
+    return order.stand(turn, drawOrHold(draw, own));
   }, [client, drawOrHold, letGo, order]);
   return { debate, gone, kept, readAgain };
 }

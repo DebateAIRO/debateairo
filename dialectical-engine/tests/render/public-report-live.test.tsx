@@ -212,6 +212,34 @@ describe("the report under the one who reads it", () => {
     expect(cover()).toBe("The first, corrected.");
   });
 
+  const selects = (): Selection => {
+    const selection = document.getSelection()!;
+    act(() => selection.selectAllChildren(host.querySelector(".rp-covH")!));
+    return selection;
+  };
+
+  it("corrected by a review the page had missed: the new words are there at once, also under a selection", async () => {
+    await mount(reporting(ONE));
+    selects();
+    reads(reporting("The first, corrected."));
+    await news();
+    expect(cover()).toBe("The first, corrected.");
+    expect(document.body.textContent).not.toContain(ONE);
+    document.getSelection()!.removeAllRanges();
+  });
+
+  it("not corrected: a newer one leaves it, and what is selected in it, as they are", async () => {
+    await mount(reporting(ONE));
+    const selection = selects();
+    const words = host.querySelector(".rp-covH");
+    reads(reporting(ONE, TWO));
+    await news();
+    expect(host.querySelector("[data-public-report-earlier]")).not.toBeNull();
+    expect(host.querySelector(".rp-covH")).toBe(words);
+    expect(selection.toString()).toBe(ONE);
+    selection.removeAllRanges();
+  });
+
   it("taken off by a review: the newest one is there, and the page says so", async () => {
     await mount(reporting(ONE, TWO));
     reads(reporting(ONE));

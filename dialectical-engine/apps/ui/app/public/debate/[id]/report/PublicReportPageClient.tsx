@@ -11,8 +11,6 @@ import { usePublicPageLive } from "@/lib/v4/usePublicPageLive";
 import { PublicPageNote } from "../PublicPageNote";
 import { ReadBeforeSeen } from "../ReadBeforeSeen";
 
-/** Nothing is typed on this page. */
-const noWords = (): void => undefined;
 /** The page shows nothing of the reader's account. */
 const noSession = (): void => undefined;
 
@@ -25,7 +23,8 @@ const noSession = (): void => undefined;
 export function PublicReportPageClient({ debate: drawn, version, liveToken, signedIn, ...page }: Readonly<
   Omit<ComponentProps<typeof V4PublicReportPage>, "onPdfFailed"> & { liveToken: string | null; signedIn: boolean }
 >) {
-  const read = useReadPublicPageAgain(drawn, noWords);
+  // Nothing is typed here, so a new version never waits: words that a review took out of the report go at once, also from under a selection.
+  const read = useReadPublicPageAgain(drawn, null);
   const { debate, gone } = read;
   const { readAgain, first, tryAgain } = usePublicPageLive(read, liveToken, noSession);
   const before = useRef(gone);
