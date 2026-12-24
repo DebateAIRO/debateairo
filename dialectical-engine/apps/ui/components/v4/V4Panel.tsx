@@ -16,9 +16,9 @@ import { pauseOfDig } from "@/lib/v4/monthPause";
 import { draftTarget, isPointDigTarget, mainQuestionTarget, type PickRefusal } from "@/lib/v4/suggestions";
 import type { V4PointAngleChoice } from "@/lib/v4/usePointAngles";
 import { levelHref } from "@/lib/v4/storage";
-import { countTrust } from "@/lib/v4/trust";
+import { pointBasisKey, pointReasonsKey, SAME_COMPANY_MARK_KEY, whyOpenKey } from "@/lib/v4/oneCompany";
+import { countTrust, pointWasChecked } from "@/lib/v4/trust";
 import {
-  basisKey,
   DIG_MODES,
   TRUST_WORDS,
   type DigBriefChoice,
@@ -279,7 +279,8 @@ function basisLine(point: V4Point, catalog: MessageCatalog, locale: string): str
       // Questions 4 A and 5 B (owner, 5 Nov): the long form with the year, day first in English ("28 October 2026").
       : t(catalog, "v4.basis.AGREED_BUT_DATED", { date: formatDate(locale, point.asOf, { dateStyle: "long" }) });
   }
-  return t(catalog, basisKey(point.basis));
+  const key = pointBasisKey(point);
+  return key === null ? null : t(catalog, key);
 }
 
 /**
@@ -296,7 +297,7 @@ const SECOND_AI_CHECKED: ReadonlySet<TrustBasis> = new Set<TrustBasis>([
  * (each item with the id its code in the words links to, `scope`), the own-knowledge line (Plain) and what answered it (Expert, Didn't hold).
  * Null when nothing is.
  */
-function pointMore(props: Readonly<{ point: V4Point; word: TrustWord; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string;
+function pointMore(props: Readonly<{ point: V4Point; word: TrustWord | null; level: ReadingLevel; scope: string; catalog: MessageCatalog; locale: string;
   oneCompany?: boolean }>): ReactNode {
   const { point, word, level, catalog } = props;
   const basis = level === "plain" ? null : basisLine(point, catalog, props.locale);
@@ -305,16 +306,20 @@ function pointMore(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
   const ownKnowledge = level === "plain" && (point.sources ?? []).length === 0 && point.basis !== null && SECOND_AI_CHECKED.has(point.basis)
     ? basisLine(point, catalog, props.locale)
     : null;
+  // A point with the grey mark has no check line of its own to open: its own-knowledge line stands plain, not folded. A running debate's
+  // points do not say yet what they rest on (`sources` is absent), so nothing is said of it there.
+  const greyKnowledge = level === "plain" && point.sources !== undefined && point.sources.length === 0 && point.mark !== undefined;
+  const knowledgeWords = dotParts(t(catalog, point.sameCompany === true ? "v4.web.ownKnowledgeSameCompany" : "v4.web.ownKnowledge")).join(", ");
   const reasons = level === "expert" ? point.reasons.filter((reason) => reason.trim().length > 0) : [];
   const answeredBy = level === "expert" && word === "DIDNT_HOLD" && point.answeredBy !== null ? point.answeredBy : null;
-  if (basis === null && reasons.length === 0 && (point.sources ?? []).length === 0 && ownKnowledge === null && answeredBy === null) return null;
+  if (basis === null && reasons.length === 0 && (point.sources ?? []).length === 0 && ownKnowledge === null && !greyKnowledge && answeredBy === null) return null;
   return (
     <>
       {basis !== null ? <p className="sm t2 m4PanelBasis">{basis}</p> : null}
       {reasons.length > 0
         ? (
           <div className="stack g4 m4PanelReasons">
-            <span className="sm b m4PanelSmallHead">{t(catalog, "v4.panel.reasons")}</span>
+            <span className="sm b m4PanelSmallHead">{t(catalog, pointReasonsKey(point))}</span>
             <ul className="mp-pList sm t2" data-ai-generated="true">
               {reasons.map((reason, index) => <li key={index}>{reason}</li>)}
             </ul>
@@ -324,10 +329,11 @@ function pointMore(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
       {/* map-d4 A: the sources folded into one line under the point; open, each page in full. */}
       <V4SourcesFold sources={point.sources} catalog={catalog} locale={props.locale} anchorScope={props.scope} {...(props.oneCompany === true ? { oneCompany: true } : {})} />
       {ownKnowledge === null ? null : (
-        <PanelFold inline="sm" className="m4SourcesFold m4OwnKnowledge" headClassName="m4SourcesFoldLine" head={dotParts(t(catalog, "v4.web.ownKnowledge")).join(", ")}>
+        <PanelFold inline="sm" className="m4SourcesFold m4OwnKnowledge" headClassName="m4SourcesFoldLine" head={knowledgeWords}>
           <p className="t2 m4PanelBasis">{ownKnowledge}</p>
         </PanelFold>
       )}
+      {greyKnowledge ? <p className="sm t2 m4PanelBasis">{knowledgeWords}</p> : null}
       {answeredBy === null
         ? null
         : (
@@ -343,7 +349,8 @@ function pointMore(props: Readonly<{ point: V4Point; word: TrustWord; level: Rea
 /**
  * The points in the four trust words, as folded groups; only groups with points. map-f1: the first group that has points
  * is open at first, in the words' order (Sure, then Sure for the case named, then Still argued), so a debate with no
- * "Sure" (every Free one, older ones) never opens on folded headings only; "Didn't hold" always starts folded.
+ * "Sure" (every Free one, older ones) never opens on folded headings only; "Didn't hold" always starts folded. The points only an AI of
+ * the writer's own company checked, and agreed with, follow in a grey group of their own, open at first when no word's group is.
  * Exported for the public page (public-d1 A, owner review 3 Nov), which reads a path's findings the same way.
  */
 export function PointGroups(props: Readonly<{
@@ -354,10 +361,13 @@ export function PointGroups(props: Readonly<{
   oneCompany?: boolean;
 }>) {
   const headId = useId();
-  const groups = TRUST_WORDS.map((word) => ({ word, points: props.points.filter((point) => point.trust === word) }))
-    .filter((group) => group.points.length > 0);
+  const groups = [
+    ...TRUST_WORDS.map((word) => ({ key: word as string, word: word as TrustWord | null, says: `v4.trust.${word}`,
+      points: props.points.filter((point) => point.trust === word) })),
+    { key: "SAME_COMPANY", word: null, says: SAME_COMPANY_MARK_KEY as string, points: props.points.filter((point) => point.mark === "SAME_COMPANY_AGREED") }
+  ].filter((group) => group.points.length > 0);
   if (groups.length === 0) return null;
-  const opened = groups.find((group) => group.word !== "DIDNT_HOLD")?.word ?? null;
+  const opened = groups.find((group) => group.word !== "DIDNT_HOLD")?.key ?? null;
   return (
     <section className="mp-sec m4PanelGroups" aria-labelledby={headId}>
       {/* map-d4 A (the drawn option): the findings come first under one heading, "What we found". */}
@@ -367,12 +377,12 @@ export function PointGroups(props: Readonly<{
       <div>
         {groups.map((group) => (
           <PanelFold
-            key={group.word}
-            className={`m4PanelGroup m4PanelGroup${group.word}`}
-            defaultOpen={group.word === opened}
+            key={group.key}
+            className={`m4PanelGroup m4PanelGroup${group.key}`}
+            defaultOpen={group.key === opened}
             head={(
-              <TrustChip kind={TRUST_KIND[group.word]}>
-                {t(props.catalog, "v4.panel.group", { word: t(props.catalog, `v4.trust.${group.word}`), count: group.points.length })}
+              <TrustChip kind={group.word === null ? "check" : TRUST_KIND[group.word]}>
+                {t(props.catalog, "v4.panel.group", { word: t(props.catalog, group.says), count: group.points.length })}
               </TrustChip>
             )}
           >
@@ -387,7 +397,7 @@ export function PointGroups(props: Readonly<{
                   targets: pointSourceTargets(scope, point.sources),
                   more: pointMore({ point, word: group.word, level: props.level, scope, catalog: props.catalog, locale: props.locale,
                     ...(props.oneCompany === true ? { oneCompany: true } : {}) }),
-                  className: `m4PanelPoint m4PanelPoint${group.word}`,
+                  className: `m4PanelPoint m4PanelPoint${group.key}`,
                   textClassName: "m4PanelPointText"
                 };
               })}
@@ -472,7 +482,7 @@ function DigLinkRow(props: Readonly<{ dig: DigView; map: V4Map; onSelect: PanelP
         <span className="mp-pRowB">
           <TitleText className="b m4PanelRowTitle" title={digTitle(dig, props.catalog, 70, props.map)} catalog={props.catalog} />
           <span className={`state ${paused ? "wait" : working ? "run" : dig.state === "FAILED" ? "bad" : "done"} m4MapNote`}>
-            <i aria-hidden="true" /><span>{dotParts(digNote(dig, props.catalog, props.locale)).join(" ")}</span>
+            <i aria-hidden="true" /><span>{dotParts(digNote(dig, props.catalog, props.locale, props.map.oneCompany === true, props.map.answerOneCompany)).join(" ")}</span>
           </span>
         </span>
         <I.right />
@@ -895,11 +905,13 @@ function usePinRoom(block: RefObject<HTMLElement | null>, shown: boolean): void 
  * instead of the count over the points, as the answer card says it, so the screen says one word for the answer.
  */
 function PanelBar(props: Readonly<{ counts: TrustCounts; catalog: MessageCatalog; answerWord?: TrustWord | null; oneCompany?: boolean;
+  /** How many of the points carry the grey mark (the map's or the path's `sameCompanyAgreed`): named in the sentence. */
+  sameCompanyAgreed: number | undefined;
   /** The bar is the answer's and the answer is one company's (the map's `answerOneCompany`): V4TrustBar's own rule. */
   answerOneCompany?: boolean }>) {
   return (
     <div className="m4PanelBar">
-      <V4TrustBar counts={props.counts} catalog={props.catalog} size="large" showCounts answerWord={props.answerWord ?? null}
+      <V4TrustBar counts={props.counts} catalog={props.catalog} size="large" showCounts answerWord={props.answerWord ?? null} sameCompanyAgreed={props.sameCompanyAgreed}
         {...(props.oneCompany === true ? { oneCompany: true } : {})} {...(props.answerOneCompany === true ? { answerOneCompany: true } : {})} />
     </div>
   );
@@ -913,6 +925,7 @@ function TrustSection(props: Readonly<{
   counts: TrustCounts;
   points: readonly V4Point[];
   unchecked: number;
+  sameCompanyAgreed: number | undefined;
   panel: PanelProps;
   bar?: boolean;
   /** The question's own word for its answer, for the bar (PanelBar). */
@@ -924,10 +937,10 @@ function TrustSection(props: Readonly<{
   const unchecked = props.unchecked > 0
     ? <p className="sm mut m4PanelUnchecked">{tPlural(panel.catalog, "v4.panel.unchecked", props.unchecked, panel.locale)}</p>
     : null;
-  const found = props.points.some((point) => point.trust !== null && TRUST_WORDS.includes(point.trust));
+  const found = props.points.some(pointWasChecked);
   return (
     <>
-      {props.bar === false ? null : <PanelBar counts={props.counts} catalog={panel.catalog} answerWord={props.answerWord ?? null}
+      {props.bar === false ? null : <PanelBar counts={props.counts} catalog={panel.catalog} answerWord={props.answerWord ?? null} sameCompanyAgreed={props.sameCompanyAgreed}
         oneCompany={panel.map.oneCompany === true} answerOneCompany={props.answer === true && panel.map.answerOneCompany === true} />}
       {/* The design closes "What we found" with the unchecked line; with no findings it stands alone. */}
       {found
@@ -1031,14 +1044,14 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
         <Section title={t(catalog, "v4.panel.answerRoot")} className="m4PanelAnswer m4Hard">
           {firstAnswer}
           <PanelBar counts={map.counts} catalog={catalog} answerWord={map.mainTrust ?? null} oneCompany={map.oneCompany === true}
-            answerOneCompany={map.answerOneCompany === true} />
+            sameCompanyAgreed={map.sameCompanyAgreed} answerOneCompany={map.answerOneCompany === true} />
         </Section>
       )}
       {picksTarget !== null ? <SkipToDig targetId={digId} catalog={catalog} /> : null}
       <V4WebNoteLine note={map.webNote} catalog={catalog} />
       {/* The bar closes the answer's card when the panel shows the answer; with the answer above the map it leads the findings. */}
-      <TrustSection counts={map.counts} points={map.points} unchecked={map.unchecked} panel={panel} bar={panel.answerOnTop === true} answerWord={map.mainTrust ?? null}
-        answer />
+      <TrustSection counts={map.counts} points={map.points} unchecked={map.unchecked} sameCompanyAgreed={map.sameCompanyAgreed} panel={panel}
+        bar={panel.answerOnTop === true} answerWord={map.mainTrust ?? null} answer />
       {panel.readingLevel === "expert" && map.why.length > 0
         ? (
           <Section title={t(catalog, "v4.panel.why")}>
@@ -1199,7 +1212,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
     ? panel
     : { ...panel, onDig: (target: DigTarget, brief?: DigBriefChoice) => (target.kind === "path" ? deeper(target.path.id, brief) : panel.onDig(target, brief)) };
   // Design Document v2: the path's bar and its "How sure" line close the card of "The answer here so far".
-  const answerBar = found ? <PanelBar counts={path.counts} catalog={panel.catalog} oneCompany={path.oneCompany === true} /> : null;
+  const answerBar = found ? <PanelBar counts={path.counts} catalog={panel.catalog} oneCompany={path.oneCompany === true} sameCompanyAgreed={path.sameCompanyAgreed} /> : null;
   // A chosen path's AI calls, one folded line, once the debate is done (the count still grows while it runs).
   const calls = useRunCalls(branch === undefined ? null : panel.map.runId, !run);
   return (
@@ -1229,7 +1242,7 @@ function PathBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolve
       {run ? null : path.web !== undefined
         ? <V4SearchNote search={path.web.search} catalog={panel.catalog} />
         : <V4WebNoteLine note={panel.map.webNote} catalog={panel.catalog} />}
-      {found ? <TrustSection counts={path.counts} points={path.points} unchecked={path.unchecked} panel={panel} bar={false} /> : null}
+      {found ? <TrustSection counts={path.counts} points={path.points} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} panel={panel} bar={false} /> : null}
       {!run && path.web !== undefined && path.web.otherPages.length > 0
         ? (
           // map-d4 A: "Other pages found ▸", folded, after the findings (paid plans only: Free searches nothing).
@@ -1421,7 +1434,7 @@ function OpenPointBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Re
     ? panel.map.points.find((candidate) => `p:${candidate.id}` === question.id) ?? null
     : null;
   const points = point === null ? [] : [point];
-  const { counts, unchecked } = countTrust(points);
+  const counted = countTrust(points);
   // A dig of a point looks into one angle by default; the angles the AIs suggest for it are offered above its button, the first
   // ticked, and the button digs what is ticked (lib/v4/usePointAngles.ts). Without the page's angles: the point alone.
   const angles = panel.pointAngles?.of(question) ?? null;
@@ -1438,10 +1451,10 @@ function OpenPointBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Re
     <>
       <Section title={t(panel.catalog, "v4.panel.answerHere")} className="m4PanelAbout">
         <p className="b m4PanelText">{t(panel.catalog, dig === null ? "v4.panel.notYet" : "v4.panel.dugAlready")}</p>
-        <p className="m4PanelText">{t(panel.catalog, `v4.panel.whyOpen.${question.kind}`)}</p>
+        <p className="m4PanelText">{t(panel.catalog, whyOpenKey(question))}</p>
         {question.star ? <StarLine className="m4PanelText m4PanelStarLine" text={t(panel.catalog, "v4.panel.star")} /> : null}
       </Section>
-      {point !== null ? <TrustSection counts={counts} points={points} unchecked={unchecked} panel={panel} /> : null}
+      {point !== null ? <TrustSection {...counted} sameCompanyAgreed={counted.sameCompanyAgreed} points={points} panel={panel} /> : null}
       {dig === null
         ? (
           <>
@@ -1547,12 +1560,13 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
   // dig-d1 B / dig-f32: a dig at work (running, or rewriting its path) shows the running dig's own panel; a dig still
   // waiting keeps its line (dig-f28), and one held at the month wall its pause block.
   const running = pause === null && dig.state !== "WAITING" && digWorking(dig);
+  const oneCompany = panel.map.oneCompany === true;
   // What the dig gave back, when it kept its result: its word, what it settled and what is still open, first.
   const gave = running ? null : digViewResult(dig, panel.map, panel.digs);
   // A dig of a card writes no rewrite (so no "what the dig changed"): what moved in the answer because of it says why, from its version.
   const moved = gave === null || (dig.rewrite ?? null) !== null ? null : cardResultOfDig(dig, panel.map, panel.digs)?.moved ?? null;
   // dig-f32: a finished dig opens with the same result box as the path it rewrote (its mode word follows the box).
-  const boxed = gave !== null || digResultOf(dig, props.resolved.home.path) !== null;
+  const boxed = gave !== null || digResultOf(dig, props.resolved.home.path, oneCompany) !== null;
   // A finished dig's AI calls, all of them (its paths' and its own), one folded line.
   const digCalls = useRunCalls(dig.link.childRunId, dig.state === "DONE" && !running);
   const modeTag = dig.link.mode !== null && panel.showDigModes !== false
@@ -1562,7 +1576,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
     <>
       {boxed ? (
         <>
-          {gave === null ? <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} /> : <V4DigGaveBack view={gave} catalog={panel.catalog} />}
+          {gave === null ? <V4DigResult dig={dig} path={props.resolved.home.path} catalog={panel.catalog} oneCompany={oneCompany} /> : <V4DigGaveBack view={gave} catalog={panel.catalog} />}
           {/* Migration 0260: a rewrite served with no check, its checker never asked; our own words, so not marked as AI text. */}
           {finished?.not_checked === true ? <p className="sm t2 m4PanelHint" data-rewrite-not-checked="">{t(panel.catalog, "v4.answer.notChecked")}</p> : null}
           {moved === null ? null : (
@@ -1608,7 +1622,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
             <i aria-hidden="true" />
             <span>
               {rewrite !== undefined && dig.state === "DONE"
-                ? dotParts(digNote(dig, panel.catalog, panel.locale)).join(" ")
+                ? dotParts(digNote(dig, panel.catalog, panel.locale, oneCompany, panel.map.answerOneCompany)).join(" ")
                 : dig.state === "WAITING"
                   ? <WaitingLine key={dig.link.childRunId} startedAt={dig.link.startedAt} catalog={panel.catalog} />
                   : t(panel.catalog, `v4.panel.digState.${dig.state}`)}
@@ -1633,7 +1647,7 @@ function DigBody(props: Readonly<{ panel: PanelProps; resolved: Extract<Resolved
       {dig.state === "DONE" && dig.counts !== null
         ? (
           <div className="m4PanelBar">
-            <V4TrustBar counts={dig.counts} catalog={panel.catalog} size="large" showCounts {...(dig.oneCompany === true ? { oneCompany: true } : {})} />
+            <V4TrustBar counts={dig.counts} catalog={panel.catalog} size="large" showCounts sameCompanyAgreed={dig.sameCompanyAgreed} {...(dig.oneCompany === true ? { oneCompany: true } : {})} />
           </div>
         )
         : null}

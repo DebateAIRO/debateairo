@@ -1,4 +1,6 @@
-import { STORY_NOT_CHECKED_RESERVATION, type Answer, type AnswerDisclosure, type AnswerStory, type ConditionMark, type Edge, type MakerLineage } from "@debateai/contract";
+import {
+  checkedBySameCompany, STORY_NOT_CHECKED_RESERVATION, type Answer, type AnswerDisclosure, type AnswerStory, type ConditionMark, type Edge, type MakerLineage
+} from "@debateai/contract";
 import { formatDate, formatNumber, t, type MessageCatalog } from "../i18n/translate.js";
 import { contractNodesById, wayOfKnowingLabel } from "../v3/adapter.js";
 import { resolveFloor } from "../v3/floorAnswer.js";
@@ -484,15 +486,26 @@ function notesLine(node: Answer["nodes"][number], catalog: MessageCatalog): stri
   return words.length === 0 ? null : words.join(" ");
 }
 
-/** What the second model that checked the point made of it, then its own reasons. */
-function reviewWords(review: Answer["nodes"][number]["review"], catalog: MessageCatalog): string {
+/** What a check came to, in words: by a second AI, or by an AI of the writer's own company. */
+const CHECK_KEYS = Object.freeze({
+  agree: { second: "public.report.point.checkAgreed", sameCompany: "public.report.point.checkAgreedSameCompany" },
+  dispute: { second: "public.report.point.checkDisagreed", sameCompany: "public.report.point.checkDisagreedSameCompany" },
+  "cannot-assess": { second: "public.report.point.checkUnsure", sameCompany: "public.report.point.checkUnsureSameCompany" }
+});
+
+/** Whether the story was checked by an AI of the company whose AI wrote it, when both can be read. */
+function storyCheckedBySameCompany(story: Pick<AnswerStory, "storyteller" | "checker">): boolean {
+  return story.checker !== null && story.storyteller !== null && story.storyteller.maker === story.checker.maker;
+}
+
+/** What the model that checked the point made of it, then its own reasons: it is named as the writer's own company's when it is one. */
+function reviewWords(node: Pick<Answer["nodes"][number], "review" | "maker_lineage">, catalog: MessageCatalog): string {
+  const review = node.review;
   if (review === null) return t(catalog, "public.report.point.notChecked");
   const model = lineageWords(review.reviewer_lineage) ?? t(catalog, "public.report.point.checkModelNotRecorded");
-  const outcome = review.outcome === "agree"
-    ? t(catalog, "public.report.point.checkAgreed", { model })
-    : review.outcome === "dispute"
-      ? t(catalog, "public.report.point.checkDisagreed", { model })
-      : t(catalog, "public.report.point.checkUnsure", { model });
+  // This report is not told whether the debate was one company's, so only two companies it can read decide.
+  const key = CHECK_KEYS[review.outcome === "agree" || review.outcome === "dispute" ? review.outcome : "cannot-assess"];
+  const outcome = t(catalog, checkedBySameCompany(node, false) ? key.sameCompany : key.second, { model });
   return [outcome, ...review.reasons].join(" ");
 }
 
@@ -517,7 +530,7 @@ function appendixEntry(
       : t(publicCatalog, "public.report.point.strength", { base, final: percent(locale, node.final_strength.value) }),
     wayOfKnowing: t(publicCatalog, "public.report.point.known", { way: wayOfKnowingLabel(node.way_of_knowing, catalogs.composeCatalog) }),
     author: author === null ? t(publicCatalog, "public.report.point.authorNotRecorded") : t(publicCatalog, "public.report.point.author", { model: author }),
-    review: reviewWords(node.review, publicCatalog),
+    review: reviewWords(node, publicCatalog),
     setAsideLine: setAside === null ? null : setAsideWords(setAside, publicCatalog),
     notesLine: notesLine(node, publicCatalog)
   };
@@ -652,7 +665,8 @@ export function buildReportModel(
     },
     storyTitle: t(publicCatalog, "public.report.title.story"),
     // A story served not checked never claims a second AI checked it: its intro says it could not, and no reservation line repeats it.
-    storyIntro: notChecked ? t(publicCatalog, "public.report.storyIntroNotChecked") : t(publicCatalog, "public.report.storyIntro"),
+    storyIntro: notChecked ? t(publicCatalog, "public.report.storyIntroNotChecked")
+      : t(publicCatalog, storyCheckedBySameCompany(story) ? "public.report.storyIntroSameCompany" : "public.report.storyIntro"),
     sections: body.long.sections.map((section) => ({
       title: section.title,
       paragraphs: section.paragraphs.map((item) => paragraph(item.text, item.node_refs, numbers))

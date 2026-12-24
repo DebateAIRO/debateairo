@@ -114,8 +114,8 @@ const answers = (byCard: Readonly<Record<string, unknown>>): void => {
   lane.submit = vi.fn(async (...args: unknown[]) => byCard[(args[3] as { places: string[] }).places[0]!] ?? started(n += 1));
 };
 const SEVERAL_HELD = {
-  en: "If you dig now, AIs from one company will write these digs, and no AI from another company will check them.",
-  ro: "Dacă aprofundați acum, modele de IA de la o singură companie vor scrie aceste aprofundări și niciun model de IA de la altă companie nu le va verifica."
+  en: "If you dig now, AIs from one company will write these digs, and an AI from the same company will check them, unless one from another company can be reached again.",
+  ro: "Dacă aprofundați acum, modele de IA de la o singură companie vor scrie aceste aprofundări și un model de IA al aceleiași companii le va verifica, dacă între timp nu poate fi contactat din nou unul de la altă companie."
 } as const;
 const DIGGING = { kind: "REFUSED", message: V4["v4.public.refusal.cardDigging"], pageChanged: { cause: null }, cardTaken: "DIGGING" };
 const DUG = { kind: "REFUSED", message: V4["v4.public.refusal.cardDug"], pageChanged: { cause: null }, cardTaken: "DUG" };
