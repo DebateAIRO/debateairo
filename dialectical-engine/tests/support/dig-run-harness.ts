@@ -18,7 +18,7 @@ import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { scriptedShapeAnswers } from "./debate-shape-harness.js";
 import { laterStepContent } from "./gate-later-steps.js";
 import { PATHS_SETTINGS, materialOf, pathsShapeOf, pathsWebSettings, plannedSearchFor, readEveryPage, storedPathsOf } from "./paths-run-harness.js";
-import { FIVE_MAKER_REFS, OWNER_CALL_CONCURRENCY, type previewDebateHarness } from "./preview-debate-harness.js";
+import { FIVE_MAKER_REFS, OWNER_CALL_CONCURRENCY, type PreviewRunnerMoney, type previewDebateHarness } from "./preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "./preview-gate-stubs.js";
 import type { StoryEncryptedOwner } from "./storyEncryptedOwner.js";
 
@@ -73,6 +73,8 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
     pageText?: (text: string) => string;
     /** Each call as the harness's seam changes it, or refuses it, as a copy that is lost there. */
     reword?: (request: ProviderCallRequest) => ProviderCallRequest;
+    /** A hosted runner's money, the dig's own steps' seam with it (absent: nothing is charged). */
+    money?: PreviewRunnerMoney;
     /** What the tree's updates log. */
     treeLog?: (event: string, detail: Record<string, unknown>) => void }>) {
     const source = options.dig === undefined && options.card === undefined ? "MENU" : "DIG_PICKS";
@@ -118,7 +120,7 @@ export function digRunHarness(ports: Readonly<{ harness: ReturnType<typeof previ
     const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY,
       debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() },
       ...(webSearch === undefined ? {} : { webSearch }), pathRewrite: true,
-      ...(options.reword === undefined ? {} : { reword: options.reword }), ...(options.treeLog === undefined ? {} : { treeLog: options.treeLog }) });
+      ...(options.money === undefined ? {} : { money: options.money }), ...(options.reword === undefined ? {} : { reword: options.reword }), ...(options.treeLog === undefined ? {} : { treeLog: options.treeLog }) });
     const result = await harness.completedRun(composed, debate, gates);
     return { debate, gates, result, calls: await harness.modelCalls(debate.runId), queries: web?.queries ?? [], searchModes };
   }

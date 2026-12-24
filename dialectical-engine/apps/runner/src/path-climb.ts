@@ -62,7 +62,8 @@ import type { DebateWebPacks } from "./web-packs.js";
  * each try is a fresh call allowance under its own subject (`trySubjectOf`) that replays every call an earlier try got
  * answered, free: a written draft is checked again by another AI, never written again. A call bought again is charged to the
  * dig, as every call of its last step is, on the same never-walled seams (the owner's rule: the person pays for the AIs that
- * worked on their dig; what was paid and answered is never bought twice). Only after `DIG_RESULT_RETRY.giveUpMs` since the
+ * worked on their dig; what was paid and answered is never bought twice); the main answer's version is charged once
+ * (`waiveAnswerCalls`). Only after `DIG_RESULT_RETRY.giveUpMs` since the
  * level's turn was taken is the failure stored as final, logged `DIG_RESULT_NEEDS_A_PERSON`. A failure no later try can get
  * past (the material too large, the stored input holding no path) is final at once and logged the same way; a money stop is
  * the person's own wall and final at once, as before.
@@ -197,6 +198,11 @@ export type TreeUpdatePorts = Readonly<{
    * pays each call once. Absent: such a call is bought again as before.
    */
   waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>;
+  /**
+   * The same for the main answer's version alone (stage 1's repairs, Task 15): on a person's own digs and on public ones, whose levels'
+   * calls bought again stay charged to the dig as said above. Absent: `waiveCalls`.
+   */
+  waiveAnswerCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>;
   /**
    * The earliest moment a step's give-up clock may count from (ms), or null: a private copy's page put back after a review, so the time the
    * review took never makes a step fail for good at its first failure after it. Absent: the clock counts from the turn or its cause.
@@ -1085,7 +1091,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     if (writer === null || checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);
     const { subject, book } = await tryOf(ports, runId, mainAnswerSubjectOf(updateId), update.lease, before);
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
-      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
+      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveAnswerCalls ?? ports.waiveCalls);
       return update.lease(() => gateway.call(request));
     };
     // The added path as the material holds it now (its answer so far), measured against the card's words for the result word.

@@ -12,26 +12,33 @@
 // claim), lapses the claim and lets a second copy finish it. CI runs this file on every change
 // (tests/ci-integration-auth.txt); it needs nothing outside the repository.
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
-import { PostgresPathResultsRepository, createPool, migrate, type Pool } from "@debateai/db";
+import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
+import { PostgresPathResultsRepository, createPool, migrate, type PathResultsStore, type Pool } from "@debateai/db";
 import type { CallConcurrencyPolicy } from "@debateai/register";
 import { TypedDomainError } from "@debateai/kernel";
-import type { ProviderCallRequest } from "@debateai/providers";
+import type { ProviderCallRequest, ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { advanceTree } from "../../apps/runner/src/path-climb.js";
+import { pathOutcomeSubjectOf } from "../../apps/runner/src/path-outcomes.js";
+import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
+import { readReplayBook } from "../../apps/runner/src/run-replay.js";
 import { digRunHarness } from "../support/dig-run-harness.js";
 import {
   OWNER_CALL_CONCURRENCY,
   PANEL_REFS,
   QWEN,
   RUN_RESILIENCE,
+  TARGETS,
+  olderReleaseWording,
   previewDebateHarness,
-  type AdmittedRun
+  type AdmittedRun,
+  type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
 import { scriptedAnswers } from "../support/scripted-answers.js";
 import { scriptedShapeAnswers, shapeForTest } from "../support/debate-shape-harness.js";
 import { copyDatabase, dropDatabase } from "../support/saved-debate.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
-import { materialOf } from "../support/paths-run-harness.js";
+import { admittedPathsRun, composedPathsRunner, materialOf, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { MapChoiceRepository, mapPromptContractHash } from "@debateai/map";
 import type { DebateShapeCeilingInput } from "@debateai/register";
@@ -351,6 +358,106 @@ it("a member busy on the second copy changes the rest of the debate: what was re
 // A dig's version of the whole answer (the end game, stage 1, Task 11) is written once the dig's own run is settled, so a copy that dies there
 // is resumed by the tree's sweep and not by a new claim. Each copy below is a runner composed anew over the same record; a dead one can make no
 // further call, whatever it asks.
+/* ----- what is asked anew is charged once (repairs of stage 1, Task 15) */
+
+const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
+/** Every call charged through the run's guard, as a hosted runner's. */
+const chargedMoney = (pool: Pool): PreviewRunnerMoney => {
+  const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(pool), policy: { perRunCeilingMicros: 1_000_000_000,
+    dailyCeilingMicros: Number.MAX_SAFE_INTEGER, serveReserveBasisPoints: 8_000, serveOverrunBasisPoints: 0 }, inFlight: createRunInFlight() });
+  const admitAll: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, recordCall: () => undefined, assertUsageReported: () => undefined };
+  return { buildCostEnvelopeSeam: () => (runId, phase, sharedWall) => guard.providerSeam({ runId, price: PRICE, requireReportedUsage: true, phase, sharedWall }),
+    buildStoryCostEnvelopeSeam: () => () => admitAll, providerPrices: new Map(TARGETS.map((target) => [target.providerRef, PRICE])) };
+};
+/** The run's charged tries, in order, each with who pays it now. */
+const chargesOf = async (pool: Pool, runId: string) => (await pool.query<{ key: string; payer: "person" | "site" }>(
+  `SELECT entry.call_site_key AS key, CASE WHEN EXISTS (SELECT 1 FROM ledger.model_spend_call_waiver AS waiver WHERE waiver.attempt_id = spend.attempt_id)
+          THEN 'site' ELSE 'person' END AS payer
+     FROM ledger.model_spend AS spend JOIN ledger.ledger_entry AS entry ON entry.run_id = spend.run_id AND entry.attempt_id = spend.attempt_id
+    WHERE spend.run_id=$1 AND spend.charge_micros > 0 AND entry.action_kind='MODEL_CALL' ORDER BY entry.sequence`, [runId])).rows;
+
+it("one point's saved reply cannot be read when the debate goes on: the point is argued anew, and the person pays for one point, one check and its grades once", async () => {
+  const pool = database.pool;
+  const harness = previewDebateHarness({ pool: () => pool, stubClosers });
+  const debate = await harness.admittedRun("one point argued anew", { panelRefs: PANEL_REFS, depth: 1 });
+  const scripted = scriptedAnswers(debate.question);
+  let goesOn = false;
+  const gates = await harness.startGates({}, undefined, (request, chat) => {
+    const answer = scripted(request, chat);
+    // Argued anew, the point says something else.
+    return !goesOn || request.kind !== "JUDGE" || answer === null || !("content" in answer) || typeof answer.content !== "string" ? answer
+      : { content: JSON.stringify({ ...JSON.parse(answer.content) as object, statement: "The point, argued anew.", restatement_text: "It is argued anew." }) };
+  });
+  const money = chargedMoney(pool);
+  const lost = await harness.previewRunner(gates, "resend", { money, reword: (request) => {
+    if (request.callSiteKey.startsWith("COMPOSER:")) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test: this copy is gone");
+    return request;
+  } });
+  await expect(lost.runner.executeWorkItem(debate.workItemId)).rejects.toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+  const arguedOnce = await chargesOf(pool, debate.runId);
+  expect(arguedOnce.every((charge) => charge.payer === "person")).toBe(true);
+  // One reply to a root's point: its saved text is gone.
+  const point = (await pool.query<{ key: string; node: string; artifact: string }>(
+    `SELECT entry.call_site_key AS key, node.node_id::text AS node, entry.raw_artifact_ref::text AS artifact FROM core.node AS node
+       JOIN ledger.ledger_entry AS entry ON entry.run_id = node.run_id AND entry.raw_artifact_ref::text = node.provenance_ref::text
+      WHERE node.run_id=$1 AND entry.call_site_key ~ '^JUDGE:(critic|defender):' ORDER BY entry.sequence DESC LIMIT 1`, [debate.runId])).rows[0]!;
+  await pool.query(`BEGIN; SET LOCAL session_replication_role = replica;
+    UPDATE ledger.raw_artifact SET raw_text = 'gone' WHERE raw_artifact_id = '${point.artifact}'; COMMIT`);
+
+  goesOn = true;
+  await pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`, [debate.workItemId]);
+  await harness.completedRun(await harness.previewRunner(gates, "resend", { money }), debate, gates);
+
+  const place = point.key.replace(/:seat:(?:main|runnerUp)$/u, "");
+  const charges = await chargesOf(pool, debate.runId);
+  const oldChecks = arguedOnce.map((charge) => charge.key).filter((key) => key === point.key || key === `JUDGE:review:${point.node}` || key.startsWith(`PANEL:${place}:`));
+  expect(oldChecks.length).toBeGreaterThan(2);
+  expect(charges.filter((charge) => charge.payer === "site").map((charge) => charge.key).sort()).toEqual([...oldChecks].sort());
+  // What the person pays for the arguing is what a debate that never stopped costs: as many calls, and each point checked once.
+  const arguing = (all: typeof charges) => all.filter((charge) => charge.payer === "person" && /^(?:JUDGE|PANEL)/u.test(charge.key)).map((charge) => charge.key);
+  expect(arguing(charges)).toHaveLength(arguing(arguedOnce).length);
+  const reviews = arguing(charges).filter((key) => key.startsWith("JUDGE:review:"));
+  expect(new Set(reviews).size).toBe(reviews.length);
+  expect(reviews).not.toContain(`JUDGE:review:${point.node}`);
+}, 1_200_000);
+
+it("three copies over two uploads: of one call bought three times, the first two are the site's", async () => {
+  // A pool of its own: a pool takes one content cipher.
+  const pool = createPool(database.connectionString);
+  const owner = await provisionStoryEncryptedOwner(pool);
+  try {
+    const harness = previewDebateHarness({ pool: () => pool, stubClosers });
+    const options: PathsDebateOptions = { label: "three copies", owner, paths: 1, money: chargedMoney(pool) };
+    const { debate } = await admittedPathsRun(harness, pool, options);
+    const [WRITER, CHECKER] = ["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1"];
+    const pathCharges = async () => (await chargesOf(pool, debate.runId)).filter((charge) => charge.key.startsWith("PATH_OUTCOME:")).map((charge) => `${charge.key} ${charge.payer}`);
+    /** Each copy is lost as it stores the path's answer. */
+    const losing = new (class extends PostgresPathResultsRepository {
+      override async recordPathOutcome(): ReturnType<PathResultsStore["recordPathOutcome"]> {
+        throw new TypedDomainError("RUNNER_CLAIM_LOST", "test: this copy is gone");
+      }
+    })(pool);
+    const lapse = () => pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`, [debate.workItemId]);
+    const releases = ["the release before last", "the release before"].map((seal) => (request: ProviderCallRequest): ProviderCallRequest => ({ ...olderReleaseWording(request),
+      contractHash: seal, packet: { ...request.packet, messages: request.packet.messages.map((message, at) => at === 0 ? { ...message, content: `${seal}\n${message.content}` } : message) } }));
+    for (const reword of releases) {
+      const copy = await composedPathsRunner(harness, debate, { ...options, pathResults: losing, reword });
+      await expect(copy.composed.runner.executeWorkItem(debate.workItemId)).rejects.toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+      await lapse();
+    }
+    const twice = [`${WRITER} site`, `${CHECKER} site`, `${WRITER} person`, `${CHECKER} person`];
+    expect(await pathCharges()).toEqual(twice);
+    // What the first copy paid was given back: only the second's two are open for the third.
+    expect((await readReplayBook(pool, debate.runId, pathOutcomeSubjectOf("b1"))).redoCredits).toBe(2);
+    const last = await composedPathsRunner(harness, debate, options);
+    await harness.completedRun(last.composed, debate, last.gates);
+    expect(await pathCharges()).toEqual([`${WRITER} site`, `${CHECKER} site`, ...twice]);
+  } finally {
+    await releaseStoryEncryptedOwner(owner);
+    await pool.end();
+  }
+}, 1_800_000);
+
 it("a dig's version of the answer: a copy dies after its writing, the next after its repair, a third stores it: every answered call is read back, none is bought twice", async () => {
   const owner = await provisionStoryEncryptedOwner(database.pool);
   try {
