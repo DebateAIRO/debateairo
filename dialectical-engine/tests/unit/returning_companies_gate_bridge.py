@@ -7,7 +7,8 @@ and the `/state` answer (with the gate's own one-second reuse of a read) are the
   state   {}                          the gate's /state answer
   begin   {"id": s, "model": m}       a call, up to the moment it is on its way to the vendor
   finish  {"id": s, "answer": a}      that call's end: "unreached", "busy", "server_error" or "ok"
-  truth   {}                          what the gate's `status` says now: state, reason, unsent_streak, today_booked_max, today_unbilled_releases
+  truth   {}                          what the gate's `status` says now: state, reason, unsent_streak, today_booked_max, today_unbilled_releases,
+                                      today_booked_max_usd, remaining_today_usd
 """
 import json
 import sys
@@ -87,7 +88,8 @@ def main():
             result = calls.pop(order['id']).finish(order['answer'])
         elif order['op'] == 'truth':
             status = gate.status()
-            result = [status['state'], status['reason'], status['unsent_streak'], status['today_booked_max'], status['today_unbilled_releases']]
+            result = [status['state'], status['reason'], status['unsent_streak'], status['today_booked_max'], status['today_unbilled_releases'],
+                      status['today_booked_max_usd'], status['remaining_today_usd']]
         print('> ' + json.dumps(result), flush=True)
     if gate is not None:
         gate.close()

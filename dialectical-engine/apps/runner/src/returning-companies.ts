@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseCostEnvelopeBasis, receiptIsOneCompany } from "@debateai/budget";
 import { ProviderProbeRepository, privateContentStays, type DiscoveredPanelMember, type Pool } from "@debateai/db";
 import {
-  PREVIEW_GLM_DEADLINE_MS, PROVIDER_PROBE_UNBILLED_REFUSAL, createPreviewGateStateRpcPort, observeProviderTarget, previewGateSocket, previewProbeControls, sameModelAsPinned,
+  PREVIEW_GLM_DEADLINE_MS, createPreviewGateStateRpcPort, observeProviderTarget, previewGateSocket, previewProbeControls, sameModelAsPinned,
   type PreviewGateName, type PreviewGateSettings, type PreviewGateState, type PreviewGateStateCount, type ProviderDiscoveryTarget,
   type ProviderProbeObservation
 } from "@debateai/providers";
@@ -43,25 +43,18 @@ export const RETURNING_COMPANY_LOOK_EVERY_MS = 5 * 60_000;
 export const RETURNING_COMPANY_RECORD_FRESH_MS = 5 * 60_000;
 
 /**
- * No probe goes through a gate one of whose own counts stands at this figure or above. Five in a row of the first three halt the gate, and
- * three in a day of the fourth, so the looks of a runner that stays alive bring none of them past two; for one that ends under its
- * probes there is `PROBES_FROM_UPTIME_MS`. The owner gets an email when `today_unbilled_releases` reaches a hundred, so the looks stop at
- * half of it.
+ * No probe goes through a gate one of whose own counts stands at this figure or above. At four in a row of the first the gate takes no call
+ * of anybody, five in a row of any of the first three halt it, and three in a day of the fourth. So the looks of a runner that stays alive
+ * bring none of them past two, and are made again once the count fell; for a runner that ends under its probes there is
+ * `PROBES_FROM_UPTIME_MS`.
  *
- * `today_booked_max` is not among them. It counts the calls that were sent and not answered, never halts a gate and never falls during
- * the day, and one gate serves several companies: held to it, one company's single timeout would hide all of them until the next day.
- * What it costs is held for each AI instead (`UNANSWERED_PROBES_THEN_HOURLY`).
+ * The day's counts of calls sent and not answered and of unbilled refusals are not among them: they halt no gate and never fall during the
+ * day, and one gate serves several companies, so held to them one company's bad hour would hide all of them until the next day. A look
+ * that is not answered is charged to the gate's day at the call's whole reservation, which the gate alone sets, never to the debate.
  */
 export const PROBE_NOT_FROM = Object.freeze({
-  unsent_streak: 2, undelivered_streak: 2, vendor_cost_unreported_streak: 2, today_refused_or_lost: 2, today_unbilled_releases: 50
+  unsent_streak: 2, undelivered_streak: 2, vendor_cost_unreported_streak: 2, today_refused_or_lost: 2
 } satisfies Partial<Record<PreviewGateStateCount, number>>);
-/**
- * A probe that is sent and not answered is charged to its gate's day at the most it could have cost, and the owner gets an email for it.
- * So an AI that left this many of the looks' probes in a row that way (the first half hour of looks) is asked once an hour, not at every
- * look, until it answers anybody.
- */
-const UNANSWERED_PROBES_THEN_HOURLY = 6;
-const UNANSWERED_PROBE_WAIT_MS = 60 * 60_000;
 /** A gate answers its state from a read at most a second old: the next probe, and the naming of an AI that answered, wait this long. */
 const PROBE_PAUSE_MS = 1_500;
 /**
@@ -179,21 +172,6 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
   const answeredLeftAt = new Map<string, number>();
   const answeredAt = (model: string, leftAt: number): void => { answeredLeftAt.set(model, Math.max(leftAt, answeredLeftAt.get(model) ?? leftAt)); };
   const seenAtOf = (model: string): number => answeredLeftAt.get(model) ?? Number.NEGATIVE_INFINITY;
-  /** By model, the looks' own probes in a row that were sent and not answered, and when the last of them left. */
-  const unanswered = new Map<string, Readonly<{ inARow: number; leftAt: number }>>();
-  const waitsLonger = (model: string): boolean => {
-    const last = unanswered.get(model);
-    return last !== undefined && last.inARow >= UNANSWERED_PROBES_THEN_HOURLY && seenAtOf(model) <= last.leftAt
-      && now() - last.leftAt < UNANSWERED_PROBE_WAIT_MS;
-  };
-  const noteProbe = (model: string, probe: ProviderProbeObservation): void => {
-    // Refused without a charge: never sent, or the AI is only busy. The gate's own counts answer for that one.
-    if (probe.failureCode === PROVIDER_PROBE_UNBILLED_REFUSAL) return;
-    const last = unanswered.get(model);
-    const leftAt = probe.probedAt.getTime();
-    if (probe.state === "HEALTHY") unanswered.delete(model);
-    else unanswered.set(model, { inARow: last === undefined || seenAtOf(model) > last.leftAt ? 1 : last.inARow + 1, leftAt });
-  };
   /** The last probe's turn at each gate, its pause included. */
   const turns = new Map<string, Promise<unknown>>();
   /** One probe at a time through a gate, whoever looks, so that each reads what the one before it did to the gate's counts. */
@@ -208,7 +186,7 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
     const target = input.targets.find((candidate) => candidate.providerRef === ai.providerRef)!;
     const subject = input.subjects.subjectOf(ai.providerRef);
     const { gate } = subject;
-    if (gate === null || waitsLonger(ai.model)) return [];
+    if (gate === null) return [];
     lane ??= input.scheduler.openLane("returning-companies", { perDebate: CALL_CONCURRENCY_LIMITS.perDebateMax, perModelPerDebate: 1 });
     const probes = lane;
     const observed = await inTurn(gate, () => probes.run({ ...subject, priority: "OTHER" }, async () => {
@@ -216,7 +194,6 @@ export function createReturningCompanies<T extends LookTarget>(input: Readonly<{
       return state === null || !takesProbe(gate, state) || input.mayAsk?.() === false ? null : input.observe(target);
     }));
     if (observed === null) return [];
-    noteProbe(ai.model, observed);
     const rows = ai.targets.map((ref) => Object.freeze({ ...observed, probeEvidenceRef: randomUUID(), providerRef: ref.providerRef, maker: ref.maker }));
     for (const row of rows) await input.probes.record(row);
     return rows;
