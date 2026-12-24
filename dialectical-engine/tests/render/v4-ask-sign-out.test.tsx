@@ -209,14 +209,14 @@ describe("the question stays its person's own: neither a reload nor Back and For
   const FROM_HOME = `/debates?topic=${encodeURIComponent(Q)}`;
   let writes = 0;
   /** As the router's own part of the page: it writes the entry in the same change that shows the page, and keeps nothing the page had there. */
-  function RouterWrites({ entry, address }: Readonly<{ entry: number; address: string | null }>) {
+  function RouterWrites({ entry, address, how }: Readonly<{ entry: number; address: string | null; how: "replaceState" | "pushState" }>) {
     useInsertionEffect(() => {
-      if (address !== null) History.prototype.replaceState.call(window.history, { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ["", {}] }, "", address);
+      if (address !== null) History.prototype[how].call(window.history, { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ["", {}] }, "", address);
     }, [entry]);
     return null;
   }
   /** The site with `page` on screen; `written`: the page came from the server, asked for at that address, so the router writes the entry. */
-  const shows = async (page: "home" | { asked: string }, written: string | null = null): Promise<void> => {
+  const shows = async (page: "home" | { asked: string }, written: string | null = null, how: "replaceState" | "pushState" = "replaceState"): Promise<void> => {
     if (root === null) {
       host = document.createElement("div");
       document.body.append(host);
@@ -224,7 +224,7 @@ describe("the question stays its person's own: neither a reload nor Back and For
     }
     router.pathname = page === "home" ? "/" : "/debates";
     if (written !== null) writes += 1;
-    await act(async () => root!.render(<><RouterWrites entry={writes} address={written} />{page === "home" ? <h1>Home</h1> : askPage(page.asked)}<V4AskPlaceNoted /></>));
+    await act(async () => root!.render(<><RouterWrites entry={writes} address={written} how={how} />{page === "home" ? <h1>Home</h1> : askPage(page.asked)}<V4AskPlaceNoted /></>));
     await settle();
   };
   const moves = async (by: number): Promise<void> => {
@@ -332,9 +332,9 @@ describe("the question stays its person's own: neither a reload nor Back and For
     await shows({ asked: "" }, "/debates");
     await next();
     await moves(-1);
-    window.history.pushState({ __NA: true }, "", "/debates?level=plain");
-    await shows({ asked: "" }, "/debates?level=plain");
+    await shows({ asked: "" }, "/debates?level=plain", "pushState");
     expect(window.location.search).toBe("?level=plain");
+    expect(window.history.state).not.toHaveProperty("v4ask");
   });
 
   it("another person signs in before Forward: the place is put back and shows them nothing of it", async () => {
