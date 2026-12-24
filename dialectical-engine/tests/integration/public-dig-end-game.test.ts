@@ -1279,6 +1279,24 @@ describe("the author's own page once it holds a private dig of theirs", () => {
     expect([changeable(still), still.holds_private_dig]).toEqual([before, true]);
     expect([follows.end_game?.title, follows.holds_private_dig]).toEqual(["The visitor's loaf", undefined]);
   }, 300_000);
+
+  // The database gives nobody the text of a version older than the debate's last review step (0150's public_review_row_closed), its author neither.
+  it("the team holds the public page: the version its review closed is not on the author's page either, also once the public page is back; the one before it stands, and the page then says again that it holds a private dig", async () => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "Mine, in public" }), {}, debate.author);
+    const own = await createEncryptedStoryRun(database.pool, debate.author, "Does malt keep it soft?", undefined, { digRun: true, planTier: "premium" });
+    expect((await new PostgresInvestigationRepository(api).join({ ownerRef: debate.author.ownerRef, parentRunId: debate.root, childRunId: own, places: [`path:${debate.position}`], mode: "quick" })).outcome).toBe("JOINED");
+    await persistTerminalRun({ pool: database.pool, runId: own, fixtureKey: randomUUID(), factBundle: FACTS });
+    const stands = async () => { const answer = await ownPage(debate); return [answer.end_game?.title, answer.main_answer?.history.length, answer.holds_private_dig]; };
+    expect(await stands()).toEqual(["Mine, in public", 1, true]);
+    await act(debate, "HIDE");
+    // Not public while it is held: the answer names no private dig, and a dig from there is a private debate's.
+    expect(await stands()).toEqual([undefined, undefined, undefined]);
+    expect([await holds(debate), await asOwner(debate.author, () => new PostgresPublicTreeRepository(request).readTreeOfRun(debate.root))]).toEqual([true, null]);
+    await act(debate, "REPUBLISH");
+    expect((await page(debate)).end_game).toMatchObject({ title: "Mine, in public" });
+    expect(await stands()).toEqual([undefined, undefined, true]);
+  }, 60_000);
 });
 
 /* ----------------------------------------------------------------- a version the page's check did not let through, on the author's own page */
