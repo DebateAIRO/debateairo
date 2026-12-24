@@ -45,9 +45,9 @@ export function attackerSeats(backups: StoryCheckerBackups, writerRef: string, c
 }
 
 /**
- * One company (owner ruling 2026-12-21): the attackers are that company's own AIs, its other models first, in the candidates' order, then
- * the writer's own; each model at most once, so a company of one model has one attacker, the writer's AI on a fresh call. `modelOf` names
- * the model behind a provider ref.
+ * One company wrote the debate: the attackers in the candidates' order, which the runner makes another company's AIs, where they can be asked,
+ * then the company's other models; the writer's own model last; each model at most once, so a company of one model has one attacker, the
+ * writer's AI on a fresh call when nobody else can be asked. `modelOf` names the model behind a provider ref.
  */
 export function oneCompanyAttackerSeats(backups: StoryCheckerBackups, writerRef: string, count: number, modelOf: (ref: string) => string,
   recordedAt: (n: number) => readonly string[] = () => []): readonly AttackerSeat[] {

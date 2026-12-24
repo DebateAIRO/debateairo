@@ -1,44 +1,25 @@
-import { randomUUID } from "node:crypto";
-import { vi } from "vitest";
-import { PostgresPathResultsRepository, type Pool } from "@debateai/db";
-import { LedgerRepository } from "@debateai/ledger";
-import { recordNodeReviewAlone } from "./unsafeReviewWrites.js";
+import { MIMO } from "./preview-debate-harness.js";
+import type { GateOverride, GateRequest } from "./preview-gate-stubs.js";
+import { reviewArtifact, withRequestDerivedBearings } from "./reviewBearings.js";
+
+/** The other company whose AI checks here, as the ledger names it. */
+export const OTHER_COMPANY = "Xiaomi";
 
 /**
- * While `work` runs a one-company path debate, every point it has saved gets one check that agrees, by an AI of the company `makerOf` names
- * from the writer's (the same one, or another); null: no check. The checks land whenever a path's chain first reads its stored answer: that
- * path's points are all saved and nothing of it is read yet. No step of the runner checks a point of a one-company debate, so the test
- * lands the checks, through the product's own writers and the database's own rule about who may check.
+ * Who checks the points of a one-company debate, and with what end: every check agrees, by the company's own AI (OWN), by another
+ * company's (ANOTHER), by the one and the other (BOTH: another company's AI is named for the first checks only, so the answers are the
+ * company's), or no check can be had (NOBODY: every reply is refused). The runner's own reviews make them: `before` answers them, and
+ * `otherCheckers` is what the runner is told of the other companies' AIs.
  */
-export async function withPointsChecked<T>(pool: Pool, makerOf: ((writer: string) => string) | null, work: () => Promise<T>): Promise<T> {
-  if (makerOf === null) return work();
-  const read = PostgresPathResultsRepository.prototype.readPathOutcomes;
-  let turn: Promise<void> = Promise.resolve();
-  const checkAll = async (runId: string): Promise<void> => {
-    const open = (await pool.query<{ node_id: string; author: string; maker: string }>(`SELECT node.node_id::text AS node_id,
-        node.provenance_ref::text AS author, artifact.maker
-      FROM core.node AS node JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = node.provenance_ref
-      WHERE node.run_id = $1 AND NOT EXISTS (SELECT 1 FROM ledger.node_review AS review WHERE review.node_id = node.node_id)
-      ORDER BY node.node_id`, [runId])).rows;
-    for (const node of open) {
-      const maker = makerOf(node.maker);
-      const reviewRawArtifactRef = randomUUID();
-      await new LedgerRepository(pool).appendRawArtifact({ artifactId: reviewRawArtifactRef, attemptId: randomUUID(), runId,
-        providerRef: `provider:${maker}`, provider: "test-layer", model: `model:${maker}`, maker, modelVersion: `model:${maker}`, rawText: "{}",
-        metadata: {}, parseStatus: "PARSED", inputHash: "a".repeat(64), contractHash: "b".repeat(64), contentHash: "c".repeat(64) });
-      await recordNodeReviewAlone(pool, { runId, nodeId: node.node_id, authorRawArtifactRef: node.author, reviewRawArtifactRef,
-        outcome: "agree", reasons: ["It holds."] });
-    }
+export function pointChecks(who: "OWN" | "ANOTHER" | "BOTH" | "NOBODY") {
+  let byAnother = 0;
+  return {
+    before: (request: GateRequest, chat: string): GateOverride | null => {
+      if (request.kind !== "REVIEW") return null;
+      if (request.model === MIMO) byAnother += 1;
+      return { content: who === "NOBODY" ? "not a review" : withRequestDerivedBearings(reviewArtifact("agree", ["It holds."]), chat) };
+    },
+    otherCheckers: () => who === "ANOTHER" || (who === "BOTH" && byAnother < 2)
+      ? [{ providerRef: "preview:mimo-v2-6-pro", maker: OTHER_COMPANY, model: MIMO }] : []
   };
-  const spy = vi.spyOn(PostgresPathResultsRepository.prototype, "readPathOutcomes")
-    .mockImplementation(async function (this: PostgresPathResultsRepository, runId: string) {
-      turn = turn.then(() => checkAll(runId));
-      await turn;
-      return read.call(this, runId);
-    });
-  try {
-    return await work();
-  } finally {
-    spy.mockRestore();
-  }
 }

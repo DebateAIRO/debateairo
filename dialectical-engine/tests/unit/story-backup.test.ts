@@ -355,9 +355,9 @@ describe("the backup writers on a resumed copy (an earlier copy spent the first 
 
 /**
  * A debate run on the AIs of one company: every candidate is that company's. A backup writer may then be any of them but the writer and
- * the checker themselves (`sameCompany`); the backup checker keeps its rule (another company), so it has none.
+ * the checker themselves (`sameCompany`). Its backup checkers are the rest of its own ordered list, asked in that order.
  */
-describe("one company: the backup writer is another model of it, never a backup checker", () => {
+describe("one company: the backup writer is another model of it, the backup checker the next on its own list", () => {
   const member = (providerRef: string): StoryBackupCandidate => Object.freeze({ provider: {} as never, providerRef, maker: "Company A" });
   const [WRITER, CHECKER, OTHER, FOURTH] = [member("ref-a-1"), member("ref-a-2"), member("ref-a-3"), member("ref-a-4")];
 
@@ -368,8 +368,26 @@ describe("one company: the backup writer is another model of it, never a backup 
     expect(pick(false)).toBeNull();
     // One model in every seat: nothing left to ask.
     expect(pickBackupStoryteller({ candidates: [WRITER], firstRef: WRITER.providerRef, checkerRef: WRITER.providerRef, sameCompany: true })).toBeNull();
-    // The backup checker never takes the flag: none of the company's models checks in another's place.
+    // Without the flag the backup checker keeps its rule: none of the company's models checks in another's place.
     expect(pickBackupChecker({ candidates: [WRITER, CHECKER, OTHER], writerRef: WRITER.providerRef, checkerRef: CHECKER.providerRef })).toBeNull();
+  });
+
+  it("the backup checker with the flag: the next on the list, the writer itself included, never one that failed, until none is left", () => {
+    const HEAD: StoryBackupCandidate = Object.freeze({ provider: {} as never, providerRef: "ref-b-1", maker: "Company B" });
+    const NEXT: StoryBackupCandidate = Object.freeze({ provider: {} as never, providerRef: "ref-c-1", maker: "Company C" });
+    const dependency = (candidates: readonly StoryBackupCandidate[], sameCompany: boolean, limit?: number) => storyBackupCheckerOf({ candidates,
+      checkerRef: HEAD.providerRef, step: "TEST", checkWith: () => async () => { throw new Error("unused"); }, log: () => undefined,
+      ...(sameCompany ? { sameCompany: true } : {}), ...(limit === undefined ? {} : { limit }) });
+    const asked = (candidates: readonly StoryBackupCandidate[], failedRefs: readonly string[], sameCompany = true, limit?: number) =>
+      dependency(candidates, sameCompany, limit)({ round: 1, writerRef: WRITER.providerRef, signal: "UNREACHABLE", failedRefs })?.providerRef ?? null;
+    expect(asked([NEXT, CHECKER], [])).toBe(NEXT.providerRef);
+    expect(asked([NEXT, CHECKER], [NEXT.providerRef])).toBe(CHECKER.providerRef);
+    expect(asked([NEXT, CHECKER], [NEXT.providerRef, CHECKER.providerRef])).toBeNull();
+    expect(asked([NEXT, CHECKER], [NEXT.providerRef], true, 1)).toBeNull();
+    // One model: the draft's own writer.
+    expect(asked([WRITER], [])).toBe(WRITER.providerRef);
+    expect(asked([WRITER], [], false)).toBeNull();
+    expect(asked([], [])).toBeNull();
   });
 
   it("every backup writer in turn: each model that has not failed, never one twice", async () => {
