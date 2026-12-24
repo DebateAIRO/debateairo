@@ -13,8 +13,8 @@ import {
 /*
  * Keyboard audit 2026-11-12, wave 3 fix round (A8, A10), on the stand-ins of v4-site-updated.test.tsx (copied: that file is
  * not a shared helper). The ask page marks where its content starts for the skip link (`#page-content`, tabIndex -1): one
- * mark on the rendered page, on the step's own root, in every state. The site-updated banner, when it comes mid-session,
- * takes no mark: the mark staying where it was keeps focus where the skip link put it. Made-up words only.
+ * mark on the rendered page, on the step's own root, in every state, also after the site was updated mid-session: the mark
+ * staying where it was keeps focus where the skip link put it. Made-up words only.
  */
 type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
@@ -35,8 +35,6 @@ const server = vi.hoisted(() => ({
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "11111111-1111-4111-8111-111111111111" }))
 }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
-/** The full reloads the banner asked for. */
-const reloads = vi.hoisted(() => ({ count: 0 }));
 const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => void): void => {
   signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
 };
@@ -46,10 +44,6 @@ vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
-}));
-vi.mock("@/lib/v4/siteVersion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/siteVersion.js")>()),
-  reloadPage: () => { reloads.count += 1; }
 }));
 // Start waits out its Undo window before the send; here the window is 0 (the window itself: v4-start-undo).
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
@@ -114,7 +108,6 @@ const NEW_DEBATE = messages("newDebate");
 const BILLING = messages("billing");
 
 const Q = START_FIXTURE_QUESTION;
-const UPDATED = "We've updated the site. Reload to get the newest version; your question and your paths stay.";
 const RELOAD_LINE = "Reloading this page reads your question again.";
 const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
 const AI = { source: "AI", questions: [{ text: "Which region?", answers: ["The north.", "The south."] }] } as const satisfies AskClarifyResponse;
@@ -186,7 +179,6 @@ beforeEach(() => {
   server.createDebate.mockReset();
   server.createDebate.mockImplementation(async () => ({ id: "11111111-1111-4111-8111-111111111111" }));
   router.push.mockReset();
-  reloads.count = 0;
   heldRowsSeen = 0;
   window.history.replaceState(null, "", "/debates");
 });
@@ -247,8 +239,6 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
 const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
-const banner = (): HTMLElement | null => [...host!.querySelectorAll<HTMLElement>("[role='status']")]
-  .find((region) => region.textContent?.includes(UPDATED)) ?? null;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 
@@ -287,21 +277,19 @@ function oneMarkOn(where: string): HTMLElement {
   return all[0]!;
 }
 
-describe("the ask page's content start (A10) and the update banner (A8)", () => {
-  it("step 1: one mark, on the step's root; the banner comes and the mark (and the focus on it) stays", async () => {
+describe("the ask page's content start (A10), also through an update of the site (A8)", () => {
+  it("step 1: one mark, on the step's root; the site is updated and the mark (and the focus on it) stays", async () => {
     vi.useFakeTimers();
     await mount();
     const mark = oneMarkOn(".a4AskMain");
     act(() => mark.focus());
     server.roomAnswer = serving(32);
     await wait(SITE_VERSION_POLL_MS);
-    expect(banner()).not.toBeNull();
-    expect(banner()!.id, "the banner carries no mark").toBe("");
     expect(oneMarkOn(".a4AskMain")).toBe(mark);
     expect(document.activeElement).toBe(mark);
   });
 
-  it("step 2: one mark, on the step's root, before and after the banner", async () => {
+  it("step 2: one mark, on the step's root, before and after an update", async () => {
     vi.useFakeTimers();
     await mount();
     await click(nextButton());
@@ -310,7 +298,6 @@ describe("the ask page's content start (A10) and the update banner (A8)", () => 
     const mark = oneMarkOn(".a4AskMainRead");
     server.roomAnswer = serving(32);
     await wait(SITE_VERSION_POLL_MS);
-    expect(banner()).not.toBeNull();
     expect(oneMarkOn(".a4AskMainRead")).toBe(mark);
   });
 });

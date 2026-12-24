@@ -728,8 +728,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.read.putBack",
   // V4 start step, Task 76e (owner answer Q8, the spec's draft words): the site-update banner and its Reload, shown at the
   // click-test.
-  "v4.ask.siteUpdated",
-  "v4.ask.siteUpdatedReload",
   // V4 start step, Task 76k (owner answer Q27 A of 5 Nov: the drawn words of map-d4, "new words"): at Plain words, the folded
   // line under a point a second AI checked that has no sources, shown at the click-test.
   "v4.web.ownKnowledge",
