@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ContractHttpError, type Answer, type RunProjection, type RunVisibility } from "@debateai/contract";
+import { AnswerSchema, ContractHttpError, type Answer, type RunProjection, type RunVisibility } from "@debateai/contract";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
 import { fetchWithSession, loadedAt, namesWho } from "../support/page-door.js";
 import { branch, buttonNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, text, typeInto, unmountMap }
@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   answer: null as unknown as (runId: string) => Promise<unknown>,
   visibility: null as unknown as () => unknown,
   changes: null as unknown as () => unknown,
+  /** The AI's words for linked cards. */
+  combine: null as unknown as () => Promise<unknown>,
   session: null as unknown as () => Promise<unknown>,
   /** Every read made with the person's session, by name. */
   reads: [] as string[],
@@ -30,6 +32,8 @@ const client = vi.hoisted(() => {
     readRunAnswer: read("answer", (runId: string) => api.answer(runId)),
     readRunVisibility: read("visibility", () => api.visibility()),
     readOwnerPublicChanges: read("changes", () => api.changes()),
+    readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 30, offset: 0, total: 0 }),
+    startPathCombine: () => api.combine(),
     readAccountEmail: read("account", () => ({ pseudonym: null })),
     readPublicDebate: read("public", () => { throw new Error("not read here"); })
   };
@@ -40,6 +44,9 @@ vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debat
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);
 vi.mock("@/lib/v4/load", async (original) => (await import("./v4-debate-harness.js")).loadMock(await original()));
 vi.mock("@/lib/v4/digIndex", async (original) => (await import("./v4-debate-harness.js")).digIndexMock(await original()));
+vi.mock("@/lib/v4/digBrief", async (original) => (await import("./v4-debate-harness.js")).digBriefMock(await original()));
+vi.mock("@/lib/v4/privateCopy", async (original) => ({ ...(await original<Record<string, unknown>>()),
+  usePrivateCopyOfferRead: (on: boolean) => (on ? { kind: "ANSWERED", offered: false } : null) }));
 vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate-harness.js")).accountMemoryMock(await original()));
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 vi.mock("@/lib/contractClient", async (original) => {
@@ -55,6 +62,7 @@ import { signInDialogIsOver, signInDialogOpens } from "../../apps/ui/lib/signInM
 import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
 import { PUBLIC_STAGE_REREAD_MS } from "../../apps/ui/lib/v4/publicState.js";
 import { READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
+import { DIG_UNDO_MS, dropAllDigs, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 
 const RUN = "00000000-0000-4000-8000-0000000000a1";
 const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
@@ -377,6 +385,77 @@ describe("Make public and Delete made elsewhere", () => {
     await pass(READ_AGAIN_MS * 1.3);
     await flush();
     expect(text()).toContain(CATALOG["v4.debate.notFoundTitle"]);
+  });
+});
+
+describe("linked cards on the person's own public debate, deleted on another device", () => {
+  const MINE = "Ask the builders first.";
+  const JOINED = { source: "AI", title: "Prices and delays together", question: "Do falling prices outrun the delays?", combine_ref: "cmb.sig" };
+  const LEFT_OUT = ["Falling prices", "Building delays", "Water use"]
+    .map((title, at) => ({ more_id: `more-kp0${String(at + 1)}`, title, question: `What about ${title.toLowerCase()}?`, is_new: false }));
+  const withCards = (): Answer => AnswerSchema.parse({ ...seededAnswer(RUN), branches: { source: "MENU", width: 3, more: LEFT_OUT, also_raised: [], main_trust: "SURE",
+    carry_on_to_report: false, paths: ["n-mix", "n-renew", "n-nuclear"].map((root, at) => ({ path_id: `b${String(at + 1)}`, order: at + 1,
+      title: `Path ${String(at + 1)}`, question: `Question of path ${String(at + 1)}?`, author: "AI_SUGGESTION",
+      viewpoints: [{ title: `Path ${String(at + 1)}`, question: `Question of path ${String(at + 1)}?`, own: false }], state: "ARGUED", root_node_id: root,
+      outcome: { state: "READY", text: { line: `Line ${String(at + 1)}.`, summary: `Summary ${String(at + 1)}.`, fate: "HELD_UP" }, what_changed: [], view: null,
+        trust: "SURE", rests_on: [] } })) } });
+  const press = async (selector: string): Promise<void> => { await click(page().querySelector<HTMLElement>(selector)!); await flush(); };
+  /** The map with its first two cards linked. */
+  const linked = async (): Promise<void> => {
+    dropAllDigs();
+    harness.answer = withCards();
+    api.visibility = () => publicRun();
+    api.changes = () => ({ public_ref: PUBLIC_REF, added_paths: [], cards_link: true });
+    await mount();
+    await press("[data-pick-box='more:more-kp01']");
+    await press("[data-pick-row='more:more-kp01'] [data-pick-act='link']");
+    await press("[data-pick-target='more:more-kp02']");
+  };
+  const deletedElsewhere = async (): Promise<void> => {
+    api.answer = async () => notThere();
+    harness.loadError = new ContractHttpError("NOT_FOUND", 404, "x", "RUN_NOT_FOUND");
+    await changed();
+    expect(text()).toContain(CATALOG["v4.debate.notFoundTitle"]);
+  };
+  afterEach(() => dropAllDigs());
+
+  it("the joined words the person typed stay to copy, and the AI's do not", async () => {
+    api.combine = async () => JOINED;
+    await linked();
+    await press("[data-pick-group] [data-pick-act='write']");
+    await typeInto(page().querySelector<HTMLTextAreaElement>("[data-pick-field='QUESTION']")!, MINE);
+    await flush();
+    expect(kept()).toBe("");
+    await deletedElsewhere();
+    expect(kept()).toContain(MINE);
+    expect(kept()).not.toContain(JOINED.title);
+    expect(kept()).not.toContain(JOINED.question);
+  });
+
+  it("the AI's joined words are nobody's to copy: none is kept as the person's", async () => {
+    api.combine = async () => JOINED;
+    await linked();
+    await press("[data-pick-group] [data-pick-act='write']");
+    expect(page().querySelector<HTMLTextAreaElement>("[data-pick-field='QUESTION']")!.value).toBe(JOINED.question);
+    await deletedElsewhere();
+    expect(kept()).toBe("");
+  });
+
+  it("a dig that waits for the AI's words is sent once, never again, and what the server answers is its note's", async () => {
+    let write: (words: unknown) => void = () => undefined;
+    api.combine = () => new Promise((resolve) => { write = resolve; });
+    await linked();
+    harness.submit.mockImplementation(async () => ({ kind: "REFUSED", message: "Not started." }));
+    await click(panel().querySelector<HTMLElement>(".m4PanelDigBtn")!);
+    await pass(DIG_UNDO_MS + 100);
+    await flush();
+    expect(harness.submit).not.toHaveBeenCalled();
+    await deletedElsewhere();
+    await act(async () => write(JOINED));
+    await flush();
+    await pass(30_000);
+    expect(harness.submit).toHaveBeenCalledTimes(1);
+    expect(readDigUndo().map((dig) => dig.result)).toEqual([{ kind: "REFUSED", message: "Not started." }]);
   });
 });
 

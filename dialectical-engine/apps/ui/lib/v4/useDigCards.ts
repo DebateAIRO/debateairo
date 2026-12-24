@@ -152,8 +152,9 @@ export function useDigCards(input: DigCardsInput): DigCards {
   const toWriteOf = useRef(new WeakMap<StartPaths, Readonly<{ parentRunId: string; place: string | null; paths: readonly DigPathToWrite[] }>>());
   const settledOf = useRef(new WeakMap<StartPaths, Promise<StartPaths>>());
   const typedOver = useRef<TypedOver>(new Map());
-  // The joined words the person typed, on every place's list, are theirs to copy if the map goes from under them.
-  useWordsInBox(() => [...new Map([...lists, ...(plan === null ? [] : [[placeKey(group), plan] as const])]).values()]
+  // The joined words the person typed, on every place's list, are theirs to copy if the map goes from under them: a debate deleted elsewhere
+  // leaves this page mounted with nothing of the debate drawn, and its lists then hold no words the person can see.
+  useWordsInBox(() => input.parentRunId === null ? [] : [...new Map([...lists, ...(plan === null ? [] : [[placeKey(group), plan] as const])]).values()]
     .flatMap((list) => list.paths).flatMap((path) => typedInLink(typedOver.current, path)));
   const typedOf = useRef(new WeakMap<StartPaths, readonly DigTypedWords[]>());
   useEffect(() => {
