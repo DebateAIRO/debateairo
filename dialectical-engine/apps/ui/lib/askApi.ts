@@ -220,7 +220,7 @@ export async function createDebate(
   const { dig_brief_ref: _ref, reads_typed_texts: _reads, ...older } = unnamed;
   void [_wait, _others, _id, _ref, _reads];
   const send = <T>(call: (sent: AskRequest) => Promise<T>): Promise<T> =>
-    asServersKnowIt<AskRequest, T>([ask, cannotWait, unnamed, older], (shape) => throughSignIn(() => call(shape), { purpose }));
+    throughSignIn(() => asServersKnowIt<AskRequest, T>([ask, cannotWait, unnamed, older], call), { purpose });
   if (language === undefined) {                                   // today's call, unchanged
     const accepted = await send((sent) => client.submitAsk(sent));
     return askStartedOf(accepted);
