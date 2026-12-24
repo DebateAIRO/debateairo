@@ -152,7 +152,11 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { TopBar } from "../../apps/ui/components/TopBar.js";
 import { DIG_UNDO_MS } from "../../apps/ui/lib/v4/digUndo.js";
 import { combineMembersKey } from "../../apps/ui/lib/v4/pathPlan.js";
+import { LOADED_FOR_KEY, WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
+import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
+import { NEW_CODE, websiteServing } from "../support/new-version.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { groupButton, joinedTitles, linkButton, linkTarget } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -668,21 +672,29 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
 // Task 76m (spec §3.2: "the combined questions already written, so that Undo and combine again stays free"; the 76f review): the
 // AI's words of a combine the person undid before the save are in neither the plan nor its Undo steps, so the save carries them
 // beside the page's state, and after Pick up combining the same paths again asks nothing and counts nothing.
-describe("a combine undone before the save (Task 76m)", () => {
+describe("a joined path undone before the save (Task 76m)", () => {
   const TITLE = "Hard weeks and using less";
   const QUESTION = "How would Romania get through its hardest weeks?";
-  const suggested = (): HTMLButtonElement =>
-    buttonNamed("Combine", [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!)!;
+  /** Links the first two paths, as a person does. */
+  const link = async (): Promise<void> => {
+    await click(linkButton("kp01"));
+    await click(linkTarget("kp02"));
+  };
+  const undo = (): Promise<void> => click(host!.querySelector(".a4StartTools .a4StartUndo")!);
 
-  it("combine, Undo: the save carries the AI's words by their members; Pick up, combine again: no combine call, the kept words", async () => {
+  it("written, then undone: the save carries the AI's words by their members; Pick up, the same two linked again: no combine call, the kept words", async () => {
     vi.useFakeTimers();
     await toSaved();
-    await click(suggested());
+    await link();
+    expect(server.combines).toHaveLength(0);
+    await click(groupButton("kp01", "write"));
     expect(server.combines).toHaveLength(1);
     await act(async () => { server.combines[0]!.answer({ source: "AI", title: TITLE, question: QUESTION, combine_ref: "cmb.sig" }); });
     await settle();
-    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
-    expect(host!.textContent).not.toContain(TITLE);
+    expect(joinedTitles()).toEqual([TITLE]);
+    await undo();
+    await undo();
+    expect(joinedTitles()).toEqual([]);
     await wait(1_000);
     const saved = writes("PUT").at(-1)!.body!.doc!;
     // The plan holds the combine nowhere (the list, "+ N more", the Undo steps): only the cache keeps its words.
@@ -699,23 +711,44 @@ describe("a combine undone before the save (Task 76m)", () => {
     await mount();
     await click(buttonNamed("Pick up", lineOf(Q))!);
     expect(onStepTwo()).toBe(true);
-    expect(host!.textContent).not.toContain(TITLE);
-    await click(suggested());
+    expect(joinedTitles()).toEqual([]);
+    await link();
     expect(server.combines).toHaveLength(1);
-    expect(host!.textContent).toContain(TITLE);
+    expect(joinedTitles()).toEqual([TITLE]);
+  });
+
+  it("the AI's words are saved the moment they land, and so is a writing that came to nothing", async () => {
+    vi.useFakeTimers();
+    await toSaved();
+    await link();
+    await click(groupButton("kp01", "write"));
+    await wait(1_000);
+    const puts = writes("PUT").length;
+    await act(async () => { server.combines[0]!.answer({ source: "NONE", reason: "UNREADABLE" }); });
+    await settle();
+    expect(writes("PUT")).toHaveLength(puts + 1);
+    await click(groupButton("kp01", "write"));
+    await wait(1_000);
+    const before = writes("PUT").length;
+    await act(async () => { server.combines[1]!.answer({ source: "AI", title: TITLE, question: QUESTION, combine_ref: "cmb.sig" }); });
+    await settle();
+    expect(writes("PUT")).toHaveLength(before + 1);
+    expect(JSON.stringify(writes("PUT").at(-1)!.body!.doc!.page.plan)).toContain(TITLE);
   });
 
   it("Undo before the AI's words come: when they come, nothing on the card changes, and the next save carries them", async () => {
     vi.useFakeTimers();
     await toSaved();
-    await click(suggested());
-    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
+    await link();
+    await click(groupButton("kp01", "write"));
+    await undo();
+    await undo();
     await wait(1_000);
     const puts = writes("PUT").length;
     expect(writes("PUT").at(-1)!.body!.doc!.page).not.toHaveProperty("combined_written");
     await act(async () => { server.combines[0]!.answer({ source: "AI", title: TITLE, question: QUESTION, combine_ref: "cmb.sig" }); });
     await settle();
-    expect(host!.textContent).not.toContain(TITLE);
+    expect(joinedTitles()).toEqual([]);
     await wait(1_000);
     expect(writes("PUT")).toHaveLength(puts + 1);
     expect(writes("PUT").at(-1)!.body!.doc!.page.combined_written).toEqual([{ members: combineMembersKey(server.combines[0]!.input.members),
@@ -856,5 +889,147 @@ describe("storage", () => {
       const source = readFileSync(resolve(import.meta.dirname, "../../apps/ui", file), "utf8");
       expect(source, file).not.toMatch(/\.setItem\(|localStorage|sessionStorage|indexedDB|document\.cookie/u);
     }
+  });
+});
+
+/** Last in this file: that a read was refused is known for as long as the page is open. */
+describe("a new version of the site on step 2 of a new question", () => {
+  const OUTCOME = {
+    text: "What should the answer give you?", answers: ["A plan I can follow", "Only which option is better"],
+    sentences: ["What I want to get is: a plan I can follow.", "I want to know only which option is better."],
+    briefs: ["Every step, with its year.", null], assumed: 1
+  };
+  const ASKED = { ...AI, outcome: OUTCOME };
+  let stop: () => void = () => undefined;
+  let web: ReturnType<typeof websiteServing>;
+  /** Another version serves, and a read of this page was refused: it loads as soon as nothing would be lost. */
+  async function updated(): Promise<void> {
+    host!.id = "main-content";
+    web = websiteServing({ code: NEW_CODE });
+    stop = watchForNewVersion();
+    await act(async () => { announceNewerVersion("UNREADABLE"); });
+    await settle();
+  }
+  const looks = async (seconds: number): Promise<void> => { for (let look = 0; look < seconds; look += 1) await wait(WAITING_LOOK_MS); };
+  /** After Next, the check and the questions: nobody has asked for a path yet. */
+  async function questionsShown(): Promise<void> {
+    vi.useFakeTimers();
+    server.clarifyAnswer = () => Promise.resolve(ASKED);
+    await mount();
+    await click(nextButton());
+    await emitCheck(CHECK, DONE);
+    expect(buttonNamed(SHOW, host!)).toBeDefined();
+  }
+  async function pathsShown(): Promise<void> {
+    await questionsShown();
+    await showPaths();
+    await emit(list(1), list(2), cut(2));
+    await answerMerge();
+  }
+  const refuseSaves = (): void => { net.answer = (call) => call.method === "PUT" ? net.json(503, { error: "UNAVAILABLE", message: "UNAVAILABLE" }) : undefined; };
+  const lastPage = (): Record<string, any> => writes("PUT").at(-1)!.body!.doc!.page as Record<string, any>;
+  afterEach(() => {
+    stop();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("the questions are there, no path was asked for, and the account keeps it all: it loads, and step 2 opens again", async () => {
+    await questionsShown();
+    await updated();
+    await looks(4);
+    expect(web.loads()).toBe(1);
+    expect(window.history.state).toMatchObject({ v4ask: { step: "read", savedId: ID }, [LOADED_FOR_KEY]: NEW_CODE });
+  });
+
+  it.each([
+    ["a question of the AI's", "Until when?", {}],
+    ["what the answer should give", OUTCOME.text, { result: true }]
+  ])("the person's own answer to %s, the cursor elsewhere: it is saved before the page loads; not saved, no load", async (_what, question, marks) => {
+    await questionsShown();
+    const block = [...host!.querySelectorAll<HTMLElement>("[role=group]")].find((one) => one.textContent?.includes(question))!;
+    await click(buttonNamed("Other…", block)!);
+    const field = block.querySelector<HTMLInputElement>(".a4AskInput")!;
+    refuseSaves();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "A timetable for my town hall");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.blur();
+    });
+    await updated();
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    expect(field.value).toBe("A timetable for my town hall");
+    net.answer = undefined;
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await looks(4);
+    expect(lastPage().sent_goal.answers).toEqual([{ question, answer: "A timetable for my town hall", other: true, ...marks }]);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("an answer pressed and not saved: no load", async () => {
+    await questionsShown();
+    refuseSaves();
+    await click(buttonNamed(OUTCOME.answers[0]!, host!)!);
+    await updated();
+    await looks(20);
+    expect(web.loads()).toBe(0);
+  });
+
+  it("\"Show me the paths\": nothing loads until the list is there, although the account keeps the question; then it does", async () => {
+    await questionsShown();
+    await showPaths();
+    await updated();
+    await emit(list(1));
+    await looks(5);
+    expect(web.loads()).toBe(0);
+    // Both lists are here and the site merges them.
+    await emit(list(2), cut(2));
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await answerMerge();
+    await looks(3);
+    expect(web.loads()).toBe(1);
+    expect(window.history.state).toMatchObject({ v4ask: { step: "read", savedId: ID }, [LOADED_FOR_KEY]: NEW_CODE });
+  });
+
+  it("\"Write the paths again\": the list on screen stays usable, and nothing loads until the new one is there", async () => {
+    await pathsShown();
+    await click(buttonNamed("Up to 2030.", host!)!);
+    await click(buttonNamed(CATALOG["v4.read.pathsAgain"]!, host!)!);
+    expect(server.lists).toHaveLength(2);
+    await updated();
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await emit(list(1), list(2), cut(2));
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await answerMerge();
+    await looks(4);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("\"Just answer it\" while the questions are still coming: the press is not forgotten by a load, and the debate starts", async () => {
+    vi.useFakeTimers();
+    let come = (_reply: unknown): void => undefined;
+    server.clarifyAnswer = () => new Promise((resolve) => { come = resolve; });
+    await mount();
+    await click(nextButton());
+    await emitCheck(CHECK, DONE);
+    await click(host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!);
+    await updated();
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await act(async () => { come(ASKED); });
+    await settle();
+    expect(server.lists).toHaveLength(1);
+    await looks(20);
+    expect(web.loads()).toBe(0);
+    await emit(list(1), list(2), cut(2));
+    await answerMerge();
+    await wait(1);
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    await looks(20);
+    expect(web.loads()).toBe(0);
   });
 });

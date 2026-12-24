@@ -34,6 +34,10 @@ export function publicTurnstileConfig(siteKey: string | undefined, nonce: string
   const candidate = { siteKey: siteKey ?? "", nonce: nonce ?? "" };
   return Object.freeze({ siteKey: validTurnstilePublicConfig(candidate) && !(production && /^[123]x0{18,}/u.test(candidate.siteKey)) ? candidate.siteKey : "", nonce: candidate.nonce });
 }
+/** The nonce this document's own policy admits, read from the root bootstrap's property (browsers hide the attribute); "" without one. */
+export function documentNonce(): string {
+  return document.querySelector<HTMLScriptElement>("script#dialectical-document-bootstrap:not([data-turnstile])")?.nonce ?? "";
+}
 const SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const loaders = new WeakMap<Document, { script: HTMLScriptElement; promise: Promise<TurnstileBrowserApi> }>();
 /** Shared for strict effects and multiple consumers; script remains after widget unmount. */
@@ -42,10 +46,8 @@ export function loadTurnstile(nonce: string): Promise<TurnstileBrowserApi> {
   const previous = loaders.get(document);
   if (previous?.script.isConnected) return previous.promise;
   // An RSC navigation can carry a new server nonce while this document keeps its CSP.
-  // Read the known root bootstrap's .nonce property (attributes may be hidden by browsers).
-  const bootstrap = document.querySelector<HTMLScriptElement>("script#dialectical-document-bootstrap:not([data-turnstile])");
-  const documentNonce = bootstrap?.nonce;
-  const scriptNonce = documentNonce !== undefined && /^[A-Za-z0-9+/]{22}==$/u.test(documentNonce) ? documentNonce : nonce;
+  const own = documentNonce();
+  const scriptNonce = /^[A-Za-z0-9+/]{22}==$/u.test(own) ? own : nonce;
   const script = document.createElement("script");
   script.src = SCRIPT_URL; script.async = true; script.defer = true; script.nonce = scriptNonce; script.dataset.turnstile = "managed";
   const promise = new Promise<TurnstileBrowserApi>((resolve, reject) => {

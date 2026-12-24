@@ -37,7 +37,7 @@ const server = vi.hoisted(() => ({
   fits: [] as FitCall[],
   createDebate: vi.fn(async (..._args: unknown[]): Promise<unknown> => ({ id: "run-1" }))
 }));
-/** What happened, in order: the saves and the page reloads (the banner's Reload must send the latest change first). */
+/** What happened, in order: the saves and the full load of a new version (which must come after the latest change is saved). */
 const order = vi.hoisted(() => [] as string[]);
 const net = vi.hoisted(() => {
   const json = (status: number, body: unknown): Response =>
@@ -46,6 +46,8 @@ const net = vi.hoisted(() => {
     calls: [] as NetCall[],
     list: [] as unknown[],
     reads: {} as Record<string, unknown>,
+    /** The account answers no save. */
+    refusePuts: false,
     json,
     async fetch(input: unknown, init?: RequestInit): Promise<Response> {
       const url = new URL(String(input));
@@ -57,6 +59,7 @@ const net = vi.hoisted(() => {
       if (call.path === base && call.method === "GET") return json(200, { questions: state.list });
       if (call.path === base && call.method === "POST") return json(201, { id: "5a1c0f3e-2b7d-4c9e-8f00-000000000a01", revision: 1 });
       const id = decodeURIComponent(call.path.slice(base.length + 1));
+      if (call.method === "PUT" && state.refusePuts) return json(503, { error: "UNAVAILABLE", message: "UNAVAILABLE" });
       if (call.method === "PUT") return json(200, { id, revision: (call.body?.revision ?? 0) + 1 });
       if (call.method === "DELETE") return new Response(null, { status: 204 });
       const read = state.reads[id];
@@ -75,10 +78,6 @@ vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
-}));
-vi.mock("@/lib/v4/siteVersion", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/siteVersion.js")>()),
-  reloadPage: () => { order.push("RELOAD"); }
 }));
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
@@ -133,12 +132,16 @@ vi.mock("@/lib/api", async () => {
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import {
-  combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
+  combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanMembersKey, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
 } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
 import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept.js";
+import { LOADED_FOR_KEY, WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
+import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
+import { NEW_CODE, websiteServing } from "../support/new-version.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { joinedTitles, linkButton, linkTarget, listedKeys, pathCount, pickBox, rowTexts } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -162,7 +165,7 @@ const KEPT_SHOW_LINE = "Your question is kept. Press Next, then Show me the path
 const SHOW = "Show me the paths";
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const LEFT_EARLY = "The AIs had not finished when you left. Start still works: the debate will choose its own paths.";
-const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
+const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Untick paths or link some together until 5 are left.";
 /** The try a kept question is opened under, beside its words in this tab's entry. */
 const TRY = { id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string, at: expect.any(Number) as number };
 const RELOAD_LINE = "Reloading this page reads your question again.";
@@ -240,6 +243,7 @@ beforeEach(() => {
   net.calls = [];
   net.list = [];
   net.reads = {};
+  net.refusePuts = false;
   order.length = 0;
   router.push.mockReset();
   heldRowsSeen = 0;
@@ -315,7 +319,6 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const stepOneBox = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskQuestion textarea")!;
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
 const accountCalls = (): NetCall[] => net.calls.filter((call) => call.path.startsWith(SAVED));
@@ -330,10 +333,15 @@ function noAiCall(): void {
   expect(server.fits).toEqual([]);
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((one) => one.textContent?.trim() === "Remove");
-  await click(remove!);
+/** Untick a path, or tick it again. */
+async function toggle(key: string): Promise<void> {
+  await click(pickBox(key));
+}
+
+/** Link two paths as a person does: "Link" on the first, then the path it goes with. */
+async function link(key: string, withKey: string): Promise<void> {
+  await click(linkButton(key));
+  await click(linkTarget(withKey));
 }
 
 /** The page opened, then Pick up pressed on the one saved question. */
@@ -363,17 +371,16 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(textCount(RELOAD_LINE)).toBe(0);
   });
 
-  it("step 2 as left: the box, five rows with the combined and the own path, the answer picked, How wide 5, Thorough, the carry-on tick", async () => {
+  it("step 2 as left: the box, five paths with the linked and the own one, the answer picked, Thorough, the carry-on tick", async () => {
     keep();
     await pickedUp();
     expect(box().value.endsWith("Until when? Up to 2050.")).toBe(true);
-    expect(rows()).toHaveLength(5);
-    const texts = rows().map((row) => (row.textContent ?? "").toLowerCase());
-    expect(texts.filter((text) => text.includes("hard weeks and using less") && text.includes("combined by you"))).toHaveLength(1);
-    expect(texts.filter((text) => text.includes("fish in the danube") && text.includes("added by you"))).toHaveLength(1);
+    expect(pathCount()).toBe(5);
+    expect(joinedTitles()).toEqual(["Hard weeks and using less"]);
+    expect(rowTexts().filter((text) => text.includes("Fish in the Danube") && text.includes("added by you"))).toHaveLength(1);
     expect(buttonNamed("Up to 2050.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(buttonNamed("Up to 2030.", host!)!.getAttribute("aria-pressed")).toBe("false");
-    expect(host!.querySelector(".a4StartBarWidths button[aria-pressed='true']")?.textContent).toBe("5 paths");
+    expect(host!.querySelector(".pk-said")!.textContent).toContain("You will investigate 5 paths:");
     expect(host!.querySelector(".a4AskMode button[aria-pressed='true']")?.textContent).toBe("Thorough");
     expect(host!.querySelector<HTMLInputElement>(".a4StartBarCarryOn input")!.checked).toBe(true);
   });
@@ -397,7 +404,7 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(stretches[0]!.textContent).toBe("your choice: up to 2050");
     expect(buttonNamed("Up to 2050.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(host!.querySelector(".a4ChipAssumed")).toBeNull();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
   });
 
   it("Start after Pick up sends the stored start_check and start_paths byte for byte, and the saved question's id", async () => {
@@ -420,17 +427,16 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
 
   // Task 76m (spec §3.2: "the combined questions already written, so that Undo and combine again stays free"): a combine the
   // person undid before the save is in neither the plan nor its Undo steps; the saved page keeps its AI words beside them.
-  it("a combine undone before the save: combining the same paths again takes its kept AI words at once, and Start sends them", async () => {
+  it("a joined path undone before the save: linking the same paths again takes its kept AI words at once, and Start sends them", async () => {
     const plan = pathPlanFromMenu(NUCLEAR_MENU, 5, false);
-    const applied = reduced(plan, { type: "APPLY_SUGGESTION", suggestionId: "sg1" });
-    const members = combineMembersKey(pathPlanCombineMembers(applied.paths.find((path) => path.wording === "WRITING")!));
+    const linked = reduced(plan, { type: "LINK", key: "kp01", withKey: "kp02" });
+    const members = combineMembersKey(pathPlanCombineMembers(linked.paths.find((path) => path.linked !== undefined)!));
     keep(keptOf(plan, { written: [{ members, title: "Hard weeks, two ways", question: "How would Romania get through its two hardest weeks?",
       combineRef: "cmb2.sig" }] }));
     await pickedUp();
-    expect(rows().some((row) => row.textContent?.includes("Hard weeks, two ways"))).toBe(false);
-    const suggestion = [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
-    await click(buttonNamed("Combine", suggestion)!);
-    expect(rows().filter((row) => row.textContent?.includes("Hard weeks, two ways"))).toHaveLength(1);
+    expect(joinedTitles()).toEqual([]);
+    await link("kp01", "kp02");
+    expect(joinedTitles()).toEqual(["Hard weeks, two ways"]);
     noAiCall();
     await press(startButton());
     const paths = (lane()!.startPaths as { paths: Array<{ combine_ref?: string; question?: string }> }).paths;
@@ -439,14 +445,24 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     noAiCall();
   });
 
-  it("a path still being written shows its joined words, and no combine request is sent", async () => {
+  it("a path still being written when the person left has no words yet: the button is there again, no failure is told, and no combine request is sent", async () => {
     const writing = writingPlan();
-    const key = writing.paths.find((path) => path.wording === "WRITING")!.key;
-    const joined = pathPlanReduce(writing, { type: "COMBINE_FAILED", key }).plan.paths.find((path) => path.key === key)!;
     keep(keptOf(writing));
     await pickedUp();
-    expect(rows()).toHaveLength(writing.paths.length);
-    expect(rows().some((row) => row.textContent?.includes(joined.title))).toBe(true);
+    expect(pathCount()).toBe(writing.paths.length);
+    expect(document.querySelectorAll('[data-pick-act="write"]')).toHaveLength(1);
+    expect(host!.textContent).not.toContain(CATALOG["v4.pick.failed"]);
+    await settle();
+    expect(server.combines).toEqual([]);
+  });
+
+  it("a path still being written when the person left, whose words are kept: they are there, with nothing to ask", async () => {
+    const writing = writingPlan();
+    const members = pathPlanMembersKey(writing.paths.find((path) => path.wording === "WRITING")!);
+    keep(keptOf(writing, { written: [{ members, title: "Hard weeks, two ways", question: "How would Romania get through them?", combineRef: "cmb2.sig" }] }));
+    await pickedUp();
+    expect(joinedTitles()).toEqual(["Hard weeks, two ways"]);
+    expect(document.querySelectorAll('[data-pick-act="write"]')).toHaveLength(0);
     await settle();
     expect(server.combines).toEqual([]);
   });
@@ -457,7 +473,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     keep(keptOf(), "NEEDS_READING");
     await pickedUp();
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(textCount(READ_AGAIN)).toBeGreaterThanOrEqual(1);
     expect(startButton().disabled).toBe(true);
     noAiCall();
@@ -468,7 +484,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     keep(keptOf(empty, { menu: null, end: "LEFT_EARLY", lateLists: [] }));
     await pickedUp();
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toEqual([]);
+    expect(listedKeys()).toEqual([]);
     expect(buttonNamed("Up to 2050.", host!)!.getAttribute("aria-pressed")).toBe("true");
     expect(textCount(LEFT_EARLY)).toBe(1);
     expect(startButton().disabled).toBe(false);
@@ -480,12 +496,12 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     const seven = pathPlanFromMenu(NUCLEAR_MENU, 7, false);
     keep(keptOf(seven, { width: 7 }));
     await pickedUp();
-    expect(rows()).toHaveLength(7);
+    expect(pathCount()).toBe(7);
     expect(textCount(NARROWED_5)).toBe(1);
     expect(startButton().disabled).toBe(true);
-    await removePath(7);
+    await toggle("kp07");
     expect(startButton().disabled).toBe(true);
-    await removePath(6);
+    await toggle("kp06");
     expect(textCount(NARROWED_5)).toBe(0);
     expect(startButton().disabled).toBe(false);
   });
@@ -521,7 +537,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     await click(pickUp());
     expect(server.roomReads).toBeGreaterThan(reads);
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(startButton().disabled).toBe(false);
     await press(startButton());
     expect(server.createDebate).toHaveBeenCalledTimes(1);
@@ -571,7 +587,7 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     expect((net.reads[PICKED] as { doc: { page: Record<string, unknown> } }).doc.page.lists_asked).toBe(false);
     await pickedUp();
     expect(onStepTwo()).toBe(true);
-    expect(rows()).toEqual([]);
+    expect(listedKeys()).toEqual([]);
     expect(buttonNamed(SHOW, host!)).toBeDefined();
     expect(startButton().disabled).toBe(true);
     noAiCall();
@@ -598,7 +614,7 @@ describe("Pick up from My questions: /debates?pickup=<id>", () => {
     expect(onStepTwo()).toBe(true);
     expect(reads()).toBe(1);
     noAiCall();
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(box().value.endsWith("Until when? Up to 2050.")).toBe(true);
     expect(window.history.state).toEqual({ __NA: true, tree: [1], v4ask: { step: "read", words: Q, savedId: PICKED, tried: TRY } });
     expect(`${window.location.pathname}${window.location.search}`).toBe("/debates?step=2");
@@ -674,7 +690,7 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     await mount();
     expect(onStepTwo()).toBe(true);
     expect(callNames(accountCalls())).toEqual([`GET ${SAVED}/${PICKED}`]);
-    expect(rows()).toHaveLength(5);
+    expect(pathCount()).toBe(5);
     expect(box().value.endsWith("Until when? Up to 2050.")).toBe(true);
     expect(window.location.search).toBe("?step=2");
     expect(textCount(RELOAD_LINE)).toBe(0);
@@ -690,23 +706,214 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect(window.location.search).toBe("");
     noAiCall();
   });
+});
 
-  it("the banner's Reload sends the waiting change before the page reloads", async () => {
+/**
+ * Another version of the site serves and a read of this page was refused: the page loads the new version by itself. Last in this file:
+ * that a read was refused is known for as long as the page is open.
+ */
+describe("a new version of the site while step 2 is open", () => {
+  let stop: () => void = () => undefined;
+  let web: ReturnType<typeof websiteServing>;
+  async function updated(): Promise<void> {
+    // The site's frame draws every page inside this element.
+    host!.id = "main-content";
+    web = websiteServing({ code: NEW_CODE }, () => { order.push("LOAD"); });
+    stop = watchForNewVersion();
+    await act(async () => { announceNewerVersion("UNREADABLE"); });
+    await settle();
+  }
+  afterEach(() => {
+    stop();
+    // Typed words are remembered as long as the page is open: the next test opens its own page.
+    for (const field of host?.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>("textarea, input") ?? []) field.value = "";
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("the account keeps the question: the waiting change is saved first, then the page loads, and step 2 opens again as it was", async () => {
     vi.useFakeTimers();
     keep();
     await pickedUp();
     await click(buttonNamed("Up to 2030.", host!)!);
-    server.roomAnswer = () => Promise.resolve(room({ settings_version: 32 }));
-    await act(async () => { window.dispatchEvent(new Event("focus")); });
-    await settle();
-    const reload = buttonNamed("Reload", host!);
-    expect(reload).toBeDefined();
-    expect(order.filter((one) => one === "PUT")).toEqual([]);
-    await click(reload!);
-    expect(order.slice(-2)).toEqual(["PUT", "RELOAD"]);
+    await updated();
+    // The page saves a change a second after it; until it is saved nothing loads.
+    expect(web.loads()).toBe(0);
+    await wait(WAITING_LOOK_MS + 100);
+    await wait(WAITING_LOOK_MS);
+    expect(web.loads()).toBe(1);
+    expect(order.slice(-2)).toEqual(["PUT", "LOAD"]);
     const put = accountCalls().find((call) => call.method === "PUT")!;
-    expect(put.path).toBe(`${SAVED}/${PICKED}`);
-    expect(put.body!.revision).toBe(3);
     expect(put.body!.doc!.page.box.text).toContain("Up to 2030.");
+    // What the load leaves in the tab: step 2 and the kept question, beside the mark of the version it loaded for.
+    expect(window.history.state).toMatchObject({ v4ask: { step: "read", savedId: PICKED }, [LOADED_FOR_KEY]: NEW_CODE });
+    expect(window.location.search).toBe("?step=2");
+  });
+
+  it("the change could not be saved: no load, the words stay on the page", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    net.refusePuts = true;
+    await click(buttonNamed("Up to 2030.", host!)!);
+    await updated();
+    await wait(20_000);
+    expect(web.loads()).toBe(0);
+    expect(box().value).toContain("Up to 2030.");
+  });
+
+  it("a change that is no text (a path taken off) and could not be saved: no load", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    net.refusePuts = true;
+    await click(pickBox("kp04"));
+    expect(pathCount()).toBe(4);
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    net.refusePuts = false;
+    await click(buttonNamed("Up to 2030.", host!)!);
+    // In steps: the page draws "saved" only between two waits.
+    for (let seconds = 0; seconds < 6; seconds += 1) await wait(1_000);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("step 1 with a typed question: no load while it is there", async () => {
+    vi.useFakeTimers();
+    await mount(null);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(stepOneBox(), Q);
+      stepOneBox().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+  });
+
+  const typeIn = async (field: HTMLTextAreaElement | HTMLInputElement, text: string): Promise<void> => {
+    await act(async () => {
+      field.focus();
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { field.blur(); });
+  };
+
+  const pickAct = (name: string): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(`[data-pick-act="${name}"]`)!;
+  async function linkTwo(): Promise<void> {
+    await click(linkButton("kp03"));
+    await click(linkTarget("kp04")!);
+  }
+  /** What the account was last sent of the plan's linked path. */
+  const linkSaved = () => (accountCalls().filter((call) => call.method === "PUT").at(-1)!.body!.doc!.page.plan as PathPlan).paths.find((path) => path.linked?.from.some((one) => one.key === "kp03"));
+
+  it("a path typed in \"Add your own path\" and not added, the cursor elsewhere: no load, until nothing is typed there", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    await click(pickAct("own"));
+    const field = host!.querySelector<HTMLInputElement>(".pk-own input")!;
+    await typeIn(field, "What would the unions accept?");
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    expect(field.value).toBe("What would the unions accept?");
+    await typeIn(field, "");
+    await wait(20_000);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("while an AI writes one text for linked paths: no load; its words are saved first, then it loads", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    await linkTwo();
+    await click(pickAct("write"));
+    expect(server.combines).toHaveLength(1);
+    await updated();
+    for (let seconds = 0; seconds < 9; seconds += 1) await wait(1_000);
+    expect(web.loads()).toBe(0);
+    await act(async () => { server.combines[0]!.answer({ source: "AI", title: "Cost and time", question: "What do the plants cost, and by when?", combine_ref: "cmb.sig" }); });
+    for (let seconds = 0; seconds < 6; seconds += 1) await wait(1_000);
+    expect(web.loads()).toBe(1);
+    expect(order.slice(-2)).toEqual(["PUT", "LOAD"]);
+    expect(linkSaved()).toMatchObject({ wording: "COMBINED", question: "What do the plants cost, and by when?", combineRef: "cmb.sig" });
+  });
+
+  it("the person's own words for linked paths that could not be saved: no load, until they are", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    net.refusePuts = true;
+    await typeIn(host!.querySelector<HTMLTextAreaElement>('[data-pick-field="QUESTION"]')!, "Who guards the plants in wartime?");
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    net.refusePuts = false;
+    await typeIn(host!.querySelector<HTMLTextAreaElement>('[data-pick-field="TITLE"]')!, "The guards");
+    for (let seconds = 0; seconds < 6; seconds += 1) await wait(1_000);
+    expect(web.loads()).toBe(1);
+    const saved = (accountCalls().filter((call) => call.method === "PUT").at(-1)!.body!.doc!.page.plan as PathPlan).paths;
+    expect(saved.find((path) => path.title === "The guards")).toMatchObject({ wording: "PERSON", title: "The guards", question: "Who guards the plants in wartime?" });
+  });
+
+  it("while a path is being linked: no load, until the linking ends", async () => {
+    vi.useFakeTimers();
+    keep();
+    await pickedUp();
+    await click(linkButton("kp03"));
+    await updated();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    await click(linkTarget("kp04")!);
+    for (let seconds = 0; seconds < 6; seconds += 1) await wait(1_000);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("while a phone's drawer is open: no load, until it is closed", async () => {
+    vi.useFakeTimers();
+    Object.defineProperty(window, "matchMedia", { configurable: true, writable: true,
+      value: (query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }) });
+    try {
+      keep();
+      await pickedUp();
+      const options = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarOptions")!;
+      await click(options());
+      expect(host!.querySelector(".ap-phoneMore")).not.toBeNull();
+      await updated();
+      await wait(60_000);
+      expect(web.loads()).toBe(0);
+      await click(options());
+      for (let seconds = 0; seconds < 6; seconds += 1) await wait(1_000);
+      expect(web.loads()).toBe(1);
+    } finally {
+      Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
+  it("while a saved question is being opened: no load", async () => {
+    vi.useFakeTimers();
+    keep();
+    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
+    const fetchNow = net.fetch;
+    let answer = (): void => undefined;
+    const waiting = new Promise<void>((resolve) => { answer = resolve; });
+    net.fetch = async (input, init) => {
+      if (String(input).endsWith(PICKED)) await waiting;
+      return fetchNow(input, init);
+    };
+    try {
+      await mount();
+      await updated();
+      await wait(20_000);
+      expect(web.loads()).toBe(0);
+      answer();
+      await wait(20_000);
+      await wait(WAITING_LOOK_MS);
+      expect(web.loads()).toBe(1);
+    } finally {
+      net.fetch = fetchNow;
+    }
   });
 });
