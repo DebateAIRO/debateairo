@@ -277,6 +277,33 @@ describe("a company that cannot be reached", () => {
     expect([sent.length, Date.now() - lostAt, await during(ask(CHECK, beside)), Date.now() - lostAt]).toEqual([2, 90_000, "NOT_SENT", 90_000]);
   });
 
+  it.each([["clears the count itself", true, "ANSWERED"], ["is not answered either", false, "NOT_SENT"]])("two calls were lost that this process did not hear of, and the gate %s: a check waits a minute and a half from when it met the count, and the next does not wait again", async (_, reached, end) => {
+    const { ask, sent, waits } = world();
+    await gates.alreadyAt("deepinfra", MODEL, 2);
+    const metAt = Date.now();
+    looksByItself(9_900, 15_000, reached);
+    const held = Promise.all(Array.from({ length: 10 }, () => ask()));
+    await passes(MINUTE);
+    expect(sent.length).toBe(0);
+    expect(await during(held)).toEqual(Array(10).fill(end));
+    expect([Date.now() - metAt, sent.length]).toEqual([90_000, reached ? 10 : 0]);
+    const waitedSoFar = waits.length;
+    expect([await during(ask()), Date.now() - metAt, waits.length]).toEqual([end, 90_000, waitedSoFar]);
+  });
+
+  it("such a count that dropped and came again starts the wait anew", async () => {
+    const { ask, sent } = world();
+    await gates.alreadyAt("deepinfra", MODEL, 2);
+    expect(await during(ask())).toBe("NOT_SENT");
+    expect(await during(ask(WRITING))).toBe("ANSWERED");
+    await settled();
+    expect(await during(ask())).toBe("ANSWERED");
+    await gates.alreadyAt("deepinfra", MODEL, 2);
+    await settled();
+    const metAt = Date.now();
+    expect([await during(ask()), Date.now() - metAt, sent.length]).toEqual(["NOT_SENT", 90_000, 2]);
+  });
+
   it("two companies behind one gate are away at once: never a fifth in a row", async () => {
     const { ask, beside, company, most, lost } = world({ down: true });
     company.beside = true;

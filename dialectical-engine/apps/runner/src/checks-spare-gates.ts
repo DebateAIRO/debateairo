@@ -9,7 +9,7 @@
  *  - From a count of `GATE_COUNT.checksStopAt` on no check is sent, whoever's it is: the next tries are a person's, of a press in another
  *    process or of a pickup (pickup-checks.ts).
  *    A check of an AI in good standing first waits, up to `COUNT_DROPS_WITHIN_MS` after the last loss, for an answered call to bring the count
- *    back: one that writes, or the gate's own.
+ *    back: one that writes, or the gate's own. A loss this process did not hear of counts from when a check here first met the count.
  *  - An AI whose last call was not delivered is asked again only as a try, `TRY_AFTER_MS` after that, later each time, and not at a gate that
  *    counts while another AI behind it is in good standing. The checks that want it within the first minute wait for that try, as each waited
  *    for its own resend before; later ones are not sent, and the next AI is asked. The copy that rescues a broken reply has no next AI, and a
@@ -86,6 +86,17 @@ export function createChecksSpareGates(input: Readonly<{
   const awayByModel = new Map<string, Away>();
   /** The models in good standing, each with its gate: their last call that ended was answered. */
   const answering = new Map<string, string>();
+  /**
+   * By gate that counts so many that no check is sent: from when the wait for it runs. Another process may have lost those calls, or this one
+   * before it was started again: nothing was heard here then, and the first check that meets the count starts the wait, once for them all.
+   */
+  const countsSince = new Map<string, number>();
+  const waitRunsFrom = (gate: string): number => {
+    const heardAt = book.lostAt(gate);
+    let since = countsSince.get(gate);
+    if (since === undefined) countsSince.set(gate, since = heardAt + COUNT_DROPS_WITHIN_MS > now() ? heardAt : now());
+    return Math.max(heardAt, since);
+  };
 
   type Next = Readonly<{ place: (() => void) | null }> | Readonly<{ after: Promise<void>; minute?: Readonly<{ of: number; rest: number }> }>;
   /** A place for one check of an AI, once it may leave; null: it is not sent. */
@@ -101,12 +112,13 @@ export function createChecksSpareGates(input: Readonly<{
         const restOf = (of: number, wait: number): number | null =>
           of + wait <= now() || (waited?.of === of && waited.isOver) ? null : of + wait - now();
         const away = awayByModel.get(model);
-        if (seen.lost >= GATE_COUNT.checksStopAt) {
+        if (seen.lost < GATE_COUNT.checksStopAt) countsSince.delete(gate);
+        else {
           // The gate's answer may be older than an answer just heard; and a call that writes, or the gate's own, may be answered within the wait.
           const answeredAt = book.answeredAt(gate);
           const stale = restOf(answeredAt, GATE_COUNT.settlesMs);
           if (stale !== null) return { after: seen.changed, minute: { of: answeredAt, rest: stale } };
-          const lostAt = book.lostAt(gate);
+          const lostAt = waitRunsFrom(gate);
           const rest = restOf(lostAt, COUNT_DROPS_WITHIN_MS);
           if ((away === undefined || rescues) && rest !== null) return { after: seen.changed, minute: { of: lostAt, rest } };
           return { place: null };
