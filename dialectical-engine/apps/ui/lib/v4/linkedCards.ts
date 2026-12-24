@@ -1,4 +1,4 @@
-import { openQuestionPickOf, type PublicDebate, type StartCombineRequest } from "@debateai/contract";
+import { openQuestionPickOf, publicAddedPathPlaceOf, type PublicDebate, type StartCombineRequest } from "@debateai/contract";
 import { cutPathText, START_STEP_LIMITS } from "@debateai/kernel";
 import {
   pathPlanReduce, pathPlanReworded, pathPlanRows, pathPlanToWrite, type PathPlan, type PathPlanRow, type PlanPath
@@ -32,7 +32,11 @@ function rowOf(card: PublicPathView): PlanPath | null {
  * reader's own digs of this visit, which the read may not know yet.
  */
 export function takenCards(debate: PublicDebate, own: readonly string[]): ReadonlyMap<string, CardTaken> {
-  const dug = [...(debate.dug_cards ?? []).map((card) => card.place), ...(debate.contributions ?? []).flatMap((one) => one.joined_cards ?? [])];
+  const dug = [...(debate.dug_cards ?? []).map((card) => card.place), ...(debate.contributions ?? []).flatMap((one) => {
+    // A path added before its dig's cards were listed names its one card itself.
+    const place = one.added_path === true ? publicAddedPathPlaceOf(one.position_ref) : null;
+    return [...(place === null ? [] : [place]), ...(one.joined_cards ?? [])];
+  })];
   return new Map<string, CardTaken>([...[...own, ...(debate.held_cards ?? [])].map((place) => [place, "DIGGING"] as const), ...dug.map((place) => [place, "DUG"] as const)]);
 }
 

@@ -51,13 +51,15 @@ export function V4LinkedCards({ questions, list, onOpen, onDigOne, catalog, loca
   const [refusal, setRefusal] = useState<string | null>(null);
   const cards = severalCardsOf(questions);
   const heldBy = useHeldBy(actions, catalog, locale);
-  const { plan, stopped, toWrite } = list;
+  const { plan, toWrite } = list;
   const count = plan.paths.length;
   // One card alone has its own box; anything else is sent from here.
   const alone = count === 1 && plan.paths[0]!.linked === undefined ? plan.paths[0]! : null;
   const here = count > 0 && alone === null;
   const publicRef = actions?.publicRef ?? "";
   const waiting = cards.map(({ card }) => waitingPublicDig(entries, publicRef, card)).find((entry) => entry !== null) ?? null;
+  // While its own dig is on its way, a card is no reason to stop.
+  const stopped = waiting === null ? list.stopped : null;
   // Read again at each change, and once the digs of a press have their answers: more of them are running then.
   const running = useRunningNow(count, `${publicRef}#${waiting === null ? "" : String(waiting.id)}#${plan.paths.map((path) => path.key).join(",")}`);
   // The button goes with the ticks once the digs have started: focus that was on it stays with the list.

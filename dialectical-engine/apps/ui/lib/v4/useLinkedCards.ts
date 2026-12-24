@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StartCombineRequest } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
+import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
 import { useDigUndo, rootCardsOf } from "./digUndo.js";
 import {
   cardDigsOfPlan, linkedCardsAfter, linkedCardsPlan, linkedCombineRequest, linkedOwnWords, linkedToWrite, takenInLink, type CardDig
@@ -186,7 +187,8 @@ export function useLinkedCards(input: Readonly<{
   // card alone is unticked, linked cards stay as they are, for the person to take that card out.
   const entries = useDigUndo();
   const counted = useRef(new Set<number>());
-  useEffect(() => {
+  // Before the page is painted: the list never says that a card of the reader's own started dig was taken.
+  useBrowserLayoutEffect(() => {
     const parent = publicDigParentKey(publicRef, null);
     let next = planRef.current;
     for (const entry of entries) {

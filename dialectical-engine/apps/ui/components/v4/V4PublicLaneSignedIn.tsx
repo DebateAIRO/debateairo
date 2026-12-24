@@ -219,7 +219,6 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
       if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return declined();
       let ask: Pick<typeof sent, "questionLine" | "startPaths"> = sent;
-      let wordsByAi = false;
       if (linked !== undefined) {
         const words = await linked.words();
         // The joined words may have asked for the sign-in, and got no for an answer.
@@ -227,7 +226,6 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         const named = linkedAsk(linked.cards, words);
         if (named === null) return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
         ask = named;
-        wordsByAi = words.combine_ref !== undefined;
       }
       let outcome: V4AskOutcome;
       // The words of a link have no box of their own here for a found detail or an offered wording to go to.
@@ -239,7 +237,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         // The brief's signed lines go with it, so the check can tell the ones the person kept from the ones they wrote.
         const briefRef = press.brief?.wordsRef;
         // A dig with a counted call before it says so, for what the page says when the dig is refused.
-        const counted = wordsByAi || countedBeforeDig(press.brief, ask.startPaths);
+        const counted = countedBeforeDig(press.brief, ask.startPaths);
         const handOver = ask.startPaths === undefined && briefRef === undefined && !counted ? undefined
           : { questionLine: ask.questionLine, ...(ask.startPaths === undefined ? {} : { startPaths: ask.startPaths }), ownWords: linked?.ownWords ?? [],
             ...(briefRef === undefined ? {} : { digBriefRef: briefRef }), ...(counted ? { countedBefore: true as const } : {}) };

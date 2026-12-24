@@ -249,6 +249,9 @@ function mockReviewPage(ref: string, debate: any, row: MockReview) {
 let publicMode: PublicMode = choice("MOCK_PUBLIC", process.env.MOCK_PUBLIC, PUBLIC_MODES, "OPEN");
 /** Owner screen review (public-f26): where the asker's debates are on their way to a public page (the click-test's switch). */
 let publicState: PublicState = choice("MOCK_PUBLIC_STATE", process.env.MOCK_PUBLIC_STATE, PUBLIC_STATES, "PRIVATE");
+/** The cards under a public debate's main question: linked freely, not offered to be linked, or one of them being dug: `/__mock/set?publiccards=…`. */
+const PUBLIC_CARDS_MODES = ["LINK", "NO_LINK", "DIGGING"] as const;
+let publicCardsMode: (typeof PUBLIC_CARDS_MODES)[number] = choice("MOCK_PUBLIC_CARDS", process.env.MOCK_PUBLIC_CARDS, PUBLIC_CARDS_MODES, "LINK");
 /** Which seeded page a PUBLISHED question names (public-seed.ts PUBLIC_PAGES): `/__mock/set?publicpage=…`. */
 let publicPage: PublicPage = choice("MOCK_PUBLIC_PAGE", process.env.MOCK_PUBLIC_PAGE, PUBLIC_PAGES, "FIRST");
 /** Migration 0206 (refusal-reasons.ts): why the check kept something private, what it kept off above a dig, a report's reservation, a report kept off. */
@@ -1952,33 +1955,52 @@ function publicDigRefusal(parent: any, planTier: string): Readonly<{ status: num
     return { status: 400, error: "PUBLIC_DIG_NEEDS_A_PATH", extra: {} };
   }
   const place = openUnder ?? (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"))?.slice("path:".length);
-  // A dig on one card under the main question (the API's admitPublicDig): what would change the answer or an objection the page shows (a public
-  // page never has the "+ N more" list), every place and pick on that card, on the debate itself; one dig per card.
-  const card = place === undefined ? publicCardOf(debate, parent) : null;
-  if (card !== null) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if ((debate.contributions ?? []).some((one: any) => one.added_path === true && one.position_ref === card)) return { status: 409, error: "PUBLIC_DIG_CARD_DUG", extra: {} };
-    if (publicCardsDug.has(`${String(parent.public_ref)}|${card}`)) return { status: 409, error: "PUBLIC_DIG_CARD_DIGGING", extra: {} };
+  // A dig on one card under the main question, or on several linked ones (the API's admitPublicDig): what would change the answer or an objection
+  // the page shows (a public page never has the "+ N more" list), every place and pick on those cards, on the debate itself; one dig per card.
+  const cards = place === undefined ? publicCardsOf(debate, parent) : null;
+  if (cards !== null) {
+    if (planTier === "free" && cards.length > C.FREE_DIG_PICKS_MAX) return { status: 400, error: C.DIG_FREE_PICKS_MAX, extra: { picks_max: C.FREE_DIG_PICKS_MAX } };
+    for (const card of cards) {
+      const named = cards.length === 1 ? {} : { card };
+      if (publicCardIsDug(debate, card)) return { status: 409, error: "PUBLIC_DIG_CARD_DUG", extra: named };
+      if (heldPublicCards(debate).includes(card)) return { status: 409, error: "PUBLIC_DIG_CARD_DIGGING", extra: named };
+    }
   } else if (place === undefined || !shown.some((path) => path.position_ref === place)) return { status: 400, error: "PUBLIC_DIG_NEEDS_A_PATH", extra: {} };
   if (roomMode === "FULL" || roomMode === "BLOCKED" || roomMode === "WAIT_RESET") return { status: 409, error: "PUBLIC_DEBATE_WAITS_FOR_RESET", extra: {} };
   // The mock's digs never finish: a card it admitted stays someone's, so a second press on it reads as someone digging it.
-  if (card !== null) publicCardsDug.add(`${String(parent.public_ref)}|${card}`);
+  for (const card of cards ?? []) publicCardsDug.add(`${String(parent.public_ref)}|${card}`);
   return null;
 }
 
-/** The cards under the main question the mock admitted a dig on, by page and card reference. */
+/** Whether a dig already took this card: its path is on the page. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function publicCardIsDug(debate: any, card: string): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (debate.contributions ?? []).some((one: any) => (one.added_path === true && one.position_ref === C.publicAddedPathRefOf(card)) || one.joined_cards?.includes(card) === true);
+}
+
+/** The cards of a page somebody is digging: those the mock admitted a dig on, and, in the `publiccards=DIGGING` scene, its second objection. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function heldPublicCards(debate: any): readonly string[] {
+  const mine = [...publicCardsDug].flatMap((one) => (one.startsWith(`${String(debate.public_ref)}|`) ? [one.slice(one.indexOf("|") + 1)] : []));
+  const theirs = publicCardsMode === "DIGGING" && debate.answer?.residual_objections?.[1] !== undefined ? ["o:1"] : [];
+  return [...new Set([...mine, ...theirs])].filter((card) => !publicCardIsDug(debate, card));
+}
+
+/** The cards under the main question the mock admitted a dig on, by page and place. */
 const publicCardsDug = new Set<string>();
 
-/** The card under the main question a public page's dig names, as its added path's reference; null when it names no card the page shows with text. */
+/** The cards under the main question a public page's dig names, in the site's order; null when one is no card the page shows with text. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function publicCardOf(debate: any, parent: any): string | null {
-  const places = new Set<string>([...(parent.places as readonly string[]), ...((parent.picks ?? []) as readonly { place: string }[]).map((pick) => pick.place)]);
-  const place = (parent.places as readonly string[])[0];
-  if (place === undefined || places.size !== 1 || parent.dig_ref !== undefined) return null;
+function publicCardsOf(debate: any, parent: any): readonly string[] | null {
+  const named = new Set<string>(parent.places as readonly string[]);
+  if (named.size === 0 || named.size > C.LINKED_PUBLIC_CARDS_MAX || parent.dig_ref !== undefined
+    || ((parent.picks ?? []) as readonly { place: string }[]).some((pick) => !named.has(pick.place))) return null;
   const story = String(debate.story_short?.change?.text ?? "").trim();
-  const text = place === "w" ? (story.length > 0 ? story : String(debate.answer?.reversal_point ?? "").trim())
+  const text = (place: string): string => place === "w" ? (story.length > 0 ? story : String(debate.answer?.reversal_point ?? "").trim())
     : /^o:(?:0|[1-9][0-9]*)$/u.test(place) ? String(debate.answer?.residual_objections?.[Number(place.slice(2))] ?? "").trim() : "";
-  return text.length === 0 ? null : `added:${place}`;
+  const rank = (place: string): number => (place === "w" ? -1 : Number(place.slice(2)));
+  return [...named].every((place) => text(place).length > 0) ? [...named].sort((a, b) => rank(a) - rank(b)) : null;
 }
 
 /** A path's text on a public page now: its newest contribution's, else the story's (or its dig's own) first text. */
@@ -2011,8 +2033,9 @@ function publicDigPlaceOf(parent: Readonly<{ places: readonly string[]; picks?: 
   if (path !== undefined) return path;
   const open = all.map((place) => C.openPointPathOf(place)).find((under) => under !== null);
   if (open !== undefined && open !== null) return open;
-  const cards = new Set(all);
-  return cards.size === 1 ? C.publicAddedPathRefOf(parent.places[0] ?? "") : null;
+  // Linked cards add one path, named by the first of them in the site's order: what would change the answer, then the objections.
+  const cards = [...new Set(all)].sort((a, b) => (a === "w" ? -1 : b === "w" ? 1 : Number(a.slice(2)) - Number(b.slice(2))));
+  return C.publicAddedPathRefOf(cards[0] ?? "");
 }
 
 function startPublicCheck(run: MockRun, parent: any, question: string, settleAt: number): void {
@@ -2028,8 +2051,16 @@ function startPublicCheck(run: MockRun, parent: any, question: string, settleAt:
     const pathPlace = (parent.places as readonly string[]).find((candidate) => candidate.startsWith("path:"));
     // A narrower point a dig left open ("open:<path ref>") lands on its path.
     const openUnder = (parent.places as readonly string[]).map((candidate) => C.openPointPathOf(candidate)).find((under) => under !== null) ?? null;
-    // A dig on a card under the main question names no path: the stand-in adds no path for it, and says the dig is on the page.
+    // A dig on a card under the main question names no path: the stand-in adds one only for linked cards, and says the dig is on the page.
     if (pathPlace === undefined && openUnder === null) {
+      const page = publicDebates.get(parent.public_ref);
+      const cards = publicCardsOf(page, parent) ?? [];
+      const ref = cards.length > 1 ? C.publicAddedPathRefOf(cards[0]!) : null;
+      if (ref !== null) {
+        const row = contributionOf(ref, null, randomUUID(), iso(Date.now()).slice(0, 10), parent.picks?.[0]?.text ?? "");
+        page.contributions = [...(page.contributions ?? []), { ...row, added_path: true, joined_cards: cards }];
+        page.dug_cards = [...(page.dug_cards ?? []), ...cards.map((place) => ({ place, position_ref: ref }))];
+      }
       answer.contribution = { public_ref: parent.public_ref, state: "ON_THE_PAGE", rewrite: null };
       return;
     }
@@ -2503,6 +2534,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (oneCompanySetting !== null) oneCompanyMode = choice("onecompany", oneCompanySetting, ONE_COMPANY_MODES, oneCompanyMode);
         const mixedSetting = url.searchParams.get("mixed");
         if (mixedSetting !== null) mixedMode = choice("mixed", mixedSetting, MIXED_MODES, mixedMode);
+        const publicCardsSetting = url.searchParams.get("publiccards");
+        if (publicCardsSetting !== null) publicCardsMode = choice("publiccards", publicCardsSetting, PUBLIC_CARDS_MODES, publicCardsMode);
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
         if (publicDigCheckSetting !== null) publicDigCheckMode = choice("publicdigcheck", publicDigCheckSetting, PUBLIC_DIG_CHECK_MODES, publicDigCheckMode);
         const digStaleAtSetting = url.searchParams.get("digstaleat");
@@ -2744,6 +2777,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(oneCompanyMode === "ALL" ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
       ...mockEditedPart(reviewed) };
+    // Which cards are being dug, and that they may be linked, only for a page that says it reads them, as the API does.
+    if (new URL(req.url ?? "/", "http://mock").searchParams.get(C.READS_CARDS_QUERY) === "1") {
+      Object.assign(page, { held_cards: heldPublicCards(debate) }, publicCardsMode === "NO_LINK" ? {} : { cards_link: true });
+    }
     const liveToken = liveLine.publicToken(parts[3]!);
     if (liveToken !== null) res.setHeader(LIVE_LINE_TOKEN_HEADER, liveToken);
     // Owner screen review (public-d2 A): the draft view adds each path's own suggestions (DRAFT field `dig_suggestions`, not in the contract yet).
