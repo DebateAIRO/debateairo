@@ -61,7 +61,7 @@ describe("0283: one dig per open point of a public page", () => {
     expect(loader).toContain(`const PREVIOUS = "${BEFORE}";`);
     expect(loader).toContain(`const FUNCTIONS: readonly string[] = ["${STATE}"];`);
     expect(loader).toContain("export async function loadForward0283(anchor: ForwardStepAnchor): Promise<ForwardStepPlan>");
-    expect(loader).not.toMatch(/MIGRATION_FORWARD0(?!284_)\d{3}_/u);
+    expect(loader).not.toMatch(new RegExp(`MIGRATION_FORWARD(?!${NAME.slice(0, 4)}_)\\d{4}_`, "u"));
   });
 
   it("is bound to the manifest of the step before it and to the verifier in force (0130's)", () => {
