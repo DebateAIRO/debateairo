@@ -19,6 +19,11 @@ export function useWordsInBox(words: readonly DigTypedWords[]): void {
   }, []);
 }
 
+/** Whether any box, also one closed with its words kept for later, holds words the person typed. */
+export function anyWordsInBoxes(): boolean {
+  return [...boxes].some((box) => box().some((words) => words.text.trim() !== ""));
+}
+
 /** Runs `draw`, which must be on screen when it returns, and gives the words that no box holds any more. */
 export function wordsLostTo(draw: () => void): readonly DigTypedWords[] {
   const before = [...boxes].flatMap((box) => box());

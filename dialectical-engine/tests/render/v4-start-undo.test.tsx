@@ -6,8 +6,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ContractHttpError, warmCrisisCheck, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
-  type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
+  ContractHttpError, warmCrisisCheck, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse,
+  type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
 /*
@@ -16,7 +16,9 @@ import {
  * Undo or Esc brings the step back exactly as it was, and leaving sends nothing. The card folds into the map's first card,
  * and back on Undo. The page, its hooks, the card, the bar, the note and the map pieces are the real ones; only the
  * session, the consent and the server are stood in. Every figure and text is made up.
+ * Intent first (plan 2026-12-21, Task 7): Next posts only the check; "Show me the paths" posts the lists.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -26,6 +28,7 @@ const server = vi.hoisted(() => ({
   roomAnswer: (_read: number): Promise<unknown> => Promise.resolve(null),
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -68,6 +71,10 @@ vi.mock("@/lib/api", () => ({
       return server.roomAnswer(server.roomReads);
     },
     clarifyAsk: async (input: { question_line: string }) => server.clarifyAnswer(input.question_line),
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent });
+    }),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       abortable(signal, reject);
       server.lists.push({ input, onEvent });
@@ -126,7 +133,10 @@ const room = (over: Record<string, unknown> = {}) => ({
 const FREE_ROOM = room({ plan_id: "FREE", start_step: { lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [6, 11, 16] } });
 const down = (): Promise<unknown> => Promise.reject(new Error("SERVER_FAILURE"));
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK: StartCheckEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK_DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
+/** The lists stream's first event echoes the check with its own seats. */
+const ECHO: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 
@@ -141,6 +151,7 @@ beforeEach(() => {
   server.roomAnswer = () => Promise.resolve(room());
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -224,6 +235,13 @@ async function toStepTwo(): Promise<HTMLDivElement> {
   return page;
 }
 
+/** Events of the check call (posted at Next). */
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
+
+/** Events of the lists call (posted by "Show me the paths"). */
 async function emit(...events: StartListsEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.lists.at(-1)!.onEvent(event); });
   await settle();
@@ -234,8 +252,12 @@ async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
   await settle();
 }
 
+/** The check passes, "Show me the paths" asks for the lists, and the menu lands. */
 async function toReady(): Promise<void> {
-  await emit(CHECK, list(1), list(2), cut(2));
+  await emitCheck(CHECK, CHECK_DONE);
+  await click(host!.querySelector(".a4ReadShowPaths .a4ReadShowPathsBtn")!);
+  expect(server.lists).toHaveLength(1);
+  await emit(ECHO, list(1), list(2), cut(2));
   await answerMerge();
 }
 
@@ -566,7 +588,9 @@ describe("4 Nov night: a declined consent, an unknown plan, sentence D (ask-f8, 
     expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
   });
 
-  it("read-f3: the read names FREE with four answers given: nothing waits and nothing is sent; with one cleared, the press sends the Free flag", async () => {
+  // Intent first (plan 2026-12-21, Task 4): Free answers every question, so four answers given while the plan was unknown no
+  // longer hold the press; it sends them all, with the Free flag.
+  it("read-f3: the read names FREE with four answers given: the Undo window, and the press sends all four with the Free flag", async () => {
     server.roomAnswer = (read) => read <= 2 ? down() : Promise.resolve(room({ plan_id: "FREE", start_step: undefined }));
     server.clarifyAnswer = () => Promise.resolve(FOUR);
     await toStepTwo();
@@ -575,20 +599,12 @@ describe("4 Nov night: a declined consent, an unknown plan, sentence D (ask-f8, 
     vi.useFakeTimers();
     await click(startButton());
     expect(server.roomReads).toBe(3);
-    expect(note()).toBeNull();
-    // Never a silent drop: the four answers stay given; Free's cap now keeps three in the box (Task 76h says why in one line).
-    for (const name of ["North", "Soon", "Public", "Large"]) expect(buttonNamed(name, host!)!.getAttribute("aria-pressed")).toBe("true");
-    expect(box().value.split("\n\n")[1]!.split("\n")).toHaveLength(3);
-    // Task 76h (read-f8): the one still line, once the plan is known.
-    expect((host!.textContent ?? "").split("3 answers given. Clear one to change.")).toHaveLength(2);
-    await wait(20_000);
-    expect(server.createDebate).not.toHaveBeenCalled();
-    await tap("Large");
-    await click(startButton());
-    expect(server.roomReads).toBe(3);
+    // Nothing holds the press: the Undo window opens at once (the map stands in step 2's place).
     expect(note()).not.toBeNull();
+    expect(host!.textContent).not.toContain("answers given");
     await wait(START_UNDO_MS);
     expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((server.createDebate.mock.calls[0]![6] as { answers: unknown[] }).answers).toHaveLength(4);
     expect(server.createDebate.mock.calls[0]![7]).toEqual({ freePublicNotice: true });
   });
 

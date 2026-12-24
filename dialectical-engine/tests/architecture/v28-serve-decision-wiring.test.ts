@@ -238,7 +238,8 @@ const RUN_BODY_STOP_SITES: readonly RunBodyStopSite[] = Object.freeze([
   },
   {
     site: "the expansion leg author (one chain each)",
-    anchor: "positionUnderDebate: parentStatement },",
+    // Intent first, part 2: the leg's last line is now its result mark (the leg itself is today's when the mark is unset).
+    anchor: "...(resultMark === undefined ? {} : { result: resultMark }) },",
     decides: "expansionPhaseStop(error)",
     guard: PHASE_GUARD,
     assignment: "runBodyBudgetStop = stop;"

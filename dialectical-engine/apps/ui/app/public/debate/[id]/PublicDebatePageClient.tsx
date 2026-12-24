@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ContractHttpError, type PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
+import { UNSEEN_ATTRIBUTE } from "@/components/DocumentTitle";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
 import { V4DebateHead, V4PublicHeadActs } from "@/components/v4/V4DebateHead";
 import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4PublicFlag";
@@ -259,7 +260,7 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
           retry={<button type="button" className="btn" data-public-retry="" onClick={tryAgain}>{t(v4Catalog, "v4.common.retry")}</button>} />
       ) : null}
       {/* Until it has been read again it is there but not seen, so that the reading place, and what stands in its boxes, are kept. */}
-      <div style={{ display: first === "FAILED" ? "none" : "contents", ...(first === "READING" ? { visibility: "hidden" } : {}) }}>
+      <div {...(first === null ? {} : { [UNSEEN_ATTRIBUTE]: "" })} style={{ display: first === "FAILED" ? "none" : "contents", ...(first === "READING" ? { visibility: "hidden" } : {}) }}>
         <V4PublicLaneProvider debate={debate} lane={lane} gone={gone !== null}
           pageLine={showNow === null || gone !== null ? null : <V4PageChangedLine showNow={showNow} field={fieldWrittenIn} catalog={v4Catalog} />}>
           {note}

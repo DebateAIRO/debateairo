@@ -6,8 +6,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ContractHttpError, warmCrisisCheck, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
-  type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
+  ContractHttpError, warmCrisisCheck, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse,
+  type StartFitRequest, type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
 /*
@@ -16,6 +16,7 @@ import {
  * inside the bar itself (its carry-on box would un-pin the bar under the focused box). The harness is v4-start-undo's (the
  * real page on a computer; the session, the consent and the server stood in). Every figure and text is made up.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -25,6 +26,7 @@ const server = vi.hoisted(() => ({
   roomAnswer: (_read: number): Promise<unknown> => Promise.resolve(null),
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -67,6 +69,11 @@ vi.mock("@/lib/api", () => ({
       return server.roomAnswer(server.roomReads);
     },
     clarifyAsk: async (input: { question_line: string }) => server.clarifyAnswer(input.question_line),
+    // Intent first (Task 7): Next posts the question check; the lists wait for "Show me the paths".
+    startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+      abortable(signal, reject);
+      server.checks.push({ input, onEvent });
+    }),
     startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
       abortable(signal, reject);
       server.lists.push({ input, onEvent });
@@ -125,7 +132,9 @@ const room = (over: Record<string, unknown> = {}) => ({
 const FREE_ROOM = room({ plan_id: "FREE", start_step: { lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [6, 11, 16] } });
 const down = (): Promise<unknown> => Promise.reject(new Error("SERVER_FAILURE"));
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK: StartCheckEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK_DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
+const SHOW = "Show me the paths";
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 
@@ -140,6 +149,7 @@ beforeEach(() => {
   server.roomAnswer = () => Promise.resolve(room());
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -223,6 +233,11 @@ async function toStepTwo(): Promise<HTMLDivElement> {
   return page;
 }
 
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
+
 async function emit(...events: StartListsEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.lists.at(-1)!.onEvent(event); });
   await settle();
@@ -233,7 +248,10 @@ async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
   await settle();
 }
 
+/** Intent first (Task 7): the check passes, "Show me the paths" asks the lists, and they land. */
 async function toReady(): Promise<void> {
+  await emitCheck(CHECK, CHECK_DONE);
+  await click(buttonNamed(SHOW, host!)!);
   await emit(CHECK, list(1), list(2), cut(2));
   await answerMerge();
 }

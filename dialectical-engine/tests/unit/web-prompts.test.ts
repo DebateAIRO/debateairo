@@ -2,7 +2,9 @@
 // by the owner as written on 2026-10-30. Each approved sentence is pinned here as an exact string, typed from the design
 // (never derived from the code), so any edit fails here first. The engine-1 judge seal and the answer writer's composer
 // seal do not move: every new contract is sealed by engineContractHash only.
-import { ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT, PATH_ROOT_V2_SEALED_CONTRACTS } from "@debateai/judgement";
+import {
+  ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT, ASK_CLARIFY_V5_PROMPT_CONTRACT, PATH_ROOT_V2_SEALED_CONTRACTS
+} from "@debateai/judgement";
 import { PATH_GAP_SEALED_CONTRACTS, START_STEP_SEALED_CONTRACTS } from "@debateai/map";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -48,11 +50,15 @@ import { DIG_BRIEF_SEALED_CONTRACTS, DIG_BRIEF_V2_SEALED_CONTRACTS, PANEL_PATH_S
 import { STORYTELLER_V4_CONTRACT_ID, storyContractForSources } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
 import {
-  INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS,
+  END_GAME_SEALED_CONTRACTS, INVESTIGATION_REPORT_SEALED_CONTRACTS, PATH_FINAL_V6_SEALED_CONTRACTS, PATH_FINAL_V7_SEALED_CONTRACTS, REPORT_GRAPHIC_SEALED_CONTRACTS, REPORT_STORY_V4_SEALED_CONTRACTS, PATH_OUTCOME_SEALED_CONTRACTS, PATH_REWRITE_SEALED_CONTRACTS, PATH_REWRITE_V2_SEALED_CONTRACTS,
   PATH_REWRITE_V3_SEALED_CONTRACTS, PATH_REWRITE_V4_SEALED_CONTRACTS, DIG_RESULT_REPORT_SEALED_CONTRACTS, REPORT_DEEPER_SEALED_CONTRACTS, REPORT_GOAL_SEALED_CONTRACTS, REPORT_PLAIN_SEALED_CONTRACTS, REPORT_WRITER_V4_SEALED_CONTRACTS,
   REPORT_OVERALL_SEALED_CONTRACTS, PATH_OUTCOME_V2_SEALED_CONTRACTS, PATH_REWRITE_V5_SEALED_CONTRACTS
 } from "@debateai/story";
 import { beforeContentRuleV2 } from "../support/contentRuleHistory.js";
+// Intent first, part 2: a result debate's wordings, one block at the end of the seal.
+import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debateai/judgement";
+import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
+import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { EVALUATOR_SOURCES_SEALED_CONTRACTS } from "../../apps/runner/src/answer-checker-sources.js";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -372,8 +378,8 @@ describe("the seals", () => {
       ...WEB_R22_SEALED_CONTRACTS, ...PATH_REWRITE_V2_SEALED_CONTRACTS,
       // R22 clarify lane (decision 29): dynamic step 2's small call; then its version 3 (Design Document v2 16b, sealed 17 Nov), which
       // sits beside it in the call's own sealed list, so the ids before these two moved one place from the end; then its version 4 (the
-      // form of address), the same way.
-      ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT,
+      // form of address), the same way; then its version 5 (intent first: the outcome question), the same way.
+      ASK_CLARIFY_PROMPT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, ASK_CLARIFY_V4_PROMPT_CONTRACT, ASK_CLARIFY_V5_PROMPT_CONTRACT,
       // R22 report 2 (decision 26).
       ...REPORT_DEEPER_SEALED_CONTRACTS,
       ...REPORT_WRITER_V4_SEALED_CONTRACTS,
@@ -408,7 +414,12 @@ describe("the seals", () => {
       ...PATH_FINAL_V7_SEALED_CONTRACTS,
       // The report PDF's graphics, last.
       ...REPORT_GRAPHIC_SEALED_CONTRACTS,
-      ...REPORT_STORY_V4_SEALED_CONTRACTS
+      ...REPORT_STORY_V4_SEALED_CONTRACTS,
+      // Intent first, part 2, last: a result debate's start list writer, path opening and round-1 legs, web planner and readers, and
+      // answer so far with its check.
+      ...START_LIST_RESULT_SEALED_CONTRACTS, ...RESULT_LEG_SEALED_CONTRACTS, ...WEB_RESULT_SEALED_CONTRACTS, ...PATH_OUTCOME_RESULT_SEALED_CONTRACTS,
+      // The end game, stage 1: its twelve, last.
+      ...END_GAME_SEALED_CONTRACTS
     ];
     const sealed = engineSealedContracts();
     expect(sealed.slice(-appended.length)).toEqual(appended);
@@ -433,7 +444,7 @@ describe("the seals", () => {
       "web.plan-dig.v2", "web.suggest-dig.v1", "web.plan-dig.v3",
       // R22 report lane (decision 4).
       "report.answer.v2", "report.answer.later.v2", "report.answer-check.v2",
-      "web.read-all.v2", "judge.panel.length.sources.v1", "path-rewrite.writer.v2", "path-rewrite.checker.v2", "ask.clarify.v1", "ask.clarify.v3", "ask.clarify.v4",
+      "web.read-all.v2", "judge.panel.length.sources.v1", "path-rewrite.writer.v2", "path-rewrite.checker.v2", "ask.clarify.v1", "ask.clarify.v3", "ask.clarify.v4", "ask.clarify.v5",
       "report.answer.v3", "report.answer.later.v3", "report.answer-check.v3", "report.answer.v4", "report.answer.later.v4",
       "report.answer.v5", "report.answer.later.v5", "report.answer-check.v4",
       "public.contribution-check.v1", "public.report-check.v1",
@@ -459,7 +470,19 @@ describe("the seals", () => {
       "path.outcome.v2", "path-rewrite.writer.v5", "path-rewrite.climb-writer.v1",
       "public.dig-check.v1",
       "story.paths.v7",
-      "report.graphic.v1", "report.story.v4"
+      "report.graphic.v1", "report.story.v4",
+      "start.list.result.v1",
+      "judge.path-root.result.unknown.v1", "judge.path-root.result.resolved.v1", "judge.path-root.result.unknown.sources.v1",
+      "judge.path-root.result.resolved.sources.v1",
+      "judge.support.result.unknown.length.v1", "judge.support.result.resolved.length.v1", "judge.support.result.consideration.unknown.length.v1", "judge.support.result.consideration.resolved.length.v1",
+      "judge.support.result.unknown.sources.v1", "judge.support.result.resolved.sources.v1", "judge.support.result.consideration.unknown.sources.v1", "judge.support.result.consideration.resolved.sources.v1",
+      "judge.attack.result.unknown.length.v1", "judge.attack.result.resolved.length.v1", "judge.attack.result.consideration.unknown.length.v1", "judge.attack.result.consideration.resolved.length.v1",
+      "judge.attack.result.unknown.sources.v1", "judge.attack.result.resolved.sources.v1", "judge.attack.result.consideration.unknown.sources.v1", "judge.attack.result.consideration.resolved.sources.v1",
+      "web.plan-dig.result.v1", "web.read-all.result.v1", "web.read-top.result.v1",
+      "path.outcome.result.v1", "path.outcome-check.result.v1",
+      "end-game.write.v1", "end-game.write.after-dig.v1", "end-game.check.v1", "end-game.attack.v1", "end-game.repair.v1", "end-game.repair.after-dig.v1",
+      "story.paths.end-game.v1", "report.answer.end-game.v1", "report.answer.follow-ups.end-game.v1", "report.answer.later.end-game.v1",
+      "report.answer.later.follow-ups.end-game.v1", "report.answer-check.end-game.v1"
     ]);
     expect(new Set(ENGINE_SEALED_CONTRACT_IDS).size).toBe(ENGINE_SEALED_CONTRACT_IDS.length);
     // The review is sealed with its edge count at zero, as the judge seal seals the review.

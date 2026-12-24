@@ -281,6 +281,11 @@ export async function runWebTopReaders(input: Readonly<{
   call: WebTopReaderCall;
   /** Decision 12 (run-replay.ts): readers 2 and 3 of one path are one step, so they never read under two releases' wording. */
   openReplayStep?: (members: readonly Readonly<{ callSiteKey: string; providerRef: string }>[]) => void;
+  /**
+   * Intent first, part 2: both readers' contract, a result debate's path step's web.read-top.result.v1 (wording G, v2's form). Absent:
+   * today's web.read-top.v2 (a first debate, a dig, "Add to researched", every other path debate).
+   */
+  contract?: PromptContract;
 }>): Promise<WebTopReadersResult> {
   if (new Set(input.pages.map((page) => page.pageId)).size !== input.pages.length) {
     throw new TypedDomainError("WEB_TOP_READERS_PAGES_INVALID", "Each top page is given once");
@@ -309,7 +314,8 @@ export async function runWebTopReaders(input: Readonly<{
     const ask = (reader: WebTopReader, seat: WebTopReaderSeat, backup: boolean): Promise<WebTopReaderCallOutcome> => {
       cutReplies.delete(reader);
       return input.call({
-        reader, seat, backup, callSiteKey: webReadTopCallSiteKey(input.pathIndex, reader, backup), contract: WEB_READ_TOP_V2_PROMPT_CONTRACT,
+        reader, seat, backup, callSiteKey: webReadTopCallSiteKey(input.pathIndex, reader, backup),
+        contract: input.contract ?? WEB_READ_TOP_V2_PROMPT_CONTRACT,
         material, pageTexts, classifyContent: (content, reply) => {
           if (reply?.finishReason === CUT_OFF_FINISH_REASON) cutReplies.set(reader, content);
           return classifyWebReadTopReply(content, reply, promptIds);

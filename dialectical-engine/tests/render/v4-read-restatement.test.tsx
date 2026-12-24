@@ -416,7 +416,8 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
     expect((submitted.calls.at(-1)![4] as { answers: unknown[] }).answers).toHaveLength(3);
   });
 
-  it("on Free an assumption counts against the cap on choices as a choice does: the person's answers first, then the first assumptions that fit", async () => {
+  // Intent first (plan 2026-12-21, Task 4): Free's cap of 3 choices is gone, so on Free every assumption still showing goes too.
+  it("on Free the assumptions go as on any plan: the person's answers first, then every assumption the sentence still shows", async () => {
     tier.free = true;
     await atStepTwo();
     await press("To vote");
@@ -424,7 +425,8 @@ describe("step 2 with a sentence that says the question back (16b)", () => {
     expect(submitted.calls.at(-1)![4]).toEqual({ answers: [
       { question: "What do you want it for?", answer: "To vote" },
       { question: "Which region?", answer: "The south", assumed: true },
-      { question: "Which years?", answer: "Soon", assumed: true }
+      { question: "Which years?", answer: "Soon", assumed: true },
+      { question: "What do you care about most?", answer: "Keeping bills low", assumed: true }
     ] });
   });
 });

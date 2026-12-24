@@ -9,12 +9,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 /*
  * Decision 29, dynamic step 2: the same look, with the AI's questions and their answers; every language; generic options on failure; the answers
  * reach the text the person sees before Start and the field the later AIs read. Owner 2026-10-29 (Free plan shape): "the choices after the initial
- * question to be capped to 3". On the Free plan the D2 step offers its choices until three are set; then only the choices already set can change,
- * and the text sent carries three at most. A paid plan keeps every choice.
+ * question to be capped to 3" (retired by intent first, Task 4: on every plan the person may answer every question shown).
  * V4 start step, Task 76 (read-d3, chat-one-place-for-answers, owner answer Q4; 4 Nov night read-f3, read-f5, read-f8): the
  * answers live in the question box, so the box below ("We'll ask the AIs:") and the "what matters most" box are gone; the
- * honest note sits under the questions' heading; with no question one calm status line says so; Free's line is the joined
- * "Free: up to 3 answers above, up to 3 paths below.", and only a plan the server named Free (planIsFree) is capped.
+ * honest note sits under the questions' heading; with no question one calm status line says so; Free's one line now names only the
+ * paths ("On Free you can pick up to 3 paths."), shown only on a plan the server named Free (planIsFree).
  */
 const tier = vi.hoisted(() => ({ value: "free" as "free" | "premium" }));
 const submitted = vi.hoisted(() => ({ calls: [] as unknown[][] }));
@@ -107,7 +106,8 @@ async function pressStart(): Promise<void> {
 const sentText = (page: HTMLDivElement): string => page.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")?.value ?? "";
 const sentLines = (page: HTMLDivElement): readonly string[] => sentText(page).split("\n\n")[1]?.split("\n") ?? [];
 const startName = () => CATALOG["v4.start.start"]!;
-const FREE_JOINED = "Free: up to 3 answers above, up to 3 paths below.";
+// Intent first (Task 4): Free answers every question, so its one line names only the paths.
+const FREE_LINE = "On Free you can pick up to 3 paths.";
 
 clarify.answer = async () => AI;
 
@@ -302,46 +302,24 @@ describe("V4 step 2 never gets stuck", () => {
   });
 });
 
-describe("V4 step 2 on the Free plan: at most 3 choices", () => {
-  // Task 76 (choose-f15): Free's one line joins the answers' cap and the paths' cap.
-  it("says so, and after three choices only the ones already set can change", async () => {
-    const page = await atStepTwo("free");
-    expect(page.textContent).toContain(FREE_JOINED);
-    await press("The north");
-    await press("Soon");
-    expect(buttonNamed("To teach").disabled).toBe(false);
-    await press("To teach");
-    // Three set: every other choice waits; the set ones can still move or be cleared.
-    expect(buttonNamed("Later").disabled).toBe(false);
-    expect(buttonNamed("The south").disabled).toBe(false);
-    const others = [...page.querySelectorAll("button")].filter((button) => button.textContent?.trim() === "Other…");
-    expect(others.map((button) => button.disabled)).toEqual([false, false, false]);
-    expect(sentLines(page)).toHaveLength(3);
-    // Clearing one keeps the other two sentences in the box.
-    await press("To teach");
-    expect(sentLines(page)).toHaveLength(2);
-  });
-
-  // V4 start step, Task 76h (Step 1b, read-f8): the fourth waits, muted, but stays reachable by keyboard and screen readers.
-  it("with four questions, the fourth waits once three are answered", async () => {
+/*
+ * Intent first (plan 2026-12-21, Task 4; spec §5: "On every plan the person may answer every question shown"): Free's cap of 3
+ * choices is gone. Its cases moved to v4-ask-outcome.test.tsx; here, Free keeps every choice as a paid plan does.
+ */
+describe("V4 step 2 on the Free plan: every choice, as on a paid plan", () => {
+  it("four answers on Free: none waits, all four go in the box, and Free's one line names only the paths", async () => {
     clarify.answer = async () => ({ ...AI, questions: [...AI.questions, { text: "Whose money?", answers: ["Public", "Private"] }] });
     const page = await atStepTwo("free");
-    await press("The north");
-    await press("Soon");
-    await press("Public");
-    const waiting = buttonNamed("To teach");
-    expect(waiting.getAttribute("aria-disabled")).toBe("true");
-    expect(waiting.disabled).toBe(false);
-    expect(waiting.tabIndex).toBe(0);
-    await press("To teach");
-    expect(waiting.getAttribute("aria-pressed")).toBe("false");
-    expect(sentLines(page)).toHaveLength(3);
+    expect(page.textContent).toContain(FREE_LINE);
+    for (const name of ["The north", "Soon", "Public", "To teach"]) await press(name);
+    expect([...page.querySelectorAll("button")].filter((button) => button.getAttribute("aria-disabled") === "true")).toEqual([]);
+    expect(sentLines(page)).toHaveLength(4);
   });
 
   it("a paid plan keeps every choice and shows no Free sentence", async () => {
     clarify.answer = async () => ({ ...AI, questions: [...AI.questions, { text: "Whose money?", answers: ["Public", "Private"] }] });
     const page = await atStepTwo("premium");
-    expect(page.textContent).not.toContain(FREE_JOINED);
+    expect(page.textContent).not.toContain(FREE_LINE);
     await press("The north");
     await press("Soon");
     await press("To teach");

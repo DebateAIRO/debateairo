@@ -49,6 +49,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { UnderReviewNote } from "../../apps/ui/app/public/debate/[id]/UnderReviewNote.js";
+import { DocumentTitle } from "../../apps/ui/components/DocumentTitle.js";
 import { announceSessionChange, installSessionChangeReceiver } from "../../apps/ui/components/support/sessionChange.js";
 import { HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, RETURN_LONGEST_MS, SETTLE_MS, SILENT_DEAD_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { addDig, addRefusedDig, DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
@@ -57,6 +58,9 @@ import { publicDigRound, rememberPublicDig, resetPublicDigs } from "../../apps/u
 import * as readingPlace from "../../apps/ui/lib/v4/readingPlace.js";
 import { STILL_HERE_MS } from "../../apps/ui/lib/v4/useOncePersonActs.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { correctedGame } from "../support/end-game-corrected.js";
+import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -704,6 +708,43 @@ describe("a page the router kept, on the screen again by Back", () => {
     expect(seen()).toContain(V4["v4.public.underReview"]);
     expect(onScreen()).not.toContain(drawn.question);
     expect(outline()).toBeNull();
+  });
+
+  describe("the tab's title", () => {
+    let titled: Root;
+    const show = async (): Promise<void> => { await act(async () => titled.render(<DocumentTitle brand="Dialectical Engine" />)); };
+    beforeEach(() => { titled = createRoot(document.createElement("div")); });
+    afterEach(async () => { await act(async () => titled.unmount()); document.title = ""; });
+
+    it("does not name a debate that may not be seen yet, nor one that is gone; it does once it has been read", async () => {
+      await mount(token, drawn);
+      host.id = "main-content";
+      await show();
+      expect(document.title).toBe(`${drawn.question} — Dialectical Engine`);
+      const read = waiting();
+      lane.readPublicDebate.mockImplementation(() => read.answer);
+      // Put away by the browser: no timer runs there.
+      await act(async () => { window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })); });
+      expect(document.title).toBe("Dialectical Engine");
+      await act(async () => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+      await flush();
+      expect(document.title).toBe("Dialectical Engine");
+      await read.says(page(NEW));
+      expect(document.title).toBe(`${NEW} — Dialectical Engine`);
+    });
+
+    it("nor on a page the router kept, whether the read is on its way or did not come through", async () => {
+      await mount(token, drawn);
+      await leave();
+      const read = waiting();
+      await back(read.answer);
+      host.id = "main-content";
+      await show();
+      expect(document.title).toBe("Dialectical Engine");
+      await read.fails(new ContractHttpError("SERVER_FAILURE", 503, "x"));
+      expect(note()).toBe("could-not-load");
+      expect(document.title).toBe(`${V4["v4.public.couldNotLoad"]} — Dialectical Engine`);
+    });
   });
 
   it("a debate that is there: seen as soon as it is read, in its newest version", async () => {
@@ -1378,4 +1419,129 @@ it("a person's own dig: its card reads again when the line says that something o
   server.change("LIST");
   await flush();
   expect(lane.own.filter((name) => name === "readRun")).toHaveLength(1);
+});
+
+// The answer is the thing the person asked for, first on the page, with what each path settled for it and the pages it builds on.
+describe("a debate whose answer is the thing the person asked for", () => {
+  const RECIPE = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+  const SETTLED = ["Zanzibar cloves at dusk", "Quince paste rests nine days"];
+  const LINK = "https://bakery.example/panettone";
+  const holding = (holds: Readonly<Record<string, unknown>>, settled: readonly string[] = SETTLED): PublicDebate => {
+    const base = publicReadsDebate();
+    return { ...PublicDebateSchema.parse({ ...base, ...holds, public_ref: PUBLIC_REF }),
+      branches: { ...base.branches!, paths: base.branches!.paths.map((path, at) => (at === 0 ? { ...path, settled: settled.join("\n") } : path)) } } as PublicDebate;
+  };
+  const wordsOf = (value: unknown): string[] => (typeof value === "string" ? [value]
+    : value !== null && typeof value === "object" ? Object.values(value).flatMap(wordsOf) : []);
+  const everything = (): string[] => [...new Set([...wordsOf(RECIPE), ...SETTLED, holding({}).question])].filter((words) => words.length > 8);
+  /** Every place of the tab that could hold them: the whole document with its attributes and fields, the title, the stores, the history entry. */
+  const inTheTab = (): string => [document.documentElement.outerHTML.replaceAll("&amp;", "&"), onScreen(), document.title, JSON.stringify({ ...window.sessionStorage }),
+    JSON.stringify({ ...window.localStorage }), JSON.stringify(window.history.state)].join("\n");
+  const left = (): string[] => everything().filter((words) => inTheTab().includes(words));
+  const concealed = (): boolean => host.querySelector("[style*='visibility: hidden'], [style*='display: none']") !== null;
+  /** Everything of it that could be seen after any one change of the document. */
+  let seenOfIt: string[];
+  let watcher: MutationObserver;
+  let titled: Root;
+  const watch = (): void => {
+    seenOfIt = [];
+    const note = (): void => {
+      if (host.isConnected && !concealed()) seenOfIt.push(...everything().filter((words) => host.outerHTML.includes(words)));
+      seenOfIt.push(...everything().filter((words) => document.title.includes(words)));
+    };
+    watcher = new MutationObserver(note);
+    watcher.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+  };
+  const showTitle = async (): Promise<void> => {
+    host.id = "main-content";
+    await act(async () => titled.render(<DocumentTitle brand="Dialectical Engine" />));
+  };
+  /** The page with every line of the thing in the open, and the first path's panel beside it. */
+  const open = async (): Promise<void> => {
+    await click(host.querySelector(".m4EndGameAll"));
+    await click(host.querySelector(`[data-row="path:${holding({}).branches!.paths[0]!.path_id}"]`));
+  };
+  const goes = async (why: string): Promise<void> => {
+    lane.readPublicDebate.mockImplementation(async () => { throw why === "UNDER_REVIEW" ? gone(410, "DEBATE_UNDER_REVIEW") : gone(404, "DEBATE_NOT_FOUND"); });
+  };
+  const fires = async (name: "pagehide" | "pageshow"): Promise<void> => {
+    await act(async () => { window.dispatchEvent(Object.assign(new Event(name), { persisted: true })); });
+    await flush();
+  };
+  beforeEach(() => { titled = createRoot(document.createElement("div")); });
+  afterEach(async () => { watcher?.disconnect(); await act(async () => titled.unmount()); document.title = ""; });
+
+  const FULL = holding({ end_game: RECIPE });
+  const NOTES = [["UNDER_REVIEW", "under-review"], ["NOT_PUBLIC", "no-longer-public"]] as const;
+
+  it.each(NOTES)("goes from the open page: nothing of it is left anywhere in the tab (%s)", async (why, note) => {
+    signIn("a", "ana");
+    await mount(undefined, FULL);
+    await showTitle();
+    await open();
+    for (const words of [RECIPE.title, RECIPE.reasons.why_this_version, "Hang it upside down for 10 hours", LINK, ...SETTLED, FULL.question]) expect(left()).toContain(words);
+    await goes(why);
+    server.change("PAGE", PUBLIC_REF);
+    await flush();
+    await pass(TELL_GAP_MS);
+    expect(host.querySelector("[data-public-note]")!.getAttribute("data-public-note")).toBe(note);
+    expect(left()).toEqual([]);
+    expect(host.querySelector("[data-end-game], .m4PathSettledList, a[href^='https:']")).toBeNull();
+  });
+
+  it.each(NOTES)("went while the page was kept: nothing of it is seen at any moment by Back, nor left after the read (%s)", async (why) => {
+    const token = server.publicToken(PUBLIC_REF);
+    await mount(token, FULL);
+    await act(async () => root!.unmount());
+    host.remove();
+    await goes(why);
+    watch();
+    for (const _visit of ["read again", "known to be gone"]) {
+      await mount(token, FULL);
+      await showTitle();
+      expect(left()).toEqual([]);
+      await act(async () => root!.unmount());
+      host.remove();
+    }
+    expect(seenOfIt).toEqual([]);
+    await mount(token, FULL);
+  });
+
+  it.each(NOTES)("went while the browser had put the page away: the same (%s)", async (why) => {
+    await mount(undefined, FULL);
+    await showTitle();
+    await open();
+    await fires("pagehide");
+    // As it is put away: what the browser keeps to show first is this.
+    expect(concealed()).toBe(true);
+    expect(document.title).toBe("Dialectical Engine");
+    await goes(why);
+    watch();
+    await fires("pageshow");
+    expect(seenOfIt).toEqual([]);
+    expect(left()).toEqual([]);
+  });
+
+  it("comes back after its review with the answer as the team corrected it, and nothing of what it said before", async () => {
+    await mount(undefined, FULL);
+    await showTitle();
+    await open();
+    await goes("UNDER_REVIEW");
+    server.change("PAGE", PUBLIC_REF);
+    await flush();
+    await pass(TELL_GAP_MS);
+    const corrected = holding({ end_game: correctedGame(false) }, []);
+    lane.readPublicDebate.mockImplementation(async () => structuredClone(corrected));
+    watch();
+    await changed(corrected);
+    await pass(TELL_GAP_MS);
+    expect(host.querySelector("[data-end-game-corrected]")!.textContent).toBe(V4["v4.endGame.corrected"]);
+    for (const line of ["Panettone for a home oven", "Bake it at 165 °C", "The lower heat is safer for the middle."]) expect(host.textContent).toContain(line);
+    expect(document.title).toContain(corrected.question);
+    const said = JSON.stringify(corrected);
+    const removed = everything().filter((words) => !said.includes(words));
+    expect(removed).toContain(LINK);
+    expect(removed.filter((words) => inTheTab().includes(words))).toEqual([]);
+    expect(seenOfIt.filter((words) => removed.includes(words))).toEqual([]);
+  });
 });

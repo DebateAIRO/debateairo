@@ -18,7 +18,9 @@ const server = vi.hoisted(() => ({
   room: null as null | Record<string, unknown>,
   languageAnswer: "KEEP" as "KEEP" | "USE",
   offers: 0,
-  // The lists stream at Next: by default it never answers (no case here reads it but the one at Next).
+  // Intent first (Task 7): the check stream at Next: by default it never answers (no case here reads it but the one at Next).
+  check: (_input: unknown, _onEvent: (event: unknown) => void): Promise<void> => new Promise<void>(() => undefined),
+  // The lists stream, asked by "Show me the paths": no case here asks it.
   lists: (_input: unknown, _onEvent: (event: unknown) => void): Promise<void> => new Promise<void>(() => undefined)
 }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
@@ -50,6 +52,7 @@ vi.mock("@/lib/api", () => ({
     clarifyAsk: async () => ({ source: "NONE" }),
     readReadingLevel: async () => ({ reading_level: "plain" }),
     saveReadingLevel: async () => ({ reading_level: "plain" }),
+    startPathCheck: (input: unknown, onEvent: (event: unknown) => void) => server.check(input, onEvent),
     startPathLists: (input: unknown, onEvent: (event: unknown) => void) => server.lists(input, onEvent),
     startPathMerge: () => new Promise(() => undefined)
   }
@@ -77,6 +80,7 @@ let host: HTMLDivElement | null = null;
 beforeEach(() => {
   server.createDebate.mockReset(); router.push.mockReset();
   server.room = null; server.languageAnswer = "KEEP"; server.offers = 0;
+  server.check = () => new Promise<void>(() => undefined);
   server.lists = () => new Promise<void>(() => undefined);
   // A page here never starts from the words another case left in this tab's history.
   window.history.replaceState(null, "", "/");
@@ -219,7 +223,7 @@ describe("the V4 ask page shows the question check's own answers", () => {
   });
 });
 
-describe("the check at Next (the lists stream) refuses a Free question for details that could identify a person", () => {
+describe("the check at Next (the check stream, intent first Task 7) refuses a Free question for details that could identify a person", () => {
   const FREE_ROOM = Object.freeze({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "FREE",
     start_step: { lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [10, 15, 20] } });
   const QUESTION = "Should I report my neighbour Ion Exemplu of Strada Inventată 4 for the noise?";
@@ -227,7 +231,7 @@ describe("the check at Next (the lists stream) refuses a Free question for detai
 
   async function refusedAtNext(alternative?: string): Promise<HTMLDivElement> {
     server.room = FREE_ROOM;
-    server.lists = async (_input, onEvent) => {
+    server.check = async (_input, onEvent) => {
       onEvent({ event: "refused", data: { status: 422, body: { error: QUESTION_NOT_STARTED, message: QUESTION_NOT_STARTED, kind: "PERSONAL_DETAILS",
         screen: "REFUSE", emergency_number: false, ...(alternative === undefined ? {} : { alternative }) } } });
       onEvent({ event: "end", data: { reason: "REFUSED" } });
@@ -261,6 +265,7 @@ describe("the check at Next (the lists stream) refuses a Free question for detai
     const dialog = page.querySelector('[data-dialog="question-refusal"]')!;
     expect(dialog.querySelector('[data-part="alternative-text"]')?.textContent).toBe(OFFERED);
     let posts = 0;
+    server.check = () => { posts += 1; return new Promise<void>(() => undefined); };
     server.lists = () => { posts += 1; return new Promise<void>(() => undefined); };
     await click(dialog.querySelector<HTMLButtonElement>('[data-part="use-alternative"]')!);
     await flush();
