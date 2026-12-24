@@ -22,7 +22,7 @@ import { V4AnswerTeasers } from "./V4AnswerTeasers";
 import { openNowSelection, stillOpenSelection } from "@/lib/v4/openNow";
 import { V4PaidPlanBand } from "./V4PaidPlanBand";
 import { V4Totals } from "./V4Totals";
-import { V4EndGameCard, V4EndGameDetails } from "./V4EndGame";
+import { marksOf, V4EndGameCard, V4EndGameDetails } from "./V4EndGame";
 import { v4EndGameOf } from "@/lib/v4/endGameModel";
 import { PublicHowSure, publicBandCalls, shadesOf, V4PublicPanel } from "./V4PublicPanel";
 import { digFromWords, useDigMakers } from "./V4PublicLane";
@@ -259,8 +259,13 @@ function Sides({ forSide, againstSide, catalog, publicCatalog, storyLocale, onRe
   );
 }
 
-/** Debate shape P2c: what came up but was not debated, in the question's language; with no map, nothing (AlsoRaisedList's rule). */
-function AlsoRaised({ debate, storyCatalog, storyLocale }: Readonly<{ debate: PublicDebate; storyCatalog: MessageCatalog; storyLocale: string }>) {
+/**
+ * Debate shape P2c: what came up but was not debated; with no map, nothing (AlsoRaisedList's rule). The points are in the debate's own
+ * language (`ownLanguage`) and laid out in its direction; the heading is the site's.
+ */
+function AlsoRaised({ debate, storyCatalog, storyLocale, ownLanguage }: Readonly<{
+  debate: PublicDebate; storyCatalog: MessageCatalog; storyLocale: string; ownLanguage: string;
+}>) {
   const view = debate.map_view;
   if (view === null || view === undefined) return null;
   return (
@@ -269,7 +274,7 @@ function AlsoRaised({ debate, storyCatalog, storyLocale }: Readonly<{ debate: Pu
       {view.also_raised.length === 0 ? (
         <div className="fact pd-none"><Tile icon="tick" size="sm" /><p className="alsoRaisedEmpty">{t(storyCatalog, "public.alsoRaised.empty")}</p></div>
       ) : (
-        <ul className="facts" data-ai-generated="true">
+        <ul className="facts" {...marksOf(ownLanguage)}>
           {view.also_raised.map((claim, index) => (
             <li key={`${String(index)}:${claim}`} className="fact alsoRaisedItem"><Tile icon="info" size="sm" /><div><p>{claim}</p></div></li>
           ))}
@@ -571,7 +576,7 @@ export function V4PublicAnswerFirst(props: V4PublicPageProps) {
         <V4PaidPlanBand calls={bandCalls} plansHref={props.plansHref} catalog={catalog} locale={locale} />
       )}
 
-      <AlsoRaised debate={debate} storyCatalog={storyCatalog} storyLocale={storyLocale} />
+      <AlsoRaised debate={debate} storyCatalog={storyCatalog} storyLocale={storyLocale} ownLanguage={ownLanguage} />
     </div>
   );
 }

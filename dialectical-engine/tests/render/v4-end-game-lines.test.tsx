@@ -60,8 +60,8 @@ describe("the thing's lines: direction and wrapping", () => {
   });
 
   /** "Flour" in each of the right-to-left languages the site itself is not written in. */
-  const FLOUR = { ps: "اوړه", yi: "מעל", sd: "اٽو", ug: "ئۇن", dv: "ފުށް" } as const;
-  it.each(["ps", "yi", "sd", "ug", "dv"] as const)("a card in %s reads right to left, an amount one left-to-right piece", (lang) => {
+  const FLOUR = { ps: "اوړه", yi: "מעל", sd: "اٽو", ug: "ئۇن", dv: "ފުށް", ckb: "ئارد", prs: "آرد" } as const;
+  it.each(["ps", "yi", "sd", "ug", "dv", "ckb", "prs"] as const)("a card in %s reads right to left, an amount one left-to-right piece", (lang) => {
     const host = draw(of(game([`500 g ${FLOUR[lang]}`, `${FLOUR[lang]}: 180 g`]), lang));
     expect(host.querySelector("section[data-end-game]")!.getAttribute("dir")).toBe("rtl");
     expect(host.querySelector("h3")!.getAttribute("dir")).toBe("rtl");
@@ -78,6 +78,16 @@ describe("the thing's lines: direction and wrapping", () => {
 
   it("a language with a region, no language and 'und', as before", () => {
     expect(["ps-AF", "pt-BR", undefined, "und"].map((lang) => [lang, dirOf(lang)])).toEqual([["ps-AF", "rtl"], ["pt-BR", "ltr"], [undefined, "auto"], ["und", "ltr"]]);
+  });
+
+  it("a Latin name inside Arabic: the line reads right to left, and the name stays where the words put it, in no piece of its own", () => {
+    const [first, inside] = lineEls(draw(of(game(["Barilla هي المعكرونة المناسبة", "أضف 500 g من Barilla إلى القدر"]), "ar")));
+    for (const [line, words] of [[first!, "Barilla هي المعكرونة المناسبة"], [inside!, "أضف 500 g من Barilla إلى القدر"]] as const) {
+      expect(line.getAttribute("dir"), words).toBe("rtl");
+      expect(langOf(line), words).toBe("ar");
+      expect(line.textContent, words).toBe(words);
+      expect([...line.querySelectorAll("bdi")].filter((piece) => piece.textContent!.includes("Barilla")), words).toEqual([]);
+    }
   });
 
   it("C-I2: a right-to-left amount isolates only its leading number; a native unit and a sentence follow the block's direction", () => {

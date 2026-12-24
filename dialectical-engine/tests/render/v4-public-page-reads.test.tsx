@@ -273,6 +273,23 @@ describe("the thing the person asked for, on a public page", () => {
     for (const heading of page.querySelectorAll("[data-end-game-details] h2")) expect(heading.closest("[dir]"), flat(heading)).toBeNull();
   });
 
+  it("Also raised in a debate in Pashto: its points are marked ps and laid out right to left, its heading stays the reader's", async () => {
+    const base = publicReadsDebate();
+    const raised = ["د کلیو ښوونځي هم مهم دي.", "NATO هم یاده شوه."];
+    const also = async (language: string): Promise<HTMLElement> => (await mount({ ...base, language, map_view: { ...base.map_view!, also_raised: raised } }))
+      .querySelector<HTMLElement>("section.alsoRaised")!;
+    const pashto = await also("ps");
+    const list = pashto.querySelector("ul")!;
+    expect([list.getAttribute("lang"), list.getAttribute("dir"), list.getAttribute("data-ai-generated")]).toEqual(["ps", "rtl", "true"]);
+    expect([...list.querySelectorAll("li p")].map((point) => point.textContent)).toEqual(raised);
+    const heading = pashto.querySelector("h2")!.closest("[dir]")!;
+    expect([heading.getAttribute("lang"), heading.getAttribute("dir")]).toEqual(["en", "ltr"]);
+    await act(async () => root?.unmount());
+    host?.remove();
+    const unknown = (await also("und")).querySelector("ul")!;
+    expect([unknown.getAttribute("lang"), unknown.getAttribute("dir")]).toEqual(["en", "ltr"]);
+  });
+
   it("a debate whose language is not known, or could not be told, keeps the language the page is told", async () => {
     const { language: _language, ...unnamed } = publicReadsDebate();
     for (const base of [unnamed, { ...unnamed, language: "und" }]) {
