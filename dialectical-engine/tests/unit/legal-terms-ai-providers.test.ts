@@ -35,6 +35,12 @@ const REGISTER: Readonly<Record<WordForWord, string>> = {
   ro: "Acesta arată o singură dată, pentru toți furnizorii noștri de IA, ce primesc și de ce, deoarece oricare dintre ei poate îndeplini oricare dintre sarcinile de IA. Enumeră fiecare furnizor pe care îl putem utiliza: entitatea juridică și țara sa; unde efectuează prelucrarea;"
 };
 
+/** Annex A, the part for Japan: where the providers are, and that some may also process a text elsewhere. */
+const ELSEWHERE: Readonly<Record<WordForWord, readonly string[]>> = {
+  en: ["to AI providers in the United States and the European Union (some may also process it elsewhere, as our Privacy Policy says)"],
+  ro: ["furnizorilor de IA din Statele Unite și din Uniunea Europeană (unii îl pot prelucra și în alte locuri, așa cum arată Politica noastră de confidențialitate)"]
+};
+
 describe("Terms of Service: the AI providers are described once, for all of them", () => {
   it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: in the approved words, at the approved places", (code) => {
     const text = draft(code);
@@ -48,6 +54,11 @@ describe("Terms of Service: the AI providers are described once, for all of them
     expect(at, "a paragraph of its own").toBeGreaterThan(0);
     expect(eight[at + 1], "directly before web search").toBe(WEB_SEARCH[code]);
     expect(eight[at + 2], "then the Register").toContain(REGISTER[code]);
+  });
+
+  it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: the part for Japan says that a text may be processed elsewhere", (code) => {
+    const text = draft(code);
+    for (const words of ELSEWHERE[code]) expect(text.split(words), words.slice(0, 60)).toHaveLength(2);
   });
 
   it.each(LOCALES.map(({ code }) => [code]))("%s: the same paragraphs in section 8 as English, and no Amazon", (code) => {

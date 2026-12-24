@@ -56,6 +56,12 @@ const AMAZON_SENTENCES = [
   "Cloudflare runs the bot check on its own network, and Amazon may handle account emails in the United States.",
 ];
 
+/** Annex B, the parts for Australia and Japan: where the providers are, and that some may also process a text elsewhere. */
+const ELSEWHERE: Readonly<Record<WordForWord, readonly string[]>> = {
+  en: ["and the Register names each AI provider's countries; some AI providers may also process it elsewhere, as section 5 says;", "located in the United States, EU countries and the United Kingdom (some AI providers may also process it elsewhere, as section 5 says)"],
+  ro: ["iar Registrul indică țările fiecărui furnizor de IA; unii furnizori de IA le pot prelucra și în alte locuri, așa cum arată secțiunea 5;", "situați în Statele Unite, în țări din UE și în Regatul Unit (unii furnizori de IA le pot prelucra și în alte locuri, așa cum arată secțiunea 5)"]
+};
+
 describe("Privacy Policy: the AI providers are described once, for all of them", () => {
   it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: in the approved words, at the approved places", (code) => {
     const text = draft(code);
@@ -81,6 +87,11 @@ describe("Privacy Policy: the AI providers are described once, for all of them",
 
   it("English names Amazon only where it sends account emails, never as serving a model or as an AI provider", () => {
     expect(sentences(draft("en")).filter((sentence) => sentence.includes("Amazon"))).toEqual(AMAZON_SENTENCES);
+  });
+
+  it.each(WORD_FOR_WORD.map((code) => [code] as const))("%s: the parts for Australia and Japan say, as section 5 does, that a text may be processed elsewhere", (code) => {
+    const text = draft(code);
+    for (const words of ELSEWHERE[code]) expect(text.split(words), words.slice(0, 60)).toHaveLength(2);
   });
 
   it.each(LOCALES.map(({ code }) => [code]))("%s: the same paragraphs in section 5 as English, and Amazon named as in English", (code) => {
