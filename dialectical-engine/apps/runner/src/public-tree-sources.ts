@@ -18,7 +18,7 @@ import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources
 import {
   alsoSettledOf, noOwnPages, ownFindingsOf, publicEndGameBasisOf, sealedPartsOf, versionPartsOf, type EarlierAnswer, type PathTextRead, type VersionFound
 } from "./public-end-game.js";
-import { pageListsOf } from "./own-page-rows.js";
+import { isUncheckedLevel, pageListsOf } from "./own-page-rows.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 
 /**
@@ -133,7 +133,10 @@ export const textOfContent = (value: unknown): Readonly<{ line: string; summary:
     ? Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data }) : null;
 };
 
-/** A row of the line is a public text only when its dig's contribution is ALLOWED: the author's private rewrites and a held or refused dig never are. */
+/**
+ * A row of the line is a public text only when its dig's contribution is ALLOWED: the author's private rewrites and a held or refused dig never are. Nor is
+ * a level above that came out unchanged (`isUncheckedLevel`): the text before it stands.
+ */
 async function allowedTextsOf(pool: Pool, line: readonly PathLineEntry[]): Promise<NewerTexts> {
   return new Map((await allowedRowsOf(pool, line)).map(({ entry, text }) => [entry.position_ref.toLowerCase(), { written_at: entry.recorded_at!, ...text }] as const));
 }
@@ -148,7 +151,7 @@ async function allowedRowsOf(pool: Pool, line: readonly PathLineEntry[]): Promis
       || (entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION")) continue;
     const key = entry.run_id.toLowerCase();
     if (!allowed.has(key)) allowed.set(key, (await contributions.readContribution(entry.run_id))?.outcome === "ALLOWED");
-    if (allowed.get(key) !== true) continue;
+    if (allowed.get(key) !== true || isUncheckedLevel(entry)) continue;
     const opened = await withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, PATH_UPDATE_CARRIER, entry.entry_id!, entry.content, null)).catch(() => null);
     const text = textOfContent(opened);
     if (text !== null) rows.push(Object.freeze({ entry, content: opened, text }));

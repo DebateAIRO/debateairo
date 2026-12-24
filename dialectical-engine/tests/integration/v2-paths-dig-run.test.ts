@@ -510,13 +510,20 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
   }
 
   const lineage = { maker: "maker-a", model_id: "model-a", transport: "openai-compatible-http", provider_ref: "provider:a" };
-  /** A version stored as a dig of its owner or of a visitor stores one, its parts sealed beside its text. */
-  const store = async (parentId: string, digRunId: string, endGame: EndGame, notebook: Notebook, positionRef: string): Promise<void> => {
+  /** Whoever a visitor's dig charges, an account of its own: not the debate's owner. */
+  const A_VISITOR = randomUUID();
+  beforeAll(async () => {
+    const userId = randomUUID();
+    await database.pool.query(`INSERT INTO identity."user" (user_id,email_blind_index,email_ciphertext,recovery_email_ciphertext,phone_ciphertext,password_hash,pseudonym,audit_token,owner_ref,state,adult_affirmed_at,created_at)
+      VALUES ($1,$2,'{}'::jsonb,'{}'::jsonb,NULL,'test-password-hash',$3,$4,$5,'active',now(),now())`, [userId, createHash("sha256").update(userId).digest(), `name-${userId.slice(0, 8)}`, randomUUID(), A_VISITOR]);
+  });
+  /** A version stored as a dig of its owner or of a visitor stores one, its parts sealed beside its text and `payer` the dig's own person. */
+  const store = async (parentId: string, digRunId: string, endGame: EndGame, notebook: Notebook, positionRef: string, payer = own().ownerRef): Promise<void> => {
     const updateId = randomUUID();
     const sealed = (carrier: typeof MAIN_ANSWER_UPDATE_CARRIER | typeof PATH_RESULT_CARRIERS.part, id: string, value: unknown) =>
       withRunContentLease(database.pool, [parentId], () => encryptAttestedContentForRun(database.pool, parentId, carrier, id, value)).then((kept) => kept!);
     expect(await updates().recordMainAnswer({ updateId, rootRunId: parentId, basedOnUpdateId: (await versionsOf(parentId)).filter((row) => row.outcome !== "FAILED").at(-1)?.update_id ?? null, triggerKind: "PATH_UPDATE",
-      triggerId: randomUUID(), triggerRunId: digRunId, paidByOwnerRef: own().ownerRef, outcome: "READY", failureCode: null, writerLineage: lineage, checkerLineage: lineage,
+      triggerId: randomUUID(), triggerRunId: digRunId, paidByOwnerRef: payer, outcome: "READY", failureCode: null, writerLineage: lineage, checkerLineage: lineage,
       rounds: 1, artifactRefs: [], spentMicros: 1, settingsVersion: 1,
       content: await sealed(MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments: endGamePlainTexts(endGame), position_ref: positionRef, trigger: "PATH_REWRITE" }),
       endGameParts: { endGame: await sealed(PATH_RESULT_CARRIERS.part, endGamePartOf(updateId), endGame),
@@ -856,9 +863,9 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     await store(parentId, owners, mine, { ...book, entries: [...book.entries, settledOn("b2", MINE)], rests_on: [] }, "b2");
     const visitors = endGameWith("The visitor's", "Quay: 40 metres");
     const bookSaying = (text: string): Notebook => ({ v: 1, entries: [settledOn("b1", text)], rests_on: [], written: null });
-    await store(parentId, refused, endGameWith("The refused one's", "Barley: 1 g"), bookSaying("A refused dig said this."), "b1");
-    await store(parentId, closed, endGameWith("The closed one's", "Rye: 2 g"), bookSaying("A dig taken off the page said this."), "b1");
-    await store(parentId, allowed, visitors, bookSaying(THEIRS), "b1");
+    await store(parentId, refused, endGameWith("The refused one's", "Barley: 1 g"), bookSaying("A refused dig said this."), "b1", A_VISITOR);
+    await store(parentId, closed, endGameWith("The closed one's", "Rye: 2 g"), bookSaying("A dig taken off the page said this."), "b1", A_VISITOR);
+    await store(parentId, allowed, visitors, bookSaying(THEIRS), "b1", A_VISITOR);
     await seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
       VALUES ($1,1,'REMOVE_DIG','DIG',$2,$3,$4,$5)`, [closedPage, closed, randomUUID(), randomUUID(), createHash("sha256").update("made up").digest("hex")]]]);
 
@@ -919,7 +926,7 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
       const parentId = (await runOnFive(`${label}-parent`, { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3) })).debate.runId;
       const visitors = randomUUID();
       await visitorsDig(parentId, visitors, "ALLOWED", became === "REMOVED", became !== "REFUSED");
-      await store(parentId, visitors, THEIRS, THEIR_BOOK, "b1");
+      await store(parentId, visitors, THEIRS, THEIR_BOOK, "b1", A_VISITOR);
       const logged: string[] = [];
       const dig = await cardDigOf(parentId, label, () => null, { treeLog: (event, detail) => { logged.push(JSON.stringify({ event, ...detail })); } });
       expect(logged.filter((line) => line.includes("END_GAME_NOTEBOOK_UNREAD"))).toEqual([]);
@@ -947,7 +954,7 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     const [allowed, refused] = [randomUUID(), randomUUID()];
     await visitorsDig(parentId, allowed);
     await visitorsDig(parentId, refused, "REFUSED");
-    for (const run of [allowed, refused]) await store(parentId, run, THEIRS, THEIR_BOOK, "b1");
+    for (const run of [allowed, refused]) await store(parentId, run, THEIRS, THEIR_BOOK, "b1", A_VISITOR);
     await expect(basis()).rejects.toMatchObject({ code: "END_GAME_NOTEBOOK_UNREAD" });
     // Only once the debate holds none of its owner's is it a debate without one, whatever the visitors' checks said.
     await gone("endgame:first");

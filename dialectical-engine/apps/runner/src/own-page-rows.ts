@@ -3,14 +3,16 @@ import {
   type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type PublicPageUpdateRead
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import { isOnOwnPage, ownPageStandsSince, type OwnPageDig } from "@debateai/serve";
+import { isOnOwnPage, isPaidByAuthor, isVersionOnOwnPage, ownPageStandsSince, pathTextsRestingOnUnshown, versionsRestingOnUnshown, type OwnPageDig } from "@debateai/serve";
 
 /**
  * WHAT OF A DEBATE STANDS ON ITS AUTHOR'S OWN PAGE, for the runner (the owner's rule of 24 December 2026, repair OWN-PAGE; packages/serve/src/own-page.ts
  * holds the rule, own-page-reader.ts the site's half). The author's next private dig, the answer written from it and their report read these rows and no
  * others:
  *  - what their private digs wrote, always;
- *  - what their own public digs wrote, by when it was written, whatever the page's check said of it: they paid for it, and it stays on their page;
+ *  - what their own public digs wrote, by when it was written, whatever the page's check said of it: they paid for it, and it stays on their page,
+ *    but a version of the answer written after a visitor's that the page does not show, and a path's text that climbed from below after one, may hold
+ *    that one's words, so they are judged as a visitor's are;
  *  - what anybody else's public dig wrote, only while the public page shows it, by when the page took it. Refused, never checked, still waiting, on
  *    a page that is hidden, or on a list that cannot be read: it is passed over, and the row before it stands.
  * Once the debate holds a private dig of its author's, nothing a public dig wrote after that dig joined is on the page.
@@ -23,6 +25,12 @@ type Log = (event: string, detail: Record<string, unknown>) => void;
 const lower = (id: string): string => id.toLowerCase();
 const codeOf = (error: unknown): string => error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNTYPED";
 const finished = (state: string): boolean => state === "READY" || state === "READY_WITH_RESERVATION";
+
+/**
+ * A public dig's text of a level above that came out unchanged. "Unchanged" is code's measure (./path-change.ts): some words can differ, and they are
+ * kept. The page is never owed such a row (0250), so no check reads it: the page does not show it, and nobody else's dig may read it.
+ */
+export const isUncheckedLevel = (entry: PathLineEntry): boolean => (entry.climb_step ?? 0) >= 1 && entry.changed !== true;
 
 /** How many texts waiting for the page's check are asked for at once: the database's own most. */
 const PAGE_OWED_MOST = 200;
@@ -89,11 +97,6 @@ export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows
   const takenAt = async (contribution: PublicContributionRead, is: (update: PublicPageUpdateRead) => boolean): Promise<string | null> =>
     (await lists.shown(contribution.publication_ref)).filter((one) => one.contributed_at === contribution.contributed_at && is(one))
       .reduce<string | null>((last, { recorded_at: at }) => last === null || Date.parse(at) > Date.parse(last) ? at : last, null);
-  /** A public dig's row: the author's own stands from when it was written, anybody else's from when the page took it. */
-  const stands = async (digRunId: string, writtenAt: string | null, taken: () => Promise<string | null>): Promise<boolean> => {
-    const at = await isAuthors(digRunId) ? writtenAt : await taken();
-    return at !== null && isOnOwnPage({ publicSide: true, at }, await since());
-  };
   /** The rows of a line the page refused, in lower case; null when that cannot be read. */
   const refusedOn = once((lineRunId) => new PostgresPublicTreeRunnerRepository(pool).readLine(lineRunId)
     .then((line) => new Set((line ?? []).flatMap((entry) => entry.hidden && entry.entry_id !== null ? [lower(entry.entry_id)] : [])),
@@ -103,6 +106,8 @@ export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows
    * must also be none the page refused (0147 marks it on the public line) and none that still waits.
    */
   const pathTakenAt = async (lineRunId: string, entry: PathLineEntry, contribution: PublicContributionRead): Promise<string | null> => {
+    // The page's entry of that name is another row's: the dig's own path can share it.
+    if (isUncheckedLevel(entry)) return null;
     const at = await takenAt(contribution, (one) => one.kind === "PATH" && one.position_ref === entry.position_ref);
     if (at === null || entry.entry_id === null) return null;
     const refused = await refusedOn(lineRunId);
@@ -112,22 +117,52 @@ export function ownPageRowsOf(pool: Pool, runId: string, log?: Log): OwnPageRows
   };
   return Object.freeze({
     lineOf: async (lineRunId, entries) => {
-      const kept: PathLineEntry[] = [];
+      const rows = [];
       for (const entry of entries) {
         // A rewrite (0134) is a private dig's always, and only a public dig's row can be off the page.
         const contribution = entry.source === "PATH_REWRITE" ? null : await contributionOf(entry.run_id);
-        if (contribution === null || await stands(entry.run_id, entry.recorded_at, () => pathTakenAt(lineRunId, entry, contribution))) kept.push(entry);
+        rows.push({ entry, contribution, byAuthor: contribution === null || await isAuthors(entry.run_id), climbed: (entry.climb_step ?? 0) >= 1 });
+      }
+      // The page is asked for a visitor's rows, and for the author's own that climbed only when a visitor's stands on the line too.
+      const visited = rows.some((row) => !row.byAuthor);
+      const read = [];
+      for (const row of rows) {
+        const { entry, contribution, byAuthor, climbed } = row;
+        read.push({ ...row, pageTookAt: contribution === null || (byAuthor && !(climbed && visited)) ? null : await pathTakenAt(lineRunId, entry, contribution) });
+      }
+      const resting = pathTextsRestingOnUnshown(read.flatMap(({ entry, contribution, byAuthor, climbed, pageTookAt }) =>
+        entry.entry_id === null || !finished(entry.state) || (contribution !== null && !climbed && (entry.held || entry.hidden)) ? []
+          : [{ id: entry.entry_id, positionRef: entry.position_ref, publicSide: contribution !== null, byAuthor, climbed, shown: pageTookAt !== null }]));
+      const kept: PathLineEntry[] = [];
+      for (const { entry, contribution, byAuthor, pageTookAt } of read) {
+        const at = byAuthor && !(entry.entry_id !== null && resting.has(lower(entry.entry_id))) ? entry.recorded_at : pageTookAt;
+        if (contribution === null || (at !== null && isOnOwnPage({ publicSide: true, at }, await since()))) kept.push(entry);
       }
       return Object.freeze(kept);
     },
     versions: async () => {
-      const stored = ((await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(runId)) ?? []).filter((row) => finished(row.outcome) && row.content !== null);
-      const kept: Array<Readonly<{ row: MainAnswerUpdateRead; byVisitor: boolean }>> = [];
+      const stored = (await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(runId)) ?? [];
+      const author = await ownerOf(runId);
+      const found = [];
       for (const row of stored) {
         const contribution = await contributionOf(row.trigger_run_id);
+        found.push({ row, contribution, paidByAuthor: author !== null && isPaidByAuthor(row.paid_by_owner_ref, author) });
+      }
+      // The page is asked only when a visitor wrote a version: until then every one is the author's own.
+      const asked = found.some((one) => one.contribution !== null && !one.paidByAuthor);
+      const versions = [];
+      for (const { row, contribution, paidByAuthor } of found) {
         // The site tells a version by its dig's path on the page, so a version whose dig shows no path there is passed over here too.
-        if (contribution === null || (contribution.outcome === "ALLOWED" && await stands(row.trigger_run_id, row.recorded_at, async () =>
-          await takenAt(contribution, (one) => one.kind === "PATH") === null ? null : takenAt(contribution, (one) => one.kind === "MAIN_ANSWER")))) {
+        const pageTookAt = !asked || contribution === null || contribution.outcome !== "ALLOWED" || await takenAt(contribution, (one) => one.kind === "PATH") === null
+          ? null : await takenAt(contribution, (one) => one.kind === "MAIN_ANSWER");
+        versions.push({ row, contribution, paidByAuthor, pageTookAt });
+      }
+      const resting = versionsRestingOnUnshown(versions.map(({ row, contribution, paidByAuthor, pageTookAt }) => ({ id: row.update_id, basedOn: row.based_on_update_id,
+        visitors: contribution !== null && !paidByAuthor, shown: pageTookAt !== null })));
+      const kept: Array<Readonly<{ row: MainAnswerUpdateRead; byVisitor: boolean }>> = [];
+      for (const { row, contribution, paidByAuthor, pageTookAt } of versions) {
+        if (!finished(row.outcome) || row.content === null || (contribution !== null && contribution.outcome !== "ALLOWED")) continue;
+        if (contribution === null || isVersionOnOwnPage({ publicSide: true, paidByAuthor, restsOnUnshown: resting.has(lower(row.update_id)), writtenAt: row.recorded_at, pageTookAt }, await since())) {
           kept.push(Object.freeze({ row, byVisitor: contribution !== null }));
         }
       }
