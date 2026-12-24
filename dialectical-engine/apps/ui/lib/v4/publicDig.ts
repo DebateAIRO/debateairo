@@ -8,6 +8,7 @@ import type { AskRoom } from "../billing/room.js";
 import { wentPublicWithNoCheck } from "./digCheck.js";
 import type { DigUndoEntry } from "./digUndo.js";
 import { digUpToPercent } from "./money.js";
+import { useSessionDoubt } from "./sessionDoubt.js";
 import { waitStateOfRun, type WaitState } from "./stateWords.js";
 
 /*
@@ -110,17 +111,22 @@ function subscribe(listener: () => void): () => void {
 
 const getStarted = (): readonly PublicDigStarted[] => started;
 const getServerStarted = (): readonly PublicDigStarted[] => EMPTY;
+/** None while it is not known whether they are the person's whose session the browser holds. */
+function useStarted(): readonly PublicDigStarted[] {
+  const all = useSyncExternalStore(subscribe, getStarted, getServerStarted);
+  return useSessionDoubt() ? EMPTY : all;
+}
 
 /** This visit's started digs on one path of one public page, oldest first. */
 export function usePublicDigsStarted(publicRef: string, path: Readonly<{ ref: string; digRef: string | null }>): readonly PublicDigStarted[] {
-  const all = useSyncExternalStore(subscribe, getStarted, getServerStarted);
+  const all = useStarted();
   return useMemo(() => all.filter((dig) => dig.publicRef === publicRef && dig.pathRef === path.ref && dig.digRef === path.digRef),
     [all, publicRef, path.ref, path.digRef]);
 }
 
 /** This visit's started digs on one public page, wherever they dig; oldest first. */
 export function usePublicDigsOnPage(publicRef: string): readonly PublicDigStarted[] {
-  const all = useSyncExternalStore(subscribe, getStarted, getServerStarted);
+  const all = useStarted();
   return useMemo(() => all.filter((dig) => dig.publicRef === publicRef), [all, publicRef]);
 }
 

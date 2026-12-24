@@ -11,6 +11,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { allMapsHref } from "@/lib/v4/allMaps";
 import { readMapShelf, shelfCardHref, shelfDigHref, shelfStateText, type DigLinkCache, type ShelfDig, type ShelfMap, type ShelfPause, type ShelfRead, type ShelfState } from "@/lib/v4/mapShelf";
 import { usePutAway } from "@/lib/v4/pageKept";
+import { useSessionDoubt } from "@/lib/v4/sessionDoubt";
 import { same } from "@/lib/v4/pageRedraw";
 import { stateWordText, whenText } from "@/lib/v4/stateWords";
 import type { ReadingLevel } from "@/lib/v4/types";
@@ -51,15 +52,16 @@ export type ShelfLoad =
  * The shelf for `want` questions, read once `enabled` (a signed-in person). A larger `want` reads further back and keeps
  * the cards shown meanwhile; the dig links already read are kept for the page's life (in memory only). `retry` reads again.
  * A change made elsewhere is read and drawn by itself (useOwnListNews), a failed first read included. `readAt`: when the newest
- * read that is in was sent, also one that changed nothing here. Not `enabled` any more (a sign-out), or the page put away by the browser: nothing
- * of the shelf is kept, and it starts from a read.
+ * read that is in was sent, also one that changed nothing here. Not `enabled` any more (a sign-out), the page put away by the browser, or its
+ * session in doubt: nothing of the shelf is kept, and it starts from a read.
  */
 export function useMapShelf(input: Readonly<{ enabled: boolean; want: number; catalog: MessageCatalog }>): Readonly<{
   load: ShelfLoad; busy: boolean; retry: () => void; readAt: number;
 }> {
   const { want, catalog } = input;
   const { away } = usePutAway();
-  const enabled = input.enabled && !away;
+  const doubt = useSessionDoubt();
+  const enabled = input.enabled && !away && !doubt;
   const [load, setLoad] = useState<ShelfLoad>({ status: "LOADING" });
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);

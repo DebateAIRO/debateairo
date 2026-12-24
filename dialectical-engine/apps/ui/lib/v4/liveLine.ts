@@ -27,6 +27,11 @@ export const RETURN_LONGEST_MS = 60_000;
 export const LIVED_MS = 30_000;
 /** Without a line, one look this often. */
 export const LOOK_EVERY_MS = 60_000;
+/**
+ * When a line that worked is lost and has not come back by itself, the first look comes in this window, so that what happened as it broke
+ * is not a minute late. Only the first: an office of many pages without a line must stay within what the server allows one address.
+ */
+export const LOOK_FIRST_MS: readonly [number, number] = [10_000, 15_000];
 /** A look without an answer for this long is given up. */
 export const LOOK_LIMIT_MS = 30_000;
 /** After "too many lines", an older server or a network that holds answers back, the line is tried again this much later, */
@@ -379,6 +384,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
     if (line === null) return;
     if (line.alive && Date.now() - line.startedAt >= LIVED_MS) failures = 0;
     const neverHeard = silently && !line.alive;
+    const worked = line.alive;
     close();
     if (end.kind === "SIGNED_OUT") return signedOut();
     if (end.kind === "OVER") {
@@ -399,7 +405,7 @@ export function createLiveLine(surroundings: LiveSurroundings, wire: LiveWire = 
       planOpen(between(failures === 0 ? RETURN_FIRST_MS[0] : longest / 2, longest));
       failures += 1;
     }
-    planLook(LOOK_EVERY_MS);
+    planLook(worked ? between(...LOOK_FIRST_MS) : LOOK_EVERY_MS);
   };
 
   const signedOut = (): void => {

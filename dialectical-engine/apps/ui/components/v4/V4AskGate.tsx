@@ -7,6 +7,7 @@ import { ContractHttpError } from "@debateai/contract";
 import { contractClient, validateSession } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { MessageCatalog } from "@/lib/i18n/translate";
+import { SessionDoubt } from "@/lib/v4/sessionDoubt";
 import { usePageSession } from "@/lib/v4/usePageSession";
 
 /*
@@ -65,7 +66,7 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
   }, []);
   // Somebody else signed in: nothing the last person typed or chose stays, on the page or in this entry of the tab's history.
   const [left, setLeft] = useState(false);
-  const { session: { signedIn } } = usePageSession(readSession, true, { signedOut: () => setRefused(true), otherPerson: () => setLeft(true) });
+  const { session: { signedIn, doubt } } = usePageSession(readSession, true, { signedOut: () => setRefused(true), otherPerson: () => setLeft(true) });
   useEffect(() => {
     if (left) window.location.replace("/debates");
   }, [left]);
@@ -102,7 +103,7 @@ export function V4AskGate({ catalog, locale, children }: Readonly<{
 
   return (
     <>
-      <div ref={page} className="ak-gate a4AskGate" hidden={legal === "OWED"}>{left ? null : children(session, refused)}</div>
+      <div ref={page} className="ak-gate a4AskGate" hidden={legal === "OWED"}>{left ? null : <SessionDoubt.Provider value={doubt}>{children(session, refused)}</SessionDoubt.Provider>}</div>
       {legal === "OWED" ? (
         <LegalAcceptGate catalog={catalog}>
           <AcceptCleared onCleared={() => setLegal("CLEAR")} />

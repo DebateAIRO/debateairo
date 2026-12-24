@@ -15,6 +15,7 @@ import { ContractHttpError, type RunProjection } from "@debateai/contract";
 import { V4RunDock } from "../../apps/ui/components/v4/V4RunDock.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/usePageSession.js";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
 
 const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/en/v4.json"), "utf8")) as Record<string, string>;
@@ -23,7 +24,7 @@ const DIG = "55555555-5555-4555-8555-555555550025";
 const QUESTION = "Should the library open on Sundays?";
 const READY_BY = new Date(2026, 11, 14, 14, 38);
 
-const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[], lists: 0, signedOut: false, over: false, notTheirs: false }));
+const server = vi.hoisted(() => ({ run: null as unknown, reads: [] as string[], lists: 0, signedOut: false, over: false, notTheirs: false, slow: null as Promise<void> | null }));
 vi.mock("@/lib/contractClient", async (original) => ({
   ...(await original<typeof import("../../apps/ui/lib/contractClient.js")>()),
   holdsNoSession: () => server.signedOut,
@@ -34,6 +35,7 @@ vi.mock("@/lib/contractClient", async (original) => ({
     ] }),
     readRun: async (id: string) => {
       server.reads.push(id);
+      await server.slow;
       if (server.over) {
         // As the site's client does with such an answer: the browser's cookie goes.
         server.signedOut = true;
@@ -93,6 +95,7 @@ beforeEach(() => {
   server.signedOut = false;
   server.over = false;
   server.notTheirs = false;
+  server.slow = null;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -214,6 +217,37 @@ describe("the bar at the foot of every page", () => {
     expect(dock()).toBeNull();
     await flush(120_000);
     expect(server.reads).toEqual([]);
+  });
+
+  it.each([["runs", "RUNNING"], ["is ready", "SETTLED"]] as const)("another session, and the server takes long to say what is theirs: a debate that %s steps off the bar, and is back with the answer", async (_what, state) => {
+    await mount("/pricing");
+    server.run = running(state);
+    await flush(10_000);
+    let answer: () => void = () => undefined;
+    server.slow = new Promise((done) => { answer = done; });
+    await act(async () => announceSessionChange());
+    await flush(SESSION_ANSWER_LATE_MS - 1);
+    expect(dock()).not.toBeNull();
+    await flush(1);
+    expect(dock()).toBeNull();
+    server.slow = null;
+    answer();
+    await flush();
+    await flush();
+    expect(dock()).not.toBeNull();
+    await flush(120_000);
+    expect(dock()).not.toBeNull();
+  });
+
+  it("another session, and the reads fail: the bar steps off at once, until one says what is theirs", async () => {
+    await mount("/pricing");
+    server.slow = Promise.reject(new ContractHttpError("BUSY", 503, "x", "BUSY"));
+    await act(async () => announceSessionChange());
+    await flush();
+    expect(dock()).toBeNull();
+    server.slow = null;
+    await flush(40_000);
+    expect(dock()).not.toBeNull();
   });
 
   it("a finished debate deleted on another page leaves the bar", async () => {

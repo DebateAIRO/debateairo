@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ASIDE_LONGEST_MS, ASIDE_MS, ASIDE_SPREAD_MS, createLiveLine, HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, LOOK_LIMIT_MS, SETTLE_MS, SILENT_DEAD_MS, TELL_GAP_MS,
+  ASIDE_LONGEST_MS, ASIDE_MS, ASIDE_SPREAD_MS, createLiveLine, HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, LOOK_FIRST_MS, LOOK_LIMIT_MS, SETTLE_MS, SILENT_DEAD_MS, TELL_GAP_MS,
   type LiveChange, type LiveSurroundings, type LiveWatch
 } from "../../apps/ui/lib/v4/liveLine.js";
 import { createLiveWire } from "../../apps/ui/lib/v4/liveWire.js";
@@ -514,6 +514,21 @@ describe("without a line: the slow look, and not a word", () => {
     const before = looks(server).length;
     await pass(5 * 60_000);
     expect(looks(server)).toHaveLength(before);
+  });
+
+  it("a line that worked is lost and does not come back: the first look comes soon, the others once a minute", async () => {
+    const tab = openTab(server);
+    const page = tab.listen(tab.read());
+    await pass(SETTLE_MS + 60_000);
+    server.mode = "DOWN";
+    server.closeAll();
+    await pass(LOOK_FIRST_MS[0] - 1);
+    expect(looks(server)).toHaveLength(0);
+    await pass(LOOK_FIRST_MS[1] - LOOK_FIRST_MS[0] + 1);
+    expect(looks(server)).toHaveLength(1);
+    expect(page.told.length).toBeGreaterThan(0);
+    await pass(5 * LOOK_EVERY_MS);
+    expect(looks(server)).toHaveLength(6);
   });
 
   it("over the limit, a change made before the first look is told too; a longer wait the server asks for is kept", async () => {

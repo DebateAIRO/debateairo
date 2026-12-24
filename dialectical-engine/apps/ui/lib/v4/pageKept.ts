@@ -33,14 +33,17 @@ export function usePutAway(): Readonly<{ away: boolean; times: number }> {
   return state;
 }
 
-/** Marks alone: nothing of what was drawn is held. */
-const drawn = new WeakSet<object>();
+/** Names alone: nothing of what was drawn is held. */
+const drawn = new Set<string>();
 
-/** Whether what the server handed over (the very object) was on the screen of this tab before: the router kept it. */
-export function drawnBefore(handedOver: object): boolean {
-  return drawn.has(handedOver);
+/**
+ * Whether this drawing was on the screen of this tab before: the router kept it. The server names each one as it draws it, since what the
+ * router hands over at Back may be another copy with the same old content.
+ */
+export function drawnBefore(name: string): boolean {
+  return drawn.has(name);
 }
 
-export function rememberDrawn(handedOver: object): void {
-  drawn.add(handedOver);
+export function rememberDrawn(name: string): void {
+  drawn.add(name);
 }

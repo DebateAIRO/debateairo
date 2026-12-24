@@ -14,6 +14,7 @@ import { ownWords } from "@/lib/v4/ownWords";
 import { dockMeterOf, dockWordsOf, ownDebateOf, runStillOpen } from "@/lib/v4/runDock";
 import { clockText } from "@/lib/v4/stateWords";
 import { liveLine } from "@/lib/v4/liveLine";
+import { SESSION_ANSWER_LATE_MS } from "@/lib/v4/usePageSession";
 import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { V4RunMeter } from "./V4RunMeter";
@@ -74,8 +75,23 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
   const restartKey = `${pathname ?? ""}#${String(shownAgain)}`;
   const listReadFor = useRef<string | null>(null);
   const endedAlone = useRef<() => void>(() => undefined);
+  // Another session took the last one's place, and its reads are late or failed: the bar is not shown until they say what is theirs.
+  const [doubt, setDoubt] = useState(false);
+  /** What of the bar such reads have still to say; null: nothing. */
+  const unsure = useRef<{ list: boolean; ended: boolean } | null>(null);
+  const late = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sure = useCallback((what: "list" | "ended"): void => {
+    const asked = unsure.current;
+    if (asked === null) return;
+    asked[what] = false;
+    if (asked.list || asked.ended) return;
+    unsure.current = null;
+    clearTimeout(late.current);
+    setDoubt(false);
+  }, []);
   const refused = (failure: unknown): never => {
     endedAlone.current();
+    if (unsure.current !== null) setDoubt(true);
     throw failure;
   };
 
@@ -124,6 +140,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     if (here !== undefined && !kept.includes(here)) kept.splice(0, 1, here);
     liveRef.current = kept.sort((a, b) => a.order - b.order);
     setLive(liveRef.current);
+    sure("list");
     if (over.length > 0) {
       setEnded((shown) => [...shown.filter((each) => !over.some((ending) => ending.runId === each.runId)), ...over]);
       // A screen reader hears it once, as the debate's own page says it.
@@ -146,17 +163,25 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
   /** A finished debate that is no longer there for whoever holds the session now leaves the bar. */
   const lookAtEnded = useCallback((): void => {
     if (holdsNoSession()) return;
-    for (const { runId } of endedRef.current) {
-      void contractClient.readRun(runId).catch((failure: unknown) => {
-        if (isNotFound(failure)) dismiss(runId);
-        else endedAlone.current();
-      });
-    }
-  }, [dismiss]);
+    void Promise.all(endedRef.current.map(({ runId }) => contractClient.readRun(runId).then(() => true, (failure: unknown) => {
+      if (isNotFound(failure)) {
+        dismiss(runId);
+        return true;
+      }
+      endedAlone.current();
+      return false;
+    }))).then((said) => {
+      if (said.every(Boolean)) sure("ended");
+      else if (unsure.current !== null) setDoubt(true);
+    });
+  }, [dismiss, sure]);
   // Signed out, or somebody else signed in, without a new page: the last person's debates leave the bar at once, and the list is read afresh
   // for whoever holds the session now. So it is when the browser puts the page away, and when it takes it out again.
   useEffect(() => {
     const over = (): void => {
+      unsure.current = null;
+      clearTimeout(late.current);
+      setDoubt(false);
       liveRef.current = [];
       setLive([]);
       setEnded([]);
@@ -169,6 +194,10 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
       // A session takes the last one's place. Most often it is the same person's, so what the bar says stays; what is not theirs goes.
       setSignedOut(false);
       setShownAgain((count) => count + 1);
+      if (liveRef.current.length > 0 || endedRef.current.length > 0) {
+        if (unsure.current === null) late.current = setTimeout(() => setDoubt(true), SESSION_ANSWER_LATE_MS);
+        unsure.current = { list: true, ended: true };
+      }
       lookAtEnded();
     };
     // Another tab of this browser signed out, or in.
@@ -184,6 +213,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     window.addEventListener("pagehide", kept);
     window.addEventListener("pageshow", kept);
     return () => {
+      clearTimeout(late.current);
       stopHearing();
       stopWatching();
       endedAlone.current = () => undefined;
@@ -207,7 +237,7 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
 
   // The bar's real height at rest, as the page's bottom room: the page's last line and the Help button sit above it.
   const dock = useRef<HTMLDivElement | null>(null);
-  const anything = live.length > 0 || shownEnded.length > 0;
+  const anything = !doubt && (live.length > 0 || shownEnded.length > 0);
   useEffect(() => {
     const element = dock.current;
     const root = document.documentElement;

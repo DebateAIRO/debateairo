@@ -42,6 +42,7 @@ vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<
 import { V4AllMaps } from "../../apps/ui/components/v4/V4AllMaps.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, RETURN_LONGEST_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { SESSION_AGAIN_MS, SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/usePageSession.js";
 import { useOwnListNews } from "../../apps/ui/lib/v4/useOwnListNews.js";
 import { READ_AGAIN_LONGEST_MS, READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
 
@@ -479,6 +480,50 @@ describe("who is signed in", () => {
     await anotherTabSays();
     expect(host.innerHTML).toBe(before);
     expect(api.reads.filter((name) => name === "list")).toEqual([]);
+  });
+
+  it("signed out in this tab: the list is off the page before the sign-out goes on", async () => {
+    await mount();
+    signOutElsewhere();
+    let left = "";
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("debateai:staff-session-ended", { detail: { ended: true } }));
+      left = host.textContent ?? "";
+    });
+    for (const words of [TRAM, FERRY]) expect(left).not.toContain(words);
+  });
+
+  it("the server takes long to say whose a new session is, or cannot: the list steps off, and the right one comes with the answer", async () => {
+    await mount();
+    signIn("b", "bogdan");
+    let answer: () => void = () => undefined;
+    api.session = () => new Promise((_done, failed) => { answer = () => failed(new ContractHttpError("BUSY", 503, "x", "BUSY")); });
+    await anotherTabSays();
+    await pass(SESSION_ANSWER_LATE_MS - 1);
+    expect(cards()).toEqual([TRAM, FERRY]);
+    await pass(1);
+    nothingOfTheirs();
+    expect(host.textContent).toBe(NEW_DEBATE["newDebate.checkingSession"]);
+    await act(async () => answer());
+    await flush();
+    nothingOfTheirs();
+    serverList = listOf([done(70, LIBRARY)]);
+    api.session = async () => ({ asker_id: "bogdan" });
+    await pass(2 * SESSION_AGAIN_MS);
+    await flush();
+    expect(cards()).toEqual([LIBRARY]);
+  });
+
+  it("the new session was given up again before the answer came: the page shows whose it is", async () => {
+    await mount();
+    signIn("b", "bogdan");
+    api.session = () => new Promise(() => undefined);
+    await anotherTabSays();
+    await pass(SESSION_ANSWER_LATE_MS);
+    nothingOfTheirs();
+    signIn("a", "ana");
+    await anotherTabSays();
+    expect(cards()).toEqual([TRAM, FERRY]);
   });
 
   it("a session that could not be read as the page opened is no sign-out", async () => {

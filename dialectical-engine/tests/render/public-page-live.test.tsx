@@ -56,6 +56,7 @@ import { addDig, addRefusedDig, DIG_UNDO_MS, readDigUndo, resetDigUndo } from ".
 import { resetKeptPages } from "../../apps/ui/lib/v4/keptPage.js";
 import { publicDigRound, rememberPublicDig, resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import * as readingPlace from "../../apps/ui/lib/v4/readingPlace.js";
+import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/usePageSession.js";
 import { STILL_HERE_MS } from "../../apps/ui/lib/v4/useOncePersonActs.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
@@ -1387,6 +1388,35 @@ describe("the session", () => {
     signIn("b", "ana");
     await see("visible");
     expect(signedInParts()).toBe(true);
+  });
+
+  it("while the server takes long to say whose a new session is: what is one person's steps off, the open box and its words stay, and all is back with the answer", async () => {
+    signIn("a", "ana");
+    lane.readOwnPublicDebate.mockImplementation(async () => ({ run_id: "f3100000-0000-4000-8000-000000000001", kept_off_reports: [] }));
+    await mount();
+    await openBox();
+    await write(view(), TYPED);
+    await act(async () => rememberPublicDig(ownDig("Ana's own")));
+    await flush();
+    expect(host.textContent).toContain("Ana's own");
+    const owners = (): Element | null => host.querySelector("[data-public-owner-notes], [data-public-owner]");
+    const field = view();
+    signIn("b", "ana");
+    let answer: () => void = () => undefined;
+    lane.readSession.mockImplementation(() => new Promise((done) => { answer = () => done({ asker_id: "ana" }); }));
+    await see("visible");
+    expect(host.textContent).toContain("Ana's own");
+    lane.own = [];
+    await pass(SESSION_ANSWER_LATE_MS);
+    expect(host.textContent).not.toContain("Ana's own");
+    expect(owners()).toBeNull();
+    expect(view()).toBe(field);
+    expect(field.value).toBe(TYPED);
+    await act(async () => answer());
+    await flush();
+    expect(host.textContent).toContain("Ana's own");
+    expect(lane.own).toContain("readOwnPublicDebate");
+    expect(view()).toBe(field);
   });
 });
 

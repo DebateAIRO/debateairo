@@ -90,7 +90,24 @@ export const HOME_INDEX_ROWS = 50;
  */
 export function homeIndexMark(index: AnswerIndex): string | null {
   if (index.open_runs.some((run) => run.state === "WAITING") || (index.total > 0 && [...index.items, ...index.open_runs].every(isPrivateCopyDigRow))) return null;
-  const said = JSON.stringify(index);
+  return shortMark(JSON.stringify(index));
+}
+
+/** What the server says with each drawing of the home page, so that the browser can tell it from every other. */
+export type HomeDrawing = Readonly<{
+  /** Another one each time the server draws. */
+  name: string;
+  /** Which session it was drawn for (`homeSessionMark`); null when that is not known. */
+  session: string | null;
+  /** False: the server could not confirm the session, and the page says so. */
+  confirmed: boolean;
+}>;
+
+/** A session's readable cookie as a mark to compare with: the cookie cannot be told from it. */
+export const homeSessionMark = (readableCookie: string | null): string | null => (readableCookie === null ? null : shortMark(readableCookie));
+
+/** A short text that differs once anything in `said` does. */
+function shortMark(said: string): string {
   let [a, b] = [0xdeadbeef, 0x41c6ce57];
   for (let at = 0; at < said.length; at += 1) {
     const unit = said.charCodeAt(at);

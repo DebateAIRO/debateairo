@@ -21,7 +21,20 @@ export type PageSession = Readonly<{
   signedIn: boolean | null;
   /** Another number once the person on the page is not the one before: a part that holds what one person typed or ticked starts afresh. */
   turn: number;
+  /**
+   * True: this browser holds another session than the one the page shows, and the server has not said in time whose it is. Most often it is
+   * the same person's, so what they typed stays where it is; what the server told of one person is not shown until it is known
+   * (./sessionDoubt.ts tells the parts further down).
+   */
+  doubt: boolean;
 }>;
+
+/** An answer to "whose session is this?" that takes longer than this leaves the page in doubt: most answers are in long before. */
+export const SESSION_ANSWER_LATE_MS = 1_000;
+/** In doubt the session is asked for again after this long, then after twice as long each time, */
+export const SESSION_AGAIN_MS = 5_000;
+/** up to this. */
+export const SESSION_AGAIN_LONGEST_MS = 60_000;
 
 const accountOf = (answer: unknown): string | null => {
   const account = typeof answer === "object" && answer !== null ? (answer as { asker_id?: unknown }).asker_id : null;
@@ -44,7 +57,7 @@ export type PageSessionHost = Readonly<{
  */
 export function usePageSession(readSession: () => Promise<unknown>, follow: boolean, host: PageSessionHost):
   Readonly<{ session: PageSession; look: () => void }> {
-  const [session, setSession] = useState<PageSession>({ signedIn: null, turn: 0 });
+  const [session, setSession] = useState<PageSession>({ signedIn: null, turn: 0, doubt: false });
   const latest = useRef(host);
   useEffect(() => { latest.current = host; });
   const looking = useRef<(() => void) | null>(null);
@@ -56,10 +69,33 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
     let held: string | null | undefined;
     /** Whose it was last; undefined: nobody signed in yet. */
     let account: string | null | undefined;
+    /** The session the server last said is theirs who is on the page. */
+    let known: string | null = null;
+    let late: ReturnType<typeof setTimeout> | undefined;
+    let askAgain: ReturnType<typeof setTimeout> | undefined;
+    let doubts = 0;
+    const answered = (): void => {
+      clearTimeout(late);
+      clearTimeout(askAgain);
+      late = undefined;
+      doubts = 0;
+      setSession((now) => (now.doubt ? { ...now, doubt: false } : now));
+    };
+    const inDoubt = (): void => {
+      clearTimeout(late);
+      late = undefined;
+      setSession((now) => (now.doubt ? now : { ...now, doubt: true }));
+      clearTimeout(askAgain);
+      askAgain = setTimeout(() => {
+        // A tab out of sight asks when it is looked at.
+        if (document.visibilityState !== "hidden") void read();
+      }, Math.min(SESSION_AGAIN_LONGEST_MS, SESSION_AGAIN_MS * 2 ** doubts));
+      doubts += 1;
+    };
 
     const goes = (next: false | null): readonly DigTypedWords[] => {
       signedIn = next;
-      return wordsLostTo(() => flushSync(() => setSession((now) => ({ signedIn: next, turn: now.turn + 1 }))));
+      return wordsLostTo(() => flushSync(() => setSession((now) => ({ ...now, signedIn: next, turn: now.turn + 1 }))));
     };
     /** The site's top bar hears of this tab's own sign-out by itself, and of nothing else. */
     const tellBar = (): void => { window.dispatchEvent(new Event("debateai:session-changed")); };
@@ -79,18 +115,19 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
       }
       // After their boxes went: a box still there would take the stopped dig's note over.
       if (over) latest.current.signedOut?.();
+      answered();
     };
     const signedInAs = (who: string | null): void => {
-      const known = signedIn;
+      const before = signedIn;
       if (account !== undefined && account !== who) {
         // None of the last person's digs is sent or shown as the next one's.
         dropAllDigs();
         resetPublicDigs();
         // Their parts are off the page before the next person's are read.
-        if (known === true) goes(null);
+        if (before === true) goes(null);
         latest.current.otherPerson?.();
       }
-      if (known !== null && (known === false || account !== who)) tellBar();
+      if (before !== null && (before === false || account !== who)) tellBar();
       account = who;
       signedIn = true;
       setSession((now) => (now.signedIn === true ? now : { ...now, signedIn: true }));
@@ -98,17 +135,26 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
     const read = async (): Promise<void> => {
       const turn = (reads += 1);
       const asked = heldSessionCookie();
+      const another = signedIn === true && asked !== known;
+      if (another && follow) late ??= setTimeout(inDoubt, SESSION_ANSWER_LATE_MS);
+      // The session the page shows is the browser's again, whatever was asked in between.
+      else if (signedIn === true) answered();
       try {
         const who = accountOf(await readSession());
         if (!here || turn !== reads) return;
         held = asked;
+        known = asked;
         signedInAs(who);
+        // Last: what was off the page in doubt comes back only once the page knows of another person.
+        answered();
       } catch (failure) {
         if (!here || turn !== reads) return;
         const over = failure instanceof ContractHttpError && failure.status === 401;
         // No answer says nothing of the session: who is on the page stays, and the next look asks again.
         if (over || signedIn === null) signedOut(true, over);
-        if (!over) held = undefined;
+        if (over) return;
+        held = undefined;
+        if (another && follow) inDoubt();
       }
     };
     const look = (): void => {
@@ -142,6 +188,8 @@ export function usePageSession(readSession: () => Promise<unknown>, follow: bool
     document.addEventListener("visibilitychange", seen);
     return () => {
       here = false;
+      clearTimeout(late);
+      clearTimeout(askAgain);
       looking.current = null;
       for (const stop of stopHearing) stop();
       window.removeEventListener("debateai:staff-session-ended", inThisTab);

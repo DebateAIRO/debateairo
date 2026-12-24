@@ -19,11 +19,12 @@ vi.mock("next/navigation", () => ({ useRouter: () => lane.router }));
 vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(),
   contractClient: { readAnswerIndex: (...args: unknown[]) => lane.readAnswerIndex(...args) }, validateSession: () => lane.session() }));
 
-import { OwnHomeCount, OwnHomeList, OwnHomeSession } from "../../apps/ui/components/OwnHomeLive.js";
+import { DRAW_AGAIN_MS, OwnHomeCount, OwnHomeList, OwnHomeSession } from "../../apps/ui/components/OwnHomeLive.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
-import { HOME_INDEX_ROWS, homeIndexMark } from "../../apps/ui/lib/v4/homeList.js";
+import { HOME_INDEX_ROWS, homeIndexMark, homeSessionMark } from "../../apps/ui/lib/v4/homeList.js";
+import { SESSION_AGAIN_MS, SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/usePageSession.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const FERRY = "Should our town build a second ferry pier?";
@@ -41,26 +42,33 @@ let serverIndex: AnswerIndex;
 /** Whose page the server draws now; null: the visitor's. */
 let account: string | null;
 let drawAgain: () => void = () => undefined;
+/** A drawing made earlier, that arrives only now. */
+let comesIn: ReturnType<typeof handOver> | null = null;
 
 function Box() {
   const [text, setText] = useState("");
   return <textarea value={text} onChange={(event) => setText(event.target.value)} />;
 }
-const handOver = () => ({ account, index: serverIndex, list: { mark: homeIndexMark(serverIndex) } });
+const handOver = () => ({ account, index: serverIndex, drawing: { name: crypto.randomUUID(), session: homeSessionMark(cookie.split("=")[1] ?? null), confirmed: serverConfirms } });
+/** False: the server cannot confirm the session just now, and draws the page that says so. */
+let serverConfirms = true;
 /** The page as the router keeps it; null: the server draws it. */
 let kept: ReturnType<typeof handOver> | null = null;
 /** What the server draws, for whoever is signed in as it draws. */
 function ServerPage() {
-  const [page, setPage] = useState(() => kept ?? handOver());
-  // The router keeps the very page the server drew.
+  // The router keeps what the server drew, and may hand over another copy of it.
+  const [page, setPage] = useState(() => (kept === null ? handOver() : structuredClone(kept)));
   kept = page;
-  drawAgain = () => setPage(handOver());
+  drawAgain = () => {
+    setPage(comesIn ?? handOver());
+    comesIn = null;
+  };
   if (page.account === null) return <p id="landing">A better way to decide.</p>;
   return (
-    <OwnHomeSession>
-      <Box />
+    <OwnHomeSession drawing={page.drawing} loadingText="Loading…">
+      {page.drawing.confirmed ? <Box /> : <p id="unconfirmed">Your signed-in session could not be confirmed.</p>}
       <b><OwnHomeCount>{`${page.index.total} total`}</OwnHomeCount></b>
-      <OwnHomeList list={page.list} signedOutText={HINT} loadingText="Loading…">
+      <OwnHomeList mark={homeIndexMark(page.index)} signedOutText={HINT} loadingText="Loading…">
         <ul>{[...page.index.open_runs, ...page.index.items].map((one) => <li key={one.run_ref}>{one.question_line}</li>)}</ul>
       </OwnHomeList>
     </OwnHomeSession>
@@ -100,6 +108,8 @@ beforeEach(async () => {
   vi.useFakeTimers();
   line = new LiveLineStandIn();
   kept = null;
+  comesIn = null;
+  serverConfirms = true;
   signIn("a", "ana");
   serverIndex = indexOf([row(20, FERRY)]);
   lane.refresh.mockReset().mockImplementation(() => drawAgain());
@@ -275,6 +285,177 @@ describe("who is signed in", () => {
     await flush();
     expect(listed()).toEqual([TRAM]);
     expect(box()!.value).toBe(TYPED);
+  });
+
+  /** Every text the page had, also between two changes of it. */
+  const watched = (): (() => string[]) => {
+    const texts = [host.textContent ?? ""];
+    const watcher = new MutationObserver((changes) => {
+      texts.push(host.textContent ?? "", ...changes.flatMap((one) => [...one.addedNodes].map((node) => node.textContent ?? "")));
+    });
+    watcher.observe(host, { childList: true, subtree: true, characterData: true });
+    return () => { watcher.disconnect(); return texts; };
+  };
+  /** Back: the router puts its copy of the page on the screen again. */
+  const back = async (): Promise<void> => { await act(async () => root!.render(<ServerPage />)); };
+  const elsewhere = async (): Promise<void> => { await act(async () => root!.render(null)); };
+  const MARKET = "Should the market move?";
+
+  it("Back after somebody else signed in: no card, title or count of the last person's at any moment, however long the new page takes", async () => {
+    await elsewhere();
+    signIn("b", "bogdan");
+    serverIndex = indexOf([row(70, MARKET), row(71, "Should the square be green?")]);
+    // Redraws that bring nothing: each has ended before the new page is in.
+    lane.refresh.mockReset().mockImplementation(() => undefined);
+    const texts = watched();
+    await back();
+    await flush();
+    expect(lane.refresh).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toBe("Loading…");
+    await pass(DRAW_AGAIN_MS - 1);
+    expect(lane.refresh).toHaveBeenCalledTimes(1);
+    lane.refresh.mockImplementation(() => drawAgain());
+    await pass(1);
+    await flush();
+    expect(listed()).toEqual([MARKET, "Should the square be green?"]);
+    expect(host.querySelector("b")!.textContent).toBe("2 total");
+    for (const text of texts()) for (const hers of [FERRY, "1 total"]) expect(text).not.toContain(hers);
+    lane.refresh.mockClear();
+    await pass(300_000);
+    expect(lane.refresh).not.toHaveBeenCalled();
+  });
+
+  it("Back as the same person, the list changed meanwhile: a redraw that ended without the new page shows neither the old list nor its count", async () => {
+    await elsewhere();
+    serverIndex = indexOf([row(30, TRAM), row(20, FERRY)]);
+    lane.refresh.mockReset().mockImplementation(() => undefined);
+    const texts = watched();
+    await back();
+    await flush();
+    expect(lane.refresh).toHaveBeenCalled();
+    await pass(1_000);
+    expect(listed()).toEqual([]);
+    lane.refresh.mockImplementation(() => drawAgain());
+    await pass(READ_AGAIN_MS * 1.3);
+    await flush();
+    expect(listed()).toEqual([TRAM, FERRY]);
+    expect(host.querySelector("b")!.textContent).toBe("2 total");
+    for (const text of texts()) expect(text).not.toContain("1 total");
+  });
+
+  it("a drawing of the last person's that was on its way as somebody else signed in is not shown to them", async () => {
+    const hers = handOver();
+    signIn("b", "bogdan");
+    serverIndex = indexOf([row(70, MARKET)]);
+    lane.refresh.mockReset().mockImplementation(() => undefined);
+    await anotherTabSays();
+    const texts = watched();
+    comesIn = hers;
+    await act(async () => drawAgain());
+    await flush();
+    expect(host.textContent).toBe("Loading…");
+    lane.refresh.mockImplementation(() => drawAgain());
+    await pass(DRAW_AGAIN_MS);
+    await flush();
+    expect(listed()).toEqual([MARKET]);
+    for (const text of texts()) expect(text).not.toContain(FERRY);
+  });
+
+  it("one that was on its way as the same person signed in again: the typed words stay, and the list is drawn once more", async () => {
+    await type(TYPED);
+    const [field, before] = [box()!, handOver()];
+    signIn("c", "ana");
+    await anotherTabSays();
+    comesIn = before;
+    lane.refresh.mockClear();
+    await act(async () => drawAgain());
+    await flush();
+    expect(lane.refresh).toHaveBeenCalledTimes(1);
+    expect(listed()).toEqual([FERRY]);
+    expect(box()).toBe(field);
+    expect(field.value).toBe(TYPED);
+  });
+
+  it("signed out with words typed: a drawing that was on its way brings no list back", async () => {
+    await type(TYPED);
+    const before = handOver();
+    signOutElsewhere();
+    await anotherTabSays();
+    comesIn = before;
+    await act(async () => drawAgain());
+    await flush();
+    expect(listed()).toEqual([]);
+    expect(box()!.value).toBe(TYPED);
+  });
+
+  it("the server takes long to say whose a new session is: the list and its count step off, the typed words stay, and all is back with the answer", async () => {
+    await type(TYPED);
+    const field = box()!;
+    signIn("c", "ana");
+    let answer: () => void = () => undefined;
+    lane.session = () => new Promise((done) => { answer = () => done({ asker_id: "ana" }); });
+    await anotherTabSays();
+    await pass(SESSION_ANSWER_LATE_MS - 1);
+    expect(listed()).toEqual([FERRY]);
+    await pass(1);
+    expect(listed()).toEqual([]);
+    expect(host.querySelector("b")!.textContent).toBe("");
+    expect(box()).toBe(field);
+    expect(field.value).toBe(TYPED);
+    lane.refresh.mockClear();
+    await act(async () => answer());
+    await flush();
+    expect(listed()).toEqual([FERRY]);
+    expect(host.querySelector("b")!.textContent).toBe("1 total");
+    expect(box()).toBe(field);
+    expect(lane.refresh).not.toHaveBeenCalled();
+  });
+
+  it("the server cannot say whose a new session is: the list steps off at once, and it is asked again until it can", async () => {
+    await type(TYPED);
+    signIn("b", "bogdan");
+    const asked = vi.fn(async (): Promise<unknown> => { throw new ContractHttpError("BUSY", 503, "x", "BUSY"); });
+    lane.session = asked;
+    await anotherTabSays();
+    expect(listed()).toEqual([]);
+    expect(box()!.value).toBe(TYPED);
+    await pass(SESSION_AGAIN_MS);
+    expect(asked).toHaveBeenCalledTimes(2);
+    await pass(SESSION_AGAIN_MS);
+    expect(asked).toHaveBeenCalledTimes(2);
+    serverIndex = indexOf([row(70, MARKET)]);
+    lane.session = async () => ({ asker_id: "bogdan" });
+    await pass(SESSION_AGAIN_MS);
+    await flush();
+    expect(listed()).toEqual([MARKET]);
+    expect(host.textContent).not.toContain(TYPED);
+  });
+
+  it("the page that says the session could not be confirmed comes back by itself once they are signed in again elsewhere", async () => {
+    serverConfirms = false;
+    lane.session = async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); };
+    vi.spyOn(document, "cookie", "set").mockImplementation(() => { cookie = ""; });
+    await anotherTabSays();
+    expect(host.querySelector("#unconfirmed")).not.toBeNull();
+    lane.refresh.mockClear();
+    await pass(300_000);
+    expect(lane.refresh).not.toHaveBeenCalled();
+    signIn("b", "ana");
+    // Its first drawing still cannot confirm them: asked again, more rarely each time.
+    await anotherTabSays();
+    expect(lane.refresh).toHaveBeenCalledTimes(1);
+    await pass(DRAW_AGAIN_MS);
+    expect(lane.refresh).toHaveBeenCalledTimes(2);
+    await pass(DRAW_AGAIN_MS);
+    expect(lane.refresh).toHaveBeenCalledTimes(2);
+    serverConfirms = true;
+    await pass(DRAW_AGAIN_MS);
+    await flush();
+    expect(host.querySelector("#unconfirmed")).toBeNull();
+    expect(listed()).toEqual([FERRY]);
+    lane.refresh.mockClear();
+    await pass(300_000);
+    expect(lane.refresh).not.toHaveBeenCalled();
   });
 
   it("somebody else signed in: neither the last person's list nor their words are shown to the next", async () => {

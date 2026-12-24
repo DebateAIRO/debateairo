@@ -1351,6 +1351,7 @@ apps/ui/lib/v4/runCalls.ts
 apps/ui/lib/v4/runDock.ts
 apps/ui/lib/v4/runTotals.ts
 apps/ui/lib/v4/savedQuestion.ts
+apps/ui/lib/v4/sessionDoubt.ts
 apps/ui/lib/v4/severalDigs.ts
 apps/ui/lib/v4/shareMeter.ts
 apps/ui/lib/v4/siteVersion.ts

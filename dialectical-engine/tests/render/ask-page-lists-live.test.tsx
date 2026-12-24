@@ -45,6 +45,7 @@ vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/usePageSession.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
@@ -190,6 +191,27 @@ describe("the ask page's lists", () => {
     expect(host.textContent).not.toContain(FERRY);
     expect(host.textContent).not.toContain("Should our library open on Sundays?");
     expect(box().value).toBe(TYPED);
+  });
+
+  it("the server takes long to say whose a new session is: the lists step off, the box and its words stay, and the lists are back with the answer", async () => {
+    api.saved = [{ id: "5a1c0f3e-2b7d-4c9e-8f00-000000000001", question: "Should our library open on Sundays?", saved_at: "2026-10-20T09:00:00.000Z" }];
+    await changed();
+    await type(TYPED);
+    const field = box();
+    signIn("b", "ana");
+    let answer: () => void = () => undefined;
+    api.session = () => new Promise((done) => { answer = () => done({ asker_id: "ana" }); });
+    await anotherTabSays();
+    expect(shelf()).toContain(FERRY);
+    await pass(SESSION_ANSWER_LATE_MS);
+    for (const words of [FERRY, "Should our library open on Sundays?"]) expect(host.textContent).not.toContain(words);
+    expect(box()).toBe(field);
+    expect(field.value).toBe(TYPED);
+    await act(async () => answer());
+    await flush();
+    expect(shelf()).toContain(FERRY);
+    expect(shelf()).toContain("Should our library open on Sundays?");
+    expect(box()).toBe(field);
   });
 
   it("somebody else signed in: nothing of the last person is left, their words neither", async () => {

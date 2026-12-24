@@ -32,7 +32,7 @@ import { availablePaymentMarks, netopiaLogoAddress } from "@/lib/billing/payment
 import type { SiteFooterBilling } from "@/lib/billing/footerBilling";
 import { signInHref } from "@/lib/returnPath";
 import { DIG_FAILURE_KEYS } from "@/lib/v4/failedRun";
-import { homeCardsOf, homeIndexMark } from "@/lib/v4/homeList";
+import { homeCardsOf, homeIndexMark, homeSessionMark, type HomeDrawing } from "@/lib/v4/homeList";
 import { I } from "@/components/ui/kit";
 
 const WarnIcon = I.warn;
@@ -315,7 +315,7 @@ export default async function HomePage({
           : null}>
         {tab === "yours" ? (
           sessionConfirmed ? (
-            <OwnHomeList list={{ mark: ownRead.ok && ownRead.value.index !== undefined ? homeIndexMark(ownRead.value.index) : null }}
+            <OwnHomeList mark={ownRead.ok && ownRead.value.index !== undefined ? homeIndexMark(ownRead.value.index) : null}
               signedOutText={t(catalog, "home.signInHint")} loadingText={t(v4Catalog, "v4.common.loading")}>
               {/* A finished answer's last check may end only because its time ran out, which no other sign tells. */}
               <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
@@ -348,5 +348,8 @@ export default async function HomePage({
   );
   // While documents are owed the accept screen shows first; the composer and the library only after acceptance.
   const page = legalGateCatalog === null ? home : <LegalAcceptGate catalog={legalGateCatalog}>{home}</LegalAcceptGate>;
-  return sessionConfirmed ? <OwnHomeSession>{page}</OwnHomeSession> : page;
+  const drawing: HomeDrawing = {
+    name: crypto.randomUUID(), session: homeSessionMark(cookieStore.get("__Host-debateai-csrf")?.value ?? null), confirmed: sessionConfirmed
+  };
+  return <OwnHomeSession drawing={drawing} loadingText={t(v4Catalog, "v4.common.loading")}>{page}</OwnHomeSession>;
 }

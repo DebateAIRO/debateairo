@@ -36,6 +36,7 @@ import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { contractClient } from "@/lib/contractClient";
 import { same } from "@/lib/v4/pageRedraw";
 import { usePutAway } from "@/lib/v4/pageKept";
+import { useSessionDoubt } from "@/lib/v4/sessionDoubt";
 import { useOwnListNews } from "@/lib/v4/useOwnListNews";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
@@ -1113,7 +1114,9 @@ function V4AskForm({
   // Task 76f (spec §3.4; owner card "Where shown"): "Not started yet" is read on step 1 when signed in on a site with the start
   // step: as the page opens, after each Back to step 1, and after a Pick up found its question gone. The question whose step 2
   // this page holds is not listed, nor one waiting out its Delete.
-  const { away } = usePutAway();
+  const putAway = usePutAway().away;
+  // Put away by the browser, or not known whose session it is: none of the list is on the page.
+  const away = useSessionDoubt() || putAway;
   const listOffered = session === "IN" && startRoom !== null && reopening === null && !away;
   const onStepOne = step === "ask";
   // One kept, started or deleted elsewhere joins or leaves the list by itself; only the list is drawn again, never the question box.

@@ -1,11 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { ContractHttpError } from "@debateai/contract";
-import { contractClient, holdsNoSession, validateSession } from "@/lib/contractClient";
+import { contractClient, heldSessionCookie, holdsNoSession, validateSession } from "@/lib/contractClient";
 import { boundedRead } from "@/lib/v4/digPageChange";
-import { HOME_INDEX_ROWS, homeIndexMark } from "@/lib/v4/homeList";
+import { HOME_INDEX_ROWS, homeIndexMark, homeSessionMark, type HomeDrawing } from "@/lib/v4/homeList";
 import { useLiveReading, type LiveRedraw } from "@/lib/v4/liveReading";
 import { drawnBefore, rememberDrawn, usePutAway } from "@/lib/v4/pageKept";
 import { NEVER_DRAWN, NOT_DRAWN, writingOutside } from "@/lib/v4/pageRedraw";
@@ -19,41 +19,105 @@ import { usePageSession } from "@/lib/v4/usePageSession";
  *  - OwnHomeSession, around the page: signed out in another tab, the page becomes what a visitor sees, unless something is being written:
  *    then only the person's own list goes, and their words stay. For somebody else the page is drawn afresh, the box too.
  *  - OwnHomeList, around "Your debates": a change made elsewhere draws the list again.
+ *
+ * Which drawing is on the screen is known by the name the server gave it, never by a redraw having ended: that one may bring nothing, or
+ * what the router kept. So a list is seen when its drawing is new to this tab, or once a read has said the same as that very drawing.
  */
 
 const readSession = (): Promise<unknown> => validateSession();
-/** Whether the page is still the signed-in person's. */
-const StillTheirs = createContext(true);
 
-export function OwnHomeSession({ children }: Readonly<{ children: ReactNode }>) {
+type OwnHome = Readonly<{
+  /**
+   * THEIRS: the list may stand here. LATER: it may once it has been read again. WAIT: not now, and reading it would not help: the page is
+   * put away, it is not known whose session it is, or a new drawing has been asked for. OUT: they have signed out.
+   */
+  list: "THEIRS" | "LATER" | "WAIT" | "OUT";
+  /** The drawing on the page, and how often the browser took the page out again: what `readSays` is told of. */
+  shown: Seen;
+  /** The list as it is now says what this drawing says. */
+  readSays: (same: Seen) => void;
+}>;
+type Seen = Readonly<{ name: string; times: number }>;
+/** Without the page's own word nothing of the list is seen: so it is for a moment while the parts' script arrives. */
+const OwnHomeContext = createContext<OwnHome>({ list: "LATER", shown: { name: "", times: 0 }, readSays: () => undefined });
+
+/** NEW: never on this tab's screen. KEPT: it was. ANOTHERS: drawn for another session than the one this browser holds. */
+type Sight = "NEW" | "KEPT" | "ANOTHERS";
+function sightOf(drawing: HomeDrawing): Sight {
+  const held = homeSessionMark(heldSessionCookie());
+  if (held !== null && drawing.session !== null && held !== drawing.session) return "ANOTHERS";
+  return drawnBefore(drawing.name) ? "KEPT" : "NEW";
+}
+
+/** A page that has to be drawn anew is asked for at once, and again after this long when it did not come, then after twice as long each time, */
+export const DRAW_AGAIN_MS = 5_000;
+/** up to this. */
+export const DRAW_AGAIN_LONGEST_MS = 60_000;
+
+/** Asks for a new drawing for as long as one is needed. */
+function useDrawnAnew(needed: boolean, name: string, redrawing: boolean, redraw: () => void): void {
+  const busy = useRef(redrawing);
+  useEffect(() => { busy.current = redrawing; });
+  // Counted over the drawings: a server that keeps drawing what is not wanted is asked ever more rarely.
+  const asked = useRef(0);
+  useEffect(() => {
+    if (!needed) {
+      asked.current = 0;
+      return undefined;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const plan = (): void => {
+      timer = setTimeout(ask, Math.min(DRAW_AGAIN_LONGEST_MS, DRAW_AGAIN_MS * 2 ** (asked.current - 1)));
+    };
+    const ask = (): void => {
+      if (!busy.current && document.visibilityState !== "hidden") redraw();
+      asked.current += 1;
+      plan();
+    };
+    if (asked.current === 0) ask();
+    else plan();
+    return () => clearTimeout(timer);
+  }, [needed, name, redraw]);
+}
+
+export function OwnHomeSession({ drawing, loadingText, children }: Readonly<{ drawing: HomeDrawing; loadingText: string; children: ReactNode }>) {
+  const { name, confirmed } = drawing;
   const { refresh } = useRouter();
   const [redrawing, startRedraw] = useTransition();
-  const [out, setOut] = useState(false);
-  /** Somebody else signed in: nothing of the last person's page is shown while the next one's is on its way. */
-  const [left, setLeft] = useState(false);
   const redraw = useCallback((): void => startRedraw(() => refresh()), [refresh]);
-  const { session: { signedIn } } = usePageSession(readSession, true, {
+  const { away, times } = usePutAway();
+  const [now, setNow] = useState(() => ({ name, sight: sightOf(drawing) }));
+  /** The drawing, and the time the page was taken out, for which the list may be seen. */
+  const [seen, setSeen] = useState<Seen | null>(() => (now.sight === "NEW" ? { name, times } : null));
+  /** Somebody else is signed in: nothing of the last person's page is shown while the next one's is on its way. */
+  const [left, setLeft] = useState(now.sight === "ANOTHERS");
+  const [out, setOut] = useState(false);
+  const { session: { signedIn, doubt } } = usePageSession(readSession, true, {
     signedOut: () => {
       setOut(true);
-      if (!writingOutside(null)) redraw();
+      if (confirmed && !writingOutside(null)) redraw();
     },
-    otherPerson: () => {
-      setLeft(true);
-      redraw();
-    }
+    otherPerson: () => setLeft(true)
   });
-  const wasRedrawing = useRef(false);
-  useEffect(() => {
-    if (wasRedrawing.current && !redrawing) setLeft(false);
-    wasRedrawing.current = redrawing;
-  }, [redrawing]);
-  useEffect(() => {
-    // Signed in once more on the page they had left: their list is drawn as it is now.
-    if (signedIn !== true || !out) return;
-    setOut(false);
-    redraw();
-  }, [signedIn, out, redraw]);
-  return <StillTheirs.Provider value={!out}>{left ? null : children}</StillTheirs.Provider>;
+  if (now.name !== name) {
+    const sight = sightOf(drawing);
+    setNow({ name, sight });
+    // A drawing asked for before they signed out can still come in after it.
+    if (signedIn !== false) setOut(false);
+    if (sight === "NEW") setSeen({ name, times });
+    if (sight !== "ANOTHERS") setLeft(false);
+  }
+  useBrowserLayoutEffect(() => rememberDrawn(name), [name]);
+  // Signed in once more on the page they had left, or on one that said the session could not be confirmed: it is drawn as it is now.
+  const needed = left || now.sight === "ANOTHERS" || (signedIn === true && (out || !confirmed));
+  useDrawnAnew(needed, name, redrawing, redraw);
+  const list = out && signedIn !== true ? "OUT" : away || doubt || needed ? "WAIT" : seen?.name === name && seen.times === times ? "THEIRS" : "LATER";
+  const own = useMemo<OwnHome>(() => ({ list, shown: { name, times }, readSays: setSeen }), [list, name, times]);
+  return (
+    <OwnHomeContext.Provider value={own}>
+      {left ? <div className="main"><p className="t2" role="status">{loadingText}</p></div> : children}
+    </OwnHomeContext.Provider>
+  );
 }
 
 /**
@@ -63,15 +127,14 @@ export function OwnHomeSession({ children }: Readonly<{ children: ReactNode }>) 
  * place once the person has signed out. A list that was on the screen before (kept by the router, or by the browser with the whole page)
  * is not shown until that read is in: `loadingText` stands there.
  */
-export function OwnHomeList({ list, signedOutText, loadingText, children }: Readonly<{
-  /** Another object each time the server draws the page. */
-  list: Readonly<{ mark: string | null }>;
-  signedOutText: string; loadingText: string; children: ReactNode;
+export function OwnHomeList({ mark, signedOutText, loadingText, children }: Readonly<{
+  mark: string | null; signedOutText: string; loadingText: string; children: ReactNode;
 }>) {
-  const { mark } = list;
   const { refresh } = useRouter();
-  const theirs = useContext(StillTheirs);
+  const { list, shown, readSays } = useContext(OwnHomeContext);
   const [redrawing, startRedraw] = useTransition();
+  const newest = useRef(shown.name);
+  useBrowserLayoutEffect(() => { newest.current = shown.name; });
   const drawn = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (redrawing) return;
@@ -80,20 +143,18 @@ export function OwnHomeList({ list, signedOutText, loadingText, children }: Read
   }, [redrawing]);
   useEffect(() => () => drawn.current?.(), []);
   const [readAt, setReadAt] = useState(0);
-  const { away, times } = usePutAway();
-  /** The drawing, and the time the page was taken out, for which the list may be seen. */
-  const [seen, setSeen] = useState<Readonly<{ times: number }> | null>(() => (drawnBefore(list) ? null : { times: 0 }));
-  useBrowserLayoutEffect(() => rememberDrawn(list), [list]);
-  const mayBeSeen = !away && seen?.times === times;
   const readNews = async (): Promise<LiveRedraw> => {
     if (holdsNoSession()) return NEVER_DRAWN;
     const sentAt = Date.now();
+    const session = heldSessionCookie();
     try {
       const index = await boundedRead(contractClient.readAnswerIndex(HOME_INDEX_ROWS, 0));
       if (holdsNoSession()) return NEVER_DRAWN;
+      // Another session came meanwhile: what was read may be somebody else's list.
+      if (heldSessionCookie() !== session) return NOT_DRAWN;
       setReadAt(sentAt);
       if (mark !== null && homeIndexMark(index) === mark) {
-        setSeen({ times });
+        readSays(shown);
         return { kind: "SAME" };
       }
     } catch (failure) {
@@ -104,20 +165,20 @@ export function OwnHomeList({ list, signedOutText, loadingText, children }: Read
       drawn.current = done;
       startRedraw(() => refresh());
     });
-    setSeen({ times });
-    return { kind: "DRAWN" };
+    return newest.current === shown.name ? NOT_DRAWN : { kind: "DRAWN" };
   };
   const { again } = useLiveReading(readNews, null);
   // When the server read the list is not known here, so the first look compares it.
-  useLiveChanges(theirs ? { list: true, readAt } : null, again);
+  useLiveChanges(list === "OUT" ? null : { list: true, readAt }, again);
+  const { name, times } = shown;
   useEffect(() => {
-    if (theirs && !away && !mayBeSeen) again();
-  }, [theirs, away, mayBeSeen, again]);
-  if (!theirs) return <p className="t2">{signedOutText}</p>;
-  return mayBeSeen ? <>{children}</> : <p className="t2" role="status">{loadingText}</p>;
+    if (list === "LATER") again();
+  }, [list, name, times, again]);
+  if (list === "OUT") return <p className="t2">{signedOutText}</p>;
+  return list === "THEIRS" ? <>{children}</> : <p className="t2" role="status">{loadingText}</p>;
 }
 
-/** Words that count the person's own list: gone with it. */
+/** Words that count the person's own list: seen with it, and never without it. */
 export function OwnHomeCount({ children }: Readonly<{ children: ReactNode }>) {
-  return useContext(StillTheirs) ? <>{children}</> : null;
+  return useContext(OwnHomeContext).list === "THEIRS" ? <>{children}</> : null;
 }

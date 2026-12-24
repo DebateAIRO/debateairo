@@ -27,6 +27,7 @@ import { focusIsLost } from "@/lib/focusGuard";
 import { ReadPageAgainContext, useReadPublicPageAgain } from "@/lib/v4/pageRedraw";
 import { debateIsHere, digsOfGoneDebate, stopDigsAtSignOut, type DigStopLines } from "@/lib/v4/digUndo";
 import { forgetPublicDigsOf } from "@/lib/v4/publicDig";
+import { useSessionDoubt } from "@/lib/v4/sessionDoubt";
 import { usePublicPageLive } from "@/lib/v4/usePublicPageLive";
 import { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
@@ -175,13 +176,14 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
   // The owner of this page, signed in, sees their own controls on it; the public read says nothing of who owns it, so their own read does.
   // One read of the person's own: whether this page is theirs, and their reports its check kept off it (the report bar's line).
   const signedIn = usePublicSignedIn();
-  const ownRead = usePublicOwnRead(debate.public_ref, signedIn);
+  const doubt = useSessionDoubt();
+  const ownRead = usePublicOwnRead(debate.public_ref, doubt ? null : signedIn);
   // Private copies, only while the website offers them: the offer is read once for the page; the person's own copy (the one quiet line to
   // it) only once the offer route answered, whatever it said. A 404 offer reads nothing more for the life of the page.
   const offer = usePrivateCopyOfferRead(privateCopyOn, signedIn);
   // After a dig kept private is started from this page, the own copy is read again, so the line shows even once the dig's note has gone.
   const [copyRound, setCopyRound] = useState(0);
-  const hasCopy = useHasPrivateCopy(debate.public_ref, offer, copyRound);
+  const hasCopy = useHasPrivateCopy(debate.public_ref, offer, copyRound) && !doubt;
   const offered = offer?.kind === "ANSWERED" && offer.offered;
   const lane = useMemo<V4PublicLaneConfig>(() => ({ ...baseLane, privateCopyOffered: offered, onPrivateDigStarted: () => setCopyRound((at) => at + 1), readAgain }),
     [baseLane, offered, readAgain]);

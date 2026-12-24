@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { V4Header } from "@/components/v4/V4Header";
 import { validateSession } from "@/lib/contractClient";
 import type { MessageCatalog } from "@/lib/i18n/translate";
+import { SessionDoubt } from "@/lib/v4/sessionDoubt";
 import { usePageSession, type PageSession, type PageSessionHost } from "@/lib/v4/usePageSession";
 
 /*
@@ -34,7 +35,11 @@ export function V4PublicSessionProvider({ children, readSession = validateSessio
   children: ReactNode; readSession?: () => Promise<unknown>; follow?: boolean;
 }> & PageSessionHost) {
   const { session, look } = usePageSession(readSession, follow, host);
-  return <PublicSessionContext.Provider value={useMemo(() => ({ ...session, look }), [session, look])}>{children}</PublicSessionContext.Provider>;
+  return (
+    <PublicSessionContext.Provider value={useMemo(() => ({ ...session, look }), [session, look])}>
+      <SessionDoubt.Provider value={session.doubt}>{children}</SessionDoubt.Provider>
+    </PublicSessionContext.Provider>
+  );
 }
 
 /** A key for a part that holds what one person typed or ticked: another one once somebody else is on the page. */
