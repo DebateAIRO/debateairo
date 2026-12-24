@@ -214,6 +214,7 @@ function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLo
               changedAfterReview={debate.changed_after_review === true}
               // Only AIs from one company took part (the public read's `one_company`, worked out by the API at each read).
               {...(debate.one_company === true ? { oneCompany: "DONE" as const } : {})}
+              answerUnchecked={debate.answer_unchecked === true}
               owner={ownRunId === null ? null : <V4PublicOwnerHead runId={ownRunId} catalog={v4Catalog} />}
               // What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before.
               totals={<V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />}

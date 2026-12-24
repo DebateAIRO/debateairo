@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation,
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, UNCHECKED_MODES, uncheckedBody, type UncheckedMode,
   SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
 } from "./seed.js";
 import {
@@ -304,6 +304,8 @@ const ONE_COMPANY_MODES = ["OFF", "ALL"] as const;
 let oneCompanyMode: (typeof ONE_COMPANY_MODES)[number] = choice("MOCK_ONE_COMPANY", process.env.MOCK_ONE_COMPANY, ONE_COMPANY_MODES, "OFF");
 /** `samecompany=` (same-company.ts): every debate is one company's, and an AI of that company checked its points. */
 let sameCompanyMode: SameCompanyMode = choice("MOCK_SAME_COMPANY", process.env.MOCK_SAME_COMPANY, SAME_COMPANY_MODES, "OFF");
+/** `unchecked=` (end-game-seed.ts): no AI could check the answers that are the thing asked for. */
+let uncheckedMode: UncheckedMode = choice("MOCK_UNCHECKED", process.env.MOCK_UNCHECKED, UNCHECKED_MODES, "OFF");
 /** Whether every read says one company: `onecompany=ALL`, or a `samecompany=` scene. */
 const everyDebateOneCompany = (): boolean => oneCompanyMode === "ALL" || sameCompanyMode !== "OFF";
 /** The runs started with the person's sign that they saw the one-company notice: their reads say `one_company: true`. */
@@ -1770,7 +1772,7 @@ function logRequest(method: string, path: string, status: number, note = ""): vo
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sendJson(req: IncomingMessage, res: ServerResponse, status: number, body: unknown, schema?: any, extraHeaders: Record<string, string | string[]> = {}): void {
   let finalStatus = status;
-  let finalBody = sameCompanyBody(sameCompanyMode, body, (ref) => publicDebates.get(ref));
+  let finalBody = uncheckedBody(uncheckedMode, sameCompanyBody(sameCompanyMode, body, (ref) => publicDebates.get(ref)), (ref) => publicDebates.get(ref));
   if (schema !== undefined) {
     const result = schema.safeParse(finalBody);
     if (!result.success) {
@@ -2318,6 +2320,7 @@ function mockState() {
     ask: askMode,
     onecompany: oneCompanyMode,
     samecompany: sameCompanyMode,
+    unchecked: uncheckedMode,
     mixed: mixedMode,
     plan: planMode,
     brief: digBriefScene,
@@ -2516,6 +2519,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (oneCompanySetting !== null) oneCompanyMode = choice("onecompany", oneCompanySetting, ONE_COMPANY_MODES, oneCompanyMode);
         const sameCompanySetting = url.searchParams.get("samecompany");
         if (sameCompanySetting !== null) sameCompanyMode = choice("samecompany", sameCompanySetting, SAME_COMPANY_MODES, sameCompanyMode);
+        const uncheckedSetting = url.searchParams.get("unchecked");
+        if (uncheckedSetting !== null) uncheckedMode = choice("unchecked", uncheckedSetting, UNCHECKED_MODES, uncheckedMode);
         const mixedSetting = url.searchParams.get("mixed");
         if (mixedSetting !== null) mixedMode = choice("mixed", mixedSetting, MIXED_MODES, mixedMode);
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
@@ -2550,7 +2555,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, unchecked, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2561,7 +2566,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&unchecked=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -3171,6 +3176,7 @@ server.listen(PORT, HOST, () => {
     ask: askMode,
     onecompany: oneCompanyMode,
     samecompany: sameCompanyMode,
+    unchecked: uncheckedMode,
     mixed: mixedMode,
     plan: planMode,
     plans_tax: QUADERNO === null ? "TABLE" : "QUADERNO",

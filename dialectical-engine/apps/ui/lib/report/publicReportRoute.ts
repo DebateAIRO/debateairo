@@ -159,7 +159,9 @@ export async function handlePublicReportRequest(input: PublicReportRequestInput)
     // "Not checked on the web." when the debate rests on no page looked up (the copy says it, or the page's own counts do).
     free: !publicReportWebChecked(debate, report), totals,
     // Only AIs from one company took part (the public read's `one_company`): its line.
-    ...(debate.one_company === true ? { oneCompany: true } : {})
+    ...(debate.one_company === true ? { oneCompany: true } : {}),
+    // No AI could check the page's answer, which the report opens with: its line, also where the thing asked for may not be served.
+    ...(debate.answer_unchecked === true ? { answerUnchecked: true } : {})
   };
   let printed: string;
   try {

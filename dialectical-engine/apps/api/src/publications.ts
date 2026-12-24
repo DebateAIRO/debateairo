@@ -520,7 +520,9 @@ export async function buildPublicDebate(input: PublicBodyInput): Promise<Readonl
     question: input.answer.question_line,
     answer: {
       terminal: input.answer.terminal,
-      verdict: input.answer.verdict_state,
+      // The label is worked out from the paths before the answer is written: where no AI could check that answer, its copy never says that it
+      // is a clear one.
+      verdict: endGame?.unchecked === true && input.answer.verdict_state === "SUPPORTED" ? "CONTESTED" : input.answer.verdict_state,
       verdict_available: input.answer.verdict_state !== null,
       confidence_band: input.answer.confidence_band,
       summary_segments: input.answer.composed_text.map((segment) => ({ text: segment.text })),
@@ -832,6 +834,7 @@ export interface PublicationApplication {
       language?: string;
       main_answer_one_company?: true;
       one_company?: true;
+      answer_unchecked?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -1826,6 +1829,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       language?: string;
       main_answer_one_company?: true;
       one_company?: true;
+      answer_unchecked?: true;
     }>[];
     total: number;
     languages?: readonly Readonly<{ code: string; total: number }>[];
@@ -1890,7 +1894,9 @@ export class PostgresPublicationApplication implements PublicationApplication {
         // The answer the page shows now was rewritten by a dig of one company: from the copy just read, so nothing more is read.
         ...(debate.main_answer_update?.one_company === true ? { main_answer_one_company: true as const } : {}),
         // The debate itself ran on one company's AIs: the very member its page carries.
-        ...(debate.one_company === true ? { one_company: true as const } : {})
+        ...(debate.one_company === true ? { one_company: true as const } : {}),
+        // No AI could check the answer the page shows now: the very member its page carries.
+        ...(debate.answer_unchecked === true ? { answer_unchecked: true as const } : {})
       }));
     }
     return Object.freeze({

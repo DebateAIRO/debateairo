@@ -5273,8 +5273,10 @@ The points, each to be done first but for the exceptions above:
   The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
   them, and none of the private copy's):
   - when one company's AIs are all there is: `v4.oneCompany.*`, `v4.trust.uncheckedOneCompany`,
-    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
-    `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
+    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`,
+    `public.report.investigation.oneCompanyUnchecked`, `public.report.investigation.oneCompanyAnswer`,
+    `public.report.investigation.oneCompanyLeftOut`,
+    `v4.paths.dotsNoteOneCompany`, `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
     `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
   - when only the same company's AI checked a point: `v4.trust.sameCompany`, `v4.trust.sameCompanyMeaning`,
     `v4.basis.sameCompany.*`, `v4.report.checkedMixed`, `v4.report.checkedSomeSameCompany`,
@@ -5296,6 +5298,7 @@ The points, each to be done first but for the exceptions above:
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - what a failed debate took of the quota: `v4.debate.failedSomeTaken`, `v4.failed.continueCounts`;
   - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
+  - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
