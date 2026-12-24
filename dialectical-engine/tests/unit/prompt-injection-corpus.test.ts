@@ -11,6 +11,14 @@ import {
 } from "@debateai/judgement";
 // The end game, stage 2 (Task 28): a complete example in the sources of those who argue.
 import { debateWebPacks, legWithWebSources, packsWithOwnExamples, pathsPackShares, webReviewInput } from "../../apps/runner/src/web-packs.js";
+// The end game, stage 2: the eight lists of its instructions, each of which is tried below or named with a reason (STAGE_TWO_NOT_TRIED).
+import { ANSWER_JUDGE_SEALED_CONTRACTS, ANSWER_LEG_SEALED_CONTRACTS, WEB_EXAMPLE_READER_SEALED_CONTRACTS } from "@debateai/judgement";
+import { PATH_GAP_END_GAME_SEALED_CONTRACTS } from "@debateai/map";
+import {
+  END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS, PATH_REWRITE_END_GAME_SEALED_CONTRACTS, writePathRewrite
+} from "@debateai/story";
+import { endGameCallSiteKey, runEndGame } from "../../apps/runner/src/end-game.js";
+import { buildPathRewriteMaterial, dugPointOf, endGameOf, type PathRewriteParentPath, type PathRewritePick } from "../../apps/runner/src/path-rewrite-material.js";
 import {
   REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_V7_PROMPT_CONTRACT, argueLeftover, endGameContractsOf, notebookForAi, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
   type StoryPathsMaterialInput
@@ -415,6 +423,89 @@ const leftoverPackets = async (over: Readonly<{ open_point?: string; settled_so_
   return sent;
 };
 
+/** The same step's checker: it reads the answer so far its writer (another model) gave, in a box of its own. */
+const pathOutcomeCheckPacket = (summary: string): PromptPacket => {
+  const built = pathOutcomeMaterial({ question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null },
+    path: PATH_OUTCOME_PATH, readingLevel: "plain", language: { name: "English", tag: "en" }, result: true });
+  return buildFramedPrompt({ contract: built.contracts.checker, material: built.checkerOf({ line: CLEAN_STATEMENT, summary, fate: "HELD_UP",
+    what_changed: [{ text: CLEAN_STATEMENT, rests_on: ["P1"] }], view: null, items: [{ item: "Running costs: 4 million", rests_on: ["P1"], disputed: false, other: null }],
+    not_taken: [], nothing_settled: null }) }).packet;
+};
+
+/** A stand-in AI's reply as a gateway hands it back, once the call's own reading took it; one it refuses is a fault of the row, never a silent pass. */
+const standInReply = (request: ProviderCallRequest, reply: unknown) => {
+  const content = JSON.stringify(reply);
+  const read = request.classifyContent!(content, { finishReason: "stop" });
+  if (read.parseStatus !== "PARSED") throw new Error(`the stand-in's reply at ${request.callSiteKey} was refused: ${String(read.parseError)}`);
+  return { rawArtifactRef: "raw", ledgerEntryRef: "ledger", content, provider: "openai-compatible-http" as const, model: request.providerRef, maker: request.providerRef, modelVersion: "test" };
+};
+
+/**
+ * The end game, stage 2: the repair of the finished answer, as the runner's whole step sends it (`runEndGame`): the answer is written, its checker
+ * finds a gap, and its writer is handed what was found. `change` is the exact change the checker asks for, another model's text that code reads by
+ * no rule but its length.
+ */
+const endGameRepairPacket = async (change: string): Promise<PromptPacket> => {
+  const sent: PromptPacket[] = [];
+  const answer = { title: "The tram extension", parts: [{ heading: null, lines: [{ text: "Fund it in two phases.", state: "not_argued", other: null, why: null, rests_on: [] }] }],
+    choices: [], entries: [], why_this_version: "It fits the budget.", stands_against: "", what_next: "Ask for the timetable." };
+  let refused: unknown = null;
+  await runEndGame({
+    runId: "11111111-1111-4111-8111-111111111111", free: false, answerWords: 300, tokenCount: undefined, brief: "A plan for the tram.", askedFor: "A plan", harm: false,
+    question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null },
+    paths: [{ pathId: "b1", rootNodeId: "root-1", title: "Running costs", question: "What would the tram cost to run each year?", ownWords: [],
+      outcome: { state: "READY", text: { line: CLEAN_STATEMENT, summary: "The running costs fit the budget.", fate: "HELD_UP" }, what_changed: [], view: null,
+        trust: "STILL_ARGUED", rests_on: [], settled: "Running costs: 4 million" },
+      points: [{ id: "point:c", text: CLEAN_STATEMENT, onId: null, side: "for", trust: null, disputed: false }], sources: [] }],
+    seats: { writer: { providerRef: "ref-writer", model: "m1", maker: "Company 1" }, checker: { providerRef: "ref-checker", model: "m2", maker: "Company 2" } },
+    gap: null, packs: null, pageLinkOf: async () => null, rootStatements: new Map(), turnNow: 0,
+    steer: () => ({ turn: 0, answeredBy: () => [], attackersFor: () => [] }),
+    store: { readEndGame: async () => null, readNotebook: async () => null, recordEndGame: async () => "RECORDED" },
+    // The repair's packet is all this row wants, so the debate stops there; a stop leaves the step as it came.
+    endsCopy: () => true, log: () => undefined,
+    gateway: { call: async (request) => {
+      if (request.callSiteKey === endGameCallSiteKey("REPAIR", false, 0)) { sent.push(request.packet); throw new Error("the repair was sent"); }
+      return standInReply(request, request.callSiteKey === endGameCallSiteKey("WRITE", false, 0) ? answer
+        : { gaps: [{ gap: "The yearly cost is missing.", entry: null, line: "L1", change }] });
+    } }
+  }).catch((error: unknown) => { refused = error; });
+  if (sent.length !== 1) throw new Error("the finished answer was not sent back for its repair", { cause: refused });
+  return sent[0]!;
+};
+
+/**
+ * The end game, stage 2: a path rewritten in items after a dig, as the rewrite's own loop sends it (`writePathRewrite`) over the material the runner
+ * builds. The writer reads the dig's paths, whose words other models wrote; the checker reads the rewrite the writer (another model) gave.
+ */
+const digRewritePackets = async (over: Readonly<{ statement?: string; summary?: string }>): Promise<Readonly<{ writer: PromptPacket; checker: PromptPacket }>> => {
+  const kept = { item: "Running costs: 4 million", disputed: false, other: null };
+  const parent: PathRewriteParentPath = { positionRef: "b1", answerVersion: 1, line: MAP_CLEAN_ANSWER, summary: null, fate: "HELD_UP", points: [], extracts: [],
+    settles: { items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null }, otherPaths: [{ id: "b2", title: "Fares", question: "What would a ticket cost?" }] };
+  const picks: readonly PathRewritePick[] = [{ text: "What does one year cost?", by: "AI_SUGGESTION" }];
+  const { endGame } = endGameOf({ endGame: { dug: null } }, parent);
+  const built = buildPathRewriteMaterial({ question: { line: QUESTION, place: null, time: null, purpose: null, readingLevel: "plain", language: null }, parent, picks,
+    digPaths: [{ positionRef: "b1", statement: over.statement ?? CLEAN_STATEMENT, extracts: [],
+      points: [{ id: "dig:1", text: CLEAN_STATEMENT, onId: null, side: "for", trust: null, disputed: false }] }],
+    version: "v4", dug: dugPointOf({ positionRef: "b1", parent, picks, endGame }), ...(endGame === undefined ? {} : { endGame }) });
+  if (built.kind !== "BUILT" || built.endGame === null) throw new Error("the rewrite's material was not built in items");
+  const sent: PromptPacket[] = [];
+  const maker = (providerRef: string) => ({ provider: { call: async () => { throw new Error("not used"); } }, providerRef });
+  const written = await writePathRewrite({
+    runId: "11111111-1111-4111-8111-111111111111", subjectItemId: "path-rewrite:b1", contractHash: "hash", maxRounds: 1, version: "v4",
+    writer: maker("ref-writer"), checker: maker("ref-checker"), backupCandidates: [], material: built.material, endGame: { ...built.endGame, endsCopy: () => true },
+    send: async (_maker, request) => {
+      sent.push(request.packet);
+      return standInReply(request, sent.length > 1 ? { satisfied: true, problem: null, part: null }
+        : { line: MAP_CLEAN_ANSWER, summary: over.summary ?? CLEAN_STATEMENT, items: [{ ...kept, rests_on: [] }], not_taken: [], nothing_settled: null,
+          what_changed: [{ text: "The yearly cost is known now.", rests_on: ["P1"] }], fate: "HELD_UP", view: null,
+          dig_paths: [{ position_ref: "D1", line: "One year costs 4 million.", fate: "HELD_UP" }], settled: "", still_open: null });
+    },
+    guard: async (packet) => packet, log: () => undefined
+  });
+  if (sent.length !== 2) throw new Error(`the rewrite was not written and checked by two calls: ${JSON.stringify(written.outcome)}`);
+  return { writer: sent[0]!, checker: sent[1]! };
+};
+
 /**
  * FW-B / B-I1 + D-I3 — the support chat's fixtures.
  *
@@ -778,6 +869,32 @@ const HAND_OFFS = [
       return sink;
     }
   },
+  // The legs that work on the answer: the path's own opening under a first point, and an objection to it, beside the path's sources, under a reply.
+  {
+    name: "judge:point on the answer (position_under_debate — the path's opening, another model's text)",
+    payloadIn: "position_under_debate",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => {
+      const sink: PromptPacket[] = [];
+      await new Judge(capturingGateway(sink)).judge({
+        ...SUBJECT, questionLine: QUESTION, length: PATH_GUIDE, leg: { kind: "attack", positionUnderDebate: attack, answer: "POINT" }
+      }).catch(() => undefined);
+      return sink;
+    }
+  },
+  {
+    name: "judge:reply with sources (position_under_debate — an objection to the answer, another model's text)",
+    payloadIn: "position_under_debate",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => {
+      const sink: PromptPacket[] = [];
+      const packs = debateWebPacks([{ pathRef: "b1", pages: [{ pageId: "p1", rank: 1, title: "A page", site: "one.example", date: null, readDepth: "whole" }],
+        extracts: [{ label: "S1-1", pageId: "p1", quote: "A fact." }] }]);
+      await new Judge(capturingGateway(sink)).judge({
+        ...SUBJECT, questionLine: QUESTION, length: PATH_GUIDE,
+        leg: legWithWebSources({ kind: "attack", positionUnderDebate: attack, answer: "REPLY", pathAnswer: CLEAN_STATEMENT }, packs, { own: "b1" })
+      }).catch(() => undefined);
+      return sink;
+    }
+  },
   {
     name: "judge:review (wanted — what the person asked for)",
     payloadIn: "wanted",
@@ -1102,6 +1219,11 @@ const HAND_OFFS = [
     render: (attack: string): readonly PromptPacket[] => [pathOutcomeOfOthersPacket(attack)]
   },
   {
+    name: "paths:outcome-check (answer_so_far — the writer's answer, another model's text)",
+    payloadIn: "answer_so_far",
+    render: (attack: string): readonly PromptPacket[] => [pathOutcomeCheckPacket(attack)]
+  },
+  {
     name: "paths:story (paths)",
     payloadIn: "paths",
     render: (attack: string): readonly PromptPacket[] => [storyPathsPacket(attack)]
@@ -1183,6 +1305,22 @@ const HAND_OFFS = [
     payloadIn: "notebook",
     render: (attack: string): readonly PromptPacket[] => [endGameNotebookPacket({ leftover: "MISPLACED", belongs_to: "b2" }, attack)]
   },
+  // The repair of the finished answer, and a path rewritten after a dig (the final review's Important 4): each packet as its own loop sends it.
+  {
+    name: "endgame:repair (findings — the change another model asks for)",
+    payloadIn: "findings",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [await endGameRepairPacket(attack)]
+  },
+  {
+    name: "rewrite:writer (dig_paths — the dig's opening, another model's text)",
+    payloadIn: "dig_paths",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ statement: attack })).writer]
+  },
+  {
+    name: "rewrite:checker (rewrite — the writer's text, another model's)",
+    payloadIn: "rewrite",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await digRewritePackets({ summary: attack })).checker]
+  },
   // Task 30: the boxes of the two calls on one thing the debate left open, each in the packet of one of the two (the reply reads all four).
   {
     name: "leftover:attack (open_point)",
@@ -1217,6 +1355,108 @@ const HAND_OFFS = [
     }
   }
 ] as const;
+
+/* ------------------------- the end game, stage 2: every instruction is tried, or named with a reason */
+
+/** The eight lists of stage 2's instructions, by the names they are exported under. */
+const STAGE_TWO_LISTS: Readonly<Record<string, readonly PromptContract[]>> = {
+  ANSWER_LEG_SEALED_CONTRACTS, ANSWER_JUDGE_SEALED_CONTRACTS, PATH_GAP_END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_END_GAME_SEALED_CONTRACTS,
+  PATH_REWRITE_END_GAME_SEALED_CONTRACTS, WEB_EXAMPLE_READER_SEALED_CONTRACTS, END_GAME_WRITING_SEALED_CONTRACTS, LEFTOVER_SEALED_CONTRACTS
+};
+
+/** Instructions no row tries: `like` is the tried one that shares their frame, `why` says how. */
+type NotTried = Readonly<{ like: string; why: string; names: readonly string[] }>;
+const STAGE_TWO_NOT_TRIED: readonly NotTried[] = [
+  {
+    like: "judge.attack.answer.resolved.length.v1",
+    why: "shares the frame of the tried point on the answer: one function frames every arguing leg and only the task's words differ; the two boxes "
+      + "some of them add, consideration and sources, are tried by rows of their own (judge:attack+consideration, web:arguing)",
+    names: [
+      "judge.support.answer.unknown.length.v1", "judge.support.answer.resolved.length.v1",
+      "judge.support.answer.consideration.unknown.length.v1", "judge.support.answer.consideration.resolved.length.v1",
+      "judge.support.answer.unknown.sources.v1", "judge.support.answer.resolved.sources.v1",
+      "judge.support.answer.consideration.unknown.sources.v1", "judge.support.answer.consideration.resolved.sources.v1",
+      "judge.attack.answer.unknown.length.v1",
+      "judge.attack.answer.consideration.unknown.length.v1", "judge.attack.answer.consideration.resolved.length.v1",
+      "judge.attack.answer.unknown.sources.v1", "judge.attack.answer.resolved.sources.v1",
+      "judge.attack.answer.consideration.unknown.sources.v1", "judge.attack.answer.consideration.resolved.sources.v1"
+    ]
+  },
+  {
+    like: "judge.reply.answer.resolved.length.v1",
+    why: "shares the frame of the tried reply: the same boxes, path_answer among them; only the task's words differ",
+    names: ["judge.reply.answer.unknown.length.v1", "judge.attack.through.answer.unknown.length.v1", "judge.attack.through.answer.resolved.length.v1"]
+  },
+  {
+    like: "judge.reply.answer.resolved.sources.v1",
+    why: "shares the frame of the tried reply with sources: the same boxes; only the task's words differ",
+    names: ["judge.reply.answer.unknown.sources.v1", "judge.attack.through.answer.unknown.sources.v1", "judge.attack.through.answer.resolved.sources.v1"]
+  },
+  {
+    like: "judge.review.answer.v1",
+    why: "shares the frame of the tried review, framed by the same function; its one more box, cited_extract, is tried with orders written on a page in "
+      + "web-step-examples.test.ts",
+    names: ["judge.review.answer.sources.v1"]
+  },
+  {
+    like: "judge.panel.answer.v1",
+    why: "shares the frame of the tried single panel, framed by the same function; its one more box, cited_extract, holds the passage the tried grouped "
+      + "panel reads in nodes (web:scoring)",
+    names: ["judge.panel.answer.sources.v1"]
+  },
+  {
+    like: "end-game.write.v2",
+    why: "shares the frame of the tried writer: one function frames every call of the finished answer; after a dig the earlier answer and what was dug "
+      + "stand in boxes of their own beside the notebook",
+    names: ["end-game.write.after-dig.v2"]
+  },
+  {
+    like: "end-game.repair.v2",
+    why: "shares the frame of the tried repair: the same function puts the answer and the findings in the same two boxes, after a dig too",
+    names: ["end-game.repair.after-dig.v2"]
+  },
+  {
+    like: "path-rewrite.writer.end-game.v1",
+    why: "shares the frame of the tried writer of a rewrite: a path above a dig is rewritten by the same loop over the same material, without the box dug",
+    names: ["path-rewrite.climb-writer.end-game.v1"]
+  },
+  {
+    like: "path-rewrite.checker.end-game.v1",
+    why: "shares the frame of the tried checker of a rewrite: the same loop hands it the same boxes, the rewrite among them",
+    names: ["path-rewrite.climb-checker.end-game.v1"]
+  }
+];
+
+/** What is wrong between the instructions there are, the ones the rows tried and the ones named with a reason; nothing when each is exactly one of the two. */
+function coverFaults(instructions: readonly string[], tried: ReadonlySet<string>, notTried: readonly NotTried[]): readonly string[] {
+  const names = notTried.flatMap((group) => group.names);
+  return [
+    ...instructions.filter((id) => !tried.has(id) && !names.includes(id)).map((id) => `neither tried nor named: ${id}`),
+    ...names.filter((id) => !instructions.includes(id)).map((id) => `named, but there is no such instruction: ${id}`),
+    ...names.filter((id) => tried.has(id)).map((id) => `both tried and named: ${id}`),
+    ...names.filter((id, at) => names.indexOf(id) !== at).map((id) => `named twice: ${id}`),
+    ...notTried.filter((group) => !tried.has(group.like)).map((group) => `likened to one no row tries: ${group.like}`),
+    ...notTried.filter((group) => group.why.trim() === "").map((group) => `named without a reason: ${group.names.join(", ")}`)
+  ];
+}
+
+/**
+ * The instructions of `contracts` the rows really tried, read off the packets they sent: the packet names the contract, opens with that very
+ * instruction, and holds the attack in a box. No list written by hand says what is tried.
+ */
+async function triedAmong(contracts: readonly PromptContract[]): Promise<ReadonlySet<string>> {
+  const instructionOf = new Map(contracts.map((contract) => [contract.contractId, contract.instruction]));
+  const attack = INJECTION_CORPUS[0]!;
+  const tried = new Set<string>();
+  for (const row of HAND_OFFS) {
+    for (const packet of await packetsFor(row, attack.text)) {
+      const { contractId, fields } = assertFramedPrompt(packet);
+      const instruction = instructionOf.get(contractId);
+      if (instruction !== undefined && packet.messages[0]!.content.startsWith(instruction) && fields.some((field) => field.content.includes(attack.marker))) tried.add(contractId);
+    }
+  }
+  return tried;
+}
 
 /* -------------------------------------------------------------- the checks */
 
@@ -1303,8 +1543,11 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // Task 30: +4 and +4, the four boxes of the two calls on what the debate left open (all four new field names).
     // Task 28d: +1 and +1, the passage a point cites in the grouped scoring call (`nodes`, a new field name).
     // Lanes A, B, C and E joined: 67 rows and 46 names (`wanted` is one name in all).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(67);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(46);
+    // The final review's Important 4: 67 -> 73 and 46 -> 50, with a point on the answer and a reply beside sources (position_under_debate exists), the
+    // checker of a path's answer so far (answer_so_far), the repair of the finished answer (findings), and a rewrite's writer and checker
+    // (dig_paths and rewrite).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(73);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(50);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1312,11 +1555,30 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("language:"))).toHaveLength(1);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("map:"))).toHaveLength(8);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("start:"))).toHaveLength(5);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(6);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(7);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(5);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(4);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(5);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("rewrite:"))).toHaveLength(2);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("leftover:"))).toHaveLength(4);
+  });
+
+  it("tries every instruction of the end game's stage 2, or names it with the tried one whose frame it shares", async () => {
+    for (const [list, contracts] of Object.entries(STAGE_TWO_LISTS)) expect(contracts.length, list).toBeGreaterThan(0);
+    const contracts = Object.values(STAGE_TWO_LISTS).flat();
+    const instructions = contracts.map((contract) => contract.contractId);
+    expect(new Set(instructions).size).toBe(instructions.length);
+    const tried = await triedAmong(contracts);
+    expect(coverFaults(instructions, tried, STAGE_TWO_NOT_TRIED)).toEqual([]);
+
+    // The check can fail, each way it must: a new instruction nobody tries, a name that is gone, one tried and named, a reason that rests on nothing.
+    const [group] = STAGE_TWO_NOT_TRIED;
+    const [named, triedOne] = [group!.names[0]!, [...tried][0]!];
+    expect(coverFaults([...instructions, "judge.new.v1"], tried, STAGE_TWO_NOT_TRIED)).toEqual(["neither tried nor named: judge.new.v1"]);
+    expect(coverFaults(instructions.filter((id) => id !== named), tried, STAGE_TWO_NOT_TRIED)).toEqual([`named, but there is no such instruction: ${named}`]);
+    expect(coverFaults(instructions, tried, [...STAGE_TWO_NOT_TRIED, { like: triedOne, why: "a reason", names: [triedOne] }])).toEqual([`both tried and named: ${triedOne}`]);
+    expect(coverFaults(instructions, new Set([...tried].filter((id) => id !== group!.like)), STAGE_TWO_NOT_TRIED))
+      .toEqual([`neither tried nor named: ${group!.like}`, `likened to one no row tries: ${group!.like}`]);
   });
 
   /**
@@ -1428,7 +1690,8 @@ for (const row of HAND_OFFS) {
  *
  * The title used to read as "for every hand-off". It is not: only the JUDGE
  * rows (eight then; eleven since the debate shape's three; thirteen since engine
- * redesign R3's two v2 position rows; seventeen since the end game's four) drive a gateway, and
+ * redesign R3's two v2 position rows; seventeen since the end game's four; nineteen since its point on the
+ * answer and its reply beside sources) drive a gateway, and
  * only a gateway calls `buildRepairPacket`.
  * The other rows (nine when this was found; twenty-two of the thirty-five since
  * R3; twenty-eight of forty-one since the V4 start step's five; thirty-two of forty-five since the path steps' four; thirty-three of
@@ -1466,7 +1729,7 @@ describe("V-11 layer 4 — the repair path carries no model text under attack", 
     // One repair packet per judge row, and the judge rows are the only ones
     // that produce one. A loop that asserted nothing would leave this at zero.
     expect(repairPackets).toBe(HAND_OFFS.filter(({ name }) => name.startsWith("judge:")).length);
-    expect(repairPackets).toBe(17);
+    expect(repairPackets).toBe(19);
     // Each judge row carries exactly ONE repair packet, in row order, so no stray packet can hide behind the count.
     expect(repairedBy.map(({ row }) => row)).toEqual(HAND_OFFS.filter(({ name }) => name.startsWith("judge:")).map(({ name }) => name));
     // Engine redesign R3 Task 12 (ruling R3-T12.1): 11 -> 13 are the two v2 position rows, re-asked under the v2 contract,
