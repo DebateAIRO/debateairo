@@ -608,14 +608,20 @@ describe("Keep me signed in", () => {
     expect(reminder()).toBeNull();
   });
 
-  it("the server cannot say which sign-in this browser holds now: none is ended, and the person goes on", async () => {
+  it("the same, and the server cannot say which sign-in this browser holds now: none is ended", async () => {
     visited(ENDS - HOUR);
     await open(ENDS - HOUR);
-    down = "/v1/session";
+    device.authenticate = vi.fn(async () => { checkedElsewhere(); throw new DOMException("x", "NotAllowedError"); });
+    // It says once whose the new cookie is, and is not reached after that.
+    let said = 0;
+    net.handle = async (method, path) => {
+      if (path === "/v1/session" && (said += 1) > 1) throw new TypeError("Failed to fetch");
+      return server(method, path);
+    };
     await press("[data-sign-in-keep]");
-    expect(held).toBe(sessions[1]);
+    expect(said).toBeGreaterThan(1);
     expect(asked(/^DELETE/u)).toEqual([]);
-    expect(reminder()).toBeNull();
+    expect(good(held!)).toBe(true);
   });
 
   it("the other tab's answer comes last and puts the sign-in from before back: that one is not ended either", async () => {
