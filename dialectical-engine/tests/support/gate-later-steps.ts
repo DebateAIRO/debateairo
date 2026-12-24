@@ -22,7 +22,9 @@ export type LaterGateKind = "STORY_CHARTS" | "SUGGESTIONS" | "PATH_REWRITE_WRITE
   // The report PDF's graphics (design 2026-12-17).
   | "REPORT_GRAPHIC"
   // The end game, stage 1: its writer, its check, an attack on it and its repair.
-  | "END_GAME_WRITE" | "END_GAME_CHECK" | "END_GAME_ATTACK" | "END_GAME_REPAIR";
+  | "END_GAME_WRITE" | "END_GAME_CHECK" | "END_GAME_ATTACK" | "END_GAME_REPAIR"
+  // Its stage 2: the two calls on one thing the debate left open.
+  | "LEFTOVER_ATTACK" | "LEFTOVER_REPLY";
 
 /** Every version is a row of its own: a new version may ask for a new form, so it is new to the stand-in until someone looks. */
 export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Object.freeze({
@@ -104,6 +106,7 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   // Its stage 2: the writer's four also say what each open point would change.
   "end-game.write.v2": "END_GAME_WRITE", "end-game.write.after-dig.v2": "END_GAME_WRITE",
   "end-game.repair.v2": "END_GAME_REPAIR", "end-game.repair.after-dig.v2": "END_GAME_REPAIR",
+  "leftover.attack.v1": "LEFTOVER_ATTACK", "leftover.reply.v1": "LEFTOVER_REPLY",
   "story.paths.end-game.v1": "STORY_PATHS",
   "report.answer.end-game.v1": "REPORT_ANSWER", "report.answer.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer.later.end-game.v1": "REPORT_ANSWER",
   "report.answer.later.follow-ups.end-game.v1": "REPORT_ANSWER", "report.answer-check.end-game.v1": "REPORT_ANSWER_CHECK"
@@ -307,5 +310,8 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       ...(contractId.includes(".after-dig.") ? { moved: prose.change, settled: "", still_open: null } : {}) });
     case "END_GAME_CHECK": return JSON.stringify({ gaps: [] });
     case "END_GAME_ATTACK": return JSON.stringify({ found: null, why: null, fix: null, line: null });
+    // Stage 2: the first AI proposes one line for what was left open, and the second takes it as it stands.
+    case "LEFTOVER_ATTACK": return JSON.stringify({ change: prose.line, why: prose.why });
+    case "LEFTOVER_REPLY": return JSON.stringify({ agrees: true, answer_now: prose.line, why: prose.why });
   }
 }

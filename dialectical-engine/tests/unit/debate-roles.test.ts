@@ -29,6 +29,9 @@ const KEYS: readonly { readonly key: string; readonly role: DebateRole | null }[
   { key: "COMPOSER:SYNTHESIZER:RETRY:2", role: "ANSWER_WRITER" },
   { key: "POST_COMPOSE_R9:EVALUATOR:1", role: "ANSWER_CHECKER" },
   { key: "ENDGAME:ATTACK:1", role: "ANSWER_CHECKER" },
+  // One thing the debate left open, argued by two plain calls: a point for or against, whichever of the two.
+  { key: "LEFTOVER:ATTACK:1", role: "SUPPORT_ATTACK" },
+  { key: "LEFTOVER:REPLY:12", role: "SUPPORT_ATTACK" },
   { key: "JUDGE:seat:main", role: "POSITION" },
   { key: "JUDGE:root:secondary:seat:runnerUp", role: "POSITION" },
   { key: "JUDGE:cross-root:1->0:seat:runnerUp", role: "CROSS_EXCHANGE" },

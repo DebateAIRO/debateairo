@@ -263,7 +263,7 @@ describe("a result ask is admitted with the result's calls on its receipt", () =
     const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash", "XiaomiMiMo/MiMo-V2.6-Pro"];
     const kinds = (result: boolean) => expectedPlanOf({ question: room(result), shapePolicy: POLICY_RESULT, enginePolicy: ENGINE,
       panelModels: panel })!.filter((call) => call.endGame === true).map((call) => [call.kind, call.calls]);
-    expect(kinds(true)).toEqual([["COMPOSER:SYNTHESIZER", 1], ["POST_COMPOSE_R9:EVALUATOR", 1], ["ENDGAME:ATTACK", 3]]);
+    expect(kinds(true)).toEqual([["COMPOSER:SYNTHESIZER", 1], ["POST_COMPOSE_R9:EVALUATOR", 1], ["ENDGAME:ATTACK", 3], ["PATH_OUTCOME:WRITER", 3]]);
     expect(kinds(false)).toEqual([]);
   });
 });

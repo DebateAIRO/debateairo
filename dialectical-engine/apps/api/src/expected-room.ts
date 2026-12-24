@@ -85,7 +85,8 @@ function endGameOf(resolved: number, panelModels: readonly string[], oneCompany:
  * panel's makers), its web part the receipt's (`webSitesOf`, a pack per path, from a start or a dig), engine 2's judges and look-ups the
  * row's for those makers. The end game (stage 1): a start that asks for a thing (`question.result`) plans the calls that give it, its
  * attackers among them (`endGameOf`); a dig of a debate that has one (`question.rootResult`) plans the calls that write it
- * again.
+ * again. Such a dig works for the end game itself (`digEndGame`) only where the version writes end games, as its ask decides it
+ * (start-paths-at-ask.ts `digAskContractMember`): its path's text may then be sent back once.
  */
 export function expectedPlanOf(input: Readonly<{
   question: ExpectedQuestion;
@@ -116,6 +117,7 @@ export function expectedPlanOf(input: Readonly<{
       : pathRunInvestigations(engine.sites.investigations, question.paths),
     web, origin: question.origin, digLevel: question.digLevel,
     ...(shape.endGameAttackers === undefined ? {} : { endGame: endGameOf(shape.endGameAttackers, input.panelModels, oneCompany) }),
-    ...(question.origin === "DIG" && question.rootResult === true ? { endGameUpdate: true as const } : {})
+    ...(question.origin === "DIG" && question.rootResult === true ? { endGameUpdate: true as const } : {}),
+    ...(question.origin === "DIG" && question.rootResult === true && policyWritesEndGame(input.shapePolicy) ? { digEndGame: true as const } : {})
   });
 }

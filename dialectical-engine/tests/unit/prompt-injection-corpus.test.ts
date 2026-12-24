@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { Judge } from "@debateai/judgement";
 // V4 start step (Task 52): the path steps' hand-offs, each rendered by its shipped builder.
@@ -5,7 +6,7 @@ import { framedJudgePromptForTest, type JudgeLeg } from "@debateai/judgement";
 // V4 start step (Task 76d, read-f1): the clarifying call's version 2 draft and its `earlier` field.
 import { ASK_CLARIFY_V2_DRAFT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, framedAskClarify } from "@debateai/judgement";
 import {
-  REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_V7_PROMPT_CONTRACT, endGameContractsOf, notebookForAi, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
+  REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_V7_PROMPT_CONTRACT, argueLeftover, endGameContractsOf, notebookForAi, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
   type StoryPathsMaterialInput
 } from "@debateai/story";
 import { pathOutcomeMaterial, type PathOutcomesPath } from "../../apps/runner/src/path-outcomes.js";
@@ -372,6 +373,30 @@ const endGameNotebookPacket = (over: Partial<NotebookEntry>, pathTitle = "Runnin
     { name: "notebook", content: notebookForAi({ v: 1, entries, rests_on: [], written: null }) }] }).packet;
 };
 const END_GAME_CONFLICT = { kind: "CONFLICT", status: "OPEN", path_id: null, path: null, leftover: "CONFLICT", about: ["N1", "N2"], other: CLEAN_STATEMENT } satisfies Partial<NotebookEntry>;
+
+/**
+ * The end game, stage 2 (Task 30): one thing the debate left open, argued by two calls. What they read is other models' text (the point, what the
+ * debate settled around it, a page's words) and, for the second, the first one's proposal. Both packets, as the shipped step sends them.
+ */
+const leftoverPackets = async (over: Readonly<{ open_point?: string; settled_so_far?: string; example?: string; change?: string }>): Promise<readonly PromptPacket[]> => {
+  const sent: PromptPacket[] = [];
+  const maker = { provider: { call: async () => { throw new Error("not used"); } }, providerRef: "stand-in" };
+  const field = (name: "open_point" | "settled_so_far" | "example") => ({ name, content: over[name] ?? CLEAN_STATEMENT });
+  const argued = await argueLeftover({
+    n: 1, runId: "11111111-1111-4111-8111-111111111111", subjectItemId: "paths-main-answer", contractHash: "hash", attacker: maker, replier: maker,
+    material: [{ name: "question", content: QUESTION }, field("open_point"), field("settled_so_far"), field("example")], closing: [],
+    send: async (_maker, request) => {
+      sent.push(request.packet);
+      const content = JSON.stringify(sent.length === 1 ? { change: over.change ?? CLEAN_STATEMENT, why: CLEAN_STATEMENT }
+        : { agrees: true, answer_now: CLEAN_STATEMENT, why: CLEAN_STATEMENT });
+      return { rawArtifactRef: "raw", ledgerEntryRef: "ledger", content, provider: "openai-compatible-http", model: "stand-in", maker: "stand-in", modelVersion: "test" };
+    },
+    guard: async (packet) => packet, languageCheck: undefined, randomBytes, bound: { maxAttempts: 1, tokenCeiling: 100, deadlineMs: 1_000 },
+    endsCopy: () => true, log: () => undefined
+  });
+  if (argued === null || sent.length !== 2) throw new Error("the leftover was not argued by two calls");
+  return sent;
+};
 
 /**
  * FW-B / B-I1 + D-I3 — the support chat's fixtures.
@@ -1043,6 +1068,27 @@ const HAND_OFFS = [
     name: "endgame:writer (notebook: belongs_to — a path's title)",
     payloadIn: "notebook",
     render: (attack: string): readonly PromptPacket[] => [endGameNotebookPacket({ leftover: "MISPLACED", belongs_to: "b2" }, attack)]
+  },
+  // Task 30: the boxes of the two calls on one thing the debate left open, each in the packet of one of the two (the reply reads all four).
+  {
+    name: "leftover:attack (open_point)",
+    payloadIn: "open_point",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await leftoverPackets({ open_point: attack }))[0]!]
+  },
+  {
+    name: "leftover:attack (settled_so_far — other models' text)",
+    payloadIn: "settled_so_far",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await leftoverPackets({ settled_so_far: attack }))[0]!]
+  },
+  {
+    name: "leftover:reply (example — a page's words)",
+    payloadIn: "example",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await leftoverPackets({ example: attack }))[1]!]
+  },
+  {
+    name: "leftover:reply (proposal — another model's change)",
+    payloadIn: "proposal",
+    render: async (attack: string): Promise<readonly PromptPacket[]> => [(await leftoverPackets({ change: attack }))[1]!]
   }
 ] as const;
 
@@ -1121,8 +1167,9 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // person's answers to an earlier wording's questions, a typed "Other…" answer among them).
     // Design Document v2 (16b): 47 -> 48, the clarifying call's version 3 reading the same `earlier` (no new field name).
     // The end game, stage 2 (Task 29): 48 -> 52 and 35 -> 36, the four new boxes of the notebook (notebook is a new field name).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(52);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(36);
+    // Task 30: 52 -> 56 and 36 -> 40, the four boxes of the two calls on what the debate left open (all four new field names).
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(56);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(40);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1133,6 +1180,7 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("endgame:"))).toHaveLength(4);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("leftover:"))).toHaveLength(4);
   });
 
   /**

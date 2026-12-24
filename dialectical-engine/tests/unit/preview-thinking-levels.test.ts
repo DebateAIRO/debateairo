@@ -56,6 +56,7 @@ describe("the step of a call", () => {
     ["JUDGE:review:node-1", "served", "reviewer"], ["JUDGE:review:catch-up:node-1", "served", "reviewer"],
     ["COMPOSER:SYNTHESIZER:INITIAL:1", "served", "answer_writer"], ["COMPOSER:SYNTHESIZER:RETRY:2:seat:main", "served", "answer_writer"],
     ["POST_COMPOSE_R9:EVALUATOR:1", "served", "answer_checker"], ["ENDGAME:ATTACK:1", "served", "answer_checker"], ["ENDGAME:ATTACK:9", "served", "answer_checker"],
+    ["LEFTOVER:ATTACK:1", "served", "pros_cons"], ["LEFTOVER:REPLY:2", "served", "pros_cons"],
     ["STORY:STORYTELLER:1", "story", "story_writer"],
     ["STORY:CHECKER:2", "story", "story_checker"], ["STORY:STORYTELLER:1", "served", null], ["evaluator.grade-judge-output.v1", "served", null],
     ["MAP:angles", "served", "opening"], ["MAP:list:0", "served", "opening"], ["MAP:merge", "served", "opening"],

@@ -177,12 +177,12 @@ describe("final review B-I1: a result debate only under a settings version that 
     const kinds = (policy: DebateShapePolicy) => (expectedPlanOf({ question, shapePolicy: policy, enginePolicy: ENGINE, panelModels: panel }) ?? [])
       .filter((call) => call.endGame === true).map((call) => call.kind);
     expect(kinds(OLD_VERSION)).toEqual([]);
-    expect(kinds(NEW_VERSION)).toEqual(["COMPOSER:SYNTHESIZER", "POST_COMPOSE_R9:EVALUATOR", "ENDGAME:ATTACK"]);
+    expect(kinds(NEW_VERSION)).toEqual(["COMPOSER:SYNTHESIZER", "POST_COMPOSE_R9:EVALUATOR", "ENDGAME:ATTACK", "PATH_OUTCOME:WRITER"]);
     // Final review E2: the owner's off switch prices as a version before this release.
     expect(kinds({ ...NEW_VERSION, endGame: false })).toEqual([]);
   });
 
-  it("a dig is priced by the debate it digs into, never by the switch: with an end game there it plans the whole answer again, also once the switch is off", () => {
+  it("a dig's update is priced by the debate it digs into, never by the switch: with an end game there it plans the whole answer again, also once the switch is off; the switch takes away one line, the send-back", () => {
     const settingsClass = { planTier: "premium", depth: 1, shape: { plan: "pro", depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
       paths: 2 } } as unknown as Parameters<typeof expectedQuestionOf>[0]["settingsClass"];
     const panel = ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "zai-org/GLM-5.3-Flash"];
@@ -190,7 +190,9 @@ describe("final review B-I1: a result debate only under a settings version that 
       question: expectedQuestionOf({ access: { ownerRef: "o", legacyAskerId: null }, settingsClass,
         expected: { origin: "DIG", web: null, pathsSource: "DIG_PICKS", digLevel: 1, ...(rootResult ? { rootResult: true } : {}) } }, 2)! })!;
     const OFF: DebateShapePolicy = { ...NEW_VERSION, endGame: false };
-    expect(planOf(OFF, true)).toEqual(planOf(NEW_VERSION, true));
+    const sendBack = { kind: "PATH_REWRITE:WRITER", calls: 1, models: [], endGame: true, possible: true };
+    expect(planOf(NEW_VERSION, true).filter((call) => call.possible === true)).toEqual([sendBack]);
+    expect(planOf(OFF, true)).toEqual(planOf(NEW_VERSION, true).filter((call) => call.possible !== true));
     expect(planOf(OFF, true).some((call) => call.endGame === true)).toBe(true);
     expect(planOf(NEW_VERSION, false)).toEqual(planOf(OFF, false));
     expect(planOf(NEW_VERSION, false).some((call) => call.endGame === true)).toBe(false);

@@ -244,6 +244,9 @@ describe("the kinds", () => {
 });
 
 describe("plannedCallsOfPathDebate", () => {
+  /** A path's text sent back once by code: a call that may be made. */
+  const SEND_BACK = (kind: string, calls: number): PlannedCall => ({ kind, calls, models: [], endGame: true, possible: true });
+
   it("a first debate: each path's position, points, grades, reviews and answer so far, the main answer and the story, once each", () => {
     const plan = plannedCallsOfPathDebate(debate(3));
     const calls = Object.fromEntries(plan.map((call) => [call.kind, call.calls]));
@@ -292,31 +295,42 @@ describe("plannedCallsOfPathDebate", () => {
     }
   });
 
+  it("a dig that works for an end game may send its path back once: one rewrite more, in the high figure only, on every plan", () => {
+    const paid = debate(1, { origin: "DIG", digLevel: 2 });
+    const free = { ...paid, shape: { ...paid.shape, plan: "free" as const } };
+    for (const dig of [paid, free]) {
+      const marked = plannedCallsOfPathDebate({ ...dig, endGameUpdate: true, digEndGame: true });
+      const without = plannedCallsOfPathDebate({ ...dig, endGameUpdate: true });
+      expect(marked.filter((call) => !(call.kind === "PATH_REWRITE:WRITER" && call.possible === true))).toEqual(without);
+      expect(marked.filter((call) => call.kind === "PATH_REWRITE:WRITER" && call.possible === true)).toEqual([SEND_BACK("PATH_REWRITE:WRITER", 1)]);
+    }
+  });
+
   // The end game, stage 1 (Task 6): a debate where the person asked for a thing plans the answer calls it adds.
   const thing = (attackers: number, paths = 3): PlannedDebate => ({ ...debate(paths), endGame: { attackers, attackerModels: ["ai-two"] } });
   const answerCalls = (planned: PlannedDebate, kind: string): number =>
     plannedCallsOfPathDebate(planned).filter((call) => call.kind === kind).reduce((sum, call) => sum + call.calls, 0);
 
-  it("a debate with an end game: one repair, one check of it and each attacker once, on top of every call it had", () => {
+  it("a debate with an end game: one repair, one check of it, each attacker once and one possible send-back a path, on top of every call it had", () => {
     for (const attackers of [0, 1, 2, 3]) {
       const planned = plannedCallsOfPathDebate(thing(attackers));
       const added = planned.filter((call) => call.endGame === true);
       expect(added, String(attackers)).toEqual([
         { kind: "COMPOSER:SYNTHESIZER", calls: 1, models: [], endGame: true }, { kind: "POST_COMPOSE_R9:EVALUATOR", calls: 1, models: [], endGame: true },
-        ...(attackers === 0 ? [] : [{ kind: "ENDGAME:ATTACK", calls: attackers, models: ["ai-two"], endGame: true }])]);
+        ...(attackers === 0 ? [] : [{ kind: "ENDGAME:ATTACK", calls: attackers, models: ["ai-two"], endGame: true }]), SEND_BACK("PATH_OUTCOME:WRITER", 3)]);
       expect(planned.filter((call) => call.endGame !== true)).toEqual(plannedCallsOfPathDebate(debate(3)));
       expect([answerCalls(thing(attackers), "COMPOSER:SYNTHESIZER"), answerCalls(thing(attackers), "POST_COMPOSE_R9:EVALUATOR")]).toEqual([2, 2]);
     }
   });
 
-  it("Free: every call it had, and its one possible repair (a writer's call, with no check of it), marked for the high figure only", () => {
+  it("Free: every call it had, its one possible repair (a writer's call, with no check of it) and a send-back a path, marked for the high figure only", () => {
     const free = { ...debate(3), shape: { ...shape(3), plan: "free" as const } };
     expect(plannedCallsOfPathDebate(free).some((call) => call.possible === true)).toBe(false);
     const planned = plannedCallsOfPathDebate({ ...free, endGame: { attackers: 0, attackerModels: [] } });
     expect(planned.filter((call) => call.possible !== true)).toEqual(plannedCallsOfPathDebate(free));
-    expect(planned.filter((call) => call.possible === true)).toEqual([{ kind: "COMPOSER:SYNTHESIZER", calls: 1, models: [], endGame: true, possible: true }]);
-    // A paid plan's repair is planned, never only possible.
-    expect(plannedCallsOfPathDebate(thing(2)).some((call) => call.possible === true)).toBe(false);
+    expect(planned.filter((call) => call.possible === true)).toEqual([{ kind: "COMPOSER:SYNTHESIZER", calls: 1, models: [], endGame: true, possible: true }, SEND_BACK("PATH_OUTCOME:WRITER", 3)]);
+    // A paid plan's repair is planned, never only possible: a path's send-back is the one call it may not need.
+    expect(plannedCallsOfPathDebate(thing(2)).filter((call) => call.possible === true)).toEqual([SEND_BACK("PATH_OUTCOME:WRITER", 3)]);
   });
 
   it("refuses an end game with more than 3 attackers, with attackers and no AI to price them on, or on a dig", () => {
@@ -329,6 +343,8 @@ describe("plannedCallsOfPathDebate", () => {
     expect(plannedCallsOfPathDebate(thing(3)).filter((call) => call.kind.startsWith("RESULT"))).toEqual([]);
     expect(Object.keys(EXPECTED_PLAN_FAMILIES).filter((family) => family.includes("RESULT"))).toEqual([]);
     expect(EXPECTED_PLAN_FAMILIES["ENDGAME:ATTACK"]).toEqual({ counted: "ENDGAME:ATTACK" });
+    // The two calls on what the debate left open are named and not priced yet.
+    for (const family of ["LEFTOVER:ATTACK", "LEFTOVER:REPLY"]) expect(EXPECTED_PLAN_FAMILIES[family]).toHaveProperty("leftOut");
   });
 });
 
@@ -370,15 +386,16 @@ describe("the figure of a debate with an end game", () => {
   });
 
   it("with no recent call to price them by, the end game's calls still add their share of the debate's calls", async () => {
-    const count = (plan: readonly PlannedCall[]) => plan.reduce((sum, call) => sum + call.calls, 0);
+    // The calls it surely makes: one it may make is in the high figure alone.
+    const count = (plan: readonly PlannedCall[]) => plan.filter((call) => call.possible !== true).reduce((sum, call) => sum + call.calls, 0);
     for (const runs of [{}, measured]) {
       const [without, asks_] = [await typicalOf(plain, [], runs), await typicalOf(asked, [], runs)];
       expect(asks_.typicalMicros).toBe(Math.round(without.typicalMicros * (count(asked) / count(plain))));
     }
   });
 
-  // Free's one possible repair is in the figure's upper member, whatever that member rests on, and in no other.
-  describe("on Free, the possible repair", () => {
+  // Free's one possible repair and each path's possible send-back are in the figure's upper member, whatever that member rests on, and in no other.
+  describe("on Free, the calls that may be made", () => {
     const freeDebate = { ...debate(2), shape: { ...shape(2), plan: "free" as const } };
     const freePlain = plannedCallsOfPathDebate(freeDebate);
     const freeAsked = plannedCallsOfPathDebate({ ...freeDebate, endGame: { attackers: 0, attackerModels: [] } });
@@ -389,16 +406,16 @@ describe("the figure of a debate with an end game", () => {
       ["MEASURED, the least band above the 90th percentile", runsOf([33_000, 33_000, 33_000, 33_000, 33_000])]
     ] as const;
     for (const [name, runs] of cases) {
-      it(`${name}: one writer call at its high price on the upper figure, the typical and the low one as they were`, async () => {
+      it(`${name}: the repair and the two paths' send-backs at their high price on the upper figure, the typical and the low one as they were`, async () => {
         const [without, asks_] = [await typicalOf(freePlain, answerOnly, runs), await typicalOf(freeAsked, answerOnly, runs)];
-        const writer = callCostTableOf(answerOnly).perCall("COMPOSER:SYNTHESIZER", [])!.highMicros;
-        expect(asks_).toEqual({ ...without, highMicros: without.highMicros + writer });
+        const high = (kind: string): number => callCostTableOf(answerOnly).perCall(kind, [])!.highMicros;
+        expect(asks_).toEqual({ ...without, highMicros: without.highMicros + high("COMPOSER:SYNTHESIZER") + 2 * high("PATH_OUTCOME:WRITER") });
       });
 
-      it(`${name}: with no recent call to price it by, the share it is of the debate's calls`, async () => {
+      it(`${name}: with no recent call to price them by, the share they are of the debate's calls`, async () => {
         const [without, asks_] = [await typicalOf(freePlain, [], runs), await typicalOf(freeAsked, [], runs)];
         const count = freePlain.reduce((sum, call) => sum + call.calls, 0);
-        expect(asks_).toEqual({ ...without, highMicros: Math.round(without.highMicros * (1 + 1 / count)) });
+        expect(asks_).toEqual({ ...without, highMicros: Math.round(without.highMicros * (1 + 3 / count)) });
       });
     }
 

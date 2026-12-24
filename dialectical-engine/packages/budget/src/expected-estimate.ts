@@ -32,8 +32,8 @@ import { isWebSearchProviderRef } from "./web-charge.js";
  *   from the start constants (`typicalStartPerPathMicros`), and it is FIRST too.
  * The END GAME of a question that asks for a thing is told apart in both: the runs of a kind may or may not have written one (nothing
  * stored says which), so a MEASURED figure, and one from the start constants, adds what the plan's end-game calls are expected to cost
- * (`PlannedCall.endGame`); FIRST has them in its plan. A call the end game may not need (Free's one repair, `PlannedCall.possible`) is
- * added to the high member alone, on top of its band, in every case.
+ * (`PlannedCall.endGame`); FIRST has them in its plan. A call the end game may not need (Free's one repair, a path's text sent back;
+ * `PlannedCall.possible`) is added to the high member alone, on top of its band, in every case.
  * Every figure is capped at the most one run may spend and is at least one micro-unit; low <= typical <= high.
  */
 export type ExpectedRunKind = Readonly<{
@@ -372,6 +372,11 @@ export type PlannedDebate = Readonly<{
    * checked once more, on Free repaired once. Absent: the ordinary update.
    */
   endGameUpdate?: true;
+  /**
+   * Stage 2: a dig that itself works for the thing the person asked for (a dig only; the settings version it is asked under writes end games).
+   * Code may send its path's text back once. Absent: it never does.
+   */
+  digEndGame?: true;
 }>;
 
 /**
@@ -389,7 +394,8 @@ export type PlannedDebate = Readonly<{
  *   whole, the pick and readers 2 and 3;
  * - an end game (`endGame`), its calls marked so: the main answer's writer and checker above write and check it; a paid plan adds each
  *   attacker once, one repair and one check of the repair, whether or not it is needed; Free adds its one possible repair (a writer, no
- *   check of it), marked `possible`: in the high figure only.
+ *   check of it), marked `possible`: in the high figure only. On every plan code may send each path's answer so far back to its writer once,
+ *   and a dig that works for an end game (`digEndGame`) its own rewrite: one writer call each, marked `possible` too.
  * A loop's later rounds, another repair, a backup and a retry are left to the high figure's band, and to the measured runs once there are five.
  */
 export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly PlannedCall[] {
@@ -403,6 +409,10 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
   const plan: PlannedCall[] = [];
   const add = (kind: string, calls: number, models: readonly string[] = [], endGame = false): void => {
     if (calls > 0) plan.push(Object.freeze({ kind, calls, models: Object.freeze([...models]), ...(endGame ? { endGame: true as const } : {}) }));
+  };
+  /** Calls the end game may turn out not to need: in the high figure only. */
+  const maybe = (kind: string, calls: number): void => {
+    plan.push(Object.freeze({ kind, calls, models: Object.freeze([]), endGame: true, possible: true }));
   };
   const paths = debate.shape.paths;
   add("JUDGE:root", counts.positionNodes, panel);
@@ -423,12 +433,13 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
     add("COMPOSER:SYNTHESIZER", 1);
     add("POST_COMPOSE_R9:EVALUATOR", 1);
     if (debate.endGame !== undefined && debate.shape.plan === "free") {
-      plan.push(Object.freeze({ kind: "COMPOSER:SYNTHESIZER", calls: 1, models: Object.freeze([]), endGame: true, possible: true }));
+      maybe("COMPOSER:SYNTHESIZER", 1);
     } else if (debate.endGame !== undefined) {
       add("COMPOSER:SYNTHESIZER", 1, [], true);
       add("POST_COMPOSE_R9:EVALUATOR", 1, [], true);
       add("ENDGAME:ATTACK", debate.endGame.attackers, debate.endGame.attackerModels, true);
     }
+    if (debate.endGame !== undefined) maybe("PATH_OUTCOME:WRITER", paths);
     add("STORY:STORYTELLER", 1);
     add("STORY:CHECKER", 1);
     add("STORY:CHARTS", 1);
@@ -441,11 +452,12 @@ export function plannedCallsOfPathDebate(debate: PlannedDebate): readonly Planne
     add("ANSWER_UPDATE:ANSWER", 1);
     add("ANSWER_UPDATE:ANSWER_CHECK", 1);
     if (debate.endGameUpdate === true && debate.shape.plan === "free") {
-      plan.push(Object.freeze({ kind: "ANSWER_UPDATE:ANSWER", calls: 1, models: Object.freeze([]), endGame: true, possible: true }));
+      maybe("ANSWER_UPDATE:ANSWER", 1);
     } else if (debate.endGameUpdate === true) {
       add("ANSWER_UPDATE:ANSWER", 1, [], true);
       add("ANSWER_UPDATE:ANSWER_CHECK", 1, [], true);
     }
+    if (debate.digEndGame === true) maybe("PATH_REWRITE:WRITER", 1);
   }
   const web = debate.web;
   if (web !== null) {
@@ -464,6 +476,7 @@ export type ExpectedPlanTreatment = Readonly<{ counted: string }> | Readonly<{ l
 
 const LATER_ROUND = "a loop's later round or a second try, sent only after the first was refused: left to the high figure";
 const NOT_THE_RUNS = "charged before the run exists or outside it, never the run's own work";
+const HELD_ROUNDS = "argued in place of held scrutiny rounds: priced from the task that holds them back";
 const NO_CALL = "a charge with no call on record: there is no kind of call to price it by";
 
 /**
@@ -502,6 +515,8 @@ export const EXPECTED_PLAN_FAMILIES: Readonly<Record<string, ExpectedPlanTreatme
   // The end game, stage 1: the answer's writer and checker give and check the thing asked for, and its attackers are a family of their
   // own. A dig's update writes and checks it again on the update's own two.
   "ENDGAME:ATTACK": { counted: "ENDGAME:ATTACK" },
+  "LEFTOVER:ATTACK": { leftOut: HELD_ROUNDS },
+  "LEFTOVER:REPLY": { leftOut: HELD_ROUNDS },
   "COMPOSER:SYNTHESIZER": { counted: "COMPOSER:SYNTHESIZER" },
   "POST_COMPOSE_R9:EVALUATOR": { counted: "POST_COMPOSE_R9:EVALUATOR" },
   "REPAIR:STRUCTURE": { leftOut: "a broken reply put back into its form, only after a broken reply: left to the high figure" },

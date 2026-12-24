@@ -391,7 +391,9 @@ describe("Task 91b: the month's phases", () => {
     for (const key of ["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:3:1", "COMPOSER:SYNTHESIZER:main", "POST_COMPOSE_R9:EVALUATOR:main",
       "STORY:STORYTELLER:1", "STORY:CHECKER:1", "STORY:CHARTS:1", "REPAIR:STRUCTURE:PATH_OUTCOME:WRITER:2:1",
       // The end game, stage 1: an attacker's call checks the main answer, so it ends the debate too.
-      "ENDGAME:ATTACK:1", "REPAIR:STRUCTURE:ENDGAME:ATTACK:2"]) {
+      "ENDGAME:ATTACK:1", "REPAIR:STRUCTURE:ENDGAME:ATTACK:2",
+      // Its stage 2: what the debate left open is argued just before the answer is written.
+      "LEFTOVER:ATTACK:1", "REPAIR:STRUCTURE:LEFTOVER:REPLY:2"]) {
       expect(practiceStartPhaseOf(key, false), key).toBe("END_OF_DEBATE");
       expect(practiceStartPhaseOf(key, true), key).toBe("DIG");
     }

@@ -83,5 +83,7 @@ function debateRoleOfKey(key: string): DebateRole | null {
   if (base.startsWith("POST_COMPOSE_R9:EVALUATOR:")) return "ANSWER_CHECKER";
   // The end game's attackers (packages/story END_GAME_ATTACK_PREFIX) check the answer: the checker's size, thinking level and final-seat rules.
   if (base.startsWith("ENDGAME:ATTACK:")) return "ANSWER_CHECKER";
+  // One thing the debate left open, argued by two plain calls (packages/story leftover.ts): each the size of a point for or against.
+  if (base.startsWith("LEFTOVER:ATTACK:") || base.startsWith("LEFTOVER:REPLY:")) return "SUPPORT_ATTACK";
   return null;
 }

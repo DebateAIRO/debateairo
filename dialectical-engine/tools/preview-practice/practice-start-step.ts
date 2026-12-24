@@ -434,13 +434,17 @@ export async function practiceStartDigs(input: Readonly<{
 
 /* ------------------------------------------------------------------ the month */
 
-/** The calls that end a debate: each path's answer so far (writer and checker), the main answer, its check and its attackers, and the story. */
-const END_OF_DEBATE_FAMILIES: ReadonlySet<string> = new Set(["PATH_OUTCOME", "SYNTHESIZER", "EVALUATOR", "ENDGAME", "STORYTELLER",
+/**
+ * The calls that end a debate: each path's answer so far (writer and checker), what the debate left open argued once more, the main answer, its
+ * check and its attackers, and the story.
+ */
+const END_OF_DEBATE_FAMILIES: ReadonlySet<string> = new Set(["PATH_OUTCOME", "LEFTOVER", "SYNTHESIZER", "EVALUATOR", "ENDGAME", "STORYTELLER",
   "STORY_CHECKER", "STORY_CHARTS"]);
 
 /**
  * A run's model call's phase: every call of a dig is the dig's; a debate's call ends it (END_OF_DEBATE) when it is a path's answer so
- * far, the main answer, its check, an attack on it or the story (a structure repair of one of them too: it is that call's), else it is the debate's.
+ * far, an argument on what was left open, the main answer, its check, an attack on it or the story (a structure repair of one of them too: it
+ * is that call's), else it is the debate's.
  */
 export function practiceStartPhaseOf(callSiteKey: string, dig: boolean): PracticeStartMonthPhase {
   if (dig) return "DIG";

@@ -75,7 +75,7 @@ const FORM_BROKEN = "SCHEMA_FAILED" as const;
 const UNKNOWN_ID = "WEB_REPLY_UNKNOWN_ID" as const satisfies keyof typeof CONTENT_FOLLOW_UP_SENTENCES;
 const words = (max: number) => wholeText.max(max);
 /** A text or null; a blank text says nothing, so it reads as null. */
-const orNull = <T extends z.ZodType<string>>(text: T) =>
+export const orNull = <T extends z.ZodType<string>>(text: T) =>
   z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? null : value), text.nullable());
 const ref = z.string().trim().min(1).max(32);
 const refOrNull = orNull(ref);
@@ -267,10 +267,10 @@ type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; mess
   | Readonly<{ code: "too_big"; origin: "string"; maximum: number; inclusive: true; path: readonly string[]; message: string }>;
 const issueAt = (message: string, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
 /** `said`: the reply as decoded, before the schema read it; null when it was refused. */
-type Read<T> = Readonly<{ classification: ContentClassification; value: T | null; said: unknown }>;
+export type Read<T> = Readonly<{ classification: ContentClassification; value: T | null; said: unknown }>;
 
 /** One reply: its form, then code's checks (`issuesOf`), then the question's language (over `spoken`, the texts it is checked on). */
-function readReply<T>(content: string, reply: ModelReplyFacts | undefined, schema: z.ZodType<T>, issuesOf: (value: T) => readonly unknown[],
+export function readReply<T>(content: string, reply: ModelReplyFacts | undefined, schema: z.ZodType<T>, issuesOf: (value: T) => readonly unknown[],
   language: EndGameCall["languageCheck"], spoken: (value: T) => unknown): Read<T> {
   const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
     const candidate = schema.safeParse(value);
@@ -412,7 +412,7 @@ function updateOf(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<s
 /* ----------------------------------------------------------------- asking */
 
 /** One fence for every call of one answer, so the shared fields are read from the cache; a material that holds it takes a fresh one. */
-function framedWith(call: EndGameCall, contract: PromptContract, material: readonly FramedMaterialField[]): FramedPrompt {
+export function framedWith(call: Pick<EndGameCall, "randomBytes">, contract: PromptContract, material: readonly FramedMaterialField[]): FramedPrompt {
   try {
     return buildFramedPrompt({ contract, material, randomBytes: call.randomBytes });
   } catch (error) {
