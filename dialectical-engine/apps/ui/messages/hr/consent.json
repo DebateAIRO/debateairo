@@ -9,12 +9,12 @@
   "consent.bar.whatWeStore": "Što pohranjujemo",
   "consent.link.cookiePolicy": "Pravila o kolačićima",
   "consent.preferences.title": "Kolačići i pohrana preglednika",
-  "consent.preferences.lede": "22 stavka, svaka potrebna za rad usluge. Ništa ovdje nije neobavezno i nijedna se od ovih stavki ne dijeli ni s kim drugim.",
+  "consent.preferences.lede": "22 stavke, svaka potrebna za rad usluge. Ništa ovdje nije neobavezno i nijedna se od ovih stavki ne dijeli ni s kim drugim.",
   "consent.preferences.privacyNotice": "Obavijest o privatnosti",
   "consent.policy.close": "Zatvorite",
   "consent.policy.questions": "Pitanja:",
   "consent.policy.acknowledge": "Pročitao/la sam",
-  "consent.preferences.factCount": "22 stavka, svaka potrebna za rad usluge.",
+  "consent.preferences.factCount": "22 stavke, svaka potrebna za rad usluge.",
   "consent.preferences.factNothing": "Ništa ovdje nije neobavezno i nijedna se od ovih stavki ne dijeli ni s kim drugim.",
   "consent.preferences.lasts": "Trajanje"
 }

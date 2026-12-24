@@ -9,12 +9,12 @@
   "consent.bar.whatWeStore": "Що ми зберігаємо",
   "consent.link.cookiePolicy": "Політика щодо файлів cookie",
   "consent.preferences.title": "Файли cookie та сховище браузера",
-  "consent.preferences.lede": "22 елемент, кожен із яких потрібен для роботи сервісу. Тут немає нічого необов’язкового, і жоден із цих елементів не передається іншим.",
+  "consent.preferences.lede": "22 елементи, кожен із яких потрібен для роботи сервісу. Тут немає нічого необов’язкового, і жоден із цих елементів не передається іншим.",
   "consent.preferences.privacyNotice": "Повідомлення про конфіденційність",
   "consent.policy.close": "Закрити",
   "consent.policy.questions": "Запитання:",
   "consent.policy.acknowledge": "Я ознайомився(-лася)",
-  "consent.preferences.factCount": "22 елемент, кожен із яких потрібен для роботи сервісу.",
+  "consent.preferences.factCount": "22 елементи, кожен із яких потрібен для роботи сервісу.",
   "consent.preferences.factNothing": "Тут немає нічого необов’язкового, і жоден із цих елементів не передається іншим.",
   "consent.preferences.lasts": "Строк зберігання"
 }
