@@ -1338,6 +1338,15 @@ clear answer: the company was reached, so calls go again too (the next paragraph
 when the gate was restarted during that call, or its money for the day is used up, does it go on holding calls back and ask
 again after 1, 2, 4 and 8 minutes, then every 15. `status` shows `holding_back` `true` meanwhile. At a count of 0, 1 or 2 nothing is held back: calls that are out together count as one failure.
 
+**At a count of one, two or three** the gate also sends that small call, so that the count goes once the company is back and
+nobody has to call to find out: 60 seconds after the last failure, then after 2 and 4 minutes, then every 5 minutes, and only
+while no call of the site is out (at most 289 in a whole day away, within the day's money). A normal answer sets the count to 0.
+Anything else changes neither the count nor its time, and halts nothing: when the answer is one the gate cannot take (a refused
+key, for example), it sends no more for that count, and the next call of the site halts the gate with its email. None is sent
+while the gate is halted, after your `stop`, with a GO that was changed and not activated, or after the 31 days. `today_trials`
+counts these calls too. `/state` says to a reader that asks (`trials`): `clears_from`, the lowest count this gate clears so;
+`last_failed_at`, the last failure it still counts; `last_answered_at`, the company's last normal answer to any call.
+
 **A company that takes calls and never answers halts no gate**, before this change or after it. Such a call is in no
 count that halts; it is booked at the most it could cost. You hear of it by the email "booked at its maximum", at most one a
 minute, each time `today_booked_max` goes up; that email says that nothing was halted. The calls end when the day's money
@@ -1357,8 +1366,8 @@ answers, the gate is `active` again and its count of failures starts at 0. When 
 fixed in the program: "Reply exactly: OK", on the OpenAI and NanoGPT gates after about 8.5 KB of numbered filler lines, and
 on the Perplexity gate a search for "European Parliament" instead. It carries nothing of any debate. A trial that never
 reached the company costs nothing; an answered one costs what that small call costs, one that was sent and got no clear
-answer is booked at the most it could cost, and both are in the gate's pot for the day. It is in no count of calls, and a trial of a halted
-gate never adds to the count of failures. `status` shows it
+answer is booked at the most it could cost, and both are in the gate's pot for the day. It is in no count of calls, and only the
+one at a count of four can add to the count of failures. `status` shows it
 apart: `today_trials` and `today_trials_usd`. Its entry in the day's record has `"trial": true` and an id that starts with
 `preview-trial:`, and its journal line is `preview_provider_trial_call`.
 
@@ -1452,7 +1461,8 @@ To keep one gate from asking its company by itself, without going back: `stop`. 
   the company answered but the gate could not open yet, for example because it was stopping); `null` when the halt waits
   for you, also after your `stop`;
 - `holding_back`: `true` while the gate turns every call away after four failures in a row and asks its company itself;
-- `today_trials`, `today_trials_usd`, `trial_in_flight` and `self_reopens` (the newest times the gate opened itself again);
+- `today_trials`, `today_trials_usd` (the gate's own small calls, also those that clear a count of one to three),
+  `trial_in_flight` and `self_reopens` (the newest times the gate opened itself again);
 - `window_open` and `open_until_utc`;
 - `enabled_models`.
 

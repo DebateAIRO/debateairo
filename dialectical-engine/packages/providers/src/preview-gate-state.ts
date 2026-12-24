@@ -52,6 +52,9 @@ export type PreviewGateTrialResult = typeof PREVIEW_GATE_TRIAL_RESULTS[number];
  * vendor itself (`holdingBack`); and after a halt where its vendor could not be reached: whether it tries by itself now (`waiting`; if
  * not, a halted gate waits for the Owner), when next, how many it sent for this halt and what the last one found, today's
  * count, and the times it opened itself again, newest first (at most 10).
+ * `clearsFrom`: the lowest count of failures an open gate clears by itself, by a small call of its own once its vendor is back; absent
+ * from a gate that clears none, as are the next two. While it counts, `nextAt`, `lastAt` and `lastResult` tell of those calls. `lastFailedAt`:
+ * the last failure it still counts. `lastAnsweredAt`: the vendor's last normal answer to any call. Both outlive a restart of the gate.
  */
 export type PreviewGateTrials = Readonly<{
   holdingBack: boolean;
@@ -62,6 +65,9 @@ export type PreviewGateTrials = Readonly<{
   lastResult: PreviewGateTrialResult | null;
   today: number;
   reopened: readonly Readonly<{ at: string; haltedAt: string }>[];
+  clearsFrom?: number;
+  lastFailedAt?: string | null;
+  lastAnsweredAt?: string | null;
 }>;
 /** How many calls the running gate turned away today, by its reason, counted since `since` (a restart starts it again). */
 export type PreviewGateTurnedAway = Readonly<{
@@ -175,9 +181,15 @@ function parseHaltEntry(value: unknown): PreviewGateHaltEntry | null | undefined
 }
 
 const TRIALS_KEYS = Object.freeze(["asked", "holding_back", "last_at", "last_result", "next_at", "reopened", "today", "waiting"]);
-function parseTrials(value: unknown): PreviewGateTrials | undefined {
-  if (!isObject(value) || !exactKeys(value, TRIALS_KEYS) || typeof value.waiting !== "boolean" || typeof value.holding_back !== "boolean" || !count(value.asked) || !count(value.today)
-    || !optionalInstant(value.next_at) || !optionalInstant(value.last_at) || value.waiting !== (value.next_at !== null)
+const CLEARING_KEYS = Object.freeze(["clears_from", "last_answered_at", "last_failed_at"]);
+/** `said`: a gate that clears its counts by itself says three members more, all of them. */
+function parseTrials(said: unknown): PreviewGateTrials | undefined {
+  if (!isObject(said)) return undefined;
+  const { clears_from: clearsFrom, last_failed_at: lastFailedAt, last_answered_at: lastAnsweredAt, ...value } = said;
+  const clears = CLEARING_KEYS.some((name) => name in said);
+  if (clears && (!count(clearsFrom) || clearsFrom < 1 || !optionalInstant(lastFailedAt) || !optionalInstant(lastAnsweredAt))) return undefined;
+  if (!exactKeys(value, TRIALS_KEYS) || typeof value.waiting !== "boolean" || typeof value.holding_back !== "boolean" || !count(value.asked) || !count(value.today)
+    || !optionalInstant(value.next_at) || !optionalInstant(value.last_at) || (value.waiting ? value.next_at === null : value.next_at !== null && !clears)
     || !Array.isArray(value.reopened) || value.reopened.length > 10) return undefined;
   const lastResult = PREVIEW_GATE_TRIAL_RESULTS.find((one) => one === value.last_result) ?? null;
   if (lastResult === null && value.last_result !== null) return undefined;
@@ -187,7 +199,8 @@ function parseTrials(value: unknown): PreviewGateTrials | undefined {
     reopened.push(Object.freeze({ at: one.at, haltedAt: one.halted_at }));
   }
   return Object.freeze({ holdingBack: value.holding_back, waiting: value.waiting, nextAt: value.next_at, asked: value.asked, lastAt: value.last_at, lastResult,
-    today: value.today, reopened: Object.freeze(reopened) });
+    today: value.today, reopened: Object.freeze(reopened),
+    ...(clears ? { clearsFrom: clearsFrom as number, lastFailedAt: lastFailedAt as string | null, lastAnsweredAt: lastAnsweredAt as string | null } : {}) });
 }
 /** A reason this release does not know is left out: the others still count. */
 function parseTurnedAway(value: unknown): PreviewGateTurnedAway | undefined {

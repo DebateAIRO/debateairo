@@ -7,6 +7,7 @@ upstream calls.
 import contextlib
 import io
 import json
+import random
 import sys
 import threading
 import types
@@ -555,6 +556,255 @@ class HoldBackTests(TrialTest):
         self.assertEqual(gate.status()['state'], 'halted')
 
 
+class ClearingTests(TrialTest):
+    """The gate's own small call at a count of one to three."""
+
+    def counting(self, count, **go_changes):
+        gate = self.gate(**{'max_concurrent_calls': 32, **go_changes})
+        self.never_reached(gate, count)
+        self.assertEqual(gate.status()['unsent_streak'], count)
+        return gate
+
+    def said(self, gate):
+        return bridge.StateAnswers(gate.private, gate.go_path, gate.slots, now=gate.clock, host=HOST, platform='linux')(
+            {'scope_id': SCOPE, 'details': True}, PEER)['trials']
+
+    def test_a_minute_after_the_last_failure_an_answer_clears_every_count_below_four(self):
+        for count in (1, 2, 3):
+            with self.subTest(count=count):
+                gate, company = self.counting(count), Company(says='back')
+                self.assertIsNone(gate.own_call(company, after=59))
+                self.assertEqual(gate.own_call(company, after=1), 'answered')
+                status = gate.status()
+                self.assertEqual((status['state'], status['unsent_streak'], status['halts'], status['today_posts'], status['in_flight'], status['today_trials']),
+                                 ('active', 0, [], 0, 0, 1))
+                self.assertIsNone(gate.own_call(company, after=3600))  # Nothing is counted: nothing is asked.
+                self.assertEqual(len(company.asked), 1)
+
+    def test_a_whole_day_away_is_two_hundred_eighty_nine_calls_and_changes_neither_the_count_nor_its_time(self):
+        gate, company, asked = self.counting(2), Company(), []
+        failed = self.said(gate)['last_failed_at']
+        for second in range(30, 86401, 30):
+            before = len(company.asked)
+            self.assertIn(gate.own_call(company, after=30), (None, 'not_reached'))
+            if len(company.asked) > before:
+                asked.append(second)
+        self.assertEqual((asked[:6], len(asked)), ([60, 180, 420, 720, 1020, 1320], 289))
+        status, said = gate.status(), self.said(gate)
+        self.assertEqual((status['state'], status['unsent_streak'], status['halts'], status['today_posts']), ('active', 2, [], 0))
+        self.assertEqual((said['last_failed_at'], said['last_result'], said['last_answered_at']), (failed, 'not_reached', None))
+        self.assertEqual(gate.own_call(Company(says='back'), after=300), 'answered')
+        self.assertEqual(gate.status()['unsent_streak'], 0)
+
+    def test_a_busy_company_or_one_that_never_answers_leaves_the_count(self):
+        for says, result in (('busy', 'refused'), ('slow', 'charge_unknown')):
+            with self.subTest(says=says):
+                gate = self.counting(3)
+                self.assertEqual(gate.own_call(Company(says=says), after=60), result)
+                status = gate.status()
+                self.assertEqual((status['state'], status['unsent_streak'], status['cooling'], status['today_booked_max'], status['today_unbilled_releases']),
+                                 ('active', 3, {}, 0, 0))
+                self.assertEqual(self.said(gate)['last_result'], result)
+
+    def test_an_answer_the_gate_cannot_take_halts_nothing_and_ends_these_calls_until_a_caller_s_call(self):
+        dear = provider_response('0.50')
+        unpriced = {name: value for name, value in provider_response('0.00001').items() if name != 'usage'}
+        for says, reply in (('refuses_key', None), ('other_model', None), ('back', lambda _sent: dear), ('back', lambda _sent: unpriced)):
+            with self.subTest(says=says, reply=reply):
+                gate, company = self.counting(1), Company(says=says, reply=reply)
+                gate.own_call(company, after=60)
+                status = gate.status()
+                self.assertEqual((status['state'], status['reason'], status['halts'], status['unsent_streak'], status['today_uncertain'], status['in_flight']),
+                                 ('active', None, [], 1, 0, 0))
+                self.assertGreater(Decimal(status['today_trials_usd']), 0)
+                self.assertIsNone(gate.own_call(company, after=7200) if self.said(gate)['last_result'] == 'odd_answer' else None)
+                self.assertEqual(len(company.asked), 1)
+                self.assertIsNone(self.said(gate)['last_answered_at'])
+                bridge.recover_interrupted(gate.private, now=gate.clock)  # A restart finds nothing left open either.
+                self.assertEqual(gate.status()['state'], 'active')
+                if says == 'refuses_key':
+                    with self.assertRaises(SafetyError):
+                        gate.call('next', dispatch=company)
+                    self.assertEqual(gate.status()['state'], 'halted')  # The site's own call says it aloud.
+
+    def test_an_odd_answer_that_uses_the_day_up_halts_nothing_and_the_next_call_finds_no_money(self):
+        gate = self.counting(1, daily_budget_usd='0.20', max_concurrent_calls=1)
+        gate.own_call(Company(says='back', reply=lambda _sent: provider_response('0.50')), after=60)
+        self.assertEqual((gate.status()['state'], gate.status()['today_trials_usd']), ('active', '0.50'))
+        with self.assertRaisesRegex(SafetyError, 'TEAM_DAILY_BUDGET_REACHED'):
+            gate.call('next')
+
+    def test_none_is_sent_while_a_call_of_a_caller_is_out(self):
+        gate, company = self.counting(1), Company(says='back')
+
+        def out(sent, _key):
+            self.assertIsNone(gate.own_call(company, after=600))
+            self.assertIsNone(gate.own_call(company, after=600))
+            raise bridge.helper.RequestNotSent('request_not_sent')
+        with self.assertRaises(SafetyError):
+            gate.call('long', dispatch=out)
+        self.assertEqual((company.asked, gate.status()['unsent_streak']), ([], 2))
+        self.assertIsNone(gate.own_call(company, after=59))  # A new failure starts the wait again.
+        self.assertEqual(gate.own_call(company, after=1), 'answered')
+
+    def test_a_caller_s_call_does_not_wait_for_one_that_is_out_and_a_late_answer_clears_no_newer_count(self):
+        for says in ('back', 'down', 'slow', 'refuses_key'):
+            for start, ends, count in ((3, 'down', 4), (3, 'back', 0), (1, 'down', 2)):
+                with self.subTest(own=says, caller=ends, start=start):
+                    gate = self.counting(start)
+
+                    def own(sent, key):
+                        later(gate, 1)
+                        try:
+                            gate.call('beside', dispatch=Company(says=ends))
+                        except SafetyError as error:
+                            self.assertEqual(str(error), 'PROVIDER_NOT_REACHED')
+                        return Company(says=says)(sent, key)
+                    gate.own_call(own, after=60)
+                    status = gate.status()
+                    self.assertEqual((status['state'], status['halts'], status['unsent_streak']), ('active', [], count))
+
+    def test_none_is_sent_after_a_stop_a_halt_a_changed_go_an_ended_window_or_by_a_stopping_server(self):
+        def halted(reason):
+            return lambda gate: bridge.halt(gate.private, reason, now=gate.clock)
+        for name, change in {'stop': lambda gate: bridge.stop_authority(gate.private, now=gate.clock), 'money': halted('uncertain_charge'),
+                             'key': halted('provider_key_refused'), 'unreachable, no record': halted('provider_unreachable'),
+                             'go': lambda gate: gate.go_path.write_text(gate.go_path.read_text() + ' '), 'stopping': lambda gate: gate.slots.trip(),
+                             'window': lambda gate: later(gate, 40 * 86400)}.items():
+            with self.subTest(name=name):
+                gate, company = self.counting(3), Company(says='back')
+                change(gate)
+                for _ in range(4):
+                    self.assertIsNone(gate.own_call(company, after=600))
+                self.assertEqual(company.asked, [])
+                self.assertIsNone(self.said(gate)['next_at'])
+
+    def test_a_stop_while_one_is_out_wins(self):
+        gate = self.counting(2)
+
+        def answered_after_a_stop(sent, _key):
+            bridge.stop_authority(gate.private, now=gate.clock)
+            return 200, provider_response('0.00001', json.loads(sent)['model'])
+        self.assertEqual(gate.own_call(answered_after_a_stop, after=60), 'answered')
+        self.assertEqual((gate.status()['state'], gate.status()['reason']), ('halted', 'operator_stop'))
+
+    def test_a_day_without_room_sends_none_and_a_clock_set_back_does_not_hold_one_for_hours(self):
+        gate, company = self.counting(1), Company(says='back')
+        with patch.object(bridge, 'day_spend', lambda _ledger: Decimal('5.50')):
+            self.assertEqual(gate.own_call(company, after=60), 'no_room')
+            self.assertIsNone(gate.own_call(company, after=119))
+        self.assertEqual((company.asked, self.said(gate)['last_result']), ([], 'no_room'))
+        later(gate, -7200)
+        self.assertEqual(gate.own_call(company, after=0), 'answered')
+
+    def test_what_the_gate_says_of_it_outlives_a_restart(self):
+        gate = self.gate()
+        gate.call('answered')
+        answered = gate.clock().isoformat()
+        self.assertEqual({name: self.said(gate)[name] for name in ('next_at', 'last_result', 'last_failed_at', 'last_answered_at', 'clears_from')},
+                         {'next_at': None, 'last_result': None, 'last_failed_at': None, 'last_answered_at': answered, 'clears_from': 1})
+        self.never_reached(gate, 1)
+        failed = gate.clock()
+        said = self.said(gate)
+        self.assertEqual((said['last_failed_at'], said['next_at'], said['waiting']), (failed.isoformat(), (failed + timedelta(seconds=60)).isoformat(), False))
+        gate.own_call(Company(), after=60)
+        bridge.recover_interrupted(gate.private, now=gate.clock)
+        gate.slots = bridge.CallSlots(gate.go['max_concurrent_calls'])
+        said = self.said(gate)
+        self.assertEqual((said['last_result'], said['last_at'], said['next_at'], said['last_failed_at'], said['last_answered_at']),
+                         ('not_reached', gate.clock().isoformat(), (gate.clock() + timedelta(seconds=120)).isoformat(), failed.isoformat(), answered))
+
+        def back(sent, key):
+            self.assertEqual(self.said(gate)['last_result'], 'not_reached')  # While the next one is out, what the last one found.
+            return Company(says='back')(sent, key)
+        gate.own_call(back, after=120)
+        said = self.said(gate)
+        self.assertEqual((said['last_answered_at'], said['last_failed_at'], said['next_at'], said['last_result']), (gate.clock().isoformat(), None, None, None))
+
+    def test_a_gate_that_opened_itself_counts_no_failure_any_more(self):
+        gate = self.shut()
+        later(gate, 120)
+        self.assertEqual(look(gate, Company(says='back')), 'answered')
+        said = self.said(gate)
+        self.assertEqual((gate.status()['unsent_streak'], said['last_failed_at'], said['last_answered_at'], said['next_at']),
+                         (0, None, gate.clock().isoformat(), None))
+
+    def test_a_process_that_dies_with_one_out_counts_nothing_and_the_next_one_waits_its_turn(self):
+        gate = self.counting(2)
+
+        class Died(BaseException):
+            pass
+
+        def dies(*_args, **_options):
+            raise Died()
+        with patch.object(gate.bridge, 'settle_or_halt', dies), self.assertRaises(Died):
+            gate.own_call(Company(says='back'), after=60)
+        bridge.recover_interrupted(gate.private, now=gate.clock)
+        status = gate.status()
+        self.assertEqual((status['state'], status['unsent_streak'], status['today_refused_or_lost']), ('active', 2, 0))
+        slots = bridge.CallSlots(32)
+        self.assertIsNone(gate.own_call(Company(says='back'), after=119, slots=slots))
+        self.assertEqual(gate.own_call(Company(says='back'), after=1, slots=slots), 'answered')
+
+    def test_the_state_file_is_read_both_ways(self):
+        """The program before these calls wrote a 'check' of three members and no time of an answer; it takes one with more for none."""
+        gate = self.counting(2)
+        gate.own_call(Company(), after=60)
+        control = gate.control()
+        edit(gate, check={name: control['check'][name] for name in ('counted_at', 'step', 'next_at')})
+        self.assertEqual(self.said(gate)['last_result'], None)
+        self.assertEqual(gate.own_call(Company(says='back'), after=0), 'answered')
+
+    def test_in_any_order_with_callers_and_restarts_only_the_call_at_four_ever_halts(self):
+        clearing = 0
+        for seed, callers, steps in ((1, 2, 250), (2, 5, 120), (3, 20, 120), (4, 200, 40)):
+            with self.subTest(callers=callers):
+                chance, gate = random.Random(seed), self.gate(max_concurrent_calls=32)
+                for step in range(steps):
+                    says = chance.choice(('down', 'down', 'back', 'busy', 'slow'))
+                    later(gate, chance.choice((1, 30, 60, 120, 300)))
+                    before = gate.status()
+                    if before['state'] == 'halted':
+                        self.assertEqual((before['reason'], before['unsent_streak']), ('provider_unreachable', 5))
+                        gate.activate()
+                        continue
+                    what = chance.choice(('own', 'own', 'callers', 'restart'))
+                    if what == 'own':
+                        odd = before['unsent_streak'] < 4 and chance.random() < 0.2
+                        result = gate.own_call(Company(says='refuses_key' if odd else says), after=0)
+                        after = gate.status()
+                        if before['unsent_streak'] < 4:
+                            self.assertEqual((after['state'], len(after['halts'])), ('active', len(before['halts'])))
+                            self.assertEqual(after['unsent_streak'], 0 if result == 'answered' else before['unsent_streak'])
+                            clearing += result is not None
+                    elif what == 'callers':
+                        for number in range(chance.randint(1, callers)):
+                            with contextlib.suppress(SafetyError):
+                                gate.call('s%d-%d' % (step, number), dispatch=Company(says=says if says != 'slow' else 'down'))
+                        self.assertEqual(gate.status()['state'], 'active')
+                    else:
+                        bridge.recover_interrupted(gate.private, now=gate.clock)
+                        self.assertEqual(gate.status()['unsent_streak'], before['unsent_streak'])
+        self.assertGreater(clearing, 20)
+
+    def test_callers_together_beside_the_gate_s_own_call_never_halt_it(self):
+        together = HoldBackTests.together
+        for count in (2, 5, 20, 200):
+            for streak in (1, 2, 3):
+                with self.subTest(callers=count, streak=streak):
+                    gate = self.counting(streak, max_concurrent_calls=32)
+
+                    def own(sent, key):
+                        together(self, gate, min(count, 32), Company())
+                        return Company()(sent, key)
+                    self.assertEqual(gate.own_call(own, after=60), 'not_reached')
+                    for _ in range(count // 32):
+                        together(self, gate, 32, Company())
+                    status = gate.status()
+                    self.assertEqual((status['state'], status['halts']), ('active', []))
+                    self.assertLessEqual(status['unsent_streak'], 4)
+
+
 class NeverTests(TrialTest):
     def never(self, gate):
         company = Company(says='back')
@@ -864,7 +1114,8 @@ class StateTests(TrialTest):
         self.assertEqual({name: asked[name] for name in plain}, plain)
         due = (gate.clock() + timedelta(seconds=120)).isoformat()
         self.assertEqual(asked['trials'], {'holding_back': False, 'waiting': True, 'next_at': due, 'asked': 0, 'last_at': None, 'last_result': None,
-                                           'today': 1, 'reopened': []})
+                                           'today': 1, 'reopened': [], 'clears_from': 1, 'last_failed_at': gate.clock().isoformat(),
+                                           'last_answered_at': None})
         self.assertNotIn('usd', json.dumps(asked))
         with self.assertRaisesRegex(SafetyError, 'STATE_REQUEST_INVALID'):
             bridge.StateAnswers(gate.private, gate.go_path, gate.slots, now=gate.clock, host=HOST, platform='linux')(

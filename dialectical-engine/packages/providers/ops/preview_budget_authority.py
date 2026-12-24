@@ -186,6 +186,13 @@ vendor. The unsent streak counts failures one after another; failures of calls t
 A vendor that takes calls and never answers halts no gate, by this road or another: such a call is in no streak and not in
 the day's refused or lost calls. Each is booked at its full reservation (settled_reserved_max), the halt watcher sends a
 notice as today_booked_max rises, and what ends it is the day: its pot, or its number of calls.
+The same small call clears a count of one to three (clearable): otherwise a gate that nobody calls keeps it for days after its
+vendor is back, and the site, which goes by the count, waits. CLEAR_GAPS_SECONDS after the last failure and after each such
+call, only while no call of a caller is out. In 24 hours of one count that is 289 calls at most. A normal answer sets the
+count to 0, as a caller's does. Anything else leaves the count, and the time of its last failure, as they are: this call is
+never a failure of the streak. Nor does it halt the gate by an answer the gate cannot take (a refused key, another model, a
+bill it cannot price: settle_clearing): that is booked at its hold or at the charge it named, no further one is sent for this
+count, and the next call of a caller says the same aloud. A caller's call at three does not wait for it.
 A held call is refused before anything is reserved, as CONCURRENCY_LIMIT_REACHED, a code every release of the app reads as a
 busy gate (an unknown code it would read as the debate's money used up); 'turned_away' says company_not_reached. A gate with
 fewer places than this keeps its own limit. A kept answer is handed out as always: it asks the vendor nothing.
@@ -391,6 +398,9 @@ TRIAL_FLAP_SECONDS = 3600
 # The same call while calls are held back at the last count before the halt (held_back): the wait after that failure, and
 # after each such call that settled nothing (its process died, or the day's money had no room), the last one repeating.
 CHECK_GAPS_SECONDS = (30, 60, 120, 240, 480, 900)
+# The same call at a count of one to three (clearable): the wait after the last failure, and after each such call.
+CLEAR_GAPS_SECONDS = (60, 120, 240, 300)
+CLEARS_FROM = 1  # The lowest count the gate clears by itself; /state says it, so a reader knows that this gate does.
 TRIAL_DEADLINE_SECONDS = 120  # One trial's whole time at the vendor.
 TRIAL_OUTPUT_BOUND = 1024  # The most output a trial asks for (a profile's probe body never asks for more), and its hold.
 TRIAL_LOOK_SECONDS = 10.0  # serve looks at the state for a trial that is due at most this often.
@@ -1808,6 +1818,8 @@ def held_back(control, ledger):
     counted = _moment_of(control.get('unsent_counted_at'))
 
     def may_still_count(entry_id, day):
+        if entry_id.startswith(TRIAL_ENTRY_PREFIX):
+            return False  # The gate's own call never adds to this count for a caller to wait on.
         entry = ledger['entries'].get(entry_id) if day == ledger['day'] else None
         reserved = _moment_of(entry.get('reserved_at')) if entry is not None else None
         return counted is None or reserved is None or reserved >= counted
@@ -1947,9 +1959,14 @@ def record_settlement(private, entry_id, day, changes, halt_reason, budget, now,
             _halt(control, 'settlement_state_invalid', moment, entry_id)
             store.save_control(control)
             raise SafetyError('SETTLEMENT_STATE_INVALID')
+        trial, clearing = trial_entry(entry), entry.get('clear_of') is not None
+        odd = clearing and halt_reason is not None
+        if odd:
+            changes, halt_reason = settle_clearing(entry, changes), None
         entry.update(changes, reconciled_at=iso(moment))
         refused = unreported = 0
-        trial = trial_entry(entry)
+        if entry['state'] == 'settled' and not odd:
+            control['last_answered_at'] = iso(moment)
         if trial:
             pass  # No streak, no count and no model's cool-off: a trial counts toward the money alone.
         elif entry['state'] == 'settled':
@@ -1967,14 +1984,14 @@ def record_settlement(private, entry_id, day, changes, halt_reason, budget, now,
             clear_trial(control, entry.get('model'), entry_id)
             if entry.get('reason') == REFUSED_REQUEST_REASON and not refused_before(ledger, entry_id, entry):
                 refused = grow_day_count(control, 'refused_or_lost', bucharest_day(moment))
-        if halt_reason is None and day_spend(ledger) > budget:
+        if halt_reason is None and day_spend(ledger) > budget and not clearing:  # A caller's next call finds the pot used up.
             halt_reason = 'charge_overrun'
         if halt_reason is None and refused >= REFUSED_OR_LOST_DAY_LIMIT:
             halt_reason = 'refused_or_lost_calls_limit'
         if halt_reason is None and unreported >= VENDOR_COST_UNREPORTED_HALT_STREAK:
             halt_reason = 'vendor_cost_unreported'
         if trial:
-            note_trial(control, entry, 'odd_answer' if halt_reason is not None
+            note_trial(control, entry, 'odd_answer' if odd or halt_reason is not None
                        else 'answered' if entry['state'] == 'settled' else 'charge_unknown', moment)
             if halt_reason is None and entry['state'] == BOOKED_MAX and sent_for_last_count(control, entry):
                 clear_last_count(control)  # It was sent, so the vendor was reached (module docstring).
@@ -1983,11 +2000,20 @@ def record_settlement(private, entry_id, day, changes, halt_reason, budget, now,
             store.save_control(control)
         store.save_ledger(ledger)
         control['in_flight'].pop(entry_id, None)
-        opened = (open_again(control, entry, moment) if trial and halt_reason is None and entry['state'] == 'settled'
+        opened = (open_again(control, entry, moment) if trial and halt_reason is None and not odd and entry['state'] == 'settled'
                   and open_again is not None else None)  # 'reopened', 'count_cleared' or None.
         store.save_control(control)
         return {'authority': control['state'], 'day_held_usd': str(day_spend(ledger)),
-                **({} if halt_reason is None else {'halt_reason': halt_reason}), **({opened: True} if opened else {})}
+                **({} if halt_reason is None else {'halt_reason': halt_reason}), **({opened: True} if opened else {}),
+                **({'status': entry['state'], 'halt_reason': None, 'alert': 'clearing_call_odd_answer'} if odd else {})}
+
+
+def settle_clearing(entry, changes):
+    """How a clearing call is recorded whose answer would halt the gate for a caller's call: its charge as the vendor named it,
+    or, when the vendor named none the gate can price, its whole hold."""
+    if changes['state'] == 'settled':
+        return changes
+    return {**changes, 'state': BOOKED_MAX, 'held_usd': entry['reserved_usd']}
 
 
 class CallNotSent(SafetyError):
@@ -2071,6 +2097,16 @@ def all_unreached(control):
 def at_last_count(control):
     """An active gate one failure from the halt: every call is held back and the gate asks its vendor itself."""
     return control['state'] == 'active' and control_count(control, 'unsent_streak') >= UNSENT_HALT_STREAK - 1
+
+
+def clearable(control):
+    """An active gate that counts failures and is not yet at the last count before the halt."""
+    return control['state'] == 'active' and CLEARS_FROM <= control_count(control, 'unsent_streak') < UNSENT_HALT_STREAK - 1
+
+
+def sent_to_clear(control, entry):
+    """Whether this trial was sent to clear the count the gate still stands at."""
+    return clearable(control) and entry.get('clear_of') is not None and entry['clear_of'] == control.get('unsent_counted_at')
 
 
 def sent_for_last_count(control, entry):
@@ -2261,31 +2297,48 @@ def note_trial(control, entry, result, moment):
     record = trial_record(control)
     if record is not None and entry.get('trial_of') == record['halted_at']:
         record.update(last_at=iso(moment), last_result=result)
+    if sent_to_clear(control, entry) and check_record(control) is not None:
+        control['check'].update(last_at=iso(moment), last_result=result)
 
 
 def trial_due(control, moment):
-    """Whether the gate's own next call is due and none is out: the current halt's next trial, or, at the last count before
-    the halt, the call that settles it. A time further ahead than the longest gap (the clock was set back) is due too."""
+    """Whether the gate's own next call is due and none is out: the current halt's next trial; at the last count before the
+    halt, the call that settles it; below that, while no call at all is out, the one that clears the count. A time further
+    ahead than the longest gap (the clock was set back) is due too."""
     if any(entry_id.startswith((TRIAL_ENTRY_PREFIX, PROBE_ENTRY_PREFIX)) for entry_id in control['in_flight']):
         return False
     record = trial_record(control)
     if record is not None:
         next_at, longest = _moment_of(record['next_at']), TRIAL_GAPS_SECONDS[-1]
-    elif at_last_count(control):
-        counted, longest = _moment_of(control.get('unsent_counted_at')), CHECK_GAPS_SECONDS[-1]
-        asked = check_record(control)
-        next_at = (_moment_of(asked['next_at']) if asked is not None
-                   else counted + timedelta(seconds=CHECK_GAPS_SECONDS[0]) if counted is not None else moment)
+    elif at_last_count(control) or clearable(control) and not control['in_flight']:
+        next_at, longest = check_at(control, moment), check_gaps(control)[-1]
     else:
+        return False
+    if next_at is None:
         return False
     left = (next_at - moment).total_seconds()
     return left <= 0 or left > longest
 
 
+def check_gaps(control):
+    return CLEAR_GAPS_SECONDS if clearable(control) else CHECK_GAPS_SECONDS
+
+
+def check_at(control, moment):
+    """When the gate's own next call for the count it stands at is due; None after an answer to a clearing one that the gate
+    could not take: the next call of a caller settles that count."""
+    counted, asked = _moment_of(control.get('unsent_counted_at')), check_record(control)
+    if asked is not None:
+        return None if asked['last_result'] == 'odd_answer' else _moment_of(asked['next_at'])
+    return counted + timedelta(seconds=check_gaps(control)[0]) if counted is not None else moment
+
+
 def check_record(control):
     """The control file's 'check': the calls the gate sent for the count it stands at, or None before the first."""
     record = control.get('check')
-    return record if (isinstance(record, dict) and set(record) == {'counted_at', 'step', 'next_at'}
+    return record if (isinstance(record, dict) and set(record) == {'counted_at', 'step', 'next_at', 'last_at', 'last_result'}
+                      and (record['last_at'] is None or _moment_of(record['last_at']) is not None)
+                      and (record['last_result'] is None or record['last_result'] in TRIAL_RESULTS)
                       and record['counted_at'] == control.get('unsent_counted_at') and _int_in(record['step'], 1, 2 ** 31)
                       and _moment_of(record['next_at']) is not None) else None
 
@@ -2293,7 +2346,7 @@ def check_record(control):
 def trial_refusal(control, on_disk, moment, slots, host, platform):
     """The one judge of the gate's own trial call, or None when it may go on: asked under the exclusive lock before the
     trial is reserved, and again before its answer opens the gate. on_disk: (GO, hash) as go_on_disk read it now."""
-    if trial_record(control) is None and not at_last_count(control):
+    if trial_record(control) is None and not at_last_count(control) and not clearable(control):
         return 'TRIAL_NOT_OFFERED'
     if control['state'] == 'halted' and not halts_only(control, UNREACHABLE_ONLY):
         return 'TRIAL_OTHER_HALT'
@@ -2327,11 +2380,12 @@ def reserve_trial(private, go, go_sha, input, reserved, row, host, platform, now
             asked = check_record(control)
             step = asked['step'] + 1 if asked is not None else 1
             counted = control['unsent_counted_at'] = control.get('unsent_counted_at') or iso(moment)
-            gap = CHECK_GAPS_SECONDS[min(step, len(CHECK_GAPS_SECONDS) - 1)]
-            control['check'] = {'counted_at': counted, 'step': step, 'next_at': iso(moment + timedelta(seconds=gap))}
+            gaps = check_gaps(control)
+            control['check'] = {'counted_at': counted, 'step': step, 'next_at': iso(moment + timedelta(seconds=gaps[min(step, len(gaps) - 1)])),
+                                'last_at': asked['last_at'] if asked is not None else None,
+                                'last_result': asked['last_result'] if asked is not None else None}
         if day_spend(ledger) + reserved > Decimal(go['daily_budget_usd']):
-            if record is not None:
-                record.update(last_at=iso(moment), last_result='no_room')
+            (record if record is not None else control['check']).update(last_at=iso(moment), last_result='no_room')
             store.save_control(control)
             raise SafetyError('TRIAL_NO_ROOM')
         if record is not None:
@@ -2339,18 +2393,17 @@ def reserve_trial(private, go, go_sha, input, reserved, row, host, platform, now
         grow_day_count(control, 'trials', day)
         write_reservation(store, control, ledger, entry_id, go, input, reserved, row, prices, moment, 0,
                           {'trial': True, **({'trial_of': record['halted_at']} if record is not None
-                                             else {'check_of': control['unsent_counted_at']})})
+                                             else {'clear_of' if clearable(control) else 'check_of': control['unsent_counted_at']})})
         return entry_id, day
 
 
 def open_after_trial(go_path, slots, host, platform):
-    """What record_settlement asks once a trial was answered normally: clear the last count before the halt when it was sent
-    for that, or re-open the gate, when trial_refusal finds nothing
-    against it now and the halt is the one the trial was sent for. The unsent streak starts again; the counts that are not
+    """What record_settlement asks once a trial was answered normally: clear the count it was sent for, or re-open
+    the gate, when trial_refusal finds nothing against it now and the halt is the one the trial was sent for. The unsent streak starts again; the counts that are not
     about reaching the vendor (answers not handed over, refused or lost calls, replies without a cost) stay as they are, as
     nobody has looked at them."""
     def opened(control, entry, moment):
-        if sent_for_last_count(control, entry):
+        if sent_for_last_count(control, entry) or sent_to_clear(control, entry):
             clear_last_count(control)
             return 'count_cleared'
         record = trial_record(control)
@@ -3151,13 +3204,22 @@ def ended_share(control, ledger):
 def trials_view(control, on_disk, today, moment, slots, host, platform):
     """/state's 'trials': whether calls are held back while the gate asks its vendor itself (at_last_count); whether the gate
     tries its vendor by itself for the current halt, when next, how many it has sent for this halt and what the last one
-    found; today's count, and its newest self re-opens. No amount."""
-    record = trial_record(control)
-    waiting = record is not None and trial_refusal(control, on_disk, moment, slots, host, platform) is None
-    return {'holding_back': at_last_count(control), 'waiting': waiting, 'next_at': record['next_at'] if waiting else None,
+    found; today's count, and its newest self re-opens. No amount. On an active gate that counts failures, when its own next
+    call for that count is due (due and past while a caller's call is out) and what the last one found. clears_from: the
+    lowest count this gate clears so. The times of the last failure it still counts and of the vendor's last normal answer."""
+    record, counting = trial_record(control), clearable(control) or at_last_count(control)
+    able = trial_refusal(control, on_disk, moment, slots, host, platform) is None
+    waiting = record is not None and able
+    check = check_record(control) if counting else None
+    due = check_at(control, moment) if counting and able else None
+    last = record or check or {'last_at': None, 'last_result': None}
+    failed, answered = control.get('unsent_counted_at'), control.get('last_answered_at')
+    return {'holding_back': at_last_count(control), 'waiting': waiting,
+            'next_at': record['next_at'] if waiting else iso(due) if due is not None else None,
             'asked': record['asked'] if record is not None else 0,
-            'last_at': record['last_at'] if record is not None else None,
-            'last_result': record['last_result'] if record is not None else None,
+            'last_at': last['last_at'], 'last_result': last['last_result'], 'clears_from': CLEARS_FROM,
+            'last_failed_at': failed if control_count(control, 'unsent_streak') > 0 and _moment_of(failed) is not None else None,
+            'last_answered_at': answered if _moment_of(answered) is not None else None,
             'today': day_count(control, 'trials', today),
             'reopened': [{'at': reopened['at'], 'halted_at': reopened['halted_at']}
                          for reopened in self_reopens(control)[::-1][:STATE_REOPENS_SHOWN]]}

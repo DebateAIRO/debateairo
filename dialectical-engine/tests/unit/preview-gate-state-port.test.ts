@@ -85,6 +85,17 @@ describe("a gate's own trial calls and the calls it turned away", () => {
     }
   });
 
+  it("a gate that clears its counts by itself says so in three members more, all or none", () => {
+    const read = (changes: Readonly<Record<string, unknown>>) =>
+      parsePreviewGateState({ ...halted("anthropic"), trials: { ...trials, ...changes }, turned_away: turned, ...rest }, true)?.trials;
+    const more = { clears_from: 1, last_failed_at: HALTED_AT, last_answered_at: null };
+    expect(read(more)).toMatchObject({ clearsFrom: 1, lastFailedAt: HALTED_AT, lastAnsweredAt: null });
+    expect(read({ ...more, waiting: false })).toMatchObject({ waiting: false, nextAt: trials.next_at });
+    expect(Object.keys(read({})!)).not.toContain("clearsFrom");
+    for (const broken of [{ clears_from: 1 }, { ...more, clears_from: 0 }, { ...more, last_failed_at: "yesterday" }, { last_answered_at: null },
+      { ...more, next_at: null }, { ...more, amount_usd: "1" }]) expect(read(broken)).toBeUndefined();
+  });
+
   it("are absent from a gate that does not know the question: it is asked once more the old way", async () => {
     const gate = await askedGate((body) => "details" in body ? { status: 409, body: { error: "PREVIEW_TEST_AUTHORITY_STOPPED" } }
       : { status: 200, body: halted("anthropic") });
