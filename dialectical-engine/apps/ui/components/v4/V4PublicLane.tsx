@@ -15,9 +15,10 @@ import { sourcesLine } from "@/components/v4/V4Sources";
 import { V4WaitCard } from "@/components/v4/V4WaitCard";
 import { focusIsLost } from "@/lib/focusGuard";
 import {
-  DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM, publicDigReturnPath, signInHrefs, usePublicSignedIn
+  DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM, publicDigReturnPath, signInHrefs, usePublicSessionTurn, usePublicSignedIn
 } from "@/components/v4/V4PublicSession";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { publicDigBoxKey } from "@/lib/v4/beforeStartId";
 import { dismissDig, undoDig, useDigUndo, type DigTypedWords } from "@/lib/v4/digUndo";
 import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 import { cardLabel } from "@/lib/v4/mapLooks";
@@ -43,7 +44,7 @@ import { useIsOwnPrivateRow, usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
- * the report button at the top of the page, with "Write a report". A signed-in stranger digs and writes on their own quota. The dig goes through the one ask hook (consent, room,
+ * the report button under the answer, with "Write a report". A signed-in stranger digs and writes on their own quota. The dig goes through the one ask hook (consent, room,
  * refusals), so the page starts nothing another way. Its words come from the reader's V4 catalogue, like V4's other labels.
  * Owner screen review (3 Nov): the map's dig flow (public-f11, dig-f25): Quick look, with Thorough on paid plans; the share before the press when the room read
  * says one; the site's one Undo window, during which nothing is sent or used (lib/v4/digUndo.ts). After it the person stays on the page, with a card under
@@ -79,7 +80,7 @@ const REPORT_HIDDEN_PAUSE_MS = 24 * 60 * 60_000;
  * debate twice in a row.
  */
 const REPORT_READ_GAP_MS = 1_000;
-/** The report button's place at the top of the page: where "Write a report" brings a visitor back to after signing in. */
+/** The report button's place under the answer: where "Write a report" brings a visitor back to after signing in. */
 const REPORT_ANCHOR = "public-report";
 
 export type V4PublicLaneConfig = Readonly<{
@@ -211,7 +212,11 @@ export function useDigMakers(): ReadonlyMap<string, string | null> {
 }
 
 /** The session comes from the page's one read (public-f13): a stranger's page is served alike to everyone, so what it offers is decided in the browser. */
-export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ debate: PublicDebate; lane: V4PublicLaneConfig; children: ReactNode }>) {
+export function V4PublicLaneProvider({ debate, lane, pageLine = null, gone = false, children }: Readonly<{ debate: PublicDebate; lane: V4PublicLaneConfig;
+  /** The debate left the page: nothing more is offered on it, and a dialog that names something of it goes too. */
+  gone?: boolean;
+  /** A line of the page's own at the window's foot, above the notes of the digs pressed here. */
+  pageLine?: ReactNode; children: ReactNode }>) {
   // The debate's page holds one lane around its head (the report button) and its body; the body's own provider then adds nothing.
   const outer = useContext(LaneContext);
   const signedIn = usePublicSignedIn();
@@ -240,11 +245,11 @@ export function V4PublicLaneProvider({ debate, lane, children }: Readonly<{ deba
   return (
     <DigMakersContext.Provider value={makers}>
       {/* Its script is fetched only for a signed-in reader (V4PublicLaneSignedInLazy.tsx); nothing shows in its place while it is on its way. */}
-      {signedIn === true ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /> : null}
+      {gone ? null : signedIn === true ? <SignedInActions debate={debate} lane={lane} returnPath={returnPath} onActions={setSignedActions} /> : null}
       {/* One place in the tree for the page, signed in or not: what it offers changes, the page is not drawn afresh. */}
       <LaneContext.Provider value={signedIn === true && signedActions !== null ? signedActions : quiet}>{children}</LaneContext.Provider>
       {/* journey-f21 / dig-f25: a dig pressed here keeps the site's one Undo note, bottom-left, as on the V4 pages. */}
-      <V4PublicDigNotes catalog={lane.catalog} locale={lane.locale} />
+      <V4PublicDigNotes catalog={lane.catalog} locale={lane.locale} pageLine={pageLine} />
     </DigMakersContext.Provider>
   );
 }
@@ -330,9 +335,17 @@ type FocusTarget = Readonly<{ kind: "FIELD"; id: number }> | Readonly<{ kind: "O
  * Undo window; nothing is sent before it ends. The redesign: a form, so it stays still; a suggestion is pressed in and out, "How this
  * works" is a small fold.
  */
-export function V4PublicDigBox({ path, catalog, locale, openAtFirst = false }: Readonly<{ path: PublicPathView; catalog: MessageCatalog; locale: string;
+export function V4PublicDigBox(props: DigBoxProps) {
+  // Somebody else on the page: a box of their own, closed.
+  const turn = usePublicSessionTurn();
+  const [first] = useState(turn);
+  return <DigBox key={turn} {...props} openAtFirst={props.openAtFirst === true && turn === first} />;
+}
+type DigBoxProps = Readonly<{ path: PublicPathView; catalog: MessageCatalog; locale: string;
   /** "Dig here" was already pressed for this place, on another part of the page. */
-  openAtFirst?: boolean }>) {
+  openAtFirst?: boolean }>;
+
+function DigBox({ path, catalog, locale, openAtFirst = false }: DigBoxProps) {
   const actions = useContext(LaneContext);
   const ids = useId();
   const [open, setOpen] = useState(openAtFirst);
@@ -691,7 +704,7 @@ export function V4PublicDigBox({ path, catalog, locale, openAtFirst = false }: R
           </p>
         ) : null}
         {/* public-d3 A / journey-f8: the share, with its period named once, beside the brief's Start where the room read says one. */}
-        <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
+        <V4DigBrief request={briefRequest} box={publicDigBoxKey(publicRef, placeKeyOf(path), copy !== null)} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
           {...(actions.digBriefWide === undefined ? {} : { wide: actions.digBriefWide(picked, mode) })}
           blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
           {...(questionOffer === null ? {} : { questionOffer })}

@@ -59,9 +59,14 @@ describe("the runner registers and re-sends under its release's own task name (s
     // Every repository, each with the fence as its second argument (the retirement store below also takes it).
     expect(main.match(/new WorkItemRepository\(\w+, workFence\)/gu)?.length).toBe(occurrences(main, "new WorkItemRepository("));
     // Side-by-side spec §4: the retirement store is built with the same fence (plan B Task B11's set-aside writes under it),
-    // once (X2: the boot read before the worker starts and the monitor share it).
-    expect(main).toContain("const retirementStore = postgresRunnerRetirementStore(pool, workFence);");
+    // once (X2: the boot read before the worker starts and the monitor share it). `releaseDrains.reading` hands that store on as it
+    // is and remembers what the last read of the facts said (tests/unit/runner-retirement.test.ts).
+    expect(main).toContain("const retirementStore = releaseDrains.reading(postgresRunnerRetirementStore(pool, workFence));");
     expect(occurrences(main, "postgresRunnerRetirementStore(")).toBe(1);
+    expect(occurrences(main, "releaseDrains.reading(")).toBe(1);
+    // Both read their own release's facts from it.
+    expect(occurrences(main, "releaseKey: environment.RELEASE_KEY,\n  store: retirementStore,")).toBe(2);
+    expect(occurrences(main, "store: retirementStore")).toBe(2);
   });
 
   it("main.ts never refuses boot over funding: no pointer read, the funding source built whenever plans are (spec §9)", async () => {

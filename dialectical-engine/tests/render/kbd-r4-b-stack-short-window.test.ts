@@ -91,7 +91,7 @@ describe("B5: the phone's stack in a short window", () => {
 
   describe("the box \"Keep this dig private\" over the bar (the author's map of a public debate)", () => {
     const stackBox = ".mp-sStackPhone:has(.mp-sKeep)";
-    const topBox = ".mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop";
+    const topBox = ".mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom,.m4OneCompany)) > .mp-sStackTop";
     const cookieTop = ".appShell:has(.consentBar) .mp-sStackPhone > .mp-sStackTop";
 
     it("lets the stack grow by what the box needs, and keeps the notes above the bar on their old budget", () => {
@@ -158,6 +158,15 @@ describe("B5: the phone's stack in a short window", () => {
         }
       }
     });
+  });
+
+  it("the notice that asks whether one company's AIs may start a dig: the stack grows as for the box, so its two buttons show, and the notes are held to no budget", () => {
+    const asked = ".mp-sStackPhone:has(.m4OneCompany)";
+    expect(body(asked)).toBe(body(".mp-sStackPhone:has(.mp-sKeep)"));
+    expect(map.indexOf(`${asked}{`)).toBeGreaterThan(map.indexOf(".mp-sStackPhone{"));
+    expect(map.indexOf(`${asked}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
+    // The class is the notice's own (V4OneCompanyNotice).
+    expect(readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/v4/V4OneCompanyNotice.tsx"), "utf8")).toContain('m4OneCompany"');
   });
 
   it.each([".mp-sBar > .btn.grow", ".btn.m4DigFailedRetry"])("%s grows with its words and is never under a finger's height", (button) => {

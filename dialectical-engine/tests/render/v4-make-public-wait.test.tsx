@@ -15,7 +15,7 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 /*
- * Publishing waits for its checks (migration 0237) on the owner's own debate page. A press whose check could not run is kept as a wait:
+ * Publishing waits for its checks (migration 0237) on the owner's own debate page, as a server that keeps no requests (0296) still tells it. A press whose check could not run is kept as a wait:
  * the mark says publishing is waiting and goes public by itself when its checks pass, with "Stop waiting" beside it; the page reads where
  * it stands again while it waits; and how a wait ended without publishing is said under the mark, with Make public offered again.
  */
@@ -94,10 +94,10 @@ afterEach(async () => {
 });
 
 const flat = (node: Node | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
-const opener = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-head] [data-make-public-open]");
-const stopper = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-head] [data-make-public-stop]");
+const opener = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-under-answer] [data-make-public-open]");
+const stopper = (): HTMLButtonElement | null => page().querySelector<HTMLButtonElement>("[data-debate-under-answer] [data-make-public-stop]");
 const dialog = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-make-public-dialog]");
-const place = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-debate-head] [data-mark-place]");
+const place = (): HTMLElement | null => page().querySelector<HTMLElement>("[data-debate-under-answer] [data-mark-place]");
 const said = (): string => flat(page().querySelector("[data-make-public-said]"));
 const named = (name: string, within: ParentNode = document): HTMLButtonElement =>
   [...within.querySelectorAll<HTMLButtonElement>("button")].find((button) => flat(button) === name)!;
@@ -169,7 +169,7 @@ describe("a debate that waits for its checks", () => {
     expect(stopper()).not.toBeNull();
   });
 
-  it("a wait the check refused: the line says so, its reasons open as a press's would (kept, so not 'shown only now'), Make public again", async () => {
+  it("a wait the check refused: the line says so, its reasons open as a press's would, Make public again", async () => {
     scene.visibility = { ...OFFERED, publish_wait: { state: "REFUSED", statement: STATEMENT } };
     await mountMap(1600);
     expect(flat(place()!.querySelector("[data-make-public-wait-ended='REFUSED']"))).toBe(CATALOG["v4.makePublic.waitEnded.REFUSED"]);
@@ -178,7 +178,6 @@ describe("a debate that waits for its checks", () => {
     const open = dialog()!;
     expect(open.querySelector("[data-publish-refused='BLOCK']")).not.toBeNull();
     expect(flat(open)).toContain(CATALOG["v4.makePublic.refused.appeal"]);
-    expect(flat(open)).not.toContain(CATALOG["v4.makePublic.refused.onlyNow"]);
     await press(named(CATALOG["v4.makePublic.close"]!, open));
     expect(dialog()).toBeNull();
     // Closing goes back to the mark as it was: Make public is still offered after a refused wait.

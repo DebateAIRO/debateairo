@@ -259,13 +259,13 @@ export function V4Outline(props: MapPiecesProps) {
   return (
     <nav className="stack g12 mp-out m4Out" aria-label={t(catalog, "v4.outline.label")}>
       {/* The design's legend words (12-map.js), folded under "What the shades mean" (an inline fold, .mp-inl). A one-company page that shows no
-          trust word has no shade to explain: no fold at all. */}
-      {shownShades !== null && shownShades.size === 0 ? null : (
+          trust word and no grey mark has nothing to explain: no fold at all. */}
+      {shownShades !== null && shownShades.size === 0 && map.sameCompanyAgreed === undefined ? null : (
       <div className="mp-inl sm m4OutShades">
         <Fold head={t(catalog, "v4.outline.shades")}>
           <div className="mp-inB">
             <ul className="key mp-keyList m4MapLegend m4OutLegend">
-              <MapLegendItems catalog={catalog} {...(shownShades === null ? {} : { only: shownShades })} />
+              <MapLegendItems catalog={catalog} grey={map.sameCompanyAgreed} {...(shownShades === null ? {} : { only: shownShades })} />
             </ul>
           </div>
         </Fold>
@@ -331,6 +331,7 @@ export function V4Outline(props: MapPiecesProps) {
                           running={props.running === true}
                           compact
                           onSelect={(keyboard) => props.onSelect(id, keyboard)}
+                          answerOneCompany={map.answerOneCompany}
                           catalog={catalog}
                           locale={props.locale ?? "en"}
                           digs={digs}
@@ -349,7 +350,7 @@ export function V4Outline(props: MapPiecesProps) {
                         onClick={(event) => props.onSelect(id, viaKeyboard(event))}
                       >
                         <TitleText className="q m4OutTitle" title={pathTitle(path, catalog)} catalog={catalog} lang={props.textLang} />
-                        <V4TrustBar counts={path.counts} unchecked={path.unchecked} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
+                        <V4TrustBar counts={path.counts} unchecked={path.unchecked} sameCompanyAgreed={path.sameCompanyAgreed} catalog={catalog} {...(path.oneCompany === true ? { oneCompany: true } : {})} />
                         <span className="mp-cFoot">
                           <span className="mp-cWords m4OutMeta">
                             {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
@@ -358,7 +359,7 @@ export function V4Outline(props: MapPiecesProps) {
                             {marks.seal ? <HoldsSeal catalog={catalog} /> : null}
                             {selected ? <span className="sm b m4OutHere">{t(catalog, "v4.outline.here")}</span> : null}
                             {news && marks.tag === null ? <NewDot catalog={catalog} /> : null}
-                            <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} />
+                            <V4RewriteCardNote path={path} catalog={catalog} locale={props.locale ?? "en"} digs={digs} answerOneCompany={map.answerOneCompany === true} />
                           </span>
                           <CardGo />
                         </span>

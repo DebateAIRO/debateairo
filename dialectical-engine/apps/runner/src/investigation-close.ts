@@ -21,7 +21,7 @@ import { engineContractHash } from "./engine-contracts.js";
 import { investigationReportGuard, wordsWithSourceNumbers, type Dossier, type DossierInput } from "./investigation-dossier.js";
 import { fitDossierToTokenLine } from "./token-line.js";
 import type { PathRewriteRoles } from "./path-rewrite.js";
-import { finalStepSeatsOf } from "./final-step-backups.js";
+import { checkedStepSeatsOf } from "./final-step-backups.js";
 import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { trySubjectOf } from "./dig-retry.js";
 import { lateReportStepOf, lateWorkRepeatEnds, lateWorkRetriable, type LateReportPorts } from "./late-work.js";
@@ -503,10 +503,11 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const dossier = built;
   const done: Built = Object.freeze({ dossier, failureCode: null });
   // A debate run on the AIs of one company (its root's receipt) is reported within that company: its own writer and checker, backup
-  // writers of the company, no backup checker. Any other root: the configured writer and checker, as before.
-  const seats = await finalStepSeatsOf(settings.roles, root, payer.free, settings.writerRoleRef, settings.checkerRoleRef);
-  const { writer, checker } = seats;
-  if (writer === null || checker === null) return { record: failedRecord(closing, reportId, "INVESTIGATION_REPORT_ROLE_UNAVAILABLE", done, 0, null), payer };
+  // writers of the company, no backup checker; an AI of another company that can be reached again takes over the checks. Any other root:
+  // the configured writer and checker, as before.
+  const seats = await checkedStepSeatsOf(settings.roles, root, payer.free, settings.writerRoleRef, settings.checkerRoleRef);
+  const { writer } = seats;
+  if (writer === null || seats.checker === null) return { record: failedRecord(closing, reportId, "INVESTIGATION_REPORT_ROLE_UNAVAILABLE", done, 0, null), payer };
   // Each try of a late version asks under a subject of its own (`<subject>:try-<n>`, so its call allowance is its own) and replays
   // every call an earlier try was answered. A first closing, or one run again after a runner stopped, asks under its own subject, as before.
   const base = investigationReportSubjectOf(reportId);
@@ -514,6 +515,8 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
   const subject = trySubjectOf(base, earlier);
   const book = settings.replayBookOf === undefined ? null
     : await settings.replayBookOf(root, earlier.length === 0 ? base : earlier).catch(() => null);
+  const resumed = seats.resumedFrom(book);
+  const checker = resumed.checker ?? seats.checker;
   const reserve = settings.reserveMicros[payer.free ? "free" : "paid"];
   // The plan's reserve by the real-spend rule (`decideRealSpendEnvelope`): a call is admitted while what this closing has really
   // spent is below the reserve, and that spend plus the projection of the one call it sends at a time may not pass twice the
@@ -559,13 +562,13 @@ async function composeRecord(settings: InvestigationCloseSettings, closing: Unre
     // The end game, stage 1: the answer's writer and its check are told of it.
     ...(told === null ? {} : { endGame: true as const }),
     // A backup is one of the AIs the run's own settings seat on its plan side; every configured member's company is still known.
-    writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
+    writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...resumed.oneCompany,
     material: dossier.material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(seed),
     answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_ANSWER_PROSE),
     storyLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_STORY_PROSE),
     checkerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_CHECKER_PROSE),
     log: (event, detail) => log(event, { runId: root, ...detail })
-  });
+  }).finally(seats.over);
   /**
    * The PDF's graphics (design 2026-12-17): one call to the report's writer over the finished texts, then code's checks. Nothing it does can
    * cost the report: a refused, failed or unreadable call is logged and the version stands with no graphic. A public debate's report has

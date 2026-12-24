@@ -102,8 +102,9 @@ describe("V-28 round 4 — the post-authoring serve decision is one function, ca
     expect(guard).toBeGreaterThanOrEqual(0);
     const head = source.slice(guard, guard + 600);
 
-    // No other company left to review (a one-company debate, or one company's members left): no review at all.
-    expect(head).toContain("if (noOtherCompany) return;");
+    // One company's members left: no review at all, but in a debate admitted on one company, whose points its own AIs review.
+    expect(head).toContain("if (!pointsReviewed) return;");
+    expect(source).toContain("const pointsReviewed = oneCompany || !noOtherCompany;");
     expect(head).toContain("if (runBodyBudgetStop !== null) return;");
   });
 });

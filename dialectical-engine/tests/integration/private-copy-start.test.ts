@@ -17,6 +17,7 @@ import {
   PostgresPublicTreeRunnerRepository, PostgresPublicationRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, decryptContentForRun,
   encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
 } from "@debateai/db";
+import { PostgresOwnPageReader } from "@debateai/serve";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, type PlanId } from "@debateai/register";
 import { PostgresHeldCopyRunnerRepository } from "../../packages/db/src/held-copy.js";
 import { buildApi, type ApiOptions } from "../../apps/api/src/index.js";
@@ -157,7 +158,7 @@ function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[]; 
       readRunAnswer: async () => (input.leftOut === undefined ? null : { branches: { more: input.leftOut } }) } as unknown as ApiOptions["application"],
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
-    publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request),
+    publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request), ownPage: new PostgresOwnPageReader(request),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicPageForDig: (ref) => reads.readPublicPageForDig(ref) },
     // The author's own map reads whose a parent run is through the dig model's own reader, as main.ts composes it.
     ...(input.digModel === true ? { digModel: new PostgresDigModelRepository(request) as never } : {}),

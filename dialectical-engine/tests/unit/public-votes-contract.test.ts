@@ -41,7 +41,7 @@ describe("upvotes on public debates: the contract", () => {
   it("the list's row carries an optional count: a whole number from zero, last, and still nothing about a person", () => {
     // The row's "how sure" mix, its totals line, its language (11 Dec 2026) and whether its answer was rewritten by a dig of one
     // company come after it: the count is the last but four members.
-    expect(Object.keys(PublicDebateSummarySchema.shape).slice(-5)).toEqual(["vote_count", "trust_counts", "totals", "language", "main_answer_one_company"]);
+    expect(Object.keys(PublicDebateSummarySchema.shape).slice(-7)).toEqual(["vote_count", "trust_counts", "totals", "language", "main_answer_one_company", "one_company", "answer_unchecked"]);
     expect("vote_count" in PublicDebateSummarySchema.parse(ROW)).toBe(false);
     expect(PublicDebateSummarySchema.parse({ ...ROW, vote_count: 0 }).vote_count).toBe(0);
     expect(PublicDebateSummarySchema.parse({ ...ROW, vote_count: 1200 }).vote_count).toBe(1200);
@@ -57,8 +57,8 @@ describe("upvotes on public debates: the contract", () => {
 
   it("the public page carries an optional count too (owner, 30 Nov 2026): a whole number from zero, last, and nothing about a person", () => {
     const page = seedPublicDebates()[0]!;
-    // Before what the digs gave back, which the API works out at each read too, and the end game with its advice line, last.
-    expect(Object.keys(PublicDebateSchema.shape).slice(-5)).toEqual(["vote_count", "dug_cards", "open_now", "end_game", "advice_line"]);
+    // Before what the digs gave back, which the API works out at each read too, the end game with its advice line, and whether any AI could check the answer, last.
+    expect(Object.keys(PublicDebateSchema.shape).slice(-6)).toEqual(["vote_count", "dug_cards", "open_now", "end_game", "advice_line", "answer_unchecked"]);
     expect("vote_count" in PublicDebateSchema.parse(page)).toBe(false);
     expect(PublicDebateSchema.parse({ ...page, vote_count: 0 }).vote_count).toBe(0);
     expect(PublicDebateSchema.parse({ ...page, vote_count: 12345 }).vote_count).toBe(12345);

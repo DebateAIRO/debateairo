@@ -131,7 +131,7 @@ describe("the side of a point on the person's own published debate", () => {
       openPointSideOf(over.own === undefined ? GAME : over.own, over.version ?? "first", over.page ?? page, { version: "first", index }, over.holds ?? false);
     expect([0, 1, 2, 3, 4, 99].map((index) => side(index))).toEqual(["PUBLIC", "PUBLIC", "GONE", "ONLY_YOU", "ONLY_YOU", "GONE"]);
     expect([side(0, { holds: true }), side(0, { holds: true, page: "UNREAD" }), side(3, { holds: true })]).toEqual(["ONLY_YOU", "ONLY_YOU", "ONLY_YOU"]);
-    expect([side(0, { holds: "UNREAD" }), side(0, { page: "UNREAD" }), side(0, { own: null }), side(0, { version: UPDATE })]).toEqual(["GONE", "GONE", "GONE", "GONE"]);
+    expect([side(0, { holds: "UNREAD" }), side(0, { page: "UNREAD" }), side(0, { own: null }), side(0, { version: UPDATE })]).toEqual(["UNREAD", "UNREAD", "GONE", "GONE"]);
     expect([side(0, { page: { end_game: corrected } as PublicDebate }), side(0, { page: {} as PublicDebate })]).toEqual(["ONLY_YOU", "ONLY_YOU"]);
   });
 });

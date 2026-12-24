@@ -1,7 +1,7 @@
 // tests/integration/public-card-dig-0202.test.ts
 // Migration 0202 on real PostgreSQL, on the product's own logins: one dig per card under a public debate's main question. Every state here is
 // asked of two functions on the API's request login, which must give one answer: 0202's own (identity.read_public_card_state), which the
-// release before 0283 calls beside the new release and after a way back, and the one the asks route reads now (0283's
+// release before 0301 calls beside the new release and after a way back, and the one the asks route reads now (0301's
 // identity.read_public_point_state, through readCardState). A card dig is joined as every public dig joins (0147's
 // identity.join_public_tree). Debates and digs are made up; a dig's outcome, its own row on the path, the page's copy of it, a page
 // skip, a failed debate, a pause and a review's steps are written past their triggers, as the database's own fixtures do. No vendor is
@@ -91,11 +91,11 @@ async function digRun(digger: StoryEncryptedOwner): Promise<string> {
 
 /**
  * A card's state from 0202's own function, on the API's request login, inside the person's own request; what the asks route reads there now
- * (0283's function, through the repository) must say the same.
+ * (0301's function, through the repository) must say the same.
  */
 const stateOf = (ref: string, positionRef: string, who: StoryEncryptedOwner) => inAccountRequest(tokens.get(who.ownerRef)!, async () => {
   const { state } = (await runtime.query<{ state: string | null }>("SELECT identity.read_public_card_state($1,$2) AS state", [ref, positionRef])).rows[0]!;
-  expect(await new PostgresPublicTreeRepository(runtime).readCardState(ref, positionRef), `0283's function on ${JSON.stringify(positionRef)}`).toBe(state);
+  expect(await new PostgresPublicTreeRepository(runtime).readCardState(ref, positionRef), `0301's function on ${JSON.stringify(positionRef)}`).toBe(state);
   return state;
 });
 /** A dig's join as the asks route joins every public dig, a card's too: 0147's join, under the debate itself, on the card's reference. */

@@ -26,7 +26,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
 vi.mock("@/components/billing/RoomNotice", () => ({ RoomNotice: () => null, alreadyWaitingShown: () => false }));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
-vi.mock("@/lib/api", () => ({ contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }),
+vi.mock("@/lib/api", () => ({ heldSessionCookie: () => null, holdsNoSession: () => false, contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }),
   clarifyAsk: async (input: { question_line: string }) => { clarify.requests.push(input); return clarify.answer(input.question_line); } } }));
 // Start waits out its Undo window before the send; here the window is 0.
 vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
@@ -179,8 +179,8 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     expect(boxText()).toBe(`${Q2}\n\nOver what time? To 2035.`);
     expect(clarify.requests).toEqual([
       // Intent first (Task 4): every call asks for the outcome question (`with_outcome`).
-      { question_line: Q1, with_outcome: true },
-      { question_line: Q2, earlier: { questions: [OVER, REGION, PURPOSE], answers: [{ question: "Over what time?", answer: "To 2035" }] }, with_outcome: true }
+      { question_line: Q1, with_outcome: true, before_start_id: expect.any(String) },
+      { question_line: Q2, earlier: { questions: [OVER, REGION, PURPOSE], answers: [{ question: "Over what time?", answer: "To 2035" }] }, with_outcome: true, before_start_id: expect.any(String) }
     ]);
   });
 
@@ -288,7 +288,7 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
     await atStepTwo();
     await press("To 2035");
     await nextWith(Q1);
-    expect(clarify.requests).toEqual([{ question_line: Q1, with_outcome: true }]);
+    expect(clarify.requests).toEqual([{ question_line: Q1, with_outcome: true, before_start_id: expect.any(String) }]);
     expect(labels()).toEqual(["Over what time?", "Which region?", "What do you want it for?"]);
     expect(pressed("Over what time?")).toEqual(["To 2035"]);
     expect(boxText()).toBe(`${Q1}\n\nOver what time? To 2035.`);
@@ -325,7 +325,7 @@ describe("a new reading keeps the person's answers (read-f1)", () => {
  * ask (and a merge) carries at most clarifyAnswersGivenMax answers (PurposeLinesSchema, StartMergeRequestSchema; intent first,
  * Task 1: room for the outcome question's answer too): a seventh answer is refused by the server. On every plan the answers given
  * stop there: what would be one more waits, muted and reachable. Intent first (Task 4): with Free's cap gone its cap line is gone
- * too, so nothing is written about it.
+ * too. Repairs, Task 31 (the owner's row 65): one line says why it waits and how to give another, only while something waits.
  */
 describe("the most answers an ask carries holds on every plan (review of Task 76g)", () => {
   const BUDGET = { text: "Which budget?", answers: ["Small", "Large"] };
@@ -334,6 +334,8 @@ describe("the most answers an ask carries holds on every plan (review of Task 76
   const CARES = { text: "What do you care about most?", answers: ["Lower bills", "Cleaner air"] };
   const OUTCOME = { text: "What should the answer give you?", answers: ["A plan for the pier", "A clear verdict"],
     briefs: ["Each step of the build, with its cost.", null] };
+
+  const fullLine = (): string | null => host!.querySelector(".a4AskAnswersFull")?.textContent ?? null;
 
   it("kept typed answers put seven questions on screen: six answers mute the seventh question's, and Start sends six", async () => {
     await atStepTwo();
@@ -348,6 +350,14 @@ describe("the most answers an ask carries holds on every plan (review of Task 76
       "Over what time?", "Which region?"]);
     await press("Small");
     await press("The town");
+    expect(buttonNamed("One berth", blockOf("How big?")).getAttribute("aria-disabled")).toBeNull();
+    // Five given: a sixth can still be given, so nothing says otherwise.
+    expect(fullLine()).toBeNull();
+    await press("Lower bills");
+    expect(fullLine()).toBe(CATALOG["v4.read.answersFull"]);
+    // As the line says: one taken back by pressing it again, and another can be given.
+    await press("Lower bills");
+    expect(fullLine()).toBeNull();
     expect(buttonNamed("One berth", blockOf("How big?")).getAttribute("aria-disabled")).toBeNull();
     await press("Lower bills");
     expect(host!.querySelector(".a4AskCapLine")).toBeNull();
@@ -377,6 +387,7 @@ describe("the most answers an ask carries holds on every plan (review of Task 76
     expect(setAsideLines()).toHaveLength(1);
     const putBack = buttonNamed(PUT_BACK, setAsideLines()[0]!);
     expect(putBack.getAttribute("aria-disabled")).toBe("true");
+    expect(fullLine()).toBe(CATALOG["v4.read.answersFull"]);
     expect(host!.querySelector(".a4AskCapLine")).toBeNull();
     await act(async () => putBack.click());
     await settle();
@@ -391,6 +402,7 @@ describe("the most answers an ask carries holds on every plan (review of Task 76
     expect(labels()[0]).toBe("What should the answer give you?");
     for (const name of ["A plan for the pier", "To 2035", "The north", "One berth", "To teach", "Lower bills"]) await press(name);
     expect(host!.querySelectorAll('.a4AskQuestions [aria-disabled="true"]')).toHaveLength(0);
+    expect(fullLine()).toBeNull();
     const call = await pressStart();
     expect((call[4] as { answers: readonly unknown[] }).answers).toHaveLength(6);
   });

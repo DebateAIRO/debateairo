@@ -9,10 +9,11 @@ import { pageLinkReaderOf } from "./end-game.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
 import type { PathTextAfter } from "./path-change.js";
+import { ownPageLineOf, ownPageRowsOf } from "./own-page-rows.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { childStatementOf } from "./path-rewrite-material.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
-import { readReplayBook, readTrySubjects } from "./run-replay.js";
+import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
 import { readDebateWebPacks } from "./web-packs.js";
 
 /**
@@ -82,6 +83,28 @@ export async function readRecentTreeDigs(pool: Pool, since: Date, before: Date, 
   return Object.freeze(rows.map((row) => row.run_id));
 }
 
+/** A dig whose paths were argued, with its last AI call of any kind (as the database writes it). */
+export type ArguedDig = Readonly<{ runId: string; lastAt: string }>;
+
+/**
+ * The empty-dig sweep's list (empty-dig.ts): each dig with a call for a path's answer so far (`PATH_OUTCOME:`) since `since` and no AI call
+ * at all since `before`, but those in `looked` (`<run id>@<last call>`), oldest first. A run with no picks (a first debate) is never listed.
+ */
+export async function readArguedDigs(pool: Pool, since: Date, before: Date, limit: number, looked: readonly string[]): Promise<readonly ArguedDig[]> {
+  const rows = (await pool.query<{ run_id: string; last_at: string }>(
+    `WITH argued AS (
+       SELECT DISTINCT entry.run_id FROM ledger.ledger_entry AS entry
+        WHERE entry.action_kind = 'MODEL_CALL' AND entry.finished_at >= $1 AND entry.call_site_key LIKE 'PATH\\_OUTCOME:%'),
+     quiet AS (
+       SELECT argued.run_id, (SELECT max(entry.finished_at) FROM ledger.ledger_entry AS entry
+          WHERE entry.run_id = argued.run_id AND entry.action_kind = 'MODEL_CALL') AS last_at FROM argued)
+     SELECT quiet.run_id::text AS run_id, to_char(quiet.last_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS last_at FROM quiet
+      WHERE quiet.last_at < $2 AND identity.read_dig_picks_of_run(quiet.run_id) IS NOT NULL
+        AND NOT (quiet.run_id::text || '@' || to_char(quiet.last_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') = ANY ($4::text[]))
+      ORDER BY quiet.last_at, quiet.run_id LIMIT $3`, [since, before, limit, [...looked]])).rows;
+  return Object.freeze(rows.map((row) => Object.freeze({ runId: row.run_id, lastAt: row.last_at })));
+}
+
 export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail: Record<string, unknown>) => void): TreeUpdatePorts {
   const tree = new PostgresTreeUpdateRunnerRepository(pool);
   const digModel = new PostgresDigModelRunnerRepository(pool);
@@ -131,10 +154,13 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
         entry.rewrite_id!, (entry.content ?? null) as CryptoEnvelope | null, null));
       return Object.freeze({ entry, text: storedPathTextOf(opened) });
     },
+    // The author's own page: what the public page brought to it after it stood still, or never took, is not read here.
+    ownPageLineOf: (runId, entries) => ownPageLineOf(pool, runId, entries, log),
+    standingAnswerOf: async (rootRunId) => (await ownPageRowsOf(pool, rootRunId, log).versions()).at(-1)?.row ?? null,
     childOf: async (runId: string, items?: true) => {
       const kept = await picks.read(runId);
       if (kept === null || kept.input === null || kept.input === undefined) return null;
-      const line = (await tree.readLine(runId)) ?? [];
+      const line = await ownPageLineOf(pool, runId, (await tree.readLine(runId)) ?? [], log);
       const digPaths = [];
       for (const path of storedDigPathsOf(kept.input.value)) {
         // Each of the debate's paths as it stands now: the one that just changed, and any an earlier dig changed.
@@ -171,6 +197,9 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
       `SELECT COALESCE(sum(charge_micros), 0)::text AS spent FROM ledger.model_spend WHERE run_id = $1 AND spend_source = 'ANSWER_UPDATE'`,
       [digRunId])).rows[0]?.spent ?? 0),
     replayBookOf: (runId: string, subjectItemId: string | readonly string[]) => readReplayBook(pool, runId, subjectItemId),
+    // A step bought again (what it reads changed, or another release's words): the earlier paid call is the site's, so its person pays once.
+    failedLevelTriesStay: true as const,
+    waiveCalls: (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(pool, runId, attemptIds).then(() => undefined),
     // A delayed step's later tries: their own subjects, each replaying what an earlier try was answered.
     trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base)
   });

@@ -435,12 +435,13 @@ describe("the routes' shapes", () => {
 });
 
 describe("the ask's saved_question_id", () => {
-  it("is an optional lowercase uuid, the ask's last key", () => {
+  it("is an optional lowercase uuid, near the end of the ask's keys", () => {
     expect(AskRequestSchema.parse({ ...ASK, saved_question_id: ID }).saved_question_id).toBe(ID);
     for (const id of ["abc", "", ID.toUpperCase(), 7]) expect(AskRequestSchema.safeParse({ ...ASK, saved_question_id: id }).success).toBe(false);
     // Task 57e's "Ask this again" link (`again_of`) came after it; Task 57f removed it (a failed debate continues instead).
-    // Only a dig's dig_brief_ref and reads_typed_texts, read by the question check and its refusal alone, come after it.
-    expect(Object.keys(AskRequestSchema.shape).slice(-3)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts"]);
+    // A dig's dig_brief_ref and reads_typed_texts, read by the question check and its refusal alone, come after it, then the question's or
+    // the dig box's own id, and the two about waiting for AIs.
+    expect(Object.keys(AskRequestSchema.shape).slice(-6)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts", "before_start_id", "may_wait", "wait_for_others"]);
     // The 39d review: PostgreSQL finds an id in capitals, the question-key store (which compares ids as written) does not.
     expect(SavedQuestionSummarySchema.safeParse({ id: ID.toUpperCase(), question: "q", saved_at: SAVED_AT }).success).toBe(false);
     expect(SavedQuestionWrittenSchema.safeParse({ id: ID.toUpperCase(), revision: 1 }).success).toBe(false);

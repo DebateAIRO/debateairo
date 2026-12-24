@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -108,7 +108,8 @@ describe("side-by-side C7 the API's background loops run only on the current rel
       "gatedInterval(releaseWatcher,triggerDataExportWork,DATA_EXPORT_TICK_MS)",
       "gatedInterval(releaseWatcher,triggerPasswordResetReconciliation,30_000)",
       "gatedInterval(releaseWatcher,triggerEmailRecoveryReconciliation,30_000)",
-      "gatedInterval(releaseWatcher,triggerPublicPage,PUBLIC_PAGE_SWEEP_DEFAULTS.everyMs)"
+      "gatedInterval(releaseWatcher,triggerPublicPage,PUBLIC_PAGE_SWEEP_DEFAULTS.everyMs)",
+      "gatedInterval(releaseWatcher,publishRequestSweep.wake,PUBLISH_REQUEST_DEFAULTS.everyMs)"
     ]) {
       expect(mainCode.replace(/\s+/gu, ""), loop).toContain(loop);
     }
@@ -130,6 +131,12 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     expect(main).toContain("startResumeLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerStartResume));");
     expect(main).toContain("const triggerStartResume = createSingleFlightErasureReconciler(async () => { await api.startResumeTick(); }, () => console.error(\"[START_RESUME_TICK_PENDING]\"));");
     expect(main).toContain("api.addHook(\"onClose\",async () => startResumeLoop?.stop());");
+    // The team's alarms about work that waits too long: the same tick, single flight, stopped on close.
+    expect(main).toContain("workAlarmLoop = everyWholeMinute(gatedTrigger(releaseWatcher, triggerWorkAlarms));");
+    expect(main).toContain("const triggerWorkAlarms = createSingleFlightErasureReconciler(async () => { await workAlarms.pass(); }, () => console.error(\"[WORK_ALARMS_PENDING]\"));");
+    expect(main).toContain("api.addHook(\"onClose\", async () => workAlarmLoop?.stop());");
+    // It is handed both of the team's emails; what waits for busy AIs it has from the database's own count.
+    expect(main, "waitingLineSources is handed the team's emails").toMatch(/waitingLineSources\(\{[^;]*mailForAis[^;]*mailForSite/u);
   });
 
   it("hands each runtime's start the watcher as its `when`", () => {
@@ -209,6 +216,12 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     for (const file of ["data-export/service.ts", "support/queue.ts", "start-step/stream.ts"]) {
       expect(read(file), file).not.toMatch(/ownIsCurrent\(\)|release-loops|gatedInterval|gatedTrigger/u);
     }
+    // A kept Make public's claim is held while its try works, by the process that took it, and stops with the try. The sweep itself
+    // asks the watcher before each pass, so a press on a release beside the current one starts nothing there.
+    const request = read("publish-request.ts");
+    expect(request).toContain("const holding = setInterval(");
+    expect(request).toContain("clearInterval(holding)");
+    expect(request).not.toMatch(/release-loops|gatedInterval|gatedTrigger/u);
     // The watcher's own poll chain is never gated: it is the gate.
     expect(read("release-state.ts")).not.toMatch(/release-loops|gatedInterval|gatedTrigger/u);
   });
@@ -222,6 +235,7 @@ describe("side-by-side C7 the API's background loops run only on the current rel
       "billing/provider-only-jobs.ts",
       "billing/runtime.ts",
       "data-export/service.ts",
+      "publish-request.ts",
       "release-loops.ts",
       "staff/runtime.ts",
       "start-step/stream.ts"

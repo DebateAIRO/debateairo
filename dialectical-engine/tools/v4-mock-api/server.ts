@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, openPointOfAnswer,
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, openPointOfAnswer, UNCHECKED_MODES, uncheckedBody, type UncheckedMode,
   SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
 } from "./seed.js";
 import {
@@ -38,6 +38,7 @@ import {
 } from "./rewrite-seed.js";
 import type { WebCase } from "./web-seed.js";
 import type { AnswerMainAnswer, MainAnswerVersion } from "../../packages/contract/src/web.js";
+import { deleteMock, DELETE_MODES, type DeleteAnswer } from "./delete-mock.js";
 import { PUBLISH_OUTCOMES, publicationReviewOf, publishAnswer, publishPublishes, type PublishOutcome } from "./publish-mock.js";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, priceCurrencyFor, type PlanId } from "../../packages/register/src/billing-plans.js";
 import { COUNTRY_POLICY_DEPLOYMENT_REGISTER_ROW, countryPolicyFromValue, countryRule } from "../../packages/register/src/country-policy.js";
@@ -55,6 +56,7 @@ import { controlLiveLine, LIVE_LINE_TOKEN_HEADER, LiveLineStandIn, sendLiveLine 
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
 import { windowsForPlan } from "./plan-windows.js";
+import { SAME_COMPANY_MODES, sameCompanyBody, type SameCompanyMode } from "./same-company.js";
 import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 import { CARD_DIG, CARD_DIG_ANSWER, cardDigParentPart } from "./card-dig-seed.js";
 import {
@@ -62,7 +64,7 @@ import {
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
 } from "./start-step.js";
 import {
-  MOCK_SAVED_SWITCH, removeSavedQuestionAtStart, routeSavedQuestions, savedQuestionCounters, savedQuestionSamples, savedQuestionsKept,
+  MOCK_SAVED_SWITCH, holdSavedQuestion, removeSavedQuestionAtStart, returnSavedQuestion, routeSavedQuestions, savedQuestionCounters, savedQuestionSamples, savedQuestionsKept,
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
 import { routeStaff, setRightNowScene } from "./staff-seed.js";
@@ -132,7 +134,7 @@ const seed = createSeed(F);
  */
 const ROOM_MODES = ["FITS", "CLOSE", "FULL", "ALREADY_WAITING", "BLOCKED", "WAIT_RESET"] as const;
 type RoomMode = (typeof ROOM_MODES)[number];
-const ASK_MODES = ["AUTO", "ACCEPT", "WAITING", "ALREADY_WAITING", "LANGUAGE_CHOICE", "ONE_COMPANY"] as const;
+const ASK_MODES = ["AUTO", "ACCEPT", "WAITING", "ALREADY_WAITING", "LANGUAGE_CHOICE", "ONE_COMPANY", "AIS_BUSY"] as const;
 type AskMode = (typeof ASK_MODES)[number];
 /** The person's plan: Plus (paid, the web step runs) or Free (never searches). */
 const PLAN_MODES = ["PLUS", "FREE"] as const;
@@ -301,6 +303,12 @@ const PUBLIC_DIG_CHECK_MODES = ["CHECKED", "NOTHING_NEW"] as const;
  */
 const ONE_COMPANY_MODES = ["OFF", "ALL"] as const;
 let oneCompanyMode: (typeof ONE_COMPANY_MODES)[number] = choice("MOCK_ONE_COMPANY", process.env.MOCK_ONE_COMPANY, ONE_COMPANY_MODES, "OFF");
+/** `samecompany=` (same-company.ts): every debate is one company's, and an AI of that company checked its points. */
+let sameCompanyMode: SameCompanyMode = choice("MOCK_SAME_COMPANY", process.env.MOCK_SAME_COMPANY, SAME_COMPANY_MODES, "OFF");
+/** `unchecked=` (end-game-seed.ts): no AI could check the answers that are the thing asked for. */
+let uncheckedMode: UncheckedMode = choice("MOCK_UNCHECKED", process.env.MOCK_UNCHECKED, UNCHECKED_MODES, "OFF");
+/** Whether every read says one company: `onecompany=ALL`, or a `samecompany=` scene. */
+const everyDebateOneCompany = (): boolean => oneCompanyMode === "ALL" || sameCompanyMode !== "OFF";
 /** The runs started with the person's sign that they saw the one-company notice: their reads say `one_company: true`. */
 const oneCompanyRuns = new Set<string>();
 /**
@@ -319,7 +327,7 @@ let mixedMode: (typeof MIXED_MODES)[number] = choice("MOCK_MIXED", process.env.M
 
 /** Whether a run's read says only AIs from one company took part, now (`onecompany=`, the notice's sign, `mixed=`). */
 function runOneCompanyNow(run: MockRun, now: number): boolean {
-  if (oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef)) return true;
+  if (everyDebateOneCompany() || oneCompanyRuns.has(run.runRef)) return true;
   if (mixedMode === "DROPPED" && run.runRef === RUN_SETTLED) return run.mainAnswerReadyAt === undefined || now < run.mainAnswerReadyAt;
   return mixedMode === "REVERSE" && run.runRef === DIG_RUNS.ownView;
 }
@@ -347,6 +355,8 @@ let buyerMode: (typeof BUYER_MODES)[number] = choice("MOCK_BUYER", process.env.M
 /** "Make public" (publish-mock.ts): the answer the publish route gives, how long it holds it, and the debates published through it. */
 let publishOutcome: PublishOutcome = "PUBLISH";
 let publishDelaySeconds = 0;
+/** The Delete of a private debate (delete-mock.ts): how it goes, and the debates deleted since that was last set. */
+const deletions = deleteMock();
 const publishedRuns = new Map<string, string>();
 const reviewAsked = new Set<string>();
 /** A removal notice the end-of-debate check left by a press (REMOVED), taken once by POST /v1/account/removal-notice/take. */
@@ -432,6 +442,8 @@ type MockRun = {
   /** Absent: never settles (stays RUNNING, or WAITING/FAILED below). */
   settleAt?: number;
   waiting?: boolean;
+  /** It waits for its AIs, and why; `ais=BACK` starts it. */
+  waitsForAis?: "BUSY" | "ONE_COMPANY";
   failedReason?: string;
   answerId?: string;
   /** The story reads WRITING until this moment, READY after it. */
@@ -771,11 +783,30 @@ for (const [at, seeded] of SEEDED_CONTRIBUTION_DIGS.entries()) {
 
 type RunState = "QUEUED" | "WAITING" | "CLAIMED" | "RUNNING" | "HOLDING" | "SETTLED" | "FAILED";
 
+/** The reason of a debate or a dig its person took back while it waited. */
+const TAKEN_BACK = "RUN_SETUP_FAILED:CANCELLED_BY_PERSON";
+
 function stateOf(run: MockRun, now = Date.now()): RunState {
   if (run.failedReason !== undefined && (run.failsAt === undefined || now >= run.failsAt)) return "FAILED";
   if (run.waiting === true) return "WAITING";
   if (run.settleAt === undefined || now < run.settleAt) return "RUNNING";
   return "SETTLED";
+}
+
+/** The most debates and digs of one person that wait for AIs, as on the API. */
+const WAITING_FOR_AIS_MAX = 5;
+
+/** `ais=BACK`: the AIs can be reached again, so everything that waits for them starts now. */
+function aisBack(now = Date.now()): void {
+  for (const run of runs.values()) {
+    if (run.waitsForAis === undefined) continue;
+    const later = now - (run.startedAt ?? now);
+    delete run.waitsForAis;
+    run.waiting = false;
+    run.startedAt = now;
+    if (run.settleAt !== undefined) run.settleAt += later;
+    if (run.storyReadyAt !== undefined) run.storyReadyAt += later;
+  }
 }
 
 /** A waiting question's expected start: 20 minutes after the mock started, rolled forward once that has passed. */
@@ -965,16 +996,17 @@ function runProjection(run: MockRun, now = Date.now()) {
     argument_language: run.language ?? ENGLISH,
     waits_until: state === "WAITING" ? waitsUntil(now) : null,
     waits_for: null,
+    ...(state === "WAITING" && run.waitsForAis !== undefined ? { waits_for_ais: run.waitsForAis } : {}),
     // V4 start step, Task 75d: the level the debate was asked at, as the API's run read says it (none: a seeded run, read as Plain words).
     ...(level === undefined ? {} : { reading_level: level }),
     // W2-7 (money rule, draft): paused at the month wall until the next month; Continue once it has started.
     ...(run.monthPaused === true && state === "RUNNING" ? { month_pause: monthPause(nextUtcMonth(now), pauseMode === "CAN_CONTINUE") } : {}),
     // V4 start step, Task 81 (branches.ts): a path debate's paths, each one's step line, dots or findings (each fills in the moment it is
     // argued, while the others still work), and the carry-on part; [] while the AIs still choose the paths.
-    // A one-company run (as its `one_company` below) shows no checking step on any path, as the runner writes none for it.
+    // A one-company run (as its `one_company` below) shows no checking step on any path, unless its own company checks its points.
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
-      elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
-      ...(runOneCompanyNow(run, now) ? { oneCompany: true } : {}) })),
+      elapsedMs: state === "WAITING" ? 0 : now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
+      ...(runOneCompanyNow(run, now) && sameCompanyMode === "OFF" ? { oneCompany: true } : {}) })),
     // The end game: "Writing what you asked for", then "Other AIs are checking it"; and the paths of the debate whose writing failed.
     ...answerStepOf(run, state, now),
     ...(state === "FAILED" && run.runRef === END_GAME_FAILED.runRef ? endGameFailedRunPart() : {}),
@@ -1116,9 +1148,9 @@ function copyDigPart(runRef: string): Readonly<{ private_copy_of?: string }> {
 }
 
 function answerIndex(limit: number, offset: number, now = Date.now()) {
-  const all = [...runs.values()].sort((left, right) => right.seq - left.seq);
+  const all = [...runs.values()].filter((run) => !deletions.deleted(run.runRef)).sort((left, right) => right.seq - left.seq);
   const served = all.filter((run) => stateOf(run, now) === "SETTLED" && run.answer !== undefined);
-  const open = all.filter((run) => stateOf(run, now) !== "SETTLED");
+  const open = all.filter((run) => stateOf(run, now) !== "SETTLED" && run.failedReason !== TAKEN_BACK);
   return {
     items: served.slice(offset, offset + limit).map((run) => ({
       answer_id: run.answerId!,
@@ -1442,7 +1474,8 @@ function askAccepted(run: MockRun, waiting: boolean) {
   const expected = mockQuotaExpected();
   const stored = expected === null ? {} : { quota_expected: expected };
   return waiting
-    ? { run_ref: run.runRef, status: "WAITING", waits_until: waitsUntil(), waiting_scope: "PERSON_DAY", ...stored }
+    ? { run_ref: run.runRef, status: "WAITING", waits_until: waitsUntil(), waiting_scope: "PERSON_DAY", ...stored,
+      ...(run.waitsForAis === undefined ? {} : { waits_for_ais: run.waitsForAis }) }
     : { run_ref: run.runRef, status: "QUEUED", ...stored };
 }
 
@@ -1764,9 +1797,9 @@ function logRequest(method: string, path: string, status: number, note = ""): vo
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sendJson(req: IncomingMessage, res: ServerResponse, status: number, body: unknown, schema?: any, extraHeaders: Record<string, string | string[]> = {}): void {
   let finalStatus = status;
-  let finalBody = body;
+  let finalBody = uncheckedBody(uncheckedMode, sameCompanyBody(sameCompanyMode, body, (ref) => publicDebates.get(ref)), (ref) => publicDebates.get(ref));
   if (schema !== undefined) {
-    const result = schema.safeParse(body);
+    const result = schema.safeParse(finalBody);
     if (!result.success) {
       // Never send a body the website would refuse: say so loudly instead.
       process.stderr.write(`[mock] RESPONSE FAILED ITS SCHEMA for ${req.method} ${req.url}: ${JSON.stringify(result.error.issues)}\n`);
@@ -2194,7 +2227,16 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   }
   // `ask=ONE_COMPANY`: only one company's AIs can be reached, so an ask (a new question or a dig) without the person's sign that they saw
   // the notice is held with 409 ASK_ONE_COMPANY_NOTICE_REQUIRED, nothing started; the same ask with `one_company_notice: true` goes on.
-  if (mode === "ONE_COMPANY" && ask.one_company_notice !== true) {
+  // The same ask with `wait_for_others: true` waits for the others, and `ask=AIS_BUSY` makes an ask that says `may_wait` wait for its AIs;
+  // `ais=BACK` then starts them all. A person's sixth one is refused, as on the API.
+  const waitsForAis = mode === "ONE_COMPANY" && ask.wait_for_others === true ? "ONE_COMPANY" as const
+    : mode === "AIS_BUSY" && ask.may_wait === true ? "BUSY" as const : undefined;
+  if (waitsForAis !== undefined && [...runs.values()].filter((run) => run.waitsForAis !== undefined).length >= WAITING_FOR_AIS_MAX) {
+    log("ASK_WAITING_LIMIT", null);
+    sendJson(req, res, 422, { error: "ASK_WAITING_LIMIT", message: "ASK_WAITING_LIMIT" });
+    return;
+  }
+  if (mode === "ONE_COMPANY" && ask.one_company_notice !== true && waitsForAis === undefined) {
     log("REFUSED_ASK_ONE_COMPANY_NOTICE_REQUIRED", null);
     sendJson(req, res, 409, { error: "ASK_ONE_COMPANY_NOTICE_REQUIRED", message: "ASK_ONE_COMPANY_NOTICE_REQUIRED" });
     return;
@@ -2206,9 +2248,13 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   }
   // V4 start step, Task 80b (saved-questions.ts): the ask is accepted (every way on from here answers 202), so the question kept as
   // not started yet leaves the list, as the API removes it right after the ask is accepted; a refused ask keeps it.
-  if (ask.saved_question_id !== undefined) removeSavedQuestionAtStart(ask.saved_question_id);
+  // A debate that waits has not started: its question is kept away from the list until it does, or until its person takes the debate back.
   const now = Date.now();
   const runRef = randomUUID();
+  if (ask.saved_question_id !== undefined) {
+    if (mode === "WAITING") holdSavedQuestion(ask.saved_question_id, runRef);
+    else removeSavedQuestionAtStart(ask.saved_question_id);
+  }
   if (askedLevel !== undefined) askedLevels.set(runRef, askedLevel);
   // The person saw the one-company notice and started anyway: this run's reads say so (`ask=ONE_COMPANY`).
   if (ask.one_company_notice === true) oneCompanyRuns.add(runRef);
@@ -2277,6 +2323,13 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
     run.settlesAfterContinue = true;
   }
   join(runRef);
+  if (waitsForAis !== undefined) {
+    run.waiting = true;
+    run.waitsForAis = waitsForAis;
+    log(parent === null ? "WAITING_FOR_AIS" : "WAITING_FOR_AIS_DIG", runRef);
+    sendJson(req, res, 202, askAccepted(run, true), C.AskAcceptedSchema);
+    return;
+  }
   log(parent === null ? "QUEUED" : "QUEUED_DIG", runRef);
   sendJson(req, res, 202, askAccepted(run, false), C.AskAcceptedSchema);
 }
@@ -2317,6 +2370,8 @@ function mockState() {
     room: roomMode,
     ask: askMode,
     onecompany: oneCompanyMode,
+    samecompany: sameCompanyMode,
+    unchecked: uncheckedMode,
     mixed: mixedMode,
     plan: planMode,
     brief: digBriefScene,
@@ -2331,6 +2386,7 @@ function mockState() {
     public_state: publicState,
     publish: publishOutcome,
     publish_delay_seconds: publishDelaySeconds,
+    delete: deletions.mode(),
     public_dig_share: publicDigShareMode,
     public_dig_check: publicDigCheckMode,
     dig_stale: digStaleScene,
@@ -2504,6 +2560,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
           reviewAsked.clear();
           removalNoticeWaiting = false;
         } else if (publishSetting !== null) publishOutcome = choice("publish", publishSetting, PUBLISH_OUTCOMES, publishOutcome);
+        const deleteSetting = url.searchParams.get("delete");
+        if (deleteSetting !== null) deletions.set(choice("delete", deleteSetting, DELETE_MODES, "DONE"));
         if (publishDelaySetting !== null) {
           const seconds = Number(publishDelaySetting);
           if (!Number.isInteger(seconds) || seconds < 0 || seconds > 600) throw new Error(`publishdelay=${publishDelaySetting}`);
@@ -2513,6 +2571,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
         const oneCompanySetting = url.searchParams.get("onecompany");
         if (oneCompanySetting !== null) oneCompanyMode = choice("onecompany", oneCompanySetting, ONE_COMPANY_MODES, oneCompanyMode);
+        const sameCompanySetting = url.searchParams.get("samecompany");
+        if (sameCompanySetting !== null) sameCompanyMode = choice("samecompany", sameCompanySetting, SAME_COMPANY_MODES, sameCompanyMode);
+        const aisSetting = url.searchParams.get("ais");
+        if (aisSetting !== null && choice("ais", aisSetting, ["BACK"] as const, "BACK") === "BACK") aisBack();
+        const uncheckedSetting = url.searchParams.get("unchecked");
+        if (uncheckedSetting !== null) uncheckedMode = choice("unchecked", uncheckedSetting, UNCHECKED_MODES, uncheckedMode);
         const mixedSetting = url.searchParams.get("mixed");
         if (mixedSetting !== null) mixedMode = choice("mixed", mixedSetting, MIXED_MODES, mixedMode);
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
@@ -2547,7 +2611,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, ais, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, unchecked, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow, codes or delete; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2558,7 +2622,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&ais=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&unchecked=&mixed=&publish=&publishdelay=&delete=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2648,9 +2712,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const answer = privateCopyMock.route(method, parts.slice(2), body, (token, target) => takeGrant(token, "DELETE_PRIVATE_DEBATE", target));
     // `onecompany=ALL`: the copy's debate read says one company too, as the public read does.
     const copyDebate = answer !== null && answer.status === 200 && parts[2] === "private-copies" && parts[4] === "debate"
-      && (oneCompanyMode === "ALL" || mixedMode === "REVERSE")
+      && (everyDebateOneCompany() || mixedMode === "REVERSE")
       ? { ...(answer.body as { debate: object }), debate: { ...(answer.body as { debate: object }).debate,
-        ...(oneCompanyMode === "ALL" ? { one_company: true } : {}), ...mixedPagePart((answer.body as { debate: object }).debate) } } : null;
+        ...(everyDebateOneCompany() ? { one_company: true } : {}), ...mixedPagePart((answer.body as { debate: object }).debate) } } : null;
     if (answer !== null) return sendJson(req, res, answer.status, copyDebate ?? answer.body, answer.schema === undefined ? undefined : C[answer.schema]);
   }
   // Whether a public page is the mock's person's own: with `/__mock/set?publicstate=PUBLISHED` (and `publicpage` FIRST, the default) the first
@@ -2753,7 +2817,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // The page's upvote count (owner, 30 Nov 2026), added at each read as the API's read route adds it; never in the seeded page itself.
     const reviewed = mockReviewed(debate);
     // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
-    const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(oneCompanyMode === "ALL" ? { one_company: true } : {}),
+    const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(everyDebateOneCompany() ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
       ...mockEditedPart(reviewed) };
     const liveToken = liveLine.publicToken(parts[3]!);
@@ -2905,6 +2969,23 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
   }
 
+  // ---- the Delete of a private debate (delete-mock.ts), and a deleted one's own routes: read by nobody ----
+  if (parts[1] === "debates" && ((parts.length === 3 && method === "DELETE") || (parts.length === 4 && parts[3] === "deletion" && isGet))) {
+    if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
+    const target = parts[2]!;
+    const body = isGet ? null : await readJsonBody(req).catch(() => null) as { step_up_grant?: unknown } | null;
+    if (!runs.has(target)) return notFound(req, res, "NOT_FOUND", "No debate with this id.");
+    const answer: DeleteAnswer = isGet ? deletions.read(target)
+      : deletions.press(target, body?.step_up_grant, (token) => takeGrant(token, "DELETE_PRIVATE_DEBATE", target));
+    if (answer === "NO_ANSWER") {
+      logRequest(method, req.url ?? "", 0, "<- NO ANSWER (delete=)");
+      req.destroy();
+      return;
+    }
+    return sendJson(req, res, answer.status, answer.body, answer.status >= 400 ? undefined : isGet ? C.DebateDeletionSchema : C.PrivateDebateErasureStatusSchema);
+  }
+  if (parts[1] === "runs" && parts.length >= 3 && deletions.deleted(parts[2]!)) return notFound(req, res, "RUN_NOT_FOUND", "No run with this id.");
+
   // ---- runs: the one check on the person's own dig of a public debate (migration 0250, dig-check-seed.ts); a stranger has none (401) ----
   if (parts[1] === "runs" && parts.length === 4 && parts[3] === "dig-check" && (isGet || method === "POST")) {
     if (sessionOut) return sendJson(req, res, 401, { error: "SESSION_REQUIRED" });
@@ -2932,6 +3013,20 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const seenAt = iso(Date.now());
       lastVisits.set(run.runRef, { seen_at: seenAt, items: { ...parsed.data.items } });
       return sendJson(req, res, 200, { seen_at: seenAt }, C.LastVisitRecordedSchema);
+    }
+    // The person takes back a debate or a dig that waits (the API's cancel, migration 0293): it never starts. Its question, when the
+    // ask named a kept one, is in the list again.
+    if (parts[3] === "cancel") {
+      if (!C.RunCancelRequestSchema.safeParse(body ?? {}).success) return sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+      if (run.waiting === true) {
+        run.waiting = false;
+        run.failedReason = TAKEN_BACK;
+        run.quotaUsed = "NONE";
+      }
+      if (run.failedReason !== TAKEN_BACK) {
+        return sendJson(req, res, 409, { error: "RUN_NOT_WAITING", message: "RUN_NOT_WAITING", state: "STARTED" }, C.RunNotCancelledSchema);
+      }
+      return sendJson(req, res, 200, { state: "CANCELLED", question_kept: returnSavedQuestion(run.runRef) }, C.RunCancelledSchema);
     }
     if (parts[3] === "continue") {
       // V4 start step, Task 57g (the owner's 7 Nov answers; failed-seed.ts mockContinueStep): first the person's own FAILED question, as the
@@ -3075,7 +3170,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // W2-7 (draft): a debate paused at the month wall says so once the contract knows `month_pause`.
     // Draft (journey-d2): the start time rides along on the draft view, and on the normal view once the contract knows it.
     if (sub === "") {
-      return sendDraftable(withStartedAt(runProjection(run), run, draftView), C.RunProjectionSchema, stripRun,
+      // As the API: only a page that says it reads `waits_for_ais` gets it.
+      const { waits_for_ais: waitsForAis, ...body } = runProjection(run);
+      const asked = waitsForAis !== undefined && url.searchParams.get(C.READS_AIS_WAIT_QUERY) === "1" ? { ...body, waits_for_ais: waitsForAis } : body;
+      return sendDraftable(withStartedAt(asked, run, draftView), C.RunProjectionSchema, stripRun,
         (body: unknown) => [...issuesOf(runDraftSchema)(body), ...issuesOf(runStartDraftSchema)(body)]);
     }
     if (sub === "answer") {
@@ -3153,6 +3251,8 @@ server.listen(PORT, HOST, () => {
     room: roomMode,
     ask: askMode,
     onecompany: oneCompanyMode,
+    samecompany: sameCompanyMode,
+    unchecked: uncheckedMode,
     mixed: mixedMode,
     plan: planMode,
     plans_tax: QUADERNO === null ? "TABLE" : "QUADERNO",

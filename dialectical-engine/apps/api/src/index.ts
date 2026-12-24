@@ -13,10 +13,10 @@ import {
   type DigPicksPort, type DigSuggestionTextReader
 } from "./dig-admission.js";
 import { addToResearched, readRunReceiptOneCompany } from "./web-researched.js";
-import { readOneCompanyShown, withMainAnswerCompanies, withOwnChangesOnly } from "./one-company-tree.js";
+import { readCompaniesShown, readOneCompanyShown, readOtherCompanyChecked, withMainAnswerCompanies, withOwnChangesOnly, withRewriteCompanies } from "./one-company-tree.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
-import { continueFailedRun, readFailedRunMark, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
+import { continueFailedRun, readFailedRunMark, RUN_CANCELLED_BY_PERSON, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
 import {
   readInvestigationReports, reopenInvestigation, withPublicReports, writeInvestigationReport, type InvestigationReportPorts
 } from "./investigation-report.js";
@@ -39,32 +39,33 @@ import { RecoveryEmailError, type RecoveryEmailService } from "./recovery-email.
 import { moderationStatementsOf, type ModerationStatementPorts } from "./moderation-statements.js";
 import { pressPublicFlag, type PublicFlagPorts } from "./public-flag.js";
 import { ownVoteRefsOf, type PublicVotePorts } from "./public-vote.js";
-import type { OwnDigRefusal, OwnReportRefusal, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
+import type { OwnDigRefusal, OwnReportRefusal, PublicCardTaken, PostgresPublicDebateRepository, PostgresPublicTreeRepository, PostgresReportMailWishRepository, ProfileSession, PublicContributionRead, PublicPageMark } from "@debateai/db";
 import { reasonOfRecord, withRefusals } from "./refusal-reasons.js";
 import { readOwnDigCheck, sendDigVersion, type DigCheckRoutePorts } from "./dig-check.js";
-import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError } from "@debateai/db";
+import { outsideRequestScope, runInRequestScope, setRequestCredential, PasskeyNotYetTrustedError, RunWaitRepository } from "@debateai/db";
 import { DIG_CHECK_LIMITS, LIVE_TOKEN_HEADER } from "@debateai/contract";
 import { EmailConfirmCodeCompleteRequestSchema, EmailConfirmCodeSendRequestSchema, EmailConfirmCodeSentResponseSchema, PASSKEY_NOT_YET_TRUSTED, PasskeyNotYetTrustedSchema } from "@debateai/contract";
 import { normalizeManualPhone } from "./phone-profile.js";
-import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./question-check/ask-gate.js";
+import { heldBill, type CheckBill, type CheckCharges } from "./check-charge.js";
+import { answerForOutcome, withoutAlternative, type AskQuestionCheck, type QuestionCheckAsk } from "./question-check/ask-gate.js";
 import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionCheckFirstPart } from "./question-check/verdict.js";
 import {
-  digBriefLinesOf, digBriefSlotLinesOf, eitherProven, isServersDigQuestion, pageSuggestionsByIdOf, pickAsStored, provenTextsOf, publicDigStartDecision,
-  questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
+  digBriefLinesOf, digBriefSlotLinesOf, eitherProven, isServersDigQuestion, pageSuggestionsByIdOf, pickAsStored, provenTextsOf,
+  publicDigStartDecision, questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
 import { openQuestionTextsOfPage, ownSuggestionAsServed, type OpenQuestionTexts } from "./open-question-picks.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { openPurposeLinesOf, questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, ownerPublicChangesOf, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, cardRefsOfDig, cardsOfDig, heldCardsOf, ownerPublicChangesOf, withoutCards, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf, privateCopyPointRefusal,
   privateCopyRefusedAnswer, privateCopyReserve, privateCopyRetry, type PrivateCopyBriefScope, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
-import { clarifyForAsk, type AskClarifyPort } from "./ask-clarify.js";
+import { ASK_CLARIFY_START_WAIT_MS, clarifyForAsk, type AskClarifyListener, type AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
-import { briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
+import { briefSourceOfOwnersPublicDig, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
 import type { ReportForMail } from "./report-mail.js";
 import { exhaustive, type FundingBasis } from "@debateai/kernel";
@@ -97,6 +98,7 @@ import {
   DigBriefRequestSchema,
   DigBriefResponseSchema,
   AskClarifyResponseSchema,
+  type AskClarifyResponse,
   assumedPurposeAnswersOf,
   PurposeLinesSchema,
   DeploymentSchema,
@@ -112,8 +114,14 @@ import {
   PublicationTransitionSchema,
   PublishWaitCancelledSchema,
   PublishWaitingSchema,
+  PublishNotKeptSchema,
+  PublishRequestStateSchema,
   RunVisibilitySchema,
+  LINKED_PUBLIC_CARDS_OFFERED,
   OwnerPublicChangesSchema,
+  READS_CARDS_QUERY,
+  publicAddedPathPlaceOf,
+  type OwnerPublicChanges,
   DIG_NOT_PUBLISHABLE,
   DigNotPublishableSchema,
   PublicDebateListSchema,
@@ -136,6 +144,7 @@ import {
   type PublicDigParent,
   PublishDebateRequestSchema,
   RunEventSchema,
+  READS_AIS_WAIT_QUERY,
   RunProjectionSchema,
   // V4 start step, Task 75c: the run read's reading level.
   ReadingLevelSchema,
@@ -204,7 +213,11 @@ import {
   RunContinueRequestSchema,
   FinishedMailRequestSchema,
   FinishedMailResponseSchema,
+  RUN_NOT_WAITING,
+  RunCancelRequestSchema,
+  RunCancelledSchema,
   RunContinuedSchema,
+  RunNotCancelledSchema,
   InvestigationCloseRequestSchema,
   InvestigationReopenRequestSchema,
   InvestigationReopenedSchema,
@@ -227,10 +240,10 @@ import {
   FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_NARROWED, START_PATHS_TOO_MANY, START_STEP_LIMITS
 } from "@debateai/contract";
 import type { Pool, PoolClient, QueryResultRow, QueryResult } from "pg";
-import { assertPreviewBudgetAdmits, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
+import { assertPreviewBudgetAdmits, PREVIEW_UNAVAILABLE_CODE, PreviewGateUnavailableRefusal, previewStructureRepairShut, type PreviewAdmissionLock, type PreviewBudgetGateSettings } from "./preview-budget-estimate.js";
 import { createInitialBatteryRows, recordReasonFailure, SplitLifecycleProjection, WorkItemRepository } from "@debateai/battery";
 import type { AdmissionHold, SpendScope, WaitsFor } from "@debateai/budget";
-import { linkPreStartTry, NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
+import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER, readRunQuotaUsed, type RunQuotaUsed } from "@debateai/budget";
 import {
   MAX_OWNER_PRIVATE_HISTORY_SCAN,
   RELEASE_LIFECYCLE_STATES,
@@ -265,9 +278,9 @@ import {
 // V4 start step, Task 56b: Task 53a's counts of a public debate's report versions, for the person's own closings of it.
 import type { OwnClosingsStore } from "@debateai/db";
 // V4 start step, Task 79c: a dig's first pick (0135), for its card on "Your maps" when it was made on someone else's public page.
-import { PostgresDigPicksRunnerRepository } from "@debateai/db";
+import { PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, type PublicTreeOfRun } from "@debateai/db";
 import { WEB_CONTRACT_LIMITS, type DigPick, type QuestionCheckTypedText } from "@debateai/contract";
-import type { CarryOnPart } from "@debateai/contract";
+import type { CarryOnPart, OtherCompanyChecked } from "@debateai/contract";
 import type { RunQuotaExpected } from "@debateai/contract";
 import { carryOnPartOf, carryOnReportOfInvestigation, carryOnReportOfPublic, type CarryOnReportState } from "./carry-on-part.js";
 // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on's pure steps, driven here through the routes' own steps.
@@ -275,7 +288,7 @@ import {
   carryOnDigOf, carryOnTick, type AskAsker, type AskAsOwnerOutcome, type CarryOnAsker, type CarryOnPorts, type CarryOnTick,
   type WriteReportAsOwnerOutcome
 } from "./carry-on.js";
-import { ServeRepository, SynthesisCheckRepository, readSynthesisTexts, verdictOfRecord, type MemoryQuestionRegistration, type OwnRunListFacts, type PublicationReviewRepository, type VerdictOfRecord } from "@debateai/serve";
+import { ServeRepository, SynthesisCheckRepository, type PostgresOwnPageReader, readSynthesisTexts, verdictOfRecord, type MemoryQuestionRegistration, type OwnRunListFacts, type PublicationReviewRepository, type VerdictOfRecord } from "@debateai/serve";
 import type { SynthesisVerdict, SynthesisCheckCategory } from "@debateai/contract";
 import { applyCriticUnavailableCap, assertMakerAdmission } from "@debateai/critique";
 export {
@@ -384,6 +397,9 @@ import {
   type AskRoomPort,
   type AskRoomReader,
   type AskWaitingLinePort,
+  type AisStanding,
+  type AisWait,
+  AskWaitingLimitError,
   type RoomPreview,
   type RoomQuestion,
   type WaitingStart
@@ -392,6 +408,7 @@ import {
   keepStartForReadmission, keepsEveryStoredChoice, planReadmission, readWaitingReceiptFacts, readmittedArgumentLanguage, readmittedAskContract, type ReadmissionPlan
 } from "./readmission.js";
 import { planWaitingHandover, readWaitingRunAdmission, releaseTakesHandovers, type WaitingHandoverPlan } from "./waiting-handover.js";
+import type { WaitingAisPass, WaitingAisPort } from "./waiting-for-ais.js";
 import {
   ASK_SIGN_IN_REQUIRED,
   appliedAskOf,
@@ -429,14 +446,16 @@ import {
 // V4 start step, Task 30: the step behind the four calls before Start, its key and its stream writer.
 import { START_STEP_TIMING, type StartStepTiming } from "@debateai/map";
 import { detectArgumentLanguage } from "@debateai/kernel";
-import { briefCandidatesHash, briefLineHash, briefPageMarkOf, digBriefLineHashes, digBriefSlotsOf, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, verifyStartListsCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
+import { runOfFailedStart, startFailedWithRun, type BeforeStartLinks } from "./start-step/before-start.js";
+import { briefCandidatesHash, briefLineHash, briefPageMarkOf, digBriefLineHashes, digBriefSlotsOf, newStartTryRef, signDigBriefWords, startDigTryRefOf, startTryRefOfCheck, startTryRefOfId, verifyStartListsCheck, verifyStartMergeRequest, type StartStepKey } from "./start-step/signing.js";
 import { createStartKeeping } from "./start-step/keeping.js";
 import type { StartGates } from "./start-step/gates.js";
 import { createStartResume, type StartResumeDeps } from "./start-step/resume.js";
 import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
-import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
+import { openStartStream, startAnswerOrDraining, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
+import { DEBATE_DELETED, registerLeavingDoor, withoutLeavingDebates, type DebateDeletionApplication } from "./debate-deletion.js";
 import { registerImproveSettingRoutes, type ImproveSettingApplication } from "./improve-setting.js";
 import type { SavedQuestionBinding, SavedQuestionFinished, SavedQuestionService } from "./saved-questions/service.js";
 import { digParentOfAsk, engineForAsk, webSitesForAsk } from "./engine-ask.js";
@@ -457,6 +476,7 @@ import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-rel
 import type { PublicationContentCheck } from "./publication-check/check.js";
 import { UNCONFIGURED_SYNTHESIS_PUBLISH_GATE, type SynthesisPublishGate } from "./synthesis-check/publish-gate.js";
 import type { PublishWaits } from "./publish-wait.js";
+import { olderWaitOf, type PublishRequests } from "./publish-request.js";
 import { createPublicationReviewOwnerRoutes } from "./publication-review/owner.js";
 import { OPEN_SYNTHESIS_ANSWER_ACCESS, type SynthesisAnswerAccess } from "./synthesis-check/hold.js";
 import type { AnswerStoryApplication } from "./stories.js";
@@ -1658,6 +1678,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "PUT /v1/account/saved-questions/{id}", auth: "user", resource: "identity", action: "save-saved-question" },
   { route: "GET /v1/account/saved-questions/{id}", auth: "user", resource: "identity", action: "read-saved-question" },
   { route: "DELETE /v1/account/saved-questions/{id}", auth: "user", resource: "identity", action: "delete-saved-question" },
+  { route: "POST /v1/account/saved-questions/{id}/keep", auth: "user", resource: "identity", action: "keep-saved-question" },
   { route: "GET /v1/account/legal-status", auth: "user", resource: "identity", action: "read-legal-status" },
   { route: "GET /v1/account/moderation-statements", auth: "user", resource: "identity", action: "read-moderation-statements" },
   { route: "POST /v1/account/legal-accept", auth: "user", resource: "identity", action: "accept-legal" },
@@ -1677,6 +1698,7 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/account/email/change/confirm", auth: "public", origin: "trusted", resource: "identity", action: "confirm-email-change" },
   { route: "POST /v1/account/email/change/cancel", auth: "public", origin: "trusted", resource: "identity", action: "cancel-email-change-link" },
   { route: "DELETE /v1/debates/{id}", auth: "user", resource: "run-owner", action: "erase-private" },
+  { route: "GET /v1/debates/{id}/deletion", auth: "user", resource: "run-owner", action: "read-deletion" },
   { route: "GET /v1/public/debates", auth: "public", resource: "public-debate", action: "list" },
   { route: "GET /v1/public/debates/{id}", auth: "public", resource: "public-debate", action: "read" },
   // Addition D24 (owner 2026-10-22): the companies the declared provider targets reach, for the "AI providers" page.
@@ -1743,6 +1765,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
   // Migration 0237: the person stops a Publish that waits for its checks, owner-scoped in the database.
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
+  // Migration 0296: where the owner's latest Make public stands, owner-scoped in the database.
+  { route: "GET /v1/runs/{id}/publish-request", auth: "user", resource: "run-owner", action: "read-publish-request" },
   // Migration 0250: the one check on the person's own dig of a public debate, owner-scoped in the database.
   { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
   { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
@@ -1757,6 +1781,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/runs/{id}/calls", auth: "user", resource: "run-owner", action: "read-calls" },
   // R22 W3-8 (the money rule): Continue on a month-paused debate, owner-scoped in the database (0134's resume_paused_run).
   { route: "POST /v1/runs/{id}/continue", auth: "user", resource: "run-owner", action: "continue-run" },
+  // Migration 0293: the person takes back a debate or a dig that waits, owner-scoped in the database.
+  { route: "POST /v1/runs/{id}/cancel", auth: "user", resource: "run-owner", action: "cancel-waiting-run" },
   // Migration 0257: "Email me when it has finished" on a debate or dig that no longer offers Continue, owner-scoped in the database.
   { route: "POST /v1/runs/{id}/finished-mail", auth: "user", resource: "run-owner", action: "finished-mail" },
   // R22 W5-1: the final report over an investigation (0133's closings, 0136's report versions), owner-scoped in the database.
@@ -1984,7 +2010,7 @@ export interface AskApplication {
    * `openPoint`, beside it too: the open point of the answer the dig was started from.
    */
   submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true; openPoint?: DugOpenPoint }>): Promise<AskAccepted>;
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true; openPoint?: DugOpenPoint; languageBill?: CheckBill }>): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -1995,6 +2021,8 @@ export interface AskApplication {
   readSynthesisChecks?(answerId: string, session: Session, ownership: RunOwnershipAccess): Promise<readonly {
     answer_version: number; verdict: SynthesisVerdict; categories: readonly SynthesisCheckCategory[]; checked_at: string
   }[]>;
+  /** The data export alone: which stored versions of the debate's answer its author's archive may hold (`ServeRepository.readExportableVersions`). */
+  readExportableVersions?(runId: string, ownership: RunOwnershipAccess): Promise<ReadonlySet<string>>;
   readInspection(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Inspection | null>;
   readLedgerDigest(answerId: string, session: Session, ownership: RunOwnershipAccess): Promise<ExecutionLedgerDigest | null>;
   readNode(answerId: string, nodeId: string, session: Session, ownership: RunOwnershipAccess): Promise<Node | null>;
@@ -2047,12 +2075,6 @@ export interface AskApplication {
    * Absent: the list's rows carry none of it.
    */
   readOwnRunListFacts?(runIds: readonly string[], ownership: RunOwnershipAccess): Promise<ReadonlyMap<string, OwnRunListFacts>>;
-  /**
-   * Task 57c (owner, 5 Nov: a failed question gives back its path-list charge): at Start, the person's charges before Start of one try
-   * (Task 57d: the reading's random id its check carries, signing.ts's startTryRefOfCheck) not yet given to a debate, given to their new
-   * debate (0165); how many. Absent: nothing is given.
-   */
-  linkPreStartTry?(ownerRef: string, tryRef: string, runId: string): Promise<number>;
 }
 
 /** Side-by-side C9: a parsed run id followed to its newest run; the id itself when the application cannot resolve. */
@@ -2103,17 +2125,14 @@ export type PublicTreeOptions = Readonly<{
   pool: Pool;
   tree: PostgresPublicTreeRepository;
   contributions: PostgresPublicDebateRepository;
+  /** Whether the author's own page stands still, holding a private dig of theirs. Always given: left out, it would send a dig from that page to the public one. */
+  ownPage: Pick<PostgresOwnPageReader, "standsSince" | "holdsPrivateDig">;
   /** With `sayUnavailable`, a debate that cannot be read for the moment throws instead of answering null. */
   readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicDebate | null>;
   /** The same page as a dig's material is built from it, with what the dig writes the whole answer again from (./publications.ts). */
   readPublicPageForDig: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicPageForDig | null>;
   /** What the page shows now, by reference; null when it is not on show. Absent: no earlier read of a page ever stands in for a later one. */
   readPageMark?: (publicationRef: string) => Promise<PublicPageMark | null>;
-  /**
-   * Whether this published debate of the person's own holds a private dig of theirs: every open point on their page of it is then theirs alone
-   * (Ruling 197). Absent, or a read that fails: not told, and no open point of a published debate of theirs is dug for that moment.
-   */
-  ownPage?: Readonly<{ holdsPrivateDig(ownerRef: string, runId: string): Promise<boolean> }>;
   /**
    * V4 start step, Task 56h: a run of the presser's own, made only to carry their report of a public debate nothing else can carry (its author left, nobody's
    * dig is here); its id, or null when none can be made. Absent: such a press answers PUBLIC_DEBATE_NO_CARRIER, as before.
@@ -2247,6 +2266,11 @@ export interface ApiOptions {
    */
   readonly publishWaits?: PublishWaits;
   /**
+   * Migration 0296 (./publish-request.ts): every press of Make public is kept as a request the site finishes by itself, and answered at once.
+   * `publishWaits` beside it goes on telling and stopping the waits opened before. Absent, a press runs its checks inside its own request.
+   */
+  readonly publishRequests?: PublishRequests;
+  /**
    * Migration 0250: the one check on a person's own dig of a public debate: its rounds, its proposal and the person's version for a re-check.
    * `pool`: the request pool (the person's own request reaches only their own dig). `recheckShare`: what one re-check is expected to take
    * of the person's month, from what that dig's checks took. Absent: GET and POST /v1/runs/{id}/dig-check answer 404.
@@ -2291,6 +2315,8 @@ export interface ApiOptions {
   readonly digPicks?: DigPicksPort;
   /** Decision 13: digs and reports on a public debate, by anyone with credit (./public-tree.ts); absent: only the first snapshot is readable. */
   readonly publicTree?: PublicTreeOptions;
+  /** Whether a dig may be made of several linked cards of a public debate. Absent: the site's one switch (LINKED_PUBLIC_CARDS_OFFERED). */
+  readonly linkedPublicCards?: boolean;
   /**
    * A person's private copy of a public debate (0256, ./private-copy.ts): its switch, the person's doors and the reader of whether a run is
    * a dig on a copy. Absent or switched off: a dig asked to be kept private is refused (KEEP_PRIVATE_NOT_OFFERED), nothing of the copy is
@@ -2343,6 +2369,8 @@ export interface ApiOptions {
    * rest), and the FAILED read's `continuable`. Absent: Continue is the month wall's alone, and no read says `continuable`.
    */
   readonly failedRunContinue?: FailedRunContinueOptions;
+  /** Migration 0293: the person's Cancel of a debate or a dig that waits (`RunWaitRepository.cancel`). Absent: the route answers 404. */
+  readonly waitingRunCancel?: Pick<RunWaitRepository, "cancel">;
   /**
    * Migration 0257: the person's "Email me when it has finished" tick, read and written inside their own request (identity's own
    * definers check whose connection it is). Absent: the FAILED read never says `finished_mail`, and the route answers 404.
@@ -2350,6 +2378,8 @@ export interface ApiOptions {
   readonly finishedMail?: Readonly<{
     read(ownerRef: string, runId: string): Promise<boolean>;
     wish(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<"ON" | "OFF" | "NOT_FAILED" | "NOT_OWNED">;
+    /** Migration 0300: the same tick on a debate or dig that waits for AIs. Absent: only a failed one takes it. */
+    wishWaiting?(input: Readonly<{ ownerRef: string; runId: string; mailLocale: string; on: boolean }>): Promise<"ON" | "OFF" | "NOT_WAITING" | "NOT_OWNED">;
   }>;
   /**
    * R22 W5-1: the final report over an investigation (./investigation-report.ts): 0136's reports read, 0133's open, close
@@ -2367,6 +2397,8 @@ export interface ApiOptions {
     readOneCompany?(runId: string): Promise<boolean>;
   }>;
   readonly accountErasure?: AccountErasureApplication;
+  /** A person's Delete, kept and finished by the site (0295, ./debate-deletion.ts). Absent: `accountErasure`'s Delete, all at once or not at all. */
+  readonly debateDeletion?: DebateDeletionApplication;
   readonly dataExport?: DataExportApplication;
   /** Paid plans L4: re-acceptance of the Terms and the Privacy Policy; the routes answer 503 without it. */
   readonly legal?: LegalAcceptanceApplication;
@@ -2474,6 +2506,10 @@ export interface ApiOptions {
    * merge's references are verified before its stream opens. Absent: the four calls answer none OFF.
    */
   readonly startStepKey?: StartStepKey;
+  /** Gives the calls before Start to the debate they were made for (./start-step/before-start.ts). Absent: none is given, and all stay counted. */
+  readonly beforeStart?: BeforeStartLinks;
+  /** Counts Start's question check and language check on the person's quota (./check-charge.ts). Absent: they are the site's own cost. */
+  readonly checkCharges?: CheckCharges;
   /**
    * V4 start step, Task 30: the two streams' heartbeat and longest life (START_STEP_TIMING's two members, as numbers: tests shorten
    * them). Absent in production: START_STEP_TIMING's.
@@ -3006,7 +3042,10 @@ function sendAnswer(reply: FastifyReply, answer: RouteAnswer): FastifyReply {
   return reply.status(answer.status).send(answer.body);
 }
 
-export function buildApi(options: ApiOptions): FastifyInstance {
+export function buildApi(given: ApiOptions): FastifyInstance {
+  // Every read of a debate goes through these: one its person asked to delete is not there any more.
+  const options: ApiOptions = given.debateDeletion === undefined ? given
+    : { ...given, application: withoutLeavingDebates(given.application, given.debateDeletion) };
   const processNetworkPseudonym = createProcessNetworkPseudonym();
   // The page's framing sentences of a dig's question, read once here where digs on public debates are served; a catalogue that could not
   // be read is said in one line, by code only, and its lines are judged as typed.
@@ -3026,6 +3065,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   });
   const admissionView = async (): Promise<Omit<AdmissionView, "registerVersion"> & Readonly<{ registerVersion?: number }>> =>
     options.admissionView === undefined ? staticView : options.admissionView();
+  /**
+   * Whether the outcome question ("What should the answer give you?") may be asked now: only under settings that write the thing a person asks
+   * for. Under any other the answer would be an ordinary one and nothing would tell the person so, so the question is not asked: the
+   * clarifying call is then the one from before that question, whatever the page asks for. Settings that cannot be read are such settings too.
+   */
+  const outcomeQuestionAsked = async (): Promise<boolean> => {
+    try {
+      return policyWritesEndGame((await admissionView()).debateShapePolicy);
+    } catch {
+      return false;
+    }
+  };
   /**
    * Addition D24, final fix wave S13: GET /v1/public/ai-providers' one answer, parsed ONCE, here, when the API is built
    * (main.ts builds it at boot): a set the strict schema refuses (an empty name, more than 32 companies) refuses the
@@ -3603,6 +3654,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!hidden) return;
     return reply.status(404).send({ error: route === "/v1/runs/:id/answer" ? "ANSWER_NOT_SERVED" : "RUN_NOT_FOUND" });
   });
+  if (options.debateDeletion !== undefined) registerLeavingDoor(api, options.debateDeletion);
   /**
    * L1-F6: unknown routes, and HEAD/OPTIONS on known ones (`exposeHeadRoutes`
    * stays false), returned Fastify's own {message,error,statusCode} envelope —
@@ -4228,6 +4280,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
   };
   /**
+   * The public page a dig from the person's own map joins: their published debate's, or the page that shows their dig; null when the run is on
+   * none, and when the debate is theirs and holds a private dig of theirs: every dig from there then stays private, as any dig of a private
+   * debate. Rejects when either cannot be read.
+   */
+  const publicTreeOfOwnMap = async (ownerRef: string | undefined, parentRunId: string): Promise<PublicTreeOfRun | null> => {
+    const tree = await options.publicTree?.tree.readTreeOfRun(parentRunId) ?? null;
+    return tree === null || (ownerRef !== undefined && await options.publicTree!.ownPage.holdsPrivateDig(ownerRef, parentRunId)) ? null : tree;
+  };
+  /**
    * Whose first debate the room read of a dig from the person's own map asks, as the ask of the same dig does: the page's when the parent is on a
    * public page (`publicParentOf`) or is a dig on the person's private copy of one, else the parent's own. Where the parent stands could not
    * be read: its own, as before, told by the same event.
@@ -4235,7 +4296,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   const digRootAskedOf = async (ownerRef: string, parentRunId: string): Promise<DigRootAsked> => {
     if (options.digModel?.readDigRootHasEndGame === undefined) return { parentRunId };
     try {
-      const tree = await options.publicTree?.tree.readTreeOfRun(parentRunId) ?? null;
+      const tree = await publicTreeOfOwnMap(ownerRef, parentRunId);
       if (tree !== null) return { page: tree.publication_ref };
       const held = options.privateCopy?.offered === true ? await privateCopyParentOf(options.privateCopy, ownerRef, parentRunId) : null;
       return held?.kind === "MINE" ? { page: held.dig.publication_ref } : { parentRunId };
@@ -4346,12 +4407,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   /** The settings a dig's admission reads its plan from before Start: the quick look on the person's own plan (roomOfPerson). */
   const digLookSettings = () => Object.freeze({ plan_tier: "premium" as const, composition_budget_tier: "low" as const,
     depth_params: roomDepthParams(AskRoomQuerySchema.parse({ plan_tier: "premium", composition_budget_tier: "low", depth: "1" })) });
-  // Decision 13: the page a dig names. `public_parent` is a stranger's (the page is all they know); a `parent` the person owns goes public-side once that debate is public, or is an allowed contribution.
-  const publicParentOf = async (ask: AskRequest): Promise<PublicDigParent | null> => {
+  // Decision 13: the page a dig names. `public_parent` is a stranger's (the page is all they know); a `parent` the person owns goes public-side once that debate is public, or is an allowed contribution,
+  // unless that debate holds a private dig of theirs (`publicTreeOfOwnMap`). `public_parent` is never touched by that: it is how the author digs publicly.
+  const publicParentOf = async (ask: AskRequest, ownerRef: string | undefined): Promise<PublicDigParent | null> => {
     if (options.publicTree === undefined) return null;
     if (ask.public_parent !== undefined) return ask.public_parent;
     if (ask.parent === undefined) return null;
-    const tree = await options.publicTree.tree.readTreeOfRun(ask.parent.parent_run_id);
+    const tree = await publicTreeOfOwnMap(ownerRef, ask.parent.parent_run_id);
     if (tree === null) return null;
     return { public_ref: tree.publication_ref, ...(tree.dig_update_id === null ? {} : { dig_ref: tree.dig_update_id }), places: ask.parent.places, mode: ask.parent.mode,
       ...(ask.parent.picks === undefined ? {} : { picks: ask.parent.picks }) };
@@ -4359,7 +4421,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   /** Whether the person's own page of their published debate holds a private dig of theirs; "UNREAD": it cannot be told now. */
   const privateDigHeld = async (ownerRef: string, runId: string): Promise<boolean | "UNREAD"> => {
     try {
-      return await options.publicTree?.ownPage?.holdsPrivateDig(ownerRef, runId) ?? "UNREAD";
+      return await options.publicTree?.ownPage.holdsPrivateDig(ownerRef, runId) ?? "UNREAD";
     } catch (error) {
       console.error(JSON.stringify({ event: "api.dig.own_page_unread", diagnostic: apiOperationalErrorDiagnostic(error) }));
       return "UNREAD";
@@ -4379,7 +4441,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (place === null || ownerRef === undefined || store === undefined) return notAsked;
     const tree = await store.tree.readTreeOfRun(parent.parent_run_id);
     if (tree === null || tree.dig_update_id !== null) return notAsked;
-    const answer = await readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)).catch(() => null);
+    const answer = await readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)).catch(() => "UNREAD" as const);
+    if (answer === "UNREAD") return Object.freeze({ side: "UNREAD", point: null, own: null });
     const own = answer?.end_game === undefined || answer.end_game_version === undefined ? null : Object.freeze({ endGame: answer.end_game, version: answer.end_game_version });
     if (own === null) return Object.freeze({ side: "GONE", point: null, own });
     const holds = await privateDigHeld(ownerRef, parent.parent_run_id);
@@ -4403,6 +4466,23 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return { ...answer, end_game: digSidesOf(endGame, null, "UNREAD") };
     }
   };
+  const linkedCards = options.linkedPublicCards ?? LINKED_PUBLIC_CARDS_OFFERED;
+  /**
+   * What a page's read says of the cards under its main question, for a page that says it reads them (`READS_CARDS_QUERY`): which are being dug
+   * now, and whether several may be linked. A page that does not say so gets the read without a member it would refuse. `standsStill`: the
+   * author's own page that holds a private dig, which is told neither: both speak of the public page as it is now.
+   */
+  const withCardsFor = async <T extends PublicDebate | OwnerPublicChanges>(request: Readonly<{ query: unknown }>, publicationRef: string, debate: PublicDebate, read: T, standsStill = false): Promise<T> => {
+    if ((request.query as Readonly<Record<string, unknown>> | null)?.[READS_CARDS_QUERY] !== "1") return withoutCards(read);
+    if (standsStill) return read;
+    const held = heldCardsOf(debate, await options.publications?.readPublicCards?.(publicationRef) ?? null);
+    return { ...read, ...(held === undefined ? {} : { held_cards: held }), ...(linkedCards ? { cards_link: true } : {}) };
+  };
+  /** One card adds one path: refused before anything is charged, while someone digs it or once its path was added; of several cards, which. */
+  const cardTakenAnswer = (state: PublicCardTaken, place?: string): Readonly<{ status: 409; body: Readonly<Record<string, unknown>> }> => {
+    const code = state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";
+    return { status: 409, body: PublicDebateRefusedSchema.parse({ error: code, message: code, ...(place === undefined ? {} : { card: place }) }) };
+  };
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   // `ownOpenPoint`: the open point of the debate's owner's own answer the dig names (`openPointAsked`), theirs alone; absent, every such place is gone.
   const publicDigRefusal = async (request: AskerOfRequest, parent: PublicDigParent,
@@ -4419,7 +4499,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       (await options.application.readRunAnswer(ownMap.parent_run_id, request.session, ownershipFor(request)))?.branches?.more.find((item) => item.more_id === place)?.question ?? null;
     let page: PublicDebate | null = null;
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
-      { tree: store.tree, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
+      { tree: store.tree, linkedCards, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
         ...(ownOpenPoint === null ? {} : { readOwnOpenPoint: async () => ownOpenPoint }),
         ...(options.publications?.isUnderReview === undefined ? {} : { isUnderReview: (ref: string) => options.publications!.isUnderReview!(ref) }) });
     switch (admission.kind) {
@@ -4436,11 +4516,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       case "TOO_DEEP": return { refused: { status: 409, body: DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }) } };
       case "NEEDS_A_PATH": return { refused: { status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH",
         message: admission.cause ?? "PUBLIC_DIG_NEEDS_A_PATH" }) } };
-      // One card adds one path: refused before anything is charged, while someone digs it or once its path was added.
-      case "CARD_TAKEN": {
-        const code = admission.state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";
-        return { refused: { status: 409, body: PublicDebateRefusedSchema.parse({ error: code, message: code }) } };
-      }
+      case "CARD_TAKEN": return { refused: cardTakenAnswer(admission.state, admission.place) };
       case "MALFORMED": return { refused: malformedDig(admission.reason) };
       default: return exhaustive(admission);
     }
@@ -4725,13 +4801,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(404).send({ error:"NOT_FOUND" });
       }
       const input=parseRequest(PrivateDebateErasureRequestSchema,request.body);
-      if (options.accountErasure===undefined) {
+      const deletion=options.debateDeletion;
+      if (deletion===undefined && options.accountErasure===undefined) {
         return reply.status(503).send({ error:"ACCOUNT_ERASURE_UNAVAILABLE" });
       }
-      const outcome=await options.accountErasure.deletePrivateDebate({
-        runId,authenticated,grantToken:input.step_up_grant,
-        source:sourceFor(request)
-      });
+      const pressed={ runId,authenticated,grantToken:input.step_up_grant,source:sourceFor(request) };
+      const outcome=deletion===undefined ? await options.accountErasure!.deletePrivateDebate(pressed) : await deletion.press(pressed);
+      // Nothing was kept and the confirmation is still good: the page sends the same press again by itself.
+      if (outcome==="NOT_KEPT") return reply.status(503).send({ error:"DELETE_NOT_KEPT" });
       if (outcome==="NOT_FOUND") return reply.status(404).send({ error:"NOT_FOUND" });
       if (outcome==="PUBLISHED") {
         return reply.status(409).send({ error:"DEBATE_MUST_BE_PRIVATE" });
@@ -4753,6 +4830,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       );
     }
   );
+  // How far that Delete is, for the page that pressed it, one that lost the answer, and every other page of the person's.
+  api.get<{ Params:{ id:string } }>("/v1/debates/:id/deletion", routePolicy("GET /v1/debates/{id}/deletion"), async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+    const authenticated = request.authenticatedSession;
+    const deletion = options.debateDeletion === undefined || !parsedRunId.success || authenticated === undefined ? null
+      : await options.debateDeletion.read({ runId: parsedRunId.data, authenticated });
+    return deletion === null ? reply.status(404).send({ error: "NOT_FOUND" }) : reply.send(deletion);
+  });
 
   api.get<{ Querystring: { limit?: string; offset?: string; languages?: string } }>(
     "/v1/public/debates",
@@ -4801,7 +4887,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const counted = await Promise.resolve().then(() => publications.readVoteCount?.(publicationRef.data) ?? null)
           .catch(() => null);
         const shown = typeof counted === "number" && Number.isSafeInteger(counted) && counted >= 0;
-        return reply.send(PublicDebateSchema.parse(shown ? { ...debate, vote_count: counted } : debate));
+        return reply.send(PublicDebateSchema.parse({ ...(await withCardsFor(request, publicationRef.data, debate, debate)), ...(shown ? { vote_count: counted } : {}) }));
       }
       // Decision 33: hidden under review. Gone for now, no-store, and nothing of it: the page says one plain line. Whether it is may not be
       // readable for the moment: then nothing is said of the debate, the same for every address that shows none.
@@ -5386,7 +5472,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // once the ask is accepted (below); it is never handed to `submit`, so never stored with the run, sealed, logged or passed to the runner.
     // The brief's signed lines are read only by the question check of a dig on a public debate, and whether the page reads a refusal named
     // text by text only by the refusal's shape: neither is handed to `submit`.
-    const { saved_question_id: savedQuestionId, dig_brief_ref: digBriefRef, reads_typed_texts: readsTypedTexts, ...ask } = parseRequest(AskRequestSchema, request.body);
+    // So is the question's or the dig box's own id, read only to give its small calls to the debate.
+    const { saved_question_id: savedQuestionId, dig_brief_ref: digBriefRef, reads_typed_texts: readsTypedTexts, before_start_id: beforeStartId, ...ask } = parseRequest(AskRequestSchema, request.body);
     if (Buffer.byteLength(ask.question_line, "utf8") > ASK_QUESTION_MAX_BYTES) {
       return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
     }
@@ -5398,7 +5485,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // V4 start step, Task 56: everything after the body's checks is the person's own question and dig step (askAsOwner, below,
     // shared with the carry-on); the route sends what it answers.
     const answered = await askAsOwner(asker, ask, { ...(savedQuestionId === undefined ? {} : { savedQuestionId }),
-      ...(digBriefRef === undefined ? {} : { digBriefRef }), ...(readsTypedTexts === true ? { readsTypedTexts: true } : {}) });
+      ...(digBriefRef === undefined ? {} : { digBriefRef }), ...(readsTypedTexts === true ? { readsTypedTexts: true } : {}),
+      ...(beforeStartId === undefined ? {} : { beforeStartId }) });
     // EU AI Act Art. 50(2): a refusal that offers the AI judge's wording instead of the person's text carries AI-written words: marked.
     if (answered.kind === "REFUSED" && (typeof answered.body.alternative === "string" || (Array.isArray(answered.body.typed_texts)
       && (answered.body.typed_texts as readonly QuestionCheckTypedText[]).some((typed) => typed.rewrite !== undefined)))) markAiGenerated(reply);
@@ -5419,6 +5507,26 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : new Map([...openQuestions, ...pageSuggestionsByIdOf(debate)]),
       changedAfterReview: debate?.changed_after_review === true };
   };
+  /** The try of the question or dig box a page named by its own random id; null for none, or where no reference is signed. */
+  const tryRefOfId = (ownerRef: string, id: string | undefined): string | null => id === undefined || options.startStepKey === undefined ? null
+    : startTryRefOfId(options.startStepKey, { ownerScope: ownerScopeOf({ kind: "server", ownerRef }), id });
+  /**
+   * The tries whose calls before Start are this Start's: the question's or the dig box's own id; the reading its check carries (the same one,
+   * unless two pages shared a reading of the same words); and for a dig whose page names no box, the combines over its parent's picks. A dig
+   * the server starts itself for the carry-on had no call before it, so it takes none a person's open box made.
+   */
+  const startTriesOf = (asker: AskAsker, ask: AskRequest, extras: Readonly<{ beforeStartId?: string; principal?: unknown }>, digParentRunId: string | null): readonly string[] => {
+    const key = options.startStepKey;
+    if (key === undefined || asker.owner === null) return [];
+    const ownerScope = ownerScopeOf({ kind: "server", ownerRef: asker.owner.ownerRef });
+    const named = tryRefOfId(asker.owner.ownerRef, extras.beforeStartId);
+    const ofCheck = ask.start_check === undefined ? null : startTryRefOfCheck(key, ownerScope, ask.start_check.ref);
+    return [
+      ...(named === null ? [] : [named]),
+      ...(ofCheck === null ? [] : [ofCheck]),
+      ...(digParentRunId === null || extras.beforeStartId !== undefined || extras.principal !== undefined ? [] : [startDigTryRefOf(key, { ownerScope, parentRunId: digParentRunId })])
+    ];
+  };
   /**
    * V4 start step, Task 56: POST /v1/asks after the body's checks, as one step the route and the carry-on share: the Free notice
    * lock, Decision 13's public branch, the dig's admission, Task 36's hand-over, the question check, `submit`, the dig's join and
@@ -5426,19 +5534,26 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    * `public_dig_not_joined` included) or REFUSED (the route's refusal; `body.error` is its code). `extras.principal` is set only by
    * the carry-on ports (a server principal's carry-on dig); `extras.savedQuestionId` only by the route.
    */
-  type AskReservation = { held: Readonly<{ ports: PrivateCopyPorts; ownerRef: string; id: string }> | null };
+  type AskReservation = { held: Readonly<{ ports: PrivateCopyPorts; ownerRef: string; id: string }> | null;
+    /** The cards of a public debate this Start holds for the run it makes, until its dig has joined with them. */
+    cards: Readonly<{ tree: PublicTreeOptions["tree"]; ownerRef: string; runId: string }> | null };
   /**
    * A dig kept private reserves its place on the person's copy before the question check; from then until its run is made, every way out of
    * Start (a refusal, a throw anywhere) gives the reservation back, awaited, so the copy's Delete never waits for a dig that was not started.
    * A give-back that fails is logged with its code (the reservation then holds the Delete back for an hour at most). Once the run is made
-   * the reservation is the join's, and is never given back.
+   * the reservation is the join's, and is never given back. The cards of a public debate are held the same way, and given back whenever the
+   * dig did not join; a give-back that fails is logged, and the hold then ends by itself within minutes.
    */
-  const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
+  const askAsOwner = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true; beforeStartId?: string;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }> = {}): Promise<AskAsOwnerOutcome> => {
-    const reservation: AskReservation = { held: null };
+    const reservation: AskReservation = { held: null, cards: null };
     try {
       return await askAsOwnerHolding(asker, ask, extras, reservation);
     } finally {
+      const cards = reservation.cards;
+      if (cards !== null) await cards.tree.releaseCards(cards.ownerRef, cards.runId).catch((error: unknown) => {
+        console.error(JSON.stringify(Object.freeze({ event: "api.public_cards.not_released", run_id: cards.runId, diagnostic: apiOperationalErrorDiagnostic(error) })));
+      });
       const unused = reservation.held;
       reservation.held = null;
       if (unused !== null) {
@@ -5456,7 +5571,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       }
     }
   };
-  const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true;
+  const askAsOwnerHolding = async (asker: AskAsker, ask: AskRequest, extras: Readonly<{ savedQuestionId?: string; digBriefRef?: string; readsTypedTexts?: true; beforeStartId?: string;
     principal?: Pick<Extract<AskPrincipal, { kind: "server" }>, "carryOn"> }>, reservation: AskReservation): Promise<AskAsOwnerOutcome> => {
     const owner = asker.owner;
     const request: AskerOfRequest = owner === null ? Object.freeze({ session: asker.session }) : Object.freeze({ session: asker.session, authenticatedSession: owner });
@@ -5491,7 +5606,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // digs, and joins the public tree on the person's own credit; a debate that is not public is the closed 404, whatever was guessed.
     // The end game, stage 2: a dig on an open point of the person's own published debate goes where that point is seen, and the server says where.
     // The ask only repeats what its page showed (`only_you`): beside anything but that one place it is no request a page sends, and a side other than
-    // the server's, or one that cannot be told now, is an old page's. Both are refused here, before anything is asked, started or charged, so a
+    // the server's is an old page's. Both are refused here, before anything is asked, started or charged, so a
     // point read as "only you" never goes public, nor the other way round. A point only they see takes the road of a dig on a private debate.
     const askedAlone = ask.parent?.only_you === true ? ask.parent : null;
     const onlyYou = askedAlone !== null;
@@ -5499,9 +5614,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       || askedAlone.places.length !== 1 || parseEndGamePlace(askedAlone.places[0]!) === null)) {
       return refusedWith({ status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" } });
     }
-    const openPoint = ask.parent === undefined || ask.public_parent !== undefined ? null : await openPointAsked(request, ask.parent);
-    if (openPoint !== null && (openPoint.side === "GONE" || onlyYou !== (openPoint.side === "ONLY_YOU"))) return refusedWith(malformedDig("OPEN_POINT_GONE"));
-    const publicParentRef = openPoint?.side === "ONLY_YOU" ? null : await publicParentOf(ask);
+    // Whether the person's own page stands still could not be read: nothing starts, so nothing goes public that the page may have called private.
+    let openPoint: OpenPointAsked | null;
+    let publicParentRef: PublicDigParent | null;
+    try {
+      openPoint = ask.parent === undefined || ask.public_parent !== undefined ? null : await openPointAsked(request, ask.parent);
+      // Whose side the point is on cannot be told now: as below, try again. Only a point that is really gone, or on another side, is an old page's.
+      if (openPoint?.side === "UNREAD") return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+      if (openPoint !== null && (openPoint.side === "GONE" || onlyYou !== (openPoint.side === "ONLY_YOU"))) return refusedWith(malformedDig("OPEN_POINT_GONE"));
+      publicParentRef = openPoint?.side === "ONLY_YOU" ? null : await publicParentOf(ask, owner?.ownerRef);
+    } catch (error) {
+      if (ask.parent === undefined) throw error;
+      return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+    }
+    // The page said this dig stays private, and the server finds no private dig (it failed meanwhile): nothing starts, and never on the public page.
+    if (ask.parent?.stays_private === true && publicParentRef !== null) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_PLACE_INVALID"));
     // A dig kept on the person's private copy of the public debate (./private-copy.ts): asked so on a public page's place (`keep_private`),
     // or dug under a place one of their own private digs found, which is always private whatever the page sends (the server's own rows say
     // the parent is a dig on their copy). Each refusal comes before anything is charged, and none makes the dig public instead.
@@ -5564,6 +5691,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return refusedWith(tooDeep ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : refused.refused);
       }
       publicAdmission = refused.admission;
+      // A private copy keeps, and reads again, one card of a dig: several linked are not kept on one.
+      if (keepPrivate && publicAdmission.card?.linked !== undefined) {
+        return refusedWith({ status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) });
+      }
       pageAtAdmission = mark === null || refused.page === null ? null : Object.freeze({ page: refused.page, mark });
       if (keepPrivate && owner !== null) {
         // A place a public dig found is named by the page's public reference of that dig, as the page and the admission name it; the copy's
@@ -5674,13 +5805,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // answered here, before the question check and before anything is charged or sealed: 400 INVALID or TOO_MANY, 409 STALE or NARROWED.
     // Task 36b (spec: "Digs work the same way"): the dig the hand-over reads, own or public, by one rule: its parent's run and its picks.
     // A public dig's parent is the run behind the page (admitPublicDig's, never one the page sends), and its picks are never passed off as
-    // an AI's here: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`. (The picks the
-    // dig keeps for its check after the dig carry the decision below, typedTextsOfPublicDig's.)
+    // an AI's here: nothing of a stranger's debate is read to compare them with, so each is `digPickAuthorOf(pick, null)`, and the check before
+    // Start reads them so. (Who wrote them is said once that check has passed, from the decision below, `publicDigStartDecision`'s, which the
+    // picks kept for the check after the dig carry too.)
     // A dig under a place of the person's own private dig reads that dig's own suggestions, as a dig of their own debate does.
     const ownParentOfStart = digParent ?? (heldParent !== null ? ask.parent : undefined);
     const digOfStart = ownParentOfStart !== undefined ? { parentRunId: ownParentOfStart.parent_run_id, picks: ownParentOfStart.picks ?? [], places: ownParentOfStart.places, own: true }
       : publicAdmission === null ? null : { parentRunId: publicAdmission.parentRunId, picks: publicAdmission.picks, places: publicAdmission.places, own: false };
     let start: StartHandOverAtAsk | null = null;
+    let startFrom: Parameters<typeof startHandOverOf>[0] | null = null;
     if (owner !== null && (ask.start_check !== undefined || ask.start_paths !== undefined || (digOfStart?.picks.length ?? 0) > 0)) {
       const view = await viewOnce();
       // Where the switch is off nothing runs, so no plan is read for a binding (null: a menu is STALE, the rest is today's ask).
@@ -5693,7 +5826,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         pickAuthors: Object.freeze(await Promise.all(digOfStart.picks.map(async (pick) => digPickAuthorOf(pick,
           pick.suggestion_id === null || !digOfStart.own ? null : await digSuggestionText(owner.ownerRef, digOfStart.parentRunId, pick.suggestion_id))))) });
       try {
-        start = startHandOverOf({ key: options.startStepKey, ownerRef: owner.ownerRef, ask, binding, view, dig, now: new Date() });
+        startFrom = { key: options.startStepKey, ownerRef: owner.ownerRef, ask, binding, view, dig, now: new Date() };
+        start = startHandOverOf(startFrom);
       } catch (error) {
         if (error instanceof TypedDomainError && START_PATHS_REFUSAL_STATUS.has(error.code)) {
           return refusedWith({ status: askRefusalStatus(error.code), body: { error: error.code, message: error.code } });
@@ -5727,18 +5861,26 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // carry-on, an ask with lines or with either of the start step's members (even a check that did not verify, which leaves `start`
     // null: the person came by step 2), never. Anything that fails (an empty pool, the person's limit, the call's deadline, a reply with
     // no assumed answer) leaves the ask exactly as sent.
+    // Its cost names the question's own try, or one made here for a page that named none, and Start gives it to the debate with the others.
+    let askedHere: string | null = null;
+    const triesOfStart = startTriesOf(asker, ask, extras, digOfStart !== null && digOfStart.picks.length > 0 ? digOfStart.parentRunId : null);
+    /** The person's month as it is now, read once: a pool that cannot be read is treated as empty. */
+    let poolRead: Promise<Readonly<{ empty: boolean; funding: FundingBasis | null }>> | undefined;
+    const poolOnce = (ownerRef: string): Promise<Readonly<{ empty: boolean; funding: FundingBasis | null }>> =>
+      poolRead ??= options.askRoom?.readPersonPool === undefined ? Promise.resolve({ empty: false, funding: null })
+        : options.askRoom.readPersonPool(ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (owner !== null && newQuestion && ask.start_check === undefined && ask.start_paths === undefined && ask.purpose_lines === undefined
       && extras.principal?.carryOn === undefined && options.askClarify !== undefined) {
       const reader = options.askClarify;
       const assumed = await (async () => {
-        const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
-          : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
+        const pool = await poolOnce(owner.ownerRef);
         if (pool.empty) return null;
         // Task 10 follow-up: a page that goes away never cuts this wait short, since the Start goes on without it: the debate takes the
-        // answers it is charged for. The read's own deadline (8 s, retries included) bounds the call, and aborts the vendor call when it
-        // passes (the Start then goes on with the ask as sent); the person's pool, read just above, has no timer of its own.
-        const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
-          signal: new AbortController().signal, port: reader });
+        // answers it is charged for. The Start waits as long as the askClarifyPolicy setting says (15 s), retries included; then the debate starts as
+        // sent, and the call it began ends and is the site's. The person's pool, read just above, has no timer of its own.
+        askedHere = tryRefOfId(owner.ownerRef, extras.beforeStartId) ?? newStartTryRef();
+        const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line, madeFor: { tryRef: askedHere },
+          signal: new AbortController().signal, port: reader, withOutcome: await outcomeQuestionAsked() });
         if (answer === null || answer.source !== "AI") return null;
         const lines = PurposeLinesSchema.safeParse({ answers: assumedPurposeAnswersOf(answer), ...(answer.harm === true ? { harm: true } : {}) });
         return lines.success ? lines.data : null;
@@ -5766,6 +5908,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         ? { pageSuggestions: debate.suggestions, openQuestions: debate.openQuestions }
         : { ownSuggestionText: (suggestionId) =>
           ownSuggestionAsServed(suggestionId, debate, () => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId)) });
+      const cards = publicAdmission.card === undefined ? [] : cardsOfDig(publicAdmission.card);
       const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);
       const chosen = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
       // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,
@@ -5803,7 +5946,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // Only the texts a person reads on the page prove anything: never its ids, dates, numbers or links. The dug card and the picks taken as
       // stored are the page's own words whatever their shape (a one-word suggestion is still one).
       const proven = eitherProven(provenTextsOf(debate.texts, true),
-        provenTextsOf([...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]), ...publicAdmission.picks.filter(asStored).map((pick) => pick.text)]));
+        provenTextsOf([...cards.map((card) => card.text), ...publicAdmission.picks.filter(asStored).map((pick) => pick.text)]));
       // A line that is a typed pick or path, whole, is that text's own judging; never a line of one on its own (the words sent decide nothing).
       const typedWords = provenTextsOf([...publicAdmission.picks.filter((pick, at) => !asStored(pick, at)).map((pick) => pick.text),
         ...(paths ?? []).flatMap((path) => path.ownWords)].map((text) => text.replace(/\s+/gu, " ").trim()));
@@ -5814,7 +5957,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         storedSuggestions,
         paths,
         question: question.typed,
-        context: [...(publicAdmission.card === undefined ? [] : [publicAdmission.card.text]), ...debate.question, ...question.known]
+        context: [...cards.map((card) => card.text), ...debate.question, ...question.known]
       });
       // Start's decision for the one check after the dig, kept with it at the join: made apart from what the check before Start reads, and
       // stricter. The question counts as not typed only when it is exactly the one the server builds itself from a brief written from the
@@ -5823,7 +5966,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         picks: publicAdmission.picks, pageSuggestions: debate.suggestionsById,
         questionIsServers: isServersDigQuestion({ questionLine: ask.question_line, pageQuestion: debate.question[0] ?? "", slots, hashOf: briefLineHash }),
         purposeLinesSent: ask.purpose_lines !== undefined, startCheckSent: ask.start_check !== undefined, startPathsSent: ask.start_paths !== undefined,
-        startPathsOfBrief, paths, cardPlace: publicAdmission.card?.place ?? null,
+        startPathsOfBrief, paths, cardPlace: publicAdmission.card?.place ?? null, cardsLinked: cards.length > 1,
         members: { decisionScope: ask.decision_scope, tierProvenanceRef: ask.tier_provenance_ref, steeringPresets: ask.steering_presets,
           steeringAnnotations: ask.steering_annotations },
         judgeTyped: judged.forJudge.typed.length
@@ -5837,9 +5980,22 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : start === null ? wholeText
       : startQuestionCheckText({ questionLine: ask.question_line, purposeLines: ask.purpose_lines, ownWords: start.verified?.ownWords ?? [],
         startCheckVerified: nextJudgedEnough, questionEdited: start.questionEdited });
+    // Start's own two checks, of what it sends for the first time and of the language when Next did not decide it, count on the person's quota
+    // like Next's (./check-charge.ts), for the question's try, which Start then gives to the debate. With no room left in the month, or nobody
+    // signed in, they are the site's. They are held until the Start has ended: one the site itself did not start used nothing.
+    const decidesLanguage = start === null || start.lock === null;
+    const checkCharges = options.checkCharges;
+    const startBill: ReturnType<typeof heldBill> | undefined = owner === null || checkCharges === undefined || (checkedText === null && !decidesLanguage) ? undefined : await (async () => {
+      const pool = await poolOnce(owner.ownerRef);
+      if (pool.empty) return undefined;
+      askedHere ??= triesOfStart[0] ?? newStartTryRef();
+      return heldBill(checkCharges.billFor({ ownerRef: owner.ownerRef, funding: pool.funding, tryRef: askedHere }));
+    })();
+    const bill = startBill?.bill;
+    const judgedAs: QuestionCheckAsk = { ...(textGoesPublic || judgedTyped !== null ? { textGoesPublic: true } : {}),
+      ...(judgedTyped === null ? {} : { typed: judgedTyped.forJudge }), ...(bill === undefined ? {} : { bill }) };
     const outcome = checkedText === null ? null
-      : judgedTyped !== null ? await options.questionCheck.check(checkedText, { textGoesPublic: true, typed: judgedTyped.forJudge })
-      : textGoesPublic ? await options.questionCheck.check(checkedText, { textGoesPublic: true }) : await options.questionCheck.check(checkedText);
+      : Object.keys(judgedAs).length === 0 ? await options.questionCheck.check(checkedText) : await options.questionCheck.check(checkedText, judgedAs);
     // Each typed text the details were found in, by every place the person typed it, with its rewrite. A rewrite of the question goes
     // only where its first part is the person's: else there is no box it could go back in.
     const typedTexts: QuestionCheckTypedText[] = outcome?.outcome !== "REFUSE" || judgedTyped === null ? []
@@ -5855,6 +6011,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : oneViewRewrite !== undefined ? { ...withoutAlternative(outcome), alternative: oneViewRewrite } : withoutAlternative(outcome);
     const answer = fitted === null ? null : answerForOutcome(fitted, asker.edgeCountry, extras.readsTypedTexts === true ? typedTexts : []);
     if (answer !== null) return refusedWith(answer);
+    // The check has passed. On somebody else's public page, a pick Start found to be a suggestion that page offers now, by its id and word for
+    // word, is the AIs' and is handed on as theirs, as on the person's own debate; any other stays the person's. The same paths are read once
+    // more with those authors, so a path joined from such picks says the same.
+    if (start !== null && startFrom !== null && startFrom.dig !== null && digOfStart?.own === false && typed !== null) {
+      const { picks } = typed.decision;
+      const { dig } = startFrom;
+      start = startHandOverOf({ ...startFrom, dig: Object.freeze({ ...dig, pickAuthors: Object.freeze(dig.pickAuthors.map((author, at) =>
+        (picks[at]?.asOffered === true ? "AI_SUGGESTION" as const : author))) }) });
+    }
     // V4 start step, Task 36: `submit` gets the hand-over as its fourth argument, and three arguments without one; the ask keeps its
     // whole `question_line`, as the person sent it. Task 56: the carry-on's dig adds its `carryOn` to the server principal.
     const handOver: readonly [] | readonly [AskStartHandOver] = start === null ? []
@@ -5862,45 +6027,63 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const principal: AskPrincipal = owner === null
       ? Object.freeze({ kind: "legacy" as const, legacyAskerId: request.session.asker_id })
       : Object.freeze({ kind: "server" as const, userId: owner.userId, ownerRef: owner.ownerRef, ...extras.principal });
-    // A dig's level, and a reserved dig's run id, come fifth, after the hand-over (undefined in its place when there is none); an ask that is
-    // no dig is submitted as before.
-    const admittedTail = digLevel === undefined && heldRunId === undefined && !digRootResult ? undefined
-      : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }),
-        ...(digRootResult ? { rootResult: true as const, ...(digPage === undefined ? {} : { onPage: true as const }), ...(digOpenPoint === undefined ? {} : { openPoint: digOpenPoint }) } : {}) });
+    // A dig on cards of a public debate takes them all now, right before its run is made and charged: of two people who press in the same
+    // instant one has the cards, and the other is told, and pays nothing.
+    if (publicAdmission?.card !== undefined && held === null && owner !== null && options.publicTree !== undefined) {
+      const { tree } = options.publicTree;
+      const cards = cardsOfDig(publicAdmission.card);
+      const runId = randomUUID();
+      const taken = await tree.holdCards({ ownerRef: owner.ownerRef, publicationRef: publicAdmission.publicationRef, runId, positionRefs: cardRefsOfDig(publicAdmission.card) });
+      if (taken.outcome === "CARD_TAKEN") return refusedWith(cardTakenAnswer(taken.state, cards.length === 1 ? undefined : publicAddedPathPlaceOf(taken.cardRef) ?? undefined));
+      if (taken.outcome === "NOT_PUBLIC") return refusedWith({ status: 404, body: PublicDigNotFoundSchema.parse({ error: "RUN_NOT_FOUND", message: "PUBLIC_DIG_NOT_PUBLIC" }) });
+      reservation.cards = Object.freeze({ tree, ownerRef: owner.ownerRef, runId });
+    }
+    // A dig's level, and the run id its place on a private copy or its cards were held under, come fifth, after the hand-over (undefined in its
+    // place when there is none); an ask that is no dig is submitted as before.
+    const chosenRunId = heldRunId ?? reservation.cards?.runId;
+    const languageBill = decidesLanguage ? bill : undefined;
+    const admittedTail = digLevel === undefined && chosenRunId === undefined && !digRootResult && languageBill === undefined ? undefined
+      : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(chosenRunId === undefined ? {} : { runId: chosenRunId }),
+        ...(digRootResult ? { rootResult: true as const, ...(digPage === undefined ? {} : { onPage: true as const }), ...(digOpenPoint === undefined ? {} : { openPoint: digOpenPoint }) } : {}),
+        ...(languageBill === undefined ? {} : { languageBill }) });
     const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
-      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true; openPoint?: DugOpenPoint }>];
-    const submitted = await options.application.submit(ask, request.session, principal, ...tail);
+      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true; openPoint?: DugOpenPoint; languageBill?: CheckBill }>];
+    const startTries = [...triesOfStart, ...(askedHere === null || triesOfStart.includes(askedHere) ? [] : [askedHere])];
+    let submitted: Awaited<ReturnType<typeof options.application.submit>>;
+    try {
+      submitted = await options.application.submit(ask, request.session, principal, ...tail);
+    } catch (error) {
+      // The run was made and its setup failed: the calls before Start were for that debate, so they are given to it, and come back.
+      const failedRun = runOfFailedStart(error);
+      // An offer of another wording is the language check's own answer, which the person goes on from: it counts, as at Next.
+      await startBill?.end(failedRun !== null || error instanceof QuestionLanguageChoiceNeeded);
+      if (failedRun !== null && owner !== null) await options.beforeStart?.started({ ownerRef: owner.ownerRef, tryRefs: startTries, runId: failedRun });
+      throw error;
+    }
     // The run is made: the reservation is now the join's (below), never given back. A join that does not happen here (it fails, or the API
     // stops first) is finished by the runner's sweep, which finds the run by the reservation.
     const reservationId = reservation.held?.id ?? null;
     reservation.held = null;
+    await startBill?.end(true);
     const accepted = AskAcceptedSchema.parse(submitted);
-    // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A and its follow-up: a failed question gives back its path-list charge): the
-    // debate takes the charges before Start of each try this Start names (the reading's random id its check carries, Task 57d; a combine
-    // over a dig's picks, from its parent), once, so 0165 gives them back if it fails. A link that fails never changes the 202 (the
-    // charges stay counted), and its one line names the debate and no word.
-    if (start !== null && owner !== null && options.startStepKey !== undefined && options.application.linkPreStartTry !== undefined) {
-      const ownerScope = ownerScopeOf({ kind: "server", ownerRef: owner.ownerRef });
-      const tries = [ask.start_check === undefined ? null : startTryRefOfCheck(options.startStepKey, ownerScope, ask.start_check.ref),
-        digOfStart === null ? null : startDigTryRefOf(options.startStepKey, { ownerScope, parentRunId: digOfStart.parentRunId })];
-      for (const tryRef of tries) {
-        if (tryRef === null) continue;
-        try {
-          await options.application.linkPreStartTry(owner.ownerRef, tryRef, accepted.run_ref);
-        } catch {
-          console.error(JSON.stringify(Object.freeze({ event: "api.start_step.try_link_failed", run_id: accepted.run_ref })));
-        }
-      }
-    }
+    // The debate takes the calls before Start of each try this Start names, so they come back if the site stops it. A giving that fails
+    // never changes the 202 (the calls stay counted).
+    if (owner !== null) await options.beforeStart?.started({ ownerRef: owner.ownerRef, tryRefs: startTries, runId: accepted.run_ref });
     // V4 start step
     // Task 39e (saved questions spec 2026-11-04 §3.7; owner answer S4 A): the debate is accepted and now holds the question, so the
-    // question not started yet it came from goes, exactly as Delete removes it (the caller's own only, its key destroyed first). A
-    // refusal above removed nothing; a failure here never changes the 202, and its line names no word (the page deletes it too).
+    // question not started yet it came from goes from the list. 0294: it stays kept, away from the list, until an AI was asked for the
+    // debate, one that started at once too: a debate that waits, or goes back in line, can be taken back by its person, and then the question is
+    // theirs again. The waker's pass then removes it as Delete does (the caller's own only, its key destroyed first). A refusal above put
+    // nothing away; a failure here never changes the 202, and its line names no word: the question stays in the list, seen twice, never lost.
     if (savedQuestionId !== undefined && owner !== null && options.savedQuestions !== undefined) {
+      const caller = Object.freeze({ ownerRef: owner.ownerRef, userId: owner.userId });
+      const holds = options.savedQuestions.hold !== undefined;
       try {
-        await options.savedQuestions.remove(Object.freeze({ ownerRef: owner.ownerRef, userId: owner.userId }), savedQuestionId);
+        if (holds) await options.savedQuestions.hold!(caller, savedQuestionId, accepted.run_ref);
+        else await options.savedQuestions.remove(caller, savedQuestionId);
       } catch {
-        console.error(JSON.stringify(Object.freeze({ event: "api.saved_question.remove_failed", saved_question_id: savedQuestionId })));
+        console.error(JSON.stringify(Object.freeze({ event: holds ? "api.saved_question.hold_failed" : "api.saved_question.remove_failed",
+          saved_question_id: savedQuestionId })));
       }
     }
     // Security review F2 (0171): a dig is never published, and is known as one by its own row (identity.dig_run), which the submit's run creation
@@ -5948,6 +6131,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // A join admitted a moment ago is refused now only by a race (the page or its root made private meanwhile, a climb past level 10) or a store that failed in between, and that
       // can only be said plainly: the debate runs as the person's own, a dig all the same by its row above, and the page is left alone.
       if (joined !== "JOINED" && joined !== "ALREADY") return Object.freeze({ kind: "ACCEPTED", status: 202, body: { ...accepted, public_dig_not_joined: true } });
+      reservation.cards = null;
     }
     // Decision 13: the page showed the Free notice, on the Free plan: this debate goes public when finished, after the AI check. A dig is a contribution instead; a paid plan's flag means nothing.
     // V4 start step, Task 36: the plan the lock decided, when it did (no second call).
@@ -5984,6 +6168,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // their own words, so it is read for crisis words too); the reading frames them only once version 2 of the call is sealed.
     const earlier = body.data.earlier ?? null;
     const none = { source: "NONE" as const };
+    // Whether the page is still there when the reply comes, and, when it is not, whether the question the account keeps took it: that decides
+    // who pays (ask-clarify.ts, Money).
+    const gone = startClientGoneOf(reply);
+    let keptHere = false;
+    const keep = (clarify: AskClarifyResponse) => {
+      keptHere = true;
+      return startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify });
+    };
+    const listener: AskClarifyListener = { listening: () => !gone.aborted, keep: async (clarify) => await keep(clarify) === "KEPT" };
     // The question and the answers are screened together under the same caps as the ask's (crisisCheckTexts): a text or a
     // request past its cap is answered as a crisis would be, with no questions.
     const mayAsk = options.askClarify !== undefined
@@ -5995,16 +6188,26 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!mayAsk) return reply.send(none);
     // A pool that cannot be read is treated as empty: nothing is spent that cannot be counted, and the person carries on.
     // A page that came back only hears what is still being written or was just written: it spends nothing, so no pool is read for it.
-    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question, body.data.with_outcome === true) ?? none));
+    // A page that shows the outcome question asks for it; an older page never does. It is asked only under settings that write what it offers
+    // (outcomeQuestionAsked); under any other the page shows the other questions alone.
+    const withOutcome = body.data.with_outcome === true && await outcomeQuestionAsked();
+    // The call may outlive this process's stop, so while it drains the listening ends with 503 (nobody had the reply here), and the page
+    // listens again at the next process.
+    let letGo = false;
+    const heard = body.data.join_only !== true ? none : await startAnswerOrDraining(Promise.resolve(options.askClarify!.joined?.(asker.ownerRef, question,
+      withOutcome, { ...listener, listening: () => !letGo && !gone.aborted })), () => options.readiness?.draining() ?? false);
+    if (heard === "DRAINING") {
+      letGo = true;
+      return reply.status(503).header("cache-control", "no-store").send({ error: "DRAINING", message: "DRAINING" });
+    }
+    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(heard ?? none));
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    // Intent first (plan 2026-12-21, Task 3): a page that shows the outcome question asks for it; an older page never does, and its read is today's.
-    const reader = options.askClarify!;
-    const answer = AskClarifyResponseSchema.parse(body.data.with_outcome === true ? await reader.read(asker.ownerRef, question, pool.funding, earlier, true)
-      : await reader.read(asker.ownerRef, question, pool.funding, earlier));
-    // An answer given is kept with the question at once, whether or not the page is still there to save it.
-    if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });
+    const madeFor = { tryRef: tryRefOfId(asker.ownerRef, body.data.before_start_id) };
+    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, madeFor, earlier, withOutcome, listener));
+    // An answer given is kept with the question at once, whether or not the page is still there to save it (gone, it was offered there already).
+    if (answer.source === "AI" && !keptHere) void keep(answer);
     return reply.send(answer);
   });
 
@@ -6138,6 +6341,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
    *  - the dig's own admission, exactly as POST /v1/asks would answer this dig (a debate not the person's or not public: 404; too deep: 409;
    *    a card on a public page someone is digging or has dug: 409 PUBLIC_DIG_CARD_DIGGING or PUBLIC_DIG_CARD_DUG; a dig on the private copy:
    *    Start's refusals of a dig kept private, `copyBriefOf`): no brief for a dig that would be refused;
+   *  - a dig that joins a public page, the author's own too, is prepared from what that page shows and from nothing private; a page that cannot
+   *    be read answers NONE;
    *  - then the clarifying call's own rules, each answered NONE: never on crisis words in the person's own words that would reach the AI (the
    *    main question, a path they wrote), never before the sensitive-data consent, never off the preview's team, never from a blocked country,
    *    never on an empty pool; and NONE for a point the debate does not show. NONE is never a refusal: the page offers the point's own words
@@ -6148,6 +6353,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   api.post("/v1/asks/dig-brief", routePolicy("POST /v1/asks/dig-brief"), async (request, reply) => {
     const asker = request.authenticatedSession;
     if (asker === undefined) return reply.status(401).send({ error: "SESSION_REQUIRED" });
+    // Whether the dig's window is still open when the brief comes: that decides who pays (dig-brief.ts, Money).
+    const briefPageGone = startClientGoneOf(reply);
     if (options.admission?.configured("startStepCalls") === true && !admitOrRefuse(reply, "startStepCalls", "POST /v1/asks/dig-brief", asker.ownerRef)) {
       return reply;
     }
@@ -6177,7 +6384,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A dig on the person's private copy: named so by the page, or (as Start decides it) a dig of their own dig of a copy.
     let copyTarget: Readonly<{ publicationRef: string; digRef: string | null; ownRunId: string | null }> | null = "keep_private" in asked
       ? Object.freeze({ publicationRef: asked.public_ref, digRef: asked.dig_ref ?? null, ownRunId: null }) : null;
-    const tree = "parent_run_id" in asked && options.publicTree !== undefined ? await options.publicTree.tree.readTreeOfRun(asked.parent_run_id) : null;
+    // An open point of their published debate takes the side Start gives it; one only they see is briefed as a dig on a private debate.
+    const ownParent: AskParent | null = "parent_run_id" in asked ? Object.freeze({ parent_run_id: asked.parent_run_id, places: [place], mode: "quick" as const }) : null;
+    const openPoint = ownParent === null ? null : await openPointAsked(request, ownParent);
+    // Its side cannot be told now: a fault of ours, as an own page that cannot be read is below, never a point that is out of date.
+    if (openPoint?.side === "UNREAD") throw new Error("DIG_OPEN_POINT_SIDE_UNREAD");
+    if (openPoint?.side === "GONE") {
+      const gone = malformedDig("OPEN_POINT_GONE");
+      return reply.status(gone.status).send(gone.body);
+    }
+    // As Start: the dig joins no public page from an own page that holds a private dig, so it is then prepared from the person's own answer.
+    const tree = "parent_run_id" in asked ? await publicTreeOfOwnMap(asker.ownerRef, asked.parent_run_id) : null;
     if ("parent_run_id" in asked && tree === null && copyOffered !== null) {
       // As Start: a parent the public tree does not hold may be a dig on the person's copy, which digs as a dig of the copy. Unsure: nothing.
       let found: Awaited<ReturnType<typeof privateCopyParentOf>>;
@@ -6198,36 +6415,41 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       copyScope = copied.scope;
       fromPublicPage = false;
     } else if ("parent_run_id" in asked) {
-      const parent: AskParent = Object.freeze({ parent_run_id: asked.parent_run_id, places: [place], mode: "quick" });
-      // An open point of their published debate takes the side Start gives it; one only they see is briefed as a dig on a private debate.
-      const openPoint = await openPointAsked(request, parent);
-      if (openPoint.side === "GONE") {
-        const gone = malformedDig("OPEN_POINT_GONE");
-        return reply.status(gone.status).send(gone.body);
-      }
-      const publicSide = openPoint.side === "ONLY_YOU" ? null : tree;
+      const parent = ownParent!;
+      const publicSide = openPoint?.side === "ONLY_YOU" ? null : tree;
       // The person's own debate goes public-side once it is public (publicParentOf): its cards keep the one-dig-per-card rule.
       const refused = publicSide !== null
         ? await publicDigRefusal(request, { public_ref: publicSide.publication_ref, ...(publicSide.dig_update_id === null ? {} : { dig_ref: publicSide.dig_update_id }),
-          places: [place], mode: "quick" }, { ...settings, parent }, openPoint.point)
+          places: [place], mode: "quick" }, { ...settings, parent }, openPoint?.point)
         : await digRefusal(request, parent, settings);
       if ("refused" in refused) return reply.status(refused.refused.status).send(refused.refused.body);
       digsRunId = "admission" in refused ? refused.admission.parentRunId : asked.parent_run_id;
       publicationRef = "admission" in refused ? refused.admission.publicationRef : null;
       const ownership = ownershipFor(request);
-      const answer = await readOwnerRunAnswer(options, asked.parent_run_id, request.session, ownership);
-      if (answer === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
-      // A dig that goes public is briefed from the public page alone (Ruling 156): the owner's own answer can hold what a private dig of theirs found.
-      // Only a path left out before Start, which the page does not hold, is read from the owner's list.
-      const page = "admission" in refused && !place.startsWith("more-") ? refused.page : null;
-      const story = page !== null || options.stories === undefined ? null
-        : await options.stories.readStory({ answerId: answer.answer_id, answerVersion: answer.answer_version, ownership }).catch(() => null);
-      // A point is read as the debate's own trust rule reads it: one company's debate never calls a point "Sure" (`trustOfPoint`).
-      source = page !== null ? briefSourceOfPublic(page, publicSide?.dig_update_id ?? null, new Date(), openPoint.own)
-        : await ownBriefSourceOf(options.application, asked.parent_run_id, answer, story?.body ?? null);
-      // The debate's language, as the dig's combined question reads it; a run read that fails leaves it to the question's own words.
-      const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => null);
-      language = run?.argument_language?.name ?? null;
+      if (publicSide !== null) {
+        // The dig joins the public page, so the AI reads what the page shows and never the person's own answer: that may hold what a private
+        // dig found, or words the team took out. A page that cannot be read gives no preparation, and the own answer never stands in for it.
+        const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => undefined);
+        if (run === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+        const debate = await options.publicTree!.readPublicDebate(publicSide.publication_ref).catch(() => null);
+        if (debate === null) return reply.send(none);
+        // A path left out before Start is on the author's own map only (`publicDigRefusal`): its question alone is read from their answer.
+        const left = !place.startsWith("more-") ? undefined
+          : (await readOwnerRunAnswer(options, asked.parent_run_id, request.session, ownership).catch(() => null))?.branches?.more.find((item) => item.more_id === place);
+        source = briefSourceOfOwnersPublicDig(debate, publicSide.dig_update_id,
+          left === undefined ? null : { id: left.more_id, question: left.question }, new Date(), openPoint?.own);
+        language = languageNameOf(debate.language) ?? run?.argument_language?.name ?? null;
+      } else {
+        const answer = await readOwnerRunAnswer(options, asked.parent_run_id, request.session, ownership);
+        if (answer === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+        const story = options.stories === undefined ? null
+          : await options.stories.readStory({ answerId: answer.answer_id, answerVersion: answer.answer_version, ownership }).catch(() => null);
+        // A point is read as the debate's own trust rule reads it: one company's debate never calls a point "Sure" (`trustOfPoint`).
+        source = await ownBriefSourceOf(options.application, asked.parent_run_id, answer, story?.body ?? null);
+        // The debate's language, as the dig's combined question reads it; a run read that fails leaves it to the question's own words.
+        const run = await readOwnerRun(options, asked.parent_run_id, request.session, ownership).catch(() => null);
+        language = run?.argument_language?.name ?? null;
+      }
     } else {
       const publicParent: PublicDigParent = Object.freeze({ public_ref: asked.public_ref, ...(asked.dig_ref === undefined ? {} : { dig_ref: asked.dig_ref }),
         places: [place], mode: "quick" });
@@ -6261,7 +6483,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
-    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding);
+    const read = await options.digBrief!.read(asker.ownerRef, material, pool.funding, { tryRef: tryRefOfId(asker.ownerRef, asked.before_start_id) },
+      { listening: () => !briefPageGone.aborted });
     // A brief written from the person's private copy is signed for that copy (its id, version, moment and text revision) and its page: it
     // never verifies for a public dig, nor after a review changed what the copy shows, and a brief of the page itself never for a dig on it.
     const copyOf = copyScope === null || publicationRef === null ? {} : { copy: copyScope };
@@ -6731,6 +6954,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const lineUp = previewLineUpOfConfig(view.previewProviderTestConfig);
         return { preview_rosters: { free: [...lineUp.free_model_ids], premium: [...lineUp.premium_model_ids] } };
       })(),
+      // Stage 1 repairs (2026-12-24): after how long the person may go on without the clarifying questions, when the server's setting is another
+      // than the page's own 15 s; with that one the member is never written: today's body, byte for byte.
+      ...(options.askClarify?.goOnMs === undefined || options.askClarify.goOnMs === ASK_CLARIFY_START_WAIT_MS ? {}
+        : { clarify_go_on_ms: options.askClarify.goOnMs }),
       // V4 start step, Task 38 (spec 2026-11-03 §2.6): whether the lists run before Start (the preview route only), How
       // wide's widths, and the share of today for each path count when the room gave it (none: no money-rule window, an
       // internal grant, no room). Without widths the member is never written: today's body, byte for byte.
@@ -6919,12 +7146,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // Migration 0237: on the owner's finished debates, a Publish that waits for its checks, or one that ended without publishing and that
     // the owner has not seen on the debate's page yet. A read that fails leaves the rows without the mark.
     const authenticatedOwner = request.authenticatedSession;
-    const waitMarks: ReadonlyMap<string, "WAITING" | "NOT_PUBLISHED"> = options.publishWaits === undefined || authenticatedOwner === undefined
-      || items.length === 0 ? new Map()
-      : await options.publishWaits.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
-        .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
+    const marksOf = async (from: Pick<PublishWaits, "readOwnList"> | undefined): Promise<ReadonlyMap<string, "WAITING" | "NOT_PUBLISHED">> =>
+      from === undefined || authenticatedOwner === undefined || items.length === 0 ? new Map()
+        : from.readOwnList({ runIds: items.map((row) => row.run_ref), authenticated: authenticatedOwner })
+          .catch(() => new Map<string, "WAITING" | "NOT_PUBLISHED">());
+    const [waitMarks, requestMarks] = await Promise.all([marksOf(options.publishWaits), marksOf(options.publishRequests)]);
     const waitPart = (runRef: string) => {
-      const mark = waitMarks.get(runRef.toLowerCase());
+      const marks = [requestMarks.get(runRef.toLowerCase()), waitMarks.get(runRef.toLowerCase())];
+      // One that is still open is what happens now, whatever the other kind ended as.
+      const mark = marks.includes("WAITING") ? "WAITING" : marks[0] ?? marks[1];
       return mark === undefined ? {} : { publish_wait: mark };
     };
     // Migration 0265: a run that is a dig of the person's private copy names the public debate it belongs to, so the list never draws it as
@@ -6938,9 +7168,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A dig of the copy that a review hid is left out of the list while it is hidden, as every read of its run answers not found.
     const hiddenDigs = await hiddenCopyDigsOf(options.privateCopy, runRefs, copyDigsRead);
     const listed = (row: Readonly<{ run_ref: string }>) => !hiddenDigs.has(row.run_ref.toLowerCase());
+    // 0293: a debate or a dig its person took back before it started is no debate of theirs: its question is back among the ones not started.
+    // Like a hidden dig it still counts in the page's total, so a reader that pages through the list misses nothing.
+    const takenBack = (row: Readonly<{ terminal_reason?: string | null }>) => row.terminal_reason === RUN_CANCELLED_BY_PERSON;
     return reply.send(AnswerIndexSchema.parse({ ...index,
       items: items.filter(listed).map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true), ...waitPart(row.run_ref), ...copyPart(row.run_ref) })),
-      open_runs: index.open_runs.filter(listed).map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false), ...copyPart(row.run_ref) })) }));
+      open_runs: index.open_runs.filter((row) => listed(row) && !takenBack(row)).map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false), ...copyPart(row.run_ref) })) }));
   });
 
   api.get<{ Params: { id: string }; Querystring: { version?: string } }>("/v1/answers/:id", routePolicy("GET /v1/answers/{id}"), async (request, reply) => {
@@ -7199,18 +7432,21 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       streamSlot.release();
     }
   });
-  api.get<{ Params: { id: string } }>("/v1/runs/:id", routePolicy("GET /v1/runs/{id}"), async (request, reply) => {
+  api.get<{ Params: { id: string }; Querystring: Record<string, unknown> }>("/v1/runs/:id", routePolicy("GET /v1/runs/{id}"), async (request, reply) => {
     const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
     if (!parsedRunId.success) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     const runId = await resolvedRunId(options, parsedRunId.data);
     // Side-by-side C14: after C9's resolution, so the key read is the newest run's.
-    const run = await withNewerReleaseFallback(
+    const read = await withNewerReleaseFallback(
       () => readOwnerRun(options, runId, request.session, ownershipFor(request)),
       () => options.application.readRunReleaseKey?.(runId) ?? Promise.resolve(null),
       options.releaseKey,
       { route: "GET /v1/runs/{id}", id: runId }
     );
-    if (run === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    if (read === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // Only a page that says it reads `waits_for_ais` gets it: one from before that member could not read the answer at all.
+    const { waits_for_ais: waitsForAis, ...withoutAisWait } = read;
+    const run: RunProjection = waitsForAis === undefined || request.query[READS_AIS_WAIT_QUERY] === "1" ? read : withoutAisWait;
     if (run.state === "FAILED") {
       // V4 start step, Task 57c (the owner's 5 Nov answer Q20 A): a failed debate says whether any of the person's quota was used (0165),
       // after its owner-gated read above; nothing is said where the server cannot say. A debate that did not fail reads as before.
@@ -7256,6 +7492,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : RunProjectionSchema.parse({ ...run, ...(share === null ? {} : { quota_share_basis_points: share }), ...expectedMember,
           ...(ownWork === null ? {} : { quota_own_work_basis_points: ownWork }) }));
     }
+    if (run.waits_for_ais !== undefined) {
+      // 0300: while it waits for AIs, whether its person ticked the email; nothing when it cannot be read.
+      const mailWaits = ownerRef === undefined || options.finishedMail?.wishWaiting === undefined ? false
+        : await options.finishedMail.read(ownerRef, runId).catch(() => false);
+      return reply.send(expected === null && !mailWaits ? run : RunProjectionSchema.parse({ ...run, ...expectedMember, ...(mailWaits ? { finished_mail: true } : {}) }));
+    }
     // While it runs: what its own work used so far (the scope the expected figure predicts), read afresh, beside what was expected.
     // Read only for a debate that was shown a figure, so a debate asked before the figure was stored costs no more reads than before.
     const soFar = expected === null || ownerRef === undefined || options.runQuotaOwnWork === undefined ? null
@@ -7290,8 +7532,18 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       });
       if (visibility === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       // Migration 0237: a private debate's publishing wait, or how the latest one ended, told to its owner. A read that fails says nothing more.
-      const wait = visibility.state !== "PRIVATE" || visibility.dig === true || options.publishWaits === undefined ? null
+      const told = visibility.state === "PRIVATE" && visibility.dig !== true;
+      // Migration 0296: a press the site keeps is the debate's latest, so a page that knows only the older wait is told of it in those words.
+      const asked = !told || options.publishRequests === undefined ? null
+        : await options.publishRequests.readOwn({ runId, authenticated }).catch(() => null);
+      const wait = !told || options.publishWaits === undefined || (asked !== null && asked.state !== "NONE" && asked.state !== "ENDED") ? null
         : await options.publishWaits.readOwn({ runId, authenticated }).catch(() => null);
+      // A wait still open beside a press that ended is what happens now: it is told, and can be stopped.
+      if (asked !== null && asked.state !== "NONE" && wait?.state !== "WAITING") {
+        const older = olderWaitOf(asked);
+        if (older !== null && asked.state === "ENDED") await options.publishRequests?.markSeen({ runId, authenticated }).catch(() => undefined);
+        return reply.send(RunVisibilitySchema.parse(older === null ? visibility : { ...visibility, publish_wait: older }));
+      }
       // An ending told here is no longer news on the owner's list. A mark that fails to be written leaves the list's mark as it was.
       if (wait !== null && wait.state !== "WAITING") await options.publishWaits?.markSeen({ runId, authenticated }).catch(() => undefined);
       return reply.send(RunVisibilitySchema.parse(wait === null ? visibility : { ...visibility, publish_wait: wait }));
@@ -7316,7 +7568,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : await readPublicDebateNow(options.publications, visibility.public_ref);
       if (debate === "UNAVAILABLE") return publicDebateUnavailable(reply);
       if (debate === null) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
-      return reply.header("Cache-Control", "no-store").send(OwnerPublicChangesSchema.parse(ownerPublicChangesOf(debate)));
+      // The author's own page stands still once it holds a private dig: it takes only what the public page showed before.
+      let stands: Parameters<typeof ownerPublicChangesOf>[1];
+      try {
+        const since = options.publicTree === undefined ? null : await options.publicTree.ownPage.standsSince(authenticated.ownerRef, runId);
+        stands = since === null ? undefined : { since, recordedAt: new Map((await new PostgresPublicDebateRunnerRepository(options.publicTree!.pool)
+          .readPageUpdates(debate.public_ref)).map((update) => [update.update_id, update.recorded_at])) };
+      } catch {
+        return publicDebateUnavailable(reply);
+      }
+      return reply.header("Cache-Control", "no-store").send(OwnerPublicChangesSchema.parse(
+        await withCardsFor(request, visibility.public_ref!, debate, ownerPublicChangesOf(debate, stands), stands !== undefined)));
     }
   );
   api.get<{ Params: { id: string } }>("/v1/runs/:id/answer", routePolicy("GET /v1/runs/{id}/answer"), async (request, reply) => {
@@ -7347,6 +7609,88 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       : await Promise.resolve().then(() => options.publicTree!.contributions.readOwnRefusals(ownerRef, runId)).catch((): readonly OwnDigRefusal[] => []);
     return reply.send({ ...answer, contribution: withRefusals(told, contribution.dig_run_id, refusals) });
   });
+  /**
+   * Migration 0296: MAKE PUBLIC, KEPT. The press asks no AI: it is bound to the copy as it is now, kept with its confirmation, and answered
+   * (202); the site carries it from there. What stands in the way is said by its own name, to the debate's owner alone; for anyone else, and
+   * for a debate that is not one to publish, it is the same RUN_NOT_FOUND as ever. A press whose answer was lost reads as what it did: it
+   * finds its own request, or the debate public.
+   */
+  const keepPublishRequest = async (request: FastifyRequest, reply: FastifyReply,
+    press: Readonly<{ runId: string; authenticated: AuthenticatedSession; grantToken: string }>) => {
+    const { runId, authenticated } = press;
+    const publications = options.publications!, requests = options.publishRequests!;
+    const kept = () => reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }));
+    const notKept = (error: "CONFIRMATION_EXPIRED" | "ALREADY_PUBLIC") => reply.status(409).send(PublishNotKeptSchema.parse({ error, message: error }));
+    const notFound = () => reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // A Delete pressed while this press was read: nothing is kept, and its person is told why.
+    const notThere = async () => options.debateDeletion !== undefined && await options.debateDeletion.isLeaving(runId)
+      ? reply.status(409).send({ error: DEBATE_DELETED, message: DEBATE_DELETED }) : notFound();
+    const [visibility, granted] = [await publications.readOwnedVisibility({ runId, authenticated }),
+      await publications.preflightGrant({ runId, authenticated, grantToken: press.grantToken, action: "PUBLISH" })];
+    if (!granted) {
+      if (visibility?.state === "PUBLISHED") return notKept("ALREADY_PUBLIC");
+      if (visibility !== null && visibility.dig !== true && await waitsAlready(runId, authenticated)) return kept();
+      await publications.auditPreflightDenial({ authenticated, requestId: request.id });
+      return visibility === null || visibility.dig === true ? notFound() : notKept("CONFIRMATION_EXPIRED");
+    }
+    if (visibility?.dig === true || await publications.isDig?.({ runId, authenticated }) === true) {
+      return reply.status(409).send(DigNotPublishableSchema.parse({ error: DIG_NOT_PUBLISHABLE, message: DIG_NOT_PUBLISHABLE }));
+    }
+    if (visibility === null) return notFound();
+    if (visibility.state === "PUBLISHED") return notKept("ALREADY_PUBLIC");
+    if (await waitsAlready(runId, authenticated)) return kept();
+    // NV-46: each press the site takes on is counted per owner, because its checks are paid ones.
+    if (!admitOrRefuse(reply, "publishChecks", "POST /v1/runs/{id}/publish", authenticated.ownerRef)) return reply;
+    const contentLease = {
+      run: <T>(use: () => Promise<T>) => options.application.withContentLease(runId, use),
+      readAnswer: () => options.application.readRunAnswer(runId, request.session, ownershipFor(request))
+    };
+    const answer = await contentLease.run(contentLease.readAnswer).catch((error: unknown) => {
+      if (!(error instanceof TypedDomainError) || error.code !== "PRIVATE_CONTENT_ERASED") throw error;
+      return null;
+    });
+    if (answer === null) {
+      const access = options.synthesisAnswerAccess ?? OPEN_SYNTHESIS_ANSWER_ACCESS;
+      if (await access.ownerOf?.(runId) === authenticated.ownerRef && await access.stateOf({ runId }) === "REMOVED"
+        && await access.removalNoticeExists(authenticated.ownerRef)) {
+        return reply.status(410).send({ error: DEBATE_REMOVED_BY_CHECK, message: DEBATE_REMOVED_BY_CHECK });
+      }
+      return notThere();
+    }
+    const copy = await publications.publicCopyOf?.({ runId, answer, authenticated, source: sourceFor(request), contentLease }) ?? null;
+    if (copy === null) return notThere();
+    const pressed = await requests.open({ runId, authenticated, grantToken: press.grantToken, answer, copy });
+    switch (pressed) {
+      case "ASKED": case "ALREADY": return kept();
+      case "ALREADY_PUBLIC": return notKept("ALREADY_PUBLIC");
+      case "CONFIRMATION_EXPIRED": return notKept("CONFIRMATION_EXPIRED");
+      case "CHANGED": case "NOT_ALLOWED": return notThere();
+      default: return exhaustive(pressed);
+    }
+  };
+  /** Whether a press of Make public on this debate is under way, kept by this release or by the one before. */
+  const waitsAlready = async (runId: string, authenticated: AuthenticatedSession): Promise<boolean> => {
+    const state = (await options.publishRequests?.readOwn({ runId, authenticated }))?.state;
+    if (state === "CHECKING" || state === "WAITING_FOR_AIS" || state === "NEEDS_TEAM" || state === "WITH_TEAM") return true;
+    return (await options.publishWaits?.readOwn({ runId, authenticated }))?.state === "WAITING";
+  };
+  // Migration 0296: where the owner's latest Make public stands. An ending told here is no longer news on their list.
+  api.get<{ Params: { id: string } }>(
+    "/v1/runs/:id/publish-request",
+    routePolicy("GET /v1/runs/{id}/publish-request"),
+    async (request, reply) => {
+      const parsedRunId = ResourceIdSchema.safeParse(request.params.id);
+      const runId = parsedRunId.success ? await resolvedRunId(options, parsedRunId.data) : null;
+      const authenticated = request.authenticatedSession;
+      if (runId === null || authenticated === undefined || options.publications === undefined || options.publishRequests === undefined
+        || await options.publications.readOwnedVisibility({ runId, authenticated }) === null) {
+        return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+      }
+      const state = await options.publishRequests.readOwn({ runId, authenticated });
+      if (state.state === "ENDED") await options.publishRequests.markSeen({ runId, authenticated }).catch(() => undefined);
+      return reply.header("Cache-Control", "no-store").send(PublishRequestStateSchema.parse(state));
+    }
+  );
   api.post<{ Params: { id: string } }>(
     "/v1/runs/:id/publish",
     credentialRoutePolicy("POST /v1/runs/{id}/publish"),
@@ -7362,6 +7706,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (options.publications === undefined) {
         return reply.status(503).send({ error: "PUBLICATION_UNAVAILABLE" });
       }
+      if (options.publishRequests !== undefined) return keepPublishRequest(request, reply, { runId, authenticated, grantToken: input.step_up_grant });
       if (!await options.publications.preflightGrant({
         runId,
         authenticated,
@@ -7412,6 +7757,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       }
       const pressedAnswer = answer;
+      // A Delete pressed while this goes on ends it here: no check is asked for it any more, and its person is told why.
+      const deletedMeanwhile = async (): Promise<boolean> => options.debateDeletion !== undefined && await options.debateDeletion.isLeaving(runId);
+      const sayDeleted = () => reply.status(409).send({ error: DEBATE_DELETED, message: DEBATE_DELETED });
       /**
        * A check could not run (no verdict): with waits wired, the press is kept as a wait while its grant is still live, and the debate goes
        * public by itself when its checks pass (202). Without them, or when the wait cannot be kept (the grant ran out meanwhile, the debate
@@ -7419,6 +7767,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
        * to `digest`, the copy built before the check that could not run (null: none, and the press cannot wait).
        */
       const checkUnavailable = async (digest: string | null) => {
+        if (await deletedMeanwhile()) return sayDeleted();
         const waiting = publishWaits === undefined || digest === null ? false
           : await publishWaits.open({ runId, authenticated, grantToken: input.step_up_grant, answer: pressedAnswer, publicCopyDigest: digest })
             .catch(() => false);
@@ -7449,6 +7798,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         return reply.status(410).send({ error: DEBATE_REMOVED_BY_CHECK, message: DEBATE_REMOVED_BY_CHECK });
       }
       if (synthesisDecision === "UNAVAILABLE") return checkUnavailable(pressedCopyDigest);
+      if (await deletedMeanwhile()) return sayDeleted();
       const published = await options.publications.publish({
         runId,
         answer,
@@ -7458,6 +7808,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         contentCheck: options.publicationContentCheck ?? UNCONFIGURED_PUBLICATION_CONTENT_CHECK,
         contentLease
       });
+      if ((published === null || published.state === "REFUSED") && await deletedMeanwhile()) return sayDeleted();
       if (published === null) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       // hate-speech S02 (SPEC-v2 R6, R9): a refusal is 409 with the closed-code
       // statement and nothing else; an unavailable check is the house 503 shape.
@@ -7485,7 +7836,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       if (runId === null || authenticated === undefined || options.publishWaits === undefined) {
         return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       }
-      const cancelled = await options.publishWaits.cancel({ runId, authenticated });
+      // Both kinds, always: after a switch back to the release before, which keeps only waits, a debate may have one of each open.
+      const stopped = [await options.publishRequests?.cancel({ runId, authenticated }), await options.publishWaits.cancel({ runId, authenticated })];
+      const cancelled = stopped.includes("STOPPED") || stopped.includes("CANCELLED") ? "CANCELLED" : "NOT_WAITING";
       return reply.header("Cache-Control", "no-store").send(PublishWaitCancelledSchema.parse({ state: cancelled }));
     }
   );
@@ -7644,7 +7997,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // Migration 0257: "Email me when it has finished", offered only where Continue no longer is (the FAILED read's `keeps_failing`, the
   // rule ./run-continue.ts shares), ticked or unticked inside the person's own request in the language of the page. Another account's
   // debate is the closed 404; a debate that is not keeping failing now is 409 FINISHED_MAIL_NOT_OFFERED (nothing written); an untick
-  // is always allowed.
+  // is always allowed. Migration 0300: offered too while it waits for AIs, by the database's own look at it.
   api.post<{ Params: { id: string } }>("/v1/runs/:id/finished-mail", credentialRoutePolicy("POST /v1/runs/{id}/finished-mail"), async (request, reply) => {
     const target = memoryRunOf(request);
     if (target === null || options.finishedMail === undefined || options.failedRunContinue === undefined) {
@@ -7652,13 +8005,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     const body = FinishedMailRequestSchema.safeParse(request.body ?? {});
     if (!body.success) return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    const wish = { ownerRef: target.ownerRef, runId: target.runId, mailLocale: catalogLocaleOf(sourceFor(request).mailLocale), on: body.data.on };
+    const waiting = await options.finishedMail.wishWaiting?.(wish) ?? "NOT_WAITING";
+    if (waiting === "ON" || waiting === "OFF") return reply.send(FinishedMailResponseSchema.parse({ on: waiting === "ON" }));
+    if (waiting === "NOT_OWNED") return reply.status(404).send({ error: "RUN_NOT_FOUND" });
     if (body.data.on) {
       const mark = await readFailedRunMark(target, { store: options.failedRunContinue.store,
         ...(options.runHandover === undefined ? {} : { handover: options.runHandover }) });
       if (mark !== "KEEPS_FAILING") return reply.status(409).send({ error: "FINISHED_MAIL_NOT_OFFERED", message: "FINISHED_MAIL_NOT_OFFERED" });
     }
-    const wished = await options.finishedMail.wish({ ownerRef: target.ownerRef, runId: target.runId,
-      mailLocale: catalogLocaleOf(sourceFor(request).mailLocale), on: body.data.on });
+    const wished = await options.finishedMail.wish(wish);
     switch (wished) {
       case "ON": return reply.send(FinishedMailResponseSchema.parse({ on: true }));
       case "OFF": return reply.send(FinishedMailResponseSchema.parse({ on: false }));
@@ -7702,6 +8058,43 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       case "TRY_AGAIN": return reply.status(503).send({ error: "RUN_CONTINUE_TRY_AGAIN", message: "RUN_CONTINUE_TRY_AGAIN" });
       case "UNTIL_RESET": return reply.status(409).send(RunContinueRefusedSchema.parse({
         error: RUN_PAUSED_UNTIL_RESET, message: RUN_PAUSED_UNTIL_RESET, until: outcome.until }));
+      default: return exhaustive(outcome);
+    }
+  });
+  // A Cancel waits in the database for the decision of a start of the same person, on the connections every reader of the site shares: so
+  // each person has one there at a time. A second press on the same run is answered with the first one's answer, another run's waits here.
+  type WaitingRunCancel = Awaited<ReturnType<RunWaitRepository["cancel"]>>;
+  const cancelling = new Map<string, Readonly<{ last: Promise<unknown>; runs: Map<string, Promise<WaitingRunCancel>> }>>();
+  const cancelInTurn = (line: Pick<RunWaitRepository, "cancel">, { ownerRef, runId }: Readonly<{ ownerRef: string; runId: string }>): Promise<WaitingRunCancel> => {
+    const before = cancelling.get(ownerRef);
+    const running = before?.runs.get(runId);
+    if (running !== undefined) return running;
+    const answer = (before?.last ?? Promise.resolve()).then(() => line.cancel(ownerRef, runId));
+    const runs = before?.runs ?? new Map<string, Promise<WaitingRunCancel>>();
+    runs.set(runId, answer);
+    // Never rejects: the next one in turn goes on whatever became of this one.
+    const last = answer.then(() => undefined, () => undefined).then(() => {
+      runs.delete(runId);
+      if (runs.size === 0) cancelling.delete(ownerRef);
+    });
+    cancelling.set(ownerRef, { last, runs });
+    return answer;
+  };
+  // Migration 0293: Cancel on a debate or a dig that waits. The database decides it against a start of the same moment; this only says what
+  // came of it: another account's is the closed 404, one that has started, or that was closed for another reason, 409 with which of the two.
+  api.post<{ Params: { id: string } }>("/v1/runs/:id/cancel", credentialRoutePolicy("POST /v1/runs/{id}/cancel"), async (request, reply) => {
+    const target = memoryRunOf(request);
+    if (target === null || options.waitingRunCancel === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    if (!RunCancelRequestSchema.safeParse(request.body ?? {}).success) {
+      return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    }
+    if (!admitOrRefuse(reply, "publicVotes", "POST /v1/runs/{id}/cancel", target.ownerRef)) return reply;
+    const { outcome, questionKept } = await cancelInTurn(options.waitingRunCancel, target);
+    switch (outcome) {
+      case "CANCELLED": return reply.send(RunCancelledSchema.parse({ state: "CANCELLED", question_kept: questionKept }));
+      case "STARTED":
+      case "CLOSED": return reply.status(409).send(RunNotCancelledSchema.parse({ error: RUN_NOT_WAITING, message: RUN_NOT_WAITING, state: outcome }));
+      case "NOT_FOUND": return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       default: return exhaustive(outcome);
     }
   });
@@ -7798,7 +8191,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     return Object.freeze({ rootRunId: read.root_run_id, question: rootAnswer.question_line, free: webRanOnFree(rootAnswer.web),
       questionTag: rootRun.argument_language?.tag ?? null, version, totals,
       // Only AIs from one company took part in the first debate: from its own receipt, as the run read serves it.
-      ...(rootRun.one_company === true ? { oneCompany: true as const } : {}) });
+      ...(rootRun.one_company === true ? { oneCompany: true as const } : {}),
+      ...(rootRun.other_company_checked === undefined ? {} : { otherCompanyChecked: rootRun.other_company_checked }) });
   });
   /**
    * V4 start step, Task 56: POST /v1/runs/{id}/report after its body check, as one step the route and the carry-on share. Decision
@@ -8294,6 +8688,11 @@ export interface RunCreationSettings {
   readonly billing?: AskBilling;
   /** Budget spec §2.7 (B7b): the line the waker drains. main.ts supplies the room itself. */
   readonly waitingLine?: AskWaitingLinePort;
+  /**
+   * Migration 0294: a debate or dig whose AIs cannot be reached at Start waits for them in the line, and the waker finds out when they can,
+   * asking no AI (./waiting-for-ais.ts). Read with the room and the preview's gates only. Absent: such an ask is refused, as before.
+   */
+  readonly waitingAis?: WaitingAisPort;
   /**
    * `busyModelIds` (preview only, spec 2026-10-11 busy model §3/§3a): the models whose probe this round
    * was a gate-proven unbilled refusal, none of them in the panel (`createProviderDiscoveryResolver`'s
@@ -8894,6 +9293,7 @@ const ROLE_ROTATION_UNAVAILABLE_RETRY_MS = 60_000;
  * V4 start step, Task 34: `start` is the ask's start shape (`askStartShapeOf` over `startStepWidthsFor`), null when the start
  * step does not run for it. With a start and two makers or more on the admitted panel, the receipt is shape receipt v2
  * (`askShapesForPanel`); otherwise today's. The picker's path (a VALID scorecard) never reads it.
+ * `waitingPanel`: the plan's AIs with no health check, for a debate that waits for them in the line. Nothing is asked of any AI or gate.
  */
 export async function evaluateAskAdmission(
   settings: RunCreationSettings,
@@ -8901,7 +9301,8 @@ export async function evaluateAskAdmission(
   personRoom: PersonRoomInput | null = null,
   previewAdmissionLock?: PreviewAdmissionLock,
   shapePlanKey: DebateShapePlanKey | null = null,
-  start: AskStartShape | null = null
+  start: AskStartShape | null = null,
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null
 ): Promise<AskAdmission> {
   const previewConfig=validatePreviewProviderTestConfig(settings.previewProviderTestConfig);
   if(previewConfig!==undefined&&settings.modelPicker?.scorecard.state==="VALID")
@@ -8948,7 +9349,7 @@ export async function evaluateAskAdmission(
   const roster = previewPlanTierRosters(previewConfig,PLAN_TIER_ROSTERS)[planTier as keyof typeof PLAN_TIER_ROSTERS];
   // The roster path seats only the roster's models, so only those are probed (a declared model no line-up seats is sent
   // nothing). A VALID scorecard may seat any discovered model, so its path discovers every target.
-  const discoveredPanel = await settings.resolveDiscoveredPanel(
+  const discoveredPanel: Awaited<ReturnType<RunCreationSettings["resolveDiscoveredPanel"]>> = waitingPanel ?? await settings.resolveDiscoveredPanel(
     modelPicker !== undefined && modelPicker.scorecard.state === "VALID" ? undefined : roster
   );
   if (modelPicker !== undefined && modelPicker.scorecard.state === "VALID") {
@@ -9027,14 +9428,15 @@ export async function evaluateAskAdmission(
   // it count no repair call, and the runner never asks that gate for one (`previewStructureRepairShut`).
   // A one-company debate never asks the structure-repair model (a fixed model of one company, structure-repair-choice.ts in the
   // runner), so its receipt always says so: no repair copy is counted for it, whatever that model's gate does.
-  if (oneCompany || (previewConfig !== undefined && await previewStructureRepairShut(settings.previewBudgetGate,
+  if (oneCompany || (previewConfig !== undefined && waitingPanel === null && await previewStructureRepairShut(settings.previewBudgetGate,
     { basis: envelopeBasis, panel: filteredPanel, rotated: roleRotation !== null }))) {
     envelopeBasis = Object.freeze({ ...envelopeBasis, [NO_STRUCTURE_REPAIR_RECEIPT_MEMBER]: true });
   }
   // Owner's rule (never stop a debate half-way): on the preview, the debate's estimated calls and
   // money must fit what the gate has left today, BEFORE any run exists. The panel is known and the
   // basis resolved; the only model calls so far are discovery's. A refusal is the daily code (429).
-  if (previewConfig !== undefined) {
+  // A debate that waits for AIs starts none of its calls today: the waker asks the gates when it would start it.
+  if (previewConfig !== undefined && waitingPanel === null) {
     try {
       // Review finding 2: with the submit's lock, taken here and held until the debate is queued.
       await assertPreviewBudgetAdmits(settings.previewBudgetGate, {
@@ -9202,14 +9604,42 @@ export async function evaluationOrRefusal(
   ask: AskRequest,
   personRoom: PersonRoomInput | null = null,
   shapePlan: DebateShapePlanKey | null = null,
-  start: AskStartShape | null = null
+  start: AskStartShape | null = null,
+  waitingPanel: readonly DiscoveredPanelMember[] | null = null
 ): Promise<AskEvaluation | AskRefusal> {
   try {
-    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start);
+    return await evaluateAskAdmission(settings, ask, personRoom, undefined, shapePlan, start, waitingPanel);
   } catch (error) {
     if (error instanceof AskRefusal) return error;
     throw error;
   }
+}
+
+/**
+ * An ask's admission on its plan's AIs with none of them asked and no gate read, for a debate that waits for AIs in the line: `null` where
+ * nothing can wait for AIs (`waitingAis` not composed, or no preview gates), or where the plan's AIs are not of two companies here.
+ */
+async function evaluationAskingNoAi(
+  settings: RunCreationSettings, ask: AskRequest, shapePlan: DebateShapePlanKey | null, start: AskStartShape | null
+): Promise<AskEvaluation | AskRefusal | null> {
+  const config = validatePreviewProviderTestConfig(settings.previewProviderTestConfig);
+  if (settings.waitingAis === undefined || config === undefined || settings.modelPicker?.scorecard.state === "VALID") return null;
+  const panel = settings.waitingAis.lineUp(previewPlanTierRosters(config, PLAN_TIER_ROSTERS)[ask.plan_tier]);
+  if (new Set(panel.map((member) => member.maker)).size < 2) return null;
+  return evaluationOrRefusal(settings, ask, null, shapePlan, start, panel);
+}
+
+/**
+ * The refusals of a Start that only say its AIs cannot be reached now: the plan's AIs did not answer, no gate has room for the debate today,
+ * or no gate answers. With `may_wait` the debate waits for them instead (migration 0294). One company's AIs answering is not one of them:
+ * its person is shown the notice, and may choose (`wait_for_others`).
+ */
+const WAITS_FOR_AIS_REFUSALS: ReadonlySet<string> = new Set(["ASK_PLAN_TIER_MODEL_UNAVAILABLE", PREVIEW_UNAVAILABLE_CODE, "DAILY_COST_ENVELOPE_REACHED"]);
+
+/** What an ask refused this way waits for, or null when it is refused: the page must have said that it can show the wait. */
+function aisWaitOfRefusal(refusal: AskRefusal, ask: AskRequest): AisWait | null {
+  if (refusal.code === ASK_ONE_COMPANY_NOTICE_REQUIRED) return ask.wait_for_others === true ? "ONE_COMPANY" : null;
+  return ask.may_wait === true && WAITS_FOR_AIS_REFUSALS.has(refusal.code) ? "BUSY" : null;
 }
 
 /** What the room's locked decision produced inside the lease. */
@@ -9220,7 +9650,8 @@ export async function evaluationOrRefusal(
  */
 type RoomOutcome =
   | Readonly<{ kind: "START"; runId: string; workItemId: string }>
-  | Readonly<{ kind: "WAIT"; runId: string; waitsUntil: Date; scope: SpendScope; waitsFor: WaitsFor | null; cause: AdmissionHold | null }>;
+  | Readonly<{ kind: "WAIT"; runId: string; waitsUntil: Date; scope: SpendScope; waitsFor: WaitsFor | null; cause: AdmissionHold | null;
+      waitsForAis?: AisWait }>;
 
 /**
  * A run's first job, named once: `submit` queues it, and a failed setup records
@@ -9360,7 +9791,7 @@ export class PostgresAskApplication implements AskApplication {
     session: Session,
     principal: AskPrincipal,
     startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true; openPoint?: DugOpenPoint }>
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true; openPoint?: DugOpenPoint; languageBill?: CheckBill }>
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -9428,7 +9859,7 @@ export class PostgresAskApplication implements AskApplication {
       : shapePolicy === null || settings.questionLanguage === undefined || tierRefusedLater
       ? null
       : await settings.questionLanguage.decide({ ask: requestedAsk, ownerScope: ownerScopeOf(principal),
-        fastCheckAllowed: principal.kind === "server" })
+        fastCheckAllowed: principal.kind === "server", ...(admitted?.languageBill === undefined ? {} : { bill: admitted.languageBill }) })
         .catch((error: unknown) => {
           if (error instanceof TypedDomainError) markAskRefusal(error);
           throw error;
@@ -9571,9 +10002,9 @@ export class PostgresAskApplication implements AskApplication {
       if (createdRunId !== undefined) await this.#recordRunSetupFailure(createdRunId, "ADMISSION_RELEASE");
       if (error instanceof TypedDomainError
         && error.code === "OWNER_PRIVATE_HISTORY_SCAN_SATURATED") {
-        throw new AskRefusal(error);
+        throw startFailedWithRun(new AskRefusal(error), createdRunId);
       }
-      throw error;
+      throw startFailedWithRun(error, createdRunId);
     }
     // The run row now exists, and only this method ever queues its first job:
     // start-up recovery re-sends existing jobs and no sweep looks at runs. So a
@@ -9656,7 +10087,7 @@ export class PostgresAskApplication implements AskApplication {
       }
     } catch (error) {
       await this.#recordRunSetupFailure(runId, setupStep);
-      throw error;
+      throw startFailedWithRun(error, runId);
     }
     return modelAssignment === undefined
       ? { run_ref: runId, status: "QUEUED", ...appliedField }
@@ -9821,7 +10252,7 @@ export class PostgresAskApplication implements AskApplication {
         let swappedAt = substitutedAt;
         let decisionQuestion = question;
         let swappedEvaluation = await evaluationOrRefusal(settings, ask, personRoomOf(preview), shapePlan, start?.shape ?? null);
-        const plannedEvaluation = substitutedAt === null
+        let plannedEvaluation = substitutedAt === null
           ? swappedEvaluation
           : await evaluationOrRefusal(settings, plannedAsk, null, shapePlan, start?.shape ?? null);
         if (swappedAt !== null && swappedEvaluation instanceof AskRefusal && !(plannedEvaluation instanceof AskRefusal)) {
@@ -9832,9 +10263,29 @@ export class PostgresAskApplication implements AskApplication {
           decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...unavailable, ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}) });
           await room.precheck(decisionQuestion);
         }
-        if (swappedEvaluation instanceof AskRefusal) throw swappedEvaluation;
+        if (swappedEvaluation instanceof AskRefusal) {
+          // Migration 0294: its AIs cannot be reached, and the page can show the wait: the question waits for them, on its plan's own ask
+          // and AIs, as every question that waits. Anything else this ask is refused for, it is refused for now.
+          const wanted = principal.kind === "server" && !settingsUnavailable ? aisWaitOfRefusal(swappedEvaluation, ask) : null;
+          const waitsForAis = wanted !== null && await settings.waitingAis?.offered() === true ? wanted : null;
+          // Asked to wait on the notice, where waiting is not offered: the notice again would lead nowhere.
+          if (wanted === "ONE_COMPANY" && waitsForAis === null) {
+            throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_MODEL_UNAVAILABLE", "ASK_PLAN_TIER_MODEL_UNAVAILABLE"));
+          }
+          const waiting = waitsForAis === null ? null : await evaluationAskingNoAi(settings, plannedAsk, shapePlan, start?.shape ?? null);
+          if (waitsForAis === null || waiting === null || waiting instanceof AskRefusal) throw swappedEvaluation;
+          startAsk = plannedAsk;
+          swappedAt = null;
+          swappedEvaluation = waiting;
+          decisionQuestion = Object.freeze({ access: ownership, registerVersion: settings.registerVersion, settingsClass: runSettingsClassOfAsk(plannedAsk,settings.previewProviderTestConfig,shapePlan,start?.shape.paths), ...expectedChoices, ...(fundingBasis === undefined ? {} : {fundingBasis}), waitsForAis });
+        }
+        if (swappedAt !== null && plannedEvaluation instanceof AskRefusal && principal.kind === "server" && aisWaitOfRefusal(plannedEvaluation, ask) !== null
+          && await settings.waitingAis?.offered() === true) {
+          // Only the lighter AIs answer: a wait for the person's quota or the site's day is taken on the plan's own, which the waker looks at.
+          plannedEvaluation = await evaluationAskingNoAi(settings, plannedAsk, shapePlan, start?.shape ?? null) ?? plannedEvaluation;
+        }
         const startEvaluation = swappedEvaluation;
-        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, expected, now, tx }): Promise<RoomOutcome> => {
+        const decided = await room.decide(decisionQuestion, async ({ admission, estimateMicros, expected, now, tx, waitsForAis }): Promise<RoomOutcome> => {
           // B8 (A5, spec §2.3.4): only a START runs on the swapped roster. A
           // question that WAITs is stored on its plan's roster and settings.
           // Nothing is written yet, so a refusal of the plan's own admission
@@ -9950,7 +10401,7 @@ export class PostgresAskApplication implements AskApplication {
             if (expected !== undefined) pinned.storedExpected = await room.recordExpected?.(tx, runId, expected) ?? null;
             return Object.freeze({
               kind: "WAIT" as const, runId, waitsUntil: admission.waitsUntil, scope: admission.worstScope,
-              waitsFor: admission.waitsFor ?? null, cause: admission.cause ?? null
+              waitsFor: admission.waitsFor ?? null, cause: admission.cause ?? null, ...(waitsForAis === undefined ? {} : { waitsForAis })
             });
           }
           if (swappedAt !== null) {
@@ -9981,11 +10432,12 @@ export class PostgresAskApplication implements AskApplication {
       });
     } catch (error) {
       if (createdRunId !== undefined) await this.#recordRunSetupFailure(createdRunId, setupStep);
-      if (error instanceof AskAlreadyWaitingError) throw new AskAlreadyWaitingRefusal(error);
+      if (error instanceof AskAlreadyWaitingError) throw startFailedWithRun(new AskAlreadyWaitingRefusal(error), createdRunId);
+      if (error instanceof AskWaitingLimitError) throw startFailedWithRun(new AskRefusal(error), createdRunId);
       if (error instanceof TypedDomainError && error.code === "OWNER_PRIVATE_HISTORY_SCAN_SATURATED") {
-        throw new AskRefusal(error);
+        throw startFailedWithRun(new AskRefusal(error), createdRunId);
       }
-      throw error;
+      throw startFailedWithRun(error, createdRunId);
     }
     const decidedFields = {
       ...(pinned.assignment === undefined ? {} : {
@@ -9998,7 +10450,9 @@ export class PostgresAskApplication implements AskApplication {
       // Final fix wave S8b: a wait the hold alone decided (a switch, or the version not passed: SWITCHING; the site's cap:
       // SITE_BUSY; the person's share of its places: PERSON_BUSY) names that cause, not the day's scope it never
       // measured; any other wait names its scope, as before.
-      console.info(JSON.stringify(Object.freeze(outcome.cause === null
+      // A wait for AIs names that (AIS_BUSY, AIS_ONE_COMPANY).
+      console.info(JSON.stringify(Object.freeze(outcome.waitsForAis !== undefined
+        ? { event: "api.ask.waiting", runId: outcome.runId, cause: `AIS_${outcome.waitsForAis}` } : outcome.cause === null
         ? { event: "api.ask.waiting", runId: outcome.runId, scope: outcome.scope }
         : { event: "api.ask.waiting", runId: outcome.runId, cause: outcome.cause })));
       return Object.freeze({
@@ -10007,6 +10461,7 @@ export class PostgresAskApplication implements AskApplication {
         waits_until: outcome.waitsUntil.toISOString(),
         waiting_scope: outcome.scope,
         ...(outcome.waitsFor === null ? {} : { waits_for: outcome.waitsFor }),
+        ...(outcome.waitsForAis === undefined ? {} : { waits_for_ais: outcome.waitsForAis }),
         ...decidedFields
       });
     }
@@ -10016,7 +10471,7 @@ export class PostgresAskApplication implements AskApplication {
       // Side-by-side C4: a send the run's release no longer serves already closed the job and wrote the waiver: QUEUED.
       if (!(error instanceof ReleaseNotServedError)) {
         await this.#recordRunSetupFailure(outcome.runId, "DISPATCH");
-        throw error;
+        throw startFailedWithRun(error, outcome.runId);
       }
     }
     // A5: nothing fitted the person's room at any strength, and it started on the cheapest choice (content-free: ids only).
@@ -10073,12 +10528,29 @@ export class PostgresAskApplication implements AskApplication {
     let failed = 0;
     let stopped = false;
     let after: WaitingRunCursor | null = null;
+    // Migration 0294: after the line itself, the runs that wait for AIs, which hold nobody back. `ais` is this tick's one look at the gates;
+    // null: nobody looks, and those runs are started as the others are.
+    const ais = await this.#aisPass();
+    const everyWait = ais === null && this.settings.waitingAis !== undefined;
+    let waitForAis = false;
+    /** `out`: a start that is only a try is out, so until the next look every other try waits. */
+    const tries = { out: false };
+    const looked = new Set<string>();
     while (!stopped) {
-      const page = await line.wakeCandidates({ after, everyPerson });
-      if (page.length === 0) break;
+      const page: ReadonlyArray<WaitingRun> = waitForAis ? await line.aisCandidates?.({ after }) ?? [] : await line.wakeCandidates({ after, everyPerson, ...(everyWait ? { waitsForAis: true } : {}) });
+      if (page.length === 0) {
+        if (waitForAis || ais === null) break;
+        this.#wakeSweptEveryPerson = true;
+        waitForAis = true;
+        after = null;
+        continue;
+      }
       const team = await this.#previewTeamRuns(page.map((run) => run.runId));
       for (const run of page) {
         after = Object.freeze({ waitingSince: run.waitingSince, runId: run.runId });
+        // Found in this tick to wait for AIs: looked at already.
+        if (looked.has(run.runId)) continue;
+        looked.add(run.runId);
         waiting += 1;
         // Step 1: on the preview only the team's runs start; an outsider's leaves the line FAILED.
         if (team === PREVIEW_TEAM_UNSET) {
@@ -10095,16 +10567,33 @@ export class PostgresAskApplication implements AskApplication {
           skipped += 1;
           continue;
         }
-        persons.add(person);
         // Side-by-side C11: the first job of the run that starts — the waiting run, or the new run re-admitting it.
         const enqueue = (tx: PoolClient, runId: string) => this.#work.enqueueOn(tx, { runId, ...firstRunJob(runId), nodeSet: [] });
         // How far a re-admission got: its new row committed (the orphan path), its START committed (C11 review).
         const readmitted: ReadmissionProgress = {};
         let outcome: WaitingStart<string>;
+        const standingOf = async (look: WaitingAisPass): Promise<AisStanding> => {
+          const standing = await this.#aisStanding(run, look);
+          return standing === "TRY" && tries.out ? "BUSY" : standing;
+        };
         try {
-          outcome = await line.startWaiting(run, enqueue);
+          // A run that still waits for AIs is only asked whether they are back; now and then the room looks at it whole, so a plan that changed,
+          // a month that filled or a public debate that went is found while the AIs are away too.
+          let standing: AisStanding = waitForAis && ais !== null ? await standingOf(ais) : "NOT_LOOKED";
+          if (standing === "BUSY" && ais?.wholeLookDue(run.reasonAt) === false) {
+            skipped += 1;
+            continue;
+          }
+          persons.add(person);
+          outcome = ais === null ? await line.startWaiting(run, enqueue) : await line.startWaiting(run, enqueue, undefined, standing);
+          if (outcome.kind === "LOOK_AT_AIS" && ais !== null) {
+            standing = await standingOf(ais);
+            outcome = await line.startWaiting(run, enqueue, undefined, standing);
+          }
+          // It started as a try, or another one is still out.
+          if (standing === "TRY" && (outcome.kind === "STARTED" || outcome.kind === "WAITS_FOR_AIS")) tries.out = true;
           if (outcome.kind === "NEEDS_READMISSION") {
-            const second = await this.#startReadmitted(run, outcome, line, enqueue, readmitted);
+            const second = await this.#startReadmitted(run, outcome, line, enqueue, readmitted, ais, standing, tries);
             // NOT_NOW, or a plan made for another billing plan (S13: or settings version) than the one now in force: the
             // run keeps its place.
             if (second === null || second.kind === "NEEDS_READMISSION") {
@@ -10213,6 +10702,29 @@ export class PostgresAskApplication implements AskApplication {
     return tick;
   }
 
+  /** Migration 0294: this tick's look at the gates, on the active settings; null where nothing can wait for AIs, or a gate does not clear its own count. */
+  async #aisPass(): Promise<WaitingAisPass | null> {
+    if (this.settings.waitingAis === undefined) return null;
+    const { settings } = await askSettingsOf(this.settings);
+    if (validatePreviewProviderTestConfig(settings.previewProviderTestConfig) === undefined) return null;
+    const pass = this.settings.waitingAis.pass(settings.previewBudgetGate);
+    return await pass.inUse() ? pass : null;
+  }
+
+  /**
+   * Whether the AIs of a waiting run can be reached, on the panel and the receipt it was admitted with. When this release has them no more, a
+   * debate can only start as a new one on the plan's own AIs, so those are looked at before anything is planned; a dig, and a run that is back in line, are closed either way.
+   */
+  async #aisStanding(run: WaitingRun, ais: WaitingAisPass): Promise<AisStanding> {
+    const admission = await readWaitingRunAdmission(this.pool, run.runId);
+    if (admission === null) return "READY";
+    const standing = await ais.standing(admission);
+    if (standing !== "GONE" || admission.dig || run.backInLine === true) return standing;
+    const { settings } = await askSettingsOf(this.settings);
+    const roster = previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[run.planTier ?? "premium"];
+    return await ais.reachable(this.settings.waitingAis?.lineUp(roster) ?? []) ? "GONE" : "BUSY";
+  }
+
   /**
    * Side-by-side spec §13 (C14, Task S13) — THE WAKER OBSERVES AN ACTIVATION. The reader's answer (cached for a second;
    * the site version while the pointer is empty) is compared with the last one this waker saw; a change clears the
@@ -10253,7 +10765,10 @@ export class PostgresAskApplication implements AskApplication {
     first: Extract<WaitingStart<string>, { kind: "NEEDS_READMISSION" }>,
     line: AskWaitingLinePort,
     enqueue: (tx: PoolClient, runId: string) => Promise<string>,
-    readmitted: ReadmissionProgress
+    readmitted: ReadmissionProgress,
+    ais: WaitingAisPass | null,
+    looked: AisStanding,
+    tries: { out: boolean }
   ): Promise<WaitingStart<string> | null> {
     const stored = await this.#runs.readStoredAsk(run.runId);
     if (stored === null) return null;
@@ -10285,15 +10800,27 @@ export class PostgresAskApplication implements AskApplication {
       ...(stored.contentEncrypted && run.ownerRef !== null && settings.purposeLines !== undefined
         ? { readPurposeLines: () => openPurposeLinesOf(this.pool, run.ownerRef!, run.runId) } : {})
     };
-    const handover = await this.#planHandover(run, settings, choices, first.dig === true);
+    const handover = await this.#planHandover(run, settings, choices, first.sameRun === true);
     const plan = handover.kind !== "NOT_CARRIED" ? handover : await planReadmission({
       ...choices,
-      evaluate: (ask, shapePlan, start) => evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
+      // Migration 0294: where the waker looks at the gates itself, it asks no AI here either (each look would send every AI one more call).
+      evaluate: async (ask, shapePlan, start) => (ais === null ? null : await evaluationAskingNoAi(settings, ask, shapePlan, start ?? null))
+        ?? evaluationOrRefusal(settings, ask, personRoom, shapePlan, start ?? null),
       ...(oneCompanySigned ? { oneCompanySigned: true } : {})
     });
     if (plan.kind === "NOT_NOW") {
       console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: plan.code })));
       return null;
+    }
+    // A debate handed over runs on the panel it was looked at on; one admitted again may have other AIs, so those are looked at now.
+    let standing = ais === null ? undefined : looked;
+    if (plan.kind === "READMIT" && ais !== null) {
+      standing = await ais.standing(Object.freeze({ panel: plan.evaluation.discoveredPanel, receipt: plan.evaluation.envelopeBasis,
+        storyTier: plan.ask.composition_budget_tier, rotated: plan.evaluation.roleRotation !== undefined }));
+      if (standing === "BUSY" || standing === "GONE" || (standing === "TRY" && tries.out)) {
+        console.info(JSON.stringify(Object.freeze({ event: "api.wait.readmission_not_now", runId: run.runId, code: "ASK_PLAN_TIER_MODEL_UNAVAILABLE" })));
+        return null;
+      }
     }
     const principal = readmissionPrincipalOf(run, stored);
     const admissionPool = principal.kind === "readmitted-owner" ? this.#serverAskAdmissionPool : this.#legacyAskAdmissionPool;
@@ -10310,7 +10837,8 @@ export class PostgresAskApplication implements AskApplication {
           createRun: plan.kind === "READMIT"
             ? () => this.#readmit(settings, run, plan, principal, lease, readmitted)
             : () => Promise.reject(new TypeError("ASK_ROOM_READMISSION_WITHOUT_PLAN"))
-        });
+        }, standing);
+        if (standing === "TRY" && (outcome.kind === "STARTED" || outcome.kind === "WAITS_FOR_AIS")) tries.out = true;
         // The START committed (edge, hold, first job): from here only the lease's release can throw.
         if (outcome.kind === "STARTED") readmitted.startedRunId = outcome.runId;
         // Said only when the room closes the run on it, not at each tick a full room keeps it waiting.
@@ -10330,27 +10858,29 @@ export class PostgresAskApplication implements AskApplication {
   /**
    * Migration 0279: whether the waiting run itself starts in this release (`planWaitingHandover`), asked before a re-admission is planned.
    * Only a signed-in person's run another release admitted, under a release 0143's record can name; NOT_CARRIED for every other, which is
-   * re-admitted as before. A debate is also not carried while a scorecard picks the seats: a new admission picks them. A dig that cannot be
-   * carried is closed, never re-admitted: a new run would be no dig.
+   * re-admitted as before. A debate is also not carried while a scorecard picks the seats: a new admission picks them. `sameRun`: a dig, or a
+   * run that is back in line, that cannot be carried is closed, never re-admitted.
    */
   async #planHandover(
     run: WaitingRun, settings: RunCreationSettings,
-    choices: Omit<Parameters<typeof planWaitingHandover>[0], "admission" | "offered" | "evaluate">, dig: boolean
+    choices: Omit<Parameters<typeof planWaitingHandover>[0], "admission" | "offered" | "evaluate">, sameRun: boolean
   ): Promise<WaitingHandoverPlan> {
-    const notCarried: WaitingHandoverPlan = Object.freeze({ kind: "NOT_CARRIED" });
+    // No new run may take the place of one that is back in line, whatever keeps it from being carried.
+    const notCarried: WaitingHandoverPlan = Object.freeze({ kind: run.backInLine === true ? "ASK_AGAIN" : "NOT_CARRIED" });
     if (!choices.stored.contentEncrypted || run.ownerRef === null || run.releaseKey === settings.releaseKey || !releaseTakesHandovers(settings.releaseKey)) {
       return notCarried;
     }
-    if (!dig && settings.modelPicker?.scorecard.state === "VALID") return notCarried;
+    if (!sameRun && settings.modelPicker?.scorecard.state === "VALID") return notCarried;
     const admission = await readWaitingRunAdmission(this.pool, run.runId);
     const tier = choices.stored.planTier;
     if (admission === null || tier === null) return notCarried;
+    const roster = previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[tier];
     const plan = await planWaitingHandover({
       ...choices, admission,
-      offered: previewPlanTierRosters(validatePreviewProviderTestConfig(settings.previewProviderTestConfig), PLAN_TIER_ROSTERS)[tier],
+      offered: settings.waitingAis?.lineUp(roster) ?? roster.map((model_id) => ({ model_id })),
       evaluate: (panel, oneCompany) => evaluateCarriedRun(settings, panel, oneCompany)
     });
-    return dig && plan.kind === "NOT_CARRIED" ? Object.freeze({ kind: "ASK_AGAIN" }) : plan;
+    return sameRun && plan.kind === "NOT_CARRIED" ? Object.freeze({ kind: "ASK_AGAIN" }) : plan;
   }
 
   /**
@@ -10570,13 +11100,9 @@ export class PostgresAskApplication implements AskApplication {
     return ownership.ownerRef === null ? null : readRunQuotaUsed(this.pool, { ownerRef: ownership.ownerRef, runId });
   }
 
-  /** V4 start step, Task 57c (0165): the try's charges before Start given to the person's new debate, once. */
-  linkPreStartTry(ownerRef: string, tryRef: string, runId: string): Promise<number> {
-    return linkPreStartTry(this.pool, { ownerRef, tryRef, runId });
-  }
-
   async readRunAnswer(runId: string, _session: Session, ownership: RunOwnershipAccess): Promise<Answer | null> {
-    const answer = await withMainAnswerCompanies(this.pool, runId, ownership, await this.#serve.readRunAnswerProjection(runId, ownership));
+    const answer = await withRewriteCompanies(this.pool,
+      await withMainAnswerCompanies(this.pool, runId, ownership, await this.#serve.readRunAnswerProjection(runId, ownership)));
     // V4 start step, Task 58 (item wait-f16): the part a ticked carry-on debate is running once its answer is served (the digs, then the
     // report), so the line under the question stays on the map until the report is ready. Never on an R22 answer (no branches).
     if (answer === null || answer.branches?.carry_on_to_report !== true) return answer;
@@ -10585,12 +11111,14 @@ export class PostgresAskApplication implements AskApplication {
   }
 
   async readRun(runId: string, _session: Session, ownership: RunOwnershipAccess, read?: Readonly<{ withOneCompany?: false }>): Promise<RunProjection | null> {
-    const run = await this.#runs.readLoadingProjection(runId, ownership);
-    if (run === null) return null;
+    const stored = await this.#runs.readLoadingProjection(runId, ownership);
+    if (stored === null) return null;
+    const run = stored.state === "QUEUED" && (await this.#backInLine([runId])).has(runId) ? { ...stored, state: "WAITING" as const } : stored;
     // Budget spec §2.7: a waiting run's expected start. The room keeps it per run for a short window (thirty
     // seconds, or until the waker's next tick) so a page polling this read does not recompute it every poll (P4-G).
     let waitsUntil: Date | null = null;
     let waitsFor: WaitsFor | null = null;
+    let waitsForAis: AisWait | null = null;
     if (run.state === "WAITING") {
       // With no room composed nothing would ever start it. B6b's boot refuses a
       // hosted register without the band while any run waits, so this is a
@@ -10605,6 +11133,7 @@ export class PostgresAskApplication implements AskApplication {
       waitsUntil = expected?.waitsUntil ?? nextWholeMinute(new Date());
       // Final review Part 1b, Important 1: the person's own running debates are all it waits for.
       waitsFor = expected?.waitsFor ?? null;
+      waitsForAis = expected?.waitsForAis ?? null;
     }
     return RunProjectionSchema.parse({
       run_ref: run.runRef,
@@ -10615,6 +11144,7 @@ export class PostgresAskApplication implements AskApplication {
       argument_language: runArgumentLanguage(run.argumentLanguage),
       ...(waitsUntil === null ? {} : { waits_until: waitsUntil.toISOString() }),
       ...(waitsFor === null ? {} : { waits_for: waitsFor }),
+      ...(waitsForAis === null ? {} : { waits_for_ais: waitsForAis }),
       // V4 start step, Task 58: a path debate's paths, each path's progress and the part a carry-on debate is running; none on R22.
       ...await this.#runPaths(runId, run.state, ownership),
       // V4 start step, Task 75c (owner answer Q15, 5 Nov): the level the debate was asked at, which its map page shows; none when it
@@ -10622,8 +11152,13 @@ export class PostgresAskApplication implements AskApplication {
       ...await this.#readingLevelOf(runId),
       // Only AIs from one company take part, as the page shows it (the owner's rule for later digs, `readOneCompanyShown`): a first
       // debate's from its receipt and its digs that served, a dig's from its own receipt; read at each read, never stored.
-      ...(read?.withOneCompany !== false && await readOneCompanyShown(this.pool, runId) ? { one_company: true as const } : {})
+      ...(read?.withOneCompany === false ? {} : await readCompaniesShown(this.pool, runId))
     });
+  }
+
+  /** What AIs of another company checked in a run one company's AIs wrote; the caller has made its own check of the reader. */
+  readRunOtherCompanyChecked(runId: string): Promise<OtherCompanyChecked | null> {
+    return readOtherCompanyChecked(this.pool, runId);
   }
 
   /** Whether a run's own receipt says one company (its `one_company` member); false for a run with no such member, or no row. */
@@ -10709,8 +11244,16 @@ export class PostgresAskApplication implements AskApplication {
     return carryOnReportOfInvestigation(await new PostgresInvestigationReportRepository(this.pool).read(ownerRef, runId));
   }
 
-  readAnswerIndex(_session: Session, limit: number, offset: number, ownership: RunOwnershipAccess): Promise<AnswerIndex> {
-    return this.#serve.readAnswerIndex(ownership, limit, offset);
+  async readAnswerIndex(_session: Session, limit: number, offset: number, ownership: RunOwnershipAccess): Promise<AnswerIndex> {
+    const index = await this.#serve.readAnswerIndex(ownership, limit, offset);
+    const back = await this.#backInLine(index.open_runs.filter((run) => run.state === "QUEUED").map((run) => run.run_ref));
+    if (back.size === 0) return index;
+    return { ...index, open_runs: index.open_runs.map((run) => back.has(run.run_ref) ? { ...run, state: "WAITING" as const } : run) };
+  }
+
+  /** 0294: of these runs, none of which has a job, those that started once and are back in line: they wait, like any other in it. */
+  async #backInLine(runIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return this.settings.waitingAis === undefined ? new Set() : new RunWaitRepository(this.pool).backInLine(runIds);
   }
 
   async readSynthesisChecks(answerId: string, _session: Session, ownership: RunOwnershipAccess): Promise<readonly {
@@ -10733,6 +11276,10 @@ export class PostgresAskApplication implements AskApplication {
         categories: selected.categories, checked_at: selected.checkedAt.toISOString()
       }];
     });
+  }
+
+  readExportableVersions(runId: string, ownership: RunOwnershipAccess): Promise<ReadonlySet<string>> {
+    return this.#serve.readExportableVersions(runId, ownership);
   }
 
   /**

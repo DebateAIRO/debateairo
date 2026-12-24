@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { END_GAME_ATTACKERS_START, debateShapePolicyRow, loadBootstrapRegister, canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256, CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyStartValues, QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyStartValues, LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues, ENGINE_CONTRACT_HASH_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow, engineVersionPolicyStartValues, PREVIEW_LINE_UP_POLICY_ROW_KEY, previewLineUpPolicyFromValue, previewLineUpPolicyRow } from '@debateai/register';
+import { END_GAME_ATTACKERS_START, END_GAME_CHOICES, loadBootstrapRegister, canonicalRegisterJson, parseCanonicalRegisterJson, computeRegisterSnapshotSha256, CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, debateShapePolicyStartValues, QUESTION_LANGUAGE_POLICY_ROW_KEY, questionLanguagePolicyStartValues, LENGTH_GUIDANCE_POLICY_ROW_KEY, lengthGuidancePolicyRow, lengthGuidancePolicyStartValues, ENGINE_CONTRACT_HASH_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, engineVersionPolicyRow, engineVersionPolicyStartValues, PREVIEW_LINE_UP_POLICY_ROW_KEY, previewLineUpPolicyFromValue, previewLineUpPolicyRow } from '@debateai/register';
 import { engineContractHash } from '../../apps/runner/src/engine-contracts.js';
 import { printLineUp } from '../../tools/preview-practice/check-thinking-levels.js';
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from '../../packages/register/src/staff-access-policy.js';
@@ -74,7 +74,7 @@ async function fixture() {
   return { source, v1Source, v8, v9 };
 }
 /** The kit as it is: the base exactly as given. */
-const composeAsIs = (source: Row[], base: Row[], version = '9') => composePreviewSnapshotV2({ sourceRows: source as any, baseRows: base as any, baseRegisterVersion: version, baseSnapshotSha256: computeRegisterSnapshotSha256(base as any) });
+const composeAsIs = (source: Row[], base: Row[], version = '9', endGame?: unknown) => composePreviewSnapshotV2({ sourceRows: source as any, baseRows: base as any, baseRegisterVersion: version, baseSnapshotSha256: computeRegisterSnapshotSha256(base as any), ...(endGame === undefined ? {} : { endGame: endGame as any }) });
 /**
  * The engine row in force and the length row it needs, the code's start values. The older grading is retired, so the kit
  * refuses to compose a version without the engine row in force (engine-row-required); every live version from 20 to 50
@@ -88,7 +88,7 @@ const ENGINE_BASE_ROWS: Row[] = [
 const ENGINE_BASE_KEYS = ENGINE_BASE_ROWS.map(row => row.rowKey);
 const withEngine = (base: Row[]) => sorted([...base, ...ENGINE_BASE_ROWS.filter(row => !base.some(own => own.rowKey === row.rowKey))]);
 /** Composes over the base with the engine row in force (and its length row) added where the base has none. */
-const compose = (source: Row[], base: Row[], version = '9') => composeAsIs(source, withEngine(base), version);
+const compose = (source: Row[], base: Row[], version = '9', endGame?: unknown) => composeAsIs(source, withEngine(base), version, endGame);
 
 describe('publish kit v2: source closure', () => {
   it('builds exactly the reviewed key list: v1\'s rows except the two multi-model rows', async () => {
@@ -393,7 +393,7 @@ describe('publish kit v2: the optional callConcurrencyPolicy row (absent by defa
     const absent = await build(), given = await build(policy);
     expect(absent.map(row => row.rowKey)).not.toContain(CALL_CONCURRENCY_POLICY_ROW_KEY);
     expect(await build(null)).toEqual(absent);
-    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy']);
+    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy', 'askClarifyPolicy']);
     expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(CALL_CONCURRENCY_POLICY_ROW_KEY);
     expect(given.filter(row => row.rowKey !== CALL_CONCURRENCY_POLICY_ROW_KEY)).toEqual(absent);
     expect(JSON.parse(given.find(row => row.rowKey === CALL_CONCURRENCY_POLICY_ROW_KEY)!.valueJsonText)).toEqual({ kind: 'CALL_CONCURRENCY_POLICY', ...policy });
@@ -443,11 +443,17 @@ describe('publish kit v2: the optional callConcurrencyPolicy row (absent by defa
     expect(compose(await build(policy), base, '10').delta).toEqual([]);
   });
 
+  it('the native operator hands the plan\'s end game word to the composer, and knows the register\'s two words', async () => {
+    const text = readFileSync(resolve('deploy/preview-auth-dev/v1/native-operator.mjs'), 'utf8');
+    expect(text).toContain('baseSnapshotSha256:base.snapshotSha256,endGame:plan.endGame??null};\n  return hosted?publisher.composePreviewSnapshotV3(composition):publisher.composePreviewSnapshotV2(composition);');
+    const operator = await import('../../deploy/' + 'preview-auth-dev/v1/native-operator.mjs');
+    expect(operator.END_GAME_CHOICES).toEqual(END_GAME_CHOICES);
+  });
   it('the native operator hands the plan\'s policy to the builder as its fifth and sixth arguments, so the row is in the reviewed delta', async () => {
     const text = readFileSync(resolve('deploy/preview-auth-dev/v1/native-operator.mjs'), 'utf8');
     const calls = text.split('publisher.buildPreviewSourceRowsV2(');
     expect(calls).toHaveLength(2); // the operator's one builder call
-    expect(calls[1]).toMatch(/^await register\.loadBootstrapRegister\(\),\{[^}]*\},plan\.checkerChoice,plan\.roleRotation,plan\.callConcurrency\?\?null,plan\.debateShape\?\?null,plan\.questionLanguage\?\?null,plan\.lengthGuidance\?\?null,plan\.engineVersion\?\?null,plan\.lineUp\?\?null,plan\.answerSeats\?\?null,plan\.panelScoring\?\?null\);/);
+    expect(calls[1]).toMatch(/^await register\.loadBootstrapRegister\(\),\{[^}]*\},plan\.checkerChoice,plan\.roleRotation,plan\.callConcurrency\?\?null,plan\.debateShape\?\?null,plan\.questionLanguage\?\?null,plan\.lengthGuidance\?\?null,plan\.engineVersion\?\?null,plan\.lineUp\?\?null,plan\.answerSeats\?\?null,plan\.panelScoring\?\?null,plan\.askClarifyPolicy\?\?null\);/);
     // What it hands over is the plan's value exactly as the plan check accepted it.
     const operator = await import('../../deploy/' + 'preview-auth-dev/v1/native-operator.mjs');
     const plan = operator.validateNativePlan({ schema: 'preview-auth-dev-native-plan-v1', operation: 'plan', sourceRoot: '/opt/debateai-v3-preview/releases/auth-dev-candidate-new-api',
@@ -472,11 +478,11 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
     const absent = await build(), given = await build(policy);
     expect(absent.map(row => row.rowKey)).not.toContain(DEBATE_SHAPE_POLICY_ROW_KEY);
     expect(await build(null)).toEqual(absent);
-    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy']);
+    expect(PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2).toEqual([CALL_CONCURRENCY_POLICY_ROW_KEY, DEBATE_SHAPE_POLICY_ROW_KEY, QUESTION_LANGUAGE_POLICY_ROW_KEY, LENGTH_GUIDANCE_POLICY_ROW_KEY, ENGINE_VERSION_POLICY_ROW_KEY, PREVIEW_LINE_UP_POLICY_ROW_KEY, 'panelScoringPolicy', 'askClarifyPolicy']);
     expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(DEBATE_SHAPE_POLICY_ROW_KEY);
     expect(given.filter(row => row.rowKey !== DEBATE_SHAPE_POLICY_ROW_KEY)).toEqual(absent);
-    // Final review B-I1 (completion round): a policy the operator gives is published with the result policy.
-    expect(JSON.parse(given.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START })));
+    // The policy goes in exactly as given: nothing adds the end game to it.
+    expect(JSON.parse(given.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText)).toEqual(JSON.parse(JSON.stringify(policy)));
   });
   it('refuses a policy the register parser refuses, before building any row', async () => {
     const bad = JSON.parse(JSON.stringify(policy));
@@ -494,27 +500,61 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
     const broken = base.map(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY ? { ...row, valueJsonText: row.valueJsonText.replace('"DEBATE_SHAPE_POLICY"', '"X"') } : row);
     expect(() => compose(f.source, broken, '10')).toThrow('DEBATE_SHAPE_POLICY_INVALID:kind');
   });
-  // Final review B-I1 (completion round): every version this code publishes carries the result policy; a stored one is never changed.
-  it('a carried base row without the result policy is published with it, as one changed row; with it, or off, it is carried as it is', async () => {
+  // The end game's one word at the publish step. Without it a version neither gains the end game nor loses it.
+  const shapeText = (rows: readonly Pick<Row, 'rowKey' | 'valueJsonText'>[]) => rows.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)?.valueJsonText;
+  const shapeValue = (rows: Parameters<typeof shapeText>[0]) => JSON.parse(shapeText(rows)!);
+  const asJson = (value: unknown) => JSON.parse(JSON.stringify(value));
+  const word = async (base: Row[], endGame: unknown, source?: Row[]) => compose(source ?? (await fixture()).source, base, '10', endGame);
+  it('no word: a base without the end game is published without it, byte for byte, and one that writes it goes on writing it', async () => {
     const f = await fixture();
-    const on = compose(await build(policy), f.v9);
-    const stored = ([...on.rows] as Row[]).map(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY
-      ? { ...debateShapePolicyRow(policy, row.sourceRef) } as Row : row);
-    expect(JSON.parse(stored.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText).endGameAttackers).toBeUndefined();
-    const next = compose(f.source, stored, '10');
-    expect(next.changedKeys).toEqual([DEBATE_SHAPE_POLICY_ROW_KEY]);
-    expect(next.addedKeys).toEqual([]);
-    const row = next.rows.find(entry => entry.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!;
-    expect(JSON.parse(row.valueJsonText)).toEqual(JSON.parse(JSON.stringify({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START })));
-    expect(row.sourceRef).toBe(stored.find(entry => entry.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.sourceRef);
-    // With it: carried as it is, outside the delta (R19). Off: carried as it is (no shape in force, no result either way).
-    expect(compose(f.source, [...next.rows] as Row[], '11').delta).toEqual([]);
-    const off = compose(await build('off'), f.v9);
-    expect(compose(f.source, [...off.rows] as Row[], '10').delta).toEqual([]);
-    expect(JSON.parse(off.rows.find(entry => entry.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText).endGameAttackers).toBeUndefined();
+    const before = [...compose(await build(policy), f.v9).rows] as Row[];
+    expect(shapeValue(before)).toEqual(asJson(policy));
+    for (const none of [undefined, null]) {
+      const next = await word(before, none);
+      expect(next.delta).toEqual([]);
+      expect(shapeText(next.rows)).toBe(shapeText(before));
+    }
+    const on = [...(await word(before, 'on')).rows] as Row[];
+    const kept = await word(on, undefined);
+    expect(kept.delta).toEqual([]);
+    expect(shapeText(kept.rows)).toBe(shapeText(on));
+  });
+  it('on, then off, then on: each is one changed row the owner sees; off is the version from before the end game, byte for byte', async () => {
+    const f = await fixture();
+    const before = [...compose(await build(policy), f.v9).rows] as Row[];
+    const on = await word(before, 'on');
+    expect([on.changedKeys, on.addedKeys]).toEqual([[DEBATE_SHAPE_POLICY_ROW_KEY], []]);
+    expect(shapeValue(on.rows)).toEqual(asJson({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START }));
+    expect(on.rows.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.sourceRef).toBe(before.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.sourceRef);
+    const off = await word([...on.rows] as Row[], 'off');
+    expect(off.changedKeys).toEqual([DEBATE_SHAPE_POLICY_ROW_KEY]);
+    expect(shapeText(off.rows)).toBe(shapeText(before));
+    expect(off.snapshotSha256).toBe(computeRegisterSnapshotSha256(before as any));
+    expect((await word([...off.rows] as Row[], 'on')).snapshotSha256).toBe(on.snapshotSha256);
+    // A word that says what the base says already changes nothing.
+    expect((await word([...on.rows] as Row[], 'on')).delta).toEqual([]);
+    expect((await word(before, 'off')).delta).toEqual([]);
+  });
+  it('the word is asked of a row the operator gives too, and takes the owner\'s endGame: false out; own attacker counts stay under on', async () => {
+    const f = await fixture();
+    const owned = { free: 0, plus: 1, pro: 1, max: 2, premium: 3 };
+    const given = async (row: unknown, endGame: unknown) => shapeValue(compose(await build(row), f.v9, '9', endGame).rows);
+    expect(await given(policy, 'on')).toEqual(asJson({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START }));
+    expect(await given({ ...policy, endGameAttackers: owned }, 'on')).toEqual(asJson({ ...policy, endGameAttackers: owned }));
+    expect(await given({ ...policy, endGameAttackers: owned, endGame: false }, 'on')).toEqual(asJson({ ...policy, endGameAttackers: owned }));
+    expect(await given({ ...policy, endGameAttackers: owned, endGame: false }, 'off')).toEqual(asJson(policy));
+  });
+  it('on with no debate shape in force, or any other word, refuses; off there changes nothing', async () => {
+    const f = await fixture();
+    const noShape = [...compose(await build(), f.v9).rows] as Row[], disabled = [...compose(await build('off'), f.v9).rows] as Row[];
+    for (const base of [noShape, disabled]) {
+      await expect(word(base, 'on')).rejects.toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED: end-game-needs-debate-shape');
+      expect((await word(base, 'off')).delta).toEqual([]);
+    }
+    for (const bad of ['ON', 'yes', true, false, '']) await expect(word(disabled, bad)).rejects.toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED: end-game-choice');
   });
   // Final review E2 (release guide round): the owner's off switch for results and the owner's own tester counts are never overwritten,
-  // given or carried; taking the switch out (a row given without it) switches results on again.
+  // given or carried, when the publish is told nothing.
   it('the owner\'s endGame: false and own tester counts survive a publish, given or carried', async () => {
     const f = await fixture();
     const shapeOf = (rows: readonly Row[]) => JSON.parse(rows.find(row => row.rowKey === DEBATE_SHAPE_POLICY_ROW_KEY)!.valueJsonText);
@@ -527,7 +567,6 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
       expect(carried.delta).toEqual([]);
       expect(shapeOf(carried.rows)).toEqual(JSON.parse(JSON.stringify(chosen)));
     }
-    expect(shapeOf(await build(policy))).toEqual(JSON.parse(JSON.stringify({ ...policy, endGameAttackers: END_GAME_ATTACKERS_START })));
   });
   it('"off" publishes the start values disabled, as one changed row; a policy object switches it back on (P2b Task 6)', async () => {
     const off = await build('off');
@@ -557,6 +596,35 @@ describe('publish kit v2: the optional debateShapePolicy row (absent by default,
     bad.plans.free.mapAIs = 10;
     expect(operator.validateNativePlan({ ...plan, debateShape: bad })).toBeTruthy(); // shape only (pre-flight PF-B20)
     await expect(build(bad)).rejects.toThrow('DEBATE_SHAPE_POLICY_INVALID:plans.free.mapAIs');
+  });
+});
+
+describe('publish kit v2: the optional askClarifyPolicy row (absent by default, stage 1 repairs 2026-12-24)', () => {
+  const KEY = 'askClarifyPolicy';
+  const policy = { kind: 'ASK_CLARIFY_POLICY', version: 1, call_limit_ms: 120_000, go_on_ms: 15_000 };
+  /** The thirteenth argument. */
+  const build = async (askClarify?: unknown) => [...await (buildPreviewSourceRowsV2 as (...args: unknown[]) => Promise<readonly Row[]>)(await loadBootstrapRegister(), runtime, undefined, undefined,
+    null, null, null, null, null, null, null, null, askClarify)] as Row[];
+  const rowOf = (rows: readonly Row[]) => rows.find(row => row.rowKey === KEY);
+
+  it('adds exactly one row when supplied and nothing by default; it is optional, never in the reviewed closure; a value the parser refuses builds none', async () => {
+    const absent = await build(), given = await build(policy);
+    expect(rowOf(absent)).toBeUndefined();
+    expect(await build(null)).toEqual(absent);
+    expect(PREVIEW_SOURCE_ROW_KEYS_V2).not.toContain(KEY);
+    expect(given.filter(row => row.rowKey !== KEY)).toEqual(absent);
+    expect(JSON.parse(rowOf(given)!.valueJsonText)).toEqual(policy);
+    await expect(build({ ...policy, call_limit_ms: 180_001 })).rejects.toThrow('ASK_CLARIFY_POLICY_INVALID:$.call_limit_ms');
+  });
+  it('R19: a plan without a value keeps the base version\'s row unchanged, a new value replaces it; a broken base row is refused, never carried', async () => {
+    const f = await fixture();
+    const base = [...compose(await build(policy), f.v9).rows] as Row[];
+    const kept = compose(f.source, base, '10');
+    expect(rowOf([...kept.rows] as Row[])).toEqual(rowOf(base));
+    expect(kept.delta).toEqual([]);
+    expect(compose(await build({ ...policy, call_limit_ms: 60_000 }), base, '10').changedKeys).toEqual([KEY]);
+    const broken = base.map(row => row.rowKey === KEY ? { ...row, valueJsonText: row.valueJsonText.replace('"ASK_CLARIFY_POLICY"', '"X"') } : row);
+    expect(() => compose(f.source, broken, '10')).toThrow('ASK_CLARIFY_POLICY_INVALID:$.kind');
   });
 });
 

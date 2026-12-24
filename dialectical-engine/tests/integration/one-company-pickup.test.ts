@@ -10,15 +10,19 @@
 //     retry, then FAILED with Continue, nothing served, everything it saved kept (that Continue then finishes it:
 //     one-company-later-continue.test.ts);
 //  4. a debate without paths (the start step switched off) stops the same two ways;
-//  5. every member absent: unchanged (RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM).
+//  5. where the release has the way back in line: the same debate goes back to its place, nothing failed and nothing used, unless its gates
+//     leave their counts standing or an AI was asked already;
+//  6. every member absent: unchanged (RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM).
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question is made up.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { linkPreStartTry, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
-import { PostgresDigModelRepository, createPool, migrate, type Pool } from "@debateai/db";
+import { linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge } from "@debateai/budget";
+import { PostgresDigModelRepository, RunWaitRepository, createPool, migrate, type Pool } from "@debateai/db";
+import type { PreviewGateState } from "@debateai/providers";
 import { continueFailedRun, failedRunContinueStoreOf, readFailedRunMark, type FailedRunContinuePort } from "../../apps/api/src/run-continue.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness, type AdmittedRun } from "../support/preview-debate-harness.js";
 import { admittedPathsRun, composedPathsRunner, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import { createBackInLine } from "../../apps/runner/src/back-in-line.js";
 import { runHasRecordedAiCall } from "../../apps/runner/src/run-replay.js";
 import { GONE, dispatchedUntilEnded, lostAfterSomeCalls, savedWork } from "../support/stopped-debate-harness.js";
 import { asRequestOf, provisionRlsLogins, seedLiveSession, type RlsLogins } from "../support/rls-logins.js";
@@ -67,8 +71,11 @@ async function chargedBeforeStart(runId: string): Promise<void> {
   await recordPreStartCharge(database.pool, { spendId: randomUUID(), ownerRef: owner!.ownerRef, grant: null, kind: "LIST",
     providerRef: preStartSpendRef("LIST", "deepinfra", MIMO), chargedOn: new Date().toISOString().slice(0, 10), chargeMicros: 44,
     inputTokens: 770, outputTokens: 99, tryRef });
-  expect(await linkPreStartTry(database.pool, { ownerRef: owner!.ownerRef, tryRef, runId })).toBe(1);
+  expect(await linkBeforeStartCalls(database.pool, { ownerRef: owner!.ownerRef, tryRef, runId })).toBe(1);
 }
+
+/** What the room writes with a start: the hold a run goes back in line with. */
+const heldAsStarted = (runId: string) => database.pool.query("INSERT INTO ledger.model_spend_hold (hold_id, run_id, held_micros) VALUES (gen_random_uuid(), $1, 1000) ON CONFLICT DO NOTHING", [runId]);
 
 /** The runner claims the work item once: the code it ended with, the work item, the waiver, the failure rows and every call. */
 async function claimedOnce(debate: AdmittedRun, opts: PathsDebateOptions) {
@@ -125,6 +132,67 @@ describe("one company left at the first pickup: stopped before any AI is asked, 
     expect(await readFailedRunMark(input, { store: store(), handover: moving })).toBeNull();
     expect(await continueFailedRun({ ...input, now: new Date() }, { store: store(), handover: moving })).toEqual({ kind: "NOT_CONTINUABLE" });
     expect((await rows("SELECT state, terminal_reason, claimed_by FROM core.work_item WHERE work_item_id=$1", debate.workItemId))[0]).toEqual(STOPPED);
+  }, 900_000);
+});
+
+/** The gates bring their own counts back, as the line needs of them, or not; and the line is the real one, on the real job. */
+const backInLine = (clears = true) => createBackInLine({ gates: ["deepinfra"], line: new RunWaitRepository(database.pool),
+  readGate: async () => ({ trials: clears ? { clearsFrom: 1 } : {} }) as unknown as PreviewGateState });
+const placeOf = async (runId: string) => ({ job: (await rows("SELECT state FROM core.work_item WHERE run_id=$1", runId)).map((row) => row.state),
+  waits: (await rows("SELECT core.run_waits_for_ais(run_id) AS waits FROM core.run_in_line_v WHERE run_id=$1", runId)).map((row) => row.waits) });
+
+describe("too few companies' AIs at the first pickup, and the debate may wait: back in line, nothing failed", () => {
+  const away = { [MIMO]: MIMO_ABSENT[MIMO], [DEEPSEEK]: ["UNBILLED", "UNBILLED", "UNBILLED", "UNBILLED"] } as const;
+  for (const [label, probeScripts] of [["one company left", MIMO_ABSENT], ["nobody left", away]] as const) {
+    it(`${label}: no AI asked, no waiver, no failure row, its job gone, and it waits for AIs`, async () => {
+      const opts = options(`back-${label.replaceAll(" ", "-")}`, { probeScripts, backInLine: backInLine() });
+      const { debate } = await admittedPathsRun(harness, database.pool, opts);
+      await heldAsStarted(debate.runId);
+      const { gates, composed } = await composedPathsRunner(harness, debate, opts);
+      expect(await composed.runner.executeWorkItem(debate.workItemId)).toEqual({ kind: "BACK_IN_LINE" });
+      expect(await placeOf(debate.runId)).toEqual({ job: [], waits: ["BUSY"] });
+      expect(gates.requests.filter((request) => request.kind !== "PROBE")).toEqual([]);
+      expect(await rows("SELECT code FROM core.run_failure WHERE run_id=$1", debate.runId)).toEqual([]);
+      expect(await rows("SELECT reason FROM ledger.model_spend_waiver WHERE run_id=$1", debate.runId)).toEqual([]);
+    }, 900_000);
+  }
+
+  it("gates that leave their counts standing: stopped as before, its quota back", async () => {
+    const opts = options("back-older-gates", { probeScripts: MIMO_ABSENT, backInLine: backInLine(false) });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await heldAsStarted(debate.runId);
+    const claimed = await claimedOnce(debate, opts);
+    expect(claimed.item).toEqual(STOPPED);
+    expect(claimed.waivers).toEqual([{ reason: "OWNER_STOPPED" }]);
+    expect(await placeOf(debate.runId)).toMatchObject({ waits: [] });
+  }, 900_000);
+
+  it("an AI this release has no address for is not one that comes back: stopped as before, not put in line for it", async () => {
+    const opts = options("back-gone-ai", { backInLine: backInLine() });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await heldAsStarted(debate.runId);
+    // The same debate as an earlier release admitted it, with an AI that this one does not have.
+    const client = await database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query("UPDATE core.run SET discovered_panel = replace(discovered_panel::text, $2, 'preview:of-an-earlier-release')::jsonb WHERE run_id=$1", [debate.runId, MIMO_REF]);
+      await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+    const claimed = await claimedOnce(debate, opts);
+    expect(claimed.item).toEqual(STOPPED);
+    expect([claimed.asked, claimed.waivers]).toEqual([0, [{ reason: "OWNER_STOPPED" }]]);
+    expect(await placeOf(debate.runId)).toMatchObject({ waits: [] });
+  }, 900_000);
+
+  it("a debate that asked an AI already never goes back: a failure of ours with Continue, as before", async () => {
+    const opts: PathsDebateOptions = { label: "back-after-a-call", owner: owner!, question: "preview-one-company-pickup-back-after-a-call" };
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await heldAsStarted(debate.runId);
+    await lostAfterSomeCalls(world, debate, opts);
+    const claimed = await claimedOnce(debate, { ...opts, backInLine: backInLine(), probeScripts: { [MIMO]: GONE, [QWEN]: GONE, [HAIKU]: GONE } });
+    expect(claimed.code).toBe("ONE_COMPANY_LEFT_LATER");
+    expect(await placeOf(debate.runId)).toMatchObject({ job: ["CLAIMED"], waits: [] });
   }, 900_000);
 });
 

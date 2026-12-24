@@ -17,7 +17,7 @@ import {
   type EndGameCall, type EndGameDraft, type EndGameFinding, type EndGameMaterial, type EndGameStep, type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
 import { endGameGaps, finishEndGame, type EndGameStanding } from "./end-game-checks.js";
-import { attackerSeats, oneCompanyAttackerSeats } from "./end-game-seats.js";
+import { attackerSeats, oneCompanyAttackerSeats, oneCompanyLastAttacker } from "./end-game-seats.js";
 import { endsThisCopy } from "./engine-judging.js";
 import { engineContractHash } from "./engine-contracts.js";
 import { closingRandomBytes } from "./investigation-close.js";
@@ -158,6 +158,17 @@ export function endGameAttackersFor(input: Readonly<{ backups: StoryCheckerBacku
   };
 }
 
+/**
+ * The writer's own attack when none came back in a one-company debate (`EndGameCall.lastAttacker`), whatever it failed at before: nobody else is
+ * left. Never once this turn's repair is recorded: a new finding would change the repair's words and buy it again.
+ */
+export function endGameLastAttackerFor(input: Readonly<{ backups: StoryCheckerBackups; count: number; turn: number; answeredBy: AnsweredBy;
+  modelOf: (providerRef: string) => string }>): NonNullable<EndGameCall["lastAttacker"]> {
+  const repairKeys = new Set([endGameCallSiteKey("REPAIR", false, input.turn), endGameCallSiteKey("REPAIR", true, input.turn)]);
+  return (writerRef, lost) => input.answeredBy((key) => repairKeys.has(key)).length > 0 ? null
+    : oneCompanyLastAttacker(input.backups, writerRef, input.count, input.modelOf, lost);
+}
+
 /* ----------------------------------------------------------------- the material */
 
 export type EndGameRunInput = PathsMainAnswerInput & Readonly<{
@@ -190,10 +201,11 @@ export type EndGameRunInput = PathsMainAnswerInput & Readonly<{
 
 /**
  * What an earlier copy's record settles before any call: the turn this copy writes in (`endGameTurnOf`), who it still holds an answer of that
- * may stand (`endGameAnsweredBy`), and who attacks (`endGameAttackersFor`). It follows from the notebook the calls will hold, so the material is
+ * may stand (`endGameAnsweredBy`), and who attacks (`endGameAttackersFor`, `endGameLastAttackerFor`). It follows from the notebook the calls will hold, so the material is
  * made first.
  */
-export type EndGameSteered = Readonly<{ turn: number; answeredBy: AnsweredBy; attackersFor: EndGameCall["attackersFor"] }>;
+export type EndGameSteered = Readonly<{ turn: number; answeredBy: AnsweredBy; attackersFor: EndGameCall["attackersFor"];
+  lastAttacker?: EndGameCall["lastAttacker"] }>;
 
 /**
  * The notebook of a writing, as the record will hold it in every call of it (`notebookHashOf`): the box alone, framed as the writer's call
@@ -687,6 +699,7 @@ export async function runEndGame(input: EndGameRunInput): Promise<EndGameServed 
     contracts: endGameContractsOf({ afterDig: false }), keyOf: (step, backup) => endGameCallSiteKey(step, backup, turn),
     attackKeyOf: (n) => endGameAttackKey(n, turn), writer: maker(input.seats.writer.providerRef), checker: maker(input.seats.checker.providerRef),
     writerBackups: input.writerBackups ?? none, checkerBackups: input.checkerBackups ?? none, attackersFor: steered.attackersFor,
+    ...(steered.lastAttacker === undefined ? {} : { lastAttacker: steered.lastAttacker }),
     checkOnRecord: checkOnRecordOf(steered, input.seats.checker.providerRef), secondReading: !input.free, afterDig: false, material: built.material,
     codeGaps: (draft) => codeFindingsOf(draft, notebook, { textsOfRef, alwaysArgued }),
     fits: (draft) => endGamePlainFits(finish(draft, [], null).endGame), textOf: endGameText, send, guard: investigationReportGuard,

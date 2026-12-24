@@ -4,7 +4,7 @@
 // added from. The card's text is the API's own read, never what the dig sent; it goes into the dig's copy only. Made-up words and ids.
 import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, PublicMaterialSchema, publicNotebookOf, type DigPick, type PublicDebate, type PublicDigParent } from "@debateai/contract";
-import type { PublicCardState } from "@debateai/db";
+import type { PublicCardTaken } from "@debateai/db";
 import { publicOpenPointPlaceOf } from "@debateai/serve";
 import type { OpenPoint } from "../../apps/api/src/dig-admission.js";
 import { admitPublicDig, publicMaterialOf } from "../../apps/api/src/public-tree.js";
@@ -19,8 +19,8 @@ const PAGE: PublicDebate = { ...(snapshot as PublicDebate),
 const WOULD_CHANGE = PAGE.story_short!.change.text.trim();
 const LEFT_OUT = "Would night trains help more than free fares?";
 
-/** The ports as the asks route gives them; `states` answers the card's state by its reference (FREE when not named). */
-function portsOf(page: PublicDebate, input: Readonly<{ states?: Readonly<Record<string, PublicCardState | null>>; leftOut?: Readonly<Record<string, string>> | "NONE" }> = {}) {
+/** The ports as the asks route gives them; `states` names the cards that are not free, by reference; null: the debate is not public. */
+function portsOf(page: PublicDebate, input: Readonly<{ states?: Readonly<Record<string, PublicCardTaken>> | null; leftOut?: Readonly<Record<string, string>> | "NONE" }> = {}) {
   const asked: string[] = [];
   return {
     asked,
@@ -28,7 +28,7 @@ function portsOf(page: PublicDebate, input: Readonly<{ states?: Readonly<Record<
       readPublicDebate: async () => page,
       tree: {
         readDigParent: async () => ({ root_run_id: ROOT, parent_run_id: ROOT, level: 1, writing: false }),
-        readCardState: async (_ref: string, positionRef: string) => { asked.push(positionRef); return input.states !== undefined && positionRef in input.states ? input.states[positionRef]! : "FREE"; }
+        readCards: async (ref: string) => { asked.push(ref); return input.states === null ? null : { taken: new Map(Object.entries(input.states ?? {})), arriving: new Set<string>(), joined: new Map() }; }
       },
       ...(input.leftOut === "NONE" ? {} : { leftOutText: async (place: string) => (input.leftOut === undefined || input.leftOut === "NONE" ? undefined : input.leftOut[place]) ?? null })
     }
@@ -65,10 +65,10 @@ describe("a dig on a card under a public debate's main question", () => {
     expect(await admitPublicDig({ parent: parentAt(["o:1"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
   });
 
-  it("one card only: mixed places, a pick on another place, a dig under a contribution and a place of no kind are refused", async () => {
+  it("one card only, where cards may not be linked: mixed places, a pick on another place; and wherever, a dig under a contribution and a place of no kind are refused", async () => {
     const { ports, asked } = portsOf(PAGE);
-    expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
-    expect(await admitPublicDig({ parent: parentAt(["w"], [view("o:0")]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, { ...ports, linkedCards: false })).toEqual({ kind: "NEEDS_A_PATH" });
+    expect(await admitPublicDig({ parent: parentAt(["w"], [view("o:0")]), free: false }, { ...ports, linkedCards: false })).toEqual({ kind: "NEEDS_A_PATH" });
     expect(await admitPublicDig({ parent: parentAt(["w"], [], { dig_ref: "f2000000-0000-4000-8000-000000000001" }), free: false }, {
       ...ports, readPublicDebate: async () => ({ ...PAGE, contributions: [] }) })).toEqual({ kind: "NEEDS_A_PATH" });
     expect(await admitPublicDig({ parent: parentAt(["q:1"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
@@ -103,12 +103,12 @@ describe("a dig on a card under a public debate's main question", () => {
     const taken = portsOf(PAGE, { states: { "added:w": "DIGGING", "added:o:0": "DUG" } });
     expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, taken.ports)).toEqual({ kind: "CARD_TAKEN", state: "DIGGING" });
     expect(await admitPublicDig({ parent: parentAt(["o:0"]), free: false }, taken.ports)).toEqual({ kind: "CARD_TAKEN", state: "DUG" });
-    expect(taken.asked).toEqual(["added:w", "added:o:0"]);
-    // Kept private or finally failed: the database answers FREE again.
-    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: { "added:w": "FREE" } }).ports))
+    expect(taken.asked).toEqual([PAGE.public_ref, PAGE.public_ref]);
+    // Kept private or finally failed: the database names the card no more.
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: { "added:o:0": "DUG" } }).ports))
       .toMatchObject({ kind: "ADMIT", positionRef: "added:w" });
     // A debate no longer public by then.
-    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: { "added:w": null } }).ports)).toEqual({ kind: "NOT_FOUND" });
+    expect(await admitPublicDig({ parent: parentAt(["w"]), free: false }, portsOf(PAGE, { states: null }).ports)).toEqual({ kind: "NOT_FOUND" });
   });
 
   it("a guessed path the page does not have still needs a path; the checks before stay first", async () => {
@@ -117,6 +117,62 @@ describe("a dig on a card under a public debate's main question", () => {
     expect(await admitPublicDig({ parent: parentAt(["path:not-on-the-page"]), free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH", cause: "PUBLIC_DIG_PLACE_GONE" });
     const many = ["One.", "Two.", "Three.", "Four."].map((text) => view("w", text));
     expect(await admitPublicDig({ parent: parentAt(["w"], many), free: true }, ports)).toEqual({ kind: "MALFORMED", reason: "FREE_PICKS_OVER" });
+  });
+
+  describe("several cards a person linked", () => {
+    const linked = (page: PublicDebate, input: Parameters<typeof portsOf>[1] = {}) => ({ ...portsOf(page, input).ports, linkedCards: true });
+    const admit = (places: readonly string[], input: Parameters<typeof portsOf>[1] = {}, picks: readonly DigPick[] = [], extra: Partial<PublicDigParent> = {}, free = false) =>
+      admitPublicDig({ parent: parentAt(places, picks, extra), free }, linked(PAGE, input));
+
+    it("are one dig, on the reference of the first in the cards' own order, whatever order they were named in, each with the page's text", async () => {
+      const both = { kind: "ADMIT", positionRef: "added:w", card: { place: "w", text: WOULD_CHANGE, linked: [{ place: "o:0", text: "Fares pay for repairs." }] } };
+      expect(await admit(["w", "o:0"])).toMatchObject(both);
+      expect(await admit(["o:0", "w"], {}, [view("o:0"), view("w")])).toMatchObject(both);
+      expect(await admit(["more-kp07", "o:2", "o:0"], { leftOut: { "more-kp07": LEFT_OUT } })).toMatchObject({ positionRef: "added:o:0",
+        card: { place: "o:0", linked: [{ place: "o:2", text: "Buses fill up at rush hour." }, { place: "more-kp07", text: LEFT_OUT }] } });
+      // The same card named twice is that card.
+      const one = await admit(["w", "w"]);
+      expect(one).toMatchObject({ kind: "ADMIT", positionRef: "added:w", card: { place: "w" } });
+      expect(one).not.toHaveProperty("card.linked");
+    });
+
+    it("need every one free: refused with the first that is not and why, by the cards' order", async () => {
+      expect(await admit(["o:2", "w", "o:0"], { states: { "added:o:0": "DUG", "added:o:2": "DIGGING" } })).toEqual({ kind: "CARD_TAKEN", state: "DUG", place: "o:0" });
+      expect(await admit(["w", "o:2"], { states: { "added:o:0": "DUG" } })).toMatchObject({ kind: "ADMIT" });
+      expect(await admit(["w", "o:0"], { states: null })).toEqual({ kind: "NOT_FOUND" });
+    });
+
+    it("are two to four cards of the debate itself: anything else among them, a fifth, a card without words, a dig under a contribution needs a path", async () => {
+      const needs = { kind: "NEEDS_A_PATH" };
+      const path = PAGE.story_short!.paths[0]!.position_ref;
+      expect(await admit(["w", "general"])).toEqual(needs);
+      // A path of the page among them is told as it was before cards could be linked.
+      expect(await admit(["w", `path:${path}`])).toEqual({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
+      expect(await admit(["w"], {}, [view("o:0")])).toEqual(needs);
+      expect(await admit(["w", "o:0"], {}, [view("o:2")])).toEqual(needs);
+      expect(await admit(["w", "o:0"], {}, [], { dig_ref: "f2000000-0000-4000-8000-000000000001" })).toMatchObject(needs);
+      expect(await admit(["w", "o:1"])).toEqual({ ...needs, cause: "PUBLIC_DIG_PLACE_GONE" });
+      expect(await admit(["w", "more-kp07"], { leftOut: "NONE" })).toEqual(needs);
+      const roomy: PublicDebate = { ...PAGE, answer: { ...PAGE.answer, residual_objections: ["One.", "Two.", "Three.", "Four."] } };
+      const of = (places: readonly string[], free: boolean) => admitPublicDig({ parent: parentAt(places), free }, linked(roomy));
+      expect(await of(["w", "o:0", "o:1", "o:2"], false)).toMatchObject({ kind: "ADMIT" });
+      expect(await of(["w", "o:0", "o:1", "o:2", "o:3"], false)).toEqual(needs);
+      // The Free plan takes as many cards as it takes picks.
+      expect(await of(["w", "o:0", "o:1"], true)).toMatchObject({ kind: "ADMIT" });
+      expect(await of(["w", "o:0", "o:1", "o:2"], true)).toEqual({ kind: "MALFORMED", reason: "FREE_PICKS_OVER" });
+    });
+
+    it("are refused as before where the site does not offer linking, and no card's state is read; the site's own switch offers it", async () => {
+      const { ports, asked } = portsOf(PAGE);
+      expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, { ...ports, linkedCards: false })).toEqual({ kind: "NEEDS_A_PATH" });
+      expect(asked).toEqual([]);
+      expect(await admitPublicDig({ parent: parentAt(["w", "o:0"]), free: false }, ports)).toMatchObject({ kind: "ADMIT", card: { place: "w", linked: [{ place: "o:0" }] } });
+    });
+
+    it("go into the dig's copy all together, in their order", () => {
+      const card = { place: "w", text: WOULD_CHANGE, linked: [{ place: "o:0", text: "Fares pay for repairs." }] };
+      expect(publicMaterialOf(PAGE, { now: new Date("2026-12-02T00:00:00.000Z"), card }).card).toEqual(card);
+    });
   });
 
   it("the card's text goes into the dig's own copy only, which a runner of an older release cannot read", () => {

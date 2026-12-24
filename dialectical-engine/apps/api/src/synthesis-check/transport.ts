@@ -33,8 +33,10 @@ export class SynthesisCheckFailure extends Error {
   // noBackup: no other AI is asked after this failure: a money stop at the gate, or a vendor that declined to answer.
   // slotsFull: the gate's slots stayed full for its whole slot wait (gate-transport.ts gateSlotsFull): with a backup, the check
   // asks the backup at once instead of this AI a second time.
+  // notSent: the call never left (publication-check/own-calls.ts), so it is not counted as one that was made.
+  // answered: the AI did reply, and the call was paid, but the reply is no answer (it declined, was cut off or was empty).
   constructor(readonly code: SynthesisCheckFailureCode, readonly responded = false, readonly refused = false, readonly noBackup = false,
-    readonly slotsFull = false) {
+    readonly slotsFull = false, readonly notSent = false, readonly answered = false) {
     super(code);
     this.name = "SynthesisCheckFailure";
   }
@@ -78,7 +80,8 @@ export function createSynthesisCheckTransport(target: SupportModelTarget, option
       } catch (error) {
         const code = synthesisCheckFailureCode(error, input.signal, httpStatus);
         throw new SynthesisCheckFailure(code, httpStatus !== undefined, code === "HTTP_STATUS" && !statusMayPassAgain(httpStatus!),
-          code === "HTTP_STATUS" && vendorRefusedRequest(httpStatus!));
+          code === "HTTP_STATUS" && vendorRefusedRequest(httpStatus!), false, false,
+          httpStatus === 200 && (code === "ANSWER_NOT_JSON" || code === "TRANSPORT_FAILED"));
       }
     }
   };
@@ -117,7 +120,7 @@ export function createPreviewSynthesisCheckTransport(options: Readonly<{
           : failure.kind === "TRUNCATED" ? "ANSWER_NOT_JSON"
           : failure.kind === "HTTP_STATUS" ? "HTTP_STATUS"
           : "TRANSPORT_FAILED";
-        throw new SynthesisCheckFailure(code, failure.billed, failure.refused, failure.noBackup, failure.slotsFull);
+        throw new SynthesisCheckFailure(code, failure.billed, failure.refused, failure.noBackup, failure.slotsFull, false, failure.answered);
       }
     }
   };

@@ -1,4 +1,4 @@
-import { TRUST_WORDS, type OpenNow, type TrustWord } from "@debateai/contract";
+import { TRUST_WORDS, type OpenNow, type TrustMark, type TrustWord, type WaitsForAis } from "@debateai/contract";
 import type { V4CardResult, V4DigResultView } from "./digResult.js";
 import type { PublicAddedFrom } from "./publicPage.js";
 import type { OneCompanyAsk } from "./oneCompany.js";
@@ -71,8 +71,12 @@ export function basisKey(basis: TrustBasis): string {
 export type V4Point = Readonly<{
   id: string;
   text: string;
-  /** null: no second AI has checked it yet. Row D decision 6: such points stay out of the groups and the bar. */
+  /** null: no second AI has checked it yet, or the grey `mark` below. Row D decision 6: such points stay out of the word groups and the bar. */
   trust: TrustWord | null;
+  /** The grey mark: an AI of the writer's own company checked this point and agreed (`trust` is null). Absent on every other point. */
+  mark?: TrustMark;
+  /** An AI of the writer's own company checked THIS point, whatever it said of it: its lines name that company, never "a second AI". */
+  sameCompany?: true;
   basis: TrustBasis | null;
   /** The second AI's reasons, as written (AI text). */
   reasons: readonly string[];
@@ -101,6 +105,8 @@ export type V4OpenQuestion = Readonly<{
   star: boolean;
   /** The path it hangs under; null when it hangs under the question itself. */
   pathId: string | null;
+  /** STILL_ARGUED: who disagreed with the point, or could not tell, is an AI of its writer's own company. Absent: another company's. */
+  sameCompany?: true;
   /**
    * The narrower point a dig left open under its path (lib/v4/digResult.ts; its kind is STILL_ARGUED, its id "s:…"): what evidence or
    * argument would settle it (AI text), and `place`, the server's place a dig of it sends ("open:<path ref>"): its brief and its dig are
@@ -151,6 +157,8 @@ export type V4Branch = Readonly<{
   trust: TrustWord | null;
   /** LOOKING on the run read only; null otherwise. */
   progress: V4PathProgress | null;
+  /** Its debate has not started: it waits for its turn, so no AI looks into this path yet. */
+  waits?: true;
   /**
    * Only in a debate whose answer is the thing the person asked for (the end game): what this path decides, its question, and what it
    * settled and left disputed, one item to a line (on a path a dig has rewritten, only the items the server sends of the newest writing: the
@@ -172,6 +180,8 @@ export type V4Path = Readonly<{
   points: readonly V4Point[];
   counts: TrustCounts;
   unchecked: number;
+  /** How many of its points carry the grey `mark`: in no other count. Absent when none does. */
+  sameCompanyAgreed?: number;
   open: readonly V4OpenQuestion[];
   /** W2-6: this path's web search and the other pages it found; absent when the answer says nothing about it. */
   web?: V4PathWeb;
@@ -189,7 +199,9 @@ export type V4Path = Readonly<{
   positionRef?: string;
   /** W4-6: what digs did to this path (Answer.path_rewrites); absent when no dig rewrote it or changed anything below it. */
   rewrites?: V4PathRewrites;
-  /** Only AIs from one company took part in this path's debate: its words are capped (lib/v4/trust.ts), and its lines say so plainly. */
+  /** The digs of this path that only the writer's own company stands behind, by their runs (lib/v4/sameCompanyDig.ts). Absent when none. */
+  sameCompanyDigs?: readonly string[];
+  /** Only AIs from one company wrote this path's debate: its own word is never a sure one (lib/v4/trust.ts), and its lines say so plainly. */
   oneCompany?: true;
   /**
    * Owner r2-20 A (3 Nov): the path's one trust word, shown with its bar in place of the outcome tags ("Held up",
@@ -271,6 +283,8 @@ export type V4Map = Readonly<{
   open: readonly V4OpenQuestion[];
   counts: TrustCounts;
   unchecked: number;
+  /** How many of its points carry the grey `mark`: in no other count. Absent when none does. */
+  sameCompanyAgreed?: number;
   wouldChange: string | null;
   /**
    * R2DIG-4 / R2REG-2: the other text of the open question "w" — the answer's raw reversal_point without node ids —
@@ -346,6 +360,12 @@ export type V4Map = Readonly<{
    * one-company note (lib/v4/trust.ts answerOneCompanyMap). Only the answer: the paths and points keep their own words. Absent otherwise.
    */
   answerOneCompany?: true;
+  /**
+   * No AI could check the main answer as it stands (its end game's `unchecked`): it has no word of how sure it is and no sentence on it, and
+   * the page says that no AI could check it (lib/v4/trust.ts answerUncheckedMap, which sets `answerOneCompany` too: whatever that withholds
+   * from the answer is withheld here, and its note, which says the answer was checked, is not drawn). Absent otherwise.
+   */
+  answerUnchecked?: true;
 }>;
 
 /** Row D / sieve 2026-10-26: the reading level is chosen once; ids follow the D1 prototype's three choices. */
@@ -430,6 +450,8 @@ export type V4StartHandOver = Readonly<{
   digBriefRef?: string;
   /** A dig of the person's own debate once it is public: it reads a refusal named text by text, as a public page's dig does. */
   digOnPublic?: true;
+  /** Which question or dig box the calls before this Start were made for (lib/v4/beforeStartId.ts). Absent: none is said. */
+  beforeStartId?: string;
   /**
    * The reading step ran for this question, whichever button sends it and whether or not a check or a list came of it: its calls were
    * counted, so what the page says of this ask never says that nothing was used from the quota. For the page only, never on the wire.
@@ -467,6 +489,8 @@ export type DigView = Readonly<{
   headline: string | null;
   /** DONE: the follow-up's trust counts. */
   counts: TrustCounts | null;
+  /** DONE: how many of its points carry the grey `mark`. Absent when none does. */
+  sameCompanyAgreed?: number;
   /**
    * W4-6: a dig of the new model (its answer says what it dug) rewrites the path it came from instead of writing a
    * story: its rewrite (null: it rewrites no path, a dig of an open question under the main question). Absent: a dig from
@@ -475,6 +499,8 @@ export type DigView = Readonly<{
   rewrite?: PathRewrite | null;
   /** W4-6: DONE, a new-model dig: its own points, each with its trust word and sources ("See the dig's points and sources"). */
   points?: readonly V4Point[];
+  /** WAITING: it waits for its AIs, and why. Absent: it waits for something else. */
+  waitsForAis?: WaitsForAis;
   /** W4-6 (the money rule): the dig's own run is paused at the month wall until this time (ISO); absent when it is not. */
   pausedUntil?: string;
   /**
@@ -510,7 +536,7 @@ export type DigView = Readonly<{
    * (the contract's `keeps_failing`: two continues of it failed again), so its panel offers nothing more, only its line and the report.
    */
   keepsFailing?: true;
-  /** Migration 0257: with `keepsFailing`, its person ticked "Email me when it has finished" and the email waits (the contract's `finished_mail`). */
+  /** Migration 0257: with `keepsFailing`, or while it waits for AIs, its person ticked "Email me when it has finished" and the email waits (the contract's `finished_mail`). */
   finishedMail?: true;
   /**
    * Migration 0261: FAILED, and the team ended it (or it ended by itself; the contract's `ended`): it can never go on, so its panel says so
@@ -523,8 +549,8 @@ export type DigView = Readonly<{
    */
   picks?: readonly Readonly<{ text: string; by: "AI_SUGGESTION" | "PERSON_EDITED" | "PERSON_OWN_VIEW" }>[];
   /**
-   * Only AIs from one company wrote this dig (its own run read's `one_company`, whatever the debate above it is): its own points and counts
-   * are capped as a one-company debate's (lib/v4/trust.ts), and its parts say the one-company lines. Absent: several companies, or not read.
+   * Only AIs from one company wrote this dig (its own run read's `one_company`, whatever the debate above it is): what its points came to
+   * is never said as sure (lib/v4/trust.ts), and its parts say the one-company lines. Absent: several companies, or not read.
    */
   oneCompany?: true;
 }>;
@@ -567,6 +593,8 @@ export type DigBriefChoice = Readonly<{ question: string; answers: readonly Purp
   note?: string;
   /** What of it the person wrote themselves (an edited question, an answer typed under "Other…"): read for crisis words at the press. */
   ownWords: readonly string[];
+  /** Of an edited question, the part they typed, where the rest is the brief's or the point's words. */
+  ownQuestion?: string;
   /**
    * How wide, one path for each candidate: the brief's candidates as the server signed them, sent as the dig's paths (DIG_PICKS, each
    * the AI's suggestion). Absent: one path, the candidates argued against each other (the brief's note names them).
@@ -589,5 +617,9 @@ export type PendingDig = Readonly<{ target: DigTarget; mode: DigMode; sendsAt: n
   sharePercent?: number | null;
   /** The box "Keep this dig private" ticked on the author's map of their public debate: the dig goes on their private copy. */
   keepPrivate?: true;
+  /** The page said that this dig stays private (it holds a private dig of the author's public debate): the server never starts it publicly. */
+  staysPrivate?: true;
   /** The dig the server held because only one company's AIs can be reached, which the person chose to start anyway: sent again as it was. */
-  oneCompany?: OneCompanyAsk }>;
+  oneCompany?: OneCompanyAsk;
+  /** With `oneCompany`: the person chose to wait for the other companies' AIs instead. */
+  waitForOthers?: true }>;

@@ -9,20 +9,25 @@ import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setImmediate as soon } from "node:timers/promises";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
+import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budget";
+import type { FundingBasis } from "@debateai/kernel";
 import type { AskRequest, StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
-import type { MapCallOutcome, MapCallRequest } from "@debateai/map";
+import type { MapCallOutcome, MapCallRequest, StartStepTiming } from "@debateai/map";
 import {
   PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow,
   type ProviderDiscoveryTarget
 } from "@debateai/providers";
-import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
+import { debateShapePolicyStartValues, debateShapeStartStepStartValues, withEndGamePolicy } from "@debateai/register";
 import { createAskClarify } from "../../apps/api/src/ask-clarify.js";
-import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
+import type { CheckCharges } from "../../apps/api/src/check-charge.js";
+import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
+import type { QuestionLanguageLock, QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
 import { createSavedQuestionService } from "../../apps/api/src/saved-questions/service.js";
+import type { BeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
-import { createPersonGates, type PersonGatePorts } from "../../apps/api/src/start-step/person-gates.js";
+import { createPersonGates, type PersonGatePorts } from "@debateai/providers";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep } from "../../apps/api/src/start-step/step.js";
@@ -104,6 +109,8 @@ export async function beforeStartServer(options: Readonly<{
   outcomeAssumed?: boolean;
   /** The clarifying calls one person may make (made up; ample when not given). */
   clarifyLimits?: Readonly<{ perHour: number; perDay: number }>;
+  /** Which kept questions are away because their debates wait (0293's rows). */
+  waiting?: Parameters<typeof createSavedQuestionService>[0]["waiting"];
   /** false: a server from before the kept copy was finished by itself. */
   finishesKept?: boolean;
   /** The server also takes a Start: the start step on for its settings version, the ask accepted (`started`), and the question check there. */
@@ -111,10 +118,22 @@ export async function beforeStartServer(options: Readonly<{
   identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
   /** The language check and the question check ask their AIs too, through the guard: the first AI, once more when it was not reached, then the backup. */
   checksAsk?: boolean;
+  /** The two checks as the site runs them (checks-with-counts.ts), and where they are counted. Not given: stand-ins that cost nothing. */
+  checks?: Readonly<{ questionCheck: AskQuestionCheck; questionLanguage: QuestionLanguagePort; charges: CheckCharges }>;
+  /** The start step's own deadlines, where a test cannot wait for the site's. */
+  timing?: Readonly<Partial<Record<keyof StartStepTiming, number>>>;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
   gatePause?: (ms: number) => Promise<void>;
   /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
   oneAtATime?: <T>(pass: (mine: () => boolean) => Promise<T>) => Promise<T | null>;
+  /** The money, where a test looks at it: what each paid call records, the giving at Start, and the application that takes the Start. */
+  money?: Readonly<{
+    record: (entry: AskClarifyChargeEntry | PreStartChargeEntry) => Promise<void>; beforeStart?: BeforeStartLinks; application?: Partial<AskApplication>;
+    /** The clarifying call's reservation, made on the person's request before the call. */
+    reserve?: Parameters<typeof createAskClarify>[0]["reserve"];
+  }>;
+  /** Somebody else's public debates, as the routes read them. A dig's points on one go through the gates as a press on it does. */
+  publicTree?: unknown;
   /** What the process before it left: the database, the folder of keys, the key it signed with and its person. */
   from?: Readonly<{ maria: TestHttpIdentity; store: FakeSavedQuestionStore; keys: MemorySavedQuestionKeyStore; key: ReturnType<typeof newStartStepKey> }>;
 }> = {}) {
@@ -139,11 +158,15 @@ export async function beforeStartServer(options: Readonly<{
     throw new PreviewGateUnsent();
   });
   let clarifyCharged = 0;
+  let clarifySitePaid = 0;
   const answered = (kind: AiKind): Promise<void> => {
     const waiting = held.get(kind);
     return waiting === undefined ? Promise.resolve() : new Promise((resolve) => { waiting.push(resolve); });
   };
-  const charges = createStartCharges({ record: async () => undefined, priceOf: () => PRICE, clock: () => new Date(), report: () => undefined });
+  const money = options.money;
+  const record = async (entry: AskClarifyChargeEntry | PreStartChargeEntry): Promise<void> => { await money?.record(entry); };
+  const making = money?.beforeStart === undefined ? {} : { making: money.beforeStart.making };
+  const charges = createStartCharges({ record, ...making, priceOf: () => PRICE, clock: () => new Date(), report: () => undefined });
   const targetOf = (model: string): ProviderDiscoveryTarget | null => TARGETS.find((target) => target.model === model) ?? null;
   const transport: StartTransport = Object.freeze({
     targetOf,
@@ -168,7 +191,7 @@ export async function beforeStartServer(options: Readonly<{
             asked.push({ kind, line: JSON.stringify(request.spec.material) });
             await answered(kind);
             await gates.sent(provider, model, true);
-          });
+          }, undefined, undefined, input.goes);
         } catch {
           input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: "FAILED", ms: 1 });
           return { kind: "FAILED", code: "TEST_GATE_NOT_ASKED" };
@@ -204,10 +227,13 @@ export async function beforeStartServer(options: Readonly<{
     if (options.checksAsk === true) await checkCall("anthropic", HAIKU).catch(() => undefined);
     return LOCK;
   };
-  const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: () => undefined,
+  /** The start step's lines, by their event. */
+  const reported: string[] = [];
+  const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: (line) => { reported.push(String(line.event)); },
+    ...(options.timing === undefined ? {} : { timing: options.timing as Partial<StartStepTiming> }),
     settingsFor: async () => Object.freeze({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
-      previewConfig: CONFIG, questionLanguage: Object.freeze({ decide: languageCheck }) }),
-    questionCheck: questionCheck as never });
+      previewConfig: CONFIG, questionLanguage: options.checks?.questionLanguage ?? Object.freeze({ decide: languageCheck }) }),
+    questionCheck: options.checks?.questionCheck ?? questionCheck as never, ...(options.checks === undefined ? {} : { checkCharges: options.checks.charges }) });
   let running = fresh();
   /** One step for the API, over whichever process answers now. */
   const step: ReturnType<typeof fresh> = { route: running.route, check: (...given) => running.check(...given), lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
@@ -228,7 +254,8 @@ export async function beforeStartServer(options: Readonly<{
           sentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."],
           briefs: ["The plan names every step, in order.", null], ...(options.outcomeAssumed === true ? { assumed: 1 } : {}) } } : {}) });
     },
-    reserve: async () => undefined, record: async () => { clarifyCharged += 1; }, clock: () => new Date(), report: () => undefined, ...(options.outcome === true ? {} : { sealed: [] }) });
+    reserve: money?.reserve ?? (async () => undefined), record: async (entry) => { clarifyCharged += 1; await record(entry); }, recordSite: async () => { clarifySitePaid += 1; }, ...making, clock: () => new Date(), report: () => undefined,
+    ...(options.outcome === true ? {} : { sealed: [] }) });
   let clarifying = freshClarify();
   const askClarify: ReturnType<typeof freshClarify> = { read: (...given) => clarifying.read(...given), joined: (...given) => clarifying.joined!(...given) };
   const store = options.from?.store ?? new FakeSavedQuestionStore(() => new Date());
@@ -243,21 +270,26 @@ export async function beforeStartServer(options: Readonly<{
     return load(id, identity);
   };
   /** What the account's settings answer now. */
-  const account = { consents: true, room: true };
+  const account: { consents: boolean; room: boolean; funding: FundingBasis | null } = { consents: true, room: true, funding: null };
   /** The active accounts, by their owner_ref. */
   const owners = new Map(identities.map(({ authenticated }) => [authenticated.ownerRef, authenticated.userId]));
   const reports: string[] = [];
-  const service = createSavedQuestionService({ store, keys, key, report: (code: string) => { reports.push(code); } });
+  const service = createSavedQuestionService({ store, keys, key, ...(options.waiting === undefined ? {} : { waiting: options.waiting }), report: (code: string) => { reports.push(code); } });
   const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
+  // Settings under which a debate writes the thing a person asks for: the outcome question is asked only under them.
   const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false,
-    ...(options.takesStart === true ? { debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } } : {}) });
+    debateShapePolicy: withEndGamePolicy({ ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }) });
   const api = buildApi({
     application: { readRunAnswer: async () => null, ...(options.takesStart === true ? { linkPreStartTry: async () => 0,
-      submit: async (ask: AskRequest) => { started.push(ask); return { run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" as const }; } } : {}) } as unknown as AskApplication,
-    ...(options.takesStart === true ? { questionCheck } : {}),
+      submit: async (ask: AskRequest) => { started.push(ask); return { run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" as const }; } } : {}),
+      ...money?.application } as unknown as AskApplication,
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
-    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) },
+    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }),
+      ...(options.publicTree === undefined ? {} : { readRoom: async () => ({ planId: null, newStarts: account.room ? "OPEN" : "BLOCKED_UNTIL_RESET" }) }) },
+    ...(options.publicTree === undefined ? {} : { publicTree: options.publicTree, publicDigGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)) }),
+    questionCheck: options.checks !== undefined ? options.checks.questionCheck : options.takesStart === true ? questionCheck : { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
+    ...(options.checks === undefined ? {} : { checkCharges: options.checks.charges }),
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
     activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)),
     startPassesOneAtATime: options.oneAtATime ?? (async (pass: (mine: () => boolean) => Promise<unknown>) => pass(() => true))
@@ -303,6 +335,8 @@ export async function beforeStartServer(options: Readonly<{
     questionCheck, askClarify, checksAsked: (): number => checksAsked,
     /** The clarifying calls that were charged to a person. */
     clarifyCharged: (): number => clarifyCharged,
+    /** The clarifying calls the site paid for: nobody had their answer. */
+    clarifySitePaid: (): number => clarifySitePaid,
     /** How many times an AI was asked, of one kind or of all. */
     asked: (kind?: AiKind): number => asked.filter((one) => kind === undefined || one.kind === kind).length,
     /** What the AIs of one kind were given to read, all of them together. */
@@ -313,6 +347,7 @@ export async function beforeStartServer(options: Readonly<{
       clarifying = freshClarify();
       for (const kind of held.keys()) held.set(kind, []);
     },
+    reported,
     hold: (kind: AiKind): void => { if (!held.has(kind)) held.set(kind, []); },
     /** Every answer held of this kind, or only the first `count` of them (the others stay held). */
     letGo: (kind: AiKind, count?: number): void => {

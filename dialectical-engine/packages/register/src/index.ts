@@ -1433,6 +1433,9 @@ export {
   // The end game: its attackers per plan, the owner's switch and who writes one.
   END_GAME_ATTACKERS_START,
   withEndGamePolicy,
+  endGamePolicyFor,
+  END_GAME_CHOICES,
+  type EndGameChoice,
   askWritesEndGame,
   policyWritesEndGame,
   endGameAttackersOf
@@ -1554,6 +1557,15 @@ export {
   type QuestionLanguageFastCheck,
   type QuestionLanguagePolicy
 } from "./question-language-policy.js";
+export {
+  ASK_CLARIFY_POLICY_BOUNDS,
+  ASK_CLARIFY_POLICY_ROW_KEY,
+  askClarifyPolicyRow,
+  askClarifyPolicyStartValues,
+  parseAskClarifyPolicy,
+  readAskClarifyPolicy,
+  type AskClarifyPolicy
+} from "./ask-clarify-policy.js";
 export {
   SUPPORT_NO_SOURCE_CHECK_POLICY_ROW_KEY,
   parseSupportNoSourceCheckPolicy,

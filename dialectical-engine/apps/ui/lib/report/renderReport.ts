@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Font, renderToBuffer } from "@react-pdf/renderer";
-import type { Answer, AnswerDisclosure, AnswerStory, RunTotals } from "@debateai/contract";
+import type { Answer, AnswerDisclosure, AnswerStory, OtherCompanyChecked, RunTotals } from "@debateai/contract";
 import { InvestigationReportDocument } from "./InvestigationReportDocument.js";
 import { buildInvestigationReportPdfModel, type FinishedInvestigationReport } from "./investigationReportModel.js";
 import { installPdfAiMark } from "./pdfAiMark.js";
@@ -147,6 +147,8 @@ export async function renderInvestigationReportPdf(input: Readonly<{
   totals?: RunTotals | null;
   /** Only AIs from one company took part in the debate: the meta lines say so. */
   oneCompany?: boolean;
+  /** With it: what AIs of another company checked in the debate since. */
+  otherChecked?: OtherCompanyChecked | undefined;
   fontDirectory?: string;
 }>): Promise<Buffer> {
   if (!reportSupportedForLocale(input.catalogs.locale)) throw new RangeError(`REPORT_LOCALE_UNSUPPORTED: ${input.catalogs.locale}`);

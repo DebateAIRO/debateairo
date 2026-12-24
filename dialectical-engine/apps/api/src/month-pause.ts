@@ -91,8 +91,9 @@ export type ContinueOutcome =
  * R22 W3-8 — THE WAKE after Continue. At the wall the runner released the debate's work item (a planned stop: not
  * FAILED, no answer written) and no runner re-sends a paused debate. Once Continue is recorded the API hands the item
  * to its release's runner again (the routed dispatcher); that copy replays every call already answered (free) and goes
- * on. Best effort: a wake that fails is only logged, as the runner's own five-minute lapsed re-send picks the item up
- * anyway now that its debate is no longer paused.
+ * on. While the paused copy still waits for the answers of the calls it had sent, it holds the item and nothing is sent here: it
+ * goes on by itself once they are in. Best effort: a wake that fails is only logged, as the runner's own five-minute lapsed
+ * re-send picks the item up anyway now that its debate is no longer paused.
  */
 export interface ContinuedRunWake {
   wake(runId: string): Promise<void>;

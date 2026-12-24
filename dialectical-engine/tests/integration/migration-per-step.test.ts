@@ -416,11 +416,11 @@ describe("0280 and 0281 apply over the rows a release at 0279 left", () => {
 });
 
 /**
- * One dig per open point of a public page (0283) is one function: it meets a database the release before it used, with a published debate and its
+ * One dig per open point of a public page (0301) is one function: it meets a database the release before it used, with a published debate and its
  * piece of 0281, a dig on a card that is being argued, one that is on the page and one the check kept private, and leaves every row as it was.
  */
-describe("0283 applies over the rows the step before it left", () => {
-  const OPEN_POINT = "0283_public_open_point_dig.sql";
+describe("0301 applies over the rows the step before it left", () => {
+  const OPEN_POINT = "0301_public_open_point_dig.sql";
   beforeAll(async () => {
     db = await startTestDatabase();
     chain.shape = (steps) => steps.slice(0, (steps as readonly ChainStep[]).findIndex((step) => step.name === OPEN_POINT));

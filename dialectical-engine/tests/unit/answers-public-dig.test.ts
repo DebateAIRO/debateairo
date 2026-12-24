@@ -100,6 +100,7 @@ function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?
     ...(input.publicTree === false ? {} : {
       publicTree: {
         pool: {} as never,
+        ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
         tree: {} as never,
         // 0137's read_own_public_contributions: the person's own, where the run is the dig, its parent or its root.
         contributions: { readOwn: async (ownerRef: string, runId: string) => {

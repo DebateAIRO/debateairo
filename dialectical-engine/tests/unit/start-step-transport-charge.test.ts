@@ -14,7 +14,7 @@ import {
   parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow, type PreviewBudgetExecution, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
-import { createPersonGates } from "../../apps/api/src/start-step/person-gates.js";
+import { createPersonGates } from "@debateai/providers";
 import { createStartBusyBook, startSeatsFor } from "../../apps/api/src/start-step/seats.js";
 import {
   START_STEP_CALL_BOUNDS, createStartTransport, preStartKindOfCallSite, type StartCallEnd
@@ -80,12 +80,12 @@ describe("the start step's call sites and bounds", () => {
 describe("the per-person charge (0158)", () => {
   it("charges one call from the vendor's counts, named by kind, provider and model, with a team member's grant", async () => {
     const { book, entries } = charges();
-    const seam = book.seamFor({ ownerRef: OWNER, funding: GRANT, kind: "LIST", target: GLM_TARGET });
+    const seam = book.seamFor({ ownerRef: OWNER, funding: GRANT, kind: "LIST", target: GLM_TARGET, tryRef: null });
     await seam.assertCallAllowed(PROJECTION);
     await seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 1_000, completion_tokens: 500 }, projection: PROJECTION });
     expect(entries).toEqual([{ spendId: "00000001-0000-4000-8000-000000000000", ownerRef: OWNER, kind: "LIST",
       providerRef: "pre-start:list:deepinfra:zai-org/GLM-5.3-Flash", chargedOn: "2026-11-03", chargeMicros: 2_000, inputTokens: 1_000, outputTokens: 500,
-      grant: { grantId: GRANT.grantId, grantEventId: GRANT.grantEventId } }]);
+      grant: { grantId: GRANT.grantId, grantEventId: GRANT.grantEventId }, tryRef: null }]);
   });
 
   // Task 57c (owner, 5 Nov): a call made for a try names it, so a failed debate can give its charges back (0165); a call without one does not.
@@ -94,16 +94,16 @@ describe("the per-person charge (0158)", () => {
     const TRY = "b".repeat(64);
     await book.seamFor({ ownerRef: OWNER, funding: null, kind: "ANGLES", target: GLM_TARGET, tryRef: TRY })
       .recordCall({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 10, completion_tokens: 0 }, projection: PROJECTION });
-    await book.seamFor({ ownerRef: OWNER, funding: null, kind: "FIT", target: GLM_TARGET })
+    await book.seamFor({ ownerRef: OWNER, funding: null, kind: "FIT", target: GLM_TARGET, tryRef: null })
       .recordCall({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 10, completion_tokens: 0 }, projection: PROJECTION });
     expect(entries[0]).toMatchObject({ kind: "ANGLES", tryRef: TRY });
-    expect(Object.hasOwn(entries[1]!, "tryRef")).toBe(false);
+    expect(entries[1]!.tryRef).toBeNull();
   });
 
   it("the person's own plan names no grant; a merge-late is its own kind", async () => {
     const { book, entries } = charges();
     const seam = book.seamFor({ ownerRef: OWNER, funding: { kind: "SUBSCRIPTION", planId: "PLUS", entitlementEventId: GRANT.grantEventId },
-      kind: "MERGE_LATE", target: GLM_TARGET });
+      kind: "MERGE_LATE", target: GLM_TARGET, tryRef: null });
     await seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 10, completion_tokens: 0 }, projection: PROJECTION });
     expect(entries).toMatchObject([{ providerRef: "pre-start:merge-late:deepinfra:zai-org/GLM-5.3-Flash", grant: null, chargeMicros: 10 }]);
   });
@@ -114,28 +114,28 @@ describe("the per-person charge (0158)", () => {
     ["unreadable counts (the gate settles the projection)", { prompt_tokens: "many", completion_tokens: 3 }]
   ])("a call with %s charges the person nothing", async (_name, usage) => {
     const { book, entries } = charges();
-    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "FIT", target: GLM_TARGET });
+    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "FIT", target: GLM_TARGET, tryRef: null });
     await seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage, projection: PROJECTION });
     expect(entries).toEqual([]);
   });
 
   it("a refused record (42501) latches at once: one code line, nothing thrown, every later call refused before it is sent", async () => {
     const { book, reports } = charges(async () => { throw Object.assign(new Error("permission denied"), { code: "42501" }); });
-    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "MERGE", target: GLM_TARGET });
+    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "MERGE", target: GLM_TARGET, tryRef: null });
     expect(book.recordDown()).toBe(false);
     await expect(seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 1, completion_tokens: 1 }, projection: PROJECTION }))
       .resolves.toBeUndefined();
     expect(book.recordDown()).toBe(true);
     expect(reports).toEqual([{ event: "api.start_step.charge_unrecorded", code: "RECORD_DOWN" }]);
     expect(await codeOf(() => seam.assertCallAllowed(PROJECTION))).toBe("START_STEP_RECORD_DOWN");
-    expect(await codeOf(() => book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET }).assertCallAllowed(PROJECTION)))
+    expect(await codeOf(() => book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null }).assertCallAllowed(PROJECTION)))
       .toBe("START_STEP_RECORD_DOWN");
   });
 
   it.each(["42883", "23514"])("a refused record (%s) latches at once too, as 42501 does", async (code) => {
     // Wave 2 review fix (Task 27): each latching code by its own test (23514, a check the row breaks, was untested).
     const { book, reports } = charges(async () => { throw Object.assign(new Error("refused"), { code }); });
-    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET });
+    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null });
     await seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 1, completion_tokens: 1 }, projection: PROJECTION });
     expect(book.recordDown()).toBe(true);
     expect(reports).toEqual([{ event: "api.start_step.charge_unrecorded", code: "RECORD_DOWN" }]);
@@ -151,7 +151,7 @@ describe("the per-person charge (0158)", () => {
       priceOf: () => { if (pricesThrow) throw new Error("price table unreadable"); return PRICE; }, clock: () => NOW,
       report: (line) => { reported.push(line.code); throw new Error("logger down"); }
     });
-    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET });
+    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null });
     const usage = { prompt_tokens: 1, completion_tokens: 1 };
     await expect(seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage, projection: PROJECTION })).resolves.toBeUndefined();
     expect(reported).toEqual(["RECORD_DOWN"]);
@@ -165,7 +165,7 @@ describe("the per-person charge (0158)", () => {
   it("any other failure latches only on the third in a row; a success resets the count", async () => {
     let fail = true;
     const { book } = charges(async () => { if (fail) throw Object.assign(new Error("timeout"), { code: "57014" }); });
-    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET });
+    const seam = book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null });
     const call = () => seam.recordCall({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 1, completion_tokens: 1 }, projection: PROJECTION });
     await call(); await call();
     fail = false; await call();
@@ -177,7 +177,7 @@ describe("the per-person charge (0158)", () => {
 
   it("a target with no price is refused before it is sent", async () => {
     const { book } = charges(undefined, false);
-    expect(await codeOf(() => book.seamFor({ ownerRef: OWNER, funding: null, kind: "COMBINE", target: GLM_TARGET }).assertCallAllowed(PROJECTION)))
+    expect(await codeOf(() => book.seamFor({ ownerRef: OWNER, funding: null, kind: "COMBINE", target: GLM_TARGET, tryRef: null }).assertCallAllowed(PROJECTION)))
       .toBe("START_STEP_UNPRICED");
   });
 });
@@ -214,7 +214,7 @@ describe("the preview transport", () => {
     const ends: StartCallEnd[] = [];
     const seamKinds: string[] = [];
     const caller = transport.callerFor({ config: CONFIG, busy, onCallEnd: (end) => { ends.push(end); hook?.(end); },
-      seamFor: (kind, target) => { seamKinds.push(`${kind}:${target.model}`); return money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }); } });
+      seamFor: (kind, target) => { seamKinds.push(`${kind}:${target.model}`); return money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target, tryRef: null }); } });
     return { executions, transport, busy, money, ends, seamKinds, caller };
   }
 
@@ -250,7 +250,7 @@ describe("the preview transport", () => {
         const transport = createStartTransport({ fetch: createPreviewGuardedFetch({ execute: async () => { sent += 1; throw new PreviewGateUnsent(); } }), targets: TARGETS });
         const money = charges();
         const caller = transport.callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: () => undefined, ...(once === undefined ? {} : { once }),
-          seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }) });
+          seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target, tryRef: null }) });
         const outcome = caller.call(request("START:list:1", GLM, "Z.AI"));
         await vi.advanceTimersByTimeAsync(120_000);
         expect(await outcome).toMatchObject({ kind: "FAILED", code: "PROVIDER_CALL_FAILED" });
@@ -271,7 +271,7 @@ describe("the preview transport", () => {
       const money = charges();
       const caller = createStartTransport({ targets: TARGETS, fetch: guarded ? createPersonGates({ deepinfra: port }).behind(gate) : gate })
         .callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: () => undefined, once: true, goes: { wanted: () => wanted, left: () => { log.push("left"); } },
-          seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }) });
+          seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target, tryRef: null }) });
       expect((await caller.call(request("START:list:1", GLM, "Z.AI"))).kind).toBe(wanted ? "OK" : "FAILED");
       expect([log, money.entries.length]).toEqual(wanted ? [["left", "sent"], 1] : [[], 0]);
     }
@@ -287,7 +287,7 @@ describe("the preview transport", () => {
       const money = charges();
       const ends: StartCallEnd[] = [];
       const caller = transport.callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: (end) => { ends.push(end); },
-        seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }) });
+        seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, tryRef: null, kind, target }) });
       const outcomes = Promise.all(Array.from({ length: 9 }, (_, at) => caller.call(request(`START:list:${String(at + 1)}`, at % 2 === 0 ? GLM : QWEN, "Z.AI"))));
       await vi.advanceTimersByTimeAsync(5_000);
       // The six the guard did not let through ended then, as with a gate that is shut; the three that were sent wait for their minute.
@@ -340,7 +340,7 @@ describe("the preview transport", () => {
     const unpriced = charges(undefined, false);
     const ends: StartCallEnd[] = [];
     const caller = transport.callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: (end) => { ends.push(end); },
-      seamFor: (kind, target) => unpriced.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }) });
+      seamFor: (kind, target) => unpriced.book.seamFor({ ownerRef: OWNER, funding: null, kind, target, tryRef: null }) });
     expect(await caller.call(request("START:fit", GLM, "Z.AI"))).toEqual({ kind: "STOPPED", code: "START_STEP_UNPRICED" });
     expect(executions).toEqual([]);
     expect(ends.map((end) => end.outcome)).toEqual(["STOPPED"]);
@@ -369,10 +369,10 @@ describe("the preview transport", () => {
     const transport = createStartTransport({ fetch: createPreviewGuardedFetch({ execute: async (input) => { executions.push(input); throw new Error("unreached"); } }),
       targets: TARGETS });
     const down = charges(async () => { throw Object.assign(new Error("no function"), { code: "42883" }); });
-    await down.book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET })
+    await down.book.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: GLM_TARGET, tryRef: null })
       .recordCall({ providerRef: GLM_TARGET.providerRef, usage: { prompt_tokens: 1, completion_tokens: 1 }, projection: PROJECTION });
     const caller = transport.callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: () => undefined,
-      seamFor: (kind, target) => down.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }) });
+      seamFor: (kind, target) => down.book.seamFor({ ownerRef: OWNER, funding: null, kind, target, tryRef: null }) });
     expect(await caller.call(request("START:list:1", GLM, "Z.AI"))).toEqual({ kind: "STOPPED", code: "START_STEP_RECORD_DOWN" });
     expect(executions).toEqual([]);
   });

@@ -348,7 +348,7 @@ describe("Task 91b: Step 4's --shape-policy file keeps its startStep", () => {
     expect(policy.plans.free).toEqual(lean.plans.free);
     expect(policy.plans.premium).toEqual(lean.plans.plus);
     expect(policy.startStep).toEqual(debateShapeStartStepStartValues());
-    // As every version this release publishes (`withEndGamePolicy`): an answer that is the thing asked for can be practised.
+    // With the end game (`withEndGamePolicy`), whatever the live version says: an answer that is the thing asked for can be practised.
     expect(policy.endGameAttackers).toEqual(END_GAME_ATTACKERS_START);
     expect(practiceStartShapePolicyOf(exported([{ version: "5", value: { ...lean, endGame: false } }])).endGameAttackers).toBeUndefined();
     // It reads back through --shape-policy exactly as written.
@@ -365,8 +365,10 @@ describe("Task 91b: the practice composes the step before Start as main.ts does 
   const flat = (source: string) => withoutComments(source).replace(/\s+/gu, " ");
 
   it("the same createStartStep and createStartCharges members, a per-process key, and the step and its key handed out", () => {
-    for (const anchor of ["const startStep = createStartStep({", "charges: createStartCharges({"]) {
-      expect([...objectAfter(PRACTICE_ASK, anchor)].sort(), anchor).toEqual([...objectAfter(API_MAIN, anchor)].sort());
+    // `making` gives a call that ends after its Start to a person's debate; the practice's debate is nobody's month.
+    for (const [anchor, siteOnly] of [["const startStep = createStartStep({", []], ["charges: createStartCharges({", ["making"]],
+      ["createCheckCharges({", ["making"]]] as const) {
+      expect([...objectAfter(PRACTICE_ASK, anchor), ...siteOnly].sort(), anchor).toEqual([...objectAfter(API_MAIN, anchor)].sort());
     }
     expect(flat(API_MAIN)).toContain("const startStepRoute = startStepRouteOf({ previewGate, writerPresent: preStartWriter });");
     expect(flat(PRACTICE_ASK)).toContain("const startStepRoute = startStepRouteOf({ previewGate, writerPresent: preStartWriter });");
@@ -376,6 +378,7 @@ describe("Task 91b: the practice composes the step before Start as main.ts does 
       expect(flat(source)).toContain("record: (entry) => recordPreStartCharge(pool, entry),");
       expect(flat(source)).toContain("previewTargetChargePrice(previewGate !== undefined, target, providerTargetPrice(target))");
     }
+    expect(flat(PRACTICE_ASK)).toContain("record: (entry) => recordAskClarifyCharge(pool, entry),");
     // The server's own goes through the guard on a person's calls; the practice, one operator's run, straight through the guarded fetch.
     expect(flat(API_MAIN)).toContain("createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets })");
     expect(flat(PRACTICE_ASK)).toContain("createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets })");

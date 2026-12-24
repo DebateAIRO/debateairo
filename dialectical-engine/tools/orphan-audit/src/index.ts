@@ -696,7 +696,9 @@ const NATIVE_ONCE_RECIPE_SHA256 = "3ad4ca844799fa0e498124250dba11683d0e305a2e357
 // A private copy's way out (0262): a run may be made with an id its caller chose first (a dig kept on a private copy, whose reservation
 // names the run before it exists). migrate() is byte-identical.
 // The counts of each minute (0282): the module exports their two repositories. migrate() is byte-identical.
-const NATIVE_MIGRATE_MODULE_SHA256 = "e42cdf8a110677bfe96d4dcc9503caab8562b7a83be600e16c96a4b2aeafed7c";
+// The team hears of work that waits too long (0298): the module exports its repository. migrate() is byte-identical.
+// Make public as a request the site keeps (0296): the module exports the request's repository. migrate() is byte-identical.
+const NATIVE_MIGRATE_MODULE_SHA256 = "f8a11fc005f9a805da2a5a8df62a79148e901245d55d3024c207dca7027a6378";
 // Side-by-side releases A6 (2026-10-22, spec 2026-10-21 §5): the reviewed per-step transaction module, with its own
 // ordered controls (BEGIN, the step's 2 s lock wait, COMMIT, ROLLBACK and the rethrow after it, then the one retried
 // SQLSTATE). A6 review (2026-10-22): its doc gained one sentence (a step holds its locks until COMMIT; 2 s bounds each
@@ -848,10 +850,13 @@ export function auditNumericSourceLiteralExports(name: string, source: string): 
  * Side-by-side addition D14-D16 (owner 2026-10-22): preview-line-up.ts, the env's gate part and the line-up composed back
  * into that module's config shape, is one more reviewed direct caller (it reuses the one env key check there).
  * Perplexity plan 2026-10-30, task W2-1: perplexity-search.ts, the web search adapter, is one more: it reads that module's
- * gate refusal classes to name why a search failed (halted, busy, unsent, not served), never a fixture. */
+ * gate refusal classes to name why a search failed (halted, busy, unsent, not served), never a fixture.
+ * person-gates.ts, the guard before the calls that go on from a person's press, is one more: it ends a call it holds back with that module's
+ * refusal class, reads its test for a call that never left, and takes each gate's socket from it, never a fixture. */
 export function auditProductionFixtureImports(where:string,source:string):readonly string[]{
  const runtimeCaller=where==="packages/providers/src/index.ts"||where==="packages/providers/src/provider-probe.ts"
-  ||where==="packages/providers/src/preview-line-up.ts"||where==="packages/providers/src/perplexity-search.ts";
+  ||where==="packages/providers/src/preview-line-up.ts"||where==="packages/providers/src/perplexity-search.ts"
+  ||where==="packages/providers/src/person-gates.ts";
  for(const match of source.matchAll(/from\s+["']([^"']+)["']/g)){
   const specifier=match[1]!;
   if(!/(?:tests?|fixtures?)/.test(specifier))continue;

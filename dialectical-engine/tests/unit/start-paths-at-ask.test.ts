@@ -30,7 +30,7 @@ import {
   digPathTitleOf, startQuestionCheckText, storedSetOf, verifyStartCheckAtAsk, verifyStartPathsAtAsk
 } from "../../apps/api/src/start-paths-at-ask.js";
 import {
-  newStartStepKey, signStartCheck, signStartCombine, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPublicDigContextOf, type StartStepKey
+  newStartStepKey, signStartCheck, signStartCombine, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPickTextsHash, startPublicDigContextOf, type StartStepKey
 } from "../../apps/api/src/start-step/signing.js";
 
 const KEY = newStartStepKey();
@@ -569,6 +569,26 @@ describe("verifyStartPathsAtAsk: the paths signed at Next, read back at Start (s
       expect(payload).not.toContain(startDigTryRefOf(KEY, { ownerScope: OWNER, parentRunId: PARENT_RUN_ID }));
     });
 
+    it("a card before them unticked after the AI combined them: the same picks under new numbers keep the AI's words the AI's, and only those picks, words and person", () => {
+      type Member = Parameters<typeof startMembersHash>[0][number];
+      const at = (pick_no: number, question: string): Member => ({ viewpoint_id: null, pick_no, title: null, question });
+      const contexts = [{ kind: "DIG" as const, parentRunId: PARENT_RUN_ID }, startPublicDigContextOf(KEY, { ownerScope: OWNER, parentRunId: PARENT_RUN_ID })];
+      for (const context of contexts) {
+        const refOver = (signed: readonly Member[], ownerScope = OWNER) => signStartCombine(KEY, { ownerScope, context, ...COMBINED,
+          membersHash: startMembersHash(signed), pickTextsHash: startPickTextsHash(signed) });
+        const pathOf = (combine_ref: string, words = COMBINED) => verify(digAsk({ start_paths: { source: "DIG_PICKS", width: 1, chosen_by: "PERSON",
+          paths: [{ ...words, members: [{ pick_no: 1 }, { pick_no: 2 }], combine_ref }] } }), { dig }).paths[0]!;
+        const written = [at(2, P1.text), at(3, P2.text)];
+        // The person's own text among the picks is theirs still; the title and the question are not.
+        expect(pathOf(refOver(written))).toMatchObject({ author: "AI_COMBINED", ownWords: pathOf(refOver([at(1, P1.text), at(2, P2.text)])).ownWords });
+        expect(pathOf(refOver(written), { ...COMBINED, question: `${COMBINED.question} Really?` }).author).toBe("PERSON_EDITED");
+        expect(pathOf(refOver(written, OTHER_OWNER)).author).toBe("PERSON_EDITED");
+        // Written for the unticked card too, or for a pick in other words: not these picks' question.
+        expect(pathOf(refOver([at(1, "Who insures the plants?"), ...written])).author).toBe("PERSON_EDITED");
+        expect(pathOf(refOver([at(2, P1.text), at(3, `${P2.text} Really?`)])).author).toBe("PERSON_EDITED");
+      }
+    });
+
     it("words an AI combined on a list of paths are no dig's: not by another person's reference, nor by the person's own of the same question, over picks or own texts", () => {
       const TEXTS = [OWN_TEXT, "Do the plants harm the fish in the Danube?"];
       const picked = { members: [{ pick_no: 1 }, { pick_no: 2 }], signed: [P1, P2].map((pick, at) => ({ viewpoint_id: null, pick_no: at + 1, title: null, question: pick.text })) };
@@ -977,6 +997,20 @@ describe("own paths carried into a list written again, read at Start", () => {
       expect(leftOut).toBe(1);
       expect(linkIn(plan).words).toMatchObject({ by: "AI", ...AIS });
       expect(ownTexts(pathPlanToStartPaths(plan)).filter((text) => text === RIVER)).toHaveLength(1);
+    });
+
+    it("`ownTwice` only when exactly two paths of the person's own, on their own, say the same", () => {
+      const own = withTheirs();
+      const twin = (key: string) => ({ ...own.paths.find((path) => path.question === RIVER)!, key });
+      const said = (carried: ReturnType<typeof pathPlanWithOwnFrom>) => [carried.leftOut, carried.ownTwice === true];
+      const twice = pathPlanWithOwnFrom(start(), { ...own, paths: [...own.paths, twin("p90")] });
+      expect(said(twice)).toEqual([1, true]);
+      expect(ownTexts(pathPlanToStartPaths(twice.plan)).filter((text) => text === RIVER)).toHaveLength(1);
+      // Two different ones, three the same, and one the same as a part of a linked path: nothing says "two of your own paths".
+      expect(said(pathPlanWithOwnFrom(start(), own))).toEqual([0, false]);
+      expect(said(pathPlanWithOwnFrom(start(), { ...own, paths: [...own.paths, twin("p90")], more: [...own.more, twin("p91")] }))).toEqual([2, false]);
+      const linked = written(ownPair());
+      expect(said(pathPlanWithOwnFrom(start(), { ...linked, paths: [twin("p90"), ...linked.paths] }))).toEqual([1, false]);
     });
 
     it("the same own text in two links of an old kept list is carried once", () => {

@@ -30,6 +30,7 @@ import {
 } from "@debateai/register";
 import type { Pool, PoolClient } from "pg";
 import { crossAccount } from "@debateai/db";
+import { BEFORE_START_RULE, beforeStartGivenBackSql, beforeStartSpentSql, countedAgainSql, linkBeforeStartSql, runQuotaUsedSql, type BeforeStartRule } from "./before-start-rule.js";
 import type { ExpectedFigure } from "./expected-estimate.js";
 import { TYPICAL_RUN_SPEND_SOURCES } from "./typical-estimate.js";
 import {
@@ -84,11 +85,11 @@ export type ModelSpendSource =
   | "STORY"
   /** post-settle synthesis inspection: site cost only, never the run's envelope */
   | "SYNTHESIS_CHECK"
-  /** the fast language check before a debate: a run-less site cost (0118), written only by ledger.record_language_check_spend */
+  /** the fast language check before a debate: a run-less site cost (0118), written only by ledger.record_language_check_spend; one that counts on a person's quota is an ASK_CLARIFY row instead */
   | "LANGUAGE_CHECK"
-  /** the pre-start question check: a run-less site cost (0128), written only by ledger.record_question_check_spend */
+  /** the pre-start question check: a run-less site cost (0128), written only by ledger.record_question_check_spend; one that counts on a person's quota is an ASK_CLARIFY row instead */
   | "QUESTION_CHECK"
-  /** step 2's small AI before a debate: run-less, in the site's day and in the person's windows through its own row (0144), written only by identity.record_ask_clarify_charge */
+  /** the small AI calls before a debate (step 2's clarifying questions, a dig's brief, the question check and the language check): run-less, in the site's day and in the person's windows through its own row (0144), written only by identity.record_ask_clarify_charge */
   | "ASK_CLARIFY"
   /**
    * V4 start step (0158; spec 2026-11-03 §5.2): the small AIs before Start (the angle planner, the list writers, the merges,
@@ -193,11 +194,19 @@ export async function recordQuestionCheckSpend(pool: Pick<Pool, "query">, entry:
 
 /** The writer of step 2's small AI (decisions 29 and 31): the ledger's row and the person's, in one transaction. */
 export const ASK_CLARIFY_CHARGE_WRITER = "identity.record_ask_clarify_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint)" as const;
+/** The same, and which question or dig box the call was made for (0277), in the same transaction. */
+export const ASK_CLARIFY_TRY_CHARGE_WRITER = "identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text)" as const;
 
 export type AskClarifyChargeEntry = LanguageCheckSpendEntry & Readonly<{
   ownerRef: string;
   /** A team member's call names its grant, so the grant's windows and the team's limit count it; null: the person's own plan. */
   grant: Readonly<{ grantId: string; grantEventId: string }> | null;
+  /**
+   * The question or the dig box the call was made for: a keyed hash of its random id (64 lower-case hex characters), never of the person's
+   * words. Null (a page from before, which names none): the call counts, and no debate can give it back. Required, so that a new call before
+   * Start cannot leave it out unseen.
+   */
+  tryRef: string | null;
 }>;
 
 /**
@@ -218,11 +227,11 @@ async function identityFunctionPresent(pool: Pick<Pool, "query">, signature: str
 }
 
 /**
- * The boot probe of the writer: may this login call it? Since 0171 the writer is the cross-account marker's alone, so the API asks it of its
+ * The boot probe of the writer, with and without a question: may this login call both? Since 0171 the writer is the cross-account marker's alone, so the API asks it of its
  * system login (main.ts's site X32), where it records each call. Missing is false, and the site makes no call. Read-only.
  */
 export async function askClarifyChargeWriterPresent(pool: Pick<Pool, "query">): Promise<boolean> {
-  return identityFunctionPresent(pool, ASK_CLARIFY_CHARGE_WRITER);
+  return await identityFunctionPresent(pool, ASK_CLARIFY_CHARGE_WRITER) && await identityFunctionPresent(pool, ASK_CLARIFY_TRY_CHARGE_WRITER);
 }
 
 /**
@@ -254,9 +263,14 @@ export async function deleteAskClarifyReservationsDue(pool: Pick<Pool, "query">,
  * API calls it on its system login (main.ts's site X32), inside the request that reserved the call; the reservation names the person.
  */
 export async function recordAskClarifyCharge(pool: Pick<Pool, "query">, entry: AskClarifyChargeEntry): Promise<void> {
-  await pool.query("SELECT identity.record_ask_clarify_charge($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::date,$7::bigint,$8::bigint,$9::bigint)",
-    [entry.spendId, entry.ownerRef, entry.grant?.grantId ?? null, entry.grant?.grantEventId ?? null, entry.providerRef, entry.chargedOn,
-      entry.chargeMicros, entry.inputTokens, entry.outputTokens]);
+  const values = [entry.spendId, entry.ownerRef, entry.grant?.grantId ?? null, entry.grant?.grantEventId ?? null, entry.providerRef, entry.chargedOn,
+    entry.chargeMicros, entry.inputTokens, entry.outputTokens];
+  if (entry.tryRef !== null) {
+    await pool.query("SELECT identity.record_ask_clarify_try_charge($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::date,$7::bigint,$8::bigint,$9::bigint,$10::text)",
+      [...values, entry.tryRef]);
+    return;
+  }
+  await pool.query("SELECT identity.record_ask_clarify_charge($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::date,$7::bigint,$8::bigint,$9::bigint)", values);
 }
 
 /**
@@ -290,7 +304,7 @@ export const PRE_START_CHARGE_WRITER = "identity.record_pre_start_charge(uuid,uu
  * id the API mints once per reading, never made from the question's words; 64 lower-case hex characters), when it has one: written with the
  * charge by 0165's writer.
  */
-export type PreStartChargeEntry = AskClarifyChargeEntry & Readonly<{ kind: PreStartChargeKind; tryRef?: string }>;
+export type PreStartChargeEntry = AskClarifyChargeEntry & Readonly<{ kind: PreStartChargeKind }>;
 
 /** 0165's writer: 0158's, and the call's try in the same transaction. */
 export const PRE_START_TRY_CHARGE_WRITER = "identity.record_pre_start_try_charge(uuid,uuid,uuid,uuid,text,text,date,bigint,bigint,bigint,text)" as const;
@@ -311,7 +325,7 @@ export async function preStartChargeWriterPresent(pool: Pick<Pool, "query">): Pr
 export async function recordPreStartCharge(pool: Pick<Pool, "query">, entry: PreStartChargeEntry): Promise<void> {
   const values = [entry.spendId, entry.ownerRef, entry.grant?.grantId ?? null, entry.grant?.grantEventId ?? null, entry.kind, entry.providerRef,
     entry.chargedOn, entry.chargeMicros, entry.inputTokens, entry.outputTokens];
-  if (entry.tryRef !== undefined) {
+  if (entry.tryRef !== null) {
     await pool.query("SELECT identity.record_pre_start_try_charge($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::date,$8::bigint,$9::bigint,$10::bigint,$11::text)",
       [...values, entry.tryRef]);
     return;
@@ -321,11 +335,14 @@ export async function recordPreStartCharge(pool: Pick<Pool, "query">, entry: Pre
 }
 
 /**
- * Task 57c (0165): at Start, the person's charges of that try not yet given to a debate are given to their new debate, once; how many.
+ * At Start (0277, 0292): every call before it that was made for that question or dig box and belongs to no debate yet, or to one that never
+ * started and kept its calls counted (the person took it back, or their plan or team funding ended), is given to their new debate; how many.
+ * Asked again for the same debate it takes only what is still open, so a call whose charge was written after Start is given by asking again.
  * Another person's debate, or none, takes nothing (0).
  */
-export async function linkPreStartTry(pool: Pick<Pool, "query">, input: Readonly<{ ownerRef: string; tryRef: string; runId: string }>): Promise<number> {
-  const result = await pool.query<{ given: number | string }>("SELECT identity.link_pre_start_try($1::uuid,$2::text,$3::uuid) AS given",
+export async function linkBeforeStartCalls(pool: Pick<Pool, "query">, input: Readonly<{ ownerRef: string; tryRef: string; runId: string }>,
+  rule: BeforeStartRule = BEFORE_START_RULE): Promise<number> {
+  const result = await pool.query<{ given: number | string }>(`SELECT ${linkBeforeStartSql(rule, "$1::uuid", "$2::text", "$3::uuid")} AS given`,
     [input.ownerRef, input.tryRef, input.runId]);
   return Number(result.rows[0]?.given ?? 0);
 }
@@ -333,9 +350,10 @@ export async function linkPreStartTry(pool: Pick<Pool, "query">, input: Readonly
 /** Task 57c (0165): whether a person's debate used any of their quota (its own counted spend, or a charge before Start not given back). */
 export type RunQuotaUsed = "NONE" | "SOME";
 
-/** Task 57c (0165): the answer for the person's own debate; null for another's, or for any answer that is not one of the two. */
-export async function readRunQuotaUsed(pool: Pick<Pool, "query">, input: Readonly<{ ownerRef: string; runId: string }>): Promise<RunQuotaUsed | null> {
-  const result = await pool.query<{ used: unknown }>("SELECT identity.read_run_quota_used($1::uuid,$2::uuid) AS used", [input.ownerRef, input.runId]);
+/** The answer for the person's own debate (`BEFORE_START_RULE`); null for another's, or for any answer that is not one of the two. */
+export async function readRunQuotaUsed(pool: Pick<Pool, "query">, input: Readonly<{ ownerRef: string; runId: string }>,
+  rule: BeforeStartRule = BEFORE_START_RULE): Promise<RunQuotaUsed | null> {
+  const result = await pool.query<{ used: unknown }>(`SELECT ${runQuotaUsedSql(rule, "$1::uuid", "$2::uuid")} AS used`, [input.ownerRef, input.runId]);
   const used = result.rows[0]?.used;
   return used === "NONE" || used === "SOME" ? used : null;
 }
@@ -1822,7 +1840,8 @@ const WITHDRAWAL_STORY_SETTLE_SECONDS = 3_600;
  * migration creates are what make the sums cheap.
  */
 export class PostgresModelSpendStore implements ModelSpendStore {
-  constructor(private readonly pool: Pool) {}
+  /** `beforeStart`: which calls before Start the rule in force reads; the one setting, but for a test of the other. */
+  constructor(private readonly pool: Pool, private readonly beforeStart: BeforeStartRule = BEFORE_START_RULE) {}
 
   async reserveInternalCall(input: Readonly<{ callId: string; runId: string; projectedMicros: number; spendSource: "RUN" | "STORY"; spendPhase: CostEnvelopePhase | null }>): Promise<boolean> {
     const result = await this.pool.query<{ internal: unknown }>("SELECT billing.reserve_internal_provider_call($1::uuid,$2::uuid,$3::bigint,$4::text,$5::text) AS internal",
@@ -2176,16 +2195,17 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     if (funding?.kind === "INTERNAL") {
       const result = await this.pool.query<{ total: string }>(
         // Decision 13: a report a funded person wrote on someone else's public debate has no grant to name (0140), so it counts here, in their own windows.
-        "SELECT (billing.read_internal_grant_spent($1::uuid,$4::uuid,$5::uuid,$2::timestamptz,$3::timestamptz,$6::boolean) + identity.read_public_report_spent_by_funding($1::uuid,$2::timestamptz,$3::timestamptz,true))::text AS total",
+        `SELECT (billing.read_internal_grant_spent($1::uuid,$4::uuid,$5::uuid,$2::timestamptz,$3::timestamptz,$6::boolean)
+           - ${beforeStartGivenBackSql(this.beforeStart, { owner: "$1::uuid", grant: "$4::uuid", event: "$5::uuid", from: "$2::timestamptz", to: "$3::timestamptz", whole: "$6::boolean" })}
+           + identity.read_public_report_spent_by_funding($1::uuid,$2::timestamptz,$3::timestamptz,true))::text AS total`,
         [ownerRef,from,to,funding.grantId,funding.grantEventId,scope === "PERSON_GRANT"]);
       return this.#total(result.rows[0]?.total);
     }
     // Most runs have no synthesis check. CASE keeps the definer lookup off their spend path.
-    // Decisions 29 and 31: plus step 2's small AI, which has no run (0144); the V4 start step: plus the small AIs before Start (0158).
+    // Plus the small calls before Start, which have no run of their own, less what is given back of them (./before-start-rule.ts).
     const result = await this.pool.query<{ total: string }>(
-      `SELECT ((SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom})
-         + identity.read_ask_clarify_spent($1::uuid, $2::timestamptz, $3::timestamptz)
-         + identity.read_pre_start_spent($1::uuid, $2::timestamptz, $3::timestamptz)
+      `SELECT ((SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom(this.beforeStart)})
+         + ${beforeStartSpentSql(this.beforeStart, "$1::uuid", "$2::timestamptz", "$3::timestamptz")}
          + identity.read_public_report_spent_by_funding($1::uuid, $2::timestamptz, $3::timestamptz, false))::text AS total`,
       [ownerRef, from, to]
     );
@@ -2200,10 +2220,25 @@ export class PostgresModelSpendStore implements ModelSpendStore {
    * buy again, 0165's call waiver, read through its one definer). `readOwnerSpentMicros` and the money rule's two batch readers below share it. 0123's
    * `billing.read_internal_grant_spent` (the internal branch) counts the same kinds since the drained step 0140. Task 57j (0168): a waived
    * debate's charge is left out only when recorded before its bound (`ledger.spend_waived_until`): what ran before a set-aside is the site's,
-   * what a Continue of it buys is the person's, as 0168's SQL readers read it.
+   * what a Continue of it buys is the person's, as 0168's SQL readers read it. 0292: once that debate finishes, what was left out counts too, at
+   * the time of the finish (`countedAgainSql`), so each charge is in one window: `counts_at` is the time it counts at.
    */
-  static readonly #ownerSpendFrom = `FROM billing.run_charge_scope AS scope
-       JOIN ledger.model_spend AS spend ON spend.run_id = scope.run_id
+  static #ownerSpendFrom(rule: BeforeStartRule): string {
+    const columns = "own.spend_id, own.run_id, own.attempt_id, own.spend_source, own.charge_micros";
+    const again = countedAgainSql(rule, "$1::uuid", "$2::timestamptz", "$3::timestamptz");
+    // Written before the statement it goes into, not inside it: the check that every statement names its account reads whole strings.
+    const atTheFinish = again === null ? "" : `
+         UNION ALL
+         SELECT ${columns}, again.finished_at FROM ${again} AS again
+         JOIN ledger.model_spend AS own ON own.run_id = again.run_id AND own.recorded_at < again.counts_before
+         WHERE again.run_id = scope.run_id`;
+    return `FROM billing.run_charge_scope AS scope
+       JOIN LATERAL (
+         SELECT ${columns}, own.recorded_at AS counts_at FROM ledger.model_spend AS own
+         WHERE own.run_id = scope.run_id AND own.recorded_at >= $2 AND own.recorded_at < $3
+           AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = own.run_id
+             AND own.recorded_at < ledger.spend_waived_until(own.run_id))${atTheFinish}
+       ) AS spend ON true
        WHERE scope.owner_ref = $1::uuid AND scope.funding_kind='SUBSCRIPTION'
          AND NOT EXISTS (
            SELECT 1 FROM core.run AS run
@@ -2215,12 +2250,8 @@ export class PostgresModelSpendStore implements ModelSpendStore {
          )
          AND scope.admitted_at < $3
          AND spend.spend_source IN (${OWNER_SPEND_SOURCES_SQL})
-         AND spend.recorded_at >= $2 AND spend.recorded_at < $3
-         AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id
-           AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))
          AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id)`;
-  /** `#ownerSpendFrom` with a run's own-work sources (`readOwnerRunOwnWork`): the same rules, never a report. */
-  static readonly #ownerOwnWorkFrom = ownWorkSpendFrom(PostgresModelSpendStore.#ownerSpendFrom);
+  }
 
   /**
    * The money rule (owner, 31 Oct): the person's spend in each of several windows of one month, in ONE query, for the
@@ -2238,9 +2269,8 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     const result = await this.pool.query<{ ordinal: string; total: string }>(
       `SELECT window_range.ordinal::text AS ordinal, ((
          SELECT coalesce(sum(spend.charge_micros),0)
-         ${PostgresModelSpendStore.#ownerSpendFrom.replaceAll("$2", "window_range.from_at").replaceAll("$3", "window_range.to_at")}
-       ) + identity.read_ask_clarify_spent($1::uuid, window_range.from_at, window_range.to_at)
-         + identity.read_pre_start_spent($1::uuid, window_range.from_at, window_range.to_at)
+         ${PostgresModelSpendStore.#ownerSpendFrom(this.beforeStart).replaceAll("$2", "window_range.from_at").replaceAll("$3", "window_range.to_at")}
+       ) + ${beforeStartSpentSql(this.beforeStart, "$1::uuid", "window_range.from_at", "window_range.to_at")}
          + identity.read_public_report_spent_by_funding($1::uuid, window_range.from_at, window_range.to_at, false))::text AS total
        FROM unnest($2::timestamptz[], $3::timestamptz[]) WITH ORDINALITY AS window_range(from_at, to_at, ordinal)
        ORDER BY window_range.ordinal`,
@@ -2251,7 +2281,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   }
 
   /**
-   * The money rule's notice: the person's charges in [from, to), oldest first (recorded time, then id), with the run
+   * The money rule's notice: the person's charges in [from, to), oldest first (the time each counts at, then id), with the run
    * each belongs to, so the part past a window's limit can be named by the runs that spent it. The same rows as
    * `readOwnerSpentMicros`, less step 2's small AI, which has no run to name; a subscription's only (an internal grant never borrows).
    */
@@ -2264,7 +2294,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   async readOwnerRunCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> {
     const result = await this.pool.query<{ plan_id: string | null; total: string }>(
       `SELECT pinned.plan_id,
-         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid)::text AS total
+         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom(this.beforeStart)} AND spend.run_id = $4::uuid)::text AS total
        FROM billing.run_charge_scope AS pinned
        WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
       [ownerRef, "-infinity", "infinity", runId]
@@ -2281,11 +2311,11 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   async readOwnerRunCheckCharge(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number; rewriteMicros: number; checkCalls: number }> | null> {
     const result = await this.pool.query<{ plan_id: string | null; total: string; rewrites: string; calls: string }>(
       `SELECT pinned.plan_id,
-         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid
+         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom(this.beforeStart)} AND spend.run_id = $4::uuid
            AND spend.spend_source = 'CONTRIBUTION_CHECK')::text AS total,
-         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid
+         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerSpendFrom(this.beforeStart)} AND spend.run_id = $4::uuid
            AND spend.spend_source = 'PATH_CLIMB')::text AS rewrites,
-         (SELECT count(*) ${PostgresModelSpendStore.#ownerSpendFrom} AND spend.run_id = $4::uuid
+         (SELECT count(*) ${PostgresModelSpendStore.#ownerSpendFrom(this.beforeStart)} AND spend.run_id = $4::uuid
            AND spend.spend_source = 'CONTRIBUTION_CHECK')::text AS calls
        FROM billing.run_charge_scope AS pinned
        WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
@@ -2304,7 +2334,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   async readOwnerRunOwnWork(ownerRef: string, runId: string): Promise<Readonly<{ planId: string; chargeMicros: number }> | null> {
     const result = await this.pool.query<{ plan_id: string | null; total: string }>(
       `SELECT pinned.plan_id,
-         (SELECT coalesce(sum(spend.charge_micros),0) ${PostgresModelSpendStore.#ownerOwnWorkFrom} AND spend.run_id = $4::uuid)::text AS total
+         (SELECT coalesce(sum(spend.charge_micros),0) ${ownWorkSpendFrom(PostgresModelSpendStore.#ownerSpendFrom(this.beforeStart))} AND spend.run_id = $4::uuid)::text AS total
        FROM billing.run_charge_scope AS pinned
        WHERE pinned.run_id = $4::uuid AND pinned.owner_ref = $1::uuid AND pinned.funding_kind = 'SUBSCRIPTION'`,
       [ownerRef, "-infinity", "infinity", runId]
@@ -2317,8 +2347,8 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   async readOwnerChargesMicros(ownerRef: string, from: Date, to: Date): Promise<ReadonlyArray<Readonly<{
     runId: string; chargeMicros: number }>>> {
     const result = await this.pool.query<{ run_id: string; charge: string }>(
-      `SELECT spend.run_id::text AS run_id, spend.charge_micros::text AS charge ${PostgresModelSpendStore.#ownerSpendFrom}
-       ORDER BY spend.recorded_at, spend.spend_id`,
+      `SELECT spend.run_id::text AS run_id, spend.charge_micros::text AS charge ${PostgresModelSpendStore.#ownerSpendFrom(this.beforeStart)}
+       ORDER BY spend.counts_at, spend.spend_id`,
       [ownerRef, from, to]
     );
     return Object.freeze(result.rows.map((row) => Object.freeze({ runId: row.run_id, chargeMicros: this.#total(row.charge) })));
@@ -2374,7 +2404,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
    * The credit used counts what `readOwnerSpentMicros` counts in a person's window, so a withdrawal deducts every charge
    * the person's windows count: the spend kinds of `#ownerSpendFrom` (a dig's rewrites, a report, an answer update, a
    * contribution check besides RUN and STORY), a waived debate's charge only when recorded at or after its waiver's
-   * bound, no call the site took over, and step 2's small AI, the small AIs before Start and a report on someone
+   * bound or, once the debate finished, at the time of the finish, no call the site took over, and the small calls before Start less what is given back of them, and a report on someone
    * else's public debate, each read by its own definer over [from, withdrewAt). Only the dating of the run charges is
    * this reader's own (by when the attempt was sent). The live-debate count keeps the rule above: a waived run is not
    * waited for.
@@ -2382,6 +2412,14 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   async readWithdrawalSpend(
     ownerRef: string, from: Date, withdrewAt: Date
   ): Promise<Readonly<{ spentMicros: number; liveRuns: number }>> {
+    const again = countedAgainSql(this.beforeStart, "$1::uuid", "$2::timestamptz", "$3::timestamptz");
+    const atTheFinish = again === null ? "" : `
+          + (SELECT coalesce(sum(spend.charge_micros), 0)
+          FROM ${again} AS again
+          JOIN scoped ON scoped.run_id = again.run_id
+          JOIN ledger.model_spend AS spend ON spend.run_id = again.run_id AND spend.recorded_at < again.counts_before
+          WHERE spend.spend_source IN (${OWNER_SPEND_SOURCES_SQL})
+            AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id))`;
     const result = await this.pool.query<{ spent: string; live_runs: number }>(
       `WITH scoped AS (
          SELECT scope.run_id, scope.admitted_at
@@ -2411,9 +2449,8 @@ export class PostgresModelSpendStore implements ModelSpendStore {
             AND coalesce(prompt.recorded_at, spend.recorded_at) < $3
             AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id
               AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))
-            AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id))
-          + identity.read_ask_clarify_spent($1::uuid, $2::timestamptz, $3::timestamptz)
-          + identity.read_pre_start_spent($1::uuid, $2::timestamptz, $3::timestamptz)
+            AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id))${atTheFinish}
+          + ${beforeStartSpentSql(this.beforeStart, "$1::uuid", "$2::timestamptz", "$3::timestamptz")}
           + identity.read_public_report_spent_by_funding($1::uuid, $2::timestamptz, $3::timestamptz, false))::text AS spent,
          (SELECT count(*)
           FROM runs

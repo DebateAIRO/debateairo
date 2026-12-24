@@ -20,6 +20,10 @@ const server = vi.hoisted(() => ({
   thingReads: [] as RoomRead[],
   /** Reads that did not say it: answered at once, or never while held. */
   holdPlain: false,
+  /** Reads of a thorough look fail. */
+  failThorough: false,
+  /** Start is refused: one question already waits. */
+  waits: false,
   onCheck: null as ((event: unknown) => void) | null,
   onLists: null as ((event: unknown) => void) | null,
   answerMerge: null as ((response: unknown) => void) | null
@@ -31,9 +35,18 @@ vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
   useSensitiveDataConsent: () => ({ ensureConsent: async () => true, declined: false, dialog: null })
 }));
+vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
+}));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
-  createDebate: async () => ({ id: "11111111-1111-4111-8111-111111111111" }),
+  createDebate: async () => {
+    if (!server.waits) return { id: "11111111-1111-4111-8111-111111111111" };
+    const { ContractHttpError } = await import("@debateai/contract");
+    throw new ContractHttpError("UNPROCESSABLE", 422, "ASK_ALREADY_WAITING", "ASK_ALREADY_WAITING", null, { runRef: "r1", waitsUntil: "2099-01-01T08:00:00.000Z" });
+  },
   contractClient: {
     readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
     readDigLinks: async () => ({ parent: null, children: [] }),
@@ -43,6 +56,7 @@ vi.mock("@/lib/api", () => ({
       if (query["wants_thing"] === "1") return new Promise((answer, reject) => {
         server.thingReads.push({ answer, fail: () => reject(new Error("the read failed")) });
       });
+      if (query["depth"] === 2) return server.failThorough ? Promise.reject(new Error("the read failed")) : Promise.resolve(roomOf(2));
       return server.holdPlain ? new Promise(() => undefined) : Promise.resolve(roomOf(1));
     },
     clarifyAsk: async () => ({ source: "AI", outcome: OUTCOME, questions: [{ text: "Which region?", answers: ["The north.", "The south."] }] }),
@@ -72,14 +86,14 @@ const OUTCOME = {
   assumed: 2
 };
 
-/** A room whose typical share is `times` 1% of the month a path. */
+/** A room whose typical share is `times` 1% of the month a path, and whose debate of five paths is ready in `times` times 5 to 9 minutes. */
 function roomOf(times: number): unknown {
   const typical = [1, 2, 3, 4, 5, 6, 7].map((paths) => ({ month_permille: 10 * paths * times, month_high_permille: 12 * paths * times,
     month_low_permille: 8 * paths * times, day_permille: 20 * paths * times, day_high_permille: 24 * paths * times,
     day_low_permille: 16 * paths * times, basis: "MEASURED" }));
   return { room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS",
     start_step: { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [2, 4, 6, 8, 10, 12, 14].map((share) => share * times),
-      typical_share_by_paths: typical } };
+      typical_share_by_paths: typical, ready_minutes_by_paths: [1, 2, 3, 4, 5, 6, 7].map((paths) => ({ low: paths * times, high: (paths + 4) * times })) } };
 }
 
 let root: Root | null = null;
@@ -88,6 +102,8 @@ let host: HTMLDivElement | null = null;
 beforeEach(() => {
   server.thingReads = [];
   server.holdPlain = false;
+  server.failThorough = false;
+  server.waits = false;
   window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
@@ -119,6 +135,9 @@ const rows = (): number => host!.querySelectorAll(".pk-num").length;
 const start = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const PLAIN_SHARE = "Usually about 5.0% of this month (10% of today), rarely more than 6.0%.";
 const THING_SHARE = "Usually about 15% of this month (30% of today), rarely more than 18%.";
+
+const READY = (low: number, high: number): string => `Usually ready in ${low} to ${high} minutes.`;
+const UNKNOWN_TIME = CATALOG["v4.start.ready.unknown"]!;
 
 /** Step 2 with its five paths written, on the plain share. */
 async function ready(): Promise<void> {
@@ -197,5 +216,42 @@ describe("the share beside Start waits for the read of the lines Start would sen
     await click(buttonNamed(VERDICT));
     expect(share()).toContain(PLAIN_SHARE);
     pageStands();
+  });
+
+  it("Review Focus 1: after the depth changed and its read failed, neither the other depth's share of the day nor its time is said", async () => {
+    server.failThorough = true;
+    await ready();
+    expect(bar()).toContain(READY(5, 9));
+    await click(buttonNamed("Thorough"));
+    pageStands();
+    expect(share()).toBeNull();
+    expect(meter()).toBeNull();
+    expect(bar()).not.toContain("% of ");
+    expect(bar()).not.toContain(READY(5, 9));
+    // Nothing is known of this depth yet, which is not the same as "we cannot tell".
+    expect(bar()).not.toContain(UNKNOWN_TIME);
+    expect(bar()).not.toContain(CATALOG["v4.start.noEstimate"]!);
+    // The page reads the room again when its window gets focus, and this time it answers.
+    server.failThorough = false;
+    await doing(() => { window.dispatchEvent(new Event("focus")); });
+    expect(share()).toContain("Usually about 10% of this month (20% of today), rarely more than 12%.");
+    expect(bar()).toContain(READY(10, 18));
+    pageStands();
+  });
+
+  it("Review Focus 1: a Start of that depth refused because one question already waits: the paths stay, and still no share or time of the other depth is said", async () => {
+    server.failThorough = true;
+    server.waits = true;
+    await ready();
+    await click(buttonNamed("Thorough"));
+    await click(start());
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(host!.querySelector("[data-room='ALREADY_WAITING']")).not.toBeNull();
+    expect(rows()).toBe(5);
+    expect(start().disabled).toBe(true);
+    expect(share() ?? "").not.toContain("% of ");
+    expect(meter()).toBeNull();
+    expect(bar()).not.toContain(READY(5, 9));
   });
 });

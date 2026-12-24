@@ -267,6 +267,17 @@ export function briefSourceOfPublic(debate: PublicDebate, digRef: string | null,
   });
 }
 
+/**
+ * A dig the debate's own author starts from their map of a debate that is public: it joins the public page, so it is prepared from the page
+ * alone, as anyone's dig on that page is. The one thing their map holds that no page shows is a path left out before Start: `leftOut`, the one
+ * the dig is on, brings its question and nothing else of the own answer.
+ */
+export function briefSourceOfOwnersPublicDig(debate: PublicDebate, digRef: string | null, leftOut: Readonly<{ id: string; question: string }> | null,
+  now: Date, own: Readonly<{ endGame: EndGame; version: string }> | null = null): DigBriefSource | null {
+  const source = briefSourceOfPublic(debate, digRef, now, own);
+  return source === null || leftOut === null ? source : Object.freeze({ ...source, leftOut: [Object.freeze({ id: leftOut.id, question: oneLine(leftOut.question) })] });
+}
+
 /** Everything open under the main question but the dug point, in the map's order: the objections, what would change it, the left-out paths, loose points. */
 function openUnderMain(source: DigBriefSource, place: string): readonly DigBriefBesideItem[] {
   const items: (DigBriefBesideItem & { place: string })[] = [];

@@ -162,7 +162,7 @@ const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElemen
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const justButton = (): HTMLButtonElement => [...host!.querySelectorAll("button")].find((one) => one.textContent?.trim().startsWith(JUST))!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): number => host!.querySelectorAll(".a4StartList .a4StartRow").length;
+const rows = (): number => host!.querySelectorAll("[data-pick-row] .pk-num").length;
 
 async function click(target: Element): Promise<void> {
   await act(async () => { (target as HTMLElement).click(); });
@@ -172,13 +172,6 @@ async function click(target: Element): Promise<void> {
 async function press(target: Element): Promise<void> {
   await click(target);
   await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
-  await settle();
-}
-async function type(field: HTMLTextAreaElement, text: string): Promise<void> {
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  });
   await settle();
 }
 async function emit(route: "check" | "lists", ...events: unknown[]): Promise<void> {
@@ -333,7 +326,11 @@ describe("Next", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(START_PAGE_WAITS.giveUpMs); });
     expect(last("check").signal!.aborted).toBe(true);
     expect(calls("check")).toHaveLength(2);
-    expect(calls("clarify")).toHaveLength(2);
+    // Asked before and after the sign-in, and only listened for since then (stage 1 repairs, Task 4b).
+    const listens = calls("clarify").map((call) => (call.input as { join_only?: boolean }).join_only === true);
+    expect(listens.slice(0, 2)).toEqual([false, false]);
+    expect(listens.length).toBeGreaterThan(2);
+    expect(listens.slice(2).every(Boolean)).toBe(true);
   });
 });
 
@@ -463,8 +460,9 @@ describe("the paths on the card", () => {
     await toPaths();
     holds(null);
     vi.useFakeTimers();
-    const suggestion = [...host!.querySelectorAll(".a4StartSuggestion button")].find((one) => one.textContent?.trim() === "Combine")!;
-    await click(suggestion);
+    await click(host!.querySelector("[data-pick-act=link]")!);
+    await click(host!.querySelector("[data-pick-target]")!);
+    await click(host!.querySelector("[data-pick-act=write]")!);
     asks("combine");
     await act(async () => { await vi.advanceTimersByTimeAsync(START_PAGE_WAITS.combineMs); });
     await signsIn();
@@ -473,24 +471,19 @@ describe("the paths on the card", () => {
     expect(host!.textContent).toContain("Hard weeks and using less");
   });
 
-  it("a path of one's own: where it fits is asked once more after the sign-in; cancelled, it is added as its own path", async () => {
+  it("a path of one's own is added as it was written, with the sign-in over too: no AI is asked about it, so nothing asks for a sign-in", async () => {
     await toPaths();
-    const own = async (words: string): Promise<void> => {
-      await type(host!.querySelector<HTMLTextAreaElement>(".a4StartOwnField")!, words);
-      holds(null);
-      await click(host!.querySelector(".a4StartOwnAdd")!);
-    };
-    await own("What would it cost the villages nearby?");
-    asks("fit");
-    await signsIn();
-    await sentOnce("fit");
-    await answer("fit", { source: "NONE" });
-    server.calls = [];
-    await own("Who would clean up afterwards?");
-    asks("fit");
-    await cancels();
-    expect(calls("fit")).toHaveLength(1);
-    expect(host!.querySelector<HTMLTextAreaElement>(".a4StartOwnField")!.value).not.toBe("Finding where it fits…");
+    holds(null);
+    await click(host!.querySelector("[data-pick-act=own]")!);
+    const field = host!.querySelector<HTMLInputElement>(".pk-own input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "What would it cost the villages nearby?");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(host!.querySelector(".pk-own button[type=submit]")!);
+    expect(host!.textContent).toContain("What would it cost the villages nearby?");
+    expect(calls("fit")).toHaveLength(0);
+    expect(document.querySelector("[role=dialog]")).toBeNull();
   });
 });
 

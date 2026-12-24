@@ -29,6 +29,8 @@ import {
   previewTargetGatewayControls,
   withPreviewProviderCallPolicy,
   createPreviewBusyCoordinator,
+  PREVIEW_TURNED_AWAY,
+  previewTurnedAwayOf,
   PreviewChargeBookedMax,
   PreviewGateUnavailable,
   PreviewGateUnsent,
@@ -927,5 +929,34 @@ describe("PROVIDER_CHARGE_BOOKED_MAX: a sent call the gate charged at its reserv
     expect(ledger.map((entry) => entry.outcome)).toEqual(["FAILED", "FAILED"]);
     expect(sent.map((body) => JSON.parse(body).max_tokens)).toEqual([16_384, 16_384]);
     expect(slept).toEqual([]);
+  });
+});
+
+describe("why the gate turned a call away", () => {
+  const input = { operationId: "why-1", requestBody: "{}", requestSha256: "0".repeat(64), reservedUsd: "0.1" };
+  const errorOf = async (reply: Reply): Promise<unknown> => {
+    const { port } = await gate(reply);
+    return port.execute(input).then(() => { throw new Error("answered"); }, (error: unknown) => error);
+  };
+
+  it("is read beside the code, and the code is read exactly as without it", async () => {
+    for (const [code, why] of [["AUTHORITY_HALTED", "gate_shut"], ["DAILY_CALL_LIMIT_REACHED", "day_calls_used"], ["TEAM_DAILY_BUDGET_REACHED", "day_money_used"],
+      ["TEAM_DAILY_BUDGET_REACHED", "day_money_held"], ["TEAM_DAILY_BUDGET_REACHED", "day_money_too_little"], ["CONCURRENCY_LIMIT_REACHED", "all_places_taken"], ["CONCURRENCY_LIMIT_REACHED", "company_not_reached"],
+      ["MODEL_COOLING", "model_resting"], ["MODEL_NOT_ALLOWED", "not_served"], ["PREVIEW_TEST_AUTHORITY_STOPPED", "gate_not_open"]] as const) {
+      const [said, silent] = [await errorOf({ status: 409, body: JSON.stringify({ error: code, turned_away: why }) }), await errorOf({ status: 409, body: JSON.stringify({ error: code }) })];
+      expect(previewTurnedAwayOf(said), `${code} ${why}`).toBe(why);
+      expect(previewTurnedAwayOf(new Error("wrapped", { cause: said }))).toBe(why);
+      expect(previewTurnedAwayOf(silent)).toBeUndefined();
+      expect([(said as Error).constructor, (said as Error).message, (said as { code?: string }).code])
+        .toEqual([(silent as Error).constructor, (silent as Error).message, (silent as { code?: string }).code]);
+    }
+    expect(PREVIEW_TURNED_AWAY).toHaveLength(10);
+  });
+
+  it("is not said for a word this release does not know, or a value that is no word", async () => {
+    for (const why of ["a_newer_word", 7, null, {}]) {
+      expect(previewTurnedAwayOf(await errorOf({ status: 409, body: JSON.stringify({ error: "AUTHORITY_HALTED", turned_away: why }) }))).toBeUndefined();
+    }
+    for (const value of [undefined, null, "text", new Error("another")]) expect(previewTurnedAwayOf(value)).toBeUndefined();
   });
 });

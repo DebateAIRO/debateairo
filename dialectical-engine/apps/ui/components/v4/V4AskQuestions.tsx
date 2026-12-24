@@ -40,7 +40,7 @@ import type { V4Goal, V4GoalAnswer } from "@/lib/v4/types";
  * the first block, drawn like any other clarifying question. On every plan the person may answer every question shown: Free's cap of
  * 3 answers and its cap line are gone, and Free's one line names only the paths ("On Free you can pick up to 3 paths."). The room
  * of the wire (GOAL_ANSWERS_MAX, the same on every plan) is reached only when kept blocks put more questions on screen than one
- * reading asks; what would be one more answer then waits, muted, with no line of its own.
+ * reading asks; what would be one more answer then waits, muted, and one line says why and how to give another.
  * Nothing here is kept in the browser.
  */
 
@@ -318,6 +318,9 @@ export function V4AskQuestions({
   // (read-f8); kept blocks and "Put it back" can put more questions on screen than that. Intent first (Task 4): Free's own cap
   // and the cap line are gone.
   const full = goalChoiceCount(goal) >= GOAL_ANSWERS_MAX;
+  // Whether that room holds something back now: an answer to a question with none yet, or one set aside.
+  const holdsBack = full && (setAside.length > 0
+    || questions.some((one) => !goal.answers.some((given) => given.question === one.text && answerCounts(given))));
   const answeredNow = questions.filter((shownQuestion) => goal.answers.some((given) => given.question === shownQuestion.text));
   // Keyboard audit 2026-11-12 (V4A-5): the fold holds the questions answered when it closed. One still open that is answered
   // after that stays where it is, open, so the pressed answer keeps its place, stays in sight and keeps the focus.
@@ -422,6 +425,7 @@ export function V4AskQuestions({
             {/* Task 76g: with the answered questions folded, the set-aside lines follow the questions still open. */}
             {folded ? [...questions.filter((question) => !answered.includes(question)).map(block), ...setAside.map(asideLine)] : null}
           </div>
+          {holdsBack ? <p className="sm t2 a4AskAnswersFull" role="status">{t(catalog, "v4.read.answersFull")}</p> : null}
           {/* Answer Q4: no "what matters most" box; decision 2: no own-angle box (an own angle is a path at the choosing step). */}
         </div>
       ) : null}

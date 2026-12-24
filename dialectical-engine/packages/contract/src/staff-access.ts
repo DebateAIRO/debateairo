@@ -913,15 +913,22 @@ export const GateStateSchema = z.object({
     /** The page's re-opens, newest first, at most 10. */
     reopens: z.array(z.object({ at: GateInstantSchema, reason: GateHaltReasonSchema }).strict()).max(10),
     /** The command root runs on the server to open the gate again. */
-    server_command: z.string().min(1).max(2048)
+    server_command: z.string().min(1).max(2048),
+    /** When a halted gate next tries its vendor by itself; absent when it does not try, or is too old to say. */
+    next_try_at: GateInstantSchema.optional()
 }).strict();
 export type GateState = z.infer<typeof GateStateSchema>;
 /** One gate the site has a socket for that did not answer in time, or answered something else. */
 export const GateUnreachableSchema = z.object({ gate: GateNameSchema, reachable: z.literal(false) }).strict();
 export const GateRowSchema = z.discriminatedUnion("reachable", [GateStateSchema, GateUnreachableSchema]);
 export type GateRow = z.infer<typeof GateRowSchema>;
-/** Every gate the site has a socket for, in GATE_NAMES order. */
-export const GatesPageSchema = z.object({ gates: z.array(GateRowSchema).max(GATE_NAMES.length) }).strict();
+/**
+ * Every gate the site has a socket for, in GATE_NAMES order. `waiting_off`: the gates that answered and whose program does not bring a count of
+ * failures back by itself: while there is one, no debate or dig waits in line for busy AIs. Absent: none.
+ */
+export const GatesPageSchema = z.object({
+    gates: z.array(GateRowSchema).max(GATE_NAMES.length), waiting_off: z.array(GateNameSchema).min(1).max(GATE_NAMES.length).optional()
+}).strict();
 export type GatesPage = z.infer<typeof GatesPageSchema>;
 export const GateParamsSchema = z.object({ gate: GateNameSchema }).strict();
 /** The Owner's re-open: the halt the page showed (its time and reason, as the gate wrote them), with the key's proof. */

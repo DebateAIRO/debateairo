@@ -52,7 +52,8 @@ export function createPublicationJudgeTransport(target: SupportModelTarget, opti
           : httpStatus !== undefined && (httpStatus < 200 || httpStatus > 299) ? "JUDGE_HTTP_STATUS"
           : "JUDGE_TRANSPORT_FAILED";
         throw new PublicationJudgeFailure(cause, cause === "JUDGE_HTTP_STATUS" && !statusMayPassAgain(httpStatus!),
-          cause === "JUDGE_HTTP_STATUS" && vendorRefusedRequest(httpStatus!));
+          cause === "JUDGE_HTTP_STATUS" && vendorRefusedRequest(httpStatus!), false, false,
+          httpStatus === 200 && (cause === "JUDGE_ANSWER_NOT_JSON" || cause === "JUDGE_TRANSPORT_FAILED"));
       }
     }
   };

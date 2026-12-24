@@ -1,0 +1,18 @@
+{
+  "version": "waiting-mail-forward0300-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0298_waiting_alarms.sql",
+    "manifestSha256": "088909ac15f37d1902bd1736d6bdb14a4ea889086fb20d7d6a93d44737f9757b",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0300_waiting_mail.sql",
+    "sha256": "0790dad2f572cb44d508ec8a0b60071a6845d213269d4e1417541ea3a6f1161a"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

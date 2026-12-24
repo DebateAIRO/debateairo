@@ -26,7 +26,7 @@ import {
 } from "./path-rewrite.js";
 import type { OwedSuggestions } from "./dig-suggestions-step.js";
 import { replayingGateway, waiveOlderUpdate, type ReplayBook } from "./run-replay.js";
-import { finalStepSeatsOf } from "./final-step-backups.js";
+import { checkedStepSeatsOf } from "./final-step-backups.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, retriableOnOurSide, thrownMainAnswerCode, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { MAIN_ANSWER_INPUT_EMPTY, dugPathOf, endGameSegmentsOf, writeEndGameAfterDig, type DugPath } from "./end-game-after-dig.js";
 import type { DebateWebPacks } from "./web-packs.js";
@@ -170,6 +170,16 @@ export type TreeUpdatePorts = Readonly<{
   sealEndGameParts?: (rootRunId: string, updateId: AnswerVersionKey, parts: Readonly<{ endGame: EndGame; notebook: Notebook }>) => Promise<EndGameParts>;
   /** The first debate's own pages, whose words the notebook's examples are read in, and each page's address. Absent: none is read. */
   pagesOf?: (rootRunId: string) => Promise<Readonly<{ packs: DebateWebPacks | null; pageLinkOf: (pageId: string) => Promise<string | null> }>>;
+  /**
+   * The rows of a debate's line that the words are read from, when not all of it: on the author's own page, those of ./own-page-rows.ts. The row
+   * that is written still names the newest of the whole line, as the database asks. Absent: the whole line.
+   */
+  ownPageLineOf?: (runId: string, entries: readonly PathLineEntry[]) => Promise<readonly PathLineEntry[]>;
+  /**
+   * The version of the answer the next one is written from, when that is not the newest one stored (the author's own page again); null: the
+   * first answer. The new version still names the newest one stored. Absent: the newest one stored.
+   */
+  standingAnswerOf?: (rootRunId: string) => Promise<MainAnswerUpdateRead | null>;
   /** A stored version's answer, opened under the root's key; null when it does not open. */
   openMainAnswer: (rootRunId: string, row: MainAnswerUpdateRead) => Promise<readonly string[] | null>;
   /** The tree as the report reads it, with the version before as the earlier answer. Null: the root cannot be read. */
@@ -188,6 +198,8 @@ export type TreeUpdatePorts = Readonly<{
    * pays each call once. Absent: such a call is bought again as before.
    */
   waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>;
+  /** Of a path level, `waiveCalls` takes answered calls alone: a try that got no answer stays charged to the dig, as said above. */
+  failedLevelTriesStay?: true;
   /**
    * The earliest moment a step's give-up clock may count from (ms), or null: a private copy's page put back after a review, so the time the
    * review took never makes a step fail for good at its first failure after it. Absent: the clock counts from the turn or its cause.
@@ -226,6 +238,11 @@ export type TreeUpdateSettings = Readonly<{
   /** Decision 28: Anthropic's free token count for the writer's calls; absent: the byte guard alone. */
   tokenCount?: TokenCounter;
   wait?: Readonly<{ pollMs: number; maxWaitMs: number; sleep?: (ms: number) => Promise<void> }>;
+  /**
+   * Asked once when a turn waits behind others: ends those on that path that a page hidden by staff left open for good (public-contribution.ts
+   * `endTurnsLeftOpen`). It never rejects. Absent: the turn waits, as before.
+   */
+  endTurnsLeftOpen?: (parentRunId: string, positionRef: string) => Promise<void>;
   /** Shared with the rewrite and both sweeps, so nothing runs a second copy beside a live one (paid twice). */
   inFlight?: PathRewriteInFlight;
   /**
@@ -405,7 +422,8 @@ async function rewriteChanged(settings: TreeUpdateSettings, entry: PathRewriteEn
   const ports = settings.ports;
   const line = await ports.tree.readLine(entry.parent_run_id);
   if (line === null) return null;
-  const front = pathLineFrontOf(line, entry.position_ref, (candidate) => candidate.source === "PATH_REWRITE"
+  const read = ports.ownPageLineOf === undefined ? line : await ports.ownPageLineOf(entry.parent_run_id, line);
+  const front = pathLineFrontOf(read, entry.position_ref, (candidate) => candidate.source === "PATH_REWRITE"
     && candidate.run_id.toLowerCase() === entry.run_id.toLowerCase());
   if (front === null) return null;
   // A marked dig whose rewrite is a text only: its base may be a public dig's row, which its writer may not have read.
@@ -683,6 +701,7 @@ async function frontOf(settings: TreeUpdateSettings, updateId: string, digRunId:
   const wait = settings.wait ?? DEFAULT_WAIT;
   const sleep = settings.wait?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const started = Date.now();
+  let asked = false;
   for (let waited = 0; ; waited += wait.pollMs) {
     const turn = await settings.ports.tree.readTurn(updateId);
     if (turn === null) {
@@ -690,6 +709,11 @@ async function frontOf(settings: TreeUpdateSettings, updateId: string, digRunId:
       return null;
     }
     if (turn.state !== "WAITING") return turn;
+    if (!asked && settings.endTurnsLeftOpen !== undefined) {
+      asked = true;
+      await settings.endTurnsLeftOpen(turn.parent_run_id, turn.position_ref);
+      continue;
+    }
     if (waited >= wait.maxWaitMs || Date.now() - started >= wait.maxWaitMs) {
       log("PATH_CLIMB_LEFT_TO_SWEEP", { runId: digRunId, updateId, waitingFor: turn.waiting_for });
       return null;
@@ -747,6 +771,15 @@ export function failedLevel(updateId: string, base: PathLineBase | null, fateBef
   });
 }
 
+/** The row whose text a level is written on: the newest before its turn, among those the words may be read from (`ownPageLineOf`). */
+async function levelTextBaseOf(ports: TreeUpdatePorts, level: Level, updateId: string, base: PathLineBase | null): Promise<PathLineBase | null> {
+  if (ports.ownPageLineOf === undefined || base === null) return base;
+  const line = await ports.ownPageLineOf(level.parentRunId, (await ports.tree.readLine(level.parentRunId)) ?? []);
+  const front = pathLineFrontOf(line, level.positionRef, (entry) => entry.source === "PATH_UPDATE" && entry.entry_id?.toLowerCase() === updateId.toLowerCase());
+  if (front === null) throw new TypedDomainError("PATH_REWRITE_SOURCE_UNREAD", "The level's own turn is not on its path's line");
+  return front.base;
+}
+
 export const pathClimbSubjectOf = (updateId: string): string => `path-climb:${updateId}`;
 
 /**
@@ -765,8 +798,10 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       ? Object.freeze({ delayed: record.failureCode }) : record;
   let parent: PathRewriteParentPath;
   try {
+    // The words it starts from; the row itself names `base`, the newest of the whole line.
+    const text = await levelTextBaseOf(ports, level, updateId, base);
     parent = await ports.parentPathOf({ parentRunId: level.parentRunId, positionRef: level.positionRef,
-      baseRewriteId: base?.kind === "PATH_REWRITE" ? base.id : null, baseUpdateId: base?.kind === "PATH_UPDATE" ? base.id : null, ...asked });
+      baseRewriteId: text?.kind === "PATH_REWRITE" ? text.id : null, baseUpdateId: text?.kind === "PATH_UPDATE" ? text.id : null, ...asked });
   } catch (error) {
     log("PATH_CLIMB_PARENT_UNREAD", { runId, step: level.step, code: codeOf(error) });
     return keptOr(failedLevel(updateId, base, "SET_ASIDE", "PATH_REWRITE_PARENT_UNREAD", null));
@@ -796,15 +831,17 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
     // A level written for a dig run on the AIs of one company (its own receipt) is written and checked within that company.
     // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
     // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
-    const seats = await finalStepSeatsOf(settings.roles, runId, level.dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
-    const { writer, checker } = seats;
-    if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
+    const seats = await checkedStepSeatsOf(settings.roles, runId, level.dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
+    const { writer } = seats;
+    if (writer === null || seats.checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
     // A round of a re-opened dig (0250) is written from another version: no earlier attempt's calls are its own.
     const earlierAttempts = level.round !== undefined ? [] : attemptNumbers(levelAttempt - 1, settings.stepAttemptsMost).filter((other) => other < levelAttempt)
       .map((other) => pathClimbSubjectOf(pathUpdateIdOf(runId, level.step, other)));
     const { subject, book } = await tryOf(ports, runId, pathClimbSubjectOf(updateId), level.lease, earlierAttempts);
+    const resumed = seats.resumedFrom(book);
+    const checker = resumed.checker ?? seats.checker;
     const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
-      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
+      const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls, undefined, ports.failedLevelTriesStay);
       return level.lease(() => gateway.call(request));
     };
     const question = level.dig.question;
@@ -813,7 +850,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       maxRounds: level.dig.free ? PATH_REWRITE_POLICY.freeMaxRounds : PATH_REWRITE_POLICY.maxRounds,
       ...(own ? { version: "v4" as const } : {}),
       ...(built.endGame === null ? {} : { endGame: { ...built.endGame, endsCopy: endsThisCopy } }),
-      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
+      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...resumed.oneCompany,
       material: built.material, send, guard: pathRewriteGuard,
       writerLanguageCheck: replyLanguageCheckFor(question.line, question.language, own ? PATH_REWRITE_V4_PROSE : PATH_REWRITE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(question.line, question.language, PATH_REWRITE_CHECKER_PROSE),
@@ -821,7 +858,7 @@ async function composeLevel(settings: TreeUpdateSettings, level: Level, updateId
       // row and its sealed text); the publication check still runs on it before anything reaches the page. A climb's level never is.
       ...(own && settings.ownRewriteNotChecked === true ? { notCheckedWhen: storyCheckNeverAsked } : {}),
       log: (event, detail) => log(event, { runId, step: level.step, ...detail })
-    });
+    }).finally(seats.over);
     const outcome = written.outcome;
     if (outcome.outcome === "FAILED") {
       log("PATH_CLIMB_LOOP_FAILED", { runId, step: level.step, failureCode: outcome.failureCode, cause: outcome.cause });
@@ -1028,9 +1065,11 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
   const failed = async (failureCode: string, rounds: number, artifactRefs: readonly string[]) =>
     delayOrFinal(settings, failureCode, since, log, { runId, rootRunId: root }) === "DELAY" ? Object.freeze({ delayed: failureCode }) as Delayed
       : ended(failureCode, rounds, artifactRefs);
+  let stepOver: () => void = () => undefined;
   try {
-    const earlierSegments = newest === null ? null : await ports.openMainAnswer(root, newest);
-    const earlier = newest === null || earlierSegments === null ? null : Object.freeze({ version: newest.answer_seq, segments: earlierSegments });
+    const standing = newest === null || ports.standingAnswerOf === undefined ? newest : await ports.standingAnswerOf(root);
+    const earlierSegments = standing === null ? null : await ports.openMainAnswer(root, standing);
+    const earlier = standing === null || earlierSegments === null ? null : Object.freeze({ version: standing.answer_seq, segments: earlierSegments });
     const read = await ports.answerInputOf(root, earlier);
     if (read === null) return await failed("MAIN_ANSWER_INPUT_UNREAD", 0, []);
     // The update's own writer is told which dig this version is for: its card ref, and for a dig under the main question that added a path
@@ -1061,10 +1100,13 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     // An update a dig run on the AIs of one company triggers (its own receipt) is written and checked within that company.
     // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
     // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
-    const seats = await finalStepSeatsOf(settings.roles, runId, update.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
-    const { writer, checker } = seats;
-    if (writer === null || checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);
+    const seats = await checkedStepSeatsOf(settings.roles, runId, update.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
+    stepOver = seats.over;
+    const { writer } = seats;
+    if (writer === null || seats.checker === null) return await failed("MAIN_ANSWER_ROLE_UNAVAILABLE", 0, []);
     const { subject, book } = await tryOf(ports, runId, mainAnswerSubjectOf(updateId), update.lease, before);
+    const { oneCompany, ...resumed } = seats.resumedFrom(book);
+    const checker = resumed.checker ?? seats.checker;
     const send = async (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
       const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, ports.waiveCalls);
       const answered = await update.lease(() => gateway.call(request));
@@ -1096,8 +1138,8 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       const pages = await ports.pagesOf?.(root) ?? { packs: null, pageLinkOf: async () => null };
       const again = await writeEndGameAfterDig({ runId, subjectItemId: subject, contractHash: settings.contractHash ?? engineContractHash(), free: update.free,
         input: read.input, basis: read.endGame, positionRef: told.ref, thisDig: { addsPath, dug }, ...pages, writer, checker,
-        writerBackups: { candidates: seats.backupCandidates, makers: seats.backupMakers, ...(seats.oneCompany.backupSameCompany === true ? { sameCompany: true as const } : {}) },
-        checkerBackups: seats.oneCompany.checkerBackups ?? { candidates: seats.backupCandidates, makers: seats.backupMakers },
+        writerBackups: { candidates: seats.backupCandidates, makers: seats.backupMakers, ...(oneCompany.backupSameCompany === true ? { sameCompany: true as const } : {}) },
+        checkerBackups: oneCompany.checkerBackups ?? { candidates: seats.backupCandidates, makers: seats.backupMakers },
         tokenCount: settings.tokenCount, book, send, log: (event, detail) => log(event, { runId, ...detail }) });
       if (again.kind === "FAILED") return await failed(again.failureCode === MAIN_ANSWER_INPUT_EMPTY ? again.failureCode : mainFailureCode(again.failureCode), 0, []);
       if (again.kind === "WRITTEN") {
@@ -1124,7 +1166,7 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
       later: read.input.earlier !== null,
       // V4 start step, Task 50c: the root's stated goal (its purpose lines, read with the material); a later version asks its own draft.
       goalStated: read.goalStated === true,
-      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...seats.oneCompany,
+      writer, checker, backupCandidates: seats.backupCandidates, backupMakers: seats.backupMakers, ...oneCompany,
       material, send, guard: investigationReportGuard, randomBytes: closingRandomBytes(cryptoRandomBytes(32)),
       answerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, ANSWER_UPDATE_PROSE),
       checkerLanguageCheck: replyLanguageCheckFor(read.questionLine, language, REPORT_CHECKER_PROSE),
@@ -1151,6 +1193,8 @@ async function composeAnswer(settings: TreeUpdateSettings, update: AnswerUpdate,
     const code = codeOf(error);
     log("MAIN_ANSWER_COMPOSE_FAILED", { runId, code });
     return failed(thrownMainAnswerCode(code), 0, []);
+  } finally {
+    stepOver();
   }
 }
 

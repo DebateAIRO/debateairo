@@ -57,7 +57,9 @@ const scene = vi.hoisted(() => ({
   indexFails: false,
   longList: false,
   deletes: [] as [string, string][],
-  deleteStatus: "CLEANED" as "CLEANED" | "PENDING"
+  deleteStatus: "CLEANED" as "CLEANED" | "PENDING",
+  /** How far a kept Delete is, as the read of it says. */
+  deletion: "MARKING"
 }));
 
 vi.mock("@/lib/api", async (original) => {
@@ -83,7 +85,8 @@ vi.mock("@/lib/api", async (original) => {
       deletePrivateDebate: async (runId: string, grant: string) => {
         scene.deletes.push([runId, grant]);
         return { status: scene.deleteStatus };
-      }
+      },
+      readDebateDeletion: async () => ({ state: scene.deletion, asked_at: "2026-12-24T09:00:00.000Z" })
     }
   };
 });
@@ -129,7 +132,7 @@ const rowFor = (runId: string, extra: Record<string, unknown>) => ({
 
 /** Nothing on the page offers what a debate of its own has: its head, answer block, report, Make public, public buttons, digging. */
 function noDebateParts(): void {
-  for (const part of ["[data-debate-head]", "[data-make-public]", "[data-debate-report]", "[data-public-acts]", "[data-public-acts-held]",
+  for (const part of ["[data-debate-head]", "[data-debate-under-answer]", "[data-make-public]", "[data-debate-report]", "[data-public-acts]", "[data-public-acts-held]",
     "[data-debate-title]", ".m4DebDeepest", "a[href$='/report']"]) {
     expect(page().querySelector(part), part).toBeNull();
   }
@@ -248,9 +251,8 @@ describe("after Delete on a dig's short page", () => {
     await act(async () => element.click());
     await settle();
   }
-  it.each([["CLEANED", "DIG_DONE", "/debates?maps=all&deleted=dig", "Your dig was deleted."],
-    ["PENDING", "DIG_PENDING", "/debates?maps=all&deleted=dig-pending", "Your dig is being deleted. If you can still open it in a few minutes, delete it again."]] as const)(
-    "%s: the dig is deleted through the debate's route, and the page replaces itself with the list, which says the dig went", async (status, news, href, sentence) => {
+  it.each([["CLEANED"], ["PENDING"]] as const)(
+    "%s: the dig is deleted through the debate's route, sent once, and the page replaces itself with the list, which says the dig went", async (status) => {
       scene.deleteStatus = status;
       const runId = crypto.randomUUID();
       harness.answer = publicDig(runId, "KEPT_PRIVATE");
@@ -263,10 +265,22 @@ describe("after Delete on a dig's short page", () => {
       expect(document.querySelector("[data-stand-in-security]")?.getAttribute("data-action")).toBe("DELETE_PRIVATE_DEBATE");
       await press(named("Confirm it is you"));
       await settle(5000);
-      expect(scene.deletes).toEqual(Array.from({ length: status === "PENDING" ? 3 : 1 }, () => [runId, "g".repeat(43)]));
-      expect(page().querySelector(`[data-deleted-here="${news}"]`)?.textContent).toBe(sentence);
+      expect(scene.deletes).toEqual([[runId, "g".repeat(43)]]);
       expect(apartPage()).toBeNull();
-      expect(leavePage).toHaveBeenCalledWith(href);
+      if (status === "PENDING") {
+        // The site is still finishing: said in a dig's words, by itself, until it is gone.
+        expect(page().querySelector("[data-deletion-line]")?.textContent).toBe("Deleting…");
+        expect(page().querySelector("[data-deletion-state] h1")?.textContent).toBe("Your dig is being deleted");
+        expect(leavePage).not.toHaveBeenCalled();
+        scene.deletion = "MARKED";
+        await settle(3000);
+        expect(page().querySelector("[data-deletion-line]")?.textContent)
+          .toBe("Your dig is being deleted. Nobody can read it any more, and we finish the rest by ourselves.");
+        scene.deletion = "DONE";
+        await settle(3000);
+      }
+      expect(page().querySelector('[data-deleted-here="DIG_DONE"]')?.textContent).toBe("Your dig was deleted.");
+      expect(leavePage).toHaveBeenCalledWith("/debates?maps=all&deleted=dig");
     });
 });
 

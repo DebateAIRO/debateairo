@@ -23,6 +23,7 @@ import { modelAssignmentJobs } from "@/lib/modelStrength";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { storyLabelWords } from "@/lib/v3/storyWords";
+import { labelOfAnswer } from "@/lib/v4/trust";
 import miscEnglish from "@/messages/en/misc.json";
 import debateChromeEnglish from "@/messages/en/debateChrome.json";
 import composeEnglish from "@/messages/en/compose.json";
@@ -273,15 +274,15 @@ export function AnswerHonestyDrawer({
             <h3 className="b">{t(catalog, "misc.answerHonesty.verdict")}</h3>
             <div className="row g12">
               {answer.verdict_state !== null ? (
-                <span className="tag line" data-ai-generated="true" data-verdict-state={answer.verdict_state}>
-                  {storyLabelWords(answer.verdict_state, publicCatalog)}
+                <span className="tag line" data-ai-generated="true" data-verdict-state={labelOfAnswer(answer, answer.verdict_state)}>
+                  {storyLabelWords(labelOfAnswer(answer, answer.verdict_state), publicCatalog)}
                 </span>
               ) : (
                 parts(t(catalog, "misc.answerHonesty.verdictUnavailable", {
                   reason: answer.verdict_unavailable?.reason_ref ?? t(catalog, "misc.answerHonesty.noReasonRecorded")
                 }))
               )}
-              {answer.confidence_band !== null ? (
+              {answer.confidence_band !== null && answer.end_game?.unchecked !== true ? (
                 <span className="sm t2" data-ai-generated="true">
                   {t(catalog, "misc.answerHonesty.confidenceBand", { band: answer.confidence_band })}
                 </span>

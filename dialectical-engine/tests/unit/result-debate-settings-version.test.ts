@@ -11,9 +11,9 @@ import type { DiscoveredPanelMember, StoredAsk } from "@debateai/db";
 import {
   END_GAME_ATTACKERS_START, askWritesEndGame, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeReceiptV2Schema,
   debateShapeStartStepStartValues, debateShapeV2OfReceipt, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, policyWritesEndGame,
-  debateShapePolicyRow, parseDebateShapePolicy, resolveDebateShapeV2, withEndGamePolicy, type DebateShapePolicy
+  debateShapePolicyRow, parseDebateShapePolicy, resolveDebateShapeV2, endGamePolicyFor, type DebateShapePolicy
 } from "@debateai/register";
-import { sourceRowsWithEndGamePolicy } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
+import { sourceRowsWithEndGameChoice } from "../../deploy/preview-auth-dev/v1/publish-register-v2.js";
 import { normaliseAskForDebateShape } from "../../apps/api/src/debate-shape-ask.js";
 import { expectedPlanOf } from "../../apps/api/src/expected-room.js";
 import { expectedQuestionOf } from "../../apps/api/src/ask-room.js";
@@ -124,26 +124,36 @@ describe("final review B-I1: a result debate only under a settings version that 
     expect(await runnerOf(plain.basis, null)).toBe(false);
   });
 
-  // Completion round: reading a stored version never supplies the row, but every version this code PUBLISHES carries it (hosted and
-  // local kits alike: kit v3 composes through kit v2's rule), so a version made after the upload builds results with no hand-written row.
-  it("a version published by this code carries the result policy and mints a result receipt; the stored old row mints today's", async () => {
-    expect(withEndGamePolicy(OLD_VERSION)).toEqual(NEW_VERSION);
-    expect(withEndGamePolicy(NEW_VERSION)).toBe(NEW_VERSION);
-    const off = { ...OLD_VERSION, enabled: false };
-    expect(withEndGamePolicy(off)).toBe(off);
-    // As the kit publishes it from a base that holds the stored old row: the row read back from the published version.
+  // A version published over a base from before the end game stays without it unless the publish says `on`; `off` gives that version back.
+  it("a version published with no word mints today's receipt over the stored old row; with `on` a result receipt; with `off` after it, today's again", async () => {
     const storedRow = { ...debateShapePolicyRow(OLD_VERSION, "stored before this release") };
-    const published = sourceRowsWithEndGamePolicy([], [storedRow]);
-    expect(published).toHaveLength(1);
-    const read = parseDebateShapePolicy(JSON.parse(published[0]!.valueJsonText));
-    expect(policyWritesEndGame(read)).toBe(true);
-    const fresh = await admitted(read, THING);
-    expect(fresh.basis.formula_version).toBe("DR-185-shape-v2-end-game");
-    expect(await runnerOf(fresh.basis, THING)).toBe(true);
-    // The stored old row, read as it is: today's receipt.
-    const stored = await admitted(parseDebateShapePolicy(JSON.parse(storedRow.valueJsonText)), THING);
+    const publishedOver = (row: typeof storedRow, choice: "on" | "off" | null) => sourceRowsWithEndGameChoice([], [row], choice)
+      .map((entry) => ({ ...entry })) as (typeof storedRow)[];
+    const readOf = (row: typeof storedRow) => parseDebateShapePolicy(JSON.parse(row.valueJsonText));
+    // No word, and `off`: no source row, so the kit carries the stored one as it is.
+    expect(publishedOver(storedRow, null)).toEqual([]);
+    expect(publishedOver(storedRow, "off")).toEqual([]);
+    const stored = await admitted(readOf(storedRow), THING);
     expect(stored.basis.formula_version).toBe(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
     expect(await runnerOf(stored.basis, THING)).toBe(false);
+    const [on] = publishedOver(storedRow, "on");
+    expect(readOf(on!)).toEqual(NEW_VERSION);
+    const fresh = await admitted(readOf(on!), THING);
+    expect(fresh.basis.formula_version).toBe("DR-185-shape-v2-end-game");
+    expect(await runnerOf(fresh.basis, THING)).toBe(true);
+    // The word after it: `off` is the stored row again, byte for byte; none leaves it on.
+    expect(publishedOver(on!, null)).toEqual([]);
+    expect(publishedOver(on!, "off")).toEqual([storedRow]);
+  });
+
+  it("endGamePolicyFor: no word is the row itself; on keeps the row's own attackers and takes the owner's switch out; off takes both members out", () => {
+    const owned = { ...END_GAME_ATTACKERS_START, plus: 1 };
+    expect(endGamePolicyFor(NEW_VERSION, null)).toBe(NEW_VERSION);
+    expect(endGamePolicyFor(OLD_VERSION, "off")).toBe(OLD_VERSION);
+    expect(endGamePolicyFor(OLD_VERSION, "on")).toEqual(NEW_VERSION);
+    expect(endGamePolicyFor({ ...OLD_VERSION, endGameAttackers: owned, endGame: false }, "on")).toEqual({ ...OLD_VERSION, endGameAttackers: owned });
+    expect(endGamePolicyFor({ ...OLD_VERSION, endGameAttackers: owned, endGame: false }, "off")).toEqual(OLD_VERSION);
+    expect(() => endGamePolicyFor({ ...OLD_VERSION, enabled: false }, "on")).toThrow("END_GAME_NEEDS_DEBATE_SHAPE");
   });
 
   // Final review E2 (release guide round): the owner's off switch. Under it a thing asked is admitted, priced, started and run as today,
@@ -161,11 +171,8 @@ describe("final review B-I1: a result debate only under a settings version that 
     expect(await runnerOf(off.basis, THING)).toBe(false);
     expect(resolveDebateShapeV2(OFF, "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard", paths: 3,
       pathsSource: "MENU", result: true }, 3)).not.toHaveProperty("endGameAttackers");
-    // A publish never overwrites it: given, or carried from the base.
-    expect(withEndGamePolicy(OFF)).toBe(OFF);
-    const offOnly: DebateShapePolicy = { ...OLD_VERSION, endGame: false };
-    expect(withEndGamePolicy(offOnly)).toBe(offOnly);
-    expect(sourceRowsWithEndGamePolicy([], [{ ...debateShapePolicyRow(offOnly, "the owner's setting") }])).toEqual([]);
+    // A publish that is told nothing keeps it.
+    expect(sourceRowsWithEndGameChoice([], [{ ...debateShapePolicyRow(OFF, "the owner's setting") }], null)).toEqual([]);
   });
 
   it("the price shown before Start follows the version: the end game's calls only under this release's", () => {

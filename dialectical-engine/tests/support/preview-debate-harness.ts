@@ -47,6 +47,7 @@ import {
   withPreviewProviderCallPolicy,
   withStructureRepair,
   type PreviewGateRemaining,
+  readPromptFrame,
   type PreviewProviderTestConfig,
   type ProviderCallRequest,
   type ProviderDiscoveryTarget,
@@ -104,6 +105,11 @@ import {
   type RunnerSiteContext,
   type RunSettingsVersions
 } from "../../apps/runner/src/run-settings.js";
+import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import type { BackInLine } from "../../apps/runner/src/back-in-line.js";
+import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
+import type { ReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import {
   startPreviewGateStubs,
   type GateDebateScripts,
@@ -246,6 +252,18 @@ export const olderReleaseWording = (request: ProviderCallRequest): ProviderCallR
   const messages = request.packet.messages.map((message, index) => index === 0
     ? { ...message, content: `Older wording of this instruction.\n${message.content}` } : message);
   return { ...request, contractHash: OLDER_RELEASE_HASH, packet: Object.assign({}, request.packet, { messages }) };
+};
+
+/** The same, beside another notebook: the box `notebook` of the older request is not today's, so an end game's older answer cannot stand. */
+export const olderReleaseNotebook = (request: ProviderCallRequest): ProviderCallRequest => {
+  const older = olderReleaseWording(request);
+  const notebook = readPromptFrame(request.packet).fields.find((field) => field.name === "notebook")?.content;
+  if (notebook === undefined) return older;
+  // In a message the box stands as a JSON string.
+  const [now, then] = [notebook, notebook.replace("{", "{ ")].map((text) => JSON.stringify(text)) as [string, string];
+  const messages = older.packet.messages.map((message) => ({ ...message, content: message.content.replace(now, () => then) }));
+  if (readPromptFrame({ messages }).fields.find((field) => field.name === "notebook")?.content === notebook) throw new Error("the older request must hold another notebook");
+  return { ...older, packet: Object.assign({}, older.packet, { messages }) };
 };
 
 export function previewDebateHarness(input: Readonly<{
@@ -418,6 +436,18 @@ export function previewDebateHarness(input: Readonly<{
       reword?: (request: ProviderCallRequest) => ProviderCallRequest;
       /** Side-by-side spec §4 (B8): the retirement signal, as main.ts passes it; absent, the runner never retires. */
       retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
+      /** The AIs of other companies that head a one-company debate's list of checkers (`otherCompanyCheckersOf`); absent, none. */
+      oneCompanyOtherCheckers?: OtherCompanyCheckers;
+      /** What notices that a missing company is back (returning-companies.ts), told of each pickup; absent, nobody is looked for. */
+      returningCompanies?: Pick<ReturningCompanies, "pickup">;
+      /** One runner's own-company checks between several runners; absent, each runner its own, over gates that are always open. */
+      oneCompanyOwnChecks?: OwnCompanyChecks;
+      /** The runner's rule that no check closes a gate, as main.ts wires it on the preview; absent, checks are made as any other call. */
+      checksSpareGates?: ChecksSpareGates;
+      /** The way back in line, as main.ts wires it on the preview; absent, too few companies at the first pickup stop the debate. */
+      backInLine?: BackInLine;
+      /** Runs before each AI is asked at the pickup whether it answers. */
+      atPickup?: (providerRef: string) => Promise<void>;
       /**
        * Side-by-side spec §13 (Task S19): the runner composed PER SETTINGS VERSION, as apps/runner/src/main.ts composes it
        * from the loader's cache (apps/runner/src/run-settings.ts): the site version's debate members spread once
@@ -561,14 +591,17 @@ export function previewDebateHarness(input: Readonly<{
         ...(options.gateRemaining === undefined ? {} : { gateRemaining: options.gateRemaining })
       }
     ));
+    // As main.ts, when given: every check of the debate holds to its gate's count.
+    const sparing = (target: ProviderDiscoveryTarget): ProviderGateway =>
+      options.checksSpareGates === undefined ? targetGateway(target) : options.checksSpareGates.gateway(target.providerRef, targetGateway(target));
     // LG-A (final review I-1): main.ts's order when the route is asked for; otherwise each target's gateway as before.
     const targetGateways = options.structureRepair === true
-      ? new Map(TARGETS.map((target) => [target.providerRef, targetGateway(target)] as const)) : null;
+      ? new Map(TARGETS.map((target) => [target.providerRef, sparing(target)] as const)) : null;
     // As main.ts: a run admitted with no structure repair (its receipt says so) never reaches the route.
     const structureRepairRoute = targetGateways === null ? null : runStructureRepairChoice(structureRepairThroughLane(
       previewStructureRepairRoute(TARGETS, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(PREVIEW)),
       runReceiptRefusesStructureRepair(own));
-    const topology = createRunnerProviderTopology(TARGETS, (target) => targetGateways === null ? targetGateway(target)
+    const topology = createRunnerProviderTopology(TARGETS, (target) => targetGateways === null ? sparing(target)
       : withStructureRepair(targetGateways.get(target.providerRef)!, structureRepairRoute));
     const story = new StoryWriter({
       pool: own, pack: PACK,
@@ -596,6 +629,7 @@ export function previewDebateHarness(input: Readonly<{
     const probe = async (providerRef: string) => {
       const target = TARGETS.find((candidate) => candidate.providerRef === providerRef);
       if (target === undefined) return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
+      await options.atPickup?.(providerRef);
       const observation = await observe(target);
       return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
     };
@@ -614,7 +648,10 @@ export function previewDebateHarness(input: Readonly<{
     const fixture = fixtureSettings();
     // V4 start step, Task 55, as main.ts: the path rewrite over the configured members, on the runner's own pool.
     const pathRewrite = options.pathRewrite !== true ? undefined : composePathRewrite({ pool: own, targets: TARGETS,
-      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined) });
+      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined),
+      // As main.ts: the steps after a one-company dig look for the companies missing at its Start too.
+      ...(options.oneCompanyOtherCheckers === undefined || options.returningCompanies === undefined ? {}
+        : { returned: { companies: options.returningCompanies, checkers: options.oneCompanyOtherCheckers } }) });
     if (options.pathRewrite === true && pathRewrite === undefined) throw new Error("test: the targets hold no Haiku or no GLM for the path rewrite");
     const runner = new WalkingSkeletonRunner(own, topology.primary.provider, {
       ...fixture,
@@ -647,6 +684,13 @@ export function previewDebateHarness(input: Readonly<{
       callSubjects: previewCallSubjects(PREVIEW),
       ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
       ...(options.retirement === undefined ? {} : { retirement: options.retirement }),
+      // As main.ts, over gates that are always open.
+      oneCompanyOwnChecks: options.oneCompanyOwnChecks ?? createOwnCompanyChecks({ subjects: previewCallSubjects(PREVIEW),
+        readGate: async () => { throw new Error("test: no gate state is given"); }, sleep: async (milliseconds) => { callSleeps.push(milliseconds); } }),
+      ...(options.checksSpareGates === undefined ? {} : { checksSpareTheirGates: true as const }),
+      ...(options.backInLine === undefined ? {} : { backInLine: options.backInLine }),
+      ...(options.oneCompanyOtherCheckers === undefined ? {} : { oneCompanyOtherCheckers: options.oneCompanyOtherCheckers }),
+      ...(options.returningCompanies === undefined ? {} : { returningCompanies: options.returningCompanies }),
       // Side-by-side spec §13 (Task S19), as main.ts's literal: the site version's debate members, then every debate on its
       // own stamped version through the cache and the run → version map; hosted, the targets' prices and the band's fallback.
       ...(perVersion === undefined ? {} : {

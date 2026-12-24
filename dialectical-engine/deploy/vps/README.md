@@ -5,6 +5,9 @@ Everything in `deploy/vps/` plus `deploy/postgres/` is the hosted deployment rul
 and this runbook. It has **never been booted** — read §10 before treating any line here as
 observed behaviour.
 
+Before an upgrade to a release with the new answers (the end game), read "Before the first upload with results" in the release
+guide, `deploy/preview-release/v1/README.md`.
+
 Audit corrections folded in: `L2-F3` (backups must carry custody, secrets escrowed separately),
 `L5-F6` (database-level settings, never per-role), `L5-F7` (native Postgres, TLS material named),
 `L5-F8` (globals, `core.run`, chain verification), `L5-F11` (never log statements or parameters),
@@ -1141,6 +1144,9 @@ from `api.env`.
 
 ### Side-by-side upgrades
 
+First, before any step: what comes first for the end game, the owner's written yes too, is in the release guide
+(`deploy/preview-release/v1/README.md`), "Before the first upload with results".
+
 In short: the new release gets its own folder and its own instances, starts beside the running
 one, and takes the site over in one break-before-make switch. The older release's runner keeps
 finishing the debates it started, on its own code, and then retires by itself. Every debate
@@ -2156,6 +2162,20 @@ refuses would leave the site down after the restart.
   admission limits and the audit source IP; and the UI proves its forwarded address to the API with its own
   proof (§3), so a local process that opens the API port cannot forge one either; the website's `/readyz` is
   not ready while its API does not accept that proof (NV-03).
+- **What Caddy writes about a request.** Caddy writes a line with the whole request in it when an answer is cut short,
+  and an open debate page's live line is cut each time its reader closes the tab. The same happens when no website
+  answers. The global option `log default` takes out of every such line the reader's address and all headers (the edge
+  secret is one of them), and writes each id, each long token and the query of the path as `-`. What stays: when, which
+  kind of page (`/api/v1/public/debates/-/live`), which slot, after how long, the status and the error. Refused live
+  lines (`429`) are counted by the API's own journal (`api.live_line.refused`), never by Caddy. A line written before
+  this option stays in the journal until it expires (§8). To undo, put the Caddyfile before it back, validate and
+  restart as above. After the restart, open a public debate, close the tab, wait ten seconds, and run this read-only
+  check: it counts the lines since the restart that hold a reader's address or the edge secret, and prints `0`:
+
+```sh
+journalctl "_SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value caddy)" --no-pager -o cat | awk '/"(remote_ip|client_ip|X-Forwarded-For|X-Debateai-Edge-Secret)"/ { n++ } END { print n + 0 }'
+```
+
 - **Payment marks.** The website's footer shows the NETOPIA, Visa and Mastercard marks at
   `/payment-marks/netopia.svg`, `/payment-marks/visa.svg` and `/payment-marks/mastercard.svg`. The
   brands' artwork may not be redistributed, so it is never in the repository or a release folder:
@@ -2196,8 +2216,10 @@ MaxRetentionSec=90day
 
 - PostgreSQL logs to `/var/log/postgresql` with `log_file_mode = 0600`; they contain connections
   and errors, never statements or parameters (§4).
-- Caddy's access log redacts `Cookie`, `Authorization` and `Set-Cookie` by default and the
-  directive that would un-redact them is deliberately absent. Add `logrotate` for `/var/log/caddy`.
+- Caddy keeps no access log: no site in the Caddyfile has a `log`. It writes its own warnings and errors to the journal
+  (`journalctl -u caddy`). By itself Caddy hides only `Cookie`, `Authorization` and `Set-Cookie` in them, and would
+  write the visitor's address and the edge secret in clear; the Caddyfile's `log default` takes both out (§6). The
+  directive that would show the hidden headers is deliberately absent.
 - The container is capped at `max-size: 10m`, `max-file: 3`.
 - `api.admission.evicting` (an API line, with `scope`, `capacity` and `windowMs`, at most once per
   scope and window per API process; no address or key): a source-keyed admission table is full and
@@ -4028,7 +4050,9 @@ until both are done and names each of those languages that lags. A language take
 the repository, neither checked nor archived.
 Never delete or edit a file there: each is a version someone accepted, and the confirmation email attaches the
 version the person accepted from there, even after the Terms change. The site lists them at `/terms/versions` and
-`/privacy/versions`, as both documents promise, and shows each one at its own address.
+`/privacy/versions`, as both documents promise, and shows each one at its own address. One exception, by the owner's decision
+of 24 December 2026: texts numbered 1.0 that a newer 1.0 text replaced are no longer there ("Changed texts that stay version
+1.0" in `deploy/preview-release/v1/README.md`).
 
 ### 14.8 Switching billing on, the tax summary, and disputes
 
@@ -4670,7 +4694,7 @@ signals that matter:
 | `"event":"billing.withdrawal.owner_review"`, with `source` | A withdrawal was recorded and the plan ended, but its refund cannot be worked out from our records (a refund made in NETOPIA's admin, or an earlier refund request, already touched one of the payments), so nothing was refunded. You get O2_WITHDRAWAL at once, and the owner summary lists it as `WITHDRAWAL_BY_OWNER` until you settle it. | Within 14 days of the withdrawal, work out what is due and settle it as **A withdrawal sent by email or on the model form**, above, says. |
 | `"event":"billing.card.reminder"`, with `line` | Ten days before a renewal, a plan had no usable saved card, and the person was emailed M12 (`line` `EXPIRING`: the card expires first; `MISSING`: no card was kept from the last payment). | Nothing: the person changes the card in Settings. Many `MISSING` lines after first payments: report it; NETOPIA may not be sending the saved card (go-live row N-4). |
 | `"event":"billing.cancel_link.failed"`, with `code` | Someone asked on `/cancel` for an emailed cancel link, and finding their plan or queuing the email failed, most often because the database did not answer. The page had already said a link is on its way, so the person gets no email (M9). | One: nothing; the person can ask again. Several, or the same code again and again: check the database and the API's other lines from the same minutes, and report the code. |
-| `"event":"billing.mail.attachment_missing"`, with `kind` `ACCEPTED_TERMS` and `code` | A confirmation email (M1) went out without the Terms version the person accepted attached. `MAIL_TERMS_NOT_ARCHIVED`: that version's file is missing from the Terms archive (`apps/ui/legal/archive/`, §14.7); `MAIL_TERMS_NOT_RECORDED`: the site holds no record of which version the person accepted. | Report it the same day: the person is owed the Terms they accepted, so whoever runs the server finds the version and the account's address, and you send it to them. `MAIL_TERMS_NOT_ARCHIVED` also means the archive on this host lacks a version someone accepted (§14.7: never delete a file there): report that too, so the file is put back from the repository before the next confirmation email. |
+| `"event":"billing.mail.attachment_missing"`, with `kind` `ACCEPTED_TERMS` and `code` | A confirmation email (M1) went out without the Terms version the person accepted attached. `MAIL_TERMS_NOT_ARCHIVED`: that version's file is missing from the Terms archive (`apps/ui/legal/archive/`, §14.7); `MAIL_TERMS_NOT_RECORDED`: the site holds no record of which version the person accepted. | Report it the same day: the person is owed the Terms they accepted, so whoever runs the server finds the version and the account's address, and you send it to them. `MAIL_TERMS_NOT_ARCHIVED` also means the archive on this host lacks a version someone accepted (§14.7: never delete a file there): report that too, so the file is put back from the repository before the next confirmation email. Not so when the person accepted a text numbered 1.0 that a newer 1.0 text replaced: that is expected (§14.7). |
 | `"event":"billing.provider_only.incomplete"`, with `missing` | Written once at each start of the API on the hosted site while billing is off: some of NETOPIA's four settings (`NETOPIA_API_BASE_URL`, `NETOPIA_POS_SIGNATURE`, `NETOPIA_API_KEY_PATH`, `NETOPIA_IPN_KEYS_PATH`) are in `api.env`, but not all four. `missing` names the first one left out, never a value. Nothing of NETOPIA is set up: the site does not answer NETOPIA's payment messages, so the owner's test orders get no confirmation. | Put the missing line in `api.env` (the guided setup writes all four together), or delete all four lines if NETOPIA is not meant to be set up yet, then restart the API. |
 | `"event":"billing.payment.order_reused"`, with `orderId` | NETOPIA answered a renewal's first charge as an order it already knew (its error 56). That should never happen for a new charge. The answer was recorded as that order's payment and its normal check decides it; you get O3 `ORDER_REUSED`. | Look the order (`orderId`, our charge reference) up in NETOPIA's admin and make sure the card was charged only once; report it. |
 | `"event":"billing.payment.start_failed"`, with `operation` and `code` | NETOPIA's payment page could not be opened (`operation` says for what: `checkout`, `upgrade` or `card_check`). Nothing was charged and nothing changed; the person was told the payment page could not be opened and may try again (except for `PAYMENT_PAYER_INCOMPLETE`, where the person is asked for the missing billing details instead). `code`: `PAYMENT_PROVIDER_UNAVAILABLE` (NETOPIA did not answer), `PAYMENT_CONFIGURATION_REFUSED` (NETOPIA refused our own setup; you get O3 `CHARGE_CONFIGURATION_REFUSED`, at most once an hour), `PAYMENT_CREDENTIALS_REFUSED` (NETOPIA refused our API key; with a `billing.payment.credentials_refused` line and O3 `CHARGE_CREDENTIALS_REFUSED`), `PAYMENT_OUTCOME_UNKNOWN` (the request may have reached NETOPIA; no page was kept, so nobody can pay it, and the person's next try closes it), `PAYMENT_PAYER_INCOMPLETE` (the billing details lack a name, a phone or a street; the person is asked for them) or `PAYMENT_RESPONSE_INVALID` (NETOPIA's answer could not be read). | One line: nothing. `PAYMENT_CONFIGURATION_REFUSED` or `PAYMENT_CREDENTIALS_REFUSED`: do what the O3 says. The same code again and again: run the check command (§14.2) and report it with the code. |

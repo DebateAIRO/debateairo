@@ -185,6 +185,9 @@ own code (`buildPreviewSourceRowsV3`, `composePreviewSnapshotV3`):
   version, as the plan's `--debate-shape '<the same policy as JSON>'` puts it there; give the plan the same policy. The
   new debate shape and the question language then run in hosted mode exactly as in local mode (the runner reads the
   row and its map fingerprint, the ask locks the question's language).
+- The plan's `--end-game on` has no flag of its own here: to practise a version that writes the thing a person asks for,
+  give `--shape-policy` a file whose policy holds `endGameAttackers`. Without it the next version is as the newest one is
+  there, which is what a plan with no `--end-game` publishes.
 - With kit v3 the choices follow the PLAN's defaults, not the newest version's: the answer checker GLM, rotation on,
   the call-concurrency row carried unchanged. Give the practice exactly the flags you will give the plan; where a
   default moves a row away from what the preview runs now, the practice says so (`register-next: the newest version's
@@ -322,7 +325,7 @@ never a guessed one. The plan calls it arm C, but C is the angle map's letter (i
 so here it is Q. For each question, one reading through the API's own step (`createAskClarify` in
 `apps/api/src/ask-clarify.ts`, over its preview transport), so the call goes to the Anthropic gate exactly as the site
 sends it: Haiku with `ASK_CLARIFY_MODEL_SETTINGS`, the sealed contract, the step's one retry for an unreadable reply and
-its bound (`ASK_CLARIFY_DEADLINE_MS`), one question at a time (a call the step let go at its bound, as the site does, is
+its bound (`askClarifyPolicy`'s start value, 120 s), one question at a time (a call the step let go at its bound, as the site does, is
 waited for after the reading is timed, so its gate line is in the log and the next question never shares the gate with
 it). After each reading one `CLARIFY_TIME` line holds exactly
 five fields: the question's id, the time the page waited for the step's answer (`ms`), whether questions came back
@@ -330,8 +333,8 @@ five fields: the question's id, the time the page waited for the step's answer (
 never holds a word of the question or the reply, and never a cost. `report.json` `clarify` gives the readings' p50, p90
 and max (every reading, a NONE one included: the page waited for it too), the NONE count and codes, and the three values
 they propose together (`proposal`): `usualTopMs` (p90 rounded up to the next 500 ms, for `ASK_CLARIFY_USUAL_TOP_MS`),
-`serverBoundMs` (the slowest reading, the usual top plus 5 s, or 8 s, whichever is largest, rounded up to the next 5 s, for
-`ASK_CLARIFY_DEADLINE_MS`) and `pageWaitMs` (the server's bound plus 2 s, for `ASK_CLARIFY_PAGE_WAIT_MS`). A run of arm
+`serverBoundMs` (the slowest reading, the usual top plus 5 s, or 120 s, whichever is largest, rounded up to the next 5 s, for
+the `askClarifyPolicy` setting) and `pageWaitMs` (the server's bound plus 2 s, for `ASK_CLARIFY_PAGE_WAIT_MS`). A run of arm
 Q alone also gives its money there (`costUsd`, from the gate's own lines, every one of which is then Q's); beside other
 arms the gate lines are shared, so run Q alone. report.md has no per-arm row for Q. A reading that answered NONE reads
 NOT_PROVEN (`CLARIFY_NONE:<question>:<code>`). Nothing here changes those three values: the owner decides from the report
@@ -1550,7 +1553,7 @@ searches; the month's `DEBATE` line counts their search fees. `--gate-status-per
 To see an answer that is the very thing a person asks for (a plan, a recipe), add `--wants-thing` to any of these commands:
 the practice person then answers step 2's question about what they want to get with "a plan", in the question's language.
 The version must write such answers, or the run refuses before anything is spent (`PRACTICE_END_GAME_NOT_IN_FORCE`): the
-shape file above does (every version this release publishes gets the same values), SHAPEON's `$P/shape-on.json` may not.
+shape file above does (it holds the values a version published with `--end-game on` gets), SHAPEON's `$P/shape-on.json` may not.
 On Free nobody looks for faults in the answer (its count is 0); on `premium:5` three AIs do. The report's `endGame` block
 (report.md "The answer the person asked for") tells in counts what was written, never its words. When an ordinary answer
 came instead, the run is not proven: `SHAPE_NOT_EXERCISED:END_GAME_NOT_WRITTEN` (`…:END_GAME_UNREAD` when it could not be
@@ -1563,7 +1566,7 @@ On the hosted preview each debate here needs `--hosted-billing '<the same JSON t
 
 The figures are in `$P/start-month/start-month.jsonl` only, which every run appends to: one `START_MONTH_RUN` line (plan,
 paths, digs, question), then one `START_MONTH` line per phase, each with its `calls` (the ledger rows of its model
-calls) and `costNanoUsd` (their money, plus the search fees the phase paid): `PRE_START` (the calls before Start; no run
+calls) and `costNanoUsd` (their money, plus the search fees the phase paid): `PRE_START` (the calls before Start, the language check at Next among them; no run
 yet, `runId` null), `DEBATE`, `END_OF_DEBATE` (each path's answer so far, the main answer and its check, the story) and
 one `DIG` line per dig. The progress log says only how many lines went where and how far apart the debate's paths filled
 in (seconds, never money); report.json and report.md carry none of it (each run writes its own report.json over the
@@ -1572,7 +1575,7 @@ total against the Free credit, the 5-path Plus question's cost, and the end-of-d
 29 Oct line. The Free month total also holds one clarifying call per question (step 1's Next, counted in the person's
 quota like the calls before Start), which these debates do not make: add, for each of the two Free questions, arm Q's
 cost per reading from the same sitting (`clarify.costUsd` divided by `clarify.readings` in
-`$P/clarify-timing/report.json`), and say that you added it.
+`$P/clarify-timing/report.json`), and say that you added it. The question check counts in the quota too, and the practice never asks it: say that it is not in the total.
 
 The free check of the start step on the release's figures (V4 Task 90, `tests/integration/r22-private-figures.test.ts`: the
 AIs are its own doubles, nothing is spent, no socket is needed) runs every start-step case on the export of S-1 and on the

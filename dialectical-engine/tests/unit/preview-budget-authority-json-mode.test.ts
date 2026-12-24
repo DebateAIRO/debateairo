@@ -39,7 +39,7 @@ describe('production preview spending guard optional JSON mode', () => {
   it('checks the reviewed gate v2 systemd files and the DeepInfra address check offline', () => {
     const result = runPython('tests/unit/preview_gate_v2_unit_test.py', 10000);
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stderr).toContain('Ran 55 tests');
+    expect(result.stderr).toContain('Ran 71 tests');
     expect(summaryLine(result.stderr)).toBe('OK');
   });
   it('runs the v3 model table, /remaining and probe behaviors offline', () => {
@@ -60,7 +60,14 @@ describe('production preview spending guard optional JSON mode', () => {
     const result = runPython('tests/unit/preview_budget_authority_kept_answers_test.py', 30000);
     const last = result.stderr.split('\n').filter(line => line.trim()).slice(-12).join(' | ');
     expect(result.status, `status=${result.status} signal=${result.signal} ${String(result.error ?? '')} LAST: ${last}\n${result.stderr.slice(-6000)}`).toBe(0);
-    expect(result.stderr).toContain('Ran 21 tests');
+    expect(result.stderr).toContain('Ran 22 tests');
+    expect(summaryLine(result.stderr)).toBe('OK');
+  });
+  it('opens a gate again by its own trial call, only after a halt where its company could not be reached, and says why it turned a call away, offline', () => {
+    const result = runPython('tests/unit/preview_budget_authority_trial_call_test.py', 60000);
+    const last = result.stderr.split('\n').filter(line => line.trim()).slice(-12).join(' | ');
+    expect(result.status, `status=${result.status} signal=${result.signal} ${String(result.error ?? '')} LAST: ${last}\n${result.stderr.slice(-6000)}`).toBe(0);
+    expect(result.stderr).toContain('Ran 73 tests');
     expect(summaryLine(result.stderr)).toBe('OK');
   });
   it('checks the reviewed gate v3 systemd files and the enabled-model start check offline', () => {

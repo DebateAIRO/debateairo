@@ -1,4 +1,4 @@
-import type { InvestigationReportVersion, RunTotals } from "@debateai/contract";
+import type { InvestigationReportVersion, OtherCompanyChecked, RunTotals } from "@debateai/contract";
 import { decrypt, type CryptoEnvelope, type ReadableUserDekStore } from "@debateai/crypto";
 import type { PostgresReportMailSweepRepository, ReportMailClaim, ReportMailOutcome } from "@debateai/db";
 import { isSingleDeliverableRecipient, MAIL_ATTACHMENTS_MAX_BYTES, type TemplatedMailChannel } from "./mail-channel.js";
@@ -36,6 +36,8 @@ export type ReportForMail = Readonly<{
   totals?: RunTotals | null;
   /** Only AIs from one company took part in the first debate, from its own receipt at this read: the mail and its file say so. */
   oneCompany?: true;
+  /** Only beside `oneCompany`: what AIs of another company checked in it since, from its recorded checks. */
+  otherCompanyChecked?: OtherCompanyChecked;
 }>;
 
 export type ReportMailPorts = Readonly<{
@@ -63,7 +65,8 @@ async function attachmentOf(ports: ReportMailPorts, report: ReportForMail, inter
   try {
     pdf = await ports.makePdf({ question: report.question, version: report.version, free: report.free, questionTag: report.questionTag,
       interfaceLocale, now: (ports.now ?? (() => new Date()))(), totals: report.totals ?? null,
-      ...(report.oneCompany === true ? { oneCompany: true as const } : {}) });
+      ...(report.oneCompany === true ? { oneCompany: true as const } : {}),
+      ...(report.otherCompanyChecked === undefined ? {} : { otherCompanyChecked: report.otherCompanyChecked }) });
   } catch {
     (ports.log ?? console.error)("[REPORT_MAIL_PDF_FAILED]");
     return claim.attempts + 1 < REPORT_MAIL_PDF_TRIES ? null : Object.freeze({ kind: "MISSING", why: "FAILED" });
@@ -75,15 +78,16 @@ async function attachmentOf(ports: ReportMailPorts, report: ReportForMail, inter
 
 /**
  * The mail's params: the report's link, and why a file is missing, as flags. `oneCompany`: only AIs from one company took part (the
- * mail's one-company line); the flag is sent only then, so every other mail's params are as before.
+ * mail's one-company line), `otherCompanyChecked`: AIs of another company joined in to check that debate; each flag is sent only then, so
+ * every other mail's params are as before.
  */
 export function reportMailParams(input: Readonly<{ appUrl: string; rootRunId: string; missing: "LANGUAGE" | "SIZE" | "FAILED" | null;
-  oneCompany?: boolean }>): Record<string, string> {
+  oneCompany?: boolean; otherCompanyChecked?: boolean }>): Record<string, string> {
   return {
     reportUrl: new URL(`/debates/${encodeURIComponent(input.rootRunId)}/report`, input.appUrl).toString(),
     pdfLanguage: input.missing === "LANGUAGE" ? "true" : "false",
     pdfTooLarge: input.missing === "SIZE" ? "true" : "false",
-    ...(input.oneCompany === true ? { oneCompany: "true" } : {})
+    ...(input.oneCompany === true ? { oneCompany: "true", ...(input.otherCompanyChecked === true ? { otherCompanyChecked: "true" } : {}) } : {})
   };
 }
 
@@ -125,7 +129,8 @@ export class ReportMailReconciler {
       await this.ports.channel.sendTemplated({
         to: recipient, templateId: "REPORT_READY", locale: wish.mailLocale, messageId: claim.wishId,
         params: reportMailParams({ appUrl: this.ports.appUrl, rootRunId: report.rootRunId,
-          missing: file.kind === "MISSING" ? file.why : null, oneCompany: report.oneCompany === true }),
+          missing: file.kind === "MISSING" ? file.why : null, oneCompany: report.oneCompany === true,
+          otherCompanyChecked: report.otherCompanyChecked !== undefined }),
         ...(file.kind === "ATTACHED" ? { attachments: [file.attachment] } : {})
       });
       return "SENT";

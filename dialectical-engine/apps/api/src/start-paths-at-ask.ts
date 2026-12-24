@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import {
   DIG_BRIEF_LIMITS, START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_PATHS_TOO_MANY, START_STEP_LIMITS, WEB_CONTRACT_LIMITS, pathIdOf,
   purposeLinesUnsaid,
-  type AskRequest, type DigBriefCandidatePath, type DigPick, type PurposeLines, type StartMenu, type StartPathAuthor, type StartPathChoice, type StartPathMember,
+  type AskRequest, type DigBriefCandidatePath, type DigPick, type PurposeLines, type StartMenu, type StartPathAuthor, type StartPathChoice, type StartCombineMember, type StartPathMember,
   type StartPaths
 } from "@debateai/contract";
 import type { StartPathsStore, StoredPathViewpoint, StoredStartMenu, StoredStartPath, StoredStartPathSet } from "@debateai/db";
@@ -16,7 +16,7 @@ import type { DigPickAuthor } from "./dig-admission.js";
 import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import type { QuestionLanguageLock } from "./question-language/decider.js";
 import {
-  signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startPublicDigContextOf, startRefQuestionOf, startRefVersionOf,
+  signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startPickTextsHash, startPublicDigContextOf, startRefQuestionOf, startRefVersionOf,
   verifyStartCheck, verifyStartCombine, verifyStartCombineOfOwnPaths, verifyStartList, verifyStartMenu, type BriefCopyScope, type StartCombineContext, type StartRefBinding, type StartRefCheck,
   type StartStepKey
 } from "./start-step/signing.js";
@@ -276,8 +276,9 @@ function pickMemberOf(pickNo: number, dig: StartDig): StoredPathViewpoint {
 const memberKeyOf = (member: StoredPathViewpoint): string =>
   member.viewpointId !== null ? `v:${member.viewpointId}` : member.pickNo !== null ? `p:${member.pickNo}` : `o:${member.question}`;
 
-const membersHashOf = (members: readonly StoredPathViewpoint[]): string => startMembersHash(members.map((member) =>
-  ({ viewpoint_id: member.viewpointId, pick_no: member.pickNo, title: member.title, question: member.question })));
+const combineMembersOf = (members: readonly StoredPathViewpoint[]): readonly StartCombineMember[] => members.map((member) =>
+  ({ viewpoint_id: member.viewpointId, pick_no: member.pickNo, title: member.title, question: member.question }));
+const membersHashOf = (members: readonly StoredPathViewpoint[]): string => startMembersHash(combineMembersOf(members));
 
 /** A reference that does not verify is no refusal: the words are then not the AI's. */
 function verifies(check: () => void): boolean {
@@ -290,12 +291,16 @@ function verifies(check: () => void): boolean {
   }
 }
 
-/** The combine_ref of a path verifies over one of its contexts, its resolved members' hash and its own words. */
+/**
+ * The combine_ref of a path verifies over one of its contexts, its resolved members and its own words. A dig's picks are the same members by
+ * their texts, whatever their numbers are now: a card unticked after the words were written moves the numbers of the cards after it.
+ */
 function combinedByAi(key: StartStepKey, ownerScope: string, contexts: readonly StartCombineContext[], path: StartPathChoice,
   members: readonly StoredPathViewpoint[]): boolean {
   const ref = path.combine_ref;
   if (ref === undefined) return false;
-  const words = { ownerScope, membersHash: membersHashOf(members), title: path.title, question: path.question, ref };
+  const words = { ownerScope, membersHash: membersHashOf(members), pickTextsHash: startPickTextsHash(combineMembersOf(members)),
+    title: path.title, question: path.question, ref };
   return contexts.some((context) => verifies(() => verifyStartCombine(key, { ...words, context })));
 }
 

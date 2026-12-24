@@ -32,7 +32,7 @@ const net = vi.hoisted(() => {
       if (given !== undefined) return given;
       const base = "/v1/account/saved-questions";
       if (call.path === base && call.method === "GET") return json(200, { questions: state.list });
-      if (call.method === "DELETE") return new Response(null, { status: 204 });
+      if (call.method === "DELETE" || (call.method === "POST" && call.path.endsWith("/keep"))) return new Response(null, { status: 204 });
       return json(404, { error: "SAVED_QUESTION_GONE", message: "SAVED_QUESTION_GONE" });
     }
   };
@@ -50,10 +50,14 @@ vi.mock("@/lib/api", async () => {
   const account = createContractClient("http://localhost/", ((input: unknown, init?: RequestInit) => net.fetch(input, init)) as typeof fetch);
   return {
     COOKIE_SESSION_MARKER: "cookie-session",
+    heldSessionCookie: () => null,
+    holdsNoSession: () => false,
+    validateSession: async () => undefined,
     contractClient: {
       listSavedQuestions: account.listSavedQuestions,
       readSavedQuestion: account.readSavedQuestion,
-      deleteSavedQuestion: account.deleteSavedQuestion
+      deleteSavedQuestion: account.deleteSavedQuestion,
+      keepSavedQuestion: account.keepSavedQuestion
     }
   };
 });
@@ -216,7 +220,8 @@ describe("the address's id (app/debates/page.tsx hands the ask page only a saved
 });
 
 describe("Delete on My questions (the ask page's: the shared Undo note and its window)", () => {
-  it("the line leaves at once with the shared note right after the block; no DELETE before the Undo window ends, exactly one when it ends", async () => {
+  const keeps = () => net.calls.filter((call) => call.method === "POST" && call.path.endsWith("/keep")).map((call) => call.path);
+  it("the line leaves at once with the shared note right after the block, and the site is told at once, exactly once", async () => {
     vi.useFakeTimers();
     await mount();
     await click(buttonNamed("Delete", lineOf(B.question))!);
@@ -228,10 +233,11 @@ describe("Delete on My questions (the ask page's: the shared Undo note and its w
     // As on the ask page: the note is in the page's column, right after the list and "Not started yet" beside it.
     expect(notStarted()!.closest(".split")!.nextElementSibling).toBe(note());
     expect(note()!.parentElement).toBe(page());
-    await wait(DIG_UNDO_MS - 1);
-    expect(deletes()).toEqual([]);
-    await wait(1);
     expect(deletes()).toEqual([{ method: "DELETE", path: `${SAVED}/${B.id}` }]);
+    await wait(DIG_UNDO_MS - 1);
+    expect(note()).not.toBeNull();
+    await wait(1);
+    expect(host!.textContent).not.toContain("We couldn't start deleting yet");
     expect(listed()).toEqual([C.question]);
     expect(note()).toBeNull();
     await wait(20_000);
@@ -240,7 +246,7 @@ describe("Delete on My questions (the ask page's: the shared Undo note and its w
     expect(listReads()).toHaveLength(1);
   });
 
-  it("Undo partway through the window brings the line back with focus on its Delete, and no DELETE is ever sent", async () => {
+  it("Undo partway through the window brings the line back with focus on its Delete, and the site is asked to keep the question", async () => {
     vi.useFakeTimers();
     await mount();
     await click(buttonNamed("Delete", lineOf(B.question))!);
@@ -250,7 +256,94 @@ describe("Delete on My questions (the ask page's: the shared Undo note and its w
     expect(note()).toBeNull();
     expect(document.activeElement).toBe(buttonNamed("Delete", lineOf(B.question)));
     await wait(20_000);
-    expect(deletes()).toEqual([]);
+    expect(deletes()).toHaveLength(1);
+    expect(keeps()).toEqual([`${SAVED}/${B.id}/keep`]);
+    expect(listed()).toEqual([B.question, C.question]);
+  });
+
+  it("an Undo pressed while the Delete is still on its way: the site is asked to keep it once the Delete is in, never before", async () => {
+    vi.useFakeTimers();
+    let land: () => void = () => undefined;
+    net.answer = (call) => call.method !== "DELETE" ? undefined
+      : new Promise<Response>((resolve) => { land = () => resolve(new Response(null, { status: 204 })); }) as never;
+    await mount();
+    await click(buttonNamed("Delete", lineOf(B.question))!);
+    await click(buttonNamed("Undo", note()!)!);
+    await wait(1_000);
+    expect(keeps()).toEqual([]);
+    await act(async () => land());
+    await wait(100);
+    expect(keeps()).toEqual([`${SAVED}/${B.id}/keep`]);
+    expect(listed()).toEqual([B.question, C.question]);
+  });
+
+  it("the page left right after an Undo, with the Delete still on its way: the site is still asked to keep the question", async () => {
+    vi.useFakeTimers();
+    let land: () => void = () => undefined;
+    net.answer = (call) => call.method !== "DELETE" ? undefined
+      : new Promise<Response>((resolve) => { land = () => resolve(new Response(null, { status: 204 })); }) as never;
+    await mount();
+    await click(buttonNamed("Delete", lineOf(B.question))!);
+    await click(buttonNamed("Undo", note()!)!);
+    await act(async () => root?.unmount());
+    root = null;
+    land();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(keeps()).toEqual([`${SAVED}/${B.id}/keep`]);
+  });
+
+  it("the page left right after a Delete that did not reach the site: sent again for a minute, then no more", async () => {
+    vi.useFakeTimers();
+    net.answer = (call) => call.method === "DELETE" ? net.json(502, {}) : undefined;
+    await mount();
+    await click(buttonNamed("Delete", lineOf(B.question))!);
+    await act(async () => root?.unmount());
+    root = null;
+    await vi.advanceTimersByTimeAsync(90_000);
+    const tries = deletes().length;
+    expect(tries).toBeGreaterThan(3);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(deletes()).toHaveLength(tries);
+  });
+
+  it("an Undo whose question the site no longer holds: the line goes", async () => {
+    vi.useFakeTimers();
+    net.answer = (call) => call.path.endsWith("/keep") ? net.json(404, { error: "SAVED_QUESTION_GONE", message: "SAVED_QUESTION_GONE" }) : undefined;
+    await mount();
+    await click(buttonNamed("Delete", lineOf(B.question))!);
+    await click(buttonNamed("Undo", note()!)!);
+    await wait(100);
+    expect(listed()).toEqual([C.question]);
+  });
+
+  it("an Undo that does not reach the site is sent again by itself", async () => {
+    vi.useFakeTimers();
+    let fails = 2;
+    net.answer = (call) => call.path.endsWith("/keep") && (fails -= 1) >= 0 ? net.json(502, {}) : undefined;
+    await mount();
+    await click(buttonNamed("Delete", lineOf(B.question))!);
+    await click(buttonNamed("Undo", note()!)!);
+    await wait(5_000);
+    expect(keeps()).toHaveLength(3);
+    expect(listed()).toEqual([B.question, C.question]);
+  });
+
+  it("deleted again right after an Undo: the site hears Delete, keep, Delete, in that order", async () => {
+    vi.useFakeTimers();
+    // The first Delete takes its time: the second waits for it and for its Undo.
+    let first = true;
+    net.answer = (call) => {
+      if (call.method !== "DELETE" || !first) return undefined;
+      first = false;
+      return new Promise<Response>((resolve) => { setTimeout(() => resolve(new Response(null, { status: 204 })), 500); }) as never;
+    };
+    await mount();
+    await click(buttonNamed("Delete", lineOf(B.question))!);
+    await click(buttonNamed("Undo", note()!)!);
+    await click(buttonNamed("Delete", lineOf(B.question))!);
+    await wait(DIG_UNDO_MS);
+    expect(net.calls.filter((call) => call.path.includes(B.id)).map((call) => call.method)).toEqual(["DELETE", "POST", "DELETE"]);
+    expect(listed()).toEqual([C.question]);
   });
 
   it("two Deletes wait side by side, each with its own note and its own DELETE", async () => {
@@ -262,13 +355,13 @@ describe("Delete on My questions (the ask page's: the shared Undo note and its w
     expect(notStarted()).toBeNull();
     expect(host!.querySelectorAll(".v4Undo")).toHaveLength(2);
     await wait(DIG_UNDO_MS - 1_000);
-    expect(deletes().map((call) => call.path)).toEqual([`${SAVED}/${B.id}`]);
+    expect(host!.querySelectorAll(".v4Undo")).toHaveLength(1);
     await wait(1_000);
     expect(deletes().map((call) => call.path)).toEqual([`${SAVED}/${B.id}`, `${SAVED}/${C.id}`]);
     expect(notStarted()).toBeNull();
   });
 
-  it("a DELETE answered 503 brings the line back; one answered gone (404) takes it out", async () => {
+  it("a DELETE answered 503 is sent again by itself, the line staying gone; one answered gone (404) takes it out", async () => {
     vi.useFakeTimers();
     net.answer = (call) => call.method !== "DELETE" ? undefined
       : call.path.endsWith(B.id) ? net.json(503, { error: "SAVED_QUESTIONS_UNAVAILABLE", message: "SAVED_QUESTIONS_UNAVAILABLE" })
@@ -276,15 +369,22 @@ describe("Delete on My questions (the ask page's: the shared Undo note and its w
     await mount();
     await click(buttonNamed("Delete", lineOf(B.question))!);
     await wait(DIG_UNDO_MS);
-    expect(deletes()).toHaveLength(1);
-    expect(listed()).toEqual([B.question, C.question]);
+    const tries = deletes().length;
+    expect(tries).toBeGreaterThan(2);
+    expect(listed()).toEqual([C.question]);
+    expect(host!.textContent).toContain("We couldn't start deleting yet. We keep trying; this line updates by itself.");
+    net.answer = (call) => call.method === "DELETE" && call.path.endsWith(C.id)
+      ? net.json(404, { error: "SAVED_QUESTION_GONE", message: "SAVED_QUESTION_GONE" }) : undefined;
+    await wait(15_000);
+    expect(deletes()).toHaveLength(tries + 1);
+    expect(host!.textContent).not.toContain("We couldn't start deleting yet");
     await click(buttonNamed("Delete", lineOf(C.question))!);
     await wait(DIG_UNDO_MS);
-    expect(deletes()).toHaveLength(2);
-    expect(listed()).toEqual([B.question]);
+    expect(deletes()).toHaveLength(tries + 2);
+    expect(notStarted()).toBeNull();
   });
 
-  it("leaving the page before the window ends sends nothing", async () => {
+  it("leaving the page before the window ends changes nothing: the site was told at the press", async () => {
     vi.useFakeTimers();
     await mount();
     await click(buttonNamed("Delete", lineOf(B.question))!);
@@ -292,7 +392,8 @@ describe("Delete on My questions (the ask page's: the shared Undo note and its w
     await act(async () => root?.unmount());
     root = null;
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
-    expect(deletes()).toEqual([]);
+    expect(deletes()).toHaveLength(1);
+    expect(keeps()).toEqual([]);
   });
 
   it("no storage API is touched while the page lists and deletes saved questions", async () => {
@@ -326,12 +427,14 @@ describe("a Delete's note that ends its window with the keyboard on it hands foc
     expect(document.activeElement).toBe(buttonNamed("Pick up", lineOf(B.question)));
   });
 
-  it("a DELETE that fails brings the line back, and focus goes to it", async () => {
+  it("a DELETE the server refuses (signed out) brings the line back at once, and focus goes to it", async () => {
     vi.useFakeTimers();
-    net.answer = (call) => call.method === "DELETE" ? net.json(503, { error: "UNAVAILABLE", message: "UNAVAILABLE" }) : undefined;
+    net.answer = (call) => call.method === "DELETE" ? net.json(401, { error: "SESSION_REQUIRED", message: "SESSION_REQUIRED" }) : undefined;
     await mount();
     await click(buttonNamed("Delete", lineOf(B.question))!);
-    await wait(DIG_UNDO_MS);
+    await wait(10);
+    expect(note()).toBeNull();
+    expect(deletes()).toHaveLength(1);
     expect(listed()).toEqual([B.question, C.question]);
     expect(document.activeElement).toBe(buttonNamed("Pick up", lineOf(B.question)));
   });
@@ -371,7 +474,7 @@ describe("a Delete's note that ends its window with the keyboard on it hands foc
 });
 
 describe("My questions after a private debate was deleted from its page", () => {
-  it.each([["DONE", "/debates?maps=all&deleted=1", "v4.deletePrivate.deleted"], ["PENDING", "/debates?maps=all&deleted=pending", "v4.deletePrivate.pending"]] as const)(
+  it.each([["DONE", "/debates?maps=all&deleted=1", "v4.deletePrivate.deleted"], ["PENDING", "/debates?maps=all&deleted=pending", "v4.deletePrivate.marked"]] as const)(
     "%s: one plain sentence under the heading; the address is left as it is", async (news, address, sentence) => {
       window.history.replaceState(null, "", address);
       host = document.createElement("div");

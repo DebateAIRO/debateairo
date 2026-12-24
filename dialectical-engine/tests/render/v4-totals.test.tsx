@@ -145,7 +145,7 @@ describe("the public page", () => {
     return host;
   }
 
-  it("shows the copy's totals in the page's head, under the question, above the answer and the paid-plan band", () => {
+  it("shows the copy's totals right under the answer, above the paid-plan band", () => {
     const debate = publicReadsDebate({ calls: { paths: NO_WEB_PATHS, totals: { ais: 3, calls: 61, searches: 0, pages: 0, digs: 0 } } });
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(
@@ -154,12 +154,13 @@ describe("the public page", () => {
     );
     const shown = host.querySelector("[data-v4-totals]");
     expect(flat(shown)).toContain("3 AIs, each from a different company · 61 AI calls · not checked on the web");
-    expect(shown!.closest(".pd-head")).not.toBeNull();
+    expect(shown!.closest("[data-debate-under-answer]")).not.toBeNull();
+    expect(shown!.closest("[data-debate-head]")).toBeNull();
     const answer = host.querySelector("[data-public-answer]")!;
     const band = host.querySelector("[data-public-paid-band]")!;
-    expect(shown!.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(answer.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The body under the head draws it no second time.
+    expect(answer.compareDocumentPosition(shown!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(shown!.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The page draws it no second time.
     expect(host.querySelectorAll("[data-v4-totals]")).toHaveLength(1);
   });
 
@@ -191,12 +192,12 @@ describe("the owner's map page", () => {
     vi.useRealTimers();
   });
 
-  it("shows the debate's totals in the page's head once the answer stands, as its public page does", async () => {
+  it("shows the debate's totals under the answer once it stands, as its public page does", async () => {
     const runId = crypto.randomUUID();
     totalsRead.calls = calls(runId);
     await mountMap(1600, runId);
-    const head = page().querySelector("[data-debate-head]");
-    expect(flat(head?.querySelector("[data-v4-totals]") ?? null)).toContain(FULL_LINE);
+    const under = page().querySelector("[data-debate-under-answer]");
+    expect(flat(under?.querySelector("[data-v4-totals]") ?? null)).toContain(FULL_LINE);
     expect(page().querySelector(".m4AnswerCard [data-v4-totals]")).toBeNull();
     expect(totalsRead.asked).toContainEqual({ runId, ready: true });
     // The page follows its digs' states (and the digs below it) for this debate, so a dig that settles reads it again.

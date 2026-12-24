@@ -1,5 +1,6 @@
 "use client";
 
+import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import {
@@ -10,6 +11,7 @@ import {
   type DigBriefRequest,
   type DigLinks,
   type DigSuggestion,
+  type OtherCompanyChecked,
   type OwnerPublicChanges,
   type RunProjection,
   type RunTotals
@@ -47,14 +49,14 @@ import { V4PendingMap } from "@/components/v4/V4PendingMap";
 import { useLiveShare, V4LiveShareLine } from "@/components/v4/V4LiveShare";
 import { AiNotice } from "@/components/AiNotice";
 import { V4PublicMark } from "@/components/v4/V4PublicMark";
-import { V4DebateHead, V4OneCompanyLine, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
+import { V4DebateHead, V4DebateUnderAnswer, V4OneCompanyLine, V4PublicHeadActs, type V4HeadByline } from "@/components/v4/V4DebateHead";
 import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { V4OwnerHeadLines } from "@/components/v4/V4PublicOwner";
 import { usePublicCopy } from "@/lib/v4/publicOwner";
 import { isLocale } from "@/lib/i18n/locales";
 import { questionLocale } from "@/lib/i18n/questionLocale";
 import publicEnglish from "@/messages/en/public.json";
-import { useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
+import { publicPageHref, useOwnerPublicChanges, usePublicStage } from "@/lib/v4/publicState";
 import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
@@ -84,9 +86,11 @@ import {
   digSuggestionsWatchUntil, firstAnswerArriving, laterNewsOnly, mainAnswerItems, mainAnswerWriting, pathResults, pathsChangedSinceReport, stopsOfChanges,
   unseenIdsOf
 } from "@/lib/v4/readyMoment";
+import { digCompaniesOf, withDigCompanies, type DigCompanies } from "@/lib/v4/sameCompanyDig";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { panelDigsPicks, trayShows } from "@/lib/v4/digDock";
 import { askAgainHref } from "@/lib/v4/failedRun";
+import { takenBack } from "@/lib/v4/takenBack";
 import { digLinksFor, digParentOf, mergeIndex, readQuestionIndex, type IndexEntry } from "@/lib/v4/digIndex";
 import { addRefusedDig, DIG_UNDO_MS, digTargetKey, rootCardsOf, useClaimDigNotes, waitingDigFor, type DigTypedWords } from "@/lib/v4/digUndo";
 import { isPathsParent } from "@/lib/v4/digPathPlan";
@@ -102,8 +106,10 @@ import {
 import { ranOnFree, researchedWaiting } from "@/lib/v4/web";
 import { V4MakePublic, type MadePublicBecause } from "@/components/v4/V4MakePublic";
 import { V4DeletePrivate } from "@/components/v4/V4DeletePrivate";
+import { V4DeletionState, type DeletionState } from "@/components/v4/V4DeletionState";
 import { afterCodesCard } from "@/lib/codesCardLater";
 import { DELETED_NEWS_KEY, allMapsDeletedHref, type DeletedNews } from "@/lib/v4/allMaps";
+import { readDeletionState } from "@/lib/v4/deleteRun";
 import { contributionDeletable, digApartOf, publicDigHref, readDigListFacts, readPublicDigPage, type DigApart, type DigListFacts }
   from "@/lib/v4/digApart";
 import { V4DigApart } from "@/components/v4/V4DigApart";
@@ -112,7 +118,7 @@ import {
   buildV4Map, buildV4PendingMap, buildV4RunMap, composedText, rewriteByDig, rewriteWaiting, uniqueOpenQuestions, v4FailedWritingPaths
 } from "@/lib/v4/mapModel";
 import { updatedByOwnersDig, v4EndGameOf } from "@/lib/v4/endGameModel";
-import { wordsOfMap } from "@/lib/v4/trust";
+import { sameCompanyAnswer, wordsOfMap } from "@/lib/v4/trust";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLines, typicalShareLine, type MoneyLine, type RunShareRead } from "@/lib/v4/money";
 import { cardDigsOf, severalFit } from "@/lib/v4/severalDigs";
@@ -171,10 +177,14 @@ import { useWaitPolling } from "@/lib/v4/useWaitPolling";
 import { useDigProgress } from "@/lib/v4/useDigProgress";
 import { useDigsBelow, type DigsBelowReads } from "@/lib/v4/useDigsBelow";
 import { useRunCallsFollow } from "@/lib/v4/runCalls";
+import { answerStateOf, companyLineKey, SAME_COMPANY_MARK_KEY } from "@/lib/v4/oneCompany";
 import { useOneCompanyFollow } from "@/lib/v4/oneCompanyFollow";
 import { useLeaveLinkGuard, useTypedWords } from "@/lib/v4/useLeaveGuard";
-import { useWordsKept } from "@/lib/v4/wordsInBoxes";
+import type { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
+import { V4OwnDebateSession } from "@/components/v4/V4OwnDebateSession";
+import { useFieldWrittenIn, V4PageChangedLine } from "@/components/v4/V4PageChangedLine";
+import { useOwnDebateNews } from "@/lib/v4/useOwnDebateNews";
 import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4PublicFlag";
 import { usePicksUndo } from "@/lib/v4/usePicksUndo";
 import { useAddressPicks, useQuestionAddress } from "@/lib/v4/useQuestionAddress";
@@ -382,7 +392,12 @@ export function V4DebateClient(props: V4DebateClientProps) {
     >
       {() => (
         // Keyed by id: moving between two debates (a dig's back link) starts fresh, never with the last one's state.
-        <V4Debate key={props.id} {...props} publicCatalog={props.publicCatalog ?? publicEnglish} handOff={handOff} />
+        <V4OwnDebateSession key={props.id} catalog={props.catalog}>
+          {({ afresh, wordsKept }) => (
+            <V4Debate {...props} publicCatalog={props.publicCatalog ?? publicEnglish} handOff={afresh ? null : handOff}
+              wordsKept={wordsKept} {...(afresh ? { initialLoad: null, initialTotals: null } : {})} />
+          )}
+        </V4OwnDebateSession>
       )}
     </AuthGate>
   );
@@ -515,8 +530,9 @@ function V4Debate({
   initialTotals = null,
   leavePage = replacePage,
   privateCopyOn = false,
-  goTo = goToPage
-}: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null }>) {
+  goTo = goToPage,
+  wordsKept
+}: V4DebateClientProps & Readonly<{ handOff: StartHandOff | null; wordsKept: ReturnType<typeof useWordsKept> }>) {
   const layout = useLayout(phoneFirst ? "phone" : "desktop");
   const [digMode, setDigMode] = useState<DigMode>("quick");
 
@@ -535,6 +551,12 @@ function V4Debate({
   // and nothing on this page changes it. A debate asked without one reads as the default level (Task 75d: Plain words). Links from
   // here carry no `?level=`: into its report (Task 76l: the report page reads the level itself) or to its other maps (Task 76n:
   // each map reads its own debate's level, so the address never names one).
+  /** The debate this page took back while it waited, and whether its question is kept (the server's own answer to that press). */
+  const [takenBackHere, setTakenBackHere] = useState<Readonly<{ runId: string; questionKept: boolean }> | null>(null);
+  const onCancelOutcome = useCallback((outcome: CancelWaitingOutcome): void => {
+    if (outcome.kind === "CANCELLED") setTakenBackHere({ runId: id, questionKept: outcome.questionKept });
+    setLoadAttempt((count) => count + 1);
+  }, [id]);
   const debateLevel: ReadingLevel | null = load === null ? null : load.kind === "RUN" ? load.run.reading_level ?? null : load.level ?? null;
   const readingLevel: ReadingLevel = debateLevel ?? DEFAULT_LEVEL;
   // Task 76i (wait-f14): once the debate's first read answered, whatever it said, the ask page's hand-off is used up; a reload,
@@ -543,15 +565,23 @@ function V4Debate({
   useEffect(() => {
     if (firstReadAnswered) clearHandOff(id);
   }, [firstReadAnswered, id]);
+  // While the Delete's dialog is open, or its request is under way, the screen under it stands still: another one would take the dialog away.
+  const deleteBusy = useRef(false);
+  const onDeleteBusy = useCallback((busy: boolean): void => {
+    deleteBusy.current = busy;
+  }, []);
   const runPolling = useWaitPolling(async (stillWanted) => {
+    if (deleteBusy.current) return "AGAIN";
     try {
       const next = await loadV4(id);
+      if (deleteBusy.current) return "AGAIN";
       if (stillWanted()) {
         setLoad(next);
         setLoadProblem(null);
       }
       return next.kind === "RUN" && next.run.state !== "FAILED" ? "AGAIN" : "DONE";
     } catch (failure) {
+      if (deleteBusy.current) return "AGAIN";
       if (isNotFound(failure)) {
         if (stillWanted()) setLoadProblem("NOT_FOUND");
         return "DONE";
@@ -574,11 +604,14 @@ function V4Debate({
 
   const servedLoad = load?.kind === "SERVED" ? load : null;
   // The fact as read again since the debate was served (a dig landed while the page was open: lib/v4/oneCompanyFollow.ts).
-  const [followedOneCompany, setFollowedOneCompany] = useState<Readonly<{ runId: string; oneCompany: boolean }> | null>(null);
+  const [followedOneCompany, setFollowedOneCompany] = useState<Readonly<{ runId: string; oneCompany: boolean; otherChecked?: OtherCompanyChecked | undefined }> | null>(null);
   // Only AIs from one company take part in this debate (its run read's `one_company`, a fact of its tree): its head and its answer say so.
   const oneCompany = load?.kind === "RUN" ? load.run.one_company === true
     : servedLoad !== null && (followedOneCompany !== null && followedOneCompany.runId === servedLoad.runId
       ? followedOneCompany.oneCompany : servedLoad.oneCompany === true);
+  // What AIs of another company checked in it, from the same read as the fact (`other_company_checked`).
+  const otherChecked = load?.kind === "RUN" ? load.run.other_company_checked
+    : followedOneCompany !== null && followedOneCompany.runId === servedLoad?.runId ? followedOneCompany.otherChecked : servedLoad?.otherChecked;
   // W4-6: the answer as read again since (paths a dig rewrote), when it is still this debate's.
   const [freshAnswer, setFreshAnswer] = useState<Answer | null>(null);
   const served = useMemo(() => (servedLoad === null ? null
@@ -696,9 +729,9 @@ function V4Debate({
   // The server said this debate is hidden or no longer public (`round`: the times it was made public here by then): nothing of its page is
   // shown until a newer read finds it, or it is made public again.
   const [publicGone, setPublicGone] = useState<Readonly<{ runId: string; round: number }> | null>(null);
-  const wordsKept = useWordsKept();
   // TIME-6/FIT-5: once the page stops waiting, the map says the summary is unavailable, not "still being written".
-  const map = useMemo<V4Map | null>(
+  // The map as the answer gives it; the page draws and reads `map` below, once its digs' own reads say which AIs wrote them.
+  const servedMap = useMemo<V4Map | null>(
     () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges, language: debateLanguage,
       ...(oneCompany ? { oneCompany: true } : {}) })),
     [served, story, storyGaveUp, publicChanges, debateLanguage, oneCompany]
@@ -716,7 +749,6 @@ function V4Debate({
   // read carries it), taken from the run read above at a calm pace (components/v4/V4LiveShare.tsx); nothing once it ends.
   const liveShare = useLiveShare(runRead, handOff?.expected ?? null);
   const runMap = useMemo<V4Map | null>(() => (runRead === null ? null : buildV4RunMap({ runId, run: runRead })), [runId, runRead]);
-  const drawn: V4Map | null = map ?? runMap;
 
   // ── The carry-on line (wait-f16): the part the server says is running (`carry_on_part`, Task 58) ──────────────────────
   // During the run the page's usual run reads carry it. Once the answer is served, while the line shows, the owner's run read
@@ -729,7 +761,7 @@ function V4Debate({
   const carryPart: CarryOnPart | null = served === null
     ? runRead?.carry_on_part ?? null
     : servedCarry !== null && servedCarry.runId === served.runId ? servedCarry.part : served.answer.carry_on_part ?? lastRunCarry.current;
-  const carryShown = CARRY_ON_BUILT && drawn?.carryOnToReport === true && carryPart !== null;
+  const carryShown = CARRY_ON_BUILT && (servedMap ?? runMap)?.carryOnToReport === true && carryPart !== null;
   useEffect(() => {
     if (servedRunId === null || !carryShown) return;
     let active = true;
@@ -993,7 +1025,7 @@ function V4Debate({
   // ── The dig level (W3-4): how many digs sit above this debate, never how far one debate's argument tree grows ────
   // The answer says it (`Answer.dig.level`); a dig whose answer does not say is still a dig (its question or its record
   // names a parent), so it offers "Dig here too" on every path, and the API refuses one past the deepest level.
-  const mapLevel = map?.digLevel ?? null;
+  const mapLevel = servedMap?.digLevel ?? null;
   const isDigMap = mapLevel !== null ? mapLevel > 0 : isDigPage || recordParent !== null;
   // A dig that keeps a page of its own (lib/v4/digApart.ts: one made on a public debate, or one whose debate is gone) offers no dig
   // from it: what it found is shown, and digging goes on from the debate it belongs to.
@@ -1012,7 +1044,7 @@ function V4Debate({
   // dig-f23: typed words kept in the page; the ticks kept in the address (ids only); "Clear" with an Undo window; and a
   // question before a link loses typed words (the browser's own one before a reload or a closed tab).
   const typed = useTypedWords();
-  const addressPicks = useAddressPicks({ map, canDig, draft, commit: commitDraft });
+  const addressPicks = useAddressPicks({ map: servedMap, canDig, draft, commit: commitDraft });
   const picksUndo = usePicksUndo({ draft, current: draftRef, commit: commitDraft });
   const { clear: clearPicks, dismiss: dismissPicksUndo } = picksUndo;
   // The person's own public debate: each card ticked under its main question is a dig of its own, so none of the rules for picks that go
@@ -1101,7 +1133,7 @@ function V4Debate({
     return { room: digRoomRead, quota: withSeveralDigs(placed, digsOf, catalog, locale) };
   }, [readQuota, digRoomRead, digPaths, draftPickKeys, digsOf, catalog, locale]);
   // A point's angles, ticked on the page, so the panel's dig button and the phone's pinned bar dig the same thing.
-  const pointAngles = usePointAngles({ map, planTier: ask.planTier, canDig });
+  const pointAngles = usePointAngles({ map: servedMap, planTier: ask.planTier, canDig });
   const digQuotaRef = useRef(digQuota);
   useEffect(() => {
     digQuotaRef.current = digQuota;
@@ -1116,18 +1148,18 @@ function V4Debate({
   // ── Digs: the ones started in this visit (memory) merged with the recorded ones and the ones found by text ──────
   const [visitLinks, setVisitLinks] = useState<readonly DigLink[]>(() => [...startedThisVisit.values()].map((entry) => entry.link));
   const links = useMemo<readonly DigLink[]>(() => {
-    if (map === null || servedRunId === null || servedQuestionLine === null) return [];
+    if (servedMap === null || servedRunId === null || servedQuestionLine === null) return [];
     const mine = visitLinks.filter((link) => link.parentRunId === servedRunId);
     const mineById = new Map(mine.map((link) => [link.childRunId, link]));
     // Oldest first (the order they were started). A dig started here keeps its exact link (mode, start time). N11: the
     // records decide which debates are digs of this one; the text finds only digs without a record.
-    const found = mergeDigLinks(digRecords, digLinksFor(servedRunId, servedQuestionLine, map, index, catalog), map);
+    const found = mergeDigLinks(digRecords, digLinksFor(servedRunId, servedQuestionLine, servedMap, index, catalog), servedMap);
     const foundIds = new Set(found.map((link) => link.childRunId));
     return [
       ...found.map((link) => mineById.get(link.childRunId) ?? link),
       ...mine.filter((link) => !foundIds.has(link.childRunId))
     ];
-  }, [map, servedRunId, servedQuestionLine, visitLinks, index, digRecords, catalog]);
+  }, [servedMap, servedRunId, servedQuestionLine, visitLinks, index, digRecords, catalog]);
   const linkKey = linkKeyOf(links);
 
   // ── The digs below this map's own (dig-f2, owner's screen review 3 Nov): while one of them works or its change is
@@ -1148,14 +1180,21 @@ function V4Debate({
     linksRef.current = links;
   });
   const digs = useMemo<readonly DigView[]>(
-    () => links.map((link) => {
+    // A dig its person took back while it waited is no dig of this map: its place can be dug again.
+    () => links.filter((link) => !takenBack(statuses.get(link.childRunId)?.view?.terminalReason)).map((link) => {
       const view = statuses.get(link.childRunId)?.view ?? STAND_IN;
       // W4-6: once done, this map's record of the dig's rewrite (read with the answer) wins over the dig's own copy.
-      const onMap = map === null || view.state !== "DONE" ? null : rewriteByDig(map, link.childRunId)?.rewrite ?? null;
-      return { link: digLinkOnMap(link, map, view.state), ...view, ...(onMap === null ? {} : { rewrite: onMap }) };
+      const onMap = servedMap === null || view.state !== "DONE" ? null : rewriteByDig(servedMap, link.childRunId)?.rewrite ?? null;
+      return { link: digLinkOnMap(link, servedMap, view.state), ...view, ...(onMap === null ? {} : { rewrite: onMap }) };
     }),
-    [links, statuses, map]
+    [links, statuses, servedMap]
   );
+  // What each read dig says of its companies, on the map: a dig one company's AIs wrote never makes this page call its path
+  // confirmed, whoever wrote the debate. As text, so the map is a new one only when that changes, not at every read of a dig.
+  const digCompanies = JSON.stringify(digCompaniesOf(digs));
+  const map = useMemo<V4Map | null>(
+    () => (servedMap === null ? null : withDigCompanies(servedMap, JSON.parse(digCompanies) as readonly DigCompanies[])), [servedMap, digCompanies]);
+  const drawn: V4Map | null = map ?? runMap;
   useEffect(() => {
     // dig-f2: a dig below this map's own that still works counts too (the question list is then read every 20 s).
     digsLiveRef.current = links.some((link) => !isFinal(statuses.get(link.childRunId))) || below.busy;
@@ -1169,11 +1208,12 @@ function V4Debate({
   useRunCallsFollow(servedRunId, callsSettledKey);
   // A dig finishing (here or below), or its change reaching the main answer (a newer version in the answer the page reads again), can end
   // the debate being one company's (a dig of several companies served: its notes drop), so the debate's fact is read again at those
-  // moments, once the page knows its digs' states.
+  // moments, once the page knows its digs' states. In a debate of one company also once its story landed: an AI of another company that came
+  // back late may have checked that alone.
   const doneKey = `${digs.filter((dig) => dig.state === "DONE").map((dig) => dig.link.childRunId).join(",")}|${below.busy ? "moving" : "still"}`
-    + `|${String(served?.answer.main_answer?.current?.version ?? 0)}`;
+    + `|${String(served?.answer.main_answer?.current?.version ?? 0)}${servedLoad?.oneCompany === true && !storyPending ? "|told" : ""}`;
   useOneCompanyFollow(servedRunId, digsSettled ? doneKey : null,
-    useCallback((runId: string, value: boolean) => setFollowedOneCompany({ runId, oneCompany: value }), []));
+    useCallback((runId: string, value: boolean, checked?: OtherCompanyChecked) => setFollowedOneCompany({ runId, oneCompany: value, otherChecked: checked }), []));
 
   // One loop per debate, one round of reads in flight; a new link "kicks" it instead of starting a second loop.
   const digLoop = useRef<Readonly<{ kick: () => void; seenKey: () => string }> | null>(null);
@@ -1262,6 +1302,13 @@ function V4Debate({
     }
     loadDigView(link).then(({ link: _read, ...view }) => put(view), () => undefined);
   }, []);
+
+  /** A dig taken back on this map in this visit: said in the panel, which no longer holds it, until something else is opened. */
+  const [digTakenBackAt, setDigTakenBackAt] = useState<V4Selection | null>(null);
+  const onDigCancelOutcome = useCallback((childRunId: string, outcome: CancelWaitingOutcome): void => {
+    if (outcome.kind === "CANCELLED") setDigTakenBackAt(`dig:${childRunId}`);
+    rereadDig(childRunId, false);
+  }, [rereadDig]);
 
   // ── Rewrites (W4-6): read the answer again while a path is being rewritten, or a dig's rewrite is not on it yet ────
   // One read in flight; a finished rewrite a dig reports first is fetched at once, a path still being rewritten every 15 s.
@@ -1386,6 +1433,33 @@ function V4Debate({
   // A private debate the owner deleted here: none of it is drawn again, and the page replaces itself with the person's list, so neither
   // memory nor Back brings the deleted debate back on screen.
   const [deletedHere, setDeletedHere] = useState<DeletedNews | null>(null);
+  // A deletion the site keeps and is finishing: this page shows how far it is in place of the debate, from the press on.
+  const [deleting, setDeleting] = useState<Readonly<{ runId: string; state: DeletionState; dig: boolean }> | null>(null);
+  // By the debate's own id: this address may be its answer's.
+  const deletedRunId = servedRunId ?? runId;
+  const onDeletedHere = useCallback((news: DeletedNews): void => {
+    if (news === "PENDING") setDeleting({ runId: deletedRunId, state: "MARKING", dig: false });
+    else setDeletedHere(news);
+  }, [deletedRunId]);
+  // Words kept from a debate deleted elsewhere are on this page to be copied, so it does not leave with them by itself.
+  const holdsWords = deleting === null && wordsKept.words.length > 0;
+  const onDeletionDone = useCallback((): void => { if (!holdsWords) setDeletedHere(deleting?.dig === true ? "DIG_DONE" : "DONE"); }, [deleting?.dig, holdsWords]);
+  // The server has no such debate: it may be one the person asked to delete (this address opened again, or a tab beside the one the press
+  // was made in), which the page then says instead of "not found". Null: not asked, or not answered yet.
+  const [notFoundBecause, setNotFoundBecause] = useState<Readonly<{ id: string; state: DeletionState | "NONE" }> | null>(null);
+  useEffect(() => {
+    if (loadProblem !== "NOT_FOUND" || deletedHere !== null || deleting !== null) return;
+    let active = true;
+    void readDeletionState(contractClient, runId).then((state) => {
+      if (active) setNotFoundBecause({ id: runId, state: state === "UNREAD" || state === "SIGNED_OUT" ? "NONE" : state });
+    });
+    return () => { active = false; };
+  }, [loadProblem, runId, deletedHere, deleting]);
+  const askedToDelete = loadProblem === "NOT_FOUND" && notFoundBecause?.id === runId ? notFoundBecause.state : null;
+  // Until then the page is an outline, so words kept as the debate went from it are drawn only now: the person is taken to them.
+  useEffect(() => {
+    if (askedToDelete !== null) document.querySelector("[data-words-kept]")?.scrollIntoView?.({ block: "nearest" });
+  }, [askedToDelete]);
   // The page leaves by itself, so a recovery-codes card owed from a sign-in made during the delete is shown first (lib/codesCardLater.ts).
   useEffect(() => (deletedHere === null ? undefined : afterCodesCard(() => leavePage(allMapsDeletedHref(deletedHere)))), [deletedHere, leavePage]);
   // A dig refused because this map of a public debate is out of date reads what it shows of that debate again (`readMapAgain` below).
@@ -1417,10 +1491,32 @@ function V4Debate({
   // The author's own map of their public debate (not a dig's map, not a dig made on someone else's page): while the website offers private
   // copies, the offer is read once; offered, the dig block shows the box "Keep this dig private".
   const authorPublicMap = publicRef !== null && served !== null && served.answer.contribution === undefined;
-  const copyOffer = usePrivateCopyOfferRead(privateCopyOn && authorPublicMap, true);
+  // The author's page of their public debate holds a private dig of theirs: the server keeps every dig from it private, so nothing here says
+  // "public", the box has nothing to choose, and each dig says that it stays private (`stays_private`). The answer says it on the debate's own
+  // page; the map of such a private dig says nothing, but a dig of a public debate that is no contribution to its page is one.
+  const digsStayPrivate = served !== null && (served.answer.holds_private_dig === true
+    || (isDigMap && publicStage?.kind === "PUBLIC" && served.answer.contribution === undefined));
+  // While the public page is hidden or not there, the server keeps every dig from here private too, and the answer names no private dig. Each dig
+  // then asks to stay private as well: this page is not told when the public one is shown again, and no dig goes public from it unsaid.
+  const digsKeptOffPage = digsStayPrivate || publicHidden;
+  const digsStayPrivateNote = useMemo(() => (!digsStayPrivate ? undefined
+    : { holdsPrivateDig: served?.answer.holds_private_dig === true,
+      publicHref: publicStage?.kind === "PUBLIC" && !publicHidden ? publicPageHref(publicStage.publicRef) : null }), [digsStayPrivate, served, publicStage, publicHidden]);
+  // The answer names that private dig only once the debate is public: a debate that goes public while its page is open is read again.
+  const wasPublic = useRef<Readonly<{ runId: string; isPublic: boolean }> | null>(null);
+  useEffect(() => {
+    if (servedRunId === null || stagePending) return;
+    const [before, isPublic] = [wasPublic.current, publicStage?.kind === "PUBLIC"];
+    wasPublic.current = { runId: servedRunId, isPublic };
+    if (!isPublic || before?.runId !== servedRunId || before.isPublic) return;
+    void loadAnswer(servedRunId).then((next) => {
+      if (next !== null) setFreshAnswer(next);
+    });
+  }, [servedRunId, stagePending, publicStage?.kind]);
+  const copyOffer = usePrivateCopyOfferRead(privateCopyOn && authorPublicMap && !digsStayPrivate, true);
   // Not before the page knows whether this is a dig's map: an answer that does not say its dig level waits for the dig records' read.
   const digMapKnown = mapLevel !== null || isDigPage || recordsSettled;
-  const keepPrivateOffered = authorPublicMap && digMapKnown && copyOffer?.kind === "ANSWERED" && copyOffer.offered;
+  const keepPrivateOffered = authorPublicMap && !digsStayPrivate && digMapKnown && copyOffer?.kind === "ANSWERED" && copyOffer.offered;
   // The one tick of the box "Keep this dig private", for one dig (its place and, for picks, exactly those picks); every box for that dig shows
   // it, every press reads it. A different set of picks under the same place (a "+ N more" item, a pick added after the tick) is another dig,
   // but for the ticked cards that are each a dig of their own: one tick keeps them all (tickKeyOf).
@@ -1492,6 +1588,27 @@ function V4Debate({
     }
   });
   useEffect(() => { readMapAgainRef.current = readMapAgain; });
+  // What happens to this debate elsewhere (another tab, another device, a dig that lands) shows by itself.
+  const { showNow } = useOwnDebateNews({
+    runId: loadProblem === "NOT_FOUND" || deletedHere !== null || deleting !== null || removedByCheck !== null ? null : runId,
+    answer: served?.answer ?? null,
+    draw: setFreshAnswer,
+    // A debate that runs is watched by the reads above; one that had stopped may have been continued elsewhere.
+    readRun: () => { if (load === null || runRead?.state === "FAILED") setLoadAttempt((count) => count + 1); },
+    readDigs: () => {
+      digLoop.current?.kick();
+      return Promise.all([indexLoop.current?.read(), recordsLoop.current?.read()]);
+    },
+    readStage: () => setStageRound((round) => round + 1),
+    publicChanges,
+    readPublic: publicRef === null ? null : readMapAgain,
+    gone: () => setLoadProblem("NOT_FOUND"),
+    typed: () => [...new Set([...typed.all(), ...draftRef.current.picks.flatMap((pick) => (pick.kind === "OWN_VIEW" || (pick.kind === "SUGGESTION" && isEdited(pick)) ? [pick.text] : []))])],
+    wordsLost: wordsKept.keep
+  }, startedServed !== null);
+  // None of a debate that is not there any more stays, wherever the page learned it.
+  if (loadProblem === "NOT_FOUND" && load !== null && deletedHere === null) setLoad(null);
+  const fieldWrittenIn = useFieldWrittenIn();
   // The person's own report hid the debate: what its page added leaves the map as after such a refusal, and the answer is said here.
   const [reportHid, setReportHid] = useState<string | null>(null);
   const onReportHidIt = useCallback((): void => {
@@ -1508,11 +1625,12 @@ function V4Debate({
     stage: publicStage,
     ranOnFree: map?.webNote === "FREE",
     ownDebate: served !== null && served.answer.contribution === undefined,
+    digsStayPrivate: digsKeptOffPage,
     catalog
   });
   const publicLine = publicNotes.ownView;
 
-  // ── The report (R22 W5-1): its one button at the top, and its ready moment (journey-f17) ───────────────────────────────
+  // ── The report (R22 W5-1): its one button under the answer, and its ready moment (journey-f17) ──────────────────────────
   // V4 screen review (3 Nov 2026), report-d1 / report-d2 / report-f15: the report is asked for and waited for on the map,
   // the first question's report on a dig's map too (components/v4/useMapReport.tsx).
   const isDig = servedDig !== null;
@@ -1729,7 +1847,7 @@ function V4Debate({
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.
-    digsGoPublic: publicStage?.kind === "PUBLIC",
+    digsGoPublic: publicStage?.kind === "PUBLIC" && !digsKeptOffPage, digsStayPrivate: digsKeptOffPage,
     onPageChanged: readMapAgain,
     // A dig kept private from the author's map: the author goes to their private copy of the public debate, where it shows.
     onKeptPrivate: () => { if (publicRef !== null) goTo(privateCopyHref(publicRef)); },
@@ -1794,7 +1912,7 @@ function V4Debate({
   // The dig brief: one point of this debate, named by its place; the server reads its words. Only once the answer is served.
   // A dig of this debate once it is public: the brief's signed lines are asked for (and its refusal read text by text), so the check can tell
   // the lines the person kept from the ones they wrote. A private debate's digs ask for neither, as before.
-  const digsGoPublic = publicStage?.kind === "PUBLIC";
+  const digsGoPublic = publicStage?.kind === "PUBLIC" && !digsKeptOffPage;
   // The author's dig with "Keep this dig private" ticked goes on their private copy of the public debate: it asks the copy's brief (written
   // from the copy, checked as Start checks a dig kept private, signed for the copy), the only brief Start takes for a dig on the copy.
   const digBriefOf = useMemo(() => (servedRunId === null || !canDig ? undefined : (target: DigTarget): DigBriefRequest | null => {
@@ -2140,18 +2258,20 @@ function V4Debate({
   useClaimDigNotes(drawn !== null);
   // wait-f2: a dig paused at the month wall, open in the panel: the phone's pinned bar says "Paused · Continue".
   const pausedBar = usePausedBarJob(map === null ? null : selectedDigOf(digs, shownSelection), catalog, locale);
+  // Being deleted, here or from another page: nothing of the debate is offered any more, its report included.
+  const deletion = deleting ?? (askedToDelete === null || askedToDelete === "NONE" ? null : { runId, state: askedToDelete, dig: isDigPage });
   const header = (
     <V4Header
       catalog={catalog}
       // No classic-view link: on the main site every debate is a V4 one, so the account menu does not offer the older
       // workspace (the menu can still draw one for a caller that hands it an address). No level is handed either: no
       // header shows or carries one.
-      after={served !== null ? report.headerStrip : null}
+      after={served !== null && deletion === null ? report.headerStrip : null}
     >
       {/* W3-4: "Write my report" is always there once the answer is served (the owner's money rule keeps it possible).
           map-f15: it is the page's one report button; dig-f29's "Good time" is a small mark on it, with the words.
           report-d1: while a report can be asked for, it opens the short strip, drawn after the account button. */}
-      {served !== null ? report.headerItem(moment === "GOOD") : null}
+      {served !== null && deletion === null ? report.headerItem(moment === "GOOD") : null}
     </V4Header>
   );
 
@@ -2275,7 +2395,7 @@ function V4Debate({
   }, [runWaits]);
   // The head's title: when the debate finishes, its steps go from the head; focus that was on them goes to the title, which stays.
   const headTitleRef = useRef<HTMLHeadingElement | null>(null);
-  /** The owner's mark's place in the head, which keeps focus when the mark changes (a debate just made public). */
+  /** The owner's mark's place, which keeps focus when the mark changes (a debate just made public). */
   const markPlaceRef = useRef<HTMLDivElement | null>(null);
   // A debate just made public here: focus that was in the mark's place, or that the press left nowhere, goes to the new Public mark's link
   // (the mark itself is no control); what happened is said by the page's own region, which was there before the mark changed.
@@ -2316,7 +2436,25 @@ function V4Debate({
       </div>
     );
   }
-  if (map === null && load === null && loadProblem === null) {
+  // Deleted from this page: none of it is drawn again, whatever is still being read, while the page leaves or the site finishes.
+  if (deletedHere !== null) {
+    return (
+      <div className="main wide" data-deleted-here={deletedHere}>
+        <Note kind="tell" role="status">{t(catalog, DELETED_NEWS_KEY[deletedHere])}</Note>
+      </div>
+    );
+  }
+  if (deletion !== null) {
+    return (
+      <div className="mp-stage m4DebPage">
+        {heldHeader}
+        {/* Deleted on another device while something was being written here: the words stay to copy, as when the debate is not found. */}
+        <V4DeletionState runId={deletion.runId} initial={deletion.state} dig={deletion.dig} onDone={onDeletionDone} catalog={catalog} publicCatalog={publicCatalog}
+          above={deleting === null ? <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={catalog} /> : null} />
+      </div>
+    );
+  }
+  if (map === null && load === null && (loadProblem === null || (loadProblem === "NOT_FOUND" && askedToDelete === null))) {
     // map-f6: the page's grey outline until there is something to show (12-map.js MapLoading). Task 76i (wait-f14): after
     // Start, never the outline: the question and its paths, each being looked into, until the first read answers.
     return (
@@ -2330,14 +2468,6 @@ function V4Debate({
   }
   // Task 62 (wait-d1, journey-d2): an R22 run read is the map's first card alone, the question and the waiting card under it,
   // in place of the progress screen; a path debate's run read draws the map below (`drawn`).
-  // Deleted from this page (a finished debate, or a failed one the team ended): none of it is drawn again while the page leaves.
-  if (deletedHere !== null) {
-    return (
-      <div className="main wide" data-deleted-here={deletedHere}>
-        <Note kind="tell" role="status">{t(catalog, DELETED_NEWS_KEY[deletedHere])}</Note>
-      </div>
-    );
-  }
   if (map === null && runMap === null) {
     // The redesign (12-map.js MapPaused, MapFailed, MapNotFound): a page that says one thing, in the narrow column (.mp-one):
     // the four steps, the question it is about, then the statement card. A page that cannot be shown is centred.
@@ -2350,11 +2480,17 @@ function V4Debate({
     const runningFirst = firstRun !== null && pauseOfRun(firstRun) === null;
     // The question as the page's title keeps to three lines and opens where it stands (V4TitleHead): its button's words.
     const titleOpens = { all: t(catalog, "v4.paths.lineAll"), less: t(catalog, "v4.paths.lineLess") };
+    // Delete under the question, on every screen before the map: a dig belongs to its debate, so none on a dig's.
+    const deleteLine = load === null || load.kind !== "RUN" || isDigPage || recordParent !== null || publicStage?.kind === "PUBLIC" ? null : (
+      <V4DeletePrivate runId={runId} catalog={catalog} publicCatalog={publicCatalog} working={runIsRunning(load.run)} withDigs={false}
+        onDeleted={onDeletedHere} onBusy={onDeleteBusy} />
+    );
     const runRootAlone = load === null || load.kind !== "RUN" ? null : (
       // Owner review 3 Nov (wait-f5): paused at the month wall, the one pause block stands in the waiting card's place.
       <V4RunRoot
         map={null}
         run={load.run}
+        dig={isDigPage || recordParent !== null}
         startedAt={startedAt}
         reconnecting={loadProblem === "UNREACHABLE"}
         carryOn={null}
@@ -2367,6 +2503,7 @@ function V4Debate({
         pauseFocusAfter={firstCardHeading}
         // Before any path exists the live line is here too, under the waiting card or the month pause.
         usage={<V4LiveShareLine shown={liveShare} dig={isDigPage || recordParent !== null} catalog={catalog} locale={locale} />}
+        onCancelOutcome={onCancelOutcome}
       />
     );
     return (
@@ -2385,6 +2522,7 @@ function V4Debate({
           {/* journey-f18 / read-f25: the waiting and paused screens are on the map's step of the four (a running one draws them in
               its head, below). */}
           {firstRun !== null && !runningFirst ? <V4Steps current="map" shape="line" catalog={catalog} /> : null}
+          {load === null ? <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={catalog} /> : null}
           {load === null || load.kind !== "RUN" ? (
             <StatusScreen
               problem={loadProblem}
@@ -2403,6 +2541,7 @@ function V4Debate({
               // Task 75d: the ask step reads this debate's level back from the server with its words, never from the address.
               askAgainHref={askAgainHref(runId)}
               askHref={askHref}
+              {...(takenBackHere?.runId === id ? { takenBackHere } : {})}
               dig={isDigPage || recordParent !== null
                 ? { backHref: parent === null ? null : levelHref(`/debates/${encodeURIComponent(parent.runId)}`, null) }
                 : null}
@@ -2411,11 +2550,7 @@ function V4Debate({
               {...(stoppedContinue.offered ? { onContinue: stoppedContinue.press, continueNote: stoppedContinue.note } : {})}
               // Only the writing of its answer failed: what its paths found stays readable under the way on.
               paths={v4FailedWritingPaths(load.run, argumentLanguage(load.run))}
-              // 0261: a question the team ended may be deleted by its person here, with the usual dialog; a dig belongs to its debate.
-              {...(load.run.ended === true && !isDigPage && recordParent === null ? { deleteDebate: (
-                <V4DeletePrivate runId={runId} catalog={catalog} publicCatalog={publicCatalog} digWorking={false} withDigs={false}
-                  onDeleted={setDeletedHere} />
-              ) } : {})}
+              {...(deleteLine === null ? {} : { deleteDebate: deleteLine })}
               catalog={catalog}
               homeCatalog={homeCatalog}
             />
@@ -2430,7 +2565,8 @@ function V4Debate({
                 {/* A question about to go public says so from the start, as the head says it once the map is drawn. */}
                 <V4PublicMark stage={publicStage} catalog={catalog} />
                 {/* Only AIs from one company are taking part: said from the start, as the head says it once the map is drawn. */}
-                {load.run.one_company === true ? <V4OneCompanyLine when="RUNNING" catalog={catalog} /> : null}
+                {load.run.one_company === true ? <V4OneCompanyLine when="RUNNING" otherChecked={otherChecked} catalog={catalog} /> : null}
+                {deleteLine}
               </header>
               <section className="mp-map mp-run" aria-label={t(catalog, "v4.debate.mapRegion")}>
                 <div className="mp-heads" aria-hidden="true"><span className="sm mut">{t(catalog, "v4.map.colQuestion")}</span></div>
@@ -2447,6 +2583,7 @@ function V4Debate({
                 {/* The person's own words (the tab title follows this heading); the added lines are not a title. */}
                 <V4TitleHead text={ownWords(load.run.question_line)} opens={titleOpens} heading={{ className: "q big m4DebStatusQuestion" }} />
                 <V4PublicMark stage={publicStage} catalog={catalog} />
+                {deleteLine}
               </div>
               {runRootAlone}
             </section>
@@ -2456,9 +2593,10 @@ function V4Debate({
     );
   }
 
-  // Owner review 3 Nov (wait-f2): a dig paused at the month wall is counted as paused, not as running.
+  // Owner review 3 Nov (wait-f2): a dig paused at the month wall is counted as paused, not as running; one that waits for its AIs, as waiting.
   const dugCounts: V4DigCounts = {
-    running: digs.filter((dig) => isRunning(dig) && pauseOfDig(dig) === null).length,
+    running: digs.filter((dig) => isRunning(dig) && pauseOfDig(dig) === null && dig.waitsForAis === undefined).length,
+    waiting: digs.filter((dig) => dig.waitsForAis !== undefined).length,
     paused: pausedDigCount(digs),
     done: digs.filter((dig) => dig.state === "DONE").length,
     failed: digs.filter((dig) => dig.state === "FAILED").length
@@ -2513,7 +2651,8 @@ function V4Debate({
     : null;
   // On a phone the bar is the dig button (the panel's own is hidden and draws no box): the box sits beside it, for the bar's own dig.
   const phoneKeep = phoneDig?.kind === "dig" && phoneTarget !== null ? keepPrivateFor(phoneTarget.target) : undefined;
-  const phoneDigJob: V4BarJob | null = phoneDig !== null && phoneDig.kind === "dig" && phoneKeep !== undefined ? { ...phoneDig, keepPrivate: phoneKeep } : phoneDig;
+  const phoneDigJob: V4BarJob | null = phoneDig === null || phoneDig.kind !== "dig" ? phoneDig
+    : { ...phoneDig, ...(phoneKeep === undefined ? {} : { keepPrivate: phoneKeep }), ...(digsStayPrivateNote === undefined ? {} : { digsStayPrivate: digsStayPrivateNote }) };
   // Task 62 (wait-d1 A, answer Q15): during the wait the bar holds "Map" and one quiet line for the whole question: the waiting
   // card's state word while any path works, then "Writing your answer" once every path is filled and the run still runs. Each
   // path's step stays on its card; no dig button until the answer.
@@ -2586,6 +2725,7 @@ function V4Debate({
     <V4RunRoot
       map={view}
       run={runPhase ? runRead : null}
+      dig={isDigPage || recordParent !== null}
       startedAt={startedAt}
       reconnecting={loadProblem === "UNREACHABLE"}
       carryOn={carryPart}
@@ -2597,6 +2737,7 @@ function V4Debate({
       locale={locale}
       pauseFocusAfter={firstCardHeading}
       usage={<V4LiveShareLine shown={liveShare} dig={isDigPage || recordParent !== null} catalog={catalog} locale={locale} />}
+      onCancelOutcome={onCancelOutcome}
     />
   ) : null;
   // The design (12-map.js Map, MapDigRunning, MapPhone) keeps the whole answer card above the map, whatever is open beside
@@ -2616,10 +2757,11 @@ function V4Debate({
         locale={locale}
         folded={answerFolded}
         updatedAfterDig={updatedByOwnersDig(served?.answer.main_answer?.current)}
+        sameCompanyOnly={sameCompanyAnswer(view, oneCompany, otherChecked, served?.answer.main_answer?.current)}
         howSure={(
           <>
             <div className="m4AnswerSure">
-              <V4TrustBar counts={view.counts} unchecked={view.unchecked} catalog={catalog} size="large" showCounts answerWord={view.mainTrust ?? null}
+              <V4TrustBar counts={view.counts} unchecked={view.unchecked} sameCompanyAgreed={view.sameCompanyAgreed} catalog={catalog} size="large" showCounts answerWord={view.mainTrust ?? null}
                 {...(view.oneCompany === true ? { oneCompany: true } : {})} {...(view.answerOneCompany === true ? { answerOneCompany: true } : {})} />
             </div>
             <ShadeKey
@@ -2627,17 +2769,19 @@ function V4Debate({
               cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
               argued={t(catalog, "v4.trust.STILL_ARGUED")}
               fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+              {...((view.sameCompanyAgreed ?? 0) > 0 ? { same: t(catalog, SAME_COMPANY_MARK_KEY) } : {})}
               {...(view.oneCompany === true ? { only: wordsOfMap(view) } : {})}
             />
             {oneCompany || view.answerOneCompany === true
-              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
+              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog,
+                companyLineKey(answerStateOf(served?.answer.main_answer?.current, otherChecked), "ANSWER")!)}</p> : null}
           </>
         )}
       />
       {/* A phone away from the question's own screen keeps the card's title alone. */}
       {answerFolded ? null : (
         <>
-          <V4EndGameDetails game={endGame} catalog={catalog} foldSetAside />
+          <V4EndGameDetails game={endGame} catalog={catalog} foldSetAside sameCompanyOnly={sameCompanyAnswer(view, oneCompany, otherChecked, served?.answer.main_answer?.current)} />
           <V4AnswerHistory map={view} mainAnswer={served?.answer.main_answer} answeredAt={served?.answer.as_of ?? null}
             firstText={served === null ? null : composedText(served.answer)} lang={endGame.lang} catalog={catalog} locale={locale}>
             {shareLine}
@@ -2673,6 +2817,7 @@ function V4Debate({
       // report waits for digs or is written: digging rests then).
       canDigNow={canDig && startsWait === null && !report.digsRest}
       oneCompany={oneCompany}
+      otherChecked={otherChecked}
       // A question that asked for a thing on a subject that could harm, answered in plain text: the warning line above its paragraphs.
       adviceLine={served?.answer.advice_line === true}
       folded={answerFolded}
@@ -2726,6 +2871,7 @@ function V4Debate({
         || (shownSelection === "root" && mainQuestionTarget(rootPanelOpen(view, digs), mainQuestionPicks, draft, view.paths) !== null))}
       onDig={() => startDig(picksTarget)}
       {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateFor(picksTarget)! })}
+      {...(digsStayPrivateNote === undefined ? {} : { digsStayPrivate: digsStayPrivateNote })}
       onClear={clearPicks}
       clearRef={trayClearRef}
       catalog={catalog}
@@ -2793,16 +2939,17 @@ function V4Debate({
   const pageClass = `mp-stage m4DebPage m4DebLayout-${layout}${hasTray ? " m4DebHasTray" : ""}${sheetOpen ? " m4DebSheetOpen" : ""}`
     + `${panelShown ? "" : " mp-noPanel m4DebNoPanel"}`;
   // The debate's head (V4DebateHead, the same head its public page draws): while the debate runs, the four steps, the question as it was
-  // sent and its public stage; once it stands, the question, who asked it and when, the owner's public mark and share, the totals line and
-  // the one report button (or the strip that asks for it); then the answer on the dark slab, then the map (the rounds line, the tree, what
-  // the marks mean) with the opened item beside it.
+  // sent and its public stage; once it stands, the question and who asked it and when; then the answer on the dark slab; then, in one block
+  // (V4DebateUnderAnswer), the owner's public mark, the totals line and the one report button (or the strip that asks for it); then the map
+  // (the rounds line, the tree, what the marks mean) with the opened item beside it.
   const headerExtras = header;
   // Who asked it and when: nothing is said private or public before the visibility read answers, and a public debate whose public copy
   // could not be read says it is public with what the page knows. Until then the line's room is kept, so nothing under the head moves.
   const byline: V4HeadByline | null = runPhase ? null
     : isDigMap ? (served === null ? null : { kind: "ASKED", at: served.answer.as_of })
       : stagePending ? { kind: "HOLD" }
-        : publicRef !== null
+        // The author's page that holds a private dig of theirs is their private page of a public debate: it says who asked, never "public".
+        : publicRef !== null && !(digsStayPrivate && served !== null)
           ? (publicCopy === undefined ? { kind: "HOLD" } : publicCopy === null ? { kind: "PUBLIC" }
             : { kind: "PUBLISHED", author: publicCopy.author_name_gone === true ? t(catalog, "v4.public.aContributor") : publicCopy.author_pseudonym,
               at: publicCopy.published_at })
@@ -2812,13 +2959,15 @@ function V4Debate({
   // A debate whose answer says it ran on Free is not even given the mark's room while that read is out (it is almost never offered).
   const canMakePublic = !runPhase && !stagePending && publicStage === null && !isDigMap && !isDigPage && recordParent === null
     && served !== null && served.answer.dig === undefined && served.answer.contribution === undefined;
-  // "Delete this debate" under the mark: the owner's own finished debate that is private right now (a Free debate waiting for its check
-  // included) and is not a dig; whether it is offered is the visibility read's word (V4DeletePrivate), so anyone else's debate and a
-  // public one show none.
-  const canDeletePrivate = !runPhase && !stagePending && publicStage?.kind !== "PUBLIC" && !isDigMap
-    && !isDigPage && recordParent === null && served !== null && served.answer.dig === undefined && served.answer.contribution === undefined;
-  // A dig of this debate, or one below it, still at work: the Delete waits for it (it writes into this debate's map).
-  const digWorking = links.some((link) => !isFinal(statuses.get(link.childRunId))) || below.busy;  // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
+  // "Delete this debate" under the mark: the owner's own debate that is private right now, finished or still running (a Free debate waiting
+  // for its check included), and is not a dig; whether it is offered is the visibility read's word (V4DeletePrivate), so anyone else's
+  // debate and a public one show none.
+  const canDeletePrivate = !stagePending && publicStage?.kind !== "PUBLIC" && !isDigMap && !isDigPage && recordParent === null
+    && (runPhase || (served !== null && served.answer.dig === undefined && served.answer.contribution === undefined));
+  const deleteRunId = runPhase ? runId : servedRunId;
+  // A dig of this debate, or one below it, still at work: deleting the debate stops it too, which the warning says.
+  const digWorking = links.some((link) => !isFinal(statuses.get(link.childRunId))) || below.busy;
+  // "Copy link" and "Report a problem" on a public debate, for everyone; their place is kept while the visibility read has not answered.
   const acts = runPhase || isDigMap ? null
     : stagePending ? <V4PublicHeadActs publicRef={null} held catalog={catalog} />
       : publicRef === null ? null : (
@@ -2830,10 +2979,45 @@ function V4Debate({
   const apartHead = apart.kind !== "NONE" && served !== null && servedRunId !== null ? (
     <V4DigApart apart={apart} runId={servedRunId} questionLine={served.answer.question_line} catalog={catalog} locale={locale}
       publicCatalog={publicCatalog} stillApart={stillApart}
-      onDeleted={(news) => setDeletedHere(news === "DONE" || news === "DIG_DONE" ? "DIG_DONE" : "DIG_PENDING")}
+      onDeleted={(news) => { if (news === "PENDING") setDeleting({ runId: deletedRunId, state: "MARKING", dig: true }); else setDeletedHere("DIG_DONE"); }}
       onCheckMoved={() => { void loadAnswer(servedRunId).then((next) => { if (next !== null) setFreshAnswer(next); }); }} />
   ) : null;
   const apartShown = apartHead !== null;
+  // The owner's lines (the mark, Make public, Delete): in the head while the debate runs, right after the answer once it stands.
+  const ownerLines = (
+    <V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
+      makePublic={canMakePublic && servedRunId !== null ? (
+        <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
+          holdRoom={served === null || !ranOnFree(served.answer)} round={stageRound}
+          onPublished={(visibility, because) => {
+            if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
+              setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1, because }));
+            }
+          }}
+          // As the older page: the notice is taken once (it says the reasons and where to find help), and the debate goes.
+          onRemoved={() => {
+            void Promise.resolve().then(() => contractClient.takeRemovalNotice()).then(
+              (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
+          }} />
+      ) : null}
+      deletePrivate={canDeletePrivate && deleteRunId !== null ? (
+        <V4DeletePrivate runId={deleteRunId} catalog={catalog} publicCatalog={publicCatalog} working={running || digWorking}
+          // Only the digs the server has a record of: a dig found by its text alone is one the delete cannot find.
+          withDigs={(digRecords?.children.length ?? 0) > 0} onDeleted={onDeletedHere} onBusy={onDeleteBusy} />
+      ) : null} />
+  );
+  // What comes right after the answer (V4DebateUnderAnswer, the same block as on its public page); a dig that keeps a page of its own has none.
+  const underAnswer = runPhase || apartShown ? null : (
+    <V4DebateUnderAnswer
+      owner={ownerLines}
+      totals={<V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
+        first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
+      // The report older than the debate says so before its button, as on the public page; a report ready since the page
+      // opened marks the button.
+      report={<>{report.olderLine}{headerExtras}{ready.reportDot ? <NewDot catalog={catalog} /> : null}</>}
+      acts={acts}
+    />
+  );
   // A dig on a public page about to be moved there: the loading look, never the dig's own head first.
   if (publicMovePending) return <V4LoadingPage catalog={catalog} />;
   if (removedByCheck !== null) {
@@ -2881,38 +3065,16 @@ function V4Debate({
               {...(runPhase ? { shownQuestion: firstCardQuestion(view) } : {})}
               lang={questionLocale(served?.language ?? served?.story?.language ?? null, isLocale(locale) ? locale : "en")}
               titleRef={headTitleRef}
-              // The four steps while the debate is asked and runs; a finished debate's report is the head's button.
+              // The four steps while the debate is asked and runs; a finished debate's report is the button under its answer.
               steps={runPhase ? <V4Steps current="map" shape="line" hrefs={{ report: reportHref }} catalog={catalog} /> : null}
               byline={byline}
-              {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
+              // The count is the public page's: it stands beside the public byline only.
+              {...(publicCopy?.vote_count === undefined || digsStayPrivate ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
-              {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const } : {})}
-              owner={<V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}
-                makePublic={canMakePublic && servedRunId !== null ? (
-                  <V4MakePublic runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} placeRef={markPlaceRef}
-                    holdRoom={served === null || !ranOnFree(served.answer)}
-                    onPublished={(visibility, because) => {
-                      if (visibility.state === "PUBLISHED" && visibility.public_ref !== null) {
-                        setMadePublic((was) => ({ runId: servedRunId, publicRef: visibility.public_ref!, round: (was?.round ?? 0) + 1, because }));
-                      }
-                    }}
-                    // As the older page: the notice is taken once (it says the reasons and where to find help), and the debate goes.
-                    onRemoved={() => {
-                      void Promise.resolve().then(() => contractClient.takeRemovalNotice()).then(
-                        (taken) => setRemovedByCheck(taken.notice ? "NOTICE" : "PLAIN"), () => setRemovedByCheck("PLAIN"));
-                    }} />
-                ) : null}
-                deletePrivate={canDeletePrivate && servedRunId !== null ? (
-                  <V4DeletePrivate runId={servedRunId} catalog={catalog} publicCatalog={publicCatalog} digWorking={digWorking}
-                    // Only the digs the server has a record of: a dig found by its text alone is one the delete cannot find.
-                    withDigs={(digRecords?.children.length ?? 0) > 0} onDeleted={setDeletedHere} />
-                ) : null} />}
-              totals={runPhase ? null : <V4RunTotals runId={servedRunId} ready={view.phase !== "RUN"} catalog={catalog} locale={locale} className="pd-totals"
-                first={startedServed !== null && servedRunId === startedServed.runId ? initialTotals : null} />}
-              // The report older than the debate says so before its button, as on the public page; a report ready since the page
-              // opened marks the button.
-              report={runPhase ? null : <>{report.olderLine}{headerExtras}{ready.reportDot ? <NewDot catalog={catalog} /> : null}</>}
-              acts={acts}
+              {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const, otherChecked } : {})}
+              answerUnchecked={view.answerUnchecked === true}
+              // While the debate runs there is no answer to stand above them: the owner's lines stay in the head.
+              owner={runPhase ? ownerLines : null}
               catalog={catalog}
               publicCatalog={publicCatalog}
               homeCatalog={homeCatalog}
@@ -2964,17 +3126,18 @@ function V4Debate({
           {/* Task 62: the answer card waits for the answer (during the run the map's first card is the question). Where the answer is the
               thing the person asked for, that thing stands here in its place. */}
           {runPhase ? null : answerCard}
+          {underAnswer}
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
           {runPhase || storyWait || apartShown ? null : report.waitCard}
           {/* dig-f19 / map-f17: once a report exists and the map moved on, the paths it does not have yet, named (that the report is
-              older, and the way to a newer one, are the report button's at the top). */}
+              older, and the way to a newer one, are the report button's, right under the answer). */}
           {runPhase || storyWait || map === null || apartShown ? null : (
             <V4ChangedSince
               changedSince={map.changedSince}
               // Item 21 (this side's follow-up, 9 Nov): named from the same read as the server's count, with the counted version's
               // asked-for time as a floor, never cut at a report's written time.
               changedPaths={pathsChangedSinceReport(map, report.versions)}
-              digRunning={dugCounts.running > 0}
+              digRunning={dugCounts.running + (dugCounts.waiting ?? 0) > 0}
               // Task 76l (the owner's fourth round, 6 Nov): hidden while a new report version waits or is written.
               reportStage={report.stage}
               // Held, with nothing drawn, until the first report check answers (as the report button's place is).
@@ -2995,6 +3158,7 @@ function V4Debate({
               // V4B-F1 (keyboard audit 2026-11-12): with nothing left of the section, focus goes on to the map's question card.
               focusAfter={firstCardHeading}
               results={pathResults(map)}
+              answerOneCompany={map.answerOneCompany}
               catalog={catalog}
             />
           )}
@@ -3041,7 +3205,9 @@ function V4Debate({
               {...(layout === "phone" ? swipe : {})}
             >
               {/* Task 62 (map-f4): what was open left the map, so the part right above it opened; said until the next selection. */}
-              {movedShown ? <p className="sm t2 m4PanelHint m4DebMoved" role="status" data-moved="">{t(catalog, "v4.paths.movedUp")}</p> : null}
+              {digTakenBackAt !== null && digTakenBackAt === selected && shownSelection !== selected
+                ? <p className="t2 m4PanelHint" role="status" data-dig-taken-back="">{t(catalog, "v4.undo.cancelled")}</p>
+                : movedShown ? <p className="sm t2 m4PanelHint m4DebMoved" role="status" data-moved="">{t(catalog, "v4.paths.movedUp")}</p> : null}
               <V4Panel
                 map={view}
                 digs={digs}
@@ -3056,8 +3222,10 @@ function V4Debate({
                 showDigModes={planTier !== "free"}
                 onDig={startDig}
                 {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateBox })}
+                {...(digsStayPrivateNote === undefined ? {} : { digsStayPrivate: digsStayPrivateNote })}
                 // The dig brief before a dig of one point; Free never searches the web, so its brief may say a point needs facts.
                 {...(digBriefOf === undefined ? {} : { digBrief: digBriefOf })}
+                {...(servedRunId === null ? {} : { digsKeptOf: servedRunId })}
                 {...(digBriefWide === undefined ? {} : { digBriefWide })}
                 searchesWeb={planTier !== "free"}
                 openBrief={openBrief}
@@ -3086,6 +3254,7 @@ function V4Debate({
                 digOff={digOff}
                 {...(choice === undefined ? {} : { choice })}
                 {...(failedDigs === undefined ? {} : { failedDigs })}
+                onDigCancelOutcome={onDigCancelOutcome}
                 headingRef={headingRef}
                 underCrumbs={ready.underCrumbs}
                 openDigProgress={openDigLive.progress}
@@ -3113,7 +3282,7 @@ function V4Debate({
         <V4BottomStack
           phone={layout === "phone"}
           // journey-f17 / wait-f4 (the ready-digs track): the ready note sits with the Undo notes, above the pinned bar.
-          notes={<>{ready.note}{digNotes}{picksClearedNote}</>}
+          notes={<>{showNow === null ? null : <V4PageChangedLine showNow={showNow} field={fieldWrittenIn} catalog={catalog} />}{ready.note}{digNotes}{picksClearedNote}</>}
           // dig-f18: the tour's pinned "Next change › · Done" sits right above the phone's bar.
           pinned={ready.phoneTourBar}
           // dig-f4: the tray is docked in the panel column on a computer; a phone's "Your picks ▸" opens the Map sheet.
@@ -3148,7 +3317,7 @@ function V4Debate({
         >
           {/* The sheet opens straight at the outline. */}
           <V4Outline {...pieces} />
-          {/* While the debate runs, the four steps at the sheet's foot; a finished debate's report is the head's button. */}
+          {/* While the debate runs, the four steps at the sheet's foot; a finished debate's report is the button under its answer. */}
           {runPhase ? rail("steps") : null}
         </OutlineSheet>
       ) : null}

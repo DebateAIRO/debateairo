@@ -5,13 +5,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { I, Tile } from "@/components/ui/kit";
 import { digTargetQuestions } from "@/lib/v4/askText";
+import { aisWaitKey } from "@/lib/v4/aisWait";
 import { clock24 } from "@/lib/v4/clock";
 import {
   digGroupOf,
   dismissDig,
   holdDig,
   markDigFocused,
-  startDigWithOneCompany,
+  sendHeldDig,
   undoDig,
   useDigNotesClaimed,
   useDigUndo,
@@ -97,6 +98,8 @@ function digShareKey(entry: DigUndoEntry): string {
  */
 export function digNoteLabel(entry: DigUndoEntry, catalog: MessageCatalog, locale: string,
   several?: Readonly<{ more: number; percent: number | null }>): ReactNode {
+  // Its debate left the page: nothing of it is named.
+  if (entry.debateGone === true) return null;
   const { target, mode } = entry.dig;
   const more = several?.more ?? digTargetQuestions(target).length - 1;
   const percent = several === undefined ? entry.sharePercent : several.percent;
@@ -176,12 +179,13 @@ export function V4DigNotes(props: V4DigNotesProps) {
             </button>
           )
           : <Link className="m4UndoLink" href={mapHrefOf(entry, started.childRunId)}>{t(catalog, "v4.dig.seeIt")}</Link>;
-      const doneWords = toCopy !== null ? t(catalog, "v4.privateCopy.startedNote")
+      const doneWords = started?.waitsForAis !== undefined ? t(catalog, aisWaitKey(started.waitsForAis, "dig"))
+        : toCopy !== null ? t(catalog, "v4.privateCopy.startedNote")
         : started !== null
         ? unDot(t(catalog, "v4.dig.started", { time: clock(started.startedAt, locale) }))
         : result?.kind === "REFUSED" ? result.message : "";
       // Only one company's AIs can be reached: the notice in place of the outcome, with "Start with one company" (the same dig again)
-      // and "Try again later" (the note goes; nothing started).
+      // and "Wait for the others" (the same, to wait).
       const oneCompany = result?.kind === "REFUSED" && result.oneCompany !== undefined;
       const typed = result?.kind === "REFUSED" ? result.typed ?? [] : [];
       // V4C-4, as Close: a press that takes the note's buttons away with focus on them gives focus back where the note's Undo would have.
@@ -189,8 +193,8 @@ export function V4DigNotes(props: V4DigNotesProps) {
         if ((document.activeElement?.closest(".m4Undo") ?? null) !== null) props.returnFocus?.()?.focus();
       };
       const doneLine = oneCompany
-        ? <V4OneCompanyNotice kind="dig" onStart={() => { focusBack(); startDigWithOneCompany(entry.id); }}
-          onLater={() => { focusBack(); dismissDig(entry.id); }} catalog={catalog} />
+        ? <V4OneCompanyNotice kind="dig" onStart={() => { focusBack(); sendHeldDig(entry.id, "START"); }}
+          onWait={() => { focusBack(); sendHeldDig(entry.id, "WAIT"); }} catalog={catalog} />
         : <>{doneWords}{seeIt === null ? null : <>{" "}{seeIt}</>}
           {typed.length === 0 ? null : <V4TypedWordsKept typed={typed} catalog={catalog} />}</>;
       return (
@@ -283,17 +287,22 @@ function useNarrow(): boolean {
  * dig-d3 A: the site-wide holder, in app/debates/layout.tsx. On a V4 page that does not draw the notes itself (the report,
  * the ask page, a page loading), the waiting digs keep their note and their Undo, bottom-left on a computer.
  */
-export function V4DigUndoHost(props: Readonly<{ catalog: MessageCatalog; locale: string }>) {
+export function V4DigUndoHost(props: Readonly<{ catalog: MessageCatalog; locale: string;
+  /** A line of the page's own, in the same place above the notes, so that the two never cover each other. */
+  above?: ReactNode }>) {
   const entries = useDigUndo();
   const claimed = useDigNotesClaimed();
   const narrow = useNarrow();
   // V4C-12 (keyboard audit 2026-11-12): the note is fixed at the window's foot; its real height is the window's room there.
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   useRoomVariable(host, "--v4-undo-room");
-  if (claimed || entries.length === 0) return null;
+  const above = props.above ?? null;
+  const notes = !claimed && entries.length > 0;
+  if (above === null && !notes) return null;
   return (
-    <div className="mp-sHost m4UndoHost" ref={setHost}>
-      <V4DigNotes entries={entries} catalog={props.catalog} locale={props.locale} narrow={narrow} />
+    <div className={`mp-sHost m4UndoHost${above === null ? "" : " stack g8"}`} ref={setHost}>
+      {above}
+      {notes ? <V4DigNotes entries={entries} catalog={props.catalog} locale={props.locale} narrow={narrow} /> : null}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  warmCrisisCheck, type AskClarifyResponse, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
+  ContractHttpError, warmCrisisCheck, type AskClarifyResponse, type AskRequest, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
   type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
@@ -73,7 +73,11 @@ const abortable = (signal: AbortSignal | undefined, reject: (error: unknown) => 
   signal?.addEventListener("abort", () => { reject(new DOMException("The operation was aborted.", "AbortError")); });
 };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { children: (session: "IN") => ReactNode }) => children("IN") }));
+/** What the session read said: signed in, unless a test opens the page with nobody signed in. */
+const gate = vi.hoisted(() => ({ session: "IN" as "IN" | "OUT", refused: false }));
+vi.mock("@/components/v4/V4AskGate", () => ({
+  V4AskGate: ({ children }: { children: (session: "IN" | "OUT", refused: boolean) => ReactNode }) => children(gate.session, gate.refused)
+}));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
@@ -86,6 +90,8 @@ vi.mock("@/lib/api", async () => {
   const { createContractClient } = await import("@debateai/contract");
   const account = createContractClient("http://localhost/", ((input: unknown, init?: RequestInit) => net.fetch(input, init)) as typeof fetch);
   return {
+    heldSessionCookie: () => null,
+    holdsNoSession: () => false,
     COOKIE_SESSION_MARKER: "cookie",
     createDebate: (...args: unknown[]) => server.createDebate(...args),
     contractClient: {
@@ -131,6 +137,10 @@ vi.mock("@/lib/api", async () => {
 });
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { createDebate as sendDebate } from "../../apps/ui/lib/askApi.js";
+import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
+import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
+import { hostSignInAgain, readSignInAgain, signInAgainPageOpened } from "../../apps/ui/lib/signInAgain.js";
 import {
   combineMembersKey, pathPlanCombineMembers, pathPlanFromMenu, pathPlanMembersKey, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction
 } from "../../apps/ui/lib/v4/pathPlan.js";
@@ -140,8 +150,9 @@ import type { V4StartKept, V4StartReading } from "../../apps/ui/lib/v4/startKept
 import { LOADED_FOR_KEY, WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
 import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
 import { NEW_CODE, websiteServing } from "../support/new-version.js";
+import { holdSessionCookies } from "../support/sessionCookie.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
-import { joinedTitles, linkButton, linkTarget, listedKeys, pathCount, pickBox, rowTexts } from "../support/v4-path-picker-dom.js";
+import { joinedTitles, linkButton, linkTarget, listedKeys, pathCount, pickBox, rowTexts, tickedKeys } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -244,6 +255,8 @@ beforeEach(() => {
   net.list = [];
   net.reads = {};
   net.refusePuts = false;
+  gate.session = "IN";
+  gate.refused = false;
   order.length = 0;
   router.push.mockReset();
   heldRowsSeen = 0;
@@ -407,7 +420,7 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(pathCount()).toBe(5);
   });
 
-  it("Start after Pick up sends the stored start_check and start_paths byte for byte, and the saved question's id", async () => {
+  it("Start after Pick up sends the stored start_check and start_paths byte for byte, and the saved question's id; the page itself deletes nothing", async () => {
     const kept = keptOf();
     keep(kept);
     await pickedUp();
@@ -422,7 +435,8 @@ describe("Pick up: no AI call (owner card 'Where shown'; read-f23)", () => {
     expect(sent.savedQuestionId).toBe(PICKED);
     expect(sent.carryOnToReport).toBe(true);
     noAiCall();
-    expect(callNames(accountCalls().filter((call) => call.method === "DELETE"))).toEqual([`DELETE ${SAVED}/${PICKED}`]);
+    // The server removes the kept question, once the debate can go back in line no more.
+    expect(callNames(accountCalls().filter((call) => call.method === "DELETE"))).toEqual([]);
   });
 
   // Task 76m (spec §3.2: "the combined questions already written, so that Undo and combine again stays free"): a combine the
@@ -547,6 +561,203 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     noAiCall();
   });
 
+  /** Four ticked paths of the five kept: the joined one, two of the AIs' and the person's own. What Start must send of them, and which. */
+  async function fourTicked(): Promise<Readonly<{ paths: unknown[]; ticked: string[] }>> {
+    const kept = keptOf();
+    keep(kept);
+    await pickedUp();
+    await toggle("kp05");
+    expect(pathCount()).toBe(4);
+    const paths = [...pathPlanToStartPaths(reduced(kept.plan, { type: "UNTICK", key: "kp05" }))];
+    expect(paths).toHaveLength(4);
+    expect(JSON.stringify(paths)).toContain("Fish in the Danube");
+    return { paths, ticked: tickedKeys() };
+  }
+
+  /** The depth changes on step 2's bar; the level on step 1, and Next with the same words brings step 2 back as it was. */
+  const CHANGES = {
+    "the depth": async (): Promise<Record<string, unknown>> => {
+      await click(buttonNamed("Quick look", host!.querySelector(".a4AskMode")!)!);
+      return { depth: 1, reading_level: "background" };
+    },
+    "the reading level": async (): Promise<Record<string, unknown>> => {
+      await browserBack();
+      await click([...host!.querySelectorAll<HTMLInputElement>(".a4AskLevels input[type='radio']")].at(-1)!);
+      await click(host!.querySelector(".a4AskActions .a4StartBarNext")!);
+      return { depth: 2, reading_level: "expert" };
+    }
+  } as const;
+
+  it.each([["the depth"], ["the reading level"]] as const)("a room read that fails after %s changed on step 2 keeps the chosen paths: Start sends them, the person's own path and the saved id", async (changed) => {
+    // The settings under which a level has a read of its own, as the live site has them.
+    server.roomAnswer = () => Promise.resolve(room({ shape_settings: true, length_settings: true }));
+    const { paths, ticked } = await fourTicked();
+    const reads = server.roomReads;
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    const sentAs = await CHANGES[changed]();
+    expect(server.roomReads).toBeGreaterThan(reads);
+    expect(onStepTwo()).toBe(true);
+    const shown = tickedKeys();
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const sent = lane();
+    expect((sent?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    expect(sent!.savedQuestionId).toBe(PICKED);
+    expect(shown).toEqual(ticked);
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject(sentAs);
+    noAiCall();
+  });
+
+  /** Start is refused because one question already waits, and every read of the room from then on fails. */
+  async function refusedForWaiting(): Promise<void> {
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("UNPROCESSABLE", 422, "ASK_ALREADY_WAITING", "ASK_ALREADY_WAITING", null,
+      { runRef: "r1", waitsUntil: "2099-01-01T08:00:00.000Z" }));
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    // The page says that one question waits, and holds Start.
+    expect(host!.querySelector("[data-room='ALREADY_WAITING']")).not.toBeNull();
+    expect(startButton().disabled).toBe(true);
+  }
+  /** The page reads the room again when its window gets focus. */
+  async function focusRead(): Promise<void> {
+    const reads = server.roomReads;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(server.roomReads).toBeGreaterThan(reads);
+  }
+
+  it("Start refused because one question already waits, and the room cannot be read after it: the next Start sends the chosen paths and the saved id", async () => {
+    const { paths } = await fourTicked();
+    await refusedForWaiting();
+    // That read fails too, and nothing says any more that a question waits.
+    await focusRead();
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    const sent = lane();
+    expect((sent?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    expect(sent!.savedQuestionId).toBe(PICKED);
+    expect(sent!.carryOnToReport).toBe(true);
+    noAiCall();
+  });
+
+  it("Start refused because one question already waits, on a team's own quota: the next Start is still the team's, at the chosen depth", async () => {
+    server.roomAnswer = () => Promise.resolve(room({ plan_id: null, funding: { kind: "INTERNAL", expires_at: "2099-01-01T00:00:00.000Z" } }));
+    const { paths } = await fourTicked();
+    await refusedForWaiting();
+    await focusRead();
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect((lane()?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    for (const call of server.createDebate.mock.calls) {
+      expect(call[1]).toMatchObject({ plan_tier: "premium", depth: 2 });
+      expect(call[7]).toBeUndefined();
+    }
+    noAiCall();
+  });
+
+  it("Start refused because one question already waits, and the room cannot be read after it: the ticked paths stay in sight, while it waits and after", async () => {
+    const { ticked } = await fourTicked();
+    await refusedForWaiting();
+    expect(tickedKeys()).toEqual(ticked);
+    await focusRead();
+    expect(tickedKeys()).toEqual(ticked);
+  });
+
+  it("nobody signed in: no room is kept, no start card", async () => {
+    gate.session = "OUT";
+    gate.refused = true;
+    await mount();
+    expect(server.roomReads).toBe(0);
+    expect(host!.querySelector(".a4NotStarted")).toBeNull();
+    await act(async () => root?.unmount());
+    host?.remove();
+    // A room read while somebody was signed in is forgotten once the page learns that nobody is, and a later read that fails brings none back.
+    gate.session = "IN";
+    gate.refused = false;
+    await fourTicked();
+    expect(host!.querySelector(".a4StartCard")).not.toBeNull();
+    const now = async (session: "IN" | "OUT"): Promise<void> => {
+      gate.session = session;
+      gate.refused = session === "OUT";
+      await act(async () => root!.render(
+        <V4AskClient catalog={CATALOG} homeCatalog={HOME} newDebateCatalog={NEW_DEBATE} billingCatalog={BILLING} locale="en"
+          crisisCountryHint={null} initialQuestion="" initialLevel="plain" pickUpId={null} />
+      ));
+      await settle();
+    };
+    await now("OUT");
+    expect(host!.querySelector(".a4StartCard")).toBeNull();
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    await now("IN");
+    expect(host!.querySelector(".a4StartCard")).toBeNull();
+  });
+
+  it("the sign-in runs out while the depth changes: the ticked paths are still there after signing in again, and Start sends them", async () => {
+    // The page's own sign-in dialog engine and the real ask; only the server and the cookies are stood in.
+    let account: string | null = null;
+    let sessions = 0;
+    let cookies: Readonly<{ drop(): void }> | null = null;
+    let changed = (): void => undefined;
+    const holds = (next: string | null): void => {
+      cookies?.drop();
+      account = next;
+      cookies = next === null ? null : holdSessionCookies(sessions += 1);
+    };
+    const signsIn = async (next: string): Promise<void> => {
+      await act(async () => { holds(next); changed(); });
+      await settle();
+    };
+    const ended = (): ContractHttpError => new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED", "SESSION_REQUIRED");
+    const asks: Array<Readonly<{ as: string | null; ask: AskRequest }>> = [];
+    server.createDebate.mockImplementation((...args: unknown[]) => {
+      const [question, config, token, , ...rest] = args as Parameters<typeof sendDebate>;
+      return sendDebate(question, config, token, { submitAsk: async (ask: AskRequest) => {
+        asks.push({ as: account, ask });
+        if (account === null) throw ended();
+        return { run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" };
+      } } as never, ...rest);
+    });
+    server.roomAnswer = () => account === null ? Promise.reject(ended()) : Promise.resolve(room());
+    holds("ana");
+    pageLoaded(heldSessionCookie, "/debates");
+    const unhost = hostSignInAgain({
+      client: { readSession: async () => { if (account === null) throw ended(); return { asker_id: account } as never; } },
+      onSignInChange: (listener) => { changed = listener; return () => undefined; },
+      later: () => () => undefined,
+      loadAnew: () => { throw new Error("not in this test"); }
+    });
+    try {
+      signInAgainPageOpened("/debates");
+      await settle();
+      const { paths, ticked } = await fourTicked();
+      holds(null);
+      await CHANGES["the depth"]();
+      expect(tickedKeys()).toEqual(ticked);
+      await press(startButton());
+      expect(readSignInAgain()).toMatchObject({ step: "SIGNED_OUT", purpose: "START" });
+      // Another account: nothing goes as them.
+      await signsIn("maria");
+      expect(readSignInAgain()!.step).toBe("OTHER_ACCOUNT");
+      expect(asks.map(({ as }) => as)).toEqual([null]);
+      await signsIn("ana");
+      expect(readSignInAgain()).toBeNull();
+      expect(asks.map(({ as }) => as)).toEqual([null, "ana"]);
+      for (const { ask } of asks) {
+        expect(ask.start_paths?.paths).toEqual(paths);
+        expect(ask.saved_question_id).toBe(PICKED);
+        expect(ask.depth_params.depth).toBe(1);
+      }
+      noAiCall();
+    } finally {
+      unhost();
+      holds(null);
+    }
+  });
+
   it("crisis words in a saved own path open the help screen instead of step 2", async () => {
     keep(keptOf(shapedPlan(CRISIS)));
     await pickedUp();
@@ -588,8 +799,8 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     await pickedUp();
     expect(onStepTwo()).toBe(true);
     expect(listedKeys()).toEqual([]);
-    expect(buttonNamed(SHOW, host!)).toBeDefined();
-    expect(startButton().disabled).toBe(true);
+    expect(host!.querySelector(".a4ReadShowPathsBtn")).not.toBeNull();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, false]);
     noAiCall();
     await browserBack();
     expect(onStepTwo()).toBe(false);
@@ -695,6 +906,438 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect(window.location.search).toBe("?step=2");
     expect(textCount(RELOAD_LINE)).toBe(0);
     noAiCall();
+  });
+
+  /** The page is loaded again on step 2 of the question the account keeps (five paths ticked, unless `kept` says other), whatever the room read does. */
+  async function reloaded(kept: V4StartKept = keptOf()): Promise<unknown[]> {
+    keep(kept);
+    window.history.replaceState({ __NA: true, v4ask: { step: "read", words: Q, savedId: PICKED } }, "", "/debates?step=2");
+    await mount();
+    expect(onStepTwo()).toBe(true);
+    expect(host!.querySelector(".a4StartCard")).toBeNull();
+    expect(startButton().disabled).toBe(false);
+    return [...pathPlanToStartPaths(kept.plan)];
+  }
+  /** One Start, with everything the person chose: the paths (their own among them), the saved id, the depth and the box for the report. */
+  function sentAsChosen(paths: unknown[]): void {
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const sent = lane();
+    expect((sent?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    expect(JSON.stringify(sent)).toContain("Fish in the Danube");
+    expect(sent!.savedQuestionId).toBe(PICKED);
+    expect(sent!.carryOnToReport).toBe(true);
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject({ depth: 2 });
+    noAiCall();
+  }
+
+  /** The room reads wait for the test: `answers` gives every one that waits this room; `first`, only the page's own first read. */
+  function heldReads(): Readonly<{ first(value: unknown): Promise<void>; answers(value: unknown): Promise<void> }> {
+    let waiting: Array<(value: unknown) => void> = [];
+    server.roomAnswer = () => new Promise((answer) => { waiting.push(answer); });
+    const give = async (which: ReadonlyArray<(value: unknown) => void>, value: unknown): Promise<void> => {
+      waiting = waiting.filter((one) => !which.includes(one));
+      await act(async () => { for (const answer of which) answer(value); });
+      await settle();
+      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      await settle();
+    };
+    return {
+      first: (value) => give(waiting.slice(0, 1), value),
+      answers: async (value) => {
+        const now = waiting;
+        server.roomAnswer = () => Promise.resolve(value);
+        await give(now, value);
+      }
+    };
+  }
+
+  it("Start pressed before the room was read once waits for the plan, then sends the chosen paths at the chosen depth", async () => {
+    const reads = heldReads();
+    const paths = await reloaded();
+    await press(startButton());
+    // Whose plan it is was not read yet: sent now, a paid person's thorough debate would go as a free quick look.
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    await reads.answers(room());
+    sentAsChosen(paths);
+    // A paid person's debate is their own plan's, and is not public: nothing says that they read the notice of the free plan.
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject({ plan_tier: "premium" });
+    expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
+  });
+
+  it("Start pressed before the room was read once, on Free: nothing is sent until the notice that the debate is public stands on the page", async () => {
+    const reads = heldReads();
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    const paths = await reloaded(kept);
+    expect(paths).toHaveLength(3);
+    expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
+    await press(startButton());
+    await reads.answers(room({ plan_id: "FREE" }));
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(onStepTwo()).toBe(true);
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")?.textContent).toBe(NEW_DEBATE["newDebate.freePublicNotice"]);
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((lane()?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual(paths);
+    expect(lane()!.savedQuestionId).toBe(PICKED);
+    expect(server.createDebate.mock.calls[0]![7]).toEqual({ freePublicNotice: true });
+    noAiCall();
+  });
+
+  it("a paid plan that ends while Start waits for Undo: nothing says that the notice was shown; it stands on the page then, and the next Start says so", async () => {
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    keep(kept);
+    await pickedUp();
+    // As the server does with a Free question that names no notice: held before anything starts.
+    server.createDebate.mockImplementation(async (...sent: unknown[]) => {
+      if (sent[7] === undefined) throw new ContractHttpError("FORBIDDEN", 403, "FREE_PUBLIC_NOTICE_REQUIRED", "FREE_PUBLIC_NOTICE_REQUIRED");
+      return { id: "run-1" };
+    });
+    expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await click(startButton());
+    // The window gets focus while Start can still be undone, and the read names Free.
+    server.roomAnswer = () => Promise.resolve(room({ plan_id: "FREE" }));
+    const reads = server.roomReads;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(server.roomReads).toBeGreaterThan(reads);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await wait(0);
+    vi.useRealTimers();
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")?.textContent).toBe(NEW_DEBATE["newDebate.freePublicNotice"]);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect(server.createDebate.mock.calls[1]![7]).toEqual({ freePublicNotice: true });
+    expect((lane()?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual([...pathPlanToStartPaths(kept.plan)]);
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["at the press"], ["at the send"]] as const)("Start stopped %s for the notice that the debate is public: the keyboard is on the notice", async (stopped) => {
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    if (stopped === "at the press") {
+      const reads = heldReads();
+      await reloaded(kept);
+      startButton().focus();
+      await press(startButton());
+      await reads.answers(room({ plan_id: "FREE" }));
+      expect(server.createDebate).not.toHaveBeenCalled();
+    } else {
+      keep(kept);
+      await pickedUp();
+      server.createDebate.mockRejectedValueOnce(new ContractHttpError("FORBIDDEN", 403, "FREE_PUBLIC_NOTICE_REQUIRED", "FREE_PUBLIC_NOTICE_REQUIRED"));
+      startButton().focus();
+      await press(startButton());
+      expect(server.createDebate).toHaveBeenCalledTimes(1);
+    }
+    const notice = host!.querySelector(".a4StartBar .a4AskPublicNotice");
+    expect(notice).not.toBeNull();
+    expect(document.activeElement).toBe(notice);
+  });
+
+  it("the cursor in the question's box while the plan is read, and Start is stopped for the notice: the notice shows, and the cursor stays", async () => {
+    const reads = heldReads();
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    await reloaded(kept);
+    await press(startButton());
+    await reads.first(room({ plan_id: "FREE" }));
+    await act(async () => { box().focus(); });
+    await reads.answers(room({ plan_id: "FREE" }));
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")).not.toBeNull();
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("\"Just answer it\" pressed before any list, and the plan ends before the lists come: nothing is sent, the keyboard is on the notice, and the next press says it was shown", async () => {
+    const empty: PathPlan = { ...pathPlanFromMenu(NUCLEAR_MENU, 3, false), paths: [], more: [], cards: [], suggestions: [], seenPathRefs: [] };
+    keep(keptOf(empty, { menu: null, end: "LEFT_EARLY", lateLists: [], listsAsked: false, listsFor: null, mode: "quick", width: 3 }));
+    await pickedUp();
+    const just = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
+    expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
+    await click(just());
+    expect(server.lists).toHaveLength(1);
+    server.roomAnswer = () => Promise.resolve(room({ plan_id: "FREE" }));
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")).not.toBeNull();
+    await act(async () => { for (const event of [{ event: "list", data: { list: signedList(1) } }, { event: "cut", data: { lists_in: 1 } }] as StartListsEvent[]) server.lists[0]!.onEvent(event); });
+    await settle();
+    await act(async () => { server.merges[0]!.answer({ source: "AI", menu: signedMenu(NUCLEAR_MENU) }); });
+    await settle();
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(onStepTwo()).toBe(true);
+    expect(document.activeElement).toBe(host!.querySelector(".a4StartBar .a4AskPublicNotice"));
+    await press(just());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![7]).toEqual({ freePublicNotice: true });
+    expect((lane()!.startPaths as { chosen_by: string }).chosen_by).toBe("AIS");
+  });
+
+  it("a question whose list never came, Start pressed before the room was read once: the saved id and the box for the report go with it", async () => {
+    const reads = heldReads();
+    await reloaded(keptOf(shapedPlan(), { menu: null, end: "NONE", noneReason: "DEADLINE", lateLists: [] }));
+    await press(startButton());
+    await reads.answers(room());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const sent = lane();
+    expect(sent?.savedQuestionId).toBe(PICKED);
+    expect(sent!.carryOnToReport).toBe(true);
+    expect(sent!.startPaths).toBeUndefined();
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject({ plan_tier: "premium", depth: 2 });
+    noAiCall();
+  });
+
+  it.each([["the depth"], ["the box for the report"], ["Back"]] as const)("while the plan is checked %s is pressed: that Start sends nothing, and the next one what is on screen", async (changed) => {
+    const reads = heldReads();
+    // Step 1's entry stands behind the one loaded again, as Next left it.
+    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
+    window.history.pushState(null, "");
+    await reloaded();
+    await press(startButton());
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    if (changed === "the depth") await click(buttonNamed("Quick look", host!.querySelector(".a4AskMode")!)!);
+    if (changed === "the box for the report") {
+      // The page's own read answers first, and the box is there again.
+      await reads.first(room());
+      await click(host!.querySelector(".a4StartBarCarryOn input")!);
+    }
+    if (changed === "Back") await click(host!.querySelector(".a4AskBack")!);
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(onStepTwo()).toBe(changed !== "Back");
+    if (changed === "Back") return;
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![1]).toMatchObject({ depth: changed === "the depth" ? 1 : 2 });
+    expect(lane()!.carryOnToReport).toBe(changed === "the depth" ? true : undefined);
+    expect((lane()!.startPaths as { paths: unknown[] }).paths).toHaveLength(5);
+  });
+
+  it("while the plan is checked every path is unticked: that Start sends nothing", async () => {
+    const reads = heldReads();
+    await reloaded();
+    await press(startButton());
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    // The page's own read answers first, and the list is there again.
+    await reads.first(room());
+    for (const key of tickedKeys()) await toggle(key);
+    expect(tickedKeys()).toEqual([]);
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(onStepTwo()).toBe(true);
+  });
+
+  it("while the plan is checked an AI's words for linked paths land: that Start still goes, with the paths the person chose", async () => {
+    const reads = heldReads();
+    await reloaded(keptOf(writingPlan()));
+    await press(startButton());
+    await reads.first(room());
+    await click(document.querySelector<HTMLElement>('[data-pick-act="write"]')!);
+    expect(server.combines).toHaveLength(1);
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    await act(async () => { server.combines[0]!.answer({ source: "AI", title: "Cost and time", question: "What do the plants cost, and by when?", combine_ref: "cmb.sig" }); });
+    await settle();
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await reads.answers(room());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    const sent = (lane()!.startPaths as { paths: Array<{ title: string }> }).paths;
+    expect(sent).toHaveLength(writingPlan().paths.length);
+    expect(sent.map((path) => path.title)).toContain("Cost and time");
+  });
+
+  /** The owner's row 70: the press was dropped, because the person changed something while their plan was read. */
+  const changedLine = (): HTMLElement | null => host!.querySelector<HTMLElement>(".a4AskChanged");
+
+  it.each([["the depth"], ["a path"]] as const)("a Start dropped because %s was changed while the plan was read says so, with the keyboard on the line; the next press takes it away", async (changed) => {
+    const reads = heldReads();
+    await reloaded();
+    await press(startButton());
+    await reads.first(room());
+    expect(changedLine()).toBeNull();
+    if (changed === "the depth") await click(buttonNamed("Quick look", host!.querySelector(".a4AskMode")!)!);
+    else await toggle("kp05");
+    expect(changedLine()).toBeNull();
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(changedLine()?.textContent).toBe(CATALOG["v4.ask.changedWhileChecking"]);
+    expect(changedLine()!.closest(".a4StartBar, .ak-lines")).not.toBeNull();
+    expect(document.activeElement).toBe(changedLine());
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(changedLine()).toBeNull();
+  });
+
+  it("a Start that was not dropped, or whose plan could not be read, never says that something was changed", async () => {
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    await reloaded();
+    await press(startButton());
+    expect(host!.querySelector(".a4AskPlanUnknown")).not.toBeNull();
+    expect(changedLine()).toBeNull();
+    server.roomAnswer = () => Promise.resolve(room());
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(changedLine()).toBeNull();
+  });
+
+  it("typing in the question's box while the plan is read: the line shows, and the cursor stays in the box", async () => {
+    const reads = heldReads();
+    await reloaded();
+    await press(startButton());
+    await reads.first(room());
+    await act(async () => { box().focus(); });
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box(), `${box().value} And the cost?`);
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(changedLine()?.textContent).toBe(CATALOG["v4.ask.changedWhileChecking"]);
+    expect(document.activeElement).toBe(box());
+  });
+
+  it("Back while the plan is read: step 1 says nothing about a change", async () => {
+    const reads = heldReads();
+    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
+    window.history.pushState(null, "");
+    await reloaded();
+    await press(startButton());
+    await click(host!.querySelector(".a4AskBack")!);
+    await reads.answers(room());
+    expect(onStepTwo()).toBe(false);
+    expect(changedLine()).toBeNull();
+  });
+
+  it("the line about a change is gone after \"Edit my question\" and Next", async () => {
+    const reads = heldReads();
+    window.history.replaceState({ __NA: true, v4ask: { step: "ask", words: Q } }, "", "/debates");
+    window.history.pushState(null, "");
+    await reloaded();
+    await press(startButton());
+    await reads.first(room());
+    await toggle("kp05");
+    await reads.answers(room());
+    expect(changedLine()).not.toBeNull();
+    await browserBack();
+    expect(onStepTwo()).toBe(false);
+    await click(host!.querySelector(".a4AskActions .a4StartBarNext")!);
+    expect(onStepTwo()).toBe(true);
+    expect(changedLine()).toBeNull();
+  });
+
+  it("\"Use my words instead\" pressed while the plan is read: that Start sends nothing and the page says why; the next one sends no assumption", async () => {
+    const restated = { ...AI, restatement: { parts: [
+      { text: "You want to know how Romania keeps its power on " }, { about: 0, phrases: ["up to 2030", "up to 2050"], assumed: 0 }, { text: "." }
+    ] } } as const satisfies AskClarifyResponse;
+    const assumed = (call: number): unknown[] =>
+      ((server.createDebate.mock.calls[call]![6] as { answers?: Array<{ assumed?: boolean }> } | undefined)?.answers ?? []).filter((answer) => answer.assumed === true);
+    const kept = keptOf(shapedPlan(), { clarify: restated, box: boxOf(Q), sentGoal: { answers: [], matters: "" } });
+    // Untouched, the sentence's assumption goes with Start.
+    keep(kept);
+    await pickedUp();
+    await press(startButton());
+    expect(assumed(0)).toHaveLength(1);
+    await act(async () => root!.unmount());
+    host!.remove();
+    server.createDebate.mockClear();
+    net.calls = [];
+    const reads = heldReads();
+    await reloaded(kept);
+    await press(startButton());
+    await reads.first(room());
+    await click(buttonNamed(CATALOG["v4.read.useOwnWords"]!, host!)!);
+    await reads.answers(room());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(changedLine()?.textContent).toBe(CATALOG["v4.ask.changedWhileChecking"]);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(assumed(0)).toEqual([]);
+  });
+
+  it("a list written again that lands while the plan is read waits: Start goes with the list the person saw", async () => {
+    const reads = heldReads();
+    const paths = await reloaded(keptOf(shapedPlan(), { listsAsked: true, listsFor: { line: Q, answers: [] } }));
+    await press(startButton());
+    await reads.first(room());
+    await click(buttonNamed(CATALOG["v4.read.pathsAgain"]!, host!)!);
+    expect(server.lists).toHaveLength(1);
+    await act(async () => { for (const event of [{ event: "list", data: { list: signedList(1) } }, { event: "cut", data: { lists_in: 1 } }] as StartListsEvent[]) server.lists[0]!.onEvent(event); });
+    await settle();
+    await act(async () => { server.merges[0]!.answer({ source: "AI", menu: signedMenu({ ...NUCLEAR_MENU, menu_id: "n".repeat(22) }) }); });
+    await settle();
+    expect(startButton().textContent).toBe(CATALOG["v4.ask.checkingPlan"]);
+    await reads.answers(room());
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect((lane()!.startPaths as { menu: unknown }).menu).toEqual(signedMenu(NUCLEAR_MENU));
+    expect((lane()!.startPaths as { paths: unknown[] }).paths).toEqual(paths);
+  });
+
+  /** An older kept list with the person's own path `times` times; an answer is changed, and the paths are written again. */
+  async function writtenAgain(times: number): Promise<void> {
+    const plan = shapedPlan();
+    const own = plan.paths.find((path) => path.question === "Fish in the Danube")!;
+    const twins = Array.from({ length: times - 1 }, (_, at) => ({ ...own, key: `p9${at}` }));
+    keep(keptOf({ ...plan, paths: [...plan.paths, ...twins] }, { listsAsked: true, listsFor: { line: Q, answers: [] } }));
+    await pickedUp();
+    await click(buttonNamed("Up to 2030.", host!)!);
+    await click(buttonNamed(CATALOG["v4.read.pathsAgain"]!, host!)!);
+    expect(server.lists).toHaveLength(1);
+    expect(host!.querySelector(".a4StartOwnTwice")).toBeNull();
+    await act(async () => { for (const event of [{ event: "list", data: { list: signedList(1) } }, { event: "cut", data: { lists_in: 1 } }] as StartListsEvent[]) server.lists[0]!.onEvent(event); });
+    await settle();
+    await act(async () => { server.merges[0]!.answer({ source: "AI", menu: signedMenu({ ...NUCLEAR_MENU, menu_id: "n".repeat(22) }) }); });
+    await settle();
+    expect(rowTexts().filter((text) => text.includes("Fish in the Danube"))).toHaveLength(1);
+  }
+
+  it("two of the person's own paths said the same, and the paths are written again: one is kept, and the page says so until the list is changed", async () => {
+    await writtenAgain(2);
+    expect(host!.querySelector(".a4StartOwnTwice")?.textContent).toBe(CATALOG["v4.read.ownPathsSame"]);
+    await toggle(tickedKeys().at(-1)!);
+    expect(host!.querySelector(".a4StartOwnTwice")).toBeNull();
+  });
+
+  it("one path of the person's own, and the paths are written again: nothing is said about two", async () => {
+    await writtenAgain(1);
+    expect(host!.querySelector(".a4StartOwnTwice")).toBeNull();
+  });
+
+  it("Start pressed after the room could not be read twice, and read at the press, sends the chosen paths", async () => {
+    server.roomAnswer = () => Promise.reject(new Error("SERVER_FAILURE"));
+    const paths = await reloaded();
+    const reads = server.roomReads;
+    expect(reads).toBeGreaterThan(1);
+    server.roomAnswer = () => Promise.resolve(room());
+    await press(startButton());
+    expect(server.roomReads).toBeGreaterThan(reads);
+    sentAsChosen(paths);
+  });
+
+  it("the site offers no paths any more: the server refuses the chosen ones, and the page says what to do", async () => {
+    server.roomAnswer = () => Promise.resolve(room({ start_step: undefined }));
+    server.createDebate.mockRejectedValueOnce(new ContractHttpError("SERVER_FAILURE", 409, "START_PATHS_STALE", "START_PATHS_STALE"));
+    const paths = await reloaded();
+    await press(startButton());
+    sentAsChosen(paths);
+    expect(onStepTwo()).toBe(true);
+    expect([...host!.querySelectorAll("[role='alert']")].map((line) => line.textContent)).toEqual([CATALOG["v4.start.readAgainNeeded"]]);
+    expect(router.push).not.toHaveBeenCalled();
+    // Back, then Next, as it says: this site reads no paths, and Start sends the question.
+    await browserBack();
+    await click(host!.querySelector(".a4AskActions .a4StartBarNext")!);
+    expect(onStepTwo()).toBe(true);
+    expect(startButton().disabled).toBe(false);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect(lane()?.startPaths).toBeUndefined();
   });
 
   it("GONE: step 1 with the entry's words, as Task 76c says", async () => {

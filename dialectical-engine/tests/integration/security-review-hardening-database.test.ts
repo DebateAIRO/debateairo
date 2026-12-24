@@ -1498,7 +1498,7 @@ describe("F5: the site's day of spend is the system's to write: the writers of a
         chargedOn: utcDay(0), chargeMicros: 1, inputTokens: 1, outputTokens: 1 });
       const denied = (name: string) => ({ code: "42501", message: `permission denied for ${name}` });
       const [language, question, clarify] = [entry("language-check:anthropic:claude-haiku-5-5"), entry("question-check:anthropic:claude-haiku-5-5"),
-        { ...entry("ask-clarify:anthropic:claude-haiku-5-5"), ownerRef: ben.ownerRef, grant: null }];
+        { ...entry("ask-clarify:anthropic:claude-haiku-5-5"), ownerRef: ben.ownerRef, grant: null, tryRef: null }];
       const synthesisId = randomUUID();
       await inAccountRequest(ben.token, async () => {
         await recordLanguageCheckSpend(crossAccountPool(request, "X30"), language);
@@ -1620,7 +1620,7 @@ describe("F5: the site's day of spend is the system's to write: the writers of a
         ...refused.map(() => ({ ledger: 0, person: null }))]);
       // The X32 flow as main.ts wires it: reserved in dee's request on the request login, recorded through the site after the call.
       const reserved = { spendId: randomUUID(), providerRef: "ask-clarify:anthropic:claude-haiku-5-5", chargedOn: utcDay(0), chargeMicros: 17, inputTokens: 1,
-        outputTokens: 1, ownerRef: dee.ownerRef, grant: null };
+        outputTokens: 1, ownerRef: dee.ownerRef, grant: null, tryRef: null };
       await inAccountRequest(dee.token, async () => {
         await reserveAskClarifyCharge(request, reserved);
         await recordAskClarifyCharge(crossAccountPool(request, "X32"), reserved);
@@ -2177,6 +2177,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.confirm_account_age_with_audit(uuid,uuid,boolean,smallint,text,text,timestamp with time zone,jsonb)",
     "identity.continue_paused_run_in_release(uuid,uuid,text,bigint)", "identity.join_investigation_nested(uuid,uuid,uuid,text[],text)",
     "identity.join_public_tree(uuid,uuid,uuid,uuid,text)", "identity.open_investigation(uuid,uuid)",
+    // 0297: Start's hold of the cards a public dig is about, the dig's join with every one of them, and the release of a hold no run came of;
+    // each asks identity.request_owner_matches before anything else, as 0147's join does.
+    "identity.hold_public_cards(uuid,uuid,uuid,text[])", "identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "identity.release_public_cards(uuid,uuid)",
     "identity.open_public_flag(uuid,uuid,uuid,jsonb,integer,integer,integer)", "identity.open_public_report(uuid,uuid,uuid,boolean)",
     "identity.read_age_check_outcome(uuid)",
     // 0192: the country the request's own account chose at sign-up, asked as read_age_check_outcome asks of the account's own record.
@@ -2192,6 +2195,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)", "identity.read_own_publish_wait(uuid,uuid)", "identity.cancel_publish_wait(uuid,uuid)",
     // 0237: the owner's list of its debates' waits and the owner's "seen", which ask identity.request_owner_matches first.
     "identity.read_own_publish_waits(uuid,uuid[])", "identity.mark_publish_wait_seen(uuid,uuid)",
+    // 0296: Make public kept as a request the site finishes: the press while its grant is live, the owner's read of it, the list's marks,
+    // the owner's "seen" and Stop; each asks identity.request_owner_matches first (the press then also its session and grant, as 0237's).
+    "core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)", "identity.read_own_publish_request(uuid,uuid)",
+    "identity.read_own_publish_requests(uuid,uuid[])", "identity.mark_publish_request_seen(uuid,uuid)", "identity.cancel_publish_request(uuid,uuid)",
     // 0242: the debate's late story or report, for its own page, and the person's own late reports on a public page; each asks
     // identity.request_owner_matches first.
     "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
@@ -2214,6 +2221,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0250: the owner's own dig's rounds of the one check, their version for a re-check, and a version of theirs that waited for room;
     // each answers only inside the owner's own signed-in request (0130's context).
     "dig_check.read_own_rounds(uuid,uuid)", "dig_check.submit(uuid,uuid,smallint,jsonb,bytea,text[],boolean)", "dig_check.open_own_waiting(uuid,uuid)",
+    // 0295: how far the owner's own deletion is, which of their debates and kept questions are leaving, and a kept question's Delete and
+    // Undo; each answers only inside the owner's own signed-in request (0130's context).
+    "debate_deletion.read_own(uuid,uuid)", "debate_deletion.leaving_of(uuid)", "debate_deletion.leaving_questions(uuid)",
+    "debate_deletion.ask_question(uuid,uuid,integer)", "debate_deletion.keep_question(uuid,uuid)",
     // 0256: a person's private copy of a public debate: the dig joined, its picks, the owner's read of the copy and its one Delete (its
     // material's door with its revision is 0266's); each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.join_dig(uuid,uuid,uuid,uuid,uuid,text)", "held_copy.record_picks(uuid,uuid,jsonb,boolean)",
@@ -2231,9 +2242,25 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // (a subscriber's total, what to subtract from a team member's, SOME or NONE for one debate); each asks identity.request_owner_matches first.
     "identity.link_before_start_calls(uuid,text,uuid)", "identity.read_before_start_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_before_start_given_back(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v2(uuid,uuid)",
+    // 0292: the same four by the rules after it, and the person's debates that finished after a set-aside, whose calls count again; each asks
+    // identity.request_owner_matches first.
+    "identity.link_before_start_calls_v2(uuid,text,uuid)", "identity.read_before_start_spent_v2(uuid,timestamp with time zone,timestamp with time zone)",
+    "identity.read_before_start_given_back_v2(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v3(uuid,uuid)",
+    "ledger.read_set_aside_finishes(uuid,timestamp with time zone,timestamp with time zone)",
     // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
     // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
     "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
+    // 0293: the person's Cancel of a run that waits, the hold of the kept question it was started from, and which of their kept questions are
+    // away; each asks identity.request_owner_matches first (NOT_FOUND, GONE or an empty list to anyone else).
+    "identity.cancel_waiting_run(uuid,uuid)", "identity.hold_waiting_question(uuid,uuid,uuid)", "identity.read_waiting_questions(uuid)",
+    // 0294: whether a waiting run waits for AIs, for the person's own debate page and the waiting line on the API's system login; inside a
+    // request it answers only the run's owner (it asks identity.request_owner_matches), and SQL NULL to anyone else.
+    // The same for whether a started run is back in line, and for its start from there (NOT_WAITING to anyone else).
+    "core.run_waits_for_ais(uuid)", "core.run_is_back_in_line(uuid)", "core.start_returned_run(uuid,timestamp with time zone,text,bigint)",
+    // The person's Cancel there, and the question the run was started from (NOT_FOUND, GONE or an empty list to anyone else).
+    "identity.hold_run_question(uuid,uuid,uuid)", "identity.read_away_questions(uuid)", "identity.take_back_waiting_run(uuid,uuid)",
+    // 0300: the person's tick for the email of their debate or dig that waits (it raises for a connection that is not that person's).
+    "identity.wish_waiting_mail(uuid,uuid,text,boolean)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
@@ -2331,6 +2358,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.authenticate_session_t9_v3(text,timestamp with time zone,timestamp with time zone)",
     // 0276's read of the same row, gated as they are by the session tokens' hashes it is handed: which of them are good, with no write.
     "identity.read_live_sessions(text[])",
+    // 0295: whether a run is being deleted or gone, a yes or no with nothing of whose or when, asked by the API and the runner before any work;
+    // and the same question under the debate's row lock, asked inside a publishing transaction.
+    "debate_deletion.is_leaving(uuid)", "debate_deletion.publish_may_go_on(uuid)",
     "identity.begin_consumer_passkey_enrollment(jsonb,jsonb,jsonb)", "identity.begin_consumer_passkey_login(jsonb)",
     "identity.begin_consumer_security_step_up(jsonb)", "identity.begin_recovery_enrollment(jsonb,jsonb)",
     "identity.begin_secure_totp_enrollment(jsonb,jsonb)", "identity.begin_social_flow(jsonb)", "identity.begin_social_step_up_passkey(jsonb)",
@@ -2493,6 +2523,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
   ] as const;
   const PUBLIC = [
     "core.latest_provider_probes(text[])", "core.read_current_release()",
+    // 0294: since when an AI's checks failed, the moment alone, beside its latest check above; no person's data.
+    "core.provider_absent_since(text)",
     // 0185: the switches the site made (release keys and instants), no account's data.
     "core.read_release_history()", "core.read_release_state(text)", "core.resolve_run_ref(uuid)",
     "core.run_is_published(uuid,uuid)", "identity.outbound_mail_today()", "identity.public_author_name_gone(uuid)", "identity.public_review_held(uuid)",
@@ -2506,7 +2538,9 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.read_public_flag_target(uuid)", "identity.read_public_review_overlay(uuid)", "identity.read_public_tree_of_run(uuid)",
     // 0202: whether a card under a public debate's main question is free, being dug or dug; no run, account or text.
     "identity.read_public_card_state(uuid,text)",
-    // 0283: the same three words for an open point of the page too; no run, account or text. The API asks this one; 0202's stays for the release before.
+    // 0297: which of a public debate's cards are being dug and which one path is made of; card references alone, no run, account or text.
+    "identity.read_public_cards(uuid)",
+    // 0301: the same three words for an open point of the page too; no run, account or text. The API asks this one; 0202's stays for the release before.
     "identity.read_public_point_state(uuid,text)",
     "identity.run_release_now(uuid)", "identity.run_settings_version_now(uuid)", "register.read_active_settings_version()",
     "register.read_passed_settings_versions(text)", "register.read_support_configuration_status()", "register.settings_version_passed(text,bigint)",
@@ -4023,16 +4057,17 @@ describe("F2: no dig is published, by the owner's decision", () => {
     // and since 0248 the rule for the person's Delete, which only reads it (a marked run is a dig, deleted alone only when the rule allows it),
     // and since 0262 the private copy's Delete, which only reads it (it marks only runs that carry the mark, as 0247 would); since 0269
     // that reading is the run set both the person's Delete and the site's deletion of a closed copy read, which no login may run; since
-    // 0271 the site's deletion also reads the mark to say why a run it could not take was left behind.
+    // 0271 the site's deletion also reads the mark to say why a run it could not take was left behind; since 0295 the kept Delete reads it
+    // twice, as 0247 does: to take only marked runs with their debate, and to say that a marked run of a leaving debate is leaving.
     expect((await database.pool.query<{ fn: string }>(`SELECT p.oid::regprocedure::text AS fn FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid=p.pronamespace
       WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND p.prosrc ~ 'identity\\.dig_run\\M' ORDER BY 1`)).rows.map(({ fn }) => fn))
-      .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)",
-        "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
+      .toEqual(["core.create_encrypted_run(jsonb,uuid,uuid,jsonb)", "debate_deletion.find_members(uuid,uuid)", "debate_deletion.is_leaving(uuid)",
+        "erasure_dig_rule.private_erasure_dig_verdict(uuid[],uuid)", "erasure_digs.private_erasure_dig_runs(uuid[],uuid)", "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
         "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamp with time zone,uuid)",
         "identity.forget_erased_debate_page_memory(uuid)", "identity.run_is_dig(uuid)"]);
     // Neither Delete writes the mark: no write names it.
-    for (const signature of ["erasure_held_copy.copy_erasure_runs(uuid,uuid)", "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)",
-      "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"]) {
+    for (const signature of ["debate_deletion.find_members(uuid,uuid)", "erasure_held_copy.copy_erasure_runs(uuid,uuid)",
+      "erasure_held_copy.prepare_copy_erasure(uuid,uuid,uuid,uuid,uuid,text)", "erasure_held_copy.prepare_closed_copy_erasures(integer,timestamptz,uuid)"]) {
       const copyDelete = (await database.pool.query<{ src: string }>("SELECT prosrc AS src FROM pg_proc WHERE oid=$1::regprocedure", [signature])).rows[0]!.src;
       expect(copyDelete, signature).not.toMatch(/\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE)\s+identity\.dig_run\b/u);
     }

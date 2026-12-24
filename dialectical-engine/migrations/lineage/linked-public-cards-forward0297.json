@@ -1,0 +1,18 @@
+{
+  "version": "linked-public-cards-forward0297-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0296_publish_requests.sql",
+    "manifestSha256": "cfc80a1abb6c0756980c66a3297861313a94814e18d20f5fae690273d8ce2d69",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0297_linked_public_cards.sql",
+    "sha256": "72901992a7d77523ebbe06c4fe2f69d68cec06eb3cdb1b764dc3495ddfed3a17"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

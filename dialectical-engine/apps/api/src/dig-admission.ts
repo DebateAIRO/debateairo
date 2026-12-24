@@ -89,16 +89,17 @@ export function digSidesOf(own: EndGame, publicEndGame: EndGame | CorrectedEndGa
 }
 
 /** Which side a dig on an open point of the person's own published debate takes. NOT_ASKED: no such place, or the debate is not public. */
-export type OpenPointSide = "PUBLIC" | "ONLY_YOU" | "GONE" | "NOT_ASKED";
+export type OpenPointSide = "PUBLIC" | "ONLY_YOU" | "GONE" | "UNREAD" | "NOT_ASKED";
 /**
  * That side for one place, as `digSidesOf` tells it, worked out at the ask and at the brief from the store and the page as anyone reads it. GONE:
- * the answer in force has no such point, or its side cannot be told now.
+ * the answer in force has no such point. UNREAD: it has, and its side cannot be told now.
  */
 export function openPointSideOf(own: EndGame | null, version: string, publicPage: PublicDebate | "UNREAD", place: EndGamePlace, holdsPrivateDig: boolean | "UNREAD"): OpenPointSide {
   const point = own === null ? null : openPointAt(own, version, place);
-  if (point === null || holdsPrivateDig === "UNREAD") return "GONE";
+  if (point === null) return "GONE";
+  if (holdsPrivateDig === "UNREAD") return "UNREAD";
   if (holdsPrivateDig) return "ONLY_YOU";
-  if (publicPage === "UNREAD") return "GONE";
+  if (publicPage === "UNREAD") return "UNREAD";
   return openTextsOf(publicPage.end_game).has(point.text) ? "PUBLIC" : "ONLY_YOU";
 }
 

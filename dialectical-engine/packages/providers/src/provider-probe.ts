@@ -124,6 +124,8 @@ const PROBE_FAILURE = Object.freeze({
   /** Anything else (no known cause): the code every failure had before. */
   UNCLASSIFIED: "PROVIDER_PROBE_FAILED"
 });
+/** A check that was never sent: its gate was shut or out of reach, or the server kept it from a gate that had counted. */
+export const PROVIDER_PROBE_GATE_UNAVAILABLE = PROBE_FAILURE.GATE_UNAVAILABLE;
 /** The vendor answered with this HTTP status, not a 2xx: PROVIDER_PROBE_HTTP_ and the three digits. */
 function probeHttpFailure(status: number): string {
   return `PROVIDER_PROBE_HTTP_${status}`;

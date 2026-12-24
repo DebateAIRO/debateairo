@@ -14,19 +14,19 @@ export function allMapsHref(_level?: ReadingLevel | null): string {
 }
 
 /**
- * The list's one-line news after a private debate (DONE, PENDING) or a dig that kept a page of its own (DIG_DONE, DIG_PENDING) was
+ * The list's one-line news after a private debate (DONE, PENDING) or a dig that kept a page of its own (DIG_DONE) was
  * deleted from its page: deleted, or still being deleted.
  */
 export const ALL_MAPS_DELETED_PARAM = "deleted";
-export type DeletedNews = "DONE" | "PENDING" | "DIG_DONE" | "DIG_PENDING";
+export type DeletedNews = "DONE" | "PENDING" | "DIG_DONE";
 
 /** The sentence (a `v4` key) each news is said with. */
 export const DELETED_NEWS_KEY: Readonly<Record<DeletedNews, string>> = {
-  DONE: "v4.deletePrivate.deleted", PENDING: "v4.deletePrivate.pending", DIG_DONE: "v4.deleteDig.deleted", DIG_PENDING: "v4.deleteDig.pending"
+  DONE: "v4.deletePrivate.deleted", PENDING: "v4.deletePrivate.marked", DIG_DONE: "v4.deleteDig.deleted"
 };
 
 /** The `deleted` value each news is written as. */
-const DELETED_VALUE: Readonly<Record<DeletedNews, string>> = { DONE: "1", PENDING: "pending", DIG_DONE: "dig", DIG_PENDING: "dig-pending" };
+const DELETED_VALUE: Readonly<Record<DeletedNews, string>> = { DONE: "1", PENDING: "pending", DIG_DONE: "dig" };
 
 /** "My questions" with the sentence that the debate or dig the person just deleted is gone (or still going). It names neither. */
 export function allMapsDeletedHref(news: DeletedNews): string {

@@ -270,6 +270,34 @@ describe("who attacks", () => {
     await expect(run({ over: { attackersFor: () => { throw stop; }, endsCopy: (error) => error === stop } })).rejects.toBe(stop);
   });
 
+  it("none of them answered: the caller names one more, told which seats were lost and why; what it finds counts like any attack", async () => {
+    const told: unknown[] = [];
+    const lastAttacker: EndGameCall["lastAttacker"] = (writerRef, lost) => {
+      told.push([writerRef, lost.map(({ n, providerRef, error }) => [n, providerRef, error instanceof Error])]);
+      return { n: 3, seat: { provider: gatewayOf(() => ATTACK), providerRef: writerRef } };
+    };
+    expect(await run({ attack: "fails", attackers: 2, secondReading: true, over: { lastAttacker } })).toMatchObject({ attacked: 1, repaired: true });
+    expect(told).toEqual([["writer", [[1, "attacker 1", true], [2, "attacker 2", true]]]]);
+    expect(asked.map(({ request }) => [request.callSiteKey, request.providerRef]).slice(2)).toEqual([["ATTACK 1", "attacker 1"], ["ATTACK 2", "attacker 2"],
+      ["ATTACK 3", "writer"], ["REPAIR", "writer"], ["CHECK_AGAIN", "checker"]]);
+    // Nobody was named at all: it is asked too. Its own failure ends there.
+    expect(await run({ attackers: 0, over: { lastAttacker: () => ({ n: 1, seat: { provider: gatewayOf(() => () => { throw down(); }), providerRef: "writer" } }) } }))
+      .toMatchObject({ outcome: "WRITTEN", attacked: 0 });
+    expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK", "ATTACK 1"]);
+  });
+
+  it("one of them answered, even with nothing found: nobody more is asked; a caller that names nobody or throws costs no answer", async () => {
+    const never = () => { throw new Error("asked"); };
+    expect(await run({ attack: "finds, the first is down", attackers: 2, over: { lastAttacker: never } })).toMatchObject({ attacked: 1 });
+    expect(await run({ attackers: 1, attack: "none", over: { lastAttacker: never } })).toMatchObject({ attacked: 1 });
+    expect(logged.some(({ event }) => event === "END_GAME_ATTACKERS_FAILED")).toBe(false);
+    expect(await run({ attack: "fails", over: { lastAttacker: () => null } })).toMatchObject({ outcome: "WRITTEN", attacked: 0 });
+    expect(await run({ attack: "fails", over: { lastAttacker: never } })).toMatchObject({ outcome: "WRITTEN", attacked: 0 });
+    expect(logged.some(({ event }) => event === "END_GAME_ATTACKERS_FAILED")).toBe(true);
+    const stop = new Error("this copy ends");
+    await expect(run({ attack: "fails", over: { lastAttacker: () => { throw stop; }, endsCopy: (error) => error === stop } })).rejects.toBe(stop);
+  });
+
   it("the attackers that answered are counted, one that found nothing included, one that failed not", async () => {
     const fail = () => { throw down(); };
     expect(await run({ attackers: 2, replies: { "ATTACK 1": fail } })).toMatchObject({ attacked: 1, standing: [], repaired: false });
@@ -408,6 +436,22 @@ describe("when an AI cannot be had", () => {
     expect(asked.map(({ request }) => request.providerRef)).toEqual(["writer", "b1", "b2"]);
     await run({ checker: "down", over: { checkerBackups: many } });
     expect(asked.map(({ request }) => request.providerRef)).toEqual(["writer", "checker", "b1", "b2"]);
+  });
+
+  it("a one-company debate's list is asked to its end, whatever their company: the writer's own model checks when nobody before it could", async () => {
+    const down1 = () => { throw down(); };
+    const asks = (ref: string, ok: boolean): StoryBackupCandidate => ({ provider: gatewayOf(() => ok ? NO_GAPS : down1), providerRef: ref, maker: "one company" });
+    const listOf = (...candidates: readonly StoryBackupCandidate[]) => ({ candidates, sameCompany: true as const });
+    for (const list of [listOf(asks("writer", true)), listOf(asks("second", false), asks("third", false), asks("writer", true))]) {
+      expect(await run({ checker: "down", gaps: [gap], secondReading: true, over: { checkerBackups: list } }))
+        .toMatchObject({ checked: true, repaired: true, secondReading: "RAN", checkerLineage: { provider_ref: "writer" } });
+      const checks = asked.map(({ request }) => request).filter((request) => request.callSiteKey.startsWith("CHECK"));
+      // Each is asked once for the first reading; who answered it reads the repaired answer.
+      expect(checks.map((request) => request.providerRef)).toEqual(["checker", ...list.candidates.map((one) => one.providerRef), "writer"]);
+    }
+    // Several companies: the writer never, and at most two in the planned checker's place.
+    await run({ checker: "down", over: { checkerBackups: { candidates: [{ ...asks("writer", true), maker: "writer company" }], makers: [] } } });
+    expect(asked.map(({ request }) => request.callSiteKey)).toEqual(["WRITE", "CHECK"]);
   });
 
   it("no checker: the answer is written unchecked, and the attackers are still asked", async () => {

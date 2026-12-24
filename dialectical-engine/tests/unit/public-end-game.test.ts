@@ -24,7 +24,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PUBLIC_REF_AUTHOR_GONE, PUBLIC_END_GAME, publicPageAfterCorrection, seedPublicDebates, writtenReport } from "../../tools/v4-mock-api/public-seed.js";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
-import { SETTLED_ITEMS_FIXTURE, SETTLES_MEMBERS, settlingOutcomeFixture } from "../support/branchesFixture.js";
+import { SETTLED_ITEMS_FIXTURE, SETTLES_MEMBERS, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
 import { PUBLIC_SETTLED, endGameAnswer, publicEndGame, textsOfEndGame } from "../support/public-end-game-fixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { buildApi, type AskApplication } from "@debateai/api";
@@ -245,6 +245,57 @@ describe("the public notebook: only what the page itself holds", () => {
   });
 });
 
+describe("what is read of a page: the AI that judges a report, and staff's pieces (stage 1 repairs, Task 7)", () => {
+  const pointers = (value: unknown): string[] => textPiecesOf(value).map((piece) => piece.pointer);
+
+  it("the AI that judges a report reads the names, sites and links of the pages the answer builds on", async () => {
+    const pieces = textPiecesOf(merged(await firstCopy(), { pieces: ALL }));
+    const [page] = GAME.builds_on!;
+    expect(pieces.filter((piece) => piece.pointer.startsWith("/end_game/builds_on/"))).toEqual([
+      { pointer: "/end_game/builds_on/0/title", text: page!.title }, { pointer: "/end_game/builds_on/0/site", text: page!.site },
+      { pointer: "/end_game/builds_on/0/link", text: page!.link }]);
+    // The reason is read once already, as the opening of the answer's second plain text: its own key stays out.
+    expect(pieces.filter((piece) => piece.text.includes(GAME.reasons.why_this_version)).map((piece) => piece.pointer)).toEqual(["/answer/summary_segments/1/text"]);
+  });
+
+  it("staff's pieces of the stored copy, the update and the report are the same as before", async () => {
+    const page = merged(await firstCopy(), { pieces: ALL });
+    expect(pointers(storedPublicCopyOf(page))).toEqual([
+      "/question", "/answer/terminal", "/answer/summary_segments/0/text", "/answer/summary_segments/1/text", "/answer/badges/0",
+      "/answer/residual_objections/0", "/answer/reversal_point", "/answer/as_of", "/answer/nodes/0/claim", "/answer/nodes/0/way_of_knowing",
+      "/answer/nodes/0/base_score/source", "/answer/nodes/0/base_score/producer", "/answer/nodes/0/base_score/replay_handle",
+      "/answer/nodes/0/final_strength/source", "/answer/nodes/0/final_strength/producer", "/answer/nodes/0/final_strength/replay_handle",
+      "/answer/nodes/0/review/reasons/0", "/answer/nodes/0/relevant_as_of", "/answer/nodes/1/claim", "/answer/nodes/1/way_of_knowing",
+      "/answer/nodes/1/base_score/source", "/answer/nodes/1/base_score/producer", "/answer/nodes/1/base_score/replay_handle",
+      "/answer/nodes/1/final_strength/source", "/answer/nodes/1/final_strength/producer", "/answer/nodes/1/final_strength/replay_handle",
+      "/answer/nodes/1/review/reasons/0", "/answer/nodes/1/condition_marks/0", "/answer/nodes/1/relevant_as_of", "/answer/edges/0/strength/status",
+      "/answer/edges/0/strength/number/source", "/answer/edges/0/strength/number/producer", "/answer/edges/0/strength/number/replay_handle",
+      "/branches/source", "/branches/paths/0/title", "/branches/paths/0/question", "/branches/paths/0/author", "/branches/paths/0/viewpoints/0/title",
+      "/branches/paths/0/viewpoints/0/question",
+      // Repair 24: each path's short answer, and what changed in it.
+      "/branches/paths/0/outcome/text/line", "/branches/paths/0/outcome/text/summary", "/branches/paths/0/outcome/what_changed/0",
+      "/branches/paths/1/title", "/branches/paths/1/question", "/branches/paths/1/author",
+      "/branches/paths/1/viewpoints/0/title", "/branches/paths/1/viewpoints/0/question",
+      "/branches/paths/1/outcome/text/line", "/branches/paths/1/outcome/text/summary", "/branches/paths/1/outcome/what_changed/0", "/branches/main_trust"
+    ]);
+    expect(pointers(answerCopy())).toEqual(["/segments/0", "/segments/1"]);
+    expect(pointers(pathRow(1, "node:position").content)).toEqual(["/line", "/summary", "/what_changed/0"]);
+    expect(pointers(REPORT_COPY)).toEqual(["/answer/segments/0"]);
+    expect(pointers({ depends_on: "x", contract_version: "y" })).toEqual([]);
+  });
+
+  it("a path's line, its summary and what changed are staff's pieces; its trust and any plain outcome are not", async () => {
+    const outcome = outcomeFixture("READY", { settled: "The flour is strong.", what_changed: ["It was checked.", "The oven is cooler."] });
+    expect(textPiecesOf({ branches: { paths: [{ outcome }] } })).toEqual([
+      { pointer: "/branches/paths/0/outcome/text/line", text: outcome.text!.line }, { pointer: "/branches/paths/0/outcome/text/summary", text: outcome.text!.summary },
+      { pointer: "/branches/paths/0/outcome/what_changed/0", text: "It was checked." }, { pointer: "/branches/paths/0/outcome/what_changed/1", text: "The oven is cooler." }]);
+    // A path that failed has no text; an outcome that is a code, a list or nothing is no text either.
+    for (const none of [outcomeFixture("FAILED"), "HELPED", ["HELPED"], null]) expect(pointers({ outcome: none, digs: [{ outcome: none }] }), JSON.stringify(none)).toEqual([]);
+    // Each is a place the database takes.
+    for (const pointer of pointers(storedPublicCopyOf(merged(await firstCopy())))) expect(pointer).toMatch(/^(\/[A-Za-z0-9_]{1,64}){1,12}$/u);
+  });
+});
+
 describe("mergedPublicDebate: the end game of the version whose text the page shows", () => {
   it("is the first piece's under the first text, with each path's settled lines; none without it, and a piece that is not one is none", async () => {
     const snapshot = await firstCopy();
@@ -433,8 +484,8 @@ describe("a public copy leaves out what is the owner's own, and shows what each 
   });
 });
 
-// Texts from before the end game stay as they were: staff's page does not show each path's `outcome.text.line` and `.summary`, its
-// `outcome.what_changed[]`, `story_short.confidence`, or the short codes, and a visitor still reads them.
+// Texts from before the end game stay as they were: staff's page does not show `story_short.confidence` or the short codes, and a visitor
+// still reads them. Each path's `outcome.text.line` and `.summary` and its `outcome.what_changed[]` are staff's pieces since repair 24.
 describe("after any correction by staff a visitor reads no text of the end game that staff's page does not show", () => {
   const paragraphs = (text: string) => text.split("\n\n");
   /** The page's first copy with its short story, as a debate with paths has one. */
@@ -531,14 +582,38 @@ describe("after any correction by staff a visitor reads no text of the end game 
     servesNoHidden(fixed, "a corrected version");
   });
 
-  it("an answer no AI could check: the page and its report are served the mark with the whole form; a corrected one is not", async () => {
+  it("an answer no AI could check: the page and its report are served the mark with the whole form, a corrected form, or alone where no form may be served", async () => {
     const snapshot = await storied();
     const pieces = { ...ALL, first: pieceOf({ ...GAME, unchecked: true }) };
     const page = merged(snapshot, { pieces, reports: [reportRow(REPORT_COPY)] });
     for (const holder of [page, page.reports![0]!]) expect(holder.end_game).toEqual({ ...GAME, unchecked: true });
     const [text] = endGamePlainTexts(GAME);
     const corrected = merged(snapshot, { pieces, reports: [reportRow(REPORT_COPY)], corrections: [{ pointer: pointerTo(snapshot, text), text: "Two-day panettone" }] });
-    for (const holder of [corrected, corrected.reports![0]!]) expect(Object.keys(holder.end_game!)).toEqual(["harm", "corrected"]);
+    for (const holder of [corrected, corrected.reports![0]!]) {
+      expect(Object.keys(holder.end_game!).sort()).toEqual(["corrected", "harm", "unchecked"]);
+      expect(holder.end_game!.unchecked).toBe(true);
+    }
+    // Another text of the page corrected: no form is served, and the page still says it of the answer it shows.
+    const elsewhere = merged(snapshot, { pieces, corrections: [{ pointer: "/question", text: "How do I bake it?" }] });
+    expect(elsewhere).not.toHaveProperty("end_game");
+    for (const shown of [page, corrected, elsewhere]) expect(shown.answer_unchecked).toBe(true);
+    // A newer version on the page is its own: its mark, never the first one's.
+    const newer = merged(snapshot, { pieces: { ...pieces, [UPDATE_ID]: pieceOf(LATER) }, updates: [updateRow(1, answerCopy())] });
+    expect(newer.end_game).toEqual(LATER);
+    expect(newer).not.toHaveProperty("answer_unchecked");
+    expect(merged(snapshot, { pieces: ALL })).not.toHaveProperty("answer_unchecked");
+  });
+
+  it("an answer no AI could check goes public with no clear label, and its first copy says nothing new to the release before", async () => {
+    const marked = { ...GAME, unchecked: true as const };
+    for (const [stored, shown] of [["SUPPORTED", "CONTESTED"], ["CONTESTED", "CONTESTED"], ["UNSUPPORTED", "UNSUPPORTED"], ["SPLIT", "SPLIT"]] as const) {
+      const answer = { ...recipe(), verdict_state: stored, verdict_unavailable: null };
+      expect((await pageOf(answer, partsOf(marked))).answer.verdict, stored).toBe(shown);
+      expect((await pageOf(answer)).answer.verdict, stored).toBe(stored);
+    }
+    const stored = storedPublicCopyOf({ ...(await pageOf(recipe(), partsOf(marked))), answer_unchecked: true });
+    expect(stored).not.toHaveProperty("answer_unchecked");
+    expect(JSON.stringify(stored)).not.toContain("\"unchecked\"");
   });
 
   it("(7) a page never corrected is served as it was, also when staff took out a dig or a report from it", async () => {
@@ -625,7 +700,7 @@ describe("the advice line, where no end game is served", () => {
     const page = merged(await health(), { pieces: { advice: publicAdvicePieceOf(true) }, corrections, reports: [reportRow(REPORT_COPY)], hadEndGame: true });
     expect(page).not.toHaveProperty("end_game");
     expect(page).toMatchObject({ advice_line: true, reports: [{ advice_line: true }] });
-    expect(Object.keys(PublicDebateSchema.shape).slice(-2)).toEqual(["end_game", "advice_line"]);
+    expect(Object.keys(PublicDebateSchema.shape).slice(-3)).toEqual(["end_game", "advice_line", "answer_unchecked"]);
     const recipePage = merged(await firstCopy(), { pieces: { advice: publicAdvicePieceOf(false) }, corrections, reports: [reportRow(REPORT_COPY)], hadEndGame: true });
     expect(recipePage).not.toHaveProperty("advice_line");
     expect(recipePage.reports![0]).not.toHaveProperty("advice_line");
@@ -1014,6 +1089,109 @@ describe("the application writes the pieces beside the first copy right after ea
   });
 });
 
+describe("a press the site keeps and finishes by itself publishes the end game too, and never the plain text in its place", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** One request over its tries: what the row keeps of a passed copy stays, each try on a server that may have started again. */
+  function requestOf(answer: Answer, application: PostgresPublicationApplication) {
+    let passed: string | null = null;
+    const digest = application.publicCopyOf({ runId: RUN, answer, authenticated: AUTHENTICATED, source: SOURCE });
+    return async (on: PostgresPublicationApplication, check: never, publish: () => Promise<"PUBLISHED"> = async () => "PUBLISHED") => on.publishRequestedDebate({
+      runId: RUN, answerId: answer.answer_id, answerVersion: answer.answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest: (await digest)!.digest,
+      passedCopyKey: passed, keepPassed: async (key) => { passed = key; }, refusedBefore: null, contentCheck: check, endCheck: { ...(endCheck as object), markedVersion: () => null } as never,
+      lease: leaseOf(answer), store: { prepare: async () => ({ outcome: "PREPARED", grantTokenHash: "hash" }), publish }
+    });
+  }
+  const seenBy = (...answers: readonly unknown[]) => {
+    const seen: PublicDebate[] = [];
+    return { seen, check: { check: async ({ snapshot }: { snapshot: PublicDebate }) => { seen.push(snapshot); return answers[seen.length - 1] ?? { outcome: "ALLOW" }; } } as never };
+  };
+  const OUT_OF_TIME = { outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" };
+
+  it("a check that ran out of time, twice, is asked again about the whole text, and the pieces are written right after the publish", async () => {
+    const calls: PageCalls = { recorded: [] };
+    const cipher = keys();
+    const application = applicationOf(pageReader(calls), partsOf(HEALTH), cipher);
+    const answer = recipe({ text: HEALTH, inForce: HEALTH });
+    const attempt = requestOf(answer, application);
+    const { seen, check } = seenBy(OUT_OF_TIME, OUT_OF_TIME);
+    for (let at = 0; at < 2; at += 1) expect(await attempt(application, check)).toEqual({ kind: "WAITING_FOR_AIS" });
+    expect(await attempt(application, check, async () => { expect(calls.recorded).toEqual([]); return "PUBLISHED"; })).toEqual({ kind: "PUBLISHED" });
+    expect(seen.map((page) => page.end_game)).toEqual([HEALTH, HEALTH, HEALTH]);
+    expect(calls.recorded).toHaveLength(1);
+    const { publicationRef, ownerRef, first, advice } = calls.recorded[0]!;
+    expect(ownerRef).toBe(OWNER.ownerRef);
+    const own = await cipher.open(publicationRef, RUN);
+    try {
+      expect(PublicEndGamePieceSchema.parse(own.decrypt(first!))).toMatchObject({ end_game: HEALTH, settled: PUBLIC_SETTLED });
+      expect(own.decrypt(advice)).toEqual(publicAdvicePieceOf(true));
+    } finally { own.close(); }
+  });
+
+  it("what the direct road remembers of a check that ran out of time does not take its end game from it", async () => {
+    const calls: PageCalls = { recorded: [] };
+    const application = applicationOf(pageReader(calls));
+    const { seen, check } = seenBy(OUT_OF_TIME);
+    await application.publish({ runId: RUN, answer: recipe(), authenticated: AUTHENTICATED, grantToken: "grant-token-of-thirty-two-characters-or-more", source: SOURCE, contentCheck: check });
+    expect(await requestOf(recipe(), application)(application, check)).toEqual({ kind: "PUBLISHED" });
+    expect(seen.map((page) => page.end_game)).toEqual([GAME, GAME]);
+    expect(calls.recorded[0]!.first).not.toBeNull();
+  });
+
+  it("a debate its person deleted during either check is not told as removed by the site, nor as waiting for the AIs; one the site removed is", async () => {
+    const application = applicationOf(pageReader({ recorded: [] }));
+    const { check: gone } = seenBy({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED", debate_gone: true });
+    expect(await requestOf(recipe(), application)(application, gone)).toEqual({ kind: "LATER", ours: false });
+    const answer = recipe();
+    const digest = (await application.publicCopyOf({ runId: RUN, answer, authenticated: AUTHENTICATED, source: SOURCE }))!.digest;
+    // The end-of-debate check's gate says "removed" of both; what stands beside the answer tells them apart.
+    const ended = async (states: readonly ("SHOW" | "REMOVED")[]) => {
+      let at = 0;
+      return application.publishRequestedDebate({ runId: RUN, answerId: answer.answer_id, answerVersion: answer.answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest: digest,
+        passedCopyKey: null, keepPassed: async () => undefined, refusedBefore: null, contentCheck: allow, lease: leaseOf(answer),
+        endCheck: { stateOf: async () => states[Math.min(at++, states.length - 1)]!, decide: async () => "REMOVED", markedVersion: () => null },
+        store: { prepare: async () => { throw new Error("nothing may be prepared"); }, publish: async () => { throw new Error("nothing may be published"); } } });
+    };
+    expect(await ended(["SHOW"])).toEqual({ kind: "LATER", ours: false });
+    expect(await ended(["SHOW", "REMOVED"])).toEqual({ kind: "ENDED", reason: "REMOVED" });
+  });
+
+  it("a copy refused before is refused again with the same reasons, and neither check is asked; one the site removed meanwhile is told as removed", async () => {
+    const application = applicationOf(pageReader({ recorded: [] }));
+    const answer = recipe();
+    const digest = (await application.publicCopyOf({ runId: RUN, answer, authenticated: AUTHENTICATED, source: SOURCE }))!.digest;
+    const statement = { outcome: "UNSURE" as const, parts: ["QUESTION" as const], ground: "TERMS" as const, automated: true as const, visibility: "PRIVATE" as const };
+    // The statement hides a doubt beside a refusal; what is prepared after a refusal is told both, as at the first one.
+    const refused = [{ kind: "QUESTION" as const, refusedFor: ["PERSONAL" as const, "UNSURE" as const] }];
+    const again = async (state: "SHOW" | "REMOVED", publicCopyDigest = digest) => application.publishRequestedDebate({ runId: RUN, answerId: answer.answer_id,
+      answerVersion: answer.answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest, passedCopyKey: null, keepPassed: async () => undefined, refusedBefore: { statement, refused },
+      contentCheck: { check: async () => { throw new Error("no AI may be asked"); } }, lease: leaseOf(answer),
+      endCheck: { stateOf: async () => state, decide: async () => { throw new Error("no AI may be asked"); }, markedVersion: () => null },
+      store: { prepare: async () => { throw new Error("nothing may be prepared"); }, publish: async () => { throw new Error("nothing may be published"); } } });
+    expect(await again("SHOW")).toEqual({ kind: "ENDED", reason: "REFUSED", statement, refused });
+    expect(await again("REMOVED")).toEqual({ kind: "ENDED", reason: "REMOVED" });
+    expect(await again("SHOW", "0".repeat(64))).toEqual({ kind: "ENDED", reason: "ANSWER_CHANGED" });
+  });
+
+  it("a passed copy stands for its end game: one that cannot be read waits, another one ends the request, and neither is asked about or published", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const calls: PageCalls = { recorded: [] };
+    const application = applicationOf(pageReader(calls));
+    const attempt = requestOf(recipe(), application);
+    const { seen, check } = seenBy();
+    await expect(attempt(application, check, async () => { throw new Error("the server went down"); })).rejects.toThrow("the server went down");
+    expect(seen).toHaveLength(1);
+    const unread = applicationOf(pageReader(calls), { readEndGame: async () => { throw new Error("connection reset"); }, runHasEndGame: async () => true });
+    expect(await attempt(unread, check)).toEqual({ kind: "LATER", ours: true });
+    const another = applicationOf(pageReader(calls), partsOf({ ...GAME, asked_for: "A line no AI has read." }));
+    expect(await attempt(another, check)).toEqual({ kind: "ENDED", reason: "ANSWER_CHANGED" });
+    expect(calls.recorded).toEqual([]);
+    expect(await attempt(application, check)).toEqual({ kind: "PUBLISHED" });
+    expect(seen).toHaveLength(1);
+    expect(calls.recorded[0]!.first).not.toBeNull();
+  });
+});
+
 describe("the public read merges the pieces in, and serves the page without them when a row cannot be read or opened", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -1081,6 +1259,15 @@ describe("the public read merges the pieces in, and serves the page without them
     expect((await application.readPublicDebate(PUBLICATION))?.end_game).toEqual(GAME);
   });
 
+  it("which cards a row was made of is read after the rows: read before, a path that lands meanwhile would come without its cards", async () => {
+    const order: string[] = [];
+    const application = await readHarness(rows(ALL), () => ({
+      readUpdates: async () => { await new Promise((done) => setTimeout(done, 20)); order.push("rows"); return []; },
+      readCards: async () => { order.push("cards"); return { taken: new Map(), arriving: new Set<string>(), joined: new Map() }; } }));
+    expect(await application.readPublicDebate(PUBLICATION)).not.toBeNull();
+    expect(order).toEqual(["rows", "cards"]);
+  });
+
   it("rows that cannot be read, do not open, or are not pieces: the plain text, no throw, a code-only line; the debate's own mark keeps the advice line", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const other = keys();
@@ -1135,7 +1322,7 @@ describe("the public read merges the pieces in, and serves the page without them
   it("a dig on a page whose later copies do not read as a page, nothing changed by staff: it starts from the first copy's plain text; nothing for a debate that never had an end game; while they only fail for a moment, nothing", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const readOf = async (had: boolean, readUpdates: () => Promise<readonly PublicPageUpdateRead[]> = unfit) => (await readHarness(rows(HEALTHY), () => ({
-      readOverlay: async () => ({ changed: false, corrections: [] }), runHasEndGame: async () => had, readUpdates }), null, HEALTH)).readPublicPageForDig(PUBLICATION);
+      readOverlay: async () => ({ changed: false, corrections: [] }), runHasEndGame: async () => had, runKeepsEndGame: async () => had, readUpdates }), null, HEALTH)).readPublicPageForDig(PUBLICATION);
     expect(await readOf(true, notAnswered)).toBeNull();
     const read = await readOf(true);
     expect(read?.debate).toMatchObject({ public_ref: PUBLICATION, advice_line: true });
@@ -1145,6 +1332,26 @@ describe("the public read merges the pieces in, and serves the page without them
     expect(read?.endGameBase).toMatchObject({ end_game: { harm: true, corrected: { answer: linesOf(answer!), details: details.flatMap(linesOf) } }, notebook: { rests_on: [], written: null } });
     expect(JSON.stringify(read?.endGameBase)).not.toContain("asked_for");
     expect(await readOf(false)).toMatchObject({ debate: { public_ref: PUBLICATION }, endGameBase: null });
+  });
+
+  it("a dig's base asks whether the debate keeps an end game, never its receipt; where that cannot be read, or nobody can be asked, the flag decides as before", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const readUpdates: readonly (() => Promise<readonly PublicPageUpdateRead[]>)[] = [async () => [], unfit];
+    // On the ordinary way, and on the way out after the page's later copies did not read as a page.
+    for (const read of readUpdates) {
+      const readerOf = async (extra: Partial<PublicPageReader>) => readHarness(rows({ advice: publicAdvicePieceOf(true) }), () => ({
+        readOverlay: async () => ({ changed: false, corrections: [] }), runHasEndGame: async () => true, readUpdates: read, ...extra }), null, HEALTH);
+      const runKeepsEndGame = vi.fn(async () => false);
+      const ordinary = await readerOf({ runKeepsEndGame });
+      expect(await ordinary.readPublicPageForDig(PUBLICATION)).toMatchObject({ debate: { public_ref: PUBLICATION, advice_line: true }, endGameBase: null });
+      expect(runKeepsEndGame.mock.calls).toEqual([[RUN]]);
+      // Only a dig's read asks it.
+      expect(await ordinary.readPublicDebate(PUBLICATION)).toMatchObject({ advice_line: true });
+      expect(runKeepsEndGame).toHaveBeenCalledTimes(1);
+      for (const extra of [{ runKeepsEndGame: async () => true }, { runKeepsEndGame: async (): Promise<never> => { throw new Error("connection reset"); } }, {}]) {
+        expect((await (await readerOf(extra)).readPublicPageForDig(PUBLICATION))?.endGameBase).toMatchObject({ end_game: { harm: true, corrected: expect.any(Object) as unknown } });
+      }
+    }
   });
 
   it("a dig's own read of a page that cannot be read for the moment: nothing, never a throw; the same page is read a moment later", async () => {

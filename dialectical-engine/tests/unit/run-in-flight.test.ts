@@ -64,6 +64,7 @@ describe("Task 8 · the per-run in-flight count", () => {
 function ceilingPool(input: { readonly basis: unknown; readonly runAttempts: number; readonly siteAttempts?: number }) {
   return {
     query: vi.fn(async (sql: string) => {
+      if (sql.includes("debate_deletion.is_leaving")) return { rows: [{ leaving: false }] };
       if (sql.includes("SELECT envelope_basis")) return { rows: [{ envelope_basis: input.basis }] };
       if (sql.includes("SELECT count(*)::text") && sql.includes("NOT LIKE 'STORY:%'")) {
         return { rows: [{ count: String(input.runAttempts) }] };

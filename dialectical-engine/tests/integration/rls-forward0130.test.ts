@@ -163,11 +163,11 @@ describe("S1.2 migration 0130 on an empty database", () => {
     expect(await outcome(migrate(db.pool))).toEqual({ ok: true });
   }, 600_000);
 
-  it("S1.2-T3 (R1, R2, R4) the scope rule at head returns exactly the 118 measured members", async () => {
+  it("S1.2-T3 (R1, R2, R4) the scope rule at head returns exactly the 119 measured members", async () => {
     const rows = (await db.pool.query<{ relation: string; kind: string }>(RLS_SCOPE_RULE_SQL)).rows;
     const seen = rows.map(({ relation, kind }) => `${relation}\t${kind}`).sort();
     expect(seen).toEqual(RLS_IN_SCOPE.map(({ relation, kind }) => `${relation}\t${kind}`).sort());
-    expect([TABLES.length, VIEWS.length]).toEqual([115, 3]);
+    expect([TABLES.length, VIEWS.length]).toEqual([115, 4]);
   });
 
   it("S1.2-T4 (R4, D31, D34) each of the 115 tables has row security on, not forced, and exactly the two policies", async () => {
@@ -194,7 +194,7 @@ describe("S1.2 migration 0130 on an empty database", () => {
     }
   });
 
-  it("S1.2-T5 (R12, D33) the 3 views apply the invoker's security, and only the billing role reads core.run_waiting_v", async () => {
+  it("S1.2-T5 (R12, D33) the 4 views apply the invoker's security, and only the billing role reads core.run_waiting_v", async () => {
     const views = (await db.pool.query<{ relation: string; options: string[] | null }>(
       `SELECT relation,c.reloptions AS options FROM unnest($1::text[]) AS relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='v' ORDER BY relation COLLATE "C"`,
       [VIEWS])).rows;

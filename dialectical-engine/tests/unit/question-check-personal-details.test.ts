@@ -283,11 +283,14 @@ type CarryOn = Readonly<{ rootRunId: string; suggestion: string }>;
  * `mark`: the page's mark now.
  */
 function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: false; carryOn?: CarryOn; offers?: string; debateQuestion?: string; page?: Readonly<Record<string, unknown>>;
-  ownSuggestion?: string; readsOfPage?: number; mark?: () => Promise<PublicPageMark | null> }>) {
+  ownSuggestion?: string; readsOfPage?: number; mark?: () => Promise<PublicPageMark | null>; linkedCards?: true; submitFails?: true }>) {
   let pageReads = 0;
   const calls: unknown[][] = [];
   const submitted: unknown[][] = [];
   const stored: string[] = [];
+  const held: string[] = [];
+  /** What each accepted Start takes of the calls made before it. */
+  const named: (readonly string[])[] = [];
   const recordFreeNotice = vi.fn(async () => "RECORDED");
   // The judge stand-in: flags FLAGGED only when it is given the subject (an ask whose text will be public), as a real judge could only
   // name a subject it was given.
@@ -308,7 +311,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
   };
   const carryOn = input.carryOn;
   const application = {
-    submit: async (...args: unknown[]) => { submitted.push(args); return { run_ref: RUN_ID, status: "QUEUED" as const }; },
+    submit: async (...args: unknown[]) => { submitted.push(args); if (input.submitFails === true) throw new Error("SUBMIT_FAILED"); return { run_ref: RUN_ID, status: "QUEUED" as const }; },
     readRunAnswer: async (runId: string) => runId === OWN_PUBLIC_RUN && input.ownSuggestion !== undefined
       ? carryOnAnswer({ rootRunId: OWN_PUBLIC_RUN, suggestion: input.ownSuggestion })
       : carryOn === undefined || runId !== carryOn.rootRunId ? null : carryOnAnswer(carryOn),
@@ -322,7 +325,9 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
   });
   const api = buildApi({
     application, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" as const },
-    allowedOrigin: TEST_APP_ORIGIN, startStepKey: KEY, ...(input.billing === false ? {} : { askBilling: billing }), questionCheck,
+    allowedOrigin: TEST_APP_ORIGIN, startStepKey: KEY, ...(input.linkedCards === undefined ? {} : { linkedPublicCards: true }),
+    beforeStart: { started: async ({ tryRefs }: { tryRefs: readonly string[] }) => { named.push(tryRefs); }, making: () => async () => undefined },
+    ...(input.billing === false ? {} : { askBilling: billing }), questionCheck,
     ...(carryOn === undefined ? {} : { carryOn: carryOnMarks(carryOn) }),
     admissionView: async () => viewOf(input.view === "OFF" ? debateShapePolicyStartValues() : POLICY_ON),
     savedQuestions: { remove: async () => { stored.push("savedQuestionRemoved"); return "REMOVED"; } } as never,
@@ -330,10 +335,16 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
     publicTree: {
       readPageMark: input.mark ?? (async () => MARK),
       pool: {} as never,
+      ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
       tree: {
         readDigParent: async (ref: string) => ref === PUBLIC_REF ? { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: 1, writing: false } : null,
         readTreeOfRun: async (runId: string) => runId === OWN_PUBLIC_RUN ? { publication_ref: PUBLIC_REF, dig_update_id: null } : null,
-        readCardState: async () => "FREE" as const,
+        readCards: async () => ({ taken: new Map(), arriving: new Set(), joined: new Map() }),
+        holdCards: async ({ runId, positionRefs }: { runId: string; positionRefs: readonly string[] }) => {
+          stored.push(`hold ${positionRefs.join()}`); held.push(runId); return { outcome: "HELD" as const };
+        },
+        releaseCards: async (_owner: string, runId: string) => { stored.push(held.includes(runId) ? "release" : "release of another run"); return "RELEASED" as const; },
+        joinCards: async () => { stored.push("publicJoin"); return { outcome: "JOINED" as const, digLevel: 2 }; },
         join: async () => { stored.push("publicJoin"); return { outcome: "JOINED" as const, digLevel: 2 }; }
       } as never,
       contributions: { recordFreeNotice, recordPicks: async () => { stored.push("recordPicks"); return "RECORDED"; } } as never,
@@ -344,7 +355,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
     }
   } as never);
   const post = (payload: AskRequest) => api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload });
-  return { api, post, calls, submitted, stored, recordFreeNotice };
+  return { api, post, calls, submitted, stored, named, recordFreeNotice };
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -855,6 +866,13 @@ describe("the carry-on to the report: a dig the server starts by itself on the p
     expect(h.submitted).toHaveLength(1);
     await h.api.close();
   });
+
+  it("takes no call before Start: what the person's open dig box asked for on the same debate stays that box's", async () => {
+    const h = apiOver({ plan: "FREE", carryOn: { rootRunId: OWN_PUBLIC_RUN, suggestion: "Is the pier used in winter?" } });
+    expect((await h.api.carryOnTick()).digs).toBe(1);
+    expect(h.named).toEqual([[]]);
+    await h.api.close();
+  });
 });
 
 describe("the wording the judge offered goes to the page only where the page can put it back", () => {
@@ -981,6 +999,37 @@ describe("at the route: Start's decision on what was typed, as the dig keeps it"
     const changed = await dug("Storms close the harbour for weeks!");
     expect((changed.calls[0]?.[1] as { typed?: TypedTextsForCheck } | undefined)?.typed?.typed.map((one) => one.id)).toEqual(["pick:0"]);
     expect(changed.kept).toMatchObject({ picks: [{ author: "PERSON_EDITED" }], nothingTyped: false });
+  });
+
+  it("several linked cards, everything as the page shows it: the dig is never one with nothing typed, though the same dig on one of them is", async () => {
+    const OBJECTIONS = ["The counts are old.", "Storms close the harbour for weeks."];
+    const page = { ...PAGE, answer: { residual_objections: OBJECTIONS, nodes: [] } };
+    const dug = (cards: readonly number[]) => decided(pageAsk([], choice([]), {
+      dig_brief_ref: signDigBriefWords(KEY, { ...BINDING, place: "o:0" }, digBriefLinesOf(BRIEF), new Date(), digBriefSlotLinesOf(BRIEF, false)),
+      public_parent: { public_ref: PUBLIC_REF, places: cards.map((at) => `o:${String(at)}`), mode: "quick",
+        picks: cards.map((at) => openQuestionPickOf({ place: `o:${String(at)}`, text: OBJECTIONS[at]! })!) } }), page, { linkedCards: true });
+    const [one, both] = [await dug([0]), await dug([0, 1])];
+    expect([one.kept.nothingTyped, one.kept.picks.map((pick) => pick.author)]).toEqual([true, ["AI_SUGGESTION"]]);
+    expect([both.kept.nothingTyped, both.kept.picks.map((pick) => pick.author)]).toEqual([false, ["AI_SUGGESTION", "AI_SUGGESTION"]]);
+  });
+
+  it("the hold on a dig's cards is given back when its Start made no dig, and left to the join when it did", async () => {
+    const OBJECTION = "Storms close the harbour for weeks.";
+    const page = { ...PAGE, answer: { residual_objections: ["The counts are old.", OBJECTION], nodes: [] } };
+    const ask = pageAsk([], choice([]), { dig_brief_ref: signDigBriefWords(KEY, { ...BINDING, place: "o:1" }, digBriefLinesOf(BRIEF), new Date(), digBriefSlotLinesOf(BRIEF, false)),
+      public_parent: { public_ref: PUBLIC_REF, places: ["o:1"], mode: "quick", picks: [openQuestionPickOf({ place: "o:1", text: OBJECTION })!] } });
+    const cardsOf = async (submitFails: boolean, join?: "JOINED") => {
+      const h = apiOver({ plan: "PLUS", debateQuestion: Q, page, ...(submitFails ? { submitFails: true as const } : {}) });
+      if (join !== undefined) vi.mocked(joinPublicDigAtStart).mockResolvedValueOnce(join);
+      const answered = await h.post(ask);
+      await h.api.close();
+      return { status: answered.statusCode, notJoined: (answered.json() as { public_dig_not_joined?: true }).public_dig_not_joined === true,
+        cards: h.stored.filter((one) => /^(?:hold|release)/u.test(one)) };
+    };
+    expect(await cardsOf(false, "JOINED")).toEqual({ status: 202, notJoined: false, cards: ["hold added:o:1"] });
+    // The debate was made but could not join the page: it is the person's own, and the card is anybody's again.
+    expect(await cardsOf(false)).toEqual({ status: 202, notJoined: true, cards: ["hold added:o:1", "release"] });
+    expect(await cardsOf(true)).toEqual({ status: 500, notJoined: false, cards: ["hold added:o:1", "release"] });
   });
 
   it("a chip sent with a line break between every word, and a question made of those words: the pick is the person's, judged, and the dig typed", async () => {

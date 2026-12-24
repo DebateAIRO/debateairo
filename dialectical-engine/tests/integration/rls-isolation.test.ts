@@ -62,6 +62,7 @@ const NO_READ_UPDATE: Readonly<Record<string, string>> = Object.freeze({
 const VIEW_KEY: Readonly<Record<string, string>> = Object.freeze({
   "billing.person_windows_v": "owner_ref",
   "billing.subscription_latest_v": "subscription_id",
+  "core.run_in_line_v": "run_id",
   "core.run_waiting_v": "run_id"
 });
 
@@ -333,7 +334,7 @@ describe("row-level security S01 C6: isolation of every in-scope relation on the
     expect(failures).toEqual([]);
   });
 
-  it("S6.2-R12 each of the 3 views returns A's rows only with A's context and no row with no or a forged context", async () => {
+  it("S6.2-R12 each of the 4 views returns A's rows only with A's context and no row with no or a forged context", async () => {
     const failures: string[] = [];
     const views = shapes.filter(({ kind }) => kind === "v");
     expect(views.map(({ relation }) => relation)).toEqual(Object.keys(VIEW_KEY));

@@ -25,6 +25,7 @@ type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeRespon
 
 const server = vi.hoisted(() => ({
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
+  free: false,
   checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
@@ -45,6 +46,8 @@ vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: (...args: unknown[]) => server.createDebate(...args),
   contractClient: {
@@ -52,8 +55,9 @@ vi.mock("@/lib/api", () => ({
     readDigLinks: async () => ({ parent: null, children: [] }),
     readReadingLevel: async () => ({ reading_level: "plain" }),
     saveReadingLevel: async () => ({ reading_level: "plain" }),
-    getAskRoom: async () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS",
-      start_step: { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [4, 6, 8, 10, 12, 14, 16] } }),
+    getAskRoom: async () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: server.free ? "FREE" : "PLUS",
+      start_step: server.free ? { lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [5, 8, 11] }
+        : { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [4, 6, 8, 10, 12, 14, 16] } }),
     clarifyAsk: async (input: { question_line: string }) => server.clarifyAnswer(input.question_line),
     startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((done, reject) => {
       abortable(signal, reject);
@@ -71,6 +75,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { ASK_CLARIFY_GO_ON_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
 import { pathPlanFromMenu, pathPlanFromPicks } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf } from "../../apps/ui/lib/v4/questionBox.js";
 import { keptOfSaved, savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
@@ -116,6 +121,7 @@ let host: HTMLDivElement | null = null;
 
 beforeEach(() => {
   server.clarifyAnswer = () => Promise.resolve(AI);
+  server.free = false;
   server.checks = [];
   server.lists = [];
   server.merges = [];
@@ -125,6 +131,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/debates");
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
@@ -159,7 +166,8 @@ const buttonNamed = (name: string, within: ParentNode = document): HTMLButtonEle
 const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!;
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const justLink = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
-const showButton = (): HTMLButtonElement | undefined => buttonNamed(SHOW, host!);
+/** The button under the questions; the bar's big button says the same while nobody has asked for the paths (`startButton`). */
+const showButton = (): HTMLButtonElement | undefined => host!.querySelector<HTMLButtonElement>(".a4ReadShowPathsBtn") ?? undefined;
 /** The paths Start would look into. */
 const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>("[data-pick-row]")].filter((row) => row.querySelector(".pk-num") !== null);
 
@@ -187,11 +195,11 @@ async function checked(): Promise<HTMLDivElement> {
 }
 
 describe("Next asks the check only; the paths wait for \"Show me the paths\"", () => {
-  it("after Next: the check is asked once and no list; the button sits at the bottom of the questions; Start waits with 'Paths coming…'", async () => {
+  it("after Next: the check is asked once and no list; the button sits at the bottom of the questions; the bar's big button asks for them too", async () => {
     const page = await mount();
     await click(nextButton());
     expect(server.checks).toHaveLength(1);
-    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain" });
+    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain", before_start_id: expect.any(String) });
     await emitCheck(CHECK, DONE);
     expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(0);
@@ -201,10 +209,30 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     expect(questions.contains(button!)).toBe(true);
     const lastBlock = [...questions.querySelectorAll('.a4AskBlock[role="group"]')].at(-1)!;
     expect(lastBlock.compareDocumentPosition(button!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(startButton().textContent).toBe("Paths coming…");
-    expect(startButton().disabled).toBe(true);
+    // Nothing is on its way, so nothing says so.
+    expect(host!.textContent).not.toContain("Paths coming…");
+    expect(startButton().textContent).toBe(SHOW);
+    expect(startButton().disabled).toBe(false);
     // No path is being written yet: the card "What we'll look into" shows nothing.
     expect(page.querySelector(".a4StartCard")).toBeNull();
+  });
+
+  it("with the box emptied, the big button still says Show me the paths but cannot be pressed, and nothing is asked", async () => {
+    await checked();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, false]);
+    const ownWords = buttonNamed("Use my words instead", host!);
+    if (ownWords !== undefined) await click(ownWords);
+    const box = host!.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, true]);
+    expect(showButton()!.disabled).toBe(true);
+    await click(startButton());
+    expect(server.lists).toHaveLength(0);
+    expect(server.createDebate).not.toHaveBeenCalled();
   });
 
   it("tick one answer, press the button: the lists are asked once with the box and the answers (the assumed outcome one too); the menu lands", async () => {
@@ -214,6 +242,7 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     expect(server.lists).toHaveLength(1);
     const input = server.lists[0]!.input;
     expect(StartListsRequestSchema.safeParse(input).success).toBe(true);
+    // The check names the question the lists are for, so the request carries no id of its own.
     expect(input).toEqual({ question_line: Q, check: "chk.sig", site_language: "en", reading_level: "plain",
       box_line: `${Q}\n\nWhich region? The north.`, said: { answers: [NORTH, ASSUMED_PLAN] } });
     expect(input.box_line).toContain("Which region? The north.");
@@ -227,6 +256,18 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     expect(rows()).toHaveLength(5);
     expect(startButton().disabled).toBe(false);
     expect(server.checks).toHaveLength(1);
+  });
+
+  it("the bar's big button does what the one under the questions does: it asks for the paths once, starts nothing, and only then says they are coming", async () => {
+    await checked();
+    await click(startButton());
+    expect(server.lists).toHaveLength(1);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(showButton()).toBeUndefined();
+    expect(startButton().textContent).toBe("Paths coming…");
+    expect(startButton().disabled).toBe(true);
+    await click(startButton());
+    expect(server.lists).toHaveLength(1);
   });
 
   it("an answer changed after the press: nothing is asked again, and the merge reads the answers the lists were asked for", async () => {
@@ -247,7 +288,7 @@ describe("Next asks the check only; the paths wait for \"Show me the paths\"", (
     await emitCheck({ event: "language_offer", data: { offer: OFFER } }, { event: "end", data: { reason: "LANGUAGE_CHOICE" } });
     await click(buttonNamed(NEW_DEBATE["newDebate.languageCheck.use"]!)!);
     expect(server.checks).toHaveLength(2);
-    expect(server.checks[1]!.input).toEqual({ question_line: REWRITE, site_language: "en", reading_level: "plain",
+    expect(server.checks[1]!.input).toEqual({ question_line: REWRITE, site_language: "en", reading_level: "plain", before_start_id: server.checks[0]!.input.before_start_id,
       question_language_choice: { check_ref: "offer.sig", choice: "USE_REWRITE", original_question_line: Q } });
     expect(server.lists).toHaveLength(0);
     expect(showButton()).toBeUndefined();
@@ -340,21 +381,23 @@ describe("the one-company notice after Next, the questions and \"Show me the pat
     expect(router.push).toHaveBeenCalledWith("/debates/11111111-1111-4111-8111-111111111111");
   });
 
-  it("\"Try again later\": the notice goes and the paths and the answers stay; nothing else is sent", async () => {
+  it("\"Wait for the others\" sends the same ask with the paths shown, to wait; no list is asked again", async () => {
     server.createDebate.mockRejectedValueOnce(HELD());
     await checked();
     await click(showButton()!);
     await emitLists(list(1), list(2), cut(2));
     await answerMerge();
-    const shown = rows().map((row) => row.textContent);
     await click(startButton());
     await sent();
     saysNotStartedYet();
-    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-later]")!);
+    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-wait]")!);
+    await sent();
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    const [first, second] = server.createDebate.mock.calls as unknown[][];
+    expect(second![7]).toEqual({ ...(first![7] as object | undefined), waitForOthers: true });
+    expect(second![8]).toEqual(first![8]);
     expect(notice()).toBeNull();
-    expect(rows().map((row) => row.textContent)).toEqual(shown);
-    expect(showButton()).toBeUndefined();
-    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(1);
   });
 
@@ -395,7 +438,8 @@ describe("a kept step 2 remembers whether the lists were asked", () => {
     expect(server.checks).toHaveLength(0);
     expect(server.lists).toHaveLength(0);
     expect(showButton()).toBeDefined();
-    expect(startButton().disabled).toBe(true);
+    expect(startButton().textContent).toBe(SHOW);
+    expect(startButton().disabled).toBe(false);
     await click(showButton()!);
     expect(server.checks).toHaveLength(0);
     expect(server.lists).toHaveLength(1);
@@ -442,7 +486,7 @@ describe("review of Task 7", () => {
     await click(host!.querySelector<HTMLButtonElement>(".a4AskBack")!);
     await click(nextButton());
     expect(server.checks).toHaveLength(1);
-    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain" });
+    expect(server.checks[0]!.input).toEqual({ question_line: Q, site_language: "en", reading_level: "plain", before_start_id: expect.any(String) });
   });
 
   it("'Just answer it' while the questions are still coming: nothing is asked until they come, then the lists go with their assumed answer", async () => {
@@ -452,8 +496,11 @@ describe("review of Task 7", () => {
     await click(nextButton());
     await emitCheck(CHECK, DONE);
     expect(showButton()).toBeUndefined();
+    expect([startButton().textContent, startButton().disabled]).toEqual([SHOW, true]);
     await click(justLink());
     expect(server.lists).toHaveLength(0);
+    // The press asked for the paths, so they are coming: the bar says so, and offers no second way to ask.
+    expect([startButton().textContent, startButton().disabled]).toEqual(["Paths coming…", true]);
     await act(async () => { reply.resolve(AI); });
     await settle();
     expect(server.lists).toHaveLength(1);
@@ -468,15 +515,37 @@ describe("review of Task 7", () => {
     await emitCheck(CHECK, DONE);
     await click(justLink());
     expect(server.lists).toHaveLength(0);
-    await act(async () => { reply.reject(new TypeError("Failed to fetch")); });
+    await act(async () => { reply.reject(new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED")); });
     await settle();
     expect(server.lists).toHaveLength(1);
     expect(server.lists[0]!.input).toMatchObject({ box_line: Q, said: { answers: [] } });
   });
 
+  // The press waits for the lists; the notice that a Free debate is public stood when it was made, so nothing asks for a second one.
+  it.each([["the questions are there", true], ["they are still coming at 15 seconds", false]])("Free, the public notice on the page: 'Just answer it' before any list goes in one press, with the notice's sign, when %s", async (_when, came) => {
+    vi.useFakeTimers();
+    server.free = true;
+    if (!came) server.clarifyAnswer = () => new Promise(() => undefined);
+    await checked();
+    expect(host!.querySelector(".a4AskPublicNotice")).not.toBeNull();
+    await click(justLink());
+    if (!came) {
+      expect(server.lists).toHaveLength(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(ASK_CLARIFY_GO_ON_MS); });
+      await settle();
+    }
+    expect(server.lists).toHaveLength(1);
+    await emitLists(list(1), list(2), cut(2));
+    await answerMerge();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![7]).toEqual({ freePublicNotice: true });
+  });
+
   it("a failed clarifying call (or one with no questions) still shows the button, and the lists go with no answers", async () => {
     for (const fails of [true, false]) {
-      server.clarifyAnswer = () => fails ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve({ source: "NONE" });
+      server.clarifyAnswer = () => fails ? Promise.reject(new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED")) : Promise.resolve({ source: "NONE" });
       server.checks = [];
       server.lists = [];
       await checked();

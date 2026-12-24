@@ -21,11 +21,11 @@ import {
 } from "@debateai/providers";
 import { debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy } from "@debateai/register";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
-import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
+import { chargesOfOneAnswer, createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
 import { startModelOfSeat } from "../../apps/api/src/start-step/seats.js";
 import {
-  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck,
+  newStartStepKey, signStartCheck, signStartList, signStartMenu, startDigTryRefOf, startMembersHash, startPickTextsHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck, startTryRefOfId,
   startQuestionHashOf, verifyStartCombine, verifyStartCombineOfOwnPaths, verifyStartMenu
 } from "../../apps/api/src/start-step/signing.js";
 import {
@@ -527,6 +527,10 @@ describe("the combine: one question for points put together", () => {
     if (answer.source !== "AI") throw new Error("no combined question");
     expect(() => { verifyStartCombine(h.key, { ownerScope: SCOPE, context: { kind: "DIG", parentRunId: PARENT_RUN }, membersHash: startMembersHash(picks),
       title: answer.title, question: answer.question, ref: answer.combine_ref }); }).not.toThrow();
+    // The same picks under other numbers, since a pick before them came or went.
+    const moved = picks.map((pick) => ({ ...pick, pick_no: pick.pick_no + 4 }));
+    expect(() => { verifyStartCombine(h.key, { ownerScope: SCOPE, context: { kind: "DIG", parentRunId: PARENT_RUN }, membersHash: startMembersHash(moved),
+      pickTextsHash: startPickTextsHash(moved), title: answer.title, question: answer.question, ref: answer.combine_ref }); }).not.toThrow();
   });
 
   describe("a dig on somebody else's public debate", () => {
@@ -564,6 +568,11 @@ describe("the combine: one question for points put together", () => {
       // The same press again: the same answer, no call and no charge.
       expect(await after(h.step.combine(inputOf(h, gates), live()), 0)).toEqual(answer);
       expect(h.count(START_CALL_SITES.combine)).toBe(1);
+      // A page that names its dig box: that box's own try, so another box's dig on the same debate never takes this call.
+      const box = "77777777-7777-4777-8777-777777777777";
+      await after(h.step.combine(inputOf(h, gates, { context: { ...PUBLIC_CONTEXT, before_start_id: box }, members: [PICKS[0]!, { ...PICKS[1]!, question: "Would the fares change it?" }] }), live()));
+      expect(h.entries).toHaveLength(2);
+      expect(h.entries[1]).toMatchObject({ kind: "COMBINE", ownerRef: OWNER, tryRef: startTryRefOfId(h.key, { ownerScope: SCOPE, id: box }) });
     });
 
     it.each([["stopped", { state: "halted" }], ["with its window shut", { windowOpen: false }], ["that has counted a call that never arrived", { count: 1 }],
@@ -604,9 +613,10 @@ describe("the combine: one question for points put together", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(await Promise.race([later, Promise.resolve("STILL WAITS")])).toEqual({ source: "NONE", reason: "TRANSPORT" });
       expect(h.requests).toHaveLength(1);
-      // Its answer comes after all, and is charged; the next press is sent again.
+      // Its answer comes after all, and does not count on the person who was told "no AI"; the next press is sent again.
       await vi.advanceTimersByTimeAsync(10 * START_STEP_TIMING.combineDeadlineMs);
-      expect(h.entries).toHaveLength(1);
+      expect(h.entries).toEqual([]);
+      expect(h.reports.filter((line) => line.event === "api.start_step.late_call_not_counted")).toHaveLength(1);
       const next = other("Would the storms change it?");
       await vi.advanceTimersByTimeAsync(1_000);
       expect(h.requests).toHaveLength(2);
@@ -634,12 +644,50 @@ describe("the combine: one question for points put together", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     await after(slow.step.combine(slow.combineInput(), live()));
     expect(slow.count(START_CALL_SITES.combine)).toBe(2);
-    expect(slow.entries.map((entry) => entry.kind)).toEqual(["COMBINE", "COMBINE"]);
+    // Both answers came after the person was told that no AI wrote the words: neither counts on them, and each says so once.
+    expect(slow.entries).toEqual([]);
+    expect(slow.reports.filter((line) => line.event === "api.start_step.late_call_not_counted"))
+      .toEqual([1, 2].map(() => ({ event: "api.start_step.late_call_not_counted", kind: "COMBINE" })));
     const unreadable = harness({ replies: { COMBINE: () => "not a reply" } });
     expect(await after(unreadable.step.combine(unreadable.combineInput(), live()))).toEqual({ source: "NONE", reason: "UNREADABLE" });
+    // It was answered in time, so it counts as before.
+    expect(unreadable.entries.map((entry) => entry.kind)).toEqual(["COMBINE"]);
     const none = harness({ haiku: false });
     expect(await after(none.step.combine(none.combineInput(), live()))).toEqual({ source: "NONE", reason: "TRANSPORT" });
     expect(none.requests).toEqual([]);
+  });
+
+  it("a combine answered just inside combineDeadlineMs counts once, before its answer is given; for a dig as for a new question", async () => {
+    const dig = { context: { kind: "DIG" as const, parent_run_id: PARENT_RUN }, digParent: { questionLine: PARENT, language: EN },
+      members: [1, 2].map((at) => ({ ...MEMBERS[at - 1]!, viewpoint_id: null, pick_no: at })) };
+    for (const context of ["MENU", "DIG"] as const) {
+      const h = harness({ times: { COMBINE: START_STEP_TIMING.combineDeadlineMs - 1 } });
+      const input = context === "MENU" ? h.combineInput() : h.combineInput(dig);
+      const answer = watch(h.step.combine(input, live()).then((given) => ({ given, counted: h.entries.length })));
+      await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs - 1);
+      expect(answer.value, context).toMatchObject({ given: { source: "AI" }, counted: 1 });
+      expect(h.entries, context).toMatchObject([{ kind: "COMBINE", ownerRef: OWNER }]);
+      await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs);
+      expect(h.entries, context).toHaveLength(1);
+      const late = harness({ times: { COMBINE: START_STEP_TIMING.combineDeadlineMs + 1 } });
+      expect(await after(late.step.combine(context === "MENU" ? late.combineInput() : late.combineInput(dig), live())), context)
+        .toEqual({ source: "NONE", reason: "DEADLINE" });
+      await vi.advanceTimersByTimeAsync(START_STEP_TIMING.combineDeadlineMs);
+      expect(late.entries, context).toEqual([]);
+    }
+  });
+
+  it("of one answer's calls, those answered before the time ran out count and a later one does not; when it did not run out, a later one counts too", async () => {
+    for (const ranOut of [true, false]) {
+      const [written, late] = [[] as string[], [] as string[]];
+      const charges = chargesOfOneAnswer(() => { late.push("late"); });
+      await charges.take(async () => { written.push("in time"); });
+      expect(written).toEqual([]);
+      await charges.given(ranOut);
+      expect(written).toEqual(["in time"]);
+      await charges.take(async () => { written.push("after"); });
+      expect([written, late]).toEqual(ranOut ? [["in time"], ["late"]] : [["in time", "after"], []]);
+    }
   });
 
   it("the check is verified with the read line and the version not compared: a site update keeps it; another plan is STALE", async () => {
@@ -713,5 +761,10 @@ describe("step 2's charges name the try they were for (Task 57c)", () => {
     await after(h.step.combine(h.combineInput({ context: { kind: "DIG", parent_run_id: PARENT_RUN }, members: picks,
       digParent: { questionLine: PARENT, language: EN } }), live()));
     expect(h.entries.at(-1)).toMatchObject({ kind: "COMBINE", tryRef: startDigTryRefOf(h.key, { ownerScope: SCOPE, parentRunId: PARENT_RUN }) });
+    // A page that names its dig box: that box's own try, so another box's dig never takes this call.
+    const box = "77777777-7777-4777-8777-777777777777";
+    await after(h.step.combine(h.combineInput({ context: { kind: "DIG", parent_run_id: PARENT_RUN, before_start_id: box }, members: [picks[0]!, { ...picks[1]!, question: "Would the price of a crossing change it?" }],
+      digParent: { questionLine: PARENT, language: EN } }), live()));
+    expect(h.entries.at(-1)).toMatchObject({ kind: "COMBINE", tryRef: startTryRefOfId(h.key, { ownerScope: SCOPE, id: box }) });
   });
 });

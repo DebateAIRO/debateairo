@@ -10,22 +10,22 @@ import {
   START_CALL_SITES, START_STEP_TIMING, mapCombineStart, mapFitOwnPath, mapMergeStartLists, mapPlanStartAngles, mapRunStartLists, startCodeMenu, type MapCaller,
   type MapAngle, type MapCallOutcome, type MapCallRequest, type MapSeat, type StartClock, type StartPlanned, type StartStepTiming
 } from "@debateai/map";
-import type { PreviewProviderTestConfig } from "@debateai/providers";
+import type { PersonGateGoes, PreviewProviderTestConfig } from "@debateai/providers";
 import { debateShapePlanKeyOf, debateShapeStartStepOf, policyWritesEndGame, type DebateShapePlanKey, type DebateShapePolicy } from "@debateai/register";
 import { decideRoomSettingsAndPlan, type AskBilling } from "../ask-billing.js";
+import { billOncePassed, type CheckBill, type CheckCharges } from "../check-charge.js";
 import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "../question-check/ask-gate.js";
 import { questionCheckFirstPart } from "../question-check/verdict.js";
 import type { QuestionCheckOutcome } from "../question-check/contract.js";
 import {
   QuestionLanguageChoiceNeeded, ownerScopeOf, type QuestionLanguageAsk, type QuestionLanguageLock, type QuestionLanguagePort
 } from "../question-language/decider.js";
-import type { StartCharges } from "./charge.js";
+import { chargesOfOneAnswer, type AnswerCharges, type StartCharges } from "./charge.js";
 import type { StartPassGates } from "./gates.js";
-import type { PersonGateGoes } from "./person-gates.js";
 import { createStartBusyBook, startModelOfSeat, startSeatsFor, type StartBusyBook } from "./seats.js";
 import {
   newStartTryRef, signStartCheck, signStartCombine, signStartList, signStartMenu, startBoxHashOf, startBoxHashOfRef, startCanonicalJson,
-  startCheckJudgedAsPublicText, startDigTryRefOf, startMembersHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck, verifyStartCheck,
+  startCheckJudgedAsPublicText, startDigTryRefOf, startMembersHash, startPickTextsHash, startPublicDigContextOf, startRefVersionOf, startTryRefOfCheck, verifyStartCheck, startTryRefOfId,
   verifyStartListsCheck, verifyStartMergeRequest, type StartCombineContext, type StartStepKey
 } from "./signing.js";
 import { preStartKindOfCallSite, type StartCallEnd, type StartTransport } from "./transport.js";
@@ -337,6 +337,8 @@ type Kept<T> = { settledAt: number | null; readonly answer: Promise<T> };
 export function createStartStep(deps: Readonly<{
   route: "PREVIEW" | "NONE"; key: StartStepKey; settingsFor(version: number): Promise<StartStepSettings>;
   questionCheck: AskQuestionCheck | undefined; transport: StartTransport | null; charges: StartCharges; busy?: StartBusyBook;
+  /** Counts the two checks on the person's quota (../check-charge.ts). Absent: they are the site's own cost. */
+  checkCharges?: CheckCharges;
   clock?: StartClock & Readonly<{ date(): Date }>; timing?: Partial<StartStepTiming>; report(line: Readonly<Record<string, string | number>>): void;
   newMenuId?: () => string;
 }>): StartStepPort {
@@ -369,15 +371,16 @@ export function createStartStep(deps: Readonly<{
    * Each call charged to this person (the first asker of a kept answer), through its kind's seam; a call's end is one code line. Task 57c:
    * each charge names the try it was made for (signing.ts), so Start gives it to its debate and a failed debate gives it back (0165).
    */
-  const callerOf = (transport: StartTransport, config: PreviewProviderTestConfig, who: StartStepContext, tryRef: string | null, calls?: Calls, through?: Through): MapCaller => {
+  const callerOf = (transport: StartTransport, config: PreviewProviderTestConfig, who: StartStepContext, tryRef: string | null, calls?: Calls, through?: Through,
+    answer?: AnswerCharges): MapCaller => {
     const { ownerRef, funding } = who;
     const callerWith = (onPaid: () => void, goes?: PersonGateGoes): MapCaller => transport.callerFor({ config, busy, onCallEnd: callEnded,
       ...(through === undefined ? {} : { once: true }), ...(goes === undefined ? {} : { goes }),
       seamFor: (kind, target) => {
-        const seam = deps.charges.seamFor({ ownerRef, funding, kind, target, ...(tryRef === null ? {} : { tryRef }) });
-        return calls === undefined ? seam : Object.freeze({ ...seam, recordCall: (observed: Parameters<typeof seam.recordCall>[0]) => {
+        const seam = deps.charges.seamFor({ ownerRef, funding, kind, target, tryRef });
+        return calls === undefined && answer === undefined ? seam : Object.freeze({ ...seam, recordCall: (observed: Parameters<typeof seam.recordCall>[0]) => {
           onPaid();
-          return seam.recordCall(observed);
+          return answer === undefined ? seam.recordCall(observed) : answer.take(async () => { await seam.recordCall(observed); });
         } });
       } });
     if (calls === undefined) return callerWith(() => undefined);
@@ -524,19 +527,25 @@ export function createStartStep(deps: Readonly<{
     timed("LATE_MERGED", startedAt);
     return signed(late.data, made.source);
   };
-  /** One combined question, raced with `combineDeadlineMs`; signed as the contract reads it, so the page's echo at Start verifies. */
+  /**
+   * One combined question, raced with `combineDeadlineMs`; signed as the contract reads it, so the page's echo at Start verifies. A call its
+   * vendor answers after that time, when the person was told that no AI wrote the words, does not count on them (chargesOfOneAnswer).
+   */
   const combineOnce = async (input: StartCombineInput, main: Readonly<{ questionLine: string; language: NamedLanguage }>, context: StartCombineContext,
-    membersHash: string, caller: MapCaller, seat: MapSeat | null): Promise<StartCombineResponse> => {
+    membersHash: string, callerKeeping: (charges: AnswerCharges) => MapCaller, seat: MapSeat | null): Promise<StartCombineResponse> => {
     if (seat === null) return noneOf("TRANSPORT");
+    const charges = chargesOfOneAnswer(() => { tell({ event: "api.start_step.late_call_not_counted", kind: "COMBINE" }); });
+    let timeRanOut = false;
     const written = await within(timing.combineDeadlineMs, mapCombineStart({ mainQuestion: main.questionLine, languageName: main.language.name,
       languageTag: main.language.code, readingLevel: input.reading_level,
-      members: input.members.map((member) => ({ title: member.title, question: member.question })), seat, caller }));
+      members: input.members.map((member) => ({ title: member.title, question: member.question })), seat, caller: callerKeeping(charges) }))
+      .then((came) => { timeRanOut = came === "DEADLINE"; return came; }).finally(() => charges.given(timeRanOut));
     if (written === "DEADLINE") return noneOf("DEADLINE");
     const words = written === null ? null : COMBINED_WORDS.safeParse(written);
     if (words === null || !words.success) return noneOf("UNREADABLE");
     const { title, question } = words.data;
     return deepFrozen({ source: "AI" as const, title, question,
-      combine_ref: signStartCombine(deps.key, { ownerScope: input.ownerScope, context, membersHash, title, question,
+      combine_ref: signStartCombine(deps.key, { ownerScope: input.ownerScope, context, membersHash, title, question, pickTextsHash: startPickTextsHash(input.members),
         ...(context.kind === "MENU" ? { questionLine: main.questionLine } : {}) }) });
   };
 
@@ -550,10 +559,10 @@ export function createStartStep(deps: Readonly<{
     if (input.publicDig === undefined) return noneOf("NOT_ASKED");
     const calls: Calls = new Map();
     let over = false;
-    const caller = callerOf(transport, config, input, tryRef, calls, { gates: input.publicDig.gates, queue: true, keepsOthersMs: timing.combineDeadlineMs,
-      saysWhenItLeft: true, wanted: () => !over });
+    const { gates } = input.publicDig;
     try {
-      const answer = await combineOnce(input, main, context, membersHash, caller, haikuOf(transport));
+      const answer = await combineOnce(input, main, context, membersHash, (charges) => callerOf(transport, config, input, tryRef, calls,
+        { gates, queue: true, keepsOthersMs: timing.combineDeadlineMs, saysWhenItLeft: true, wanted: () => !over }, charges), haikuOf(transport));
       return answer.source === "NONE" && answer.reason === "UNREADABLE" && anyCall(calls, "HELD", "UNREACHED") ? noneOf("TRANSPORT") : answer;
     } catch {
       return noneOf("TRANSPORT");
@@ -759,13 +768,14 @@ export function createStartStep(deps: Readonly<{
   };
 
   /** The language step: a lock, the offer to answer (an `end LANGUAGE_CHOICE`), or a refused choice. It never throws. */
-  const decide = async (language: QuestionLanguagePort, input: StartCheckInput): Promise<Decided> => {
+  const decide = async (language: QuestionLanguagePort, input: StartCheckInput, bill: CheckBill | undefined): Promise<Decided> => {
     const ask: QuestionLanguageAsk = { question_line: input.question_line,
       ...(input.site_language === undefined ? {} : { site_language: input.site_language }),
       ...(input.question_language_choice === undefined ? {} : { question_language_choice: input.question_language_choice }) };
     try {
       // The route lets only signed-in people with recorded consent this far (Task 30), so the fast check is allowed.
-      return Object.freeze({ kind: "LOCK", lock: await language.decide({ ask, ownerScope: input.ownerScope, fastCheckAllowed: true }) });
+      return Object.freeze({ kind: "LOCK", lock: await language.decide({ ask, ownerScope: input.ownerScope, fastCheckAllowed: true,
+        ...(bill === undefined ? {} : { bill }) }) });
     } catch (error) {
       return error instanceof QuestionLanguageChoiceNeeded ? Object.freeze({ kind: "OFFER", offer: error.offer }) : Object.freeze({ kind: "REFUSED" });
     }
@@ -773,10 +783,12 @@ export function createStartStep(deps: Readonly<{
   /**
    * The question check; one that throws cannot answer (null), as one that answers UNAVAILABLE. `textGoesPublic`: the question will be
    * public, so the same one call is also given the subjects judged only for public text; every other line is judged exactly as before.
+   * `bill`: the quota of the person who asked, on which its calls count once the line has passed.
    */
-  const check = async (questionCheck: AskQuestionCheck, line: string, textGoesPublic: boolean): Promise<QuestionCheckOutcome | null> => {
+  const check = async (questionCheck: AskQuestionCheck, line: string, textGoesPublic: boolean, bill: CheckBill | undefined): Promise<QuestionCheckOutcome | null> => {
     try {
-      return textGoesPublic ? await questionCheck.check(line, { textGoesPublic: true }) : await questionCheck.check(line);
+      const ask = { ...(textGoesPublic ? { textGoesPublic: true } : {}), ...(bill === undefined ? {} : { bill }) };
+      return Object.keys(ask).length === 0 ? await questionCheck.check(line) : await questionCheck.check(line, ask);
     } catch {
       return null;
     }
@@ -826,7 +838,7 @@ export function createStartStep(deps: Readonly<{
 
   /**
    * Step 4: the person's words as they typed them (an accepted rewrite's original), so an offer and its re-post share one check and one
-   * try; made afresh, with a new random try, past the ten minutes.
+   * try; made afresh past the ten minutes, with the try of the question the page named, or a new random one for a page that named none.
    */
   const preparedFor = (input: StartCheckInput, at: number): Readonly<{ words: string; entry: Prepared }> => {
     const words = input.question_language_choice?.original_question_line ?? input.question_line;
@@ -834,7 +846,8 @@ export function createStartStep(deps: Readonly<{
     let ready = prepared.get(preparedKey);
     if (ready === undefined || at - ready.at >= timing.serverCacheTtlMs) {
       prepared.delete(preparedKey);
-      ready = { at, tryRef: newStartTryRef(), checks: new Map(), decided: null };
+      const tryRef = input.before_start_id === undefined ? newStartTryRef() : startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: input.before_start_id });
+      ready = { at, tryRef, checks: new Map(), decided: null };
       prepared.set(preparedKey, ready);
       while (prepared.size > START_PREPARED.entries) prepared.delete(prepared.keys().next().value!);
     }
@@ -853,12 +866,14 @@ export function createStartStep(deps: Readonly<{
     // (the judgement's kind and the line, as two members, so no line can spell another's key), so a plan that changed never reuses
     // the other.
     const textGoesPublic = input.textGoesPublic;
+    // Both checks count on the person's quota, for the question's own try; a question that did not pass counts for neither.
+    const bill = deps.checkCharges?.billFor({ ownerRef: input.ownerRef, funding: input.funding, tryRef: entry.tryRef });
     const checkKeyOf = (line: string): string => keyOf([textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE", line]);
     const checkedOnce = (line: string): Promise<QuestionCheckOutcome | null> => {
       const key = checkKeyOf(line);
       const known = entry.checks.get(key);
       if (known !== undefined) return known;
-      const asked = check(run.questionCheck, line, textGoesPublic);
+      const asked = check(run.questionCheck, line, textGoesPublic, bill);
       entry.checks.set(key, asked);
       return asked;
     };
@@ -876,9 +891,10 @@ export function createStartStep(deps: Readonly<{
       const shown = questionCheckFirstPart(line) === line.trim() ? outcome : withoutAlternative(outcome);
       return [{ event: "refused", data: { status: 422, body: answerForOutcome(shown, input.country)!.body } }, { event: "end", data: { reason: "REFUSED" } }];
     };
-    void checkedOnce(words);
-    const decided = input.question_language_choice === undefined ? entry.decided ?? (entry.decided = decide(run.language, input))
-      : decide(run.language, input);
+    const passed = checkedOnce(words).then((outcome) => outcome?.outcome === "PASS");
+    const languageBill = bill === undefined ? undefined : billOncePassed(bill, passed);
+    const decided = input.question_language_choice === undefined ? entry.decided ?? (entry.decided = decide(run.language, input, languageBill))
+      : decide(run.language, input, languageBill);
 
     // Step 5: the check first.
     const refusedWords = await refusalOf(words);
@@ -947,7 +963,7 @@ export function createStartStep(deps: Readonly<{
     if (from === null && composed !== input.question_line.trim()) {
       const judged = input.textGoesPublic ? "PUBLIC_TEXT" : "PRIVATE";
       const outcome = await keptFor(composedChecks, keyOf([input.ownerScope, tryRef, judged, composed]),
-        () => check(run.questionCheck, composed, input.textGoesPublic), (answer) => answer === null || answer.outcome === "UNAVAILABLE");
+        () => check(run.questionCheck, composed, input.textGoesPublic, deps.checkCharges?.billFor({ ownerRef: input.ownerRef, funding: input.funding, tryRef })), (answer) => answer === null || answer.outcome === "UNAVAILABLE");
       if (outcome === null || outcome.outcome === "UNAVAILABLE") {
         for (const event of none("CHECK_UNAVAILABLE")) publish(reading, event);
         return;
@@ -1255,11 +1271,13 @@ export function createStartStep(deps: Readonly<{
       const kept = keptIn(combines, key);
       if (kept !== null) return kept;
       if (signal.aborted) return noneOf("NOT_ASKED");
-      // Task 57c: on the menu, the reading's try (its check carries it, Task 57d); over a dig's picks, the dig's of its parent.
+      // On the menu, the reading's try, which its check carries; over a dig's picks, its box's, else the dig's of its parent.
       const tryRef = asked.kind === "MENU" ? startTryRefOfCheck(deps.key, input.ownerScope, asked.check_ref)
+        : asked.before_start_id !== undefined ? startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: asked.before_start_id })
         : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: digRunId! });
       if (asked.kind === "PUBLIC_DIG") return keep(combines, key, combineThroughGate(input, main, context, membersHash, transport, ready.config, tryRef));
-      return keep(combines, key, combineOnce(input, main, context, membersHash, callerOf(transport, ready.config, input, tryRef), haikuOf(transport))
+      return keep(combines, key, combineOnce(input, main, context, membersHash,
+        (charges) => callerOf(transport, ready.config, input, tryRef, undefined, undefined, charges), haikuOf(transport))
         .catch(() => noneOf("TRANSPORT")));
     },
 

@@ -63,7 +63,7 @@ const WAITING_BYTES_LIMIT = 64 * 1_024;
 /** One line in the journal for this long, with totals only. */
 const JOURNAL_EVERY_MS = 10 * 60_000;
 const HEARTBEAT_FRAME = ": keep-alive\n\n";
-const EVENT_OF: Readonly<Record<LivePartKind, LiveLineEvent>> = Object.freeze({ d: "DEBATE", p: "PAGE", l: "LIST" });
+const EVENT_OF: Readonly<Record<LivePartKind, LiveLineEvent>> = Object.freeze({ d: "DEBATE", p: "PAGE", c: "CARDS", l: "LIST" });
 
 /**
  * How long the readers of one debate spread their reads, from how many lines are on it here: about 20 reads a second, at most 30 s. A few
@@ -299,7 +299,7 @@ export class LiveLineEngine {
         debate: debate !== undefined,
         parts: Object.freeze({
           ...(debate === undefined ? {} : { d: livePart(this.#key, "d", debate.runId, debate.mark) }),
-          ...(page === undefined ? {} : { p: livePart(this.#key, "p", page.publicationRef, page.mark) }),
+          ...(page === undefined ? {} : { p: livePart(this.#key, "p", page.publicationRef, page.mark), c: livePart(this.#key, "c", page.publicationRef, page.cards) }),
           ...(list === undefined || watch.ownerRef === null ? {} : { l: livePart(this.#key, "l", watch.ownerRef, list) })
         })
       });
@@ -368,8 +368,10 @@ export class LiveLineEngine {
   #tell(line: Line, view: LiveView): void {
     // An own debate that becomes public or private says so by itself (DEBATE); its public page is then only taken up or let go.
     const ownPage = line.watch.publicationRef === undefined && (line.parts.p === undefined || view.parts.p === undefined);
-    const moved = LIVE_PART_KINDS.filter((kind) => line.parts[kind] !== view.parts[kind] && !(kind === "p" && ownPage));
-    let parts: LiveTelling = ownPage ? { ...line.parts, p: view.parts.p } : line.parts;
+    // The cards come and go with their page, which says that by itself: they are told only when they moved on a page that was there and still is.
+    const cardsBefore = line.parts.c !== undefined && view.parts.c !== undefined;
+    const moved = LIVE_PART_KINDS.filter((kind) => line.parts[kind] !== view.parts[kind] && !(kind === "p" && ownPage) && !(kind === "c" && !cardsBefore));
+    let parts: LiveTelling = { ...line.parts, ...(ownPage ? { p: view.parts.p } : {}), ...(cardsBefore ? {} : { c: view.parts.c }) };
     let text = "";
     for (const kind of moved) {
       parts = { ...parts, [kind]: view.parts[kind] };
@@ -383,7 +385,7 @@ export class LiveLineEngine {
   }
 
   #frame(kind: LivePartKind, parts: LiveTelling, page: LiveView["page"]): string {
-    const spread = kind === "p" && page !== null ? liveSpreadMs(this.#readersOf(page.publicationRef)) : 0;
+    const spread = (kind === "p" || kind === "c") && page !== null ? liveSpreadMs(this.#readersOf(page.publicationRef)) : 0;
     return `event: ${EVENT_OF[kind]}\nid: ${liveTokenOf(parts)}\ndata: ${JSON.stringify({ spread_ms: spread })}\n\n`;
   }
 

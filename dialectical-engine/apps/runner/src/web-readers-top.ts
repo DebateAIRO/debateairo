@@ -40,7 +40,7 @@ import {
   decodeModelJson, decodedRepairsOf, parsedWithRepairs, type ContentClassification, type FramedMaterialField,
   type ModelReplyFacts, type PreviewEffort, type PreviewThinkingStep, type PromptContract
 } from "@debateai/providers";
-import { cutReplyWholeEntries } from "./web-reader-all.js";
+import { cutReplyWholeEntries, everyCallEnded } from "./web-reader-all.js";
 
 /* ----------------------------------------------------------------- the verbatim checker (W2-4's), as a seam */
 
@@ -353,7 +353,7 @@ export async function runWebTopReaders(input: Readonly<{
       if (reply === null) return Object.freeze({ kind: "FAILED", failure: "UNREADABLE", backup: true });
       return Object.freeze({ kind: "READ", maker, reply });
     };
-    const answered = await Promise.all(seats.map(({ reader, seat }) => ask(reader, seat, false)));
+    const answered = await everyCallEnded(seats.map(({ reader, seat }) => ask(reader, seat, false)));
     // In reader order, each reader's first seat.
     const final = new Map<WebTopReader, Readonly<{ seat: WebTopReaderSeat; settled: Settled }>>();
     const keptMakers: string[] = [];
@@ -380,7 +380,7 @@ export async function runWebTopReaders(input: Readonly<{
     if (swaps.length > 0) {
       input.openReplayStep?.(swaps.map(({ reader, seat }) => Object.freeze({
         callSiteKey: webReadTopCallSiteKey(input.pathIndex, reader, true), providerRef: seat.providerRef })));
-      const swapped = await Promise.all(swaps.map(({ reader, seat }) => ask(reader, seat, true)));
+      const swapped = await everyCallEnded(swaps.map(({ reader, seat }) => ask(reader, seat, true)));
       swaps.forEach(({ reader, seat }, index) => {
         const other = TOP_READERS.find((entry) => entry !== reader)!;
         const otherNow = final.get(other);

@@ -496,16 +496,19 @@ export function V4StartCard(props: V4StartCardProps) {
             asked={start.asked}
             stopOwn={props.offerIfCrisis}
           />
+          {start.ownTwice === true ? <p className="sm a4StartOwnTwice" role="status">{t(catalog, "v4.read.ownPathsSame")}</p> : null}
           {/* Intent first (plan 2026-12-21, Task 8; spec §6 part 2): an answer changed after the list was written. The list stays
-              (and Start with it); the line offers to write the paths again, which counts again, so the quota line goes beside it. */}
+              (and Start with it); the line offers to write the paths again, which counts again, so the quota line goes beside it; what the
+              press takes away is said before it. */}
           {phase === "READY" && (start.writingAgain || start.answersChanged) ? (
             <div ref={again} className="stack g4 a4StartAgain">
               {start.writingAgain ? (
                 <p className="sm mut a4StartAgainWriting" role="status" tabIndex={-1}>{t(catalog, "v4.start.phase.READING")}</p>
               ) : (
                 <>
+                  <p id={`${titleId}-over`} className="sm mut a4StartAgainOver">{t(catalog, "v4.start.ticked.startsOver")}</p>
                   <p className="row g8 a4StartAgainLine">
-                    <button type="button" className="btn out sm a4StartAgainBtn" onClick={() => { start.writeAgain(); }}>
+                    <button type="button" className="btn out sm a4StartAgainBtn" aria-describedby={`${titleId}-over`} onClick={() => { start.writeAgain(); }}>
                       {t(catalog, "v4.read.pathsAgain")}
                     </button>
                     <span className="sm mut a4StartAgainQuota">{t(catalog, "v4.ask.readingUsesQuota")}</span>
@@ -517,6 +520,7 @@ export function V4StartCard(props: V4StartCardProps) {
                         ? t(catalog, props.quotaLine.key, props.quotaLine.values) : t(catalog, startNoneLineKey(start.againLine))}
                     </p>
                   )}
+                  {start.againNothing === true ? <p className="sm a4StartAgainNothing" role="status">{t(catalog, "v4.read.pathsAgainNone")}</p> : null}
                 </>
               )}
             </div>

@@ -38,6 +38,7 @@ export function noArrow(text: string): string {
  * sentences of their own, so a full stop, or only a space when the words already end one.
  */
 function sentenceGap(words: ReactNode): string {
+  if (words === null) return "";
   return typeof words === "string" && /[.!?…]\s*$/u.test(words) ? " " : ". ";
 }
 

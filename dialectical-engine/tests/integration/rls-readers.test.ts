@@ -28,9 +28,11 @@
  * X20, in place of the probe's estimate.ts member), and the owner's cost read-out (its dearest-runs read, on the runner's
  * login only) and the three reads of the API's start check that holds a switch to the payment sandbox while live charges
  * have open work (X11), and the typical-cost sample shown before a start (X20), the refund job's waiting check and the
- * owner's order-end command's job read (X11), covers them EXACT, each member once, and the rule
+ * owner's order-end command's job read (X11), and three pieces of statements about one person's own debates (what counts again when a debate
+ * they continued finishes, in their windows and in a withdrawal's credit used; which of two readers answers for one debate of theirs), covers
+ * them EXACT, each member once, and the rule
  * `probes/REQ-FIX-RLS-2/unkeyed-reads.py` (ported below, verbatim in its regular expressions) re-run on this head tree finds
- * no member that is not one of the 76 (matched by file and SQL text). The public list's read left the list when it moved
+ * no member that is not one of the 79 (matched by file and SQL text). The public list's read left the list when it moved
  * behind the database function serve.read_public_listing, which the rule does not count as an unkeyed read.
  */
 import { randomBytes, randomUUID } from "node:crypto";
@@ -771,7 +773,7 @@ describe("row-level security S01 C7: every cross-account reader still sees both 
     } finally { await finishWork(items); }
   });
 
-  it("S7.1-X22 RunWaitRepository.siteLineBlocking (packages/db/src/run-wait.ts:222; apps/api/src/ask-room.ts:814) on debateai_dev_api_system sees rows of A and of B", async () => {
+  it("S7.1-X22 RunWaitRepository.siteLineBlocking (packages/db/src/run-wait.ts:351; apps/api/src/ask-room.ts:814) on debateai_dev_api_system sees rows of A and of B", async () => {
     // Only one account's waiting runs decide the answer at a time: the other's carry a newer PERSON reason whose recheck
     // is a day away (the line's latest reason wins, core.run_waiting_v), so `true` means that account's rows were seen.
     const waiting = async (account: RlsTestAccount) => (await su().query<{ run_id: string }>(
@@ -923,7 +925,7 @@ describe("row-level security S01 C7: every cross-account reader still sees both 
       .toEqual({ before: 2, after: [], answered: [login], legal: before.reduce((sum, row) => sum + row.n, 0) + 2 });
   });
 
-  it("S7.1-R44 the classification constant (D37's three lists, 76 members: the probe's 66 less the public list's read, dev's 1667370dd, synthesis-flag's two claim reads, audit run 3's NV-25 listing, the cost read-out's dearest runs, the sandbox start check's three reads, the typical-cost sample, the refund waiting check and the order-end job read; NV-49 rewrote the probe's estimate.ts member) covers probes/REQ-FIX-RLS-2/unkeyed-reads.tsv EXACT, each member once", async () => {
+  it("S7.1-R44 the classification constant (D37's three lists, 81 members: the probe's 66 less the public list's read, dev's 1667370dd, synthesis-flag's two claim reads, audit run 3's NV-25 listing, the cost read-out's dearest runs, the sandbox start check's three reads, the typical-cost sample, the refund waiting check, the order-end job read, the two reads of the runs that wait for AIs and three pieces of statements about one person's own debates; NV-49 rewrote the probe's estimate.ts member) covers probes/REQ-FIX-RLS-2/unkeyed-reads.tsv EXACT, each member once", async () => {
     const classified = Object.entries(R44_CLASSIFICATION).flatMap(([kind, members]) => members.map(([member]) => ({ kind, member })));
     const counts = new Map<string, number>();
     for (const { member } of classified) counts.set(member, (counts.get(member) ?? 0) + 1);
@@ -933,12 +935,12 @@ describe("row-level security S01 C7: every cross-account reader still sees both 
       twice: [...counts].filter(([, n]) => n > 1).map(([member]) => member),
       missing: base.filter((member) => !counts.has(member)),
       extra: [...counts.keys()].filter((member) => !base.includes(member))
-    }).toEqual({ lists: { reader: 65, perAccount: 5, neverT1: 6 }, twice: [], missing: [], extra: [] });
-    // R36/R44 at head: the rule re-run on this tree; every member must be one of the 76 (same file, same SQL text).
+    }).toEqual({ lists: { reader: 67, perAccount: 8, neverT1: 6 }, twice: [], missing: [], extra: [] });
+    // R36/R44 at head: the rule re-run on this tree; every member must be one of the 81 (same file, same SQL text).
     const head = await unkeyedReads(PRODUCT_ROOT);
     const known = new Set(R44_BASE_MEMBERS.map(([member, sql]) => `${member.split(":")[0]}\t${sql}`));
     const unclassified = head.filter(({ file, sql }) => !known.has(`${file}\t${sql}`)).map(({ file, line, sql }) => `${file}:${line}\t${sql}`);
-    expect({ head: head.length, unclassified }).toEqual({ head: 76, unclassified: [] });
+    expect({ head: head.length, unclassified }).toEqual({ head: 81, unclassified: [] });
   });
 });
 
@@ -1040,10 +1042,12 @@ const R44_BASE_MEMBERS: readonly (readonly [string, string])[] = Object.freeze([
   ["packages/db/src/index.ts:2572", "WHEN count(work.work_item_id) = 0 AND EXISTS ( SELECT 1 FROM core.run_wait AS wait WHERE wait.run_id = run.run_id AND NOT EXISTS (SELECT 1 F"],
   ["packages/db/src/run-wait.ts:81", "run_id, waiting_since, owner_ref::text AS owner_ref, legacy_asker_id, plan_tier, composition_budget_tier, depth, maker_count, waits_for, per"],
   ["packages/db/src/run-wait.ts:118", "(line.person_recheck_at <= $1 OR EXISTS ( SELECT 1 FROM billing.entitlement_event AS event WHERE event.owner_ref = line.owner_ref AND event."],
-  ["packages/db/src/run-wait.ts:192", "SELECT ${WAITING_COLUMNS} FROM core.run_waiting_v AS line ORDER BY waiting_since, run_id LIMIT $1"],
-  ["packages/db/src/run-wait.ts:208", "SELECT count(*)::text AS count FROM core.run_waiting_v"],
-  ["packages/db/src/run-wait.ts:222", "SELECT EXISTS ( SELECT 1 FROM core.run_waiting_v AS line WHERE (line.waits_for IS DISTINCT FROM 'PERSON' OR ${PERSON_BLOCK_MAY_HAVE_LIFTED})"],
-  ["packages/db/src/run-wait.ts:254", "SELECT ${WAITING_COLUMNS} FROM core.run_waiting_v AS line WHERE ($2::timestamptz IS NULL OR (line.waiting_since, line.run_id) > ($2::timesta"],
+  ["packages/db/src/run-wait.ts:271", "SELECT count(*)::integer AS out FROM ( SELECT started.run_id FROM core.run_wait_start AS started WHERE started.started_at > $1::timestamptz "],
+  ["packages/db/src/run-wait.ts:319", "SELECT ${WAITING_COLUMNS} FROM core.run_in_line_v AS line ORDER BY waiting_since, run_id LIMIT $1"],
+  ["packages/db/src/run-wait.ts:335", "SELECT count(*)::text AS count FROM core.run_in_line_v"],
+  ["packages/db/src/run-wait.ts:351", "SELECT EXISTS ( SELECT 1 FROM core.run_in_line_v AS line WHERE (line.waits_for IS DISTINCT FROM 'PERSON' OR ${PERSON_BLOCK_MAY_HAVE_LIFTED})"],
+  ["packages/db/src/run-wait.ts:388", "SELECT ${WAITING_COLUMNS} FROM core.run_in_line_v AS line WHERE ($2::timestamptz IS NULL OR (line.waiting_since, line.run_id) > ($2::timesta"],
+  ["packages/db/src/run-wait.ts:407", "SELECT ${WAITING_COLUMNS} FROM core.run_in_line_v AS line WHERE ($1::timestamptz IS NULL OR (line.waiting_since, line.run_id) > ($1::timesta"],
   ["packages/db/src/serve-disclosure.ts:300", "( SELECT CASE WHEN jsonb_typeof(receipt.served_root_selection #> '{verdictLabel,basisAbsence}') = 'array' THEN jsonb_array_length(receipt.se"],
   ["packages/db/src/serve-disclosure.ts:317", "SELECT disclosure.answer_id::text AS answer_id, disclosure.answer_version, disclosure.run_id::text AS run_id, disclosure.writer_planned_ref,"],
   ["packages/evaluator/src/consumer-postgres.ts:99", "SELECT DISTINCT ON ( observation.provider,observation.model_id,observation.model_version, observation.domain_id,snapshot.publication_ref ) s"],
@@ -1076,6 +1080,11 @@ const R44_BASE_MEMBERS: readonly (readonly [string, string])[] = Object.freeze([
   // The owner's order-end command reads the jobs that name one charge (how many are open, the dead payment checks'
   // codes), on the API's system login, which the command requires in production.
   ["packages/db/src/billing.ts:833", "SELECT job.kind, job.done_at IS NULL AND job.dead_at IS NULL AS open, CASE WHEN job.dead_at IS NOT NULL THEN job.last_error_code END AS code"],
+  // What counts again when a debate its person continued finishes: two pieces, each put into a statement that names the person.
+  ["packages/budget/src/model-spend.ts:2230", "UNION ALL SELECT ${columns}, again.finished_at FROM ${again} AS again JOIN ledger.model_spend AS own ON own.run_id = again.run_id AND own.re"],
+  ["packages/budget/src/model-spend.ts:2416", "+ (SELECT coalesce(sum(spend.charge_micros), 0) FROM ${again} AS again JOIN scoped ON scoped.run_id = again.run_id JOIN ledger.model_spend A"],
+  // Which of two readers says whether one debate of the person's used their quota, by when it was admitted.
+  ["packages/budget/src/before-start-rule.ts:58", "CASE WHEN EXISTS (SELECT 1 FROM billing.run_charge_scope AS scope WHERE scope.run_id = ${run} AND scope.admitted_at >= ${atSql(rule.at)})"],
 ]);
 const R44_IDENTIFIERS: readonly string[] = Object.freeze([
   "abstention_id", "acceptance_id", "alias_revocation_id", "alias_row_id", "answer_id", "answer_outcome_id",
@@ -1128,8 +1137,10 @@ const R44_CLASSIFICATION: Readonly<Record<"reader" | "perAccount" | "neverT1", r
     ...[772, 786, 810].map((line) => [`packages/db/src/billing.ts:${line} openNetopiaChargeWork`, "X11"] as const),
     ["packages/db/src/identity.ts:556", "X18d"], ["packages/db/src/identity.ts:606", "X18e"], ["packages/db/src/identity.ts:710", "X18f"],
     ["packages/db/src/index.ts:1603", "X24"],
-    ...[81, 118, 192, 208, 254].map((line) => [`packages/db/src/run-wait.ts:${line}`, "X13"] as const),
-    ["packages/db/src/run-wait.ts:222", "X22"],
+    ...[81, 118, 319, 335, 388, 407].map((line) => [`packages/db/src/run-wait.ts:${line}`, "X13"] as const),
+    ["packages/db/src/run-wait.ts:351", "X22"],
+    // The starts still out, counted in the room decision's own transaction under the lock of every start.
+    ["packages/db/src/run-wait.ts:271", "X19"],
     ["packages/liveness/src/index.ts:366", "X2"], ["packages/liveness/src/index.ts:415", "X2"], ["packages/liveness/src/index.ts:473", "X2"],
     ["packages/serve/src/synthesis-check.ts:81", "X26"], ["packages/serve/src/synthesis-check.ts:110", "X26"],
     ["packages/settlement/src/index.ts:713", "X4"]
@@ -1139,7 +1150,13 @@ const R44_CLASSIFICATION: Readonly<Record<"reader" | "perAccount" | "neverT1", r
     ["packages/db/src/serve-disclosure.ts:300", "joined on the requested answer's run_id/answer_id by the enclosing query"],
     ["packages/db/src/serve-disclosure.ts:317", "joined on the requested answer's run_id/answer_id by the enclosing query"],
     ["packages/ledger/src/index.ts:133", "${entry} alias correlated to the outer entry's run"],
-    ["packages/serve/src/index.ts:2026", "failed.run_id = run.run_id"]
+    ["packages/serve/src/index.ts:2026", "failed.run_id = run.run_id"],
+    ["packages/budget/src/model-spend.ts:2230",
+      "again.run_id = scope.run_id inside #ownerSpendFrom, whose scope.owner_ref = $1; ledger.read_set_aside_finishes($1, …) refuses any owner but the request's"],
+    ["packages/budget/src/model-spend.ts:2416",
+      "joined to readWithdrawalSpend's scoped, the debates of scope.owner_ref = $1; ledger.read_set_aside_finishes($1, …) refuses any owner but the request's"],
+    ["packages/budget/src/before-start-rule.ts:58",
+      "keyed by the one debate asked about; it only picks the reader, and both readers answer null for a debate that is not the person's"]
   ]),
   neverT1: members([
     ["apps/api/src/index.ts:6195", "readDeployment, GET /v1/deployment, auth operator, refused OPERATOR_REQUIRED"],

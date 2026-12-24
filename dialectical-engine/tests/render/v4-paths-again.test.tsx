@@ -47,6 +47,8 @@ vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: (...args: unknown[]) => server.createDebate(...args),
   contractClient: {
@@ -175,6 +177,9 @@ const north = (): HTMLButtonElement => buttonNamed("The north.", host!)!;
 const refusalScreen = (): Element | null => document.querySelector('[data-dialog="question-refusal"]');
 const justLink = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
 const againWhy = (): string | null => host!.querySelector(".a4StartAgainWhy")?.textContent ?? null;
+/** The owner's row 66: no new paths came, and the earlier ones stand. */
+const againNothing = (): string | null => host!.querySelector(".a4StartAgainNothing")?.textContent ?? null;
+const NOTHING_NEW = CATALOG["v4.read.pathsAgainNone"];
 
 async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
   await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
@@ -250,6 +255,21 @@ describe("\"Write the paths again for your new answers\"", () => {
     expect(server.lists).toHaveLength(1);
   });
 
+  it("what a press takes away is said before the button, and read with it; gone once the paths are being written, and when there is nothing to write again", async () => {
+    const over = (): Element | null => host!.querySelector(".a4StartAgainOver");
+    await ready();
+    expect(over()).toBeNull();
+    await click(north());
+    expect(over()!.textContent).toBe("The list starts over. Only the paths you wrote stay.");
+    expect(over()!.compareDocumentPosition(againButton()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.getElementById(againButton()!.getAttribute("aria-describedby")!)).toBe(over());
+    await click(againButton()!);
+    expect(over()).toBeNull();
+    await emitLists(list(1), cut(1));
+    await answerMerge(AGAIN_MENU);
+    expect(over()).toBeNull();
+  });
+
   it("its press asks the lists again with the new box and answers; the old list and Start work meanwhile; the new list replaces it", async () => {
     await writingAgain();
     const input = server.lists[1]!.input;
@@ -260,6 +280,7 @@ describe("\"Write the paths again for your new answers\"", () => {
     expect(startButton().disabled).toBe(false);
     expect(againButton()).toBeUndefined();
     expect(host!.querySelector(".a4StartAgain")!.textContent).toContain(WRITING);
+    expect(againNothing()).toBeNull();
     await emitLists({ event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } }, list(1), cut(1));
     expect(server.merges).toHaveLength(2);
     const merge = server.merges[1]!.input;
@@ -271,6 +292,7 @@ describe("\"Write the paths again for your new answers\"", () => {
     expect(rows()).toHaveLength(2);
     expect(againButton()).toBeUndefined();
     expect(host!.querySelector(".a4StartAgain")).toBeNull();
+    expect(againNothing()).toBeNull();
     expect(startButton().disabled).toBe(false);
     // Start now goes with the new list.
     await pressStart();
@@ -329,6 +351,7 @@ describe("the lists call refuses, or finds the check unavailable, on its own", (
     expect(refusalScreen()).not.toBeNull();
     await closeRefusalScreen();
     expect(refusalScreen()).toBeNull();
+    expect(againNothing()).toBeNull();
     expect(host!.querySelector(".a4ReadAskedTitle")).not.toBeNull();
     expect(rows()).toHaveLength(5);
     expect(startButton().disabled).toBe(false);
@@ -359,7 +382,9 @@ describe("the lists call refuses, or finds the check unavailable, on its own", (
     await closeRefusalScreen();
     expect(host!.querySelector(".a4ReadAskedTitle")).not.toBeNull();
     expect(north().getAttribute("aria-pressed")).toBe("true");
-    expect(startButton().disabled).toBe(true);
+    // Nothing is on its way any more: the bar offers to ask for the paths again, as the button under the questions does.
+    expect(startButton().textContent).toBe("Show me the paths");
+    expect(startButton().disabled).toBe(false);
     expect(showButton()).toBeDefined();
     await click(showButton()!);
     expect(server.lists).toHaveLength(2);
@@ -494,6 +519,7 @@ describe("review of Task 8", () => {
     await failLists(new ContractHttpError("SESSION_REQUIRED", 401, "SESSION_REQUIRED"));
     oldListStands();
     expect(againWhy()).toBe(CATALOG["v4.start.none.SIGNED_OUT"]);
+    expect(againNothing()).toBeNull();
   });
 
   it("the network gone on write again: the offline line", async () => {
@@ -501,21 +527,27 @@ describe("review of Task 8", () => {
     await failLists(new TypeError("Failed to fetch"));
     oldListStands();
     expect(againWhy()).toBe(CATALOG["v4.start.none.OFFLINE"]);
+    expect(againNothing()).toBeNull();
   });
 
-  it("the quota used up on write again: no line (the quota's says Start waits, untrue beside the old list); the line stays", async () => {
+  it("the quota used up on write again: not the quota's line (it says Start waits, untrue beside the old list), but that the earlier paths stand", async () => {
     await writingAgain();
     await emitLists({ event: "none", data: { reason: "POOL_EMPTY" } });
     oldListStands();
     expect(againWhy()).toBeNull();
+    expect(againNothing()).toBe(NOTHING_NEW);
     expect(host!.textContent).not.toContain(CATALOG["v4.start.none.QUOTA"]!);
   });
 
-  it("nothing to offer on write again: no new line, the line stays to press", async () => {
+  it("nothing to offer on write again: the page says that the earlier paths stand; pressed again, that goes while they are written", async () => {
     await writingAgain();
     await emitLists({ event: "none", data: { reason: "NO_LISTS" } });
     oldListStands();
     expect(againWhy()).toBeNull();
+    expect(againNothing()).toBe(NOTHING_NEW);
+    await click(againButton()!);
+    expect(server.lists).toHaveLength(3);
+    expect(againNothing()).toBeNull();
   });
 });
 

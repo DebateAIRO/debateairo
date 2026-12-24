@@ -37,7 +37,8 @@ describe("the synthesis check's closed public wire", () => {
   it("PublicDebateSummarySchema's key set is exactly the 27e21e5e1 set, the upvote count, the trust counts, the totals, the language and the one-company answer's yes", () => {
     expect(Object.keys(PublicDebateSummarySchema.shape)).toEqual([
       "public_ref", "author_pseudonym", "question", "published_at", "models",
-      "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals", "language", "main_answer_one_company"
+      "verdict", "confidence_band", "floor_verdict", "vote_count", "trust_counts", "totals", "language", "main_answer_one_company", "one_company",
+      "answer_unchecked"
     ]);
   });
 

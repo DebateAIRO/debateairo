@@ -6,15 +6,28 @@ import { describe, expect, it, vi } from "vitest";
 import type { FailedRunFactsWithOwner, FailedRunReopened, FailedTaskListed, RunFailureMailClaim, SkippedTurnListed, WaitingReopen } from "@debateai/db";
 import { FailedTasksPageSchema } from "@debateai/contract";
 import { renderMail as renderTemplatedMail } from "@debateai/mail-templates";
+import en from "../../packages/mail-templates/messages/en/mail.json" with { type: "json" };
+import ro from "../../packages/mail-templates/messages/ro/mail.json" with { type: "json" };
 import { setTeamAlarmSink, type TeamAlarmFact } from "@debateai/kernel";
 import {
   FAILED_RUN_ENDED_BY_ITSELF, FinishedMailReconciler, RUN_STOP_CODES_NOT_OURS, drainRunFailureMail, drainWaitingReopens, endFailedTask, endWaitingRuns,
-  failedTaskStateOf, failedTasksPageOf, finishedMailParams, reopenAllCandidates, reopenAllWithCode, reopenFailedTask, runFailureMailParams,
+  failedTaskStateOf, failedTasksPageOf, finishedMailParams, notStartedMailParams, reopenAllCandidates, reopenAllWithCode, reopenFailedTask, runFailureMailParams,
   heldSetupMailKeys, mailSkippedReasonShown, mailStateShown, runFailureStandsNow, storedCodeOf, sweepFailedTasksOnce, type FailedTaskRoom
 } from "../../apps/api/src/failed-tasks.js";
 import { RUN_SETUP_FAULTS } from "../../apps/api/src/run-continue.js";
 
 const RUN = "11111111-1111-4111-8111-111111111111";
+type MailLines = readonly [subject: keyof typeof ro, ...lines: (keyof typeof ro)[]];
+/** This debate's mail, or its dig's, in one language: every line named is there in that language's own catalogue's words, with the way to the
+ *  debate; the other language's lines, and the words given, are not. */
+function expectOwnWords(locale: "en" | "ro", template: "RUN_FINISHED" | "RUN_ENDED", dig: boolean, keys: MailLines, never: readonly string[] = []): void {
+  const [own, other] = locale === "ro" ? [ro, en] : [en, ro];
+  const mail = renderTemplatedMail(template, locale, finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig }));
+  expect(mail.subject).toBe(own[keys[0]]);
+  for (const key of keys.slice(1)) expect(mail.text, key).toContain(own[key]);
+  expect(mail.text).toContain(`https://dezbatere.ro/debates/${RUN}`);
+  for (const line of [...keys.map((key) => other[key]), ...never]) expect(`${mail.subject}\n${mail.text}`).not.toContain(line);
+}
 const ITEM = "22222222-2222-4222-8222-222222222222";
 const STAFF = "33333333-3333-4333-8333-333333333333";
 const OWNER = "44444444-4444-4444-8444-444444444444";
@@ -334,14 +347,54 @@ describe("the person's \"it has finished\" mail", () => {
     expect(complete).toHaveBeenCalledWith(claim, "DROPPED");
     expect(finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true }))
       .toEqual({ debateUrl: `https://dezbatere.ro/debates/${RUN}`, dig: "true" });
-    const mail = renderTemplatedMail("RUN_FINISHED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
+    const mail = renderTemplatedMail("RUN_FINISHED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
     expect(mail.subject).toBe("Your debate has finished");
-    expect(mail.text).toContain("The debate you asked us about has finished. It went on from where it stopped.");
-    expect(mail.text).toContain("Read it on the site");
-    expect(mail.text).toContain("You get this email because you ticked “Email me when it has finished” on the debate's page.");
+    expect(mail.text).toContain("The debate you asked us about has finished.");
+    expect(mail.text).toContain("Open it on the site");
+    expect(mail.text).toContain("You get this email because you ticked “Email me when it has finished” on the page.");
+    expectOwnWords("ro", "RUN_FINISHED", false, ["mail.runFinished.subject", "mail.runFinished.done", "mail.runFinished.read", "mail.runFinished.why"],
+      ["Your debate has finished", "The debate you asked us about", "Open it on the site", "You get this email"]);
+    const romanian = renderTemplatedMail("RUN_FINISHED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
+    expect(romanian.subject).toBe("Dezbaterea dumneavoastră s-a încheiat");
+    expect(renderTemplatedMail("RUN_FINISHED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true })).subject)
+      .toBe("Aprofundarea dumneavoastră s-a încheiat");
+    expect(romanian.text).toContain("Dezbaterea despre care ne-ați cerut un e-mail s-a terminat.");
+    expect(romanian.text).toContain("Deschideți pe site");
+    expect(romanian.text).toContain("Primiți acest e-mail pentru că ați bifat „Trimiteți-mi un e-mail când s-a terminat” pe pagină.");
     const dig = renderTemplatedMail("RUN_FINISHED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true }));
     expect(dig.subject).toBe("Your dig has finished");
     expect(dig.text).toContain("The dig you asked us about has finished. What it found is on your debate's map.");
+    for (const locale of ["en", "ro"] as const) {
+      expectOwnWords(locale, "RUN_FINISHED", true, ["mail.runFinished.subjectDig", "mail.runFinished.digDone", "mail.runFinished.read", "mail.runFinished.why"]);
+    }
+  });
+});
+
+// Migration 0300: the tick of a debate or dig that waited and was closed before it started. The database's half is tests/integration/waiting-mail-0300.test.ts.
+describe("the person's \"it could not start\" mail", () => {
+  const mail = (code: string, dig: boolean, locale = "en") =>
+    renderTemplatedMail("RUN_NOT_STARTED", locale, notStartedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig, code }));
+  it("says that it could not start, and the one reason, for a debate and for a dig", () => {
+    const reasons = [["PLAN_CHANGED", "Your paid plan ended or was paused while it waited. You can ask the question again.", "Your paid plan ended or was paused while it waited. You can ask the question again."],
+      ["CHOICE_UNAVAILABLE", "one of the options you chose is no longer offered", "one of the options it used is no longer offered"],
+      ["FUNDING_ENDED", "The quota the team gave you for this waiting debate has ended.", "The quota the team gave you"],
+      ["PUBLIC_DIG_UNDER_REVIEW", "under review", "This debate is under review, so it can't be dug for now."],
+      ["PUBLIC_DIG_NOT_PUBLIC", "no longer public", "This debate is no longer public, so it can't be dug."],
+      ["PUBLIC_DIG_PARENT_GONE", "no longer on this page", "The dig you wanted to continue from is no longer on this page."],
+      ["WORK_QUEUE", "Something went wrong on our side before this debate began.", "Something went wrong on our side before this dig began."]] as const;
+    for (const [code, ofDebate, ofDig] of reasons) {
+      for (const [dig, words, opening] of [[false, ofDebate, "Your debate could not start"], [true, ofDig, "Your dig could not start"]] as const) {
+        const sent = mail(code, dig);
+        expect(sent.subject, code).toBe(opening);
+        expect(sent.text, code).toContain(`${opening}.`);
+        expect(sent.text, code).toContain(words);
+        expect(sent.text, code).toContain(`https://dezbatere.ro/debates/${RUN}`);
+        // One reason, never two.
+        const others = reasons.filter(([other]) => other !== code).filter(([, a, b]) => sent.text.includes(dig ? b : a));
+        expect(others.map(([other]) => other), code).toEqual([]);
+      }
+    }
+    expect(mail("PLAN_CHANGED", false, "ro").text).toContain("Dezbaterea dumneavoastră nu a putut porni.");
   });
 });
 
@@ -490,18 +543,23 @@ describe("0261: the email that it cannot be continued", () => {
     await reconciler.reconcile();
     expect(claimEnded).toHaveBeenCalledTimes(1);
     expect(claimFinished).not.toHaveBeenCalled();
-    const mail = renderTemplatedMail("RUN_ENDED", "ro", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
+    const mail = renderTemplatedMail("RUN_ENDED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: false }));
     expect(mail.subject).toBe("Your debate can't be continued");
     expect(mail.text).toContain("Unfortunately, the debate you asked us about cannot continue due to a problem on our side, but don't worry, we're working on "
       + "fixing it, and nothing has been taken from your quota. You can ask the question again from its page; that starts a new debate.");
     expect(mail.text).toContain("Open it on the site");
     expect(mail.text).toContain(`https://dezbatere.ro/debates/${RUN}`);
-    expect(mail.text).toContain("You get this email because you ticked “Email me when it has finished” on the debate's page.");
+    expect(mail.text).toContain("You get this email because you ticked “Email me when it has finished” on the page.");
+    expectOwnWords("ro", "RUN_ENDED", false, ["mail.runEnded.subject", "mail.runEnded.done", "mail.runEnded.read", "mail.runFinished.why"],
+      ["Your debate can't be continued", "Unfortunately, the debate", "Open it on the site", "You get this email"]);
     const dig = renderTemplatedMail("RUN_ENDED", "en", finishedMailParams({ appUrl: "https://dezbatere.ro", debateRunId: RUN, dig: true }));
     expect(dig.subject).toBe("Your dig can't be continued");
     expect(dig.text).toContain("Unfortunately, the dig you asked us about cannot continue due to a problem on our side, but don't worry, we're working on "
       + "fixing it, and nothing has been taken from your quota. You can still write your report; it uses everything that finished.");
     expect(dig.text).not.toContain("starts a new debate");
+    for (const locale of ["en", "ro"] as const) {
+      expectOwnWords(locale, "RUN_ENDED", true, ["mail.runEnded.subjectDig", "mail.runEnded.digDone", "mail.runEnded.read", "mail.runFinished.why"]);
+    }
   });
 });
 

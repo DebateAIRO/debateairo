@@ -9,12 +9,14 @@ import { firstDebateSuggestionFacts } from "./investigation-digest.js";
 import { advanceAfterStory, advanceTree, delayedDigs, type TreeSweepSettings, type TreeUpdateSettings } from "./path-climb.js";
 import { postgresTreeUpdatePorts, readRecentTreeDigs } from "./path-climb-sources.js";
 import { createPathRewriteInFlight, owedDigSuggestions, type PathRewriteRunnerSettings } from "./path-rewrite.js";
-import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
+import { DIG_CHECK_MODEL, DIG_CHECK_OFFER_READER_MODEL, endTurnsLeftOpen, publicDigOnSettle, type PublicTreeRunnerSettings } from "./public-contribution.js";
+import { postgresEmptyDigPorts, type EmptyDigPorts } from "./empty-dig.js";
 import { copyDigReader, heldDigOnSettle, heldDigWish, sweepHeldCopies } from "./held-copy-dig.js";
 import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
+import { closedRowsOf, ownPageLineOf } from "./own-page-rows.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
-import { readReplayBook, readTrySubjects } from "./run-replay.js";
-import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
+import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
+import { configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 
 /**
  * THE PATH REWRITE, COMPOSED (dig-model revision task W3-7): the one function apps/runner/src/main.ts and the preview
@@ -39,7 +41,9 @@ import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.
 export const PATH_REWRITE_WRITER_MODEL = "claude-haiku-5-5" as const;
 export const PATH_REWRITE_CHECKER_MODEL = "zai-org/GLM-5.3-Flash" as const;
 
-export type PathRewriteComposed = Readonly<{ settings: PathRewriteRunnerSettings; sweep: PathRewriteSweepSettings; treeSweep: TreeSweepSettings; publicTree: PublicTreeRunnerSettings }>;
+export type PathRewriteComposed = Readonly<{ settings: PathRewriteRunnerSettings; sweep: PathRewriteSweepSettings; treeSweep: TreeSweepSettings; publicTree: PublicTreeRunnerSettings;
+  /** A dig in which its person received nothing gives back what it took (empty-dig.ts). */
+  emptyDigs: EmptyDigPorts }>;
 
 export function composePathRewrite(input: Readonly<{
   pool: Pool;
@@ -59,6 +63,8 @@ export function composePathRewrite(input: Readonly<{
    * contribution check are among them (final-step-backups.ts). Absent: any configured member.
    */
   seatedModelsOf?: RunSeatedModels;
+  /** Another company's AIs take over the checks of a one-company dig's rewrite and of what follows it (final-step-backups.ts). Absent: nobody looks. */
+  returned?: ReturnedForSteps;
   log: (event: string, detail: Record<string, unknown>) => void;
   /** 0196: the release this runner runs as; its public tree's sweep opens one more attempt per failed dig under it, once. Absent: none. */
   releaseKey?: string;
@@ -73,6 +79,7 @@ export function composePathRewrite(input: Readonly<{
   if (writerRoleRef === undefined || checkerRoleRef === undefined) return undefined;
   const pool = input.pool;
   const roles = configuredStepRoles({ members: input.members, targets: input.targets, pool,
+    ...(input.returned === undefined ? {} : { returned: input.returned }),
     ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) });
   const inFlight = createPathRewriteInFlight();
   const delays = delayedDigs();
@@ -81,7 +88,10 @@ export function composePathRewrite(input: Readonly<{
   const tokenCount = input.tokenCount === undefined ? {} : { tokenCount: input.tokenCount };
   // Task 57p: one reader of the run → version map for the rewrite, the tree and the public tree alike.
   const versionOf = input.settingsVersionOf === undefined ? {} : { settingsVersionOf: input.settingsVersionOf };
+  // A turn a hidden page left open on a path holds the author's private digs there too, so they end it as the public lane does.
+  const endLeftOpen = (parentRunId: string, positionRef: string) => endTurnsLeftOpen(publicTree, parentRunId, positionRef);
   const tree: TreeUpdateSettings = Object.freeze({ ports: postgresTreeUpdatePorts(pool, input.log), roles, writerRoleRef, checkerRoleRef, inFlight, delays, log: input.log, ...tokenCount, ...versionOf,
+    endTurnsLeftOpen: endLeftOpen,
     // Owner Q-D8: a level a climb really changed gets its suggestions worked out again, each level its own set and call site.
     afterLevel: async (level, written) => {
       if (written === null) return;
@@ -126,6 +136,7 @@ export function composePathRewrite(input: Readonly<{
     writerRoleRef,
     checkerRoleRef,
     replayBookOf: (runId: string, workItemId: string | readonly string[]) => readReplayBook(pool, runId, workItemId),
+    waiveCalls: (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(pool, runId, attemptIds).then(() => undefined),
     trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base),
     // 0197: a private dig's later attempts (0196's rows), and the same tries kept for later as the climb's.
     attemptsOf: (digRunId: string) => new PostgresDigAttemptRunnerRepository(pool).read(digRunId),
@@ -139,6 +150,9 @@ export function composePathRewrite(input: Readonly<{
     refreshSuggestions,
     firstDebateSuggestions: Object.freeze({ store: suggestionStore, read: firstDebateSuggestionFacts(pool) }),
     line: new PostgresTreeUpdateRunnerRepository(pool),
+    ownPageLineOf: (runId, entries) => ownPageLineOf(pool, runId, entries, input.log),
+    closedRowsOf: (entries) => closedRowsOf(pool, entries),
+    endTurnsLeftOpen: endLeftOpen,
     afterStored: (digRunId, lease, alongside) => advanceTree(tree, digRunId, lease, alongside),
     // V4 start step, Task 55e: a dig under the main question of a path debate updates the main answer once its story is written.
     afterStory: (runId, lease, alongside) => advanceAfterStory(tree, runId, lease, alongside)
@@ -147,6 +161,7 @@ export function composePathRewrite(input: Readonly<{
   return Object.freeze({
     settings,
     publicTree,
+    emptyDigs: postgresEmptyDigPorts(pool, { copies: input.privateCopyOffered === true, log: input.log }),
     sweep: Object.freeze({
       rewrite: settings,
       list: (before: Date, limit: number) => picks.readUnwritten(before, limit),

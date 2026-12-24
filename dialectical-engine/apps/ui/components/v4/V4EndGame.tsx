@@ -2,8 +2,10 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EndGame } from "@debateai/contract";
+import { debateLanguageDirection } from "@/lib/i18n/debateLanguages";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { endGameShownAtFirst, resultLeadOf, type V4EndGame, type V4EndGameLine } from "@/lib/v4/endGameModel";
+import { companyLineKey } from "@/lib/v4/oneCompany";
 import type { V4Decides } from "@/lib/v4/types";
 import { textLangOf } from "@/components/debateTextLang";
 import { I } from "@/components/ui/kit";
@@ -11,7 +13,8 @@ import { I } from "@/components/ui/kit";
 /*
  * The end game (design 2026-12-22, parts 5, 9 and 10): when a person asked for a thing, that thing is the answer, on the debate page, the
  * public page and both report pages. V4EndGameCard draws it in the answer's place: what was asked for, then the card with (in order) the
- * warning on a question that could harm, the badge, the title, what it builds on (or the own-knowledge line), its headings and lines,
+ * warning on a question that could harm, the line on one no AI could check (then nothing in the card says how sure it is) or only the same
+ * company's, the badge, the title, what it builds on (or the own-knowledge line), its headings and lines,
  * "Show all", how sure it is, the team's line on one they corrected, the note on amounts no path argued, and "Updated after your dig" (the
  * reader's own debate only). V4EndGameDetails draws what stands under it: what could still change it, why this version, what was set aside.
  * One the team corrected is its plain lines and "Corrected by our team": no title (on the public page a heading for screen readers only), no mark, no fold.
@@ -28,16 +31,17 @@ import { I } from "@/components/ui/kit";
 
 /** A sign no AI text holds, so a site's sentence splits around the AI text inside it. */
 const SLOT = "\u2063\u2063";
-/** The right-to-left languages a debate or a page may be in (their primary subtag). */
-const RTL = new Set(["ar", "he", "fa", "ur"]);
 
 type Dir = "rtl" | "ltr" | "auto";
 
-/** Right to left for ar, he, fa and ur, left to right for any other known language, the words' own only when unknown. */
+/**
+ * The direction the site gives a language everywhere (debateLanguageDirection, by its primary subtag: "ps-AF" is Pashto); the words' own
+ * only when no language is known. "und" (it could not be told) is left to right, as any language the site knows no other direction for.
+ */
 export function dirOf(lang: string | undefined): Dir {
   const primary = lang?.trim().split(/[-_]/u)[0]?.toLowerCase() ?? "";
   if (primary.length === 0) return "auto";
-  return RTL.has(primary) ? "rtl" : "ltr";
+  return debateLanguageDirection(primary);
 }
 
 export type Marks = Readonly<{ "data-ai-generated": "true"; lang?: string; dir: Dir }>;
@@ -131,13 +135,15 @@ export function V4EndGameCard(props: Readonly<{
   game: V4EndGame;
   catalog: MessageCatalog;
   locale: string;
-  /** How sure the answer is, as the page says it (its bar and its words). */
+  /** How sure the answer is, as the page says it (its bar, its words and its one-company note). Never drawn on one no AI could check. */
   howSure: ReactNode;
   /** A phone away from the question's own screen: the card is its title, a button that opens it in place. */
   folded: boolean;
   /** The reader's own dig wrote this version (`updatedByOwnersDig`): the card says so, and marks the lines it changed. Never true on a page
    *  others read, on a private copy or on a report: no mark there may tell that somebody dug. */
   updatedAfterDig: boolean;
+  /** Only the same company's AIs checked it: said over the thing, whose settled lines carry no mark. Not said beside `unchecked`, nor over our team's words. */
+  sameCompanyOnly?: boolean;
   /** A report: every line, no "Show all", and no heading of its own on one the team corrected. Absent: the first lines and the button. */
   whole?: boolean;
 }>): ReactNode {
@@ -214,6 +220,10 @@ export function V4EndGameCard(props: Readonly<{
         : <p className="m4EndGameAsked" data-end-game-asked="">{askedBefore}<span {...theirs}>{game.askedFor}</span>{askedAfter}</p>}
       <section className="panel m4EndGame" data-end-game="" dir={cardDir} aria-labelledby={namedBy}>
         {game.harm ? <p className="m4ResultWarn" dir={siteDir}>{t(catalog, "v4.result.notAdvice")}</p> : null}
+        {/* Over the thing itself, folded or not: whoever reads or uses it sees first that nobody checked it. */}
+        {game.unchecked ? <p className="sm t2 m4ResultNote" dir={siteDir} data-answer-unchecked="">{t(catalog, "v4.answer.uncheckedByAny")}</p>
+          : props.sameCompanyOnly === true && game.corrected === null
+          ? <p className="sm t2 m4ResultNote" dir={siteDir} data-same-company-answer="">{t(catalog, companyLineKey("ONE", "WHOLE_ANSWER")!)}</p> : null}
         {/* The visible "AI" badge every answer card carries over its title (V4AnswerCard). */}
         <p className="sm row g8 m4Eyebrow"><span className="aiBadge" aria-hidden="true">AI</span></p>
         {/* No title: a heading only a screen reader finds, as an answer with no headline has (V4AnswerCard's Segments). Not on a report: its own
@@ -255,7 +265,7 @@ export function V4EndGameCard(props: Readonly<{
                 </div>
               ) : null}
               <div className="stack g8 m4EndGameSite" dir={siteDir}>
-                {props.howSure}
+                {game.unchecked ? null : props.howSure}
                 {game.corrected === null ? null : <p id={correctedId} className="sm mut m4ResultNote" data-end-game-corrected="">{t(catalog, "v4.endGame.corrected")}</p>}
                 {game.anyUnargued
                   ? <p id={noteId} className="sm mut m4ResultNote" data-end-game-note=""><span aria-hidden="true">*</span> {t(catalog, "v4.result.amountsNote")}</p>
@@ -286,6 +296,8 @@ const SET_ASIDE_FOLD = 10;
  * be read whole. One the team corrected has only its plain lines.
  */
 export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: MessageCatalog;
+  /** Only the same company's AIs checked the answer: what the debate settled and the answer leaves out is said to be agreed, not settled. */
+  sameCompanyOnly?: boolean;
   /** A report's own text, at the end of "Why this version" (which then always stands). Never drawn on one the team corrected. */
   whyMore?: ReactNode;
   /** The sections' ids, for a page that lists its parts beside the text. */
@@ -324,7 +336,7 @@ export function V4EndGameDetails(props: Readonly<{ game: V4EndGame; catalog: Mes
           {game.open.map((item, index) => (
             <li key={index} data-end-game-open="">
               <p className="m4ResultItem m4ResultWrap" {...marks}>{item.text}</p>{" "}
-              <span className="sm m4EndGameMark" data-end-game-mark="">{t(catalog, OPEN_LABEL[item.mark])}</span>
+              <span className="sm m4EndGameMark" data-end-game-mark="">{t(catalog, props.sameCompanyOnly === true && item.mark === "SETTLED_LEFT_OUT" ? companyLineKey("ONE", "LEFT_OUT")! : OPEN_LABEL[item.mark])}</span>
               {item.would_change === null ? null
                 : <>{" "}<p className="t2 m4ResultItem m4ResultWrap" data-end-game-would-change="" {...marks}>{item.would_change}</p></>}
             </li>
@@ -391,10 +403,11 @@ export function V4PathDecides(props: Readonly<{ decides: V4Decides; theirs: bool
 
 /**
  * What a path settled, one item to a line under "What this part settled", then what it left disputed under "Still open": "Butter: 180 g /
- * 200 g", or the item alone when the other side gave no version of its own. A part with nothing in it has no heading. `block`: how the place
- * draws one heading with its list (a card, a panel, a failed debate's list of paths).
+ * 200 g", or the item alone when the other side gave no version of its own. A part with nothing in it has no heading. `settledKey`: the first
+ * heading, which says "agreed" where only one company's AIs took part (partSettledKey). `block`: how the place draws one heading with its
+ * list (a card, a panel, a failed debate's list of paths).
  */
-export function V4PathSettled(props: Readonly<{ decides: V4Decides; catalog: MessageCatalog; block: (heading: string, list: ReactNode) => ReactNode }>): ReactNode {
+export function V4PathSettled(props: Readonly<{ decides: V4Decides; settledKey: string; catalog: MessageCatalog; block: (heading: string, list: ReactNode) => ReactNode }>): ReactNode {
   const { decides, catalog, block } = props;
   const list = (items: readonly ReactNode[]): ReactNode => (
     <ul className="mp-pList m4PathSettledList">
@@ -404,7 +417,7 @@ export function V4PathSettled(props: Readonly<{ decides: V4Decides; catalog: Mes
   const open = decides.stillOpen ?? [];
   return (
     <>
-      {decides.settled.length === 0 ? null : block(t(catalog, "v4.paths.partSettled"), list(decides.settled))}
+      {decides.settled.length === 0 ? null : block(t(catalog, props.settledKey), list(decides.settled))}
       {/* The line's direction is its item's; the other side is set apart, so it reads in its own. */}
       {open.length === 0 ? null : block(t(catalog, "v4.digResult.stillOpen"),
         list(open.map((item) => (item.other === null ? item.text : <>{item.text} / <bdi>{item.other}</bdi></>))))}

@@ -18,6 +18,8 @@ const EN = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/m
 const reads = vi.hoisted(() => ({ copies: vi.fn(async (): Promise<unknown> => ({ copies: [], more: false })),
   index: { items: [] as unknown[], open_runs: [], limit: 32, offset: 0, total: 0 } }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
   contractClient: {

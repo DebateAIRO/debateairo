@@ -50,12 +50,15 @@ import { TypedDomainError } from "@debateai/kernel";
 import {
   NO_PERSON_ALLOWANCE,
   PostgresModelSpendStore,
+  askClarifyChargeWriterPresent,
   preStartChargeWriterPresent,
+  recordAskClarifyCharge,
   recordPreStartCharge,
   type CostEstimator,
   type TypicalCostEstimator
 } from "@debateai/budget";
 import {
+  createPreviewGateStateRpcPort,
   createPreviewGuardedFetch,
   createPreviewRemainingRpcPort,
   PREVIEW_GLM_DEADLINE_MS,
@@ -99,10 +102,12 @@ import { questionLanguageRouteFor } from "../../apps/api/src/question-language/b
 import type { QuestionLanguageChoiceNeeded, QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import { newQuestionLanguageReferenceKey } from "../../apps/api/src/question-language/reference.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
+import { createCheckCharges } from "../../apps/api/src/check-charge.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep, startStepRouteOf } from "../../apps/api/src/start-step/step.js";
 import { createStartTransport } from "../../apps/api/src/start-step/transport.js";
+import { createWaitingAis } from "../../apps/api/src/waiting-for-ais.js";
 import { practicePinsRequireRotation, practiceRotationCountsWithPins, type PracticeWriterPins } from "./practice-pins.js";
 import type { PracticeSettings, PracticeSockets } from "./practice-settings.js";
 
@@ -127,6 +132,18 @@ export function practiceRemainingPorts(settings: PracticeSettings, sockets: Prac
     anthropic: read(sockets.anthropic),
     ...(sockets.nanogpt === undefined ? {} : { nanogpt: read(sockets.nanogpt) }),
     ...(sockets.openai === undefined ? {} : { openai: read(sockets.openai) })
+  });
+}
+
+/** Each forwarded gate's read-only count and state, for the debates that wait for AIs. */
+export function practiceGateStatePorts(settings: PracticeSettings, sockets: PracticeSockets) {
+  const scope = settings.runner.PREVIEW_GATE_SETTINGS.scope_id;
+  const port = (socket: string) => createPreviewGateStateRpcPort({ budget_socket: socket, scope_id: scope });
+  return Object.freeze({
+    deepinfra: port(sockets.deepinfra),
+    anthropic: port(sockets.anthropic),
+    ...(sockets.nanogpt === undefined ? {} : { nanogpt: port(sockets.nanogpt) }),
+    ...(sockets.openai === undefined ? {} : { openai: port(sockets.openai) })
   });
 }
 
@@ -384,6 +401,11 @@ export async function composePracticeAsk(input: Readonly<{
     settlementWatchHandle: settings.settlementWatchHandle,
     // Hosted, as main.ts: the room when it is composed (the band); else the mapping's daily guard; neither locally. No `billing`.
     ...(askRoom === undefined ? {} : { room: askRoom, waitingLine: askRoom }),
+    // As main.ts: a debate waits for AIs in that line; the gates' own counts are read over the forwarded sockets, no AI asked.
+    ...(askRoom === undefined || previewGate === undefined ? {} : { waitingAis: createWaitingAis({
+      addresses: declaredProviderTargets, gates: practiceGateStatePorts(settings, input.sockets),
+      readLatest: (providerRefs) => probes.readLatest(providerRefs), readAbsentSince: (providerRef) => new RunWaitRepository(pool).absentSince(providerRef)
+    }) }),
     resolveDiscoveredPanel: resolveProviderPanel,
     // Side-by-side spec §13, as main.ts: the active version and each version's members (S10 reads them per ask).
     admissionSettings: {
@@ -402,8 +424,15 @@ export async function composePracticeAsk(input: Readonly<{
    * (practice-start-step.ts). The route is the preview's only with a gate part AND 0158's writer (the throwaway database's own); each
    * call goes through the practice's guarded fetch, so the gates settle it, and is the person's charge through 0158's writer at the
    * price the runner charges the same target at. Differences, on purpose: the key is per process (`newStartStepKey`: one process, no
-   * blind-index key); the question check passes every line (`PRACTICE_QUESTION_CHECK`); the step's content-free lines go to the log.
+   * blind-index key); the question check passes every line (`PRACTICE_QUESTION_CHECK`); the step's content-free lines go to the log;
+   * and no call is told of a Start (`making`), for the practice's debate is nobody's month.
    */
+  // As main.ts: the calls of the question's checks are the person's charge. Here only the language check asks an AI.
+  const checkCharges = !await askClarifyChargeWriterPresent(pool) ? undefined : createCheckCharges({
+    record: (entry) => recordAskClarifyCharge(pool, entry),
+    clock: () => new Date(),
+    report: (line) => input.log?.(JSON.stringify(line))
+  });
   const preStartWriter = await preStartChargeWriterPresent(pool);
   const startStepKey = newStartStepKey();
   const startStepRoute = startStepRouteOf({ previewGate, writerPresent: preStartWriter });
@@ -414,6 +443,7 @@ export async function composePracticeAsk(input: Readonly<{
     questionCheck: PRACTICE_QUESTION_CHECK,
     transport: startStepRoute === "PREVIEW"
       ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,
+    ...(checkCharges === undefined ? {} : { checkCharges }),
     charges: createStartCharges({
       record: (entry) => recordPreStartCharge(pool, entry),
       priceOf: (providerRef) => {
@@ -435,7 +465,7 @@ export async function composePracticeAsk(input: Readonly<{
 
 /**
  * V4 start step, Task 91b: the question check the step before Start reads at Next, in the practice. The practice asks only its own
- * fixed questions and never runs POST /v1/asks's check (it hands the ask to `submit` itself); main.ts's check is a site call on the
- * Anthropic gate, charged to the site and never to the person, so it is outside the month's lines either way.
+ * fixed questions and never runs POST /v1/asks's check (it hands the ask to `submit` itself). On the site that check is one more call on
+ * the person's quota, which the month's lines here do not hold.
  */
 export const PRACTICE_QUESTION_CHECK: AskQuestionCheck = Object.freeze({ check: async () => Object.freeze({ outcome: "PASS" as const }) });

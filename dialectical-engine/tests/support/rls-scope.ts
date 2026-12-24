@@ -3,7 +3,7 @@
  * literals (PLAN S01 §0.3 "Test support", step S1.1). Each list is copied from a measured probe, never computed by the
  * code under test: the rule (`.hermes/reports/row-level-security/probes/REQ-RLS/rule.sql`, SPEC-v4 R1), its 113 members
  * at base (`probes/REQ-RLS/rule-members.tsv`, R2) and the five serve.synthesis_check_* tables synthesis-flag's 0126 added
- * (118 since the merge onto that dev, 2026-10-28), the twenty-three relations whose RLS flag 0130 amends in an earlier
+ * (118 since the merge onto that dev, 2026-10-28) and 0294's core.run_in_line_v, the twenty-three relations whose RLS flag 0130 amends in an earlier
  * postcondition (DECISIONS D38 and F-C1-1, R28), the `rls_all_accounts` TO list (D29) and the predicate allow-list (D34,
  * `probes/ARCH-S01/allow-list.json`, R15). Test support only: nothing under packages/ or apps/ imports it.
  */
@@ -34,8 +34,9 @@ ORDER BY 1;
 `;
 
 /**
- * The 118 members of the rule, in `rule-members.tsv` order: 115 tables (`r`) and 3 views (`v`) (R2): the 113 measured at
- * base and the five serve.synthesis_check_* tables of synthesis-flag's 0126 (debateai_runtime SELECT), in the rule's order.
+ * The 119 members of the rule, in `rule-members.tsv` order: 115 tables (`r`) and 4 views (`v`) (R2): the 113 measured at
+ * base, the five serve.synthesis_check_* tables of synthesis-flag's 0126 (debateai_runtime SELECT) and 0294's
+ * core.run_in_line_v, in the rule's order.
  */
 export const RLS_IN_SCOPE: readonly Readonly<{ relation: string; kind: "r" | "v" }>[] = Object.freeze([
   { relation: "billing.cancel_token", kind: "r" },
@@ -85,6 +86,7 @@ export const RLS_IN_SCOPE: readonly Readonly<{ relation: string; kind: "r" | "v"
   { relation: "core.revision_trigger", kind: "r" },
   { relation: "core.run", kind: "r" },
   { relation: "core.run_cost_substitution", kind: "r" },
+  { relation: "core.run_in_line_v", kind: "v" },
   { relation: "core.run_ownership_event", kind: "r" },
   { relation: "core.run_progress_event", kind: "r" },
   { relation: "core.run_role_assignment", kind: "r" },

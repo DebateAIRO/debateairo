@@ -301,3 +301,36 @@ export function askedEndGameOf(lines: Readonly<{ answers?: readonly Readonly<{ a
     builds_on: web === "FREE" ? null : [{ title: "Small steps first", site: "plans.example", link: null }], harm: lines?.harm === true
   };
 }
+
+/** `unchecked=`: whether no AI could check any seeded answer that is the thing asked for. */
+export const UNCHECKED_MODES = ["OFF", "ON"] as const;
+export type UncheckedMode = (typeof UNCHECKED_MODES)[number];
+
+/**
+ * `unchecked=ON`: one reply as the API serves it when no AI could check the thing: its end game carries the mark wherever it stands (an answer,
+ * a public page, a report's version), a public page and its list row say it beside it, and neither is labelled a clear answer. A thing a dig
+ * wrote again was checked with that dig, so it keeps none. `pageOf`: a public page's own body by its reference, for the list row.
+ */
+export function uncheckedBody(mode: UncheckedMode, body: unknown, pageOf: (ref: string) => unknown): unknown {
+  if (mode === "OFF") return body;
+  const loose = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+  const rewritten = (holder: Record<string, unknown>): boolean => holder.main_answer_update !== undefined
+    || (loose(holder.main_answer) && loose(holder.main_answer.current));
+  const capped = (label: unknown): unknown => (label === "SUPPORTED" ? "CONTESTED" : label);
+  const walk = (value: unknown, checked: boolean): unknown => {
+    if (Array.isArray(value)) return value.map((one) => walk(one, checked));
+    if (!loose(value)) return value;
+    const own = checked || rewritten(value);
+    const out = Object.fromEntries(Object.entries(value).map(([key, inside]) => [key, walk(inside, own)]));
+    if (own) return out;
+    const page = typeof out.public_ref === "string";
+    if (loose(out.end_game)) {
+      out.end_game = { ...out.end_game, unchecked: true };
+      if (page && loose(out.answer)) return { ...out, answer: { ...out.answer, verdict: capped(out.answer.verdict) }, answer_unchecked: true };
+      return out;
+    }
+    const whole = page && "verdict" in out && "published_at" in out ? pageOf(out.public_ref as string) : undefined;
+    return loose(whole) && loose(whole.end_game) && !rewritten(whole) ? { ...out, verdict: capped(out.verdict), answer_unchecked: true } : out;
+  };
+  return walk(body, false);
+}

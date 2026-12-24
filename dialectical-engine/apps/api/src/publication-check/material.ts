@@ -62,6 +62,8 @@ export function isExcludedTextPath(path: string, schemaType: string): boolean {
     "answer.nodes[].sources[].published_on", "contributions[].dig_paths[].sources[].published_on", "contributions[].contributor", "contributions[].contributed_on", "reports[].writer",
     // The page's own places and references for what a dig gave back: no text a person reads.
     "open_now[].under", "open_now[].place", "dug_cards[].place",
+    // Which cards are being dug, and which ones a dig put together: the same places.
+    "held_cards[]", "contributions[].joined_cards[]",
     // Which of a dig's texts its owner's version changed (0250): a pointer to a text that is itself checked, no text of its own.
     "contributions[].edited[].pointer",
     // Where an open point of the end game is dug from: its entry's number and its path (`path_id`, excluded by its _id name below), names of

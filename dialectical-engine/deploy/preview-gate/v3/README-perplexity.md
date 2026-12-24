@@ -81,7 +81,7 @@ below, whose name is what the records, `status` and `/remaining` show.
 - **A cut-off connection or a server error is booked at $0.001, never a halt.** If the connection breaks or times out
   after the search was sent, or Perplexity answers a server error (500 to 599) without any `id`, `results` or cost, the
   gate charges that search its $0.001 (`settled_reserved_max`), keeps working, and that search alone fails with
-  `PROVIDER_CHARGE_BOOKED_MAX`. The halt watcher emails each time `today_booked_max` goes up.
+  `PROVIDER_CHARGE_BOOKED_MAX`. The halt watcher emails when `today_booked_max` went up, at most once an hour.
 - **Another refused search is charged $0.001; the third in a day halts.** Any other error in the 400s (but 401, 402,
   403, 407 and 429) with no `id`, `results`, cost or token count anywhere in it is charged its one search's price
   (`settled_reserved_max`, reason `vendor_refused_request`, with its `http_status` and Perplexity's short error text in

@@ -194,7 +194,7 @@ describe("a public debate, for a visitor", () => {
     await reader.until((text) => text.includes("event: PAGE"));
     await reader.until((text) => text.includes(": keep-alive\n\n"));
     // Everything the line ever said, but for its tokens: no id, word, name or number of the debate.
-    expect(reader.text().replace(/^id: p[\w-]{22}$/gmu, "id: T").replaceAll(": keep-alive\n\n", "")).toBe(': open\n\nid: T\n\nevent: PAGE\nid: T\ndata: {"spread_ms":0}\n\n');
+    expect(reader.text().replace(/^id: p[\w-]{22}\.c[\w-]{22}$/gmu, "id: T").replaceAll(": keep-alive\n\n", "")).toBe(': open\n\nid: T\n\nevent: PAGE\nid: T\ndata: {"spread_ms":0}\n\n');
   });
 
   it("is one short answer for every page that is not there: made up, never public, private again; the page's own 410 under review", async () => {
@@ -234,13 +234,31 @@ describe("a public debate, for a visitor", () => {
     await vi.waitFor(() => expect(slots.held().names).toBe(0));
   });
 
+  it("says CARDS when a card is taken or free again, and not PAGE; a reader who comes back after it is told", async () => {
+    const [runId, holder] = [await run(ana), randomUUID()];
+    const ref = await publish(runId);
+    const { base } = await startApi();
+    const reader = await open(base, line(ref));
+    await reader.until((text) => text.includes("id: "));
+    const before = reader.response.headers.get(TOKEN)!;
+    await seeded([["INSERT INTO identity.public_card_hold (run_id,card_no,owner_ref,publication_ref,position_ref) VALUES ($1,1,$2,$3,'added:w')", [holder, ion.ownerRef, ref]]]);
+    await reader.until(() => reader.events().length === 1);
+    const late = await open(base, line(ref), { "last-event-id": before });
+    await late.until(() => late.events().length === 1);
+    await seeded([["DELETE FROM identity.public_card_hold WHERE run_id=$1", [holder]]]);
+    await reader.until(() => reader.events().length === 2);
+    await quiet();
+    expect([reader.events(), late.events()]).toEqual([["CARDS", "CARDS"], ["CARDS", "CARDS"]]);
+    expect(reader.text()).not.toContain("added:w");
+  });
+
   it("misses nothing between the page's read and the line: the read names what it saw, taken before it", async () => {
     const ref = await publish(await run(ana));
     const { base } = await startApi();
     const read = async () => { const response = await fetch(`${base}/v1/public/debates/${ref}`); return { status: response.status, token: response.headers.get(TOKEN), body: await response.json() as object }; };
     const first = await read();
     expect(first.status).toBe(200);
-    expect(first.token).toMatch(/^p[\w-]{22}$/u);
+    expect(first.token).toMatch(/^p[\w-]{22}\.c[\w-]{22}$/u);
     expect(JSON.stringify(first.body)).not.toContain(first.token);
     const calm = await open(base, line(ref), { "last-event-id": first.token! });
     await quiet();
@@ -559,7 +577,7 @@ describe("the slow look", () => {
     const reader = await open(base, line(ref));
     expect(reader.response.headers.get(TOKEN)).toBe(visitor.token);
     const member = await look(`/v1/live?publication=${ref}&once=1`, as(ion));
-    expect(member.token.split(".")[0]).toBe(visitor.token);
+    expect(member.token.split(".").slice(0, 2).join(".")).toBe(visitor.token);
     expect(slots.held()).toMatchObject({ visitors: 1, signedIn: 0 });
     await rename(ana);
     expect((await look(`${line(ref)}?once=1`)).token).not.toBe(visitor.token);
@@ -731,7 +749,7 @@ describe("on the way to the browser", () => {
     const answer = await website.GET(new Request(`https://app.debateai.test/api${line(ref)}`, { headers: { accept: "text/event-stream" }, signal: leaving.signal }),
       { params: Promise.resolve({ path: ["v1", "public", "debates", ref, "live"] }) });
     expect([answer.status, answer.headers.get("content-type"), answer.headers.get("cache-control")]).toEqual([200, "text/event-stream", "no-store"]);
-    expect(answer.headers.get(TOKEN)).toMatch(/^p[\w-]{22}$/u);
+    expect(answer.headers.get(TOKEN)).toMatch(/^p[\w-]{22}\.c[\w-]{22}$/u);
     const reader = answer.body!.getReader();
     let website_text = "";
     const more = async () => { website_text += new TextDecoder().decode((await reader.read()).value); };

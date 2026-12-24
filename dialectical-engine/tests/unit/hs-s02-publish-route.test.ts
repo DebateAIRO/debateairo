@@ -32,6 +32,7 @@ import {
 import { createPublicationJudgeSwitch } from "../../apps/api/src/publication-check/judge-transport.js";
 import type { SynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import type { PublishWaits } from "../../apps/api/src/publish-wait.js";
+import type { DebateDeletionApplication } from "../../apps/api/src/debate-deletion.js";
 import type { PublishWait } from "@debateai/contract";
 import { extractCheckedText } from "../../apps/api/src/publication-check/material.js";
 import {
@@ -250,6 +251,7 @@ function routeApi(input: {
   admissionClock?: () => Date;
   publishWaits?: PublishWaits;
   stories?: PublicationStoryReader;
+  debateDeletion?: DebateDeletionApplication;
 }) {
   const fakes = publicationFakes({
     ...(input.stories === undefined ? {} : { stories: input.stories }),
@@ -268,7 +270,8 @@ function routeApi(input: {
     ...(input.publicationContentCheck === undefined ? {} : { publicationContentCheck: input.publicationContentCheck }),
     ...(input.admission === undefined ? {} : { admission: input.admission }),
     ...(input.admissionClock === undefined ? {} : { admissionClock: input.admissionClock }),
-    ...(input.publishWaits === undefined ? {} : { publishWaits: input.publishWaits })
+    ...(input.publishWaits === undefined ? {} : { publishWaits: input.publishWaits }),
+    ...(input.debateDeletion === undefined ? {} : { debateDeletion: input.debateDeletion })
   });
   const publish = () => api.inject({
     method: "POST", url: `/v1/runs/${RUN_ID}/publish`, headers: mutationHeaders,
@@ -609,6 +612,34 @@ describe("hate-speech S02 publish path", () => {
       expect(counts.publish).toBe(1);
     });
 
+    it.each(["PROCEED", "UNAVAILABLE"] as const)("deleted by its person while the end-of-debate check runs (%s) → 409 DEBATE_DELETED, and no other check, wait or publish", async (decision) => {
+      let deleted = false;
+      const open = vi.fn(async () => true);
+      const { check, records } = contentCheck(createPartJudgeStub({}));
+      const { api, publish, counts } = routeApi({
+        publicationContentCheck: check, synthesisPublishGate: { decide: async () => { deleted = true; return decision; } },
+        publishWaits: { open, readOwn: async () => null } as unknown as PublishWaits,
+        debateDeletion: { isLeaving: async () => deleted, isAnswerLeaving: async () => deleted, leavingRuns: async () => [], read: async () => null, press: async () => "PENDING" }
+      });
+      const response = await publish();
+      await api.close();
+      expect([response.statusCode, response.json<{ error: string }>().error]).toEqual([409, "DEBATE_DELETED"]);
+      expect([records.length, open.mock.calls.length]).toEqual([0, 0]);
+      expect(counts).toEqual({ prepareKeyProvision: 0, publish: 0, abandonKeyProvision: 0, cipherCreate: 0 });
+    });
+
+    it("deleted by its person while the publication check runs, which refuses it → 409 DEBATE_DELETED, not the refusal of a debate that is gone", async () => {
+      let deleted = false;
+      const { check } = contentCheck(createPartJudgeStub(BLOCK_TERMS));
+      const { api, publish } = routeApi({
+        publicationContentCheck: { check: async (asked) => { deleted = true; return check.check(asked); } },
+        debateDeletion: { isLeaving: async () => deleted, isAnswerLeaving: async () => deleted, leavingRuns: async () => [], read: async () => null, press: async () => "PENDING" }
+      });
+      const response = await publish();
+      await api.close();
+      expect([response.statusCode, response.json<{ error: string }>().error]).toEqual([409, "DEBATE_DELETED"]);
+    });
+
     it("BLOCK with possibly_illegal → 409 EXACT, ground TERMS_AND_POSSIBLY_ILLEGAL, parts in §2 order", async () => {
       const answer = servedAnswer();
       const { response, counts, publicRefs } = await attempt(createPartJudgeStub(BLOCK_ILLEGAL), answer);
@@ -893,6 +924,10 @@ describe("hate-speech S02 publish path", () => {
         "apps/api/src/public-flag.ts",
         "apps/api/src/public-tree.ts",
         "apps/api/src/publications.ts",
+        // A kept Make public: its try runs the same check, and its sweep keeps the key of the copy that passed.
+        "apps/api/src/publish-request-try.ts",
+        // The type of what a refusal names, which the sweep writes down; it calls nothing of the check.
+        "apps/api/src/publish-request.ts",
         "apps/api/src/question-check/compose.ts",
         "apps/api/src/question-check/transport.ts",
         "apps/api/src/question-check/verdict.ts",
@@ -909,8 +944,9 @@ describe("hate-speech S02 publish path", () => {
     const main = readFileSync(join(REPOSITORY_ROOT, "apps/api/src/main.ts"), "utf8");
 
     /**
-     * The object literals passed to main.ts's three `createPublicationContentCheck(` calls: an owner's Publish, the same check
-     * in the sweeps (a finished Free debate, a contribution), and the one a public debate's report goes through (0149). None
+     * The object literals passed to main.ts's four `createPublicationContentCheck(` calls: an owner's Publish, the same check
+     * in the sweeps (a finished Free debate, a contribution), the one a public debate's report goes through (0149), and the
+     * one a kept Make public runs with its own guarded judge (publish-request-try.ts). None
      * is a second judge: the tests below hold that they differ only in where they record, in their time,
      * the register's D for an owner's Publish and the background time for the two the sweeps run (on the preview gate that
      * time also covers the gate's slot queue: tests/unit/content-checks-preview-route.test.ts), and in how many calls they
@@ -918,14 +954,19 @@ describe("hate-speech S02 publish path", () => {
      */
     function checkCompositions(): readonly string[] {
       const pieces = main.split("createPublicationContentCheck(").slice(1);
-      expect(pieces).toHaveLength(3);
-      return pieces.map((piece) => piece.slice(0, piece.indexOf("});")));
+      expect(pieces).toHaveLength(4);
+      return pieces.map((piece) => piece.slice(0, /\n\s*\}\)[;,]/u.exec(piece)!.index));
     }
     function checkComposition(): string {
       return checkCompositions()[0]!;
     }
     it("the sweeps' and the report's checks share the publish check's one judge switch: only the recorder, the usage row's subject kind, the time, the calls at once and the question about a deleted debate differ", () => {
-      const [publish, sweep, report] = checkCompositions() as [string, string, string];
+      const [publish, sweep, report, kept] = checkCompositions() as [string, string, string, string];
+      // A kept Make public asks the same judge and backups, at the gates' counts, and records where an owner's Publish records.
+      expect(kept).toMatch(/^\{\s+\.\.\.over,/u);
+      const lines = (composition: string) => composition.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !/^(\{|\.\.\.over,|judge:.*|backups:.*)$/u.test(line));
+      expect(lines(kept)).toEqual(lines(sweep));
+      expect(main.slice(main.indexOf("createPublishRequestTry({"), main.indexOf(kept))).toMatch(/judge: publicationJudgeSwitch\.current,\s+backupJudges: publicationBackupJudges\b/u);
       for (const composition of [publish, sweep, report]) {
         expect(composition).toContain("judge: publicationJudgeSwitch.current");
         expect(composition).toContain("clock: () => new Date()");

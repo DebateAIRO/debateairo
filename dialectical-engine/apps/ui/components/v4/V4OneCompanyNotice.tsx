@@ -7,11 +7,11 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 /*
  * The notice an ask or a dig gets when only one company's AIs can be reached right now (the API held it with 409
  * ASK_ONE_COMPANY_NOTICE_REQUIRED, lib/v4/oneCompany.ts): what starting now means, then "Start with one company", which sends the same
- * ask again with the notice's sign, and "Try again later", which leaves everything as it was before Start. It says nothing else: its own
- * sentence already says that nothing started and nothing was used. The ask page draws it above its buttons, where a refusal would stand;
+ * ask again with the notice's sign, and "Wait for the others", which sends it to wait until another company's AIs can be reached. It says
+ * nothing else: its own sentence already says that nothing started and nothing was used. The ask page draws it above its buttons, where a refusal would stand;
  * a dig's note (V4DigUndo.tsx) draws it in its place of the outcome, in its own small type, so it is made of spans there.
  */
-export function V4OneCompanyNotice({ kind, several = false, about = null, busy = false, afterReading = false, onStart, onLater, catalog }: Readonly<{
+export function V4OneCompanyNotice({ kind, several = false, about = null, busy = false, afterReading = false, onStart, onWait, catalog }: Readonly<{
   kind: "ask" | "dig";
   /** A dig's notice that holds for more than one dig of a press: its sentence speaks of all of them. */
   several?: boolean;
@@ -23,15 +23,16 @@ export function V4OneCompanyNotice({ kind, several = false, about = null, busy =
    * Ignored for a dig.
    */
   afterReading?: boolean;
-  /** "Start with one company" is on its way: pressed again it does nothing. */
+  /** What was pressed here is on its way: neither button does anything. */
   busy?: boolean;
   onStart: () => void;
-  onLater: () => void;
+  onWait: () => void;
   catalog: MessageCatalog;
 }>) {
   const title = t(catalog, "v4.oneCompany.ask.title");
   const body = t(catalog, kind === "dig" ? several ? "v4.oneCompany.digs.body" : "v4.oneCompany.dig.body" : afterReading ? "v4.oneCompany.ask.bodyAtStart" : "v4.oneCompany.ask.body");
   const start = () => { if (!busy) onStart(); };
+  const wait = () => { if (!busy) onWait(); };
   if (kind === "dig") {
     return (
       <span className="stack g8 m4OneCompany" data-one-company-notice="dig">
@@ -42,7 +43,8 @@ export function V4OneCompanyNotice({ kind, several = false, about = null, busy =
         <span className="row g8">
           <button type="button" className="m4UndoBtn" data-one-company-start="" aria-busy={busy ? "true" : undefined}
             aria-disabled={busy ? "true" : undefined} onClick={start}>{t(catalog, "v4.oneCompany.ask.start")}</button>
-          <button type="button" className="m4UndoBtn" data-one-company-later="" onClick={onLater}>{t(catalog, "v4.oneCompany.ask.later")}</button>
+          <button type="button" className="m4UndoBtn" data-one-company-wait="" aria-disabled={busy ? "true" : undefined}
+            onClick={wait}>{t(catalog, "v4.oneCompany.ask.wait")}</button>
         </span>
       </span>
     );
@@ -60,7 +62,8 @@ export function V4OneCompanyNotice({ kind, several = false, about = null, busy =
         <div className="row g8">
           <button type="button" className="btn sm m4Btn m4BtnPrimary" data-one-company-start="" aria-busy={busy ? "true" : undefined}
             aria-disabled={busy ? "true" : undefined} onClick={start}>{t(catalog, "v4.oneCompany.ask.start")}</button>
-          <button type="button" className="btn out sm m4Btn" data-one-company-later="" onClick={onLater}>{t(catalog, "v4.oneCompany.ask.later")}</button>
+          <button type="button" className="btn out sm m4Btn" data-one-company-wait="" aria-disabled={busy ? "true" : undefined}
+            onClick={wait}>{t(catalog, "v4.oneCompany.ask.wait")}</button>
         </div>
       </div>
     </div>

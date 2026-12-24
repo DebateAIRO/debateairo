@@ -106,7 +106,7 @@ describe("R2 SPLIT in the UI (ruling E8, Q1 option 1)", () => {
     expect(ui("DebatesBuffer.tsx")).toMatch(/CONTESTED: "contested",[\s\S]*SPLIT: "split"/u);
     expect(ui("StoryPanel.tsx")).toContain('<span className="tag line" data-verdict={view.verdictState ?? "none"}>');
     expect(ui("FloorAnswer.tsx")).toContain('<span className="floorAnswerLabel tag line" data-verdict={view.verdictState}>');
-    expect(ui("AnswerHonestyDrawer.tsx")).toContain('<span className="tag line" data-ai-generated="true" data-verdict-state={answer.verdict_state}>');
+    expect(ui("AnswerHonestyDrawer.tsx")).toContain('<span className="tag line" data-ai-generated="true" data-verdict-state={labelOfAnswer(answer, answer.verdict_state)}>');
   });
 
   // Pre-flight PF-R2b4.8 (ruling option (a)) and B8 fix 1: the owner's honesty drawer words the verdict as the story

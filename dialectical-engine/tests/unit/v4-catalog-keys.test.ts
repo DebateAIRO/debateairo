@@ -1373,7 +1373,7 @@ const SIXTH_ROUND_ANSWER_LINES: Readonly<Record<string, string>> = Object.freeze
  */
 const QUESTIONS_42_43_ANSWER_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.failed.continueReason.STOPPED": "This debate stopped partway because of a problem on our side.",
-  "v4.debate.failedSomeTaken": "The part that ran used some of your quota.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.failedNothingTaken": "Nothing was taken for the failed try.",
   "v4.failed.continueLine": "What already ran is kept. Continuing pays only for what has not run yet."
 });
@@ -1437,6 +1437,8 @@ describe("migration 0257: after two continues that fail, the dig's and the debat
 /** The approved sentences for a dig that cannot start, for work kept after a stop, and before Start; word for word, in both of the owner's languages. */
 const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<string, string>>>> = Object.freeze({
  en: {
+  "v4.nest.publicQuestionNotYet":
+    "On a public debate, a dig under the main question takes one card, or up to four that you link, and only cards the page shows, so this dig wasn't started.",
   "v4.public.refusal.underReview":
     "This debate is under review, so it can't be dug for now.",
   "v4.public.refusal.notPublic":
@@ -1453,6 +1455,8 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
     "This open question has changed. The page now shows the new one.",
   "v4.failed.stoppedKept":
     "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this debate took from your quota.",
+  "v4.failed.continueCounts":
+    "If you continue it and it finishes, it counts then.",
   "v4.digFailed.stoppedKept":
     "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.undo.cancelled":
@@ -1465,6 +1469,8 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
     "Here is what this dig will try to settle. The dig has not started yet."
  },
  ro: {
+  "v4.nest.publicQuestionNotYet":
+    "Pe o dezbatere publică, o aprofundare de sub întrebarea principală cuprinde un singur card sau cel mult patru carduri pe care le legați, și doar carduri pe care pagina le arată, așa că această aprofundare nu a pornit.",
   "v4.public.refusal.underReview":
     "Această dezbatere este în curs de examinare, așa că deocamdată nu poate fi aprofundată.",
   "v4.public.refusal.notPublic":
@@ -1481,6 +1487,8 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
     "Această întrebare deschisă s-a schimbat. Pagina o arată acum pe cea nouă.",
   "v4.failed.stoppedKept":
     "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această dezbatere din cota dumneavoastră.",
+  "v4.failed.continueCounts":
+    "Dacă o continuați și se încheie, se va socoti atunci.",
   "v4.digFailed.stoppedKept":
     "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această aprofundare din cota dumneavoastră.",
   "v4.undo.cancelled":
@@ -1516,12 +1524,43 @@ describe("why a dig cannot start, what a stop keeps, and what is said before Sta
   it("the new ones are in all 35 languages, in English until they are translated", () => {
     const added = ["v4.public.refusal.underReview", "v4.public.refusal.notPublic", "v4.public.refusal.digGone", "v4.public.refusal.placeGone",
       "v4.public.refusal.placeGoneRedrawn", "v4.public.refusal.questionChanged", "v4.public.refusal.questionChangedRedrawn", "v4.failed.stoppedKept",
-      "v4.digFailed.stoppedKept", "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched"];
+      "v4.digFailed.stoppedKept", "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched", "v4.failed.continueCounts"];
     const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
     expect(languages).toHaveLength(35);
     for (const language of languages) {
       const messages = JSON.parse(readFileSync(join(ui, "messages", language, "v4.json"), "utf8")) as Record<string, string>;
       for (const key of added) expect(messages[key]?.trim(), `${language} ${key}`).toBeTruthy();
+    }
+  });
+});
+
+/**
+ * Repairs before the upload, Task 31 (24 Dec 2026): the ask page says what happened. The owner's rows 65, 66, 67 and 70, approved as written
+ * and taken from the list by script; every other language shows the English until it is translated.
+ */
+const ASK_PAGE_SAYS_WHAT_HAPPENED: Readonly<Record<"en" | "ro", Readonly<Record<string, string>>>> = Object.freeze({
+  "en": {
+    "v4.read.answersFull": "You can give up to six answers. To give another one, take one back by pressing it again.",
+    "v4.read.pathsAgainNone": "We couldn't write new paths just now. These are still the earlier ones.",
+    "v4.read.ownPathsSame": "Two of your own paths said the same thing, so we kept one of them.",
+    "v4.ask.changedWhileChecking": "You changed something while we were checking your plan, so nothing was started. Have a look and press again."
+  },
+  "ro": {
+    "v4.read.answersFull": "Puteți da cel mult șase răspunsuri. Ca să dați altul, retrageți unul apăsând din nou pe el.",
+    "v4.read.pathsAgainNone": "Nu am putut genera acum căi noi. Acestea sunt tot cele dinainte.",
+    "v4.read.ownPathsSame": "Două dintre căile adăugate de dumneavoastră spuneau același lucru, așa că am păstrat una dintre ele.",
+    "v4.ask.changedWhileChecking": "Ați schimbat ceva cât timp vă verificam abonamentul, așa că nu a pornit nimic. Verificați și apăsați din nou."
+  }
+});
+
+describe("the ask page says what happened (Task 31)", () => {
+  it("in the owner's words, in English and Romanian, and in English in the other 33 languages", () => {
+    const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
+    expect(languages).toHaveLength(35);
+    for (const language of languages) {
+      const messages = JSON.parse(readFileSync(join(ui, "messages", language, "v4.json"), "utf8")) as Record<string, string>;
+      const lines = ASK_PAGE_SAYS_WHAT_HAPPENED[language === "ro" ? "ro" : "en"];
+      expect(Object.fromEntries(Object.keys(lines).map((key) => [key, messages[key]])), language).toEqual(lines);
     }
   });
 });
@@ -1671,7 +1710,7 @@ describe("the owner's 5 Nov answers: failed digs and questions, one pick, the pu
   });
 
   it("question 20 A: the failed question's 'used some' line is the answer's words, approved as built (question 43 A, 7 Nov)", () => {
-    expect(catalog["v4.debate.failedSomeTaken"]).toBe("The part that ran used some of your quota.");
+    expect(catalog["v4.debate.failedSomeTaken"]).toBe("This debate used some of your quota.");
     expect(DRAFTED_UNTIL_CLICK_TEST).not.toContain("v4.debate.failedSomeTaken");
     // The two "nothing taken" lines are the record's (map-f30, wait-f18), not drafts.
     expect([catalog["v4.debate.failedNothingTaken"], catalog["v4.digFailed.nothingTaken"]])

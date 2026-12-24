@@ -443,6 +443,9 @@ describe("nothing new came in: the decision Start made and kept, never one of it
     expect(at([{ by: "AI_SUGGESTION" }, { by: "AI_SUGGESTION" }])).toBe(true);
     expect(at([])).toBe(true);
   });
+  it("a dig written on a text the page does not show is never nothing new", () => {
+    expect([false, true].map((fromUnshown) => at([{ by: "AI_SUGGESTION" }], { fromUnshown }))).toEqual([true, false]);
+  });
   it("no decision kept (a typed dig, or one started before Start kept it) is typed, whatever its picks say", () => {
     expect(at([{ by: "AI_SUGGESTION" }], { nothingTypedAtStart: false })).toBe(false);
     expect(at([], { nothingTypedAtStart: false })).toBe(false);

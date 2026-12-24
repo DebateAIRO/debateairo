@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { SAVED_QUESTION_LIMITS, type SavedQuestionSummary } from "@debateai/contract";
-import { CardGo, Tile } from "@/components/ui/kit";
+import { CardGo, Note, Tile } from "@/components/ui/kit";
 import { V4TitleFade } from "@/components/v4/V4TitleFade";
 import { V4UndoNote } from "@/components/v4/V4UndoNote";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -86,7 +86,7 @@ export function V4NotStarted(props: Readonly<{
 
 /**
  * Each Delete waiting out its Undo window (useSavedDeletes), in the shared Undo note ("Deleted “…”", Undo, the shrinking line);
- * a note goes once its DELETE is sent. The same note and the same words on the ask page and on "My questions"; the page
+ * a note goes once its window ends. While the site has not taken one by then, one line says so, for as long as the page keeps sending it. The same note and the same words on the ask page and on "My questions"; the page
  * draws it right after "Not started yet".
  */
 export function V4SavedDeleteNotes(props: Readonly<{
@@ -115,6 +115,7 @@ export function V4SavedDeleteNotes(props: Readonly<{
           confirmedLine={t(catalog, "v4.saved.deleteStill")}
         />
       ))}
+      {props.waiting.some((one) => one.sent) ? <Note kind="ask" role="status">{t(catalog, "v4.deletePrivate.notStartedYet")}</Note> : null}
     </>
   );
 }

@@ -4,7 +4,7 @@ import * as React from "react";
 import {
   ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, FREE_DIG_PICKS_MAX, FREE_PUBLIC_NOTICE_REQUIRED, START_PATHS_EXPIRED,
   START_PATHS_INVALID, START_PATHS_NARROWED, START_PATHS_STALE, START_STEP_LIMITS, purposeLinesAskForResult, type AskParent, type PublicDigParent, type PurposeLines,
-  type QuestionCheckTypedText, type QuestionLanguageChoice, type QuestionNotStarted, type RunQuotaExpected
+  type QuestionCheckTypedText, type QuestionLanguageChoice, type QuestionNotStarted, type RunQuotaExpected, type WaitsForAis
 } from "@debateai/contract";
 import { crisisWordsOf } from "./askText.js";
 import { createDebate, type AskStarted } from "@/lib/askApi";
@@ -32,7 +32,8 @@ import { ownMapPublicDigRefusalWords, publicDigRefusalWords } from "./publicPage
 import { cardTakenOf, digPageChangeOf, type DigPageChange } from "./digPageChange";
 import type { CardTaken } from "./severalDigs";
 import { privateCopyRefusalKey } from "./privateCopy";
-import { isOneCompanyNoticeRequired, withOneCompanyNotice, type OneCompanyAsk } from "./oneCompany";
+import { isAskWaitingLimit } from "./aisWait";
+import { isOneCompanyNoticeRequired, oneCompanyChoice, withOneCompanyChoice, type OneCompanyAsk } from "./oneCompany";
 import type { DigMode, ReadingLevel, V4StartHandOver } from "./types";
 
 /*
@@ -55,14 +56,16 @@ export type V4AskOutcome =
     /** A dig kept private: it is on the person's private copy of the public debate (the server's `on_private_copy`). */
     onPrivateCopy?: true;
     /** A dig kept private that could not join the copy: it runs as the person's own debate, never public (`private_copy_not_joined`). */
-    privateCopyNotJoined?: true }>
+    privateCopyNotJoined?: true;
+    /** It was taken and waits for its AIs, starting by itself once they can be reached. */
+    waitsForAis?: WaitsForAis }>
   /**
    * A pop-up took over (or nothing was sent). `acceptedQuestion`: as on REFUSED, a rewrite accepted before the question check's screen.
    * V4 start step, Task 68 (ask-f2): `noticeNeeded`, the server held a Free question for its notice; the notice now shows above Start
    * (`freePublicNotice`), and the next press carries it.
    * `oneCompany`: the server held the ask because only one company's AIs can be reached (409 ASK_ONE_COMPANY_NOTICE_REQUIRED); nothing
    * started and nothing was used. The page shows the notice; its "Start with one company" sends this same ask again
-   * (submit's `options.oneCompany`), and "Try again later" drops it.
+   * (submit's `options.oneCompany`), and so does "Wait for the others", to wait (`options.waitForOthers`).
    */
   | Readonly<{ kind: "STOPPED"; acceptedQuestion?: string; noticeNeeded?: true; oneCompany?: OneCompanyAsk }>
   /** ASK-5 (V3 ruling L-USE-STICKS): `acceptedQuestion` is the rewrite the person chose ("Use this version") before the
@@ -143,7 +146,8 @@ function startLaneOf(handOver: V4StartHandOver | undefined): Parameters<typeof c
     // V4 start step, Task 76f (saved-questions spec §3.7): the question the account keeps, removed once the debate is accepted.
     ...(handOver.savedQuestionId === undefined ? {} : { savedQuestionId: handOver.savedQuestionId }),
     ...(handOver.digBriefRef === undefined ? {} : { digBriefRef: handOver.digBriefRef }),
-    ...(handOver.digOnPublic === true ? { digOnPublic: true as const } : {})
+    ...(handOver.digOnPublic === true ? { digOnPublic: true as const } : {}),
+    ...(handOver.beforeStartId === undefined ? {} : { beforeStartId: handOver.beforeStartId })
   };
   return Object.keys(lane).length === 0 ? undefined : lane;
 }
@@ -205,9 +209,11 @@ export function useV4Ask(input: Readonly<{
    * `options.oneCompany`: the ask a STOPPED outcome held for the one-company notice, which the person chose to start anyway: its first
    * send is exactly that ask with the notice's sign (`one_company_notice: true`), and any further send of the same press carries the
    * sign too. The other arguments are the ones that ask was made with. Absent: as before.
+   * `options.noticeShown`: whether the notice that a Free debate is public was on the page at the press. False: the ask never says it was,
+   * also when a room read names Free before the send; the server then holds the ask, and the notice is shown. Absent: as before.
    */
   submit(questionLine: string, mode: DigMode, origin?: V4AskOrigin, parent?: AskParent | PublicDigParent | null, purposeLines?: PurposeLines,
-    about?: React.ReactNode, handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk }>): Promise<V4AskOutcome>;
+    about?: React.ReactNode, handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk; noticeShown?: boolean; waitForOthers?: true }>): Promise<V4AskOutcome>;
   /**
    * Task 68: opens the question check's own screen (the one a refused send opens) for a refusal the page met elsewhere,
    * such as the lists stream's REFUSED before Start; true when it opened, false when `error` is not the check's.
@@ -245,7 +251,10 @@ export function useV4Ask(input: Readonly<{
    * debate's.
    */
   roomForLines: boolean;
-  /** The last room read, where the read that failed after it was only made because those lines changed; null otherwise. */
+  /**
+   * The last room that answered, whenever `room` is null and rooms are read (a read failed, for whatever reason, a sign-in that ended
+   * included); null otherwise. For what the person chose and what Start sends, never for a share or a time.
+   */
   roomBeforeLines: AskRoom | null;
   /** Task 70b (read-f3, 4 Nov night): the room read again (useAskRoom's own re-read); null when it could not be read. */
   refreshRoom: () => Promise<AskRoom | null>;
@@ -344,16 +353,19 @@ export function useV4Ask(input: Readonly<{
   };
   const roomReads = input.roomReads !== false;
   const [room, setRoom, refreshRoom, roomRead, roomAnswered] = useAskRoom(contractClient, roomQuery, { enabled: roomReads });
-  // The end game, stage 1: which lines the last room was read for, so its shares are never shown for others. A read that failed only
-  // because the lines changed leaves that room for what does not depend on them (step 2's card), until a read answers again.
+  // The end game, stage 1: which lines the last room was read for, so its shares are never shown for others. A read that failed leaves
+  // that room for step 2's card and for what Start sends, until a read answers again: without it the paths the person ticked would go,
+  // and Start would send the question alone. So too when the sign-in ended: the same person signs in again over the page, and with
+  // another account nothing of it is sent (lib/pageAccount.ts). Only where no room is read (nobody is signed in) is none kept.
   const lastRoom = React.useRef<Readonly<{ room: AskRoom; wantsThing: boolean }> | null>(null);
   const keepsLastRoom = React.useRef(false);
   if (room !== null) {
     if (roomAnswered !== null) lastRoom.current = { room, wantsThing: saysThing(roomAnswered) };
     keepsLastRoom.current = false;
   } else if (roomAnswered === null) {
+    lastRoom.current = null;
     keepsLastRoom.current = false;
-  } else if (lastRoom.current !== null && saysThing(roomAnswered) !== lastRoom.current.wantsThing) {
+  } else if (lastRoom.current !== null) {
     keepsLastRoom.current = true;
   }
   const roomForLines = lastRoom.current === null || lastRoom.current.wantsThing === wantsThing;
@@ -432,7 +444,7 @@ export function useV4Ask(input: Readonly<{
 
   const submit = React.useCallback(async (questionLine: string, askMode: DigMode, origin: V4AskOrigin = "ask",
     parent: AskParent | PublicDigParent | null = null, purposeLines?: PurposeLines, about?: React.ReactNode,
-    handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk }>): Promise<V4AskOutcome> => {
+    handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk; noticeShown?: boolean; waitForOthers?: true }>): Promise<V4AskOutcome> => {
     if (submitFlight.current) return STOPPED;
     const now = live.current;
     const question = questionLine.trim();
@@ -496,9 +508,9 @@ export function useV4Ask(input: Readonly<{
       let rechecked = false;
       let settingsRetried = false;
       let debate: AskStarted | null = null;
-      // The one-company notice: the ask held for it goes first, exactly as it was sent, with the notice's sign.
+      // The one-company notice: the ask held for it goes first, exactly as it was sent, with what the person chose on the notice.
       let replay = options?.oneCompany ?? null;
-      const oneCompanyNotice = replay !== null;
+      const choseOnNotice = replay === null ? null : oneCompanyChoice(options?.waitForOthers === true);
       while (debate === null) {
         // Rebuilt on every pass: the one retry after a 409 settings-changed (ASK-7) sends the adopted switches.
         const config = v4AskConfig(askMode, now.readingLevel, askSettings, new Date(), now.newDebateCatalog);
@@ -511,17 +523,17 @@ export function useV4Ask(input: Readonly<{
           const sentParent = parent !== null && "parent_run_id" in parent ? parent : undefined;
           // Decision 13: a public page's dig, or that this new question showed the Free notice (the notice is never about a dig).
           const shownLane = parent !== null && "public_ref" in parent ? { publicParent: parent }
-            : !dig && now.freePublicNotice ? { freePublicNotice: true as const } : undefined;
-          // The one-company notice's sign rides with every pass of a press that chose to start with one company, on purpose: the first pass
+            : !dig && now.freePublicNotice && options?.noticeShown !== false ? { freePublicNotice: true as const } : undefined;
+          // The choice made on the one-company notice rides with every pass of that press, on purpose: the first pass
           // is the held ask itself, and a later automatic pass of the same press (the one retry after a settings change, with its new date,
           // a language answer, the consent's retry) is the same question with the same choices, which the person agreed to start that way.
-          // The ask page drops the held ask on any change of the question or a choice, so the sign never outlives what it was given for.
-          const publicLane = oneCompanyNotice ? { ...shownLane, oneCompanyNotice: true as const } : shownLane;
+          // The ask page drops the held ask on any change of the question or a choice, so the choice never outlives what it was made for.
+          const publicLane = choseOnNotice === null ? shownLane : { ...shownLane, ...choseOnNotice };
           // Task 68: Start's lane rides with every pass of the same press as the ninth argument; without one, today's calls.
           const sent = (language: Parameters<typeof createDebate>[4]): Parameters<typeof createDebate> => startLane === undefined
             ? [next.line, config, COOKIE_SESSION_MARKER, undefined, language, sentParent, purposeLines, publicLane]
             : [next.line, config, COOKIE_SESSION_MARKER, undefined, language, sentParent, purposeLines, publicLane, startLane];
-          const args: Parameters<typeof createDebate> = replay !== null ? withOneCompanyNotice(replay.args)
+          const args: Parameters<typeof createDebate> = replay !== null ? withOneCompanyChoice(replay.args, options?.waitForOthers === true)
             : !sendsLanguage
               ? sentParent === undefined && purposeLines === undefined && publicLane === undefined && startLane === undefined
                 ? [next.line, config, COOKIE_SESSION_MARKER]
@@ -594,7 +606,8 @@ export function useV4Ask(input: Readonly<{
       return { kind: "STARTED", runId: debate.id, ...(debate.public_dig_not_joined === true ? { notJoined: true } : {}),
         ...(debate.quota_expected === undefined ? {} : { expected: debate.quota_expected }),
         ...(debate.on_private_copy === undefined ? {} : { onPrivateCopy: true as const }),
-        ...(debate.private_copy_not_joined === true ? { privateCopyNotJoined: true as const } : {}) };
+        ...(debate.private_copy_not_joined === true ? { privateCopyNotJoined: true as const } : {}),
+        ...(debate.waits_for_ais === undefined ? {} : { waitsForAis: debate.waits_for_ais }) };
     } catch (exc) {
       // The sign-in ended and the dialog that asked for it was closed (or said to press again): nothing was sent. An ask's step is as it was;
       // a dig's box closed at the press, so its note says that it did not start.
@@ -609,6 +622,8 @@ export function useV4Ask(input: Readonly<{
         const held: OneCompanyAsk = Object.freeze({ args: lastSent });
         return acceptedRewrite === undefined ? { kind: "STOPPED", oneCompany: held } : { kind: "STOPPED", oneCompany: held, acceptedQuestion: acceptedRewrite };
       }
+      // As many of the person's debates and digs already wait for AIs as may: nothing was started, and nothing waits.
+      if (isAskWaitingLimit(exc)) return refused(t(now.catalog, "v4.askError.waitingLimit"));
       // A dig asked to be kept private (on a public page with the box ticked, or inside the person's private copy): each refusal of
       // keeping it private has its own sentence; nothing started and nothing was made public instead.
       const privateRefusal = dig ? privateCopyRefusalKey(exc) : null;
@@ -696,7 +711,16 @@ export function useV4Ask(input: Readonly<{
       // refusal's own body; the plain V4 sentence goes with it, and /new's banner only when neither names a wait.
       if (classifyRequestFailure("DEBATE_CREATE", exc).kind === "ALREADY_WAITING") {
         const fresh = await readAskRoom(contractClient, askRoomQuery());
-        const shown = fresh === null ? waitingRoomOf(exc) : fresh;
+        const waiting = fresh === null ? waitingRoomOf(exc) : null;
+        // The room built from the refusal names neither a start step nor whose quota it is: it keeps the page's, so the ticked paths stay in
+        // sight and a team's debate stays the team's. After a failed read only a room of before is left, perhaps another depth's: its
+        // widths then, never its shares or times.
+        const held = live.current.room ?? lastRoom.current?.room ?? null;
+        const before = held?.start_step;
+        const step = live.current.room !== null || before === undefined ? before : { lists: before.lists, widths: before.widths };
+        const built: AskRoom | null = waiting === null || held === null || !("funding" in held) ? waiting
+          : { ...waiting, plan_id: null, scope: null, funding: held.funding };
+        const shown = built === null || step === undefined ? fresh ?? built : { ...built, start_step: step };
         setRoom(shown);
         // For a dig the server's own code is reason enough, whatever the room read a moment later says: a public page has no room notice to
         // say it, and on the owner's map this sentence names the same reason as the notice.

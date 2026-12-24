@@ -23,10 +23,15 @@ import {
   engineSettingsOf, engineVersionPolicyStartValues, parseEngineVersionPolicy, pathRunInvestigations, withPathDebateInvestigations,
   type DebateShapePlanKey
 } from "@debateai/register";
+import { canonicalPromptFingerprint } from "@debateai/scorecard";
+import { endsThisCopy } from "../../apps/runner/src/engine-judging.js";
 import { engineNodeFactsOf } from "../../apps/runner/src/engine-links.js";
 import type { PathRewritePoint, PathRewriteQuestion } from "../../apps/runner/src/path-rewrite-material.js";
 import { runFirstDebateSuggestions } from "../../apps/runner/src/path-rewrite.js";
 import { runPathsMainAnswer, type PathsDossierPath } from "../../apps/runner/src/paths-main-answer.js";
+import {
+  callCreditsOf, createReplayBook, recordedCalls, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, type RecordedAttempt
+} from "../../apps/runner/src/run-replay.js";
 import { storyPathsInputOf } from "../../apps/runner/src/story-snapshot.js";
 import { DIG_A, DIG_NODES, digSnapshot, membersOf, memoryStore as rewriteStore, settingsOver, team as rewriteTeam } from "../support/path-rewrite-world.js";
 
@@ -351,6 +356,80 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
     expect(Object.keys(pathCopyStops(gateway, world.base.store, endsCopy).store).sort()).toEqual(["readPathOutcomes", "recordPathOutcome"]);
   });
 
+  /* Repairs of stage 1, Task 30: a copy that continues an interrupted debate reads recorded answers back in a layer over the paths' gateway. */
+
+  /** The record an earlier copy left: `asked`, each answered as the scripted lane answered it, and charged. */
+  const recordOf = (asked: readonly ProviderCallRequest[]) => {
+    const attempts = asked.map((request, at): RecordedAttempt => Object.freeze({ callSiteKey: request.callSiteKey, actorRef: request.providerRef, outcome: "OK",
+      promptFingerprint: canonicalPromptFingerprint(request.packet.messages), contractHash: request.contractHash, ledgerEntryRef: `kept-entry-${String(at)}`,
+      rawArtifactRef: `kept-${request.callSiteKey}`, thinkingLevel: null, attemptId: `kept-attempt-${String(at)}`, charged: true,
+      artifact: Object.freeze({ rawText: JSON.stringify({ id: "x", model: "vendor/model-1", usage: { prompt_tokens: 10, completion_tokens: 5 },
+        choices: [{ message: { role: "assistant", content: replies(null)(request) }, finish_reason: "stop" }] }),
+      provider: "openai-compatible-http", modelId: "vendor/model-1", maker: "vendor", modelVersion: "vendor/model-1", thinkingTokens: null, attempt: 1 }) }));
+    return createReplayBook({ calls: recordedCalls(attempts), earlierNodes: [], credits: callCreditsOf(attempts) });
+  };
+  /** What b2's writer is asked, as an earlier copy asked it. */
+  const writerAskedBefore = async (): Promise<readonly ProviderCallRequest[]> => {
+    const earlier = chainWorld({ checksMs: { b1: 0, b2: 0, b3: 0 } });
+    await runPathOutcomeFor(pathOutcomesJobFor({ base: earlier.base, path: pathOf("b2") }), "b2" as PathId);
+    return earlier.lane.requests.filter((request) => request.callSiteKey.startsWith("PATH_OUTCOME:WRITER:2:"));
+  };
+  /** The runner's rule for a stop (`endsThisCopy` or `keepAliveStop`): the hand-over's stop ends a copy too. */
+  const endsAnyCopy = (error: unknown): boolean => endsThisCopy(error) || (error instanceof TypedDomainError && error.code === RUN_HANDOVER_IMPOSSIBLE);
+
+  it("what the review found: with the reading back over the guard, a stop met there is stored as b2's FAILED", async () => {
+    const stop = new TypedDomainError("RUNNER_RETIRING", "This release is retiring");
+    const world = chainWorld({ checksMs: { b1: 0, b2: 0, b3: 0 } });
+    const stops = pathCopyStops(world.lane.gateway, world.base.store, endsAnyCopy);
+    const book = recordOf(await writerAskedBefore());
+    const gateway = replayingGateway(book, stops.gateway, () => { throw stop; });
+    const outcome = await runPathOutcomeFor(pathOutcomesJobFor({ base: { ...world.base, gateway, store: stops.store }, path: pathOf("b2") }), "b2" as PathId);
+    expect(outcome.state).toBe("FAILED");
+    expect(world.rows.get("b2" as PathId)?.state).toBe("FAILED");
+    expect(stops.stopped()).toBeNull();
+  });
+
+  for (const code of ["RUNNER_CLAIM_LOST", "RUNNER_TIME_LIMIT_REACHED", "RUNNER_RETIRING", "RUN_MONTH_PAUSED", RUN_HANDOVER_IMPOSSIBLE]) {
+    it(`${code} met while b2's recorded answers are read back: kept, nothing stored for b2; the next copy writes b2 from the record, no second call and no second charge`, async () => {
+      const stop = new TypedDomainError(code, "This copy makes no further call");
+      const asked = await writerAskedBefore();
+      expect(asked).toHaveLength(1);
+      const world = chainWorld({ checksMs: { b1: 0, b2: 0, b3: 0 } });
+      const stops = pathCopyStops(world.lane.gateway, world.base.store, endsAnyCopy);
+      const book = recordOf(asked);
+      expect(book.pending).toBe(1);
+      const gateway = stops.guard(replayingGateway(book, stops.gateway, () => { throw stop; }));
+      const job = (over: Partial<Omit<PathOutcomesJob, "paths">>) => pathOutcomesJobFor({ base: { ...world.base, ...over }, path: pathOf("b2") });
+      await expect(runPathOutcomeFor(job({ gateway, store: stops.store }), "b2" as PathId)).rejects.toBe(stop);
+      expect(stops.stopped()).toEqual({ error: stop });
+      expect(() => { stops.throwIfStopped(); }).toThrow(stop);
+      expect(world.rows.has("b2" as PathId)).toBe(false);
+      expect(world.lane.requests, "no AI was asked").toEqual([]);
+      // The next copy, not stopped, over the same record.
+      const again = pathCopyStops(world.lane.gateway, world.base.store, endsAnyCopy);
+      const waived: unknown[] = [];
+      const next = again.guard(replayingGateway(recordOf(asked), again.gateway, () => undefined, false, async (_run, ids) => { waived.push(ids); }));
+      expect((await runPathOutcomeFor(job({ gateway: next, store: again.store }), "b2" as PathId)).state).toBe("READY");
+      expect(world.lane.requests.map((request) => request.callSiteKey)).toEqual(["PATH_OUTCOME:CHECKER:2:1"]);
+      expect(waived).toEqual([]);
+      expect(again.stopped()).toBeNull();
+    });
+  }
+
+  it("an ordinary failure over a non-empty record is still that path's FAILED", async () => {
+    const world = chainWorld({ checksMs: { b1: 0, b2: 0, b3: 0 } });
+    const down: ProviderGateway = { call: () => Promise.reject(new Error("socket hang up")) };
+    const stops = pathCopyStops(down, world.base.store, endsAnyCopy);
+    // The record holds another path's writing: b2's own writer is asked, and cannot be reached.
+    const book = recordOf((await writerAskedBefore()).map((request) => ({ ...request, callSiteKey: "PATH_OUTCOME:WRITER:3:1" })));
+    const gateway = stops.guard(replayingGateway(book, stops.gateway));
+    const outcome = await runPathOutcomeFor(pathOutcomesJobFor({ base: { ...world.base, gateway, store: stops.store }, path: pathOf("b2") }), "b2" as PathId);
+    expect(outcome.state).toBe("FAILED");
+    expect(world.rows.get("b2" as PathId)?.state).toBe("FAILED");
+    expect(book.pending).toBe(1);
+    expect(stops.stopped()).toBeNull();
+  });
+
   it("the runner keeps the stops of every path's and the main answer's calls, and handles a chain that rejects from the start", async () => {
     const source = await readFile(new URL("../../apps/runner/src/index.ts", import.meta.url), "utf8");
     expect(source).toContain("const pathsStops = pathCopyStops(");
@@ -362,18 +441,21 @@ describe("a stop that ends this copy, met inside a path's or the main answer's c
     expect(source).toMatch(/recordEndGame: \(input[^)]*\) => arguingHasFailed\(\)\s*\? Promise\.reject\(new TypedDomainError\(PATHS_ARGUING_ENDED, [^)]*\)\)\s*: settings\.pathResults!\.recordEndGame\(input\)/u);
     expect(source).toMatch(/waiveTurn: waiveMainAnswerCall, waiveOlder: \(request, siteKeys\) => waiveOlderEndGame\(calls\.mainAnswerBook, request, siteKeys, waiveCalls\),\s+store: pathsStops\.store, endsCopy \}\);/u);
     // What steers the writing (Task 23b), wire by wire: the main answer's own book, this release's seal with the notebook the calls will hold, the
-    // debate's own count of its tries, and the plan's attackers in that very turn, each known by its model. `end-game-run` holds what each of them does.
+    // debate's own count of its tries, and the plan's attackers in that very turn; a one-company debate's come off its own list of checkers, with the last one when none answers. `end-game-run` holds what each of them does.
     const code = source.replace(/^\s*\/\/.*$/gmu, "").replace(/\s+/gu, " ");
     expect(code.includes(["turnNow: began.turn, steer: (notebookHash) => {",
       "const answeredBy = endGameAnsweredBy(calls.mainAnswerBook, { contractHash: engineContractHash(), notebookHash });",
       "const turn = endGameTurnOf(answeredBy, began.turn);",
-      "return { turn, answeredBy, attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany,",
-      "modelOf: (providerRef) => pathsFinalMembers.find((member) => member.providerRef === providerRef)?.model ?? providerRef }) }; },"].join(" ")), "the wires of `steer`").toBe(true);
+      "return { turn, answeredBy, ...(oneCompany ? oneCompanyAttackersFor({ count: endGameAttackers, turn, answeredBy, gateway: calls.mainAnswerGateway })",
+      ": { attackersFor: endGameAttackersFor({ backups: calls.mainAnswerBackupsOf([]), count: endGameAttackers, turn, answeredBy, oneCompany, modelOf: (ref) => ref }) }) }; },"].join(" ")), "the wires of `steer`").toBe(true);
     // Its calls go through the gateway over the record: with the plain one a continued debate would buy its answered calls again.
-    expect(/await runEndGame\(\{ [^;]*? seats: pathsFinalSeats, gateway: calls\.mainAnswerGateway, writerBackups: /u.test(code), "the end game's gateway").toBe(true);
+    expect(/await runEndGame\(\{ [^;]*? seats: calls\.mainAnswerSeats, gateway: calls\.mainAnswerGateway, writerBackups: /u.test(code), "the end game's gateway").toBe(true);
     expect(source.match(/settings\.pathResults!\.recordEndGame\(/gu)).toHaveLength(1);
     expect(source).toContain("const pathsGateway: ProviderGateway = pathsStops.gateway;");
     expect(source).toContain("seats: pathsFinalSeats, gateway: pathsGateway, store: pathsStops.store,");
+    // Repairs of stage 1, Task 30: in a resumed copy the guard lies over the reading back of recorded answers too, in both answer places.
+    expect(source).toContain(": pathsStops.guard(replayingGateway(book, pathOutcomesBase.gateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));");
+    expect(source).toContain(": pathsStops.guard(replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));");
     expect(source).toContain("const recorded = await pathsStops.store.recordPathOutcome({ runId: run.runId, pathId, outcome: PATH_OUTCOME_FAILED });");
     expect(source).toContain("pathsStops.throwIfStopped();");
     expect(source).toContain("void pathChains?.catch(() => undefined);");

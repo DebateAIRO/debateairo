@@ -15,7 +15,7 @@ function collect(depthParams: unknown) {
     runKeyPresent: vi.fn(async () => true), runRemovedByCheck: vi.fn(async () => false), readSynthesisChecks: vi.fn(async () => []), readPublicationReviews: vi.fn(async () => []),
     readRun: vi.fn(async () => ({ run_ref: "run-1", question_line: "A report on a public debate", state: "QUEUED", terminal_reason: null, hold_until: null })),
     readRunAnswer: vi.fn(async () => null), readAnswer: vi.fn(), readInspection: vi.fn(), readLedgerDigest: vi.fn(), readStory: vi.fn(), readDisclosure: vi.fn(), readNode: vi.fn(),
-    resolveRunRef: vi.fn(async (run: string) => run)
+    readExportableVersions: async () => new Set<string>(), resolveRunRef: vi.fn(async (run: string) => run)
   };
   const decrypt = {
     openPublicFlag: vi.fn(async (): Promise<unknown> => { throw new Error("no sealed report in this fixture"); }),

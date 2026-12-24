@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ContractHttpError } from "@debateai/contract";
 
 /*
  * Decision 29, dynamic step 2: the same look, with the AI's questions and their answers; every language; generic options on failure; the answers
@@ -24,7 +25,7 @@ vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { childr
 vi.mock("@/components/billing/RoomNotice", () => ({ RoomNotice: () => null, alreadyWaitingShown: () => false }));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
 const clarify = vi.hoisted(() => ({ asked: [] as string[], answer: (_text: string, _signal?: AbortSignal): Promise<unknown> => Promise.resolve({ source: "NONE" }), consent: true }));
-vi.mock("@/lib/api", () => ({ contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }),
+vi.mock("@/lib/api", () => ({ heldSessionCookie: () => null, holdsNoSession: () => false, contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }),
   clarifyAsk: async (input: { question_line: string }, signal?: AbortSignal) => { clarify.asked.push(input.question_line); return clarify.answer(input.question_line, signal); } } }));
 // Task 76 (read-f3): Free-only things read planIsFree, the server's own word for the plan.
 // Start waits out its Undo window before the send; here the window is 0 and `pressStart` lets its timer run.
@@ -248,7 +249,7 @@ describe("V4 step 2 never gets stuck", () => {
   }
 
   it("a failed call: only the own-words boxes, and Start sends the question", async () => {
-    clarify.answer = async () => { throw new Error("down"); };
+    clarify.answer = async () => { throw new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED"); };
     const page = await atStepTwo("premium", "ro");
     ownWordsOnly(page);
     await pressStart();

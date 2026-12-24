@@ -502,6 +502,21 @@ describe("the estimator's reads end within their time, the wait for a connection
   });
 });
 
+describe("what the figure is measured from", () => {
+  it("a run that took nothing from its person (a dig given back) is no sample: the figure stays that of the runs that were charged", async () => {
+    const family = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "DIG" } as const;
+    const costs = [["2", 0], ["2", 90_000], ["2", 0], ["2", 100_000], ["2", 0], ["2", 110_000], ["2", 0], ["2", 120_000], ["2", 130_000], ["3", 0]] as const;
+    const client = { release: vi.fn(), query: vi.fn(async (sql: string) => ({ rows: sql.startsWith("SELECT")
+      ? costs.map(([paths, cost]) => ({ paths: Number(paths), cost_micros: String(cost) })) : [] })) };
+    const pool = { connect: async () => client } as unknown as Pool;
+    const byWidth = await new PostgresExpectedRunSampleSource(pool).readExpectedRunSamples({ family, since: new Date(0), perPaths: 20, perOwner: 3 });
+    expect([...byWidth]).toEqual([[2, [90_000, 100_000, 110_000, 120_000, 130_000]]]);
+    const figure = expectedFigureOf({ samples: byWidth.get(2)!, plan: null, table: TABLE, maximumMicros: MAX, fallbackTypicalMicros: 50_000 });
+    expect(figure).toMatchObject({ basis: "MEASURED", measuredRuns: 5, typicalMicros: 110_000 });
+    expect(figure.lowMicros).toBeGreaterThan(50_000);
+  });
+});
+
 describe("RecentChargesExpectedEstimator", () => {
   const kind: ExpectedRunKind = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "START", paths: 2 };
 

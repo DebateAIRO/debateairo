@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError } from "../../packages/contract/src/client.js";
 import { digCheckNothingNewReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
@@ -26,6 +27,7 @@ vi.mock("@/lib/api", async (original) => ({
 
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PublicDigCard } from "../../apps/ui/components/v4/V4PublicDig.js";
+import { V4RunRoot } from "../../apps/ui/components/v4/V4RunPaths.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -78,6 +80,23 @@ const comesBack = async (): Promise<void> => {
   await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
   await flush();
 };
+it("a dig that waits for its AIs says so on its card, as a dig", async () => {
+  card.readRun.mockResolvedValue({ state: "WAITING", hold_until: null, waits_until: "2026-11-05T08:01:00.000Z", waits_for_ais: "BUSY" });
+  await mount();
+  expect(host!.querySelector("[data-wait-word]")!.textContent).toBe("Waiting");
+  expect(host!.querySelector("[data-wait-for-ais]")!.textContent).toBe(v4["v4.wait.ais.dig.busy"]);
+  // The email of a dig speaks of the person's own debate, so none is offered on somebody else's.
+  expect(host!.textContent).not.toContain(v4["v4.finishedMail.tick"]);
+});
+
+it.each([[false, 2], [true, 1]])("the run's own page, as a dig's %s: the email's tick is a debate's alone", (isDig, parts) => {
+  const page = renderToStaticMarkup(<V4RunRoot map={null} run={{ run_ref: dig.childRunId, question_line: "q", state: "WAITING", terminal_reason: null, hold_until: null,
+    waits_until: "2026-11-05T08:01:00.000Z", waits_for_ais: "BUSY" }} dig={isDig} carryOn={null} free={false} layout="desktop" selected={null} startedAt={null} reconnecting={false}
+    onSelect={() => undefined} catalog={v4 as Record<string, string>} locale="en" />);
+  expect(page).toContain("data-wait-for-ais");
+  expect(page.split(v4["v4.finishedMail.tick"])).toHaveLength(parts);
+});
+
 /** The stops as a person reads them (screen-reader words included). */
 const stops = (): string[] => [...host!.querySelectorAll("[data-public-dig-stop]")].map((stop) => stop.textContent ?? "");
 const outcome = (): Element => host!.querySelector("[data-public-dig-outcome]")!;

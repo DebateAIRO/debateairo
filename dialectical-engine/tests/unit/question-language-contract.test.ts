@@ -46,10 +46,15 @@ describe("the ask's question-language fields (question-language spec 2026-10-13)
       "carry_on_to_report",
       // V4 start step, Task 39c: the question not started yet this ask starts from, a later optional key (Task 57f removed 57e's again_of).
       "saved_question_id",
-      // A dig started from its brief: the brief's lines as the server signed them, read by the question check alone, the last optional key.
+      // A dig started from its brief: the brief's lines as the server signed them, read by the question check alone, a later optional key.
       "dig_brief_ref",
-      // Whether the page reads a refusal named text by text, the last optional key.
-      "reads_typed_texts"
+      // Whether the page reads a refusal named text by text, a later optional key.
+      "reads_typed_texts",
+      // Which question or dig box the calls before this Start were made for, a later optional key.
+      "before_start_id",
+      // The page can show an ask that waits for its AIs, and the person's choice to wait for another company's, later optional keys.
+      "may_wait",
+      "wait_for_others"
     ]);
     expect(AskRequestSchema.shape.site_language.safeParse(undefined).success).toBe(true);
     expect(AskRequestSchema.shape.question_language_choice.safeParse(undefined).success).toBe(true);

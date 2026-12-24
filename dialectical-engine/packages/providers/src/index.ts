@@ -293,6 +293,19 @@ export interface ProviderCallRequest {
    */
   readonly retryOnlyAfterContentRejection?: boolean;
   /**
+   * True when somebody else is asked as soon as THIS call cannot be delivered or answered: the preview's call policy then sends it
+   * once, with no resend after an unbilled refusal and no wait for a busy model. Only a reply its classifier refused still gets the
+   * step's repair. Set by the runner on a check asked of another company's AI (apps/runner/src/other-company-checkers.ts), so one
+   * check never adds two undelivered calls to that company's gate. Absent: the policy's one resend. Never sent.
+   */
+  readonly singleSend?: true;
+  /**
+   * True when a call its gate proves undelivered must not go out again by itself: the call policy resends it after no such refusal (a
+   * busy model keeps its wait and its resend), and no later try of this call follows an unbilled refusal. Set by the runner on a check
+   * in a one-company debate (apps/runner/src/own-company-checks.ts), which decides itself what is asked next. Absent: as today. Never sent.
+   */
+  readonly undeliveredOnce?: true;
+  /**
    * LG-A (spec 2026-10-15, L32, L33; INTERFACE §2.4-§2.5): set ONLY by `withStructureRepair` (./structure-repair.ts), never
    * by a step. A routed call sends at most 2 POSTs (R22: a judge call's full re-ask after its patch is a third,
    * `fullReAskAfterPatch`). A refused reply's class decides the follow-up to the same AI while a send is left: CONTENT gets
@@ -3693,6 +3706,7 @@ export class OpenAICompatibleProviderGateway implements ProviderGateway {
           && (error.code === PROVIDER_CONTENT_REFUSED || error.code === PROVIDER_REPLY_UNSUPPORTED)) break;
         // All-steps format robustness (2026-10-12): a call whose later POSTs are for content repairs only ends here.
         if (request.retryOnlyAfterContentRejection === true) break;
+        if (request.undeliveredOnce === true && error instanceof ProviderUnbilledRefusal) break;
       }
       // L4-F2: an oversized packet is deterministic — resending it would burn the ceiling for
       // an identical refusal, so the loop stops on the attempt that refused it.
@@ -3831,6 +3845,7 @@ export {
   observeProviderTarget,
   previewProbeRoundBusy,
   probeTarget,
+  PROVIDER_PROBE_GATE_UNAVAILABLE,
   PROVIDER_PROBE_UNBILLED_REFUSAL,
   type ProviderProbeObservation,
   type ProviderProbeRecorder
@@ -3940,5 +3955,8 @@ export * from "./preview-remaining.js";
 export * from "./kept-answer-mark.js";
 // The gate's /state and /reopen, for the Owner's Gates tab on the Team page.
 export * from "./preview-gate-state.js";
+// The numbers of a gate's count, shared by every road that reads it before a call.
+export * from "./gate-count.js";
+export * from "./person-gates.js";
 // Spec 2026-10-12 §4.2–§4.4: the owner's thinking-level table, the step names and the level lookup.
 export * from "./preview-thinking.js";

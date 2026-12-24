@@ -41,7 +41,7 @@ vi.mock("@/components/v4/V4Header", () => ({
 }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
   useV4Ask: () => ({
-    planTier: "premium", freePublicNotice: false, room: ask.room, submitting: false, dialogs: null,
+    planTier: "premium", freePublicNotice: false, room: ask.room, planState: "KNOWN", refreshRoom: async () => ask.room, submitting: false, dialogs: null,
     submit: (...args: unknown[]) => ask.submit(...args), ensureConsent: async () => true, flagsCrisis: () => false,
     // The hook reads the words for crisis itself now (the page no longer does, since the check's script is fetched after the page).
     // Here the stand-in answers with the real check, as the hook does once its script is there.
@@ -54,6 +54,8 @@ vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   contractClient: {
     readAnswerIndex: (limit: number, offset: number) => server.readAnswerIndex(limit, offset),
     readDigLinks: (runId: string) => server.readDigLinks(runId),

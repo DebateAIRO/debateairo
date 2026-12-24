@@ -35,6 +35,8 @@
 // v2's builder the same way (v2's seventh argument); a carried questionLanguagePolicy row is parsed; and when the
 // composed rows hold the debate shape in force, the hosted API's own question-language boot refusals (an owner text
 // carrying a frame token, a fast-check model the preview's Anthropic gate does not review) are asked before sealing.
+// The clarifying call's two waits (stage 1 repairs, 2026-12-24): an optional askClarifyPolicy row passes through to v2's builder (its
+// thirteenth argument, v3's fourteenth); a carried one is parsed, and so is the composed rows', as the API reads it at its start.
 // Engine redesign (R1d): the operator's optional engineVersionPolicy row passes through to v2's builder (v2's ninth argument);
 // the sealed engineContractHash (a required v2 key) is parsed; a carried engineVersionPolicy row is parsed; the composed
 // rows must hold the engine row in force (v2's rule engine-row-required: the older grading is retired); and the hosted
@@ -62,12 +64,12 @@ import {
   type PanelScoringMode,
   COST_ESTIMATE_START_POLICY_ROW_KEY, COST_ESTIMATE_START_POLICY_DEPLOYMENT_REGISTER_ROW, costEstimateStartPolicyFromValue,
   DEBATE_SHAPE_POLICY_ROW_KEY, parseDebateShapePolicy, MAP_CONTRACT_HASH_ROW_KEY, parseMapContractHash, debateShapeInForce,
-  QUESTION_LANGUAGE_POLICY_ROW_KEY, parseQuestionLanguagePolicy,
+  QUESTION_LANGUAGE_POLICY_ROW_KEY, parseQuestionLanguagePolicy, ASK_CLARIFY_POLICY_ROW_KEY, parseAskClarifyPolicy, type AskClarifyPolicy,
   LENGTH_GUIDANCE_POLICY_ROW_KEY, parseLengthGuidancePolicy,
   ENGINE_CONTRACT_HASH_ROW_KEY, parseEngineContractHash, ENGINE_VERSION_POLICY_ROW_KEY, parseEngineVersionPolicy,
   type EngineVersionPolicy, PREVIEW_LINE_UP_POLICY_ROW_KEY, previewLineUpPolicyFromValue,
   PRODUCT_ROLE_POLICY_ROW_KEY, PRODUCT_ROLE_POLICY_REGISTER_ROW, productRolePolicyFromRegisterRows, versionedProductRolePolicyFromRegisterRows,
-  type BootstrapRegister, type CallConcurrencyPolicy, type DebateShapePolicy, type LengthGuidancePolicy, type QuestionLanguagePolicy, type RegisterPublicationRow
+  type BootstrapRegister, type CallConcurrencyPolicy, type DebateShapePolicy, type EndGameChoice, type LengthGuidancePolicy, type QuestionLanguagePolicy, type RegisterPublicationRow
 } from '@debateai/register';
 import type { InternalAllowancePolicy } from '@debateai/kernel';
 import { costEnvelopeGuardPolicy } from '@debateai/budget';
@@ -86,7 +88,7 @@ import { internalAllowancePolicyFromValue } from '../../../packages/register/src
 import { publishPreviewRegister, type RuntimeObservation, type PreviewSnapshot } from './publish-register.js';
 import {
   buildPreviewSourceRowsV2, previewAnswerSeatRefs, previewStorySeatRows, previewDeltaSha256V2, assertPreviewEngineBootRows,
-  PREVIEW_SOURCE_ROW_KEYS_V2, PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2, PREVIEW_BASE_OWNED_KEYS, sourceRowsWithEndGamePolicy,
+  PREVIEW_SOURCE_ROW_KEYS_V2, PREVIEW_OPTIONAL_SOURCE_ROW_KEYS_V2, PREVIEW_BASE_OWNED_KEYS, sourceRowsWithEndGameChoice,
   type PreviewAnswerSeatsChoice, type PreviewCheckerChoice, type PreviewRoleRotationChoice, type SnapshotDeltaV2
 } from './publish-register-v2.js';
 import { assertBaseIsActive } from './publish-register-base.js';
@@ -201,11 +203,12 @@ const withSuffix = (sourceRef:string,suffix:string) => {
  * values disabled); `questionLanguage` is v2's seventh (default null: no row, the code's start values); `lengthGuidance`
  * is v2's eighth (default null: no row; LG-C); `engineVersion` is v2's ninth (default null: no row, the base's is carried;
  * the word 'off' refuses, engine-row-required; R1d); `lineUp` is v2's tenth (default null: no row; addition D23) and
- * `answerSeats` v2's eleventh (default null: today's seats; the hosted story rows follow the same seats).
+ * `answerSeats` v2's eleventh (default null: today's seats; the hosted story rows follow the same seats); `askClarify` is
+ * v2's thirteenth (default null: no row, the code's start values).
  */
-export async function buildPreviewSourceRowsV3(bootstrap:BootstrapRegister, runtime:RuntimeObservation, hosted:unknown, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null):Promise<readonly RegisterPublicationRow[]> {
+export async function buildPreviewSourceRowsV3(bootstrap:BootstrapRegister, runtime:RuntimeObservation, hosted:unknown, checker?:PreviewCheckerChoice, roleRotation:PreviewRoleRotationChoice='on', callConcurrency:CallConcurrencyPolicy|null=null, debateShape:DebateShapePolicy|'off'|null=null, questionLanguage:QuestionLanguagePolicy|null=null, lengthGuidance:LengthGuidancePolicy|null=null, engineVersion:EngineVersionPolicy|null=null, lineUp:PreviewLineUp|null=null, answerSeats:PreviewAnswerSeatsChoice|null=null, panelScoring:PanelScoringMode|null=null, askClarify:AskClarifyPolicy|null=null):Promise<readonly RegisterPublicationRow[]> {
   const choice=previewHostedBillingChoice(hosted);
-  const local=await buildPreviewSourceRowsV2(bootstrap,runtime,checker,roleRotation,callConcurrency,debateShape,questionLanguage,lengthGuidance,engineVersion,lineUp,answerSeats,panelScoring);
+  const local=await buildPreviewSourceRowsV2(bootstrap,runtime,checker,roleRotation,callConcurrency,debateShape,questionLanguage,lengthGuidance,engineVersion,lineUp,answerSeats,panelScoring,askClarify);
   const byKey=new Map(local.map(row=>[row.rowKey,row]));
   // The hosted builder's story rows: every one but the money row must be v2's, so the hosted build differs by that row alone.
   // Addition D23: built with the same seats v2 sealed (v2 already checked them), story seats chosen on their own applied alike.
@@ -375,6 +378,9 @@ export function assertHostedPreviewBootRows(rows:readonly RegisterPublicationRow
   // own engine boot read (apps/runner/src/engine-boot.ts): the length row and this code's engineContractHash, or the
   // runner's typed refusal.
   assertPreviewEngineBootRows(rows);
+  // The API's read of the clarifying call's limit (main.ts "ask-clarify-policy"): a row that does not parse refuses its start.
+  const askClarify=map.get(ASK_CLARIFY_POLICY_ROW_KEY);
+  if(askClarify!==undefined)parseAskClarifyPolicy(JSON.parse(askClarify.valueJsonText));
   // The API's question-language boot step (main.ts "question-language"): only with the shape row in force. The preview
   // route is the strictest one the API can take (L-ROUTE: never hosted): the fast-check model must be a reviewed row of
   // the preview's Anthropic gate, and the owner text must frame. No shape in force = the row is never read at boot.
@@ -432,9 +438,9 @@ export function assertPreviewTeamFundingRows(rows:readonly RegisterPublicationRo
   } catch { fail('team-funding-rows-mixed'); }
 }
 
-export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly RegisterPublicationRow[];baseRows:readonly RegisterPublicationRow[];baseRegisterVersion:string;baseSnapshotSha256:string}>) {
-  // Final review B-I1 (completion round): a carried debate shape row is published with the result policy (v2's rule).
-  const source=canonicalRows(sourceRowsWithEndGamePolicy(input.sourceRows,input.baseRows)),base=canonicalRows(input.baseRows);
+export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly RegisterPublicationRow[];baseRows:readonly RegisterPublicationRow[];baseRegisterVersion:string;baseSnapshotSha256:string;endGame?:EndGameChoice|null}>) {
+  // The end game's one word (v2's rule): none keeps the debate shape row as it is given or carried.
+  const source=canonicalRows(sourceRowsWithEndGameChoice(input.sourceRows,input.baseRows,input.endGame??null)),base=canonicalRows(input.baseRows);
   const baseRegisterVersion=parseRegisterVersionText(input.baseRegisterVersion);
   if(computeRegisterSnapshotSha256(base)!==input.baseSnapshotSha256)fail('base-snapshot');
   const sourceMap=new Map(source.map(row=>[row.rowKey,row])),baseMap=new Map(base.map(row=>[row.rowKey,row]));
@@ -451,6 +457,7 @@ export function composePreviewSnapshotV3(input:Readonly<{sourceRows:readonly Reg
     if(row.rowKey===PANEL_SCORING_POLICY_ROW_KEY)panelScoringPolicyFromValue(JSON.parse(row.valueJsonText));
     if(row.rowKey===DEBATE_SHAPE_POLICY_ROW_KEY)parseDebateShapePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===QUESTION_LANGUAGE_POLICY_ROW_KEY)parseQuestionLanguagePolicy(JSON.parse(row.valueJsonText));
+    if(row.rowKey===ASK_CLARIFY_POLICY_ROW_KEY)parseAskClarifyPolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===LENGTH_GUIDANCE_POLICY_ROW_KEY)parseLengthGuidancePolicy(JSON.parse(row.valueJsonText));
     if(row.rowKey===ENGINE_VERSION_POLICY_ROW_KEY)parseEngineVersionPolicy(JSON.parse(row.valueJsonText));
     // A carried line-up is sealed again into the new version, so it must also seat no model that may not be seated: one a

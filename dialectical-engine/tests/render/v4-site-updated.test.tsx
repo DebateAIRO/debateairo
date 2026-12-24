@@ -31,6 +31,11 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   asked: [] as string[],
+  /** Each clarifying request in turn: whether it only listened. */
+  listened: [] as boolean[],
+  /** The account's copy of the question, by the read (1, 2, …); none unless a test keeps one. */
+  savedAnswer: (_read: number): Promise<unknown> => Promise.reject(new Error("no kept question")),
+  savedReads: 0,
   checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
@@ -54,6 +59,8 @@ vi.mock("@/lib/v4/startUndo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/lib/v4/startUndo.js")>()), START_UNDO_MS: 0
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: (...args: unknown[]) => server.createDebate(...args),
   contractClient: {
@@ -65,8 +72,13 @@ vi.mock("@/lib/api", () => ({
       server.roomReads += 1;
       return server.roomAnswer(server.roomReads);
     },
-    clarifyAsk: async (input: { question_line: string }) => {
+    readSavedQuestion: async () => {
+      server.savedReads += 1;
+      return server.savedAnswer(server.savedReads);
+    },
+    clarifyAsk: async (input: { question_line: string; join_only?: boolean }) => {
       server.asked.push(input.question_line);
+      server.listened.push(input.join_only === true);
       return server.clarifyAnswer(input.question_line);
     },
     startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
@@ -95,6 +107,7 @@ vi.mock("@/lib/api", () => ({
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { boxOf, boxPlace } from "../../apps/ui/lib/v4/questionBox.js";
 import { pathPlanFromMenu, pathPlanReduce, pathPlanToStartPaths, type PathPlan, type PathPlanAction } from "../../apps/ui/lib/v4/pathPlan.js";
+import { savedDocOf } from "../../apps/ui/lib/v4/savedQuestion.js";
 import { SITE_VERSION_POLL_MS } from "../../apps/ui/lib/v4/siteVersion.js";
 import { startKeptOf, type V4StartKept } from "../../apps/ui/lib/v4/startKept.js";
 import { useAskClarify } from "../../apps/ui/lib/v4/useAskClarify.js";
@@ -176,6 +189,9 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.asked = [];
+  server.listened = [];
+  server.savedReads = 0;
+  server.savedAnswer = () => Promise.reject(new Error("no kept question"));
   server.checks = [];
   server.lists = [];
   server.merges = [];
@@ -205,7 +221,7 @@ async function settle(): Promise<void> {
   }
 }
 
-async function mount(kept?: unknown): Promise<HTMLDivElement> {
+async function mount(kept?: unknown, pickUpId: string | null = null): Promise<HTMLDivElement> {
   host = document.createElement("div");
   document.body.append(host);
   watcher?.disconnect();
@@ -214,7 +230,7 @@ async function mount(kept?: unknown): Promise<HTMLDivElement> {
   root = createRoot(host);
   await act(async () => root!.render(
     <V4AskClient catalog={CATALOG} homeCatalog={HOME} newDebateCatalog={NEW_DEBATE} billingCatalog={BILLING} locale="en"
-      crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" {...(kept === undefined ? {} : { kept: kept as V4StartKept })} />
+      crisisCountryHint={null} initialQuestion={Q} initialLevel="plain" pickUpId={pickUpId} {...(kept === undefined ? {} : { kept: kept as V4StartKept })} />
   ));
   await settle();
   return host;
@@ -436,6 +452,79 @@ describe("the restore: step 2 exactly as kept, with no AI call (owner answer S1 
     expect(startKeptOf({ ...keptOf(), menu: null })).toBeNull();
     expect(startKeptOf({ ...keptOf(), menu: null, end: "NONE", noneReason: "DEADLINE" })).not.toBeNull();
     expect(startKeptOf(null)).toBeNull();
+  });
+});
+
+describe("the clarifying answer that came while the site was being updated (stage 1 repairs, Task 4b)", () => {
+  const ID = "5a1c0f3e-2b7d-4c9e-8f00-000000000c07";
+  /** The account's copy: checked, no path asked for, and these questions. */
+  const copy = (revision: number, clarify: AskClarifyResponse | null) => {
+    const kept = keptOf(shapedPlan(), { box: boxOf(Q), sentGoal: { answers: [], matters: "" }, clarify, menu: null, lateLists: [], end: "LEFT_EARLY", listsAsked: false });
+    const doc = savedDocOf({ kept, reading: { check: kept.check, menu: null, lateLists: [], end: "LEFT_EARLY", checkedLine: Q, readingLevel: "background",
+      language: { code: "en", name: "English" }, seats: 4, listsAsked: false, listsFor: null } });
+    return { id: ID, revision, saved_at: "2026-12-24T09:00:00.000Z", state: "READY", doc: JSON.parse(JSON.stringify(doc)) as unknown };
+  };
+  const NO_QUESTIONS = CATALOG["v4.read.noQuestions"]!;
+
+  it("the page listens, the new server knows of no call, the kept question has the answer: it is shown, and 'No extra questions for this one.' is not said", async () => {
+    server.savedAnswer = async (read) => read === 1 ? copy(3, null) : copy(4, AI);
+    server.clarifyAnswer = async () => ({ source: "NONE" });
+    let said = false;
+    const watching = new MutationObserver(() => { said ||= (document.body.textContent ?? "").includes(NO_QUESTIONS); });
+    watching.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await mount(undefined, ID);
+    await settle();
+    expect(onStepTwo()).toBe(true);
+    expect(buttonNamed("The north.", host!)).toBeDefined();
+    expect([server.savedReads, server.listened]).toEqual([2, [true]]);
+    expect(said).toBe(false);
+    watching.disconnect();
+  });
+
+  it("neither the new server nor the kept question has it: the page says so, and asks no AI", async () => {
+    server.savedAnswer = async () => copy(3, null);
+    server.clarifyAnswer = async () => ({ source: "NONE" });
+    await mount(undefined, ID);
+    await settle();
+    expect(onStepTwo()).toBe(true);
+    expect(textCount(NO_QUESTIONS)).toBe(1);
+    expect(host!.querySelector(".a4ReadShowPathsBtn")).not.toBeNull();
+    expect([server.savedReads, server.listened]).toEqual([2, [true]]);
+  });
+
+  it("the page's whole wait ends and the account does not answer: the last look takes 5 seconds at most, then the page says there are none", async () => {
+    vi.useFakeTimers();
+    server.savedAnswer = async (read) => read === 1 ? copy(3, null) : new Promise(() => undefined);
+    server.clarifyAnswer = async () => { throw new TypeError("Failed to fetch"); };
+    await mount(undefined, ID);
+    expect(onStepTwo()).toBe(true);
+    await wait(182_000 - 1);
+    expect(server.savedReads).toBe(1);
+    await wait(1);
+    expect([server.savedReads, textCount(NO_QUESTIONS)]).toEqual([2, 0]);
+    await wait(5_000);
+    expect([server.savedReads, textCount(NO_QUESTIONS)]).toEqual([2, 1]);
+    expect(server.listened.every(Boolean)).toBe(true);
+  });
+
+  it("the whole wait ends while the kept question is being read: the questions that read brings are shown, though the last look brings nothing", async () => {
+    vi.useFakeTimers();
+    let firstLook: (read: ReturnType<typeof copy>) => void = () => undefined;
+    server.savedAnswer = async (read) => read === 1 ? copy(3, null) : new Promise((resolve) => { if (read === 2) firstLook = resolve; });
+    server.clarifyAnswer = async () => { throw new TypeError("Failed to fetch"); };
+    await mount(undefined, ID);
+    expect(onStepTwo()).toBe(true);
+    await wait(170_000);
+    // The server is back and knows of no call: the page hears it at 179 s and reads the kept question.
+    server.clarifyAnswer = async () => ({ source: "NONE" });
+    await wait(11_000);
+    expect(server.savedReads).toBe(2);
+    await wait(1_000);
+    expect(server.savedReads).toBe(3);
+    await act(async () => firstLook(copy(4, AI)));
+    await wait(5_000);
+    expect([buttonNamed("The north.", host!) !== undefined, textCount(NO_QUESTIONS)]).toEqual([true, 0]);
+    expect(server.listened.every(Boolean)).toBe(true);
   });
 });
 

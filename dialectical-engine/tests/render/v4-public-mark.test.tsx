@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  buttonNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, tray, typeInto, unmountMap
+  branch, buttonNamed, CATALOG, click, expandBranch, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, settle, tray, typeInto, unmountMap
 } from "./v4-debate-harness.js";
 
 /*
@@ -28,6 +28,7 @@ vi.mock("@/lib/v4/accountMemory", async (original) => (await import("./v4-debate
 vi.mock("@/lib/v4/money", async (original) => (await import("./v4-debate-harness.js")).moneyMock(await original()));
 
 import { V4PublicMark, V4PublicMarkFor } from "../../apps/ui/components/v4/V4PublicMark.js";
+import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import type { PublicStage } from "../../apps/ui/lib/v4/publicState.js";
 import { createBrowserContractClient } from "@/lib/api";
 
@@ -242,9 +243,9 @@ describe("on the map", () => {
     await settle();
     expect(visibility.read).toHaveBeenCalledWith(runId);
     const mark = page().querySelector(".v4PublicMark")!;
-    // The head's one "Copy link" is at its end side; the mark says the state and leads to the public page.
+    // The page's one "Copy link" is at the end side of the block under the answer; the mark says the state and leads to the public page.
     expect(mark.textContent?.trim()).toBe("Public See its page");
-    expect(page().querySelectorAll("[data-debate-head] [data-public-copy-link]")).toHaveLength(1);
+    expect(page().querySelectorAll("[data-debate-under-answer] [data-public-copy-link]")).toHaveLength(1);
     await openPath(PATHS.renew);
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
     expect(panel().querySelector("[data-public-will-be]")!.textContent).toBe("This will be public.");
@@ -329,5 +330,108 @@ describe("on the map", () => {
     await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
     expect(panel().querySelector("[data-public-will-be]")).toBeNull();
     expect(harness.submit).not.toHaveBeenCalled();
+  });
+
+  // A public debate whose own page holds a private dig of its author (`Answer.holds_private_dig`): the server keeps every dig from there
+  // private, so no box says it goes public.
+  const GOES_PUBLIC = ["v4.publicMark.willBePublic", "v4.publicMark.addsToPublic", "v4.suggest.ownViewPublic"].map((key) => CATALOG[key]!);
+  const onlyYou = (within: Element): HTMLElement | null => within.querySelector<HTMLElement>("[data-dig-only-you]");
+  const digButton = (): HTMLButtonElement => panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!;
+  /** What stands under the panel's dig button, once: who sees the dig, why it stays private, and the way to the public debate. */
+  const panelSaysOnlyYou = (): void => {
+    expect(panel().querySelectorAll("[data-dig-only-you]")).toHaveLength(1);
+    const note = onlyYou(panel())!;
+    expect(note.textContent).toBe(["v4.privateCopy.dig.onlyYou", "v4.privateCopy.dig.fromHoldingPage", "v4.privateCopy.toPublic"].map((key) => CATALOG[key]!).join(" "));
+    expect(note.querySelector("a")!.getAttribute("href")).toBe(`/public/debate/${REF}`);
+    expect(digButton().compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  };
+  const writeOwnView = async (text: string): Promise<void> => {
+    await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
+    await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, text);
+  };
+
+  it("a page that holds a private dig says, on a path and on a card, that only you will see the next one, links to the public debate, and never says it goes public", async () => {
+    for (const tier of ["premium", "free"] as const) {
+      harness.planTier = tier;
+      visibility.read = vi.fn(async () => ({ state: "PUBLISHED", public_ref: REF }));
+      const runId = crypto.randomUUID();
+      harness.answer = seededAnswer(runId, { holds_private_dig: true }, tier === "free" ? "FREE" : "PAID");
+      await mountMap(1600, runId);
+      await settle();
+      // The head says who asked, never that the page is the public debate, and shows no upvote count; the mark under the answer still
+      // speaks of the debate, which is public.
+      const byline = page().querySelector("[data-debate-head] [data-public-byline]")!;
+      expect(byline.textContent).toBe(CATALOG["v4.head.askedByYou"]!.replace("{date}", formatDate("en", harness.answer!.as_of, { dateStyle: "long" })));
+      expect(page().querySelector("[data-debate-head] [data-public-votes]")).toBeNull();
+      expect(page().querySelector(".v4PublicMark")!.textContent?.trim()).toBe("Public See its page");
+      expect(page().querySelectorAll("[data-debate-under-answer] [data-public-copy-link]")).toHaveLength(1);
+      // A card under the main question, ticked, then not.
+      const card = (): HTMLInputElement => panel().querySelector<HTMLInputElement>(".mp-pRows input[type=checkbox]")!;
+      await click(card());
+      panelSaysOnlyYou();
+      await click(card());
+      // A path, with a view of the person's own written, then in the tray with a second pick.
+      await openPath(PATHS.renew);
+      panelSaysOnlyYou();
+      await writeOwnView("Pumped hydro could carry a windless week.");
+      expect(panel().querySelector("[data-public-will-be]")).toBeNull();
+      await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
+      await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)")!);
+      expect(tray()).not.toBeNull();
+      for (const words of GOES_PUBLIC) expect(page().textContent).not.toContain(words);
+      // An open point of the path.
+      await expandBranch(PATHS.renew);
+      await click(branch(PATHS.renew).querySelector<HTMLElement>(".m4MapLeafOpen .m4MapOpenMain")!);
+      panelSaysOnlyYou();
+      for (const words of GOES_PUBLIC) expect(page().textContent).not.toContain(words);
+      await unmountMap();
+      resetHarness();
+    }
+  });
+
+  it("a page without one is exactly as today", async () => {
+    visibility.read = vi.fn(async () => ({ state: "PUBLISHED", public_ref: REF }));
+    await mountMap();
+    await settle();
+    expect(onlyYou(page())).toBeNull();
+    await openPath(PATHS.renew);
+    await writeOwnView("Pumped hydro could carry a windless week.");
+    expect(panel().querySelector("[data-public-will-be]")!.textContent).toBe(CATALOG["v4.publicMark.willBePublic"]);
+    expect(onlyYou(page())).toBeNull();
+    await unmountMap();
+    // Nor does a private debate, where everything is the person's alone anyway.
+    visibility.read = vi.fn(async () => ({ state: "PRIVATE" }));
+    await mountMap();
+    await settle();
+    await openPath(PATHS.renew);
+    expect(onlyYou(page())).toBeNull();
+  });
+
+  it("a debate dug in private that goes public while its page is open: the answer is read again, so the page stops saying that a dig goes public", async () => {
+    const runId = crypto.randomUUID();
+    // No page is being read for a path, so nothing else reads this answer again.
+    const quiet = (extra: Parameters<typeof seededAnswer>[1] = {}): ReturnType<typeof seededAnswer> => {
+      const answer = seededAnswer(runId, extra);
+      return { ...answer, web: { ...answer.web!, paths: answer.web!.paths.map((path) => ({ ...path, other_pages: [] })) } };
+    };
+    harness.answer = quiet();
+    let state: Record<string, unknown> = { state: "PRIVATE", public_stage: "BEING_CHECKED" };
+    visibility.read = vi.fn(async () => state);
+    await mountMap(1600, runId);
+    await settle();
+    const reads = harness.loadAnswer.mock.calls.length;
+    await openPath(PATHS.renew);
+    expect(onlyYou(page())).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_100); });
+    await settle();
+    expect(harness.loadAnswer.mock.calls.length, "nothing reads it again while the debate is private").toBe(reads);
+    harness.fresh = quiet({ holds_private_dig: true });
+    state = { state: "PUBLISHED", public_ref: REF };
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_100); });
+    await settle();
+    expect(harness.loadAnswer.mock.calls.length).toBe(reads + 1);
+    panelSaysOnlyYou();
+    await writeOwnView("Pumped hydro could carry a windless week.");
+    for (const words of GOES_PUBLIC) expect(page().textContent).not.toContain(words);
   });
 });

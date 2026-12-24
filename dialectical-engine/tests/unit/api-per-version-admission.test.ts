@@ -1623,7 +1623,7 @@ describe("(S13) a waiting debate started after an activation is re-admitted on t
   it("(0279) HAND_OVER: the waiting run itself moves to this release and starts, held at its own version's estimate, its first job last", async () => {
     const run = waiting({ releaseKey: OLDER, registerVersion: SITE });
     const r = s13Room({ active: () => ACTIVE, line: [run], dig: "OPEN" });
-    await expect(r.room.startWaiting(run, never)).resolves.toMatchObject({ kind: "NEEDS_READMISSION", dig: true });
+    await expect(r.room.startWaiting(run, never)).resolves.toMatchObject({ kind: "NEEDS_READMISSION", sameRun: true });
     const outcome = await r.room.startWaiting(run, async (tx, runId) => {
       expect(tx).toBe(r.client);
       expect([r.moves.length, r.holds.length]).toEqual([1, 1]);

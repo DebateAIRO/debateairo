@@ -816,7 +816,8 @@ async function boundedRead<T>(pool: Pool, timeoutMs: number, read: (client: Pool
 /**
  * A family's sample through 0243's `ledger.read_expected_samples` (its rules are there: settled, no wall stop, a dig told by what the
  * run is, the person's own-work charge of each run, at most `perOwner` runs of one owner and `perPaths` of one width), every width in
- * one read, bounded by SAMPLE_READ_TIMEOUT_MS.
+ * one read, bounded by SAMPLE_READ_TIMEOUT_MS. A run that took nothing from its person (each call taken over by the site, as a dig in which
+ * they received nothing) is no sample of what the next one takes: it is left out here, as the read leaves out a debate the check removed.
  */
 export class PostgresExpectedRunSampleSource implements ExpectedRunSampleSource {
   constructor(private readonly pool: Pool) {}
@@ -838,7 +839,8 @@ export class PostgresExpectedRunSampleSource implements ExpectedRunSampleSource 
       const byWidth = new Map<number, number[]>();
       for (const row of rows) {
         const paths = sampleNumber(row.paths, 1);
-        byWidth.set(paths, [...(byWidth.get(paths) ?? []), sampleNumber(row.cost_micros, 0)]);
+        const cost = sampleNumber(row.cost_micros, 0);
+        if (cost > 0) byWidth.set(paths, [...(byWidth.get(paths) ?? []), cost]);
       }
       return new Map([...byWidth].map(([paths, costs]) => [paths, Object.freeze(costs)] as const));
     });

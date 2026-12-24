@@ -39,6 +39,7 @@ function harness() {
     readRunAnswer: vi.fn(async () => null),
     readAnswer: vi.fn(), readInspection: vi.fn(), readLedgerDigest: vi.fn(), readStory: vi.fn(), readDisclosure: vi.fn(), readNode: vi.fn(),
     resolveRunRef: vi.fn(async (run: string) => run),
+    readExportableVersions: vi.fn(async (_owner: string, _run: string): Promise<ReadonlySet<string>> => new Set(["ma-1"])),
   };
   const decrypt = {
     openPublicFlag: vi.fn(async () => { throw new Error("no report in this fixture"); }),
@@ -129,6 +130,17 @@ describe("data export: digs under their debate", () => {
         outcome: "ALLOWED", checked_at: "2026-10-04T00:05:00.000Z" } });
   });
 
+  it("names every card of a dig made of several cards of someone else's public debate, first to last; a dig on one card says no list", async () => {
+    const at = harness();
+    at.raw.linked_cards = { also_cards: [{ dig_run_id: "pub-allowed", card_no: 2, position_ref: "added:o:0" }, { dig_run_id: "pub-allowed", card_no: 3, position_ref: "added:o:2" }] };
+    const [allowed, refused] = (await at.collect()).debates.digs_on_public_debates[0]!.digs;
+    expect(allowed!.dig?.public_contribution).toMatchObject({ position_ref: "path:x", card_position_refs: ["path:x", "added:o:0", "added:o:2"] });
+    expect(refused!.dig?.public_contribution).not.toHaveProperty("card_position_refs");
+    // A reader's answer without its list is refused, never exported as if there were no more cards.
+    at.raw.linked_cards = {};
+    await expect(at.collect()).rejects.toThrow();
+  });
+
   it("groups the digs on someone else's public debate by its public reference, allowed and refused, never naming that person's debate", async () => {
     const { debates } = await harness().collect();
     expect(debates.digs_on_public_debates.map((group) => [group.public_debate_reference, refs(group.digs)])).toEqual([["pub-ref-1", ["pub-allowed", "pub-refused"]]]);
@@ -179,6 +191,17 @@ describe("data export: digs under their debate", () => {
       { carrier: "identity.path_rewrite_input", primaryKey: "dig-1", envelope: { sealed: "input" } },
       { carrier: "identity.path_update", primaryKey: "pu-2", envelope: { sealed: "climb" } },
     ]);
+  });
+
+  it("leaves out the engine's own mark of what a text was written on, and keeps all else of it", async () => {
+    const { decrypt, collect } = harness();
+    decrypt.openRunRecords.mockImplementation(async (_run: string, items: readonly RunContentItem[]) => items.map((item) => ({ opened: true as const,
+      value: item.carrier === "identity.path_update" ? { text: { line: "Partly." }, from_unshown: ["11111111-1111-4111-8111-111111111111"], not_checked: true } : { text: "Kept.", from_unshown: true } } as RunRecordOpened)));
+    const { debates } = await collect();
+    const files = JSON.stringify(debates);
+    expect(files).toContain('{"text":{"line":"Partly."},"not_checked":true}');
+    expect(files).toContain('"content":{"text":"Kept."}');
+    expect(files).not.toContain("from_unshown");
   });
 
   it("groups the digs whose own debate was deleted, that debate still listed without content", async () => {
@@ -261,5 +284,49 @@ describe("data export: digs under their debate", () => {
     const broken = harness();
     delete broken.raw.tree_updates.purpose_lines;
     await expect(broken.collect()).rejects.toMatchObject({ code: "DATA_EXPORT_SOURCE_FAILED" });
+  });
+});
+
+describe("data export: which versions of a debate's answer are its author's to have", () => {
+  /** Beside dig-1's version: a visitor's the page refused, one that waits, one the page shows, and the version of dig-1's added path. */
+  function withVisitors() {
+    const h = harness();
+    const version = (id: string, seq: number, kind: string, trigger: string) => ({ update_id: id, run_id: "run-root", answer_seq: seq, trigger_kind: kind, trigger_id: trigger,
+      outcome: "READY", failure_code: null, recorded_at: `2026-10-02T05:0${seq}:00.000Z`, content: { sealed: id } });
+    h.raw.tree_updates.main_answer_updates.push(version("ma-refused", 2, "PATH_UPDATE", "pu-visitor-1"), version("ma-waiting", 3, "PATH_ADDED", "visitor-dig"),
+      version("ma-shown", 4, "PATH_UPDATE", "pu-visitor-2"), version("ma-added", 5, "PATH_ADDED", "dig-1"),
+      version("ma-own-public", 6, "PATH_ADDED", "pub-own"));
+    return h;
+  }
+  const seqs = (listed: unknown) => (listed as { answer_seq: number }[]).map((one) => one.answer_seq);
+
+  it("leaves out each version the author's view does not name, without opening it, and says nothing of it", async () => {
+    const h = withVisitors();
+    h.ownerView.readExportableVersions.mockResolvedValue(new Set(["ma-1", "ma-shown", "ma-added", "ma-own-public"]));
+    const { debates } = await h.collect();
+    expect(seqs(debates.debates[0]!.main_answer_updates)).toEqual([1, 4, 5, 6]);
+    const openedKeys = h.decrypt.openRunRecords.mock.calls.flatMap(([, items]) => items.map((item) => item.primaryKey));
+    expect(openedKeys).toEqual(expect.arrayContaining(["ma-1", "ma-shown", "ma-added"]));
+    for (const left of ["ma-refused", "ma-waiting"]) {
+      expect(openedKeys).not.toContain(left);
+      expect(JSON.stringify(debates)).not.toContain(left);
+    }
+    // Asked once for the one debate that has versions, under the export's own person.
+    expect(h.ownerView.readExportableVersions.mock.calls).toEqual([["owner-1", "run-root"]]);
+  });
+
+  it("when the author's view cannot be read, keeps only the versions the author's own private digs wrote, with one line without content", async () => {
+    const h = withVisitors();
+    h.ownerView.readExportableVersions.mockRejectedValue(new Error("SECRET-DETAIL"));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { debates } = await h.collect();
+      expect(seqs(debates.debates[0]!.main_answer_updates)).toEqual([1, 5]);
+      // Their own public dig's may hold a visitor's text the page refused, and nothing here can tell: left out too.
+      for (const left of ["ma-refused", "ma-waiting", "ma-shown", "ma-own-public"]) expect(JSON.stringify(debates)).not.toContain(left);
+      expect(errors.mock.calls.map(([line]) => String(line)).filter((line) => line.includes("versions_unread")))
+        .toEqual([JSON.stringify({ event: "api.data_export.versions_unread" })]);
+      expect(JSON.stringify(errors.mock.calls)).not.toContain("SECRET-DETAIL");
+    } finally { errors.mockRestore(); }
   });
 });

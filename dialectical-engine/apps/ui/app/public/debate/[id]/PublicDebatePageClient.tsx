@@ -1,15 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ContractHttpError, type PublicDebate } from "@debateai/contract";
 import { AiNotice } from "@/components/AiNotice";
+import { UNSEEN_ATTRIBUTE } from "@/components/DocumentTitle";
 import { PublicAnswerDisclosure } from "@/components/PublicAnswerDisclosure";
-import { V4DebateHead, V4PublicHeadActs } from "@/components/v4/V4DebateHead";
+import { V4DebateHead, V4DebateUnderAnswer, V4PublicHeadActs } from "@/components/v4/V4DebateHead";
 import { PublicReportHidItContext, V4ReportHidIt } from "@/components/v4/V4PublicFlag";
 import { V4PublicLaneProvider, V4PublicReportBar, type V4PublicLaneConfig } from "@/components/v4/V4PublicLane";
 import { V4PublicOwnerHead, V4PublicOwnerNotes } from "@/components/v4/V4PublicOwner";
 import { V4Totals } from "@/components/v4/V4Totals";
-import { usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
+import { useLookAtPublicSession, usePublicSignedIn, V4PublicSessionProvider } from "@/components/v4/V4PublicSession";
+import { useFieldWrittenIn, V4PageChangedLine } from "@/components/v4/V4PageChangedLine";
 import { PublicDebateOverview } from "@/components/PublicDebateOverview";
 import { SupportWidget } from "@/components/support/SupportWidget";
 import { ThreadsHost } from "@/components/ui/ThreadsCanvas";
@@ -23,9 +25,14 @@ import v4English from "@/messages/en/v4.json";
 import { contractClient } from "@/lib/contractClient";
 import { focusIsLost } from "@/lib/focusGuard";
 import { ReadPageAgainContext, useReadPublicPageAgain } from "@/lib/v4/pageRedraw";
+import { debateIsHere, digsOfGoneDebate, stopDigsAtSignOut, type DigStopLines } from "@/lib/v4/digUndo";
+import { forgetPublicDigsOf } from "@/lib/v4/publicDig";
+import { useSessionDoubt } from "@/lib/v4/sessionDoubt";
+import { usePublicPageLive } from "@/lib/v4/usePublicPageLive";
 import { useWordsKept } from "@/lib/v4/wordsInBoxes";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
 import { takeRetried } from "./CouldNotLoad";
+import LoadingPublicDebate from "./loading";
 import { PublicPageNote } from "./PublicPageNote";
 
 /*
@@ -33,17 +40,18 @@ import { PublicPageNote } from "./PublicPageNote";
  *   - public-d1 A: a V4 page that leads with the answer (the body is PublicDebateOverview → components/v4/V4PublicPage.tsx), in place of the classic
  *     workspace. That workspace's extra doors are gone with it (public-f1): the folded "Published by" header with its badges and disclosure, the
  *     "Details" drawer with its measures, and the snapshot download whose file carried the scores. The published line stays, as one quiet line.
- *   - public-f4: "Report a problem" (r2-14 A) sits at the top of the page and at the foot of each path; "Part of this debate was changed after review."
+ *   - public-f4: "Report a problem" (r2-14 A) sits under the answer and at the foot of each path; "Part of this debate was changed after review."
  *     is a quiet grey line under the question; the question's title is at the top on every screen.
  *   - public-f13: one sign-in read for the whole page; the report link, the dig boxes, the report press and the page's one call all read it.
  *   - Kept from the old page, in the reader's language: the site's AI notice (its strip, with the AI transparency link: published debates are labelled
  *     for readers), and, at the foot, that published debates may be indexed and when the evidence dates from (PublicAnswerDisclosure without its
  *     engine lines).
- * The site's one top bar (the layout's); the page's head (V4DebateHead, the same head the owner's own address draws) holds the question, the
- * byline under a globe, the totals line, the report button, "Copy link" and "Report a problem"; then the answer and the map; for a reader who is
+ * The site's one top bar (the layout's); the page's head (V4DebateHead, the same head the owner's own address draws) holds the question and the
+ * byline under a globe; then the answer; then, in one block (V4DebateUnderAnswer, the owner's own address's too), the totals line, the report
+ * button, "Copy link" and "Report a problem"; then the map; for a reader who is
  * not signed in the page's one call, "Ask your own question", with the threads behind it; and the standing notice on the blue tint (we tell).
- * One page for everyone, with a few more controls for its owner: once the owner's own read (usePublicOwner) says this page is theirs, the head adds
- * their Public mark with "Copy link" and what the question used, and above the map what their digs did since their last visit and the line while a
+ * One page for everyone, with a few more controls for its owner: once the owner's own read (usePublicOwner) says this page is theirs, that block adds
+ * their Public mark, and above the map what their digs did since their last visit and the line while a
  * dig is at work. Nobody else sees any of these, and the public read itself carries nothing about who is reading.
  * The props of the old workspace's catalogues stay, so the server page and its callers need no change; they are no longer read.
  * The byline's upvote count (design frames PublicDebate and PublicDebateSignedIn; owner, 30 Nov 2026): a tag after the byline, shown, never
@@ -52,6 +60,7 @@ import { PublicPageNote } from "./PublicPageNote";
  */
 export function PublicDebatePageClient({
   debate,
+  liveToken = null,
   locale,
   storyLocale,
   storyCatalog,
@@ -65,6 +74,8 @@ export function PublicDebatePageClient({
   privateCopyOn = false
 }: {
   debate: PublicDebate;
+  /** What the server's read of the debate answered with beside it (`x-debateai-live`); null from an API that sends none. */
+  liveToken?: string | null;
   locale: LocaleCode;
   /** The locale of the language the debate was argued in (spec 2026-09-26 §14.3); the reader's own when the snapshot does not say. */
   storyLocale: LocaleCode;
@@ -90,9 +101,10 @@ export function PublicDebatePageClient({
   privateCopyOn?: boolean;
 }) {
   const lane: V4PublicLaneConfig = { catalog: v4Catalog, homeCatalog, newDebateCatalog, locale, crisisCountryHint };
+  const wordsKept = useWordsKept();
   return (
-    <V4PublicSessionProvider>
-      <PublicDebatePage debate={debate} locale={locale} storyLocale={storyLocale} storyCatalog={storyCatalog} publicCatalog={publicCatalog}
+    <V4PublicSessionProvider follow wordsLost={wordsKept.keep} signedOut={() => stopDigsAtSignOut(stopLines(v4Catalog))} otherPerson={wordsKept.forget}>
+      <PublicDebatePage debate={debate} liveToken={liveToken} wordsKept={wordsKept} locale={locale} storyLocale={storyLocale} storyCatalog={storyCatalog} publicCatalog={publicCatalog}
         homeCatalog={homeCatalog} chromeCatalog={chromeCatalog} v4Catalog={v4Catalog} lane={lane} privateCopyOn={privateCopyOn}
         {...(plansHref === undefined ? {} : { plansHref })} />
       <SupportWidget />
@@ -100,25 +112,60 @@ export function PublicDebatePageClient({
   );
 }
 
+/** What the note of a dig that was stopped before it was sent says. */
+const stopLines = (catalog: MessageCatalog): DigStopLines => ({ one: t(catalog, "v4.undo.cancelled"), several: t(catalog, "v4.makePublic.cancelled") });
+
 /** The page inside the session's one read, so the owner's own read can follow it. */
-function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane: baseLane, plansHref,
+function PublicDebatePage({ debate: drawn, liveToken, wordsKept, locale, storyLocale, storyCatalog, publicCatalog, homeCatalog, chromeCatalog, v4Catalog, lane: baseLane, plansHref,
   privateCopyOn }: Readonly<{
-  debate: PublicDebate; locale: LocaleCode; storyLocale: LocaleCode; storyCatalog: MessageCatalog; publicCatalog: MessageCatalog;
+  debate: PublicDebate; liveToken: string | null; wordsKept: ReturnType<typeof useWordsKept>; locale: LocaleCode; storyLocale: LocaleCode; storyCatalog: MessageCatalog; publicCatalog: MessageCatalog;
   homeCatalog: MessageCatalog; chromeCatalog: MessageCatalog; v4Catalog: MessageCatalog; lane: V4PublicLaneConfig; plansHref?: string; privateCopyOn: boolean;
 }>) {
-  // What says that this page is out of date (a refused dig) reads the debate again and draws it in place.
-  const wordsKept = useWordsKept();
-  const { debate, gone, readAgain } = useReadPublicPageAgain(drawn, wordsKept.keep);
+  // What says that this page is out of date (a refused dig, a change someone else made) reads the debate again and draws it in place.
+  const page = useReadPublicPageAgain(drawn, wordsKept.keep);
+  const { debate, gone } = page;
+  const { readAgain, showNow, first, tryAgain } = usePublicPageLive(page, liveToken, useLookAtPublicSession());
+  const fieldWrittenIn = useFieldWrittenIn();
   // The reader's own report hid the debate: the same as a refusal that says it is under review, and the report's answer is said here.
   const [reportHidIt, setReportHidIt] = useState(false);
   const onReportHidIt = useCallback((): void => {
     setReportHidIt(true);
     void readAgain({ cause: "PUBLIC_DIG_UNDER_REVIEW" }, null);
   }, [readAgain]);
-  const kept = <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={v4Catalog} />;
+  const { words, ownOnly } = wordsKept;
+  // The box they were typed in went from under the person's eyes: they are taken to where their words are now.
   useEffect(() => {
-    if (gone !== null && focusIsLost()) document.getElementById("page-content")?.focus();
+    if (wordsKept.words.length === 0) return undefined;
+    const drawnBy = setTimeout(() => document.querySelector("[data-words-kept]")?.scrollIntoView?.({ block: "nearest" }), 0);
+    return () => clearTimeout(drawnBy);
+  }, [wordsKept.words]);
+  const publicRef = debate.public_ref;
+  const before = useRef(gone);
+  useLayoutEffect(() => {
+    if (gone === null) return debateIsHere(publicRef);
+    digsOfGoneDebate(publicRef, stopLines(v4Catalog));
+    forgetPublicDigsOf(publicRef);
+  }, [gone, publicRef, v4Catalog]);
+  // Once the debate is gone nothing of its own text is shown among the person's words, nor kept.
+  useLayoutEffect(() => {
+    if (gone !== null) ownOnly();
+  }, [gone, words, ownOnly]);
+  useEffect(() => {
+    if (before.current === gone) return;
+    before.current = gone;
+    // Back after a review: what the person's own report said of it is over.
+    if (gone === null) setReportHidIt(false);
+    // Someone at their kept words keeps their place in them; the box is the same one before and after.
+    const box = document.querySelector("[data-words-kept]");
+    if (box !== null && (box.contains(document.activeElement) || box.contains(document.getSelection()?.anchorNode ?? null))) box.scrollIntoView?.({ block: "nearest" });
+    else if (focusIsLost()) document.getElementById("page-content")?.focus();
   }, [gone]);
+  // The page comes after "couldn't load", which went with its button.
+  const firstBefore = useRef(first);
+  useEffect(() => {
+    if (firstBefore.current === "FAILED" && first === null && focusIsLost()) document.getElementById("page-content")?.focus();
+    firstBefore.current = first;
+  }, [first]);
   // Decision 13: the first author's account is gone: the name went, and the page says so in its own words.
   const author = debate.author_name_gone === true ? t(v4Catalog, "v4.public.aContributor") : debate.author_pseudonym;
   // Keyboard audit 2026-11-12: brought by "Try again" on the couldn't-load note, which went with the note: focus goes to
@@ -130,37 +177,52 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
   // The owner of this page, signed in, sees their own controls on it; the public read says nothing of who owns it, so their own read does.
   // One read of the person's own: whether this page is theirs, and their reports its check kept off it (the report bar's line).
   const signedIn = usePublicSignedIn();
-  const ownRead = usePublicOwnRead(debate.public_ref, signedIn);
+  const doubt = useSessionDoubt();
+  const ownRead = usePublicOwnRead(debate.public_ref, doubt ? null : signedIn);
   // Private copies, only while the website offers them: the offer is read once for the page; the person's own copy (the one quiet line to
   // it) only once the offer route answered, whatever it said. A 404 offer reads nothing more for the life of the page.
   const offer = usePrivateCopyOfferRead(privateCopyOn, signedIn);
   // After a dig kept private is started from this page, the own copy is read again, so the line shows even once the dig's note has gone.
   const [copyRound, setCopyRound] = useState(0);
-  const hasCopy = useHasPrivateCopy(debate.public_ref, offer, copyRound);
+  const hasCopy = useHasPrivateCopy(debate.public_ref, offer, copyRound) && !doubt;
   const offered = offer?.kind === "ANSWERED" && offer.offered;
   const lane = useMemo<V4PublicLaneConfig>(() => ({ ...baseLane, privateCopyOffered: offered, onPrivateDigStarted: () => setCopyRound((at) => at + 1), readAgain }),
     [baseLane, offered, readAgain]);
   const ownRunId = ownRead.runId;
-  // One lane for the head's report button and the body's presses (PublicDebateOverview's own provider then adds nothing).
+  // One lane for the report button under the answer and the body's presses (PublicDebateOverview's own provider then adds nothing).
   // The debate went from the page: nothing of it stays on screen; the lane stays, so the site's note keeps the reason and the typed words.
-  if (gone !== null) {
-    return (
-      <V4PublicLaneProvider debate={debate} lane={lane}>
-        <PublicPageNote kind={gone === "UNDER_REVIEW" ? "under-review" : "no-longer-public"} v4Catalog={v4Catalog} signedIn={signedIn === true}
-          line={t(v4Catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")}
-          after={<>{reportHidIt && gone === "UNDER_REVIEW" ? <V4ReportHidIt catalog={v4Catalog} /> : null}{kept}</>} />
-      </V4PublicLaneProvider>
-    );
-  }
-  return (
-    <V4PublicLaneProvider debate={debate} lane={lane}>
+  // What comes right after the answer: the block the owner's own address draws there too, then the one quiet line to the reader's private copy.
+  const underAnswer = (
+    <>
+      <V4DebateUnderAnswer
+        owner={ownRunId === null ? null : <V4PublicOwnerHead runId={ownRunId} catalog={v4Catalog} />}
+        // What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before.
+        totals={<V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />}
+        report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} keptOffReports={ownRead.keptOffReports} lateReports={ownRead.lateReports} />}
+        acts={<V4PublicHeadActs publicRef={debate.public_ref} catalog={v4Catalog} />}
+      />
+      {hasCopy ? (
+        <p className="sm t2 row g8" data-private-copy-line="">
+          <span>{t(v4Catalog, "v4.privateCopy.publicLine")}</span>
+          <Link className="link" href={privateCopyHref(debate.public_ref)} data-private-copy-open="">{t(v4Catalog, "v4.privateCopy.openCopy")}</Link>
+        </p>
+      ) : null}
+    </>
+  );
+  // The words the person typed stand between the two, one place in the tree for both: a debate that goes or comes back does not take them out
+  // of the person's hands.
+  const note = gone === null ? null : (
+    <PublicPageNote kind={gone === "UNDER_REVIEW" ? "under-review" : "no-longer-public"} v4Catalog={v4Catalog} signedIn={signedIn === true}
+      line={t(v4Catalog, gone === "UNDER_REVIEW" ? "v4.public.underReview" : "v4.public.refusal.notPublic")}
+      after={reportHidIt && gone === "UNDER_REVIEW" ? <V4ReportHidIt catalog={v4Catalog} /> : null} />
+  );
+  const body = gone !== null ? null : (
       <ReadPageAgainContext.Provider value={readAgain}>
       <PublicReportHidItContext.Provider value={onReportHidIt}>
       {/* The layout already holds the one <main>; the top bar above it shows the quota ring to a signed-in reader, as on every page. */}
       <div className="main wide" data-public-page id="page-content" tabIndex={-1}>
         <div className="pd-wrap">
           <div className="stack g16">
-            {kept}
             {/* The debate's head, the same at the owner's own address (components/v4/V4DebateHead.tsx). */}
             <V4DebateHead
               question={debate.question}
@@ -170,23 +232,13 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
               {...(debate.vote_count === undefined ? {} : { votes: debate.vote_count })}
               changedAfterReview={debate.changed_after_review === true}
               // Only AIs from one company took part (the public read's `one_company`, worked out by the API at each read).
-              {...(debate.one_company === true ? { oneCompany: "DONE" as const } : {})}
-              owner={ownRunId === null ? null : <V4PublicOwnerHead runId={ownRunId} catalog={v4Catalog} />}
-              // What went into the answer, its digs counted in, as the owner published it; nothing for a copy published before.
-              totals={<V4Totals totals={debate.calls?.totals} catalog={v4Catalog} locale={locale} className="pd-totals" />}
-              report={<V4PublicReportBar debate={debate} catalog={v4Catalog} locale={locale} keptOffReports={ownRead.keptOffReports} lateReports={ownRead.lateReports} />}
-              acts={<V4PublicHeadActs publicRef={debate.public_ref} catalog={v4Catalog} />}
+              {...(debate.one_company === true ? { oneCompany: "DONE" as const, otherChecked: debate.other_company_checked } : {})}
+              answerUnchecked={debate.answer_unchecked === true}
               catalog={v4Catalog}
               publicCatalog={publicCatalog}
               homeCatalog={homeCatalog}
               locale={locale}
             />
-            {hasCopy ? (
-              <p className="sm t2 row g8" data-private-copy-line="">
-                <span>{t(v4Catalog, "v4.privateCopy.publicLine")}</span>
-                <Link className="link" href={privateCopyHref(debate.public_ref)} data-private-copy-open="">{t(v4Catalog, "v4.privateCopy.openCopy")}</Link>
-              </p>
-            ) : null}
             <AiNotice catalog={{ ...homeCatalog, ...chromeCatalog }} />
           </div>
           <PublicDebateOverview
@@ -197,7 +249,7 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
             locale={locale}
             lane={lane}
             {...(plansHref === undefined ? {} : { plansHref })}
-            {...(ownRunId === null ? {} : { beforeMap: <V4PublicOwnerNotes runId={ownRunId} debate={debate} catalog={v4Catalog} locale={locale} /> })}
+            beforeMap={<>{underAnswer}{ownRunId === null ? null : <V4PublicOwnerNotes runId={ownRunId} debate={debate} catalog={v4Catalog} locale={locale} />}</>}
             onDetails={() => undefined}
             onRead={() => undefined}
           />
@@ -210,7 +262,24 @@ function PublicDebatePage({ debate: drawn, locale, storyLocale, storyCatalog, pu
       </div>
       </PublicReportHidItContext.Provider>
       </ReadPageAgainContext.Provider>
-    </V4PublicLaneProvider>
+  );
+  return (
+    <>
+      {first === "READING" ? <div className="pd-first"><LoadingPublicDebate /></div> : null}
+      {first === "FAILED" ? (
+        <PublicPageNote kind="could-not-load" v4Catalog={v4Catalog} line={t(v4Catalog, "v4.public.couldNotLoad")} signedIn={signedIn === true} waysOn={false}
+          retry={<button type="button" className="btn" data-public-retry="" onClick={tryAgain}>{t(v4Catalog, "v4.common.retry")}</button>} />
+      ) : null}
+      {/* Until it has been read again it is there but not seen, so that the reading place, and what stands in its boxes, are kept. */}
+      <div {...(first === null ? {} : { [UNSEEN_ATTRIBUTE]: "" })} style={{ display: first === "FAILED" ? "none" : "contents", ...(first === "READING" ? { visibility: "hidden" } : {}) }}>
+        <V4PublicLaneProvider debate={debate} lane={lane} gone={gone !== null}
+          pageLine={showNow === null || gone !== null ? null : <V4PageChangedLine showNow={showNow} field={fieldWrittenIn} catalog={v4Catalog} />}>
+          {note}
+          <div className={gone === null ? "pd-kept" : "pd-kept narrow"}><V4WordsKept typed={words} onClose={wordsKept.forget} catalog={v4Catalog} /></div>
+          {body}
+        </V4PublicLaneProvider>
+      </div>
+    </>
   );
 }
 

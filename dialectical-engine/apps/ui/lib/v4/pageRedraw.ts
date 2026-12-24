@@ -6,18 +6,25 @@ import { ContractHttpError, type ContractClient, type OwnerPublicChanges, type P
 import { contractClient } from "../contractClient.js";
 import { boundedRead, openPlacesOf, type DigPageChange } from "./digPageChange.js";
 import type { DigTypedWords } from "./digUndo.js";
+import { keptAs, rememberDrawing, type KeptAs } from "./keptPage.js";
 import { publicStillOpenPlace } from "./publicMap.js";
 import type { ReadOwnerChanges } from "./publicState.js";
+import { keepPageOffset, keepReadingPlace } from "./readingPlace.js";
+import { same } from "./same.js";
+import { changedByOurTeam } from "./teamChange.js";
+import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
 import { wordsLostTo } from "./wordsInBoxes.js";
 
 /*
  * How an open page reads itself again and draws what came back, in place: one function for the public page (useReadPublicPageAgain) and one
  * for the owner's own map (useReadOwnMapAgain). Whatever says that the page is out of date calls these, never the router's refresh: that
  * replaces a page whose debate is gone, and the words typed on it go too. The read comes first; only then is anything drawn, and never
- * under an open dig box or a field with words or focus: the new version is held until they are done, and the page keeps what it shows.
+ * under an open dig box or dialog, a field with words or focus, or selected text: the new version is held until they are done, and the page
+ * keeps what it shows.
  *
- * A debate that was hidden or is no longer public is the exception: it leaves the screen the moment the page knows, whatever is open, and
- * the server's own refusal is enough to know. What a drawing takes away of the person's words is handed over, to be shown to copy.
+ * Two exceptions, whatever is open. A debate that was hidden or is no longer public leaves the screen the moment the page knows, and the
+ * server's own refusal is enough to know. A public debate whose text our team changed is drawn at once: what it said before may not stay.
+ * What a drawing takes away of the person's words is handed over, to be shown to copy.
  */
 
 /**
@@ -63,14 +70,14 @@ export const NEVER_DRAWN = Object.freeze({ kind: "NOT_DRAWN", again: false } as 
  * What a failed read says of the debate, by the code in the server's own answer: gone, or null when it says nothing of it. The status alone is
  * no word of the server: a proxy or a route that is not there answers 404 too, without the code.
  */
-function goneByRead(failure: unknown, notThere: readonly string[]): DebateGone | null {
+export function goneByRead(failure: unknown, notThere: readonly string[]): DebateGone | null {
   if (!(failure instanceof ContractHttpError)) return null;
   if (failure.serverCode === "DEBATE_UNDER_REVIEW") return "UNDER_REVIEW";
   return failure.status === 404 && failure.serverCode !== null && notThere.includes(failure.serverCode) ? "NOT_PUBLIC" : null;
 }
 /** The codes with which each page's own read says "not there for you" (apps/api/src/index.ts); the map's also when the debate is deleted. */
 const PUBLIC_READ_GONE = ["DEBATE_NOT_FOUND"] as const;
-const OWN_MAP_READ_GONE = ["DEBATE_NOT_FOUND", "RUN_NOT_FOUND"] as const;
+export const OWN_MAP_READ_GONE = ["DEBATE_NOT_FOUND", "RUN_NOT_FOUND"] as const;
 
 /**
  * For a page that reads its public debate (GET /v1/public/debates/{id}) beside its ReadPageAgain: the change to hand to that function when
@@ -82,16 +89,8 @@ export function goneChangeOf(failure: unknown): DigPageChange | null {
 }
 
 /** What a failed read answers when the debate is not said to be gone. */
-function notDrawn(failure: unknown): PageRedraw {
+export function notDrawn(failure: unknown): PageRedraw {
   return failure instanceof ContractHttpError && (failure.status === 401 || failure.serverCode === "COOKIE_SESSION_REQUIRED") ? NEVER_DRAWN : NOT_DRAWN;
-}
-
-/** Whether two reads say the same: the same values, whatever the order of their members; a member left out is one that is undefined. */
-function same(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
-  const [one, other] = [a as Record<string, unknown>, b as Record<string, unknown>];
-  return [...new Set([...Object.keys(one), ...Object.keys(other)])].every((key) => same(one[key], other[key]));
 }
 
 /** Why a debate is gone from the page. */
@@ -104,18 +103,33 @@ function goneBy(change: DigPageChange): DebateGone | null {
 
 /** What a person has open to dig: a dig box, its brief, or a list with cards ticked in it. */
 const BOXES = "[data-public-dig], [data-dig-brief], [data-several-ticked]";
-const FIELDS = "textarea, input:not([type]), input[type=text], input[type=search], input[type=email]";
+/** A dialog is something begun; the map of an own debate, which a phone opens as one, is only read. */
+const DIALOGS = '[aria-modal="true"]:not(.m4DebSheet)';
+export const FIELDS = "textarea, input:not([type]), input[type=text], input[type=search], input[type=email]";
 
-/** Whether the person has a dig box open, or a field with words or focus, anywhere outside `own`. */
+/** What holds the selected text, or null when none is selected. */
+function selectedIn(): Element | null {
+  const selection = document.getSelection();
+  if (selection === null || selection.isCollapsed || selection.toString().trim() === "") return null;
+  const { anchorNode } = selection;
+  return anchorNode instanceof Element ? anchorNode : anchorNode?.parentElement ?? null;
+}
+
+/** Whether the person has a dig box or a dialog open, a field with words or focus, or text selected, anywhere outside `own`. */
 export function writingOutside(own: Element | null): boolean {
   const outside = (element: Element): boolean => own === null || !own.contains(element) && !element.contains(own);
-  if ([...document.querySelectorAll(BOXES)].some(outside)) return true;
+  if ([...document.querySelectorAll(`${BOXES}, ${DIALOGS}`)].some(outside)) return true;
+  const selected = selectedIn();
+  if (selected !== null && outside(selected)) return true;
   return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(FIELDS)].some((field) => outside(field) && !field.readOnly && !field.disabled
     && (field.value.trim() !== "" || field === document.activeElement));
 }
 
-/** Draws at once, or holds the drawing until nobody is writing. A newer version takes the place of the one held. */
-function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Element | null) => PageRedraw; letGo: () => void }> {
+/** Whether a dialog is open; it belongs to the debate as it was when it opened. */
+export const dialogOpen = (): boolean => document.querySelector(DIALOGS) !== null;
+
+/** Draws at once, or holds the drawing until nobody is writing (`busy`). A newer version takes the place of the one held. `busy`: one function, always the same. */
+export function useHeldDraw(busy: (own: Element | null) => boolean = writingOutside): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Element | null) => PageRedraw; letGo: () => void }> {
   const held = useRef<Readonly<{ stop: () => void; showNow: () => void }> | null>(null);
   const letGo = useCallback((): void => {
     held.current?.stop();
@@ -124,14 +138,14 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
   useEffect(() => letGo, [letGo]);
   const drawOrHold = useCallback((draw: () => PageRedraw, own: Element | null): PageRedraw => {
     letGo();
-    if (!writingOutside(own)) return draw();
+    if (!busy(own)) return draw();
     let timer: ReturnType<typeof setTimeout> | null = null;
     // The refused box counts from here on: it has said its reason already, and its words would go with the page it stands on.
     const look = (): void => {
       if (timer !== null) return;
       timer = setTimeout(() => {
         timer = null;
-        if (held.current === entry && !writingOutside(null)) entry.showNow();
+        if (held.current === entry && !busy(null)) entry.showNow();
       }, 0);
     };
     const closed = new MutationObserver(look);
@@ -140,6 +154,7 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
       closed.disconnect();
       document.removeEventListener("input", look);
       document.removeEventListener("focusout", look);
+      document.removeEventListener("selectionchange", look);
     }, showNow: (): void => {
       letGo();
       draw();
@@ -148,13 +163,14 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
     closed.observe(document.body, { childList: true, subtree: true });
     document.addEventListener("input", look);
     document.addEventListener("focusout", look);
+    document.addEventListener("selectionchange", look);
     return { kind: "HELD", showNow: () => held.current?.showNow() };
-  }, [letGo]);
+  }, [busy, letGo]);
   return { drawOrHold, letGo };
 }
 
 /** The order of a page's reads: each takes a number when it begins, and the newest one that was used stands with its answer. */
-function useReadOrder(): Readonly<{ begin: () => number; newer: (at: number) => PageRedraw | null; stand: (at: number, answer: PageRedraw) => PageRedraw }> {
+export function useReadOrder(): Readonly<{ begin: () => number; newer: (at: number) => PageRedraw | null; stand: (at: number, answer: PageRedraw) => PageRedraw }> {
   const order = useRef<{ begun: number; stands: number; answer: PageRedraw }>({ begun: 0, stands: 0, answer: NOT_DRAWN });
   return useMemo(() => ({
     begin: () => (order.current.begun += 1),
@@ -173,27 +189,37 @@ type ReadSince = Readonly<{ drawn: PublicDebate; debate: PublicDebate }>;
 /**
  * The public page: what it shows of the debate the server drew (`drawn`), and the one function that reads it again. The next page the
  * server draws stands over what was read here, but never brings back a debate that is gone: only a newer read of this function does.
- * `wordsLost` takes what the person had typed in the boxes a drawing took away.
+ * `wordsLost` takes what the person had typed in the boxes a drawing took away. Once the debate is gone, nothing read of it here is kept.
+ * `kept`: whether `drawn` was on the screen before, as the page began (keptPage.ts); one whose debate is known to be gone starts as gone.
  */
 export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: readonly DigTypedWords[]) => void,
-  client: Pick<ContractClient, "readPublicDebate"> = contractClient): Readonly<{ debate: PublicDebate; gone: DebateGone | null; readAgain: ReadPageAgain }> {
+  client: Pick<ContractClient, "readPublicDebate"> = contractClient): Readonly<{ debate: PublicDebate; gone: DebateGone | null; kept: KeptAs; readAgain: ReadPageAgain }> {
+  const [kept] = useState(() => keptAs(drawn));
   const [readSince, setReadSince] = useState<ReadSince | null>(null);
-  const [goneNow, setGoneNow] = useState<Readonly<{ publicRef: string; why: DebateGone }> | null>(null);
+  const [goneNow, setGoneNow] = useState<Readonly<{ publicRef: string; why: DebateGone }> | null>(
+    () => (kept === "NEW" || kept === "SHOWN_BEFORE" ? null : { publicRef: drawn.public_ref, why: kept }));
   const debate = readSince !== null && readSince.drawn === drawn ? readSince.debate : drawn;
   const gone = goneNow !== null && goneNow.publicRef === drawn.public_ref ? goneNow.why : null;
+  useBrowserLayoutEffect(() => rememberDrawing(drawn, gone), [drawn, gone]);
   const latest = useRef({ drawn, shown: gone === null ? debate : null, wordsLost });
   useEffect(() => { latest.current = { drawn, shown: gone === null ? debate : null, wordsLost }; });
   const { drawOrHold, letGo } = useHeldDraw();
   const order = useReadOrder();
   const readAgain = useCallback<ReadPageAgain>(async (change, own) => {
     // On screen before this answers: what a refusal says is said on the page it speaks of.
-    const show = (draw: () => void): void => latest.current.wordsLost(wordsLostTo(() => flushSync(draw)));
+    const show = (draw: () => void): void => {
+      const lost = wordsLostTo(() => flushSync(draw));
+      if (lost.length > 0) flushSync(() => latest.current.wordsLost(lost));
+    };
     const at = latest.current.drawn;
     const remove = (why: DebateGone): PageRedraw => {
       // Known now, so every read begun until now is older.
       const answer = order.stand(order.begin(), GONE);
       letGo();
-      show(() => setGoneNow({ publicRef: at.public_ref, why }));
+      show(() => {
+        setGoneNow({ publicRef: at.public_ref, why });
+        setReadSince(null);
+      });
       return answer;
     };
     const refused = goneBy(change);
@@ -213,20 +239,38 @@ export function useReadPublicPageAgain(drawn: PublicDebate, wordsLost: (words: r
     // Only the open questions the map finds a place for are drawn (publicMap.ts).
     const openPlaces = openPlacesOf(next.open_now?.filter((item) => item.kind === "STILL_OPEN" && publicStillOpenPlace(next, item) !== null));
     const { shown } = latest.current;
+    if (shown !== null && changedByOurTeam(shown, next)) {
+      letGo();
+      // As for everybody who had the page open during the review: the debate goes, with every box, note and unsent dig that could repeat its
+      // old words, and comes back as it is now. Both in one go, so nothing in between is seen.
+      keepPageOffset(() => {
+        show(() => {
+          setGoneNow({ publicRef: at.public_ref, why: "UNDER_REVIEW" });
+          setReadSince(null);
+        });
+        show(() => {
+          setGoneNow(null);
+          setReadSince({ drawn: at, debate: next });
+        });
+      });
+      return order.stand(turn, { kind: "DRAWN", openPlaces });
+    }
     // An upvote alone is no new version for someone who is writing: its count waits for the next read.
     if (shown !== null && same({ ...shown, vote_count: null }, { ...next, vote_count: null }) && (same(shown.vote_count, next.vote_count) || writingOutside(own))) {
       letGo();
       return order.stand(turn, { kind: "SAME", openPlaces });
     }
-    return order.stand(turn, drawOrHold(() => {
-      show(() => {
+    const draw = (): PageRedraw => {
+      keepReadingPlace(() => show(() => {
         setGoneNow(null);
         setReadSince({ drawn: at, debate: next });
-      });
+      }));
       return { kind: "DRAWN", openPlaces };
-    }, own));
+    };
+    // A debate that comes back takes the place of a note: nothing on the page is being written in, and no line there would say that it waits.
+    return order.stand(turn, shown === null ? draw() : drawOrHold(draw, own));
   }, [client, drawOrHold, letGo, order]);
-  return { debate, gone, readAgain };
+  return { debate, gone, kept, readAgain };
 }
 
 /**

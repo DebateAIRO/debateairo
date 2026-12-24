@@ -9,6 +9,7 @@ import type { CallBound, ProviderCallRequest, ProviderDiscoveryTarget, ProviderG
 import { assertFramedPrompt } from "./prompt-frame.js";
 import type { StructureRepairRoute } from "./structure-repair.js";
 import { ProviderSentBilledFailure, ProviderUnbilledRefusal } from "./unbilled-refusal.js";
+import { PREVIEW_TURNED_AWAY, type PreviewTurnedAway } from "./preview-gate-state.js";
 import { createPreviewRemainingRpcPort, previewGateOffersFinalWriterTier, type PreviewGateRemaining, type PreviewRemainingPort } from "./preview-remaining.js";
 import { keepUntakenMarked } from "./kept-answer-mark.js";
 import { NO_BUSY_COORDINATION, type PreviewBusyCoordinator } from "./preview-busy.js";
@@ -800,7 +801,9 @@ export function previewLengthRetryOf(request: Readonly<{ callSiteKey: string; la
  * PREVIEW_UNBILLED_RETRY_COOLDOWN_MS. Only those refusals (R4: the gate's own concurrency refusal too);
  * never a second retry; never on the storyteller or the story checker, whose two attempts already include
  * one after any failure. The start-of-debate estimate counts this retry. The runner's own cooldown and final retry
- * still follow a failure this wrapper passes up.
+ * still follow a failure this wrapper passes up. A call marked `singleSend` gets no such second send, the storyteller's and the story
+ * checker's included, waits for no busy model and is no model's probe: whoever made it asks somebody else at once. A call marked
+ * `undeliveredOnce` only loses the resend after a refusal the gate proved unsent.
  *
  * Parallel calls §3.3 (owner ruling O4): `options.busy`, one coordinator shared by every call of the runner, makes
  * exactly ONE call of a busy model (the first refused one) the probe: it waits (60 s, or the gate's longer cool-off)
@@ -993,6 +996,7 @@ export function withPreviewProviderCallPolicy(
       // its vendor is marked before the minute's wait, not after it.
       if (providerCallGateUnsent(refusal)) {
         try { options.onGateUnsent?.(reviewed.provider); } catch { /* the hook never changes the call */ }
+        if (request.undeliveredOnce === true) return null;
       }
       await sleep(PREVIEW_UNBILLED_RETRY_COOLDOWN_MS);
       return (outcome) => { if (outcome === null) busy.answered(reviewed.model); };
@@ -1001,7 +1005,8 @@ export function withPreviewProviderCallPolicy(
      * A routed call's follow-up (the short follow-up or the full re-ask after a refused reply) is resent INSIDE the call after
      * an unbilled refusal, with the same wait (`followUpResend`): resending the whole call would pay its first send twice.
      */
-    const routedFollowUps = formatRepair && request.structureRepairRouted === true;
+    const once = request.singleSend === true;
+    const routedFollowUps = formatRepair && !once && request.structureRepairRouted === true;
     const followUpResend = (refusal: unknown) => previewCallWasUnbilled(refusal) ? unbilledResendTurn(refusal) : Promise.resolve(null);
     const send = async () => {
       const tier = (await finalWriterCall()) ?? standard;
@@ -1009,18 +1014,18 @@ export function withPreviewProviderCallPolicy(
         ...(lengthRetry === undefined ? {} : { lengthRetry }),
         ...tier.caps,
         bound: tier.bound, maxAttemptsThisCall: storyRepair || formatRepair ? 2 : 1,
-        attemptScope: "actor", ...(formatRepair ? { retryOnlyAfterContentRejection: true } : {}),
+        attemptScope: "actor", ...(formatRepair || (once && storyRepair) ? { retryOnlyAfterContentRejection: true } : {}),
         ...(judgeReAsk ? { fullReAskAfterPatch: true } : {}),
         ...(routedFollowUps ? { followUpResend } : {}) });
     };
     /** The first send, after the coordinator admits it; an answer tells the coordinator. */
     const firstSend = async () => {
-      await busy.admit(reviewed.model);
+      if (!once) await busy.admit(reviewed.model);
       const result = await send();
       busy.answered(reviewed.model);
       return result;
     };
-    if (storyRepair) return firstSend();
+    if (storyRepair || once) return firstSend();
     return firstSend().catch(async (error: unknown) => {
       if (!previewCallWasUnbilled(error)) throw error;
       // A routed call that ends unbilled after more than one send is never sent whole again (that would send its first
@@ -1443,6 +1448,24 @@ const PREVIEW_DAILY_REFUSALS: ReadonlySet<string> = new Set(["TEAM_DAILY_BUDGET_
 const PREVIEW_NOT_SERVED_REFUSALS: ReadonlySet<string> = new Set<PreviewNotServedRefusal>([
   "MODEL_NOT_ALLOWED", "RESERVATION_MISMATCH"
 ]);
+const turnedAwayErrors = new WeakMap<object, PreviewTurnedAway>();
+/** Keeps the gate's reason beside the error its refusal is read as; a gate that says none, or an unknown one, leaves it as it is. */
+function withTurnedAway<E extends Error>(error: E, status: number | undefined, row: unknown): E {
+  const why = status === 409 && typeof row === "object" && row !== null ? (row as Record<string, unknown>).turned_away : undefined;
+  const known = PREVIEW_TURNED_AWAY.find((one) => one === why);
+  if (known !== undefined) turnedAwayErrors.set(error, known);
+  return error;
+}
+/** The gate's reason for turning this call away, from the error or what caused it; undefined when the gate did not say one. */
+export function previewTurnedAwayOf(error: unknown): PreviewTurnedAway | undefined {
+  let at = error;
+  for (let step = 0; step < 5 && typeof at === "object" && at !== null; step += 1) {
+    const why = turnedAwayErrors.get(at);
+    if (why !== undefined) return why;
+    at = (at as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
 const PREVIEW_TRANSIENT_REFUSALS: ReadonlySet<string> = new Set(["CONCURRENCY_LIMIT_REACHED", "PROVIDER_NOT_REACHED", "PROVIDER_REFUSED_UNBILLED", "PROVIDER_ERROR_UNBILLED", "MODEL_COOLING"]);
 function previewAuthorityRefusal(status: number | undefined, row: unknown): TypedDomainError {
   const code = status === 409 && typeof row === "object" && row !== null && !Array.isArray(row)
@@ -1633,12 +1656,13 @@ export function createPreviewBudgetRpcPort(
           let result: unknown; try { result = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { reject(new TypedDomainError("PROVIDER_USAGE_UNREPORTED", "Private preview authority response invalid")); return; }
           const row = result as Record<string, unknown>;
           if (response.statusCode !== 200 || typeof row !== "object" || row === null || !Number.isInteger(row.status) || typeof row.body !== "string") {
-            const refusal = previewAuthorityRefusal(response.statusCode, row);
+            const said = <E extends Error>(error: E): E => withTurnedAway(error, response.statusCode, row);
+            const refusal = said(previewAuthorityRefusal(response.statusCode, row));
             if (!previewAuthorityStopped(response.statusCode, row)) { reject(refusal); return; }
             // Fix (c): STOPPED asks whether the gate itself is halted; a failed read keeps today's mapping.
             remaining.remaining(signal).then(
-              (gate) => reject(gate.state !== "active" || !gate.windowOpen ? new PreviewGateUnavailable()
-                : refusal.code === "RUN_COST_ENVELOPE_MONEY_REACHED" ? new PreviewAuthorityStoppedWhileActive() : refusal),
+              (gate) => reject(said(gate.state !== "active" || !gate.windowOpen ? new PreviewGateUnavailable()
+                : refusal.code === "RUN_COST_ENVELOPE_MONEY_REACHED" ? new PreviewAuthorityStoppedWhileActive() : refusal)),
               () => reject(refusal)
             );
             return;

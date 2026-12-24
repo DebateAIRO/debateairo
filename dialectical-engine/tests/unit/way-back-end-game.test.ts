@@ -1,8 +1,8 @@
 // tests/unit/way-back-end-game.test.ts (final review C1, C-I1, B-I1; the end game, stage 1).
 // THE WAY BACK for the intent-first release: after its upload the owner must still be able to switch the site back to the release before
-// (835a6d892), and that release then reads, strictly, what a result debate stored here. Its shapes are in
-// tests/fixtures/way-back-835a6d892/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
-// release (computed there from its own contract), so a later change to one fails here. What this release stores for a result debate runs
+// (r49, 78fcd1745, the live one), and that release then reads, strictly, what this one stored. Its shapes are in
+// tests/fixtures/way-back-78fcd1745/strict-shapes.ts; the shapes they share with this code are pinned here to their digests at that
+// release (computed there from its own code), so a later change to one fails here. What this release stores for a result debate runs
 // through them: the private report's content (the end game is kept beside it), what the owner's Answer and the run read take a path's
 // answer so far from (0160's row, without what the path settles: tests/integration/path-results-repository.test.ts reads the row itself).
 // Made-up data only.
@@ -16,22 +16,22 @@ import {
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS } from "@debateai/kernel";
 import {
-  DEBATE_SHAPE_PLAN_KEYS, FORMULAS_NEW_TO_THIS_RELEASE, computeStructuralCeilingBasis, debateShapePolicyStartValues, resolveDebateShapeV2
+  DEBATE_SHAPE_PLAN_KEYS, FORMULAS_NEW_TO_THIS_RELEASE, computeStructuralCeilingBasis, debateShapePolicyRow, debateShapePolicyStartValues,
+  debateShapeStartStepStartValues, endGamePolicyFor, resolveDebateShapeV2
 } from "@debateai/register";
+import { publishableCallsOf } from "../../apps/api/src/publications.js";
 import { closeInvestigation } from "../../apps/runner/src/investigation-close.js";
 import { closingOf, memoryReports, settingsOver, team } from "../support/investigation-close-world.js";
 import { SETTLES_FIXTURE, branchFixture, branchesFixture, outcomeFixture, settlingOutcomeFixture } from "../support/branchesFixture.js";
-import * as wayBack from "../fixtures/way-back-835a6d892/strict-shapes.js";
+import * as savedQuestions from "../fixtures/way-back-835a6d892/saved-questions.js";
+import * as wayBack from "../fixtures/way-back-78fcd1745/strict-shapes.js";
 
 /** A shape's structure, as zod describes it (as tests/unit/way-back-release-reads-public-copies.test.ts digests it). */
 const structureOf = (schema: z.ZodType) => z.toJSONSchema(schema, { unrepresentable: "any", io: "input" });
 const digestOf = (schema: z.ZodType): string => createHash("sha256").update(JSON.stringify(structureOf(schema))).digest("hex").slice(0, 16);
 const valueDigestOf = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
 
-/**
- * Each digest computed at fca75cd4f from its own contract source; the same at 18864f597 and at 835a6d892, whose files of these shapes are
- * the same.
- */
+/** Each digest computed at 78fcd1745 from its own contract source. */
 const SHARED_SHAPES = {
   InvestigationReportAnswerSchema: [InvestigationReportAnswerSchema, "97ead50dc2f6b23f"],
   InvestigationReportStorySchema: [InvestigationReportStorySchema, "590176a756242afc"],
@@ -57,6 +57,20 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the shapes it shares with
 
   it("a report's path is no longer shared (a point may hold a grey mark here): the copy it is read by is that release's own", () => {
     expect(digestOf(wayBack.InvestigationReportPathSchema)).toBe("ecfe0e2543eb56a6");
+  });
+
+  // The copies too: each digest is the shape's own at that release, so a copy taken from another state of the code cannot stand in for it.
+  it.each([
+    ["a private report's content", wayBack.InvestigationReportContentSchema, "d0fa76c0df0217e4"],
+    ["a path's answer so far", wayBack.PathOutcomeSchema, "5445dde4a87620da"], ["the owner's Answer branches", wayBack.AnswerBranchesSchema, "ac854b8f280a20b6"],
+    ["a debate's purpose lines", wayBack.PurposeLinesSchema, "c4c3356d6b2e7394"], ["a path debate's receipt", wayBack.debateShapeReceiptV2Schema, "3b4860e9ad68e3ef"],
+    ["a piece of the first answer", wayBack.ComposedSegmentSchema, "949b6cf2e272623d"], ["an answer written again", wayBack.MainAnswerSegmentsSchema, "a27cfb0578925159"],
+    ["the story", StoryBodySchema, "bd4a6514876038ce"], ["a public page's totals", wayBack.RunTotalsSchema, "0d4280b82fa9b733"],
+    // A kept question (way-back-saved-questions.test.ts runs what this release's page saves through these forms).
+    ["a kept question", savedQuestions.SavedQuestionDocSchema, "69ac31b7904bfb9b"], ["its reading half", savedQuestions.SavedQuestionReadingSchema, "93f4a90807b5f9bd"],
+    ["its page half", savedQuestions.SavedQuestionPageSchema, "c20351f61a502ebf"], ["its clarifying reply", savedQuestions.AskClarifyResponseSchema, "f54b74220ccfe924"]
+  ])("the copy of %s is that release's own", (_name, schema, digest) => {
+    expect(digestOf(schema)).toBe(digest);
   });
 
   // The copy cannot drift, so today's own shape is pinned too: any other new member of a report's path fails here, before that release
@@ -106,6 +120,32 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: what a result debate stor
     const content = { v: 1, answer: { segments: ["Bake it at 180 degrees."] }, story: null, sources: [], shortened: false };
     expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(true);
     expect(wayBack.InvestigationReportContentSchema.safeParse({ ...content, end_game: END_GAME }).success).toBe(false);
+  });
+
+  // The gap the release guide names: a private report's PDF graphic is stored in its content, a member that release does not know, so it reads
+  // the whole report as one it could not write, until this release serves again. With the end game on or off alike.
+  it("a private report stored with a graphic for its PDF is refused there; the same report without one is read", async () => {
+    const store = memoryReports();
+    const graphic = () => JSON.stringify({ graphics: [{ kind: "fork", title: "It turns on the season", entries: [
+      { name: "At rush hour", text: "Build the pier.", quote: "Build the pier for rush hour" },
+      { name: "In winter", text: "Expect it half empty.", quote: "expect it half empty from November" }] }] });
+    expect(await closeInvestigation(settingsOver({ store, vendors: team({ graphic }) }), closingOf())).toBe("RECORDED");
+    const [content] = [...store.contents.values()] as Array<Record<string, unknown>>;
+    expect(content!.graphics).toHaveLength(1);
+    expect(wayBack.InvestigationReportContentSchema.safeParse(content).success).toBe(false);
+    const { graphics: _graphics, ...rest } = content!;
+    expect(wayBack.InvestigationReportContentSchema.safeParse(rest).success).toBe(true);
+  });
+
+  // The same gap on a public page, also named by the guide: the count of one company's AIs stands in the snapshot's totals, so that release
+  // refuses the page of such a debate whole and leaves it out of its list.
+  it("a public page's totals are read there; those of a debate one company's AIs argued are refused", () => {
+    const paths = [{ path_id: "b1", counts: [{ kind: "ARGUING" as const, calls: 3, retries: 0 }] }];
+    const totals = { ais: 1, calls: 3, searches: 0, pages: 0, digs: 0 };
+    const storedOf = (counted: Parameters<typeof publishableCallsOf>[1]) => publishableCallsOf(paths, counted)!.totals;
+    expect(wayBack.RunTotalsSchema.safeParse(storedOf(totals)).success).toBe(true);
+    expect(storedOf({ ...totals, models: 2 })).toMatchObject({ models: 2 });
+    expect(wayBack.RunTotalsSchema.safeParse(storedOf({ ...totals, models: 2 })).success).toBe(false);
   });
 
   // A grey mark comes only from a check by the writer's own company (0275), in a debate one company's AIs argued. The second half is the gap:
@@ -229,17 +269,47 @@ describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the answer of an end game
     expect(endGamePlainTexts({ ...RECIPE, harm: true })).toEqual(endGamePlainTexts(RECIPE));
   });
 
+  /** A path debate's own receipt, as this release writes one with the end game off. */
+  const receiptOf = (oneCompany: boolean) => JSON.parse(JSON.stringify(computeStructuralCeilingBasis({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3,
+    finalRetryAttempts: 1, maxRecompose: 1, maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5,
+    reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, panelSize: oneCompany ? 1 : 5, depth: 1, ...(oneCompany ? { oneCompany: true as const } : {}),
+    shapeV2: resolveDebateShapeV2(debateShapePolicyStartValues(), "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
+      paths: 5, pathsSource: "MENU" }, oneCompany ? 1 : 5, oneCompany) }))) as Record<string, unknown>;
+
+  it("with the end game off, the receipt of a debate of one company's AIs is none there either: the reason WBCOUNT counts those too", () => {
+    const basis = receiptOf(true);
+    expect(basis).toMatchObject({ formula_version: wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION, one_company: true, shape: { graders: 0 } });
+    expect(wayBack.isShapeReceiptV2(basis)).toBe(false);
+  });
+
   it("the receipt of a debate that writes one is no shape receipt there: no paths, no carrying on, and the reason WBCOUNT waits", () => {
     // A path debate's own receipt, as this release writes one without an end game: the same shape, read there, stops being one under a new name.
-    const basis = JSON.parse(JSON.stringify(computeStructuralCeilingBasis({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1,
-      maxRecompose: 1, maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5, reviewerCallsPerNode: 1,
-      synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, panelSize: 5, depth: 1,
-      shapeV2: resolveDebateShapeV2(debateShapePolicyStartValues(), "plus", { depthMode: "adaptive", scrutiny: "standard", answerLength: "standard",
-        paths: 5, pathsSource: "MENU" }, 5) }))) as Record<string, unknown>;
+    const basis = receiptOf(false);
     expect(basis.formula_version).toBe(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
     expect(wayBack.isShapeReceiptV2(basis)).toBe(true);
     for (const formula_version of FORMULAS_NEW_TO_THIS_RELEASE) expect(wayBack.isShapeReceiptV2({ ...basis, formula_version })).toBe(false);
     expect(FORMULAS_NEW_TO_THIS_RELEASE).not.toContain(wayBack.DEBATE_SHAPE_V2_FORMULA_VERSION);
     expect(FORMULAS_NEW_TO_THIS_RELEASE.length).toBeGreaterThan(0);
+  });
+});
+
+// The settings a way back may still hold: that release refuses a version whose debate shape row has a member it does not know.
+describe(`the way back to ${wayBack.WAY_BACK_RELEASE}: the settings' debate shape row`, () => {
+  const rowOf = (policy: Parameters<typeof debateShapePolicyRow>[0]) => debateShapePolicyRow(policy, "made up").valueJsonText;
+  const strangeIn = (policy: Parameters<typeof debateShapePolicyRow>[0]) =>
+    Object.keys(JSON.parse(rowOf(policy)) as Record<string, unknown>).filter((member) => !wayBack.DEBATE_SHAPE_POLICY_MEMBERS.includes(member));
+  const live = { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() };
+
+  it("off, by no word or by the word, is that release's own row, byte for byte; on, and the owner's false, hold a member it does not know", () => {
+    // Both digests computed at 78fcd1745 by its own row writer.
+    for (const [row, digest] of [[debateShapePolicyStartValues(), "481aaf2aac1af35a"], [live, "8ef8f5fc942577b7"]] as const) {
+      const on = endGamePolicyFor(row, "on");
+      for (const off of [row, endGamePolicyFor(row, null), endGamePolicyFor(on, "off")]) {
+        expect(createHash("sha256").update(rowOf(off)).digest("hex").slice(0, 16)).toBe(digest);
+        expect(strangeIn(off)).toEqual([]);
+      }
+      expect(strangeIn(on)).toEqual(["endGameAttackers"]);
+      expect(strangeIn({ ...row, endGame: false })).toEqual(["endGame"]);
+    }
   });
 });

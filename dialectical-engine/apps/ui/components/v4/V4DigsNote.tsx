@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import { digTargetQuestions } from "@/lib/v4/askText";
+import { aisWaitKey } from "@/lib/v4/aisWait";
 import { clock24 } from "@/lib/v4/clock";
-import { dismissDig, holdDig, markDigFocused, startDigWithOneCompany, undoDig, type DigUndoEntry } from "@/lib/v4/digUndo";
+import { dismissDig, holdDig, markDigFocused, sendHeldDig, undoDig, type DigUndoEntry } from "@/lib/v4/digUndo";
 import { severalOutcome, severalPercent, severalPhase, type CardTaken, type SeveralOutcome } from "@/lib/v4/severalDigs";
 import { DigFirstQuestion, digNoteLabel, shortDigWords } from "./V4DigUndo";
 import { unDot, V4MapUndoNote } from "./V4MapUndoNote";
@@ -36,10 +37,10 @@ function takenLine(outcome: SeveralOutcome, how: CardTaken, card: string, catalo
 
 /**
  * The note's first line: "Started 14:31. You can leave this page." once all of them started, else how many of them did. Null when a
- * sentence about a taken card already says how many, and when every one is held: the notice alone says that.
+ * sentence about a taken card already says how many, and when none started and each is held or waits for its AIs: that alone is said.
  */
 function startedLine(outcome: SeveralOutcome, catalog: MessageCatalog, locale: string): string | null {
-  if (outcome.taken.length > 0 || outcome.held.length === outcome.total) return null;
+  if (outcome.taken.length > 0 || outcome.held.length + outcome.waits.reduce((sum, group) => sum + group.entries.length, 0) === outcome.total) return null;
   const first = outcome.started[0]?.result;
   if (outcome.started.length < outcome.total || first?.kind !== "STARTED") {
     return tPlural(catalog, "v4.cards.started", outcome.started.length, locale, { total: outcome.total });
@@ -89,6 +90,9 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
         const [before = "", after = ""] = takenLine(outcome, how, CARD_MARK, catalog, locale).split(CARD_MARK);
         return <span key={entry.id} data-several-taken={how}>{before}<DigFirstQuestion target={entry.dig.target} />{after}</span>;
       })}
+      {outcome.waits.map(({ entries: waiting, why }) => (
+        <span key={why} data-several-waits={why}><Cards entries={waiting} />{t(catalog, aisWaitKey(why, waiting.length > 1 ? "digs" : "dig"))}</span>
+      ))}
       {outcome.refused.map((group) => (
         <span key={group.entries[0]!.id} data-several-refused="">{outcome.named ? <Cards entries={group.entries} /> : null}{group.message}</span>
       ))}
@@ -97,8 +101,8 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
       {held.length === 0 ? null : (
         <span data-several-held="">
           <V4OneCompanyNotice kind="dig" several={held.length > 1} about={outcome.named ? <Cards entries={held} /> : null}
-            onStart={() => { focusBack(); for (const entry of held) startDigWithOneCompany(entry.id); }}
-            onLater={() => { focusBack(); for (const entry of held) dismissDig(entry.id); }} catalog={catalog} />
+            onStart={() => { focusBack(); for (const entry of held) sendHeldDig(entry.id, "START"); }}
+            onWait={() => { focusBack(); for (const entry of held) sendHeldDig(entry.id, "WAIT"); }} catalog={catalog} />
         </span>
       )}
     </Outcome>
@@ -106,12 +110,15 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
   const said = [
     ...(started === null ? [] : [started]),
     ...outcome.taken.map(({ entry, how }) => takenLine(outcome, how, shortDigWords(entry.dig.target), catalog, locale)),
+    ...outcome.waits.map(({ entries: waiting, why }) => `${plainCards(waiting)} ${t(catalog, aisWaitKey(why, waiting.length > 1 ? "digs" : "dig"))}`),
     ...outcome.refused.map((group) => `${outcome.named ? `${plainCards(group.entries)} ` : ""}${group.message}`),
     ...(held.length === 0 ? [] : [`${t(catalog, "v4.oneCompany.ask.title")}. ${t(catalog, held.length > 1 ? "v4.oneCompany.digs.body" : "v4.oneCompany.dig.body")}${outcome.named ? ` ${plainCards(held)}` : ""}`])
   ].join(" ");
   const label = digNoteLabel(first, catalog, locale, { more: entries.reduce((sum, entry) => sum + digTargetQuestions(entry.dig.target).length, 0) - 1, percent: severalPercent(entries) });
   return (
     <V4MapUndoNote
+      // Its debate gone, it is drawn afresh, without the cards it read out before.
+      key={first.debateGone === true ? "gone" : "here"}
       {...(phase === "DONE" ? { className: "mp-sPress" } : {})}
       state={phase === "COUNTING" ? "counting" : phase === "SENDING" ? "sending" : phase === "CANCELLED" ? "cancelled" : "done"}
       label={label}

@@ -29,7 +29,7 @@ import { replayingGateway, type ReplayBook } from "./run-replay.js";
 import { DIG_RESULT_RETRY, failureIsDelayed, trySubjectOf, type DelayedDigs } from "./dig-retry.js";
 import { webStepRowId } from "./web-step.js";
 import type { DigWish } from "./result-debate.js";
-import { finalStepSeatsOf, type OneCompanyStepSeats } from "./final-step-backups.js";
+import { checkedStepSeatsOf, finalStepSeatsOf, type OneCompanyStepSeats, type ReturnedCheckers } from "./final-step-backups.js";
 
 /**
  * THE PATH REWRITE (dig-model revision 2026-10-30, task W3-5; owner answers Q-D1 to Q-D14). When a dig's run settles (an
@@ -155,6 +155,11 @@ export type PathRewriteRoles = Pick<StoryWriteInput, "resolveProvider" | "backup
    * Absent: no run is read, every step keeps today's roles.
    */
   oneCompanyOf?: (runId: string) => Promise<OneCompanyStepSeats | null>;
+  /**
+   * The AIs of other companies that can check a one-company run's step now (final-step-backups.ts); it waits a bounded time for one look.
+   * Absent: nobody looks, and such a step is checked within its company.
+   */
+  returnedFor?: (runId: string) => Promise<ReturnedCheckers>;
 }>;
 
 /** W3-7: the digs a rewrite is running for in this process, so the sweep never starts a second copy (paid twice). */
@@ -183,15 +188,16 @@ export type PathLineBase = Readonly<{ kind: PathLineBaseKind; id: string }>;
 /**
  * Where one turn stands in its path's line, from the line as 0138 lists it (each path's turns in order): how many earlier turns hold it,
  * and the path's text it writes on (the newest finished, visible one before it), the rule identity.path_line_front keeps. Null: it is not listed.
+ * `closed`: rows listed as hidden that the store still counts (own-page-rows.ts `closedRowsOf`), when the row it is to name is asked for.
  */
-export function pathLineFrontOf(entries: readonly PathLineEntry[], positionRef: string, isOwn: (entry: PathLineEntry) => boolean):
+export function pathLineFrontOf(entries: readonly PathLineEntry[], positionRef: string, isOwn: (entry: PathLineEntry) => boolean, closed: ReadonlySet<string> = new Set()):
   Readonly<{ waiting: number; base: PathLineBase | null }> | null {
   const path = entries.filter((entry) => entry.position_ref === positionRef);
   const own = path.findIndex(isOwn);
   if (own < 0) return null;
   const before = path.slice(0, own);
-  const newest = before.filter((entry) => (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && !entry.held && !entry.hidden
-    && entry.entry_id !== null).at(-1);
+  const newest = before.filter((entry) => (entry.state === "READY" || entry.state === "READY_WITH_RESERVATION") && !entry.held
+    && entry.entry_id !== null && (!entry.hidden || closed.has(entry.entry_id.toLowerCase()))).at(-1);
   return Object.freeze({
     waiting: before.filter((entry) => entry.state === "WRITING" || entry.held).length,
     base: newest === undefined ? null : Object.freeze({ kind: newest.source, id: newest.entry_id! })
@@ -267,6 +273,8 @@ export type PathRewriteRunnerSettings = Readonly<{
   checkerRoleRef: string;
   /** The dig's recorded rewrite calls, for a rewrite run again after its runner stopped; absent: nothing replayed. */
   replayBookOf?: (runId: string, workItemId: string | readonly string[]) => Promise<ReplayBook>;
+  /** An answered call of these steps bought again: the earlier one's charge is the site's (0165). A try that got no answer stays charged. */
+  waiveCalls?: (runId: string, attemptIds: readonly string[]) => Promise<void>;
   /**
    * The subjects the dig's run already has rewrite calls under: its work item's and each later try's (run-replay.ts `readTrySubjects`).
    * A try asks under a subject of its own (dig-retry.ts `trySubjectOf`) and replays every call an earlier try got answered, free: a
@@ -282,6 +290,12 @@ export type PathRewriteRunnerSettings = Readonly<{
   /** How long after the dig's turn was taken a failure on our side becomes final (default `DIG_RESULT_RETRY.giveUpMs`). */
   giveUpMs?: number;
   now?: () => Date;
+  /** The rows of the line the path's words are read from, when not all of it (path-climb.ts `TreeUpdatePorts.ownPageLineOf`). Absent: the whole line. */
+  ownPageLineOf?: (runId: string, entries: readonly PathLineEntry[]) => Promise<readonly PathLineEntry[]>;
+  /** The listed-as-hidden rows the store still counts before a turn (own-page-rows.ts `closedRowsOf`). Absent: none. */
+  closedRowsOf?: (entries: readonly PathLineEntry[]) => Promise<ReadonlySet<string>>;
+  /** Asked once when the dig's turn waits behind others (path-climb.ts `TreeUpdateSettings.endTurnsLeftOpen`). Absent: it waits, as before. */
+  endTurnsLeftOpen?: (parentRunId: string, positionRef: string) => Promise<void>;
   /** How a turn behind another waits for the front (W3-7: 5 seconds, at most 10 minutes; then the sweep's). */
   wait?: Readonly<{ pollMs: number; maxWaitMs: number; sleep?: (ms: number) => Promise<void> }>;
   /** W3-7: shared with the sweep; absent: none kept (a test, or a runner without the sweep). */
@@ -369,13 +383,13 @@ export function pathRewriteIdOf(digRunId: string, attempt = 1): string {
  */
 /**
  * The roles a settled dig's own rewrite reads from its story's input: its members. A dig run on the AIs of one company (its story's
- * same-company backups say so, set from its receipt) keeps to that company: its story's own writer and checker (the seats its answers had)
- * and its members as backup writers (`oneCompanyOf`). Every other dig: the input as it is.
+ * same-company backups say so, set from its receipt) keeps to that company: its story's own writer and checkers (the seats its answers had,
+ * an AI of another company that can be reached again among them) and its members as backup writers (`oneCompanyOf`). Every other dig: the input as it is.
  */
 export function rolesOfSettledRun(input: StoryWriteInput): PathRewriteRoles {
   if (input.backupSameCompany !== true) return input;
   const seats: OneCompanyStepSeats = Object.freeze({ writer: input.roleMakers?.storyteller ?? null, checker: input.roleMakers?.checker ?? null,
-    members: Object.freeze([...input.backupCandidates ?? []]) });
+    members: Object.freeze([...input.backupCandidates ?? []]), nextCheckers: Object.freeze([...input.checkerBackupCandidates ?? []]) });
   return Object.freeze({ ...(input.resolveProvider === undefined ? {} : { resolveProvider: input.resolveProvider }),
     ...(input.backupCandidates === undefined ? {} : { backupCandidates: input.backupCandidates }),
     ...(input.backupMakers === undefined ? {} : { backupMakers: input.backupMakers }), oneCompanyOf: async () => seats });
@@ -486,12 +500,16 @@ export type PathRewriteJob = Readonly<{
   failureCode: string | null;
 }>;
 
-/** Waits until the dig's turn is at the front of the whole line (or done); null when it took none or waited past the bound. */
+/**
+ * Waits until the dig's turn is at the front of the whole line (or done); null when it took none or waited past the bound. `lineBase`: the
+ * row before it, which its own row names; `textBase`: the row whose words it starts from, on the author's own page an older one at times.
+ */
 async function frontTurn(settings: PathRewriteRunnerSettings, digRunId: string, log: Log):
-  Promise<Readonly<{ turn: RewriteTurnRead; lineBase: PathLineBase | null | undefined }> | null> {
+  Promise<Readonly<{ turn: RewriteTurnRead; lineBase: PathLineBase | null | undefined; textBase: PathLineBase | null | undefined }> | null> {
   const wait = settings.wait ?? DEFAULT_WAIT;
   const sleep = settings.wait?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const started = Date.now();
+  let asked = false;
   for (let waited = 0; ; waited += wait.pollMs) {
     const turn = await settings.turns.readRewriteTurn(digRunId);
     if (turn === null) {
@@ -504,9 +522,17 @@ async function frontTurn(settings: PathRewriteRunnerSettings, digRunId: string, 
     // the order the turns were taken).
     const own = line === undefined || line === null ? undefined : line.filter((entry) => entry.source === "PATH_REWRITE"
       && entry.position_ref === turn.position_ref && entry.run_id.toLowerCase() === digRunId.toLowerCase()).at(-1);
-    const front = line === undefined || line === null ? null : pathLineFrontOf(line, turn.position_ref, (entry) => entry === own);
+    const front = line === undefined || line === null ? null
+      : pathLineFrontOf(line, turn.position_ref, (entry) => entry === own, await settings.closedRowsOf?.(line));
     if (turn.state !== "WAITING" && (front === null || front.waiting === 0)) {
-      return Object.freeze({ turn, lineBase: front === null ? undefined : front.base });
+      const read = line === undefined || line === null ? null
+        : pathLineFrontOf(await settings.ownPageLineOf?.(turn.parent_run_id, line) ?? line, turn.position_ref, (entry) => entry === own);
+      return Object.freeze({ turn, lineBase: front === null ? undefined : front.base, textBase: (read ?? front)?.base });
+    }
+    if (!asked && settings.endTurnsLeftOpen !== undefined) {
+      asked = true;
+      await settings.endTurnsLeftOpen(turn.parent_run_id, turn.position_ref);
+      continue;
     }
     if (waited >= wait.maxWaitMs || Date.now() - started >= wait.maxWaitMs) {
       // W3-7: the turn stays taken; the sweep writes it once it reaches the front (path-rewrite-sweep.ts).
@@ -620,10 +646,10 @@ async function rewriteOnItsTurn(settings: PathRewriteRunnerSettings, job: PathRe
       log("PATH_REWRITE_ALREADY_STORED", { runId: digRunId });
       return;
     }
-    // 0134's own base names its newest row; the text is the whole line's newest, which may be a climb's (R22).
+    // 0134's own base names its newest row; the text is the newest the words are read from, which may be a climb's (R22).
     const baseRewriteId = turn.base_rewrite_id;
-    const textRewriteId = front.lineBase === undefined ? baseRewriteId : front.lineBase?.kind === "PATH_REWRITE" ? front.lineBase.id : null;
-    const textUpdateId = front.lineBase?.kind === "PATH_UPDATE" ? front.lineBase.id : null;
+    const textRewriteId = front.textBase === undefined ? baseRewriteId : front.textBase?.kind === "PATH_REWRITE" ? front.textBase.id : null;
+    const textUpdateId = front.textBase?.kind === "PATH_UPDATE" ? front.textBase.id : null;
     let record: PathRewriteRecord;
     let suggestAfter: (() => Promise<unknown>) | null = null;
     if (job.dig === null || job.digPaths === null) {
@@ -768,13 +794,14 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
   // A dig run on the AIs of one company (its own receipt) is rewritten within that company; any other dig as before.
   // A writer or checker the Owner chose for a later attempt gives way to the company's seats there, as a chosen role that does not
   // resolve gives way to the configured one: the stored row's writer and checker lineage names who really wrote and checked.
-  const seats = await finalStepSeatsOf(job.roles, digRunId, dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
-  const { writer, checker } = seats;
+  const book = compose.book;
+  const seats = await checkedStepSeatsOf(job.roles, digRunId, dig.free, roleRefs.writerRoleRef, roleRefs.checkerRoleRef);
+  const { writer } = seats;
+  const { checker, oneCompany } = seats.resumedFrom(book);
   if (writer === null || checker === null) return failed("PATH_REWRITE_ROLE_UNAVAILABLE");
   const lease = job.lease;
-  const book = compose.book;
   const send = (maker: StoryRoleMaker, request: ProviderCallRequest): Promise<ProviderCallResult> => {
-    const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
+    const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, settings.waiveCalls, undefined, true);
     return lease(() => gateway.call(request));
   };
   const questionLine = dig.question.line;
@@ -789,7 +816,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     checker,
     backupCandidates: seats.backupCandidates,
     backupMakers: seats.backupMakers,
-    ...seats.oneCompany,
+    ...oneCompany,
     material: built.material,
     send,
     guard: pathRewriteGuard,
@@ -799,7 +826,7 @@ async function composeRecord(settings: PathRewriteRunnerSettings, compose: Compo
     // lost (migration 0260 marks its row); a checker that answered, or one a vendor's failure kept away, ends as before.
     notCheckedWhen: storyCheckNeverAsked,
     log: (event, detail) => log(event, { runId: digRunId, ...detail })
-  });
+  }).finally(seats.over);
   const outcome = written.outcome;
   if (outcome.outcome === "FAILED") {
     log("PATH_REWRITE_LOOP_FAILED", { runId: digRunId, failureCode: outcome.failureCode, cause: outcome.cause, rounds: written.rounds.length });
@@ -958,7 +985,7 @@ export async function owedDigSuggestions(settings: PathRewriteRunnerSettings, ro
     log("DIG_SUGGESTIONS_OWED", { runId: digRunId });
     return owedSuggestionsOf(await suggest(Object.freeze({ digRunId, workItemId: stored.workItemId, level: dig.level, free: dig.free,
       question: dig.question, digPaths: stored.digPaths, whatChanged: Object.freeze([...whatChanged]), writer, log, askAgain, now,
-      send: (maker: StoryRoleMaker, request: ProviderCallRequest) => (book === null ? maker.provider : replayingGateway(book, maker.provider)).call(request) })));
+      send: (maker: StoryRoleMaker, request: ProviderCallRequest) => (book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, settings.waiveCalls, undefined, true)).call(request) })));
   } catch (error) {
     log("DIG_SUGGESTIONS_OWED_FAILED", { runId: digRunId, code: codeOf(error) });
     return null;
@@ -1001,7 +1028,7 @@ export async function runFirstDebateSuggestions(settings: PathRewriteRunnerSetti
       language: null, wouldChangeIt: facts.wouldChangeIt, writer, log,
       paths: pathRoots === undefined ? pathRewriteDigPathsOf(input, enrichment) : pathRewriteDigPathsOfRoots(input, enrichment, new Map(), pathRoots),
       send: (maker, request) => {
-        const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider);
+        const gateway = book === null ? maker.provider : replayingGateway(book, maker.provider, undefined, false, settings.waiveCalls, undefined, true);
         return lease(() => gateway.call(request));
       } }), first.store, settings.contractHash ?? engineContractHash());
   } catch (error) {

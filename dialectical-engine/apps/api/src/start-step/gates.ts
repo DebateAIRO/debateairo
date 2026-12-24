@@ -1,9 +1,10 @@
-import { previewModelRow, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
+import { GATE_COUNT, previewModelRow, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
 
 /**
  * The spending gates before a call that the server makes by itself, with nobody pressing anything (resume.ts). A gate counts the calls that
- * never reached its vendor, and five of them with no answer in between stop it until the Owner opens it by hand. So the server's own calls
- * may never be what stops one. Three rules, over every question of every pass:
+ * never reached its vendor. At four of them with no answer in between it holds everybody's calls back and makes a small one of its own, and
+ * when that one fails too it stops until a later call of its own is answered or the Owner opens it. So the server's own calls may never be
+ * what brings one there. Three rules, over every question of every pass:
  *
  *  1. Before each call its gate is asked for its own count: a gate that is stopped, whose window is shut, that has counted, or that does not
  *     answer gets no call. The count is the gate's, so it holds across questions, passes, restarts and servers. One exception, as only an
@@ -51,6 +52,8 @@ export type StartGateCall<T> = Readonly<{
 export interface StartPassGates {
   /** Whether every one of these models could be called now: no gate of theirs is shut, or has one of our calls. None, or one with no gate: no. */
   ready(models: readonly string[]): Promise<boolean>;
+  /** Whether this model's gate would let a call through now, whoever else of ours is at it: `call` then waits for its turn there. */
+  lets(model: string): Promise<boolean>;
   /** One call; HELD: it was not sent. */
   call<T>(model: string, asked: StartGateCall<T>): Promise<Readonly<{ value: T }> | "HELD">;
   /** A call of this pass was not answered: it sends no other. */
@@ -58,7 +61,7 @@ export interface StartPassGates {
 }
 
 /** A gate answers its state from a reading up to a second old; this long after a call of ours has ended, the reading counts that call. */
-export const GATE_READING = Object.freeze({ settlesMs: 1_100 });
+export const GATE_READING = Object.freeze({ settlesMs: GATE_COUNT.settlesMs });
 /**
  * When a gate that has counted gets one call of ours as a try: `afterMs` by its count (the first for a count of one, and none for more than
  * there are), since our own last call through it, or since this process first found it counting. Answered, the count is gone and the pass
@@ -110,6 +113,10 @@ export function createStartGates(ports: Readonly<Partial<Record<PreviewGateName,
           if (gates.length === 0 || models.some((model) => gateOf(model) === null) || gates.some((gate) => taken.get(gate)?.calling === true)) return false;
           await Promise.all(gates.map((gate) => taken.get(gate)?.free));
           return !over() && (await Promise.all(gates.map(lets))).every(Boolean);
+        },
+        async lets(model: string): Promise<boolean> {
+          const gate = gateOf(model);
+          return gate !== null && !over() && await lets(gate);
         },
         async call<T>(model: string, { queue, keepsOthersMs, saysWhenItLeft, wanted, send }: StartGateCall<T>): Promise<Readonly<{ value: T }> | "HELD"> {
           const gate = gateOf(model);

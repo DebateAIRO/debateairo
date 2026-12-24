@@ -12,6 +12,7 @@ import {
 } from "@debateai/judgement";
 import { isPublicAddedPathRef } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
+import { isFromUnshown, unshownReadOf } from "@debateai/serve";
 import {
   appendFramedRejection, buildFramedRepairPrompt, previewModelRowForRef, rememberingAcceptedReply, schemaFailureLocator, type AttemptProjection, type ContentClassification, type ModelReplyFacts,
   type ProviderCallRequest, type ProviderCallResult, type ProviderGateway, type RejectedProviderContent, type TokenCounter, type PromptPacket
@@ -32,8 +33,9 @@ import {
 import { digPathsOf, holdDigPassages, type PathRewriteContent, type PathRewriteDig, type PathRewriteRoles, type PathRewriteRunnerSettings, type StepLease } from "./path-rewrite.js";
 import type { PathRewriteDigPath } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
-import { backupCandidatesOfRun, configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
+import { backupCandidatesOfRun, configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 import { digPathsForStore } from "./path-rewrite-sources.js";
+import { restsOnUnshown } from "./own-page-rows.js";
 import { releaseRunPassages } from "./passage-record.js";
 import { openPublicMaterial, publicPathBeforeOf, publicReportDossierOf, publicTreePortsOf } from "./public-tree-sources.js";
 import { readReplayBook, replayingGateway } from "./run-replay.js";
@@ -47,8 +49,8 @@ import { runVersionMapper, type RunVersionMapper } from "./run-settings.js";
  *  3. THE ONE CHECK (`public.dig-check.v1`, 0250), charged to the digger as CONTRIBUTION_CHECK, never walled, on every text that would go public. Its verdict and the
  *     contribution's settle are one write (0250's record_verdict). ALLOWED: the API's sweep copies the text under the publication's key (the runner holds no publication key).
  *     REFUSED: the dig stays private, the path is free at once, and the texts the check named and its proposal are kept for the digger (the proposal under the dig's key).
- *     The check cannot run: UNAVAILABLE, the same for the page. Nothing the person typed (as Start decided and kept it) and no web page read: NOTHING_NEW, allowed with no
- *     check. A dig the check before 0250 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
+ *     The check cannot run: UNAVAILABLE, the same for the page. Nothing the person typed (as Start decided and kept it), no web page read, and written on what the page
+ *     shows: NOTHING_NEW, allowed with no check; written on another dig's text the page had not taken yet, it has the check as any dig. A dig the check before 0250 passed (0147's mark) is left to the API's sweep, which finishes it with the publication check, as before.
  *  3b. A ROUND: the digger's version for a refusal re-opens the dig (0250's submit, their own press). Its new turn is at the end of the path's line; the row is their version on
  *     the text it judged, or, when the path moved, written again on the newest text from their version (`writePublicDigRound`); then the one check judges it, fresh.
  *  4. ALLOWED and really changed: the climb and the main answer (`climbFrom`), charged to the digger, never walled, on the public ports; the sweep copies each to the page.
@@ -201,14 +203,14 @@ export type PublicTreeRunnerSettings = Readonly<{
 }>;
 
 function treeSettingsOf(settings: PublicTreeRunnerSettings, digRunId: string): TreeUpdateSettings {
-  return Object.freeze({ ports: publicTreePortsOf(settings.pool, digRunId), roles: settings.roles, writerRoleRef: settings.writerRoleRef, checkerRoleRef: settings.checkerRoleRef,
+  return Object.freeze({ ports: publicTreePortsOf(settings.pool, digRunId, settings.log), roles: settings.roles, writerRoleRef: settings.writerRoleRef, checkerRoleRef: settings.checkerRoleRef,
     log: settings.log, ...(settings.inFlight === undefined ? {} : { inFlight: settings.inFlight }), ...(settings.tokenCount === undefined ? {} : { tokenCount: settings.tokenCount }),
     ...(settings.wait === undefined ? {} : { wait: settings.wait }), ...(settings.contractHash === undefined ? {} : { contractHash: settings.contractHash }),
     ...(settings.settingsVersionOf === undefined ? {} : { settingsVersionOf: settings.settingsVersionOf }),
     ...(settings.delays === undefined ? {} : { delays: settings.delays }), ...(settings.giveUpMs === undefined ? {} : { giveUpMs: settings.giveUpMs }),
     ...(settings.now === undefined ? {} : { now: settings.now }),
     // The public lane's writer keeps the mark of a dig's own rewrite served not checked (0260).
-    ownRewriteNotChecked: true });
+    ownRewriteNotChecked: true, endTurnsLeftOpen: (parentRunId, positionRef) => endTurnsLeftOpen(settings, parentRunId, positionRef) });
 }
 
 /** The check's id for a round: the first round keeps the id the check always had, so a dig checked before keeps its reference. */
@@ -235,13 +237,14 @@ type RoundOffer = Readonly<{ writers: DigOfferWriters; pathWrittenAgain: boolean
 
 /**
  * Who one call of the one check asks, in order. A dig run on the AIs of one company (its own receipt, `oneCompanyOf`) is checked within
- * that company: its checker, then each other member of it. Every other dig: today's order (`today`).
+ * that company: the AIs of another company that can be reached again (`back`), its checker, then each other member of it. Every other dig:
+ * today's order (`today`).
  */
 export async function digCheckMakersOfRun(roles: Pick<PathRewriteRoles, "oneCompanyOf">, digRunId: string,
-  today: () => readonly StoryRoleMaker[]): Promise<readonly StoryRoleMaker[]> {
+  today: () => readonly StoryRoleMaker[], back: () => Promise<readonly StoryRoleMaker[]> = async () => []): Promise<readonly StoryRoleMaker[]> {
   const own = roles.oneCompanyOf === undefined ? null : await roles.oneCompanyOf(digRunId);
   if (own === null) return today();
-  return Object.freeze([...own.checker === null ? [] : [own.checker], ...own.members.filter((member) => member.providerRef !== own.checker?.providerRef)
+  return Object.freeze([...await back(), ...own.checker === null ? [] : [own.checker], ...own.members.filter((member) => member.providerRef !== own.checker?.providerRef)
     .map((member): StoryRoleMaker => ({ provider: member.provider, providerRef: member.providerRef }))]);
 }
 
@@ -256,6 +259,21 @@ export async function digCheckMakersOfRun(roles: Pick<PathRewriteRoles, "oneComp
  */
 async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number, part: number,
   input: PublicDigCheckInput, offer: RoundOffer | null, lease: StepLease): Promise<Readonly<{ result: DigCheckCallResult; by: string | null }>> {
+  let over: () => void = () => undefined;
+  try {
+    return await askCall(settings, dig, digRunId, round, part, input, offer, lease, async () => {
+      const returned = await settings.roles.returnedFor?.(digRunId);
+      over = returned?.over ?? over;
+      return returned?.checkers ?? [];
+    });
+  } finally {
+    over();
+  }
+}
+
+/** `runCall`, with the AIs of another company that can check a one-company dig now (`back`, asked only for such a dig). */
+async function askCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, digRunId: string, round: number, part: number, input: PublicDigCheckInput,
+  offer: RoundOffer | null, lease: StepLease, back: () => Promise<readonly StoryRoleMaker[]>): Promise<Readonly<{ result: DigCheckCallResult; by: string | null }>> {
   const framed = framedPublicDigCheck(input);
   const resolve = (ref: string | null | undefined): StoryRoleMaker | null => ref === null || ref === undefined ? null : settings.roles.resolveProvider?.(ref) ?? null;
   const backups = backupCandidatesOfRun(settings.roles, digRunId, dig.free).filter((candidate) => candidate.providerRef !== settings.checkerRoleRef)
@@ -265,10 +283,10 @@ async function runCall(settings: PublicTreeRunnerSettings, dig: PathRewriteDig, 
   const wrote = offer === null || (kind === "REWRITTEN_PATH" && offer.pathWrittenAgain) ? null : offer.writers[kind] ?? "";
   const offerBy = digCheckOfferByOf(wrote, settings.checkSeats);
   const makers = await digCheckMakersOfRun(settings.roles, digRunId, () => digCheckMakerOrder({ readerFirst: digCheckReaderFirst({ kind, offerBy }),
-    checker: resolve(settings.checkSeats?.checker), offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups }));
+    checker: resolve(settings.checkSeats?.checker), offerReader: resolve(settings.checkSeats?.offerReader), primary: resolve(settings.checkerRoleRef), backups }), back);
   const unavailable = Object.freeze({ result: Object.freeze({ kind: "UNAVAILABLE" as const, call: input.call }), by: null });
   if (makers.length === 0) return unavailable;
-  const ports = publicTreePortsOf(settings.pool, digRunId);
+  const ports = publicTreePortsOf(settings.pool, digRunId, settings.log);
   const base = `${digCheckSubjectOf(digRunId, round)}:part-${String(part)}`;
   const earlier = ports.trySubjectsOf === undefined ? [] : await lease(() => ports.trySubjectsOf!(digRunId, base)).catch(() => []);
   const subject = trySubjectOf(base, earlier);
@@ -412,8 +430,10 @@ export function nothingNewCameIn(input: Readonly<{ picks: readonly Readonly<{ by
    * Migration 0260: the dig's own rewrite was served with no check (its second AI never asked). Then no AI has read its texts, so the one
    * check must: never nothing new. The database refuses NOTHING_NEW for such a row too.
    */
-  rewriteNotChecked?: boolean }>): boolean {
-  if (input.rewriteNotChecked === true) return false;
+  rewriteNotChecked?: boolean;
+  /** The text it was written on is a level above that the page does not show: no check has read those words, so the one check reads what came of them. */
+  fromUnshown?: boolean }>): boolean {
+  if (input.rewriteNotChecked === true || input.fromUnshown === true) return false;
   const typed = !input.nothingTypedAtStart || !input.picksRead || input.picks.some((pick) => pick.by !== "AI_SUGGESTION");
   const readTheWeb = input.web === null || input.web.searches.length > 0 || input.web.pages.length > 0 || input.web.extracts.length > 0;
   return !typed && !readTheWeb;
@@ -671,9 +691,11 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     const nothingTypedAtStart = await checks.readNothingTyped(digRunId).catch(() => false);
     // 0260: a rewrite served with no check, as its sealed text says, is read by the one check whatever was typed.
     const rewriteNotChecked = isRecord(own.content) && own.content.not_checked === true;
+    // Written on a text that waited for the page's check: that is not the page as it is, unless the page has taken that text since.
+    const fromUnshown = isFromUnshown(own.content) && await restsOnUnshown(settings.pool, digRunId, contribution.parent_run_id, unshownReadOf(own.content), settings.log);
     // The end game, stage 2: nor is a rewrite in items nothing new. The page shows its items, and only ones a check has read.
     const rewriteInItems = isRecord(own.content) && own.content.settles !== undefined;
-    if (!rewriteInItems && nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked })) {
+    if (!rewriteInItems && nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked, fromUnshown })) {
       // Nothing the person typed and no page read: the texts are the AIs' own, from the page as it is. Allowed with no check, and the record
       // says so; the database refuses the verdict when Start kept no such decision, a stored pick is the person's or the dig kept a web row.
       settings.log("PUBLIC_CONTRIBUTION_NOTHING_NEW", { runId: digRunId });
@@ -749,6 +771,34 @@ async function endOpenLevels(settings: PublicTreeRunnerSettings, digRunId: strin
     at = next.parent_run_id;
   }
   return true;
+}
+
+/**
+ * The turns on one path that a page hidden by staff left open: hiding marks a dig's waiting change as done and closes the dig's own row (0150),
+ * so no pass comes back to it, and every later dig on the path would wait behind it for good. Such a turn ends FAILED, with no text and no
+ * call. Only of a dig that was allowed, whose change is marked done, whose own row is closed, and that is not at work in this process: a dig
+ * still writing is waited for. While the page is hidden its line reads as nothing, so nothing is done. Never rejects.
+ */
+export async function endTurnsLeftOpen(settings: PublicTreeRunnerSettings, parentRunId: string, positionRef: string): Promise<void> {
+  const publicTree = new PostgresPublicTreeRunnerRepository(settings.pool);
+  const contributions = new PostgresPublicDebateRunnerRepository(settings.pool);
+  try {
+    const open = ((await publicTree.readLine(parentRunId)) ?? []).filter((entry) => entry.source === "PATH_UPDATE" && entry.kind === "CLIMB"
+      && entry.state === "WRITING" && entry.position_ref === positionRef);
+    for (const digRunId of new Set(open.map((entry) => entry.run_id))) {
+      if (settings.inFlight?.has(digRunId) === true) continue;
+      const contribution = await contributions.readContribution(digRunId);
+      if (contribution?.outcome !== "ALLOWED") continue;
+      // 0153: for an allowed dig of a public debate, its change is marked done.
+      const done = (await settings.pool.query<{ done: boolean }>("SELECT identity.dig_is_settled($1) AS done", [digRunId])).rows[0]?.done === true;
+      const own = done ? ownTurnOf((await publicTree.readLine(contribution.parent_run_id)) ?? [], digRunId) : null;
+      if (own === null || own.changed === null || own.content !== null) continue;
+      const ended = await endOpenLevels(settings, digRunId, contribution);
+      settings.log("PUBLIC_CLIMB_LEFT_OPEN_ENDED", { runId: digRunId, ended });
+    }
+  } catch (error) {
+    settings.log("PUBLIC_CLIMB_LEFT_OPEN_UNREAD", { parentRunId, code: codeOf(error) });
+  }
 }
 
 /** The climb of an allowed contribution from its own (newest) row; LEFT when it stopped for the sweep. */
@@ -866,13 +916,21 @@ export function publicDigOnSettle(settings: PublicTreeRunnerSettings, rewrite: (
 export function publicReportRoles(roles: PathRewriteRoles, pool: Pool, rows: ReadonlyMap<string, PublicReportUnwritten>): PathRewriteRoles {
   const oneCompanyOf = roles.oneCompanyOf;
   if (oneCompanyOf === undefined) return roles;
-  return Object.freeze({ ...roles, oneCompanyOf: async (carrierRunId: string) => {
+  const returnedFor = roles.returnedFor;
+  const rootOf = async (carrierRunId: string): Promise<string | undefined> => {
     const row = [...rows.values()].find((candidate) => candidate.carrier_run_id.toLowerCase() === carrierRunId.toLowerCase());
-    if (row === undefined) return null;
-    const root = (await pool.query<{ run_id: string }>(
+    if (row === undefined) return undefined;
+    return (await pool.query<{ run_id: string }>(
       "SELECT run_id::text AS run_id FROM serve.publication_snapshot WHERE publication_ref = $1", [row.publication_ref])).rows[0]?.run_id;
+  };
+  return Object.freeze({ ...roles, oneCompanyOf: async (carrierRunId: string) => {
+    const root = await rootOf(carrierRunId);
     return root === undefined ? null : await oneCompanyOf(root);
-  } });
+  },
+  ...(returnedFor === undefined ? {} : { returnedFor: async (carrierRunId: string) => {
+    // The carrier's own receipt names no company; without a root it stands for nobody, as no pickup of it does.
+    return returnedFor(await rootOf(carrierRunId) ?? carrierRunId);
+  } }) });
 }
 
 /** The report composed: the closing's own steps and prompts, on the copy sealed under its carrier, on its own call sites, the writer naming who pays. */
@@ -893,6 +951,8 @@ export function composePublicReport(input: Readonly<{
   seatedModelsOf?: RunSeatedModels;
   /** Late, not lost (0242): whether the gates have room for a late try now (main.ts); absent: always. */
   roomFor?: () => Promise<boolean>;
+  /** Another company's AIs take over the checks of a report on a one-company debate (final-step-backups.ts). Absent: nobody looks. */
+  returned?: ReturnedForSteps;
 }>): Readonly<{ settings: InvestigationCloseSettings; list: () => Promise<readonly PublicReportUnwritten[]>; mapCarrier?: (carrierRunId: string) => Promise<void> }> | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
   const checkerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_CHECKER_MODEL)?.providerRef;
@@ -945,6 +1005,7 @@ export function composePublicReport(input: Readonly<{
       return sealed;
     }),
     roles: publicReportRoles(configuredStepRoles({ members: input.members, targets: input.targets, pool,
+      ...(input.returned === undefined ? {} : { returned: input.returned }),
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }), pool, rows),
     writerRoleRef,
     checkerRoleRef,

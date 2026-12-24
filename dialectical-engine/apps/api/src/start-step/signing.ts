@@ -68,7 +68,7 @@ type BoundPayload = Readonly<{ v: 1; t: "CHECK" | "LIST" | "MENU"; o: string; q:
  * kept for public text); absent when it was judged as every other line, as every check signed before it existed.
  */
 type CheckPayload = BoundPayload & Readonly<{ l: LockWithoutOriginal; r: string | null; y?: string; j?: "PUBLIC_TEXT" }>;
-type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string; q?: string }>;
+type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string; q?: string; k?: string }>;
 /** A dig brief's own lines (`w`, one hash each), bound to the person and to the debate and point the brief was written for (`c`). */
 /**
  * `s`: the brief's lines by their place in a dig's question (`DigBriefSlots`, each a line's hash), signed only for a brief written from the
@@ -130,6 +130,16 @@ export function startMembersHash(members: readonly StartCombineMember[]): string
   return contentHash(sorted.map((member) => ({ viewpoint_id: member.viewpoint_id, pick_no: member.pick_no, title: member.title, question: member.question })));
 }
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
+
+/**
+ * The texts of a combined question made only of a dig's picks, as one hash whatever their order and numbers: a pick's number is only its
+ * place on the page, and changes when a card before it is unticked. Null when a member is anything else, or for fewer than two; and when a
+ * member came with a title: a pick has none, so its words were given to the AI by whoever sent them, and Start could not see them here.
+ */
+export function startPickTextsHash(members: readonly StartCombineMember[]): string | null {
+  if (members.length < 2 || members.some((member) => member.viewpoint_id !== null || member.pick_no === null || member.title !== null)) return null;
+  return contentHash({ pick_texts: members.map((member) => member.question).sort(compare) });
+}
 
 /**
  * The members' hash a brief's candidate is signed with: its number and the brief's whole list of candidates, in order, so a candidate
@@ -298,7 +308,9 @@ export function startRefVersionOf(key: StartStepKey, ref: string): number | null
  * owner's 6 Nov answer, card "Privacy": "Random id"): one reading's try is a random id, minted once when the reading's planner starts (the
  * same words from the same person within the ten minutes share that planner, so they are the same reading and share its try), carried
  * inside the signed check, and read back from it by the merge, a combine on its menu, the fit and Start. Nothing made from the question's
- * words is ever a try, so 0165 stores no fingerprint of a question. A combine over a dig's picks is charged to the dig's parent instead.
+ * words is ever a try, so 0165 stores no fingerprint of a question. A page that names its question or its dig box by a random id of its own
+ * (the contract's before_start_id) has that id's try instead (startTryRefOfId), which its clarifying questions, its brief and Start name too;
+ * from a page that sends none, a combine over a dig's picks is charged to the dig's parent.
  * 64 lower-case hex characters (0165's shape).
  */
 const tryOf = (key: StartStepKey, part: string): string =>
@@ -307,6 +319,14 @@ const tryOf = (key: StartStepKey, part: string): string =>
 /** A new reading's try: 32 random bytes, never made from anything the person wrote. */
 export function newStartTryRef(): string {
   return randomBytes(32).toString("hex");
+}
+
+/**
+ * The try of a question or a dig box its page named by a random id: the same for every call and Start that send the id, and one person's
+ * alone, so an id somebody else saw names nothing of theirs.
+ */
+export function startTryRefOfId(key: StartStepKey, input: Readonly<{ ownerScope: string; id: string }>): string {
+  return tryOf(key, `${ownerOf(input.ownerScope)}\0id:${input.id.toLowerCase()}`);
 }
 
 /** Whether a check this key signed was judged at Next as text that will be public; false for any other check or string. Never throws. */
@@ -322,7 +342,7 @@ export function startTryRefOfCheck(key: StartStepKey, ownerScope: string, ref: s
   return (payload as CheckPayload).y ?? null;
 }
 
-/** The try a combine over a dig's picks is charged to: the person's dig of that parent debate. */
+/** The try a combine over a dig's picks is charged to when its page names no box: the person's dig of that parent debate. */
 export function startDigTryRefOf(key: StartStepKey, input: Readonly<{ ownerScope: string; parentRunId: string }>): string {
   return tryOf(key, `${ownerOf(input.ownerScope)}\0dig:${input.parentRunId}`);
 }
@@ -338,20 +358,25 @@ const combineWords = (title: string, question: string): string => sha(`${title}\
 /**
  * A combined question, bound to its context, its members and its own words (Task 33 reads it as AI_COMBINED). `questionLine`: the
  * question it was written for, on a menu; it lets the words of paths that are all the person's own outlive the menu.
+ * `pickTextsHash` (`startPickTextsHash`): of a dig's picks, their texts without their numbers; it lets the words outlive a renumbering.
  */
 export function signStartCombine(key: StartStepKey, b: Readonly<{
   ownerScope: string; context: StartCombineContext; membersHash: string; title: string; question: string; questionLine?: string;
+  pickTextsHash?: string | null;
 }>): string {
   const payload: CombinePayload = { v: 1, t: "COMBINE", o: ownerOf(b.ownerScope), c: startCanonicalJson(b.context), m: b.membersHash,
-    h: combineWords(b.title, b.question), ...(b.questionLine === undefined ? {} : { q: questionOf(b.questionLine) }) };
+    h: combineWords(b.title, b.question), ...(b.questionLine === undefined ? {} : { q: questionOf(b.questionLine) }),
+    ...(b.pickTextsHash === undefined || b.pickTextsHash === null ? {} : { k: b.pickTextsHash }) };
   return seal(key, payload);
 }
 
+/** The members are the signed ones by their hash, or, for a dig's picks, by their texts (`pickTextsHash`), under whatever numbers. */
 export function verifyStartCombine(key: StartStepKey, b: Readonly<{
-  ownerScope: string; context: StartCombineContext; membersHash: string; title: string; question: string; ref: string;
+  ownerScope: string; context: StartCombineContext; membersHash: string; pickTextsHash?: string | null; title: string; question: string; ref: string;
 }>): void {
   const payload = opened(key, b.ref, "COMBINE") as CombinePayload;
-  if (payload.c !== startCanonicalJson(b.context) || payload.m !== b.membersHash || payload.h !== combineWords(b.title, b.question)) {
+  const sameMembers = payload.m === b.membersHash || (typeof b.pickTextsHash === "string" && payload.k === b.pickTextsHash);
+  if (payload.c !== startCanonicalJson(b.context) || !sameMembers || payload.h !== combineWords(b.title, b.question)) {
     refuse(START_PATHS_INVALID);
   }
   if (payload.o !== ownerOf(b.ownerScope)) refuse(START_PATHS_INVALID);

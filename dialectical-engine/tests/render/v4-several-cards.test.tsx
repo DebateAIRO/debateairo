@@ -17,6 +17,7 @@ const lane = vi.hoisted(() => ({
   readPublicDebate: vi.fn(),
   readAnswerIndex: vi.fn(),
   readRun: vi.fn(),
+  cancelRun: vi.fn(),
   digBrief: vi.fn(async (): Promise<unknown> => ({ source: "NONE" })),
   ensureConsent: vi.fn(async () => true),
   signedIn: true,
@@ -33,6 +34,7 @@ const client = vi.hoisted(() => ({
   readPublicDebate: (...args: unknown[]) => lane.readPublicDebate(...args),
   readAnswerIndex: (...args: unknown[]) => lane.readAnswerIndex(...args),
   readRun: (...args: unknown[]) => lane.readRun(...args),
+  cancelRun: (...args: unknown[]) => lane.cancelRun(...args),
   readRunAnswer: async () => { throw new Error("not settled"); },
   digBrief: () => lane.digBrief(),
   readReadingLevel: async () => ({ reading_level: "plain" }),
@@ -114,8 +116,8 @@ const answers = (byCard: Readonly<Record<string, unknown>>): void => {
   lane.submit = vi.fn(async (...args: unknown[]) => byCard[(args[3] as { places: string[] }).places[0]!] ?? started(n += 1));
 };
 const SEVERAL_HELD = {
-  en: "If you dig now, AIs from one company will write these digs, and no AI from another company will check them.",
-  ro: "Dacă aprofundați acum, modele de IA de la o singură companie vor scrie aceste aprofundări și niciun model de IA de la altă companie nu le va verifica."
+  en: "If you dig now, AIs from one company will write these digs, and an AI from the same company will check them, unless one from another company can be reached again.",
+  ro: "Dacă aprofundați acum, modele de IA de la o singură companie vor scrie aceste aprofundări și un model de IA al aceleiași companii le va verifica, dacă între timp nu poate fi contactat din nou unul de la altă companie."
 } as const;
 const DIGGING = { kind: "REFUSED", message: V4["v4.public.refusal.cardDigging"], pageChanged: { cause: null }, cardTaken: "DIGGING" };
 const DUG = { kind: "REFUSED", message: V4["v4.public.refusal.cardDug"], pageChanged: { cause: null }, cardTaken: "DUG" };
@@ -434,6 +436,27 @@ describe("what could not start", () => {
     expect(find("[data-several-card='o:0'] [data-public-dig-card]")!.textContent).not.toContain(V4["v4.state.LOOKING"]!);
   });
 
+  it("one that waits in line is taken back: its card can be ticked again at once, under the line that says so, and the other keeps its place", async () => {
+    const back = new Set<string>();
+    lane.cancelRun = vi.fn(async (runId: string) => { back.add(runId); return { state: "CANCELLED", question_kept: false }; });
+    lane.readRun = vi.fn(async (runId: string) => back.has(runId)
+      ? { state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:CANCELLED_BY_PERSON", hold_until: null } : { state: "WAITING", terminal_reason: null, hold_until: null });
+    await mount();
+    await press("o:0", "o:1");
+    expect([box("o:0"), box("o:1")]).toEqual([null, null]);
+    await click(find("[data-several-card='o:0'] [data-wait-cancel] button"));
+    expect(lane.cancelRun).toHaveBeenCalledTimes(1);
+    expect(find("[data-several-card='o:0'] [data-public-dig-taken-back]")!.textContent).toBe(V4["v4.undo.cancelled"]);
+    expect(box("o:0")).not.toBeNull();
+    expect(box("o:1")).toBeNull();
+    // Dug again: the new dig holds the card, and the line about the earlier one goes.
+    answers({ "o:0": { kind: "STARTED", runId: "99999999-9999-4999-8999-999999999977" }, "o:2": { kind: "STARTED", runId: "99999999-9999-4999-8999-999999999978" } });
+    await press("o:0", "o:2");
+    expect(box("o:0")).toBeNull();
+    expect(find("[data-several-card='o:0'] [data-public-dig-taken-back]")).toBeNull();
+    expect(host!.querySelectorAll("[data-several-card='o:0'] [data-public-dig-card]")).toHaveLength(1);
+  });
+
   it("all of them taken: none started is said as none", async () => {
     answers({ "o:0": DIGGING, "o:1": DIGGING });
     await mount();
@@ -475,8 +498,8 @@ describe("what could not start", () => {
       expect(note.textContent).not.toContain(v4["v4.oneCompany.dig.body"]!);
       // None was refused and none started: the notice alone says it.
       expect(note.querySelector("[data-several-started]")).toBeNull();
-      // "Try again later" leaves them all ticked; the notice may come again.
-      await click(note.querySelector<HTMLElement>("[data-one-company-later]"));
+      // Closed, it leaves them all ticked; the notice may come again.
+      await click([...note.querySelectorAll<HTMLElement>("button")].at(-1)!);
       expect(notes()).toHaveLength(0);
       expect(ticked()).toHaveLength(count);
       await click(startButton());
@@ -489,6 +512,29 @@ describe("what could not start", () => {
       expect(host!.querySelectorAll("[data-several-card] [data-public-dig-card]")).toHaveLength(count);
     });
   }
+
+  it("digs that wait for their AIs are never counted as started: each is named, with why they wait once", async () => {
+    const waits = (n: number, why: string) => ({ ...started(n), waitsForAis: why });
+    answers({ "o:0": waits(1, "BUSY"), "o:1": waits(2, "BUSY") });
+    await mount();
+    await press("o:0", "o:1");
+    expect(notes()[0]!.querySelector("[data-several-started]")).toBeNull();
+    const lines = [...notes()[0]!.querySelectorAll("[data-several-waits]")];
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.textContent!.split(V4["v4.wait.ais.digs.busy"]!)).toHaveLength(2);
+    expect(notes()[0]!.textContent).not.toContain(V4["v4.wait.ais.dig.busy"]);
+    const cards = lines[0]!.querySelectorAll("[data-ai-generated]");
+    expect(cards).toHaveLength(2);
+    expect(cards[1]!.textContent).toContain("Drivers were not asked.");
+  });
+
+  it("one started and one waits: one of two is said to have started, and the other why it waits", async () => {
+    answers({ "o:1": { ...started(2), waitsForAis: "ONE_COMPANY" } });
+    await mount();
+    await press("o:0", "o:1");
+    expect(notes()[0]!.querySelector("[data-several-started]")!.textContent).toBe("1 of 2 digs started.");
+    expect(notes()[0]!.querySelector("[data-several-waits]")!.textContent).toContain(V4["v4.wait.ais.dig.oneCompany"]);
+  });
 
   it("a mix of all: how many started, each reason with its cards, then the notice", async () => {
     answers({ "o:1": { kind: "REFUSED", message: "Your quota does not cover this dig." }, "o:2": { kind: "STOPPED", oneCompany: { args: ["x"] } } });

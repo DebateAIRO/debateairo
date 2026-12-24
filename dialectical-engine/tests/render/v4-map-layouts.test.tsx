@@ -3,7 +3,7 @@
 import { act } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { V4Rail, type V4DigCounts } from "../../apps/ui/components/v4/V4Rail.js";
+import { goodTimeForReport, V4Rail, type V4DigCounts } from "../../apps/ui/components/v4/V4Rail.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import type { DigLink, DigView } from "../../apps/ui/lib/v4/types.js";
 import type { ReportMoment } from "../../apps/ui/lib/v4/mapLooks.js";
@@ -36,9 +36,9 @@ describe("map-d3: the map at each width", () => {
   it("laptop: the steps as marks, the count above the map, a skip link, and only the opened path unfolded", async () => {
     await mountMap(1280);
     expect(page().querySelector(".m4DebLayout-laptop")).not.toBeNull();
-    // A finished debate has no steps line: its report is the head's one button. The rounds and the one count are the line above the map.
+    // A finished debate has no steps line: its report is the one button under the answer. The rounds and the one count are the line above the map.
     expect(page().querySelector(".a4Steps")).toBeNull();
-    expect(page().querySelector("[data-debate-head] [data-debate-report]")).not.toBeNull();
+    expect(page().querySelector("[data-debate-under-answer] [data-debate-report]")).not.toBeNull();
     const mapCol = page().querySelector(".m4DebMapCol")!;
     expect(mapCol.querySelector(".m4DebRail-column .m4DebRailOpen")).not.toBeNull();
     expect(mapCol.querySelector(".m4Map.m4MapFold")).not.toBeNull();
@@ -190,6 +190,17 @@ describe("the rail's words (map-f28, map-f26)", () => {
     const done = rail("column", counts(0, 3, 1)).textContent!;
     expect(done).toContain(CATALOG["v4.rail.digsDone.other"]);
     expect(done).toContain(CATALOG["v4.rail.digsFailed.one"]);
+  });
+
+  it("a dig that waits for its AIs: the round says it waits, never that it is looked into, and it is not finished", () => {
+    const waits = rail("column", { ...counts(0, 0, 0), waiting: 1 });
+    expect(waits.textContent).toContain(CATALOG["v4.state.WAITING.noTime"]);
+    expect(waits.textContent).not.toContain(CATALOG["v4.rail.digsRunning.one"]);
+    expect(waits.querySelector(".state.run")).toBeNull();
+    const beside = rail("column", { ...counts(1, 2, 0), waiting: 1 }).textContent!;
+    for (const key of ["v4.rail.digsRunning.one", "v4.state.WAITING.noTime"]) expect(beside).toContain(CATALOG[key]);
+    expect(beside).not.toContain(CATALOG["v4.rail.digsDone.other"]);
+    expect(goodTimeForReport(3, { ...counts(0, 1, 0), waiting: 1 })).toBe(false);
   });
 
   it("a round whose only dig failed says that alone, with no finished word before it", () => {

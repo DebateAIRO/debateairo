@@ -65,6 +65,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "audit_event", "authentication_risk_signal",
       // 0105 backup-email verification, 0106 known-password MFA recovery, 0104 password-only reset.
       "backup_email_control", "backup_email_notice", "backup_email_notice_binding", "backup_email_proof_window", "backup_email_source_window",
+      // 0292: the calls before Start whose ended months stay as they were.
+      "before_start_frozen",
       // 0277: the debate a call before Start was given to, each time it was.
       "before_start_link",
       "channel_binding",
@@ -143,6 +145,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0137 public debates: the public debates' contributions, updates and report charges. 0147 the public tree: the sealed copy, a dig's paths, the
       // AI check's pass, the climb's end, the answer's versions, a report and its copy, the skipped texts.
       "public_answer_update",
+      // 0297: the cards a Start holds until its dig has joined.
+      "public_card_hold",
       // 0152: what the AI checks on public rows used.
       "public_check_usage",
       "public_climb_done", "public_contribution", "public_contribution_check",
@@ -154,6 +158,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "public_debate_update",
       // 0194 upvotes on public debates: one row per account per public debate; the row leaves with the account.
       "public_debate_upvote",
+      // 0297: the other cards of a dig made of several; they go with its contribution.
+      "public_dig_also_card",
       "public_dig_input",
       // 0151: a report on a public debate and the queue's log; public_review_purged, below, is the receipt of what six months removed.
       // 0157: a person's close of a report, the mails to the reporter (and when they started), the words an automatic hide copied.
@@ -167,6 +173,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       // 0150: a public debate under review: its log, its corrections, the digs detached when it was hidden, what each reviewer read.
       "public_review_correction", "public_review_detached", "public_review_event", "public_review_purged", "public_review_read", "public_update_ref",
       "publication_event_binding",
+      // 0296 the copies the publication check said no to: a digest and the reasons' codes, one row per copy; they leave with the account.
+      "publish_refusal",
+      // 0296 Make public as a request the site keeps: one row per debate, its latest request; it leaves with the account.
+      "publish_request",
       // 0237 publishing waits for its checks: one row per debate, its latest wait; it leaves with the account.
       "publish_wait",
       "recovery_code", "recovery_email_request",
@@ -197,6 +207,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "social_enrollment", "social_flow", "social_identity", "staff_webauthn_metadata", "step_up_grant", "synthesis_check_erasure_binding",
       "totp_login_lockout", "unfinished_signup_key_cleanup", "user",
       "verification_delivery_reservation", "verification_token_credential",
+      // 0293: which kept question a waiting debate was started from, until it starts or its person takes it back.
+      "waiting_question",
       // 0132 web evidence store: a debate's searches, pages, transient page texts, readings, extracts, packs, picks, choices.
       "web_extract", "web_pack", "web_page", "web_page_text",
       // 0139 passage retention: each deletion of a debate's passages, with its codes and counts.

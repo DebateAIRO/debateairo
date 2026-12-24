@@ -17,6 +17,12 @@ import { debateShapePolicyStartValues, resolveDebateShapeV2, type DebateShapePla
 import type { DebateShapeSettings } from "@debateai/contract";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
+import type { RunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
+import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import type { BackInLine } from "../../apps/runner/src/back-in-line.js";
+import type { OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
+import type { ReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { framedPromptsOf, scriptedShapeAnswers, type ShapePrompt } from "./debate-shape-harness.js";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
@@ -24,6 +30,7 @@ import {
   OWNER_CALL_CONCURRENCY, PANEL_REFS, RUN_RESILIENCE, type AdmittedRun, type PreviewGates, type PreviewRunnerMoney, type previewDebateHarness
 } from "./preview-debate-harness.js";
 import { NEW_GRADING_RUNNER, newGradingReceipt } from "./newGradingSettings.js";
+import { otherCompanyCheckersOf, type NamedForTest } from "./other-company-gates.js";
 import { stubChatBody, type GateOverride, type GateRequest } from "./preview-gate-stubs.js";
 import type { StoryEncryptedOwner } from "./storyEncryptedOwner.js";
 import { perplexity, searchMoney } from "./web-step-world.js";
@@ -107,6 +114,8 @@ export type PathsDebateOptions = Readonly<{
   owner: StoryEncryptedOwner;
   /** The plan the receipt was priced on (default "plus"; "free" never searches and has no gap round). */
   plan?: DebateShapePlanKey;
+  /** The way back in line, as main.ts wires it on the preview; absent, too few companies at the first pickup stop the debate. */
+  backInLine?: BackInLine;
   /** How many paths (default 3). */
   paths?: number;
   /** Where the set comes from (default MENU, written before the run; RUN_BUILT: none, the run builds its own). */
@@ -166,6 +175,16 @@ export type PathsDebateOptions = Readonly<{
    * member. Absent: a debate of several companies.
    */
   oneCompany?: true;
+  /** The AIs of other companies that head a one-company debate's list of checkers, or the runner's shared setting itself; absent, none. */
+  otherCheckers?: (() => readonly NamedForTest[]) | OtherCompanyCheckers;
+  /** What notices that a missing company is back, given with the `otherCheckers` that ask the AIs it names; absent, nobody is looked for. */
+  returningCompanies?: Pick<ReturningCompanies, "pickup">;
+  /** The runner's shared book of the debate's own company's checks; absent, its own over gates that are always open. */
+  ownChecks?: OwnCompanyChecks;
+  /** The runner's rule that no check closes a gate, one for every debate of a runner; absent, checks are made as any other call. */
+  checksSpareGates?: ChecksSpareGates;
+  /** Runs before each AI is asked at the pickup whether it answers. */
+  atPickup?: (providerRef: string) => Promise<void>;
   /** No rotation pin: the debate's answer roles are the register's own refs (a one-company debate never has one). */
   noRotation?: true;
   /** Each model's claim probes in turn (the stubs' `probeScripts`: UNBILLED makes the member absent at the claim); absent, all OK. */
@@ -178,6 +197,10 @@ export type PathsDebateOptions = Readonly<{
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
   /** A hosted runner's money (each call charged through its guard); absent, no money bound and nothing charged. */
   money?: PreviewRunnerMoney;
+  /** The release's retirement signal (an upload stops this copy at its next call), as main.ts passes it; absent, the runner never retires. */
+  retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
+  /** How long each gate request takes to be answered (milliseconds), so calls overlap; absent, every one is answered at once. */
+  delayMs?: (request: GateRequest) => number;
   /** The path rewrite switched on, as main.ts composes it: a settled dig rewrites its parent's path in its story's place. GLM then answers. */
   pathRewrite?: true;
 }>;
@@ -253,7 +276,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const before = options.before;
   const planSearch = options.web?.planSearch === true;
   const gates = await harness.startGates(options.probeScripts ?? {}, options.gateDebate ?? (options.pathRewrite === true ? { unbilled: [] } : undefined), (request, chat) => before?.(request, chat)
-    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), undefined, undefined,
+    ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), options.delayMs, undefined,
   options.enabledModels);
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan, options.web.added);
   const composed = await harness.previewRunner(gates, "resend", {
@@ -268,7 +291,16 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.finalWriterTier === true ? { gateRemaining: { anthropic: async () => FINAL_WRITER_ROOM } } : {}),
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.reword === undefined ? {} : { reword: options.reword }),
+    ...(options.money === undefined ? {} : { money: options.money }),
+    ...(options.otherCheckers === undefined ? {} : { oneCompanyOtherCheckers:
+      typeof options.otherCheckers === "function" ? otherCompanyCheckersOf(options.otherCheckers) : options.otherCheckers }),
+    ...(options.returningCompanies === undefined ? {} : { returningCompanies: options.returningCompanies }),
+    ...(options.ownChecks === undefined ? {} : { oneCompanyOwnChecks: options.ownChecks }),
+    ...(options.checksSpareGates === undefined ? {} : { checksSpareGates: options.checksSpareGates }),
+    ...(options.backInLine === undefined ? {} : { backInLine: options.backInLine }),
+    ...(options.atPickup === undefined ? {} : { atPickup: options.atPickup }),
     ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
+    ...(options.retirement === undefined ? {} : { retirement: options.retirement }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });
   return { gates, composed, web };

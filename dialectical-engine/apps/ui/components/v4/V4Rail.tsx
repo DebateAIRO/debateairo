@@ -28,9 +28,9 @@ import { V4Steps } from "./V4Steps";
 
 /**
  * Owner review 3 Nov (wait-f2): `paused` counts the digs paused at the month wall, apart from the running ones (absent:
- * none). A paused dig is not running, but it has not finished either.
+ * none). A paused dig is not running, but it has not finished either. So with `waiting`, the digs that wait for their AIs in line.
  */
-export type V4DigCounts = Readonly<{ running: number; done: number; failed: number; paused?: number }>;
+export type V4DigCounts = Readonly<{ running: number; done: number; failed: number; paused?: number; waiting?: number }>;
 
 /**
  * Decision 8, first version (the engine has no "little is left" rule yet): nothing open is left without a dig, or at
@@ -38,7 +38,7 @@ export type V4DigCounts = Readonly<{ running: number; done: number; failed: numb
  * Kept for callers that pass no `moment` (dig-f29's rule is in lib/v4/mapLooks.ts, reportMoment).
  */
 export function goodTimeForReport(openLeft: number, digs: V4DigCounts): boolean {
-  return openLeft === 0 || (digs.done > 0 && digs.running === 0 && (digs.paused ?? 0) === 0);
+  return openLeft === 0 || (digs.done > 0 && digs.running === 0 && (digs.paused ?? 0) === 0 && (digs.waiting ?? 0) === 0);
 }
 
 type RailProps = Readonly<{
@@ -117,8 +117,9 @@ function NamedLine(props: Readonly<{ text: string }>) {
 function Rounds(props: Readonly<{ rail: RailProps }>) {
   const { digs, catalog, locale, report } = props.rail;
   const paused = digs.paused ?? 0;
-  const anyDig = digs.running + paused + digs.done + digs.failed > 0;
-  const roundOpen = digs.running > 0 || paused > 0;
+  const waiting = digs.waiting ?? 0;
+  const anyDig = digs.running + paused + waiting + digs.done + digs.failed > 0;
+  const roundOpen = digs.running > 0 || paused > 0 || waiting > 0;
   return (
     <p className="mp-rounds sm m4DebRailRounds">
       <span className="m4DebRailDone"><NamedLine text={t(catalog, "v4.rail.round1")} /></span>
@@ -126,6 +127,7 @@ function Rounds(props: Readonly<{ rail: RailProps }>) {
         <span className={`row g8 nowrap${roundOpen ? "" : " m4DebRailDone"}`}>
           <NamedLine text={t(catalog, "v4.rail.round2")} />
           {digs.running > 0 ? <State kind="run" className="state run m4DebRailNote">{tPlural(catalog, "v4.rail.digsRunning", digs.running, locale)}</State> : null}
+          {waiting > 0 ? <State kind="wait" className="state wait m4DebRailNote">{t(catalog, "v4.state.WAITING.noTime")}</State> : null}
           {paused > 0 ? <State kind="wait" className="state wait m4DebRailNote">{tPlural(catalog, "v4.rail.digsPaused", paused, locale)}</State> : null}
           {!roundOpen && digs.done > 0 ? <State kind="done" className="state done m4DebRailNote">{tPlural(catalog, "v4.rail.digsDone", digs.done, locale)}</State> : null}
           {/* When every dig failed, the round says only that: never "Ready" before it. */}
@@ -149,11 +151,11 @@ function Rounds(props: Readonly<{ rail: RailProps }>) {
  * The rail's line alone while digs are at work (a page that has no rail of its own, such as a public debate's page opened by its owner): the
  * rounds and their states, with the thread on its edge; nothing once every dig has finished.
  */
-export function V4DigProgress(props: Readonly<{ running: number; paused: number; catalog: MessageCatalog; locale: string }>) {
-  if (props.running + props.paused === 0) return null;
+export function V4DigProgress(props: Readonly<{ running: number; paused: number; waiting: number; catalog: MessageCatalog; locale: string }>) {
+  if (props.running + props.paused + props.waiting === 0) return null;
   const rail: RailProps = {
     runId: "", level: null, openLeft: 0, variant: "column", catalog: props.catalog, locale: props.locale,
-    digs: { running: props.running, paused: props.paused, done: 0, failed: 0 }
+    digs: { running: props.running, paused: props.paused, waiting: props.waiting, done: 0, failed: 0 }
   };
   return (
     <div className="mp-rail m4DebRail m4DebRail-column" role="group" aria-label={t(props.catalog, "v4.rail.roundsTitle")} data-dig-progress="">
@@ -184,7 +186,7 @@ function Usage(props: Readonly<{ rail: RailProps }>) {
   );
 }
 
-/** dig-f29 / map-f15: the report moment in words, pointing to the one "Write my report" button at the top. */
+/** dig-f29 / map-f15: the report moment in words, pointing to the one "Write my report" button under the answer. */
 function ReportNote(props: Readonly<{ rail: RailProps }>) {
   const { rail } = props;
   const moment: ReportMoment = rail.moment !== undefined

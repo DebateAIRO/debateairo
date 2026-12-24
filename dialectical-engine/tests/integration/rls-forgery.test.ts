@@ -30,6 +30,7 @@ const CREDENTIAL = `SELECT set_config('${CREDENTIAL_SETTING}', $1, false)`;
 const VIEW_KEY: Readonly<Record<string, string>> = Object.freeze({
   "billing.person_windows_v": "owner_ref",
   "billing.subscription_latest_v": "subscription_id",
+  "core.run_in_line_v": "run_id",
   "core.run_waiting_v": "run_id"
 });
 

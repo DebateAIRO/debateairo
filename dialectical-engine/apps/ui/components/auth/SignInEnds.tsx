@@ -3,27 +3,41 @@
 import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AuthCatalogContext } from "@/components/AuthCatalogProvider";
 import { announce } from "@/components/Toast";
-import { I, Spinner } from "@/components/ui/kit";
+import { I, Note, Spinner } from "@/components/ui/kit";
 import { createConsumerWebAuthnBrowser, type ConsumerWebAuthnBrowser } from "@/lib/consumerWebAuthn";
 import { contractClient } from "@/lib/contractClient";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { keepSignedIn, type KeepSignedInClient } from "@/lib/keepSignedIn";
-import { keepReminderPlace, onSignInEnd, putReminderAway, signInReminder, type SignInReminder } from "@/lib/signInEnd";
+import { keepReminderPlace, onSignInEnd, putReminderAway, saySignInStays, signInReminder, type SignInReminder, type SignInStays } from "@/lib/signInEnd";
 import { useHoldNewVersion } from "@/lib/v3/newVersionLoad";
 
-export type SignInEndsProps = Readonly<{
-  reminder: SignInReminder; catalog: MessageCatalog; className?: string;
+type Props<Says> = Readonly<{
+  reminder: Says; catalog: MessageCatalog; className?: string;
   client?: KeepSignedInClient; browser?: ConsumerWebAuthnBrowser;
 }>;
+export type SignInEndsProps = Props<SignInReminder | SignInStays>;
 
 const WHEN = { TODAY: "v4.signInAgain.ends.today", TOMORROW: "v4.signInAgain.ends.tomorrow", LATER: "v4.signInAgain.ends.day" } as const;
+
+/** What stands in the reminder's place: the reminder, or that the person was kept signed in. */
+export function SignInEnds({ reminder, ...rest }: SignInEndsProps) {
+  return "day" in reminder ? <Ends reminder={reminder} {...rest} /> : <Stays reminder={reminder} {...rest} />;
+}
+
+/** It worked, and until when. */
+function Stays({ reminder: { staysUntilMs }, catalog, className }: Props<SignInStays>) {
+  const { locale } = useChromeI18n();
+  const words = t(catalog, "v4.signInAgain.ends.done", { day: formatDate(locale, staysUntilMs, { day: "numeric", month: "long" }) });
+  useEffect(() => { announce(words); }, [words]);
+  return <div className={className} data-sign-in-stays=""><Note kind="tell" icon="tick">{words}</Note></div>;
+}
 
 /**
  * Says when the sign-in ends, and keeps the person signed in with one press and the device's own check (lib/keepSignedIn.ts). When it goes with
  * the focus in it, the site's own rule keeps the place (lib/focusGuard.ts): the focus is never put on the button beside it, which would send.
  */
-export function SignInEnds({ reminder, catalog, className, client = contractClient, browser: given }: SignInEndsProps) {
+function Ends({ reminder, catalog, className, client = contractClient, browser: given }: Props<SignInReminder>) {
   const { locale } = useChromeI18n();
   const auth = useContext(AuthCatalogContext);
   const [browser] = useState(() => given ?? createConsumerWebAuthnBrowser());
@@ -54,6 +68,8 @@ export function SignInEnds({ reminder, catalog, className, client = contractClie
     setFailed(false);
     const kept = await keepSignedIn({ client, browser }).catch(() => false);
     flight.current = false;
+    // The reminder may be gone from the page already: the sign-in that ended soon is over.
+    if (kept) saySignInStays(reminder.lastDay);
     if (!live.current) return;
     setChecking(false);
     setFailed(!kept);
@@ -81,7 +97,7 @@ export function SignInEnds({ reminder, catalog, className, client = contractClie
   );
 }
 
-/** The place for the reminder beside the work, on the last day only; empty at any other time. */
+/** The place for the reminder beside the work, on the last day only, and for what became of it; empty at any other time. */
 export function SignInEndsHere({ catalog }: Readonly<{ catalog: MessageCatalog }>) {
   const reminder = useSyncExternalStore(onSignInEnd, signInReminder, () => null);
   useEffect(() => keepReminderPlace(), []);
