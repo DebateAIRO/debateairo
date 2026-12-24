@@ -55,6 +55,10 @@ function textLabel(pointer: string, catalog: MessageCatalog): string {
   const parts = pointer.split("/");
   const at = (part: string | undefined): number => Number.parseInt(part ?? "", 10) + 1;
   if (parts[0] === "what_changed") return t(catalog, "v4.digCheck.text.whatChanged", { n: at(parts[1]) });
+  // A path's items, by the headings its card draws them under (V4PathSettled), and what was not taken, by the answer's.
+  if (pointer === "nothing_settled" || (parts[0] === "items" && parts[2] === "item")) return t(catalog, "v4.paths.partSettled");
+  if (parts[0] === "items" && parts[2] === "other") return t(catalog, "v4.digResult.stillOpen");
+  if (parts[0] === "not_taken") return t(catalog, "v4.endGame.setAside");
   if (parts[0] === "dig_paths" && parts[2] === "line") return t(catalog, "v4.digCheck.text.digPathLine", { n: at(parts[1]) });
   if (parts[0] === "dig_paths" && parts[2] === "points") return t(catalog, "v4.digCheck.text.digPathPoint", { n: at(parts[1]), m: at(parts[3]) });
   return t(catalog, "v4.digCheck.text.other");

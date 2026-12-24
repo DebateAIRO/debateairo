@@ -91,7 +91,8 @@ describe("(a) a debate whose answer is the thing asked for", () => {
     expect(heads.filter((head) => /Still argued/u.test(head))).toEqual([]);
     // How sure it is stands on the card, once.
     expect(card().querySelectorAll(".m4AnswerSure")).toHaveLength(1);
-    // No button and no line on what a point would change (Ruling 32).
+    // No button at a point: the way to dig is on the map. The sample's points come with no line on what they would change, so none stands.
+    expect(page().querySelector("[data-end-game-would-change]")).toBeNull();
     expect([...page().querySelectorAll("button")].filter((button) => flat(button) === "Dig into this")).toEqual([]);
   });
 
@@ -476,11 +477,11 @@ describe("the card on its own", () => {
     expect(drawn.querySelector("[data-end-game-note]")).toBeNull();
   });
 
-  it("what a point would change is never drawn, were the server ever to send it", async () => {
+  it("what a point would change is drawn as the server sends it, and only where it does", async () => {
     const game = v4EndGameOf(EndGameSchema.parse({ ...RECIPE, open: [{ text: "Which flour", mark: "NOT_CHECKED", would_change: "The crumb would be finer." }] }), "en", CATALOG)!;
     const drawn = await draw(<V4EndGameDetails game={game} catalog={CATALOG} />);
-    expect(flat(drawn)).toContain("Which flour");
-    expect(flat(drawn)).not.toContain("The crumb would be finer.");
+    expect(flat(drawn.querySelector("[data-end-game-open]"))).toBe("Which flour Not checked in this debate The crumb would be finer.");
+    expect(drawn.querySelectorAll("[data-end-game-would-change]")).toHaveLength(1);
   });
 
   it("a line whose words look like a mark is drawn as ordinary text", async () => {

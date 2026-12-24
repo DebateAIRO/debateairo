@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Ξεκαθαρίστηκε στην αντιπαράθεση, δεν υπάρχει στην απάντηση",
   "public.report.endGame.foundLeftOut": "Βρέθηκε στην αντιπαράθεση, δεν χρησιμοποιήθηκε στην απάντηση",
   "public.report.endGame.corrected": "Διορθώθηκε από την ομάδα μας",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "και {count} ακόμη θέση",
   "public.story.morePaths.other": "και {count} ακόμη θέσεις",
   "public.publication.contentCheck.refusedHeading": "Δεν δημοσιεύσαμε αυτή τη συζήτηση",

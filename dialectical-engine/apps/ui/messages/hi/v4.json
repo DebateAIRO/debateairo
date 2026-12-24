@@ -941,9 +941,11 @@
   "v4.public.addedPath.wouldChange": "{name} ने {date} को यह राह जोड़ी, इसकी गहरी खोज करके कि क्या उत्तर को बदल सकता है",
   "v4.public.addedPath.objection": "{name} ने {date} को यह राह जोड़ी, उत्तर पर एक आपत्ति की गहरी खोज करके",
   "v4.public.addedPath.leftOut": "{name} ने {date} को यह राह जोड़ी, शुरुआत में छोड़ी गई एक राह की गहरी खोज करके",
+  "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
   "v4.public.addedPathGone.wouldChange": "एक योगदानकर्ता ने {date} को यह राह जोड़ी, इसकी गहरी खोज करके कि क्या उत्तर को बदल सकता है",
   "v4.public.addedPathGone.objection": "एक योगदानकर्ता ने {date} को यह राह जोड़ी, उत्तर पर एक आपत्ति की गहरी खोज करके",
   "v4.public.addedPathGone.leftOut": "एक योगदानकर्ता ने {date} को यह राह जोड़ी, शुरुआत में छोड़ी गई एक राह की गहरी खोज करके",
+  "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
   "v4.public.card.addsPath": "अगर गहरी खोज को अनुमति मिलती है, तो वह इस पेज पर एक नई राह के रूप में दिखती है, और मुख्य उत्तर को उसे शामिल करने के लिए फिर से लिखा जाता है।",
   "v4.public.card.dug": "इस कार्ड की गहरी खोज हो चुकी है, और इसकी राह इस पेज पर है।",
   "v4.public.card.toPath": "इसकी राह पर जाएँ",
@@ -1628,6 +1630,7 @@
   "v4.privateCopy.addedPath.wouldChange": "Your private dig added this path on {date}, by digging into what would change the answer",
   "v4.privateCopy.addedPath.objection": "Your private dig added this path on {date}, by digging into an objection to the answer",
   "v4.privateCopy.addedPath.leftOut": "Your private dig added this path on {date}, by digging into a path that was left out at the start",
+  "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
   "v4.privateCopy.notWritten": "A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.",
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
@@ -1689,5 +1692,7 @@
   "v4.endGame.updatedAfterDig": "आपकी गहरी खोज के बाद अपडेट किया गया",
   "v4.endGame.settledLeftOut": "वाद-विवाद में तय हुआ, उत्तर में नहीं है",
   "v4.endGame.foundLeftOut": "वाद-विवाद में मिला, उत्तर में इस्तेमाल नहीं हुआ",
-  "v4.endGame.corrected": "हमारी टीम ने सुधारा"
+  "v4.endGame.corrected": "हमारी टीम ने सुधारा",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

@@ -971,9 +971,11 @@
   "v4.public.addedPath.wouldChange": "To pot je {date} dodala oseba {name} s poglobitvijo v to, kar bi spremenilo odgovor",
   "v4.public.addedPath.objection": "To pot je {date} dodala oseba {name} s poglobitvijo v ugovor odgovoru",
   "v4.public.addedPath.leftOut": "To pot je {date} dodala oseba {name} s poglobitvijo v pot, izpuščeno na začetku",
+  "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
   "v4.public.addedPathGone.wouldChange": "To pot je {date} dodala sodelujoča oseba s poglobitvijo v to, kar bi spremenilo odgovor",
   "v4.public.addedPathGone.objection": "To pot je {date} dodala sodelujoča oseba s poglobitvijo v ugovor odgovoru",
   "v4.public.addedPathGone.leftOut": "To pot je {date} dodala sodelujoča oseba s poglobitvijo v pot, izpuščeno na začetku",
+  "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
   "v4.public.card.addsPath": "Če je poglobitev dovoljena, se na tej strani prikaže kot nova pot, glavni odgovor pa se na novo napiše tako, da jo upošteva.",
   "v4.public.card.dug": "Ta kartica je bila poglobljena, njena pot pa je na tej strani.",
   "v4.public.card.toPath": "Pojdite na njeno pot",
@@ -1718,6 +1720,7 @@
   "v4.privateCopy.addedPath.wouldChange": "Your private dig added this path on {date}, by digging into what would change the answer",
   "v4.privateCopy.addedPath.objection": "Your private dig added this path on {date}, by digging into an objection to the answer",
   "v4.privateCopy.addedPath.leftOut": "Your private dig added this path on {date}, by digging into a path that was left out at the start",
+  "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
   "v4.privateCopy.notWritten": "A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.",
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
@@ -1779,5 +1782,7 @@
   "v4.endGame.updatedAfterDig": "Posodobljeno po vaši poglobitvi",
   "v4.endGame.settledLeftOut": "Razrešeno v razpravi, v odgovoru tega ni",
   "v4.endGame.foundLeftOut": "Najdeno v razpravi, v odgovoru ni uporabljeno",
-  "v4.endGame.corrected": "Popravila naša ekipa"
+  "v4.endGame.corrected": "Popravila naša ekipa",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

@@ -413,3 +413,15 @@ describe("the gaps found in review", () => {
     expect(onMoved).toHaveBeenCalled();
   });
 });
+
+describe("the texts of a path's items, named by the page's own words", () => {
+  it("the items and \"nothing settled\", the other side of a disputed one, and what was not taken", async () => {
+    const read = digCheckReadOf("REFUSED");
+    const one = read.proposal!.texts.find((text) => text.pointer === "summary")!;
+    const pointers = ["items/0/item", "items/12/other", "not_taken/0/why", "not_taken/3/what", "nothing_settled"];
+    const host = await shown(clientWith([{ ...read, proposal: { ...read.proposal!, texts: pointers.map((pointer) => ({ ...one, pointer })) } }]));
+    expect(pointers.map((pointer) => textOf(host, pointer).querySelector("[data-dig-check-name]")!.textContent))
+      .toEqual(["What this part settled", "Still open", "Set aside, and why", "Set aside, and why", "What this part settled"]);
+    expect(host.textContent).not.toMatch(/items\/|not_taken|nothing_settled/u);
+  });
+});

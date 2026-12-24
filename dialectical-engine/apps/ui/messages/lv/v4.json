@@ -956,9 +956,11 @@
   "v4.public.addedPath.wouldChange": "{name} pievienoja šo ceļu {date}, iedziļinoties tajā, kas mainītu atbildi",
   "v4.public.addedPath.objection": "{name} pievienoja šo ceļu {date}, iedziļinoties iebildumā pret atbildi",
   "v4.public.addedPath.leftOut": "{name} pievienoja šo ceļu {date}, iedziļinoties ceļā, kas sākumā netika iekļauts",
+  "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
   "v4.public.addedPathGone.wouldChange": "Kāds līdzautors pievienoja šo ceļu {date}, iedziļinoties tajā, kas mainītu atbildi",
   "v4.public.addedPathGone.objection": "Kāds līdzautors pievienoja šo ceļu {date}, iedziļinoties iebildumā pret atbildi",
   "v4.public.addedPathGone.leftOut": "Kāds līdzautors pievienoja šo ceļu {date}, iedziļinoties ceļā, kas sākumā netika iekļauts",
+  "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
   "v4.public.card.addsPath": "Ja iedziļināšanās tiek atļauta, tā šajā lapā parādās kā jauns ceļš, un galvenā atbilde tiek pārrakstīta, lai to ņemtu vērā.",
   "v4.public.card.dug": "Šajā kartītē ir veikta iedziļināšanās, un tās ceļš ir šajā lapā.",
   "v4.public.card.toPath": "Pāriet uz tās ceļu",
@@ -1673,6 +1675,7 @@
   "v4.privateCopy.addedPath.wouldChange": "Your private dig added this path on {date}, by digging into what would change the answer",
   "v4.privateCopy.addedPath.objection": "Your private dig added this path on {date}, by digging into an objection to the answer",
   "v4.privateCopy.addedPath.leftOut": "Your private dig added this path on {date}, by digging into a path that was left out at the start",
+  "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
   "v4.privateCopy.notWritten": "A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.",
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
@@ -1734,5 +1737,7 @@
   "v4.endGame.updatedAfterDig": "Atjaunināta pēc jūsu iedziļināšanās",
   "v4.endGame.settledLeftOut": "Izlemts debatēs, bet atbildē tā nav",
   "v4.endGame.foundLeftOut": "Atrasts debatēs, atbildē nav izmantots",
-  "v4.endGame.corrected": "Labojusi mūsu komanda"
+  "v4.endGame.corrected": "Labojusi mūsu komanda",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

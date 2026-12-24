@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Chiarito nel dibattito, non presente nella risposta",
   "public.report.endGame.foundLeftOut": "Trovato nel dibattito, non usato nella risposta",
   "public.report.endGame.corrected": "Corretto dal nostro team",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "e {count} altra posizione",
   "public.story.morePaths.many": "e altre {count} posizioni",
   "public.story.morePaths.other": "e altre {count} posizioni",

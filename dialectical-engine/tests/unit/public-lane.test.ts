@@ -5,13 +5,14 @@ import { PublicDebateSchema, type PublicDebate } from "../../packages/contract/s
 import { ContractHttpError, type ContractClient } from "../../packages/contract/src/client.js";
 import { createDebate } from "../../apps/ui/lib/api.js";
 import {
-  contributorName, ownMapPublicDigRefusalWords, pressPublicReport, publicCardPathOf, publicCardView, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst
+  contributorName, ownMapPublicDigRefusalWords, pressPublicReport, publicAddedFromOf, publicCardPathOf, publicCardView, publicDigAsk, publicDigRefusalWords, publicPathViews, reportsNewestFirst
 } from "../../apps/ui/lib/v4/publicPage.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
 import { digPageChangeOf, openPlacesOf, redrawnDigCauseKey } from "../../apps/ui/lib/v4/digPageChange.js";
 import { ownViewPick } from "../../apps/ui/lib/v4/suggestions.js";
 import { readDigBrief } from "../../apps/ui/lib/v4/digBrief.js";
-import { seedPublicDebates, PUBLIC_REF, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
+import { PUBLIC_DUG_POINT_TEXT, PUBLIC_POINT_PATH_REF, seedOpenPointPage, seedPublicDebates, PUBLIC_REF, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
+import { publicOpenPointPlaceOf } from "../../packages/serve/src/open-point-place.js";
 
 /*
  * Decisions 13, 16 and 22: what a public page reads of its contributions, what its dig and report presses send and how refusals read, and the Free notice's
@@ -72,6 +73,10 @@ describe("the public page's words", () => {
     "v4.public.addedPath.objection": "{name} added this path on {date}, by digging into an objection to the answer",
     "v4.public.addedPath.leftOut": "{name} added this path on {date}, by digging into a path that was left out at the start",
     "v4.public.addedPathGone.wouldChange": "A contributor added this path on {date}, by digging into what would change the answer",
+    // The owner, 24 December 2026 (question B1): a path that came from an open point of the answer.
+    "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
+    "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
+    "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
     "v4.public.report.older": "This report is older than the debate: it was written before later digs changed the debate.",
     // r2-14, r2-15, r2-16 and r2-21 (owner, 3 Nov), word for word.
     "v4.public.report": "Report a problem",
@@ -180,6 +185,28 @@ describe("a path at its newest text", () => {
     // A dig on it names the added path, as a dig on any of the debate's paths names its own.
     expect(publicDigAsk({ publicRef: PUBLIC_REF, question: base.question, path, views: ["My view."], catalog: CATALOG, locale: "en" })!.parent)
       .toMatchObject({ public_ref: PUBLIC_REF, places: ["path:added:o:0"] });
+  });
+
+  it("an added path's reference says which of the four kinds it was dug from; any other reference none", () => {
+    expect(publicAddedFromOf(`added:op:${"0a".repeat(16)}`)).toBe("openPoint");
+    expect(["added:w", "added:o:1", "added:more-kp07", "b1", "added:op:0a", `op:${"0a".repeat(16)}`].map(publicAddedFromOf))
+      .toEqual(["wouldChange", "objection", "leftOut", null, null, null]);
+  });
+
+  it("a path that came from an open point of the answer is a path like the other added ones: its own place, its text, its dig under it, and it can be dug", () => {
+    const page = PublicDebateSchema.parse(seedOpenPointPage());
+    // The mock's page names the path as the server would, by the point's own words.
+    expect(PUBLIC_POINT_PATH_REF).toBe(`added:${publicOpenPointPlaceOf(PUBLIC_DUG_POINT_TEXT)}`);
+    const views = publicPathViews(page);
+    expect(views.map((view) => view.ref)).toEqual(["p-dough", "p-baking", PUBLIC_POINT_PATH_REF]);
+    const path = views[2]!;
+    const row = page.contributions![0]!;
+    expect(path).toMatchObject({ digRef: null, canDig: true, line: row.line, summary: row.summary, fate: row.fate });
+    expect(path.additions).toEqual([{ contributor: "Maria", on: "2026-12-24", whatChanged: row.what_changed, from: "openPoint", ref: row.update_ref }]);
+    expect(path.result?.settled).toBe(row.settled);
+    expect(path.digs[0]!.paths[0]).toMatchObject({ digRef: row.update_ref, canDig: true });
+    expect(publicDigAsk({ publicRef: page.public_ref, question: page.question, path, views: ["My view."], catalog: CATALOG, locale: "en" })!.parent)
+      .toMatchObject({ public_ref: page.public_ref, places: [`path:${PUBLIC_POINT_PATH_REF}`] });
   });
 
   it("a later contribution on an added path changes it as on any path; the line of who added it stays on the first", () => {

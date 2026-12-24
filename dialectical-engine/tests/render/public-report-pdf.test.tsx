@@ -291,10 +291,13 @@ describe("the kept documents (one drawing per printed words)", () => {
     const reports = page.reports!;
     expect(await ask({ ...page, reports: [reports[0]!, { ...reports[1]!, answer: { segments: ["The corrected answer."] } }] })).toBe("%PDF-7");
     expect(await ask({ ...page, reports: [reports[0]!, { ...reports[1]!, answer_not_checked: true, state: "READY_WITH_RESERVATION" }] })).toBe("%PDF-8");
-    // What is not printed draws nothing new: another writer, a point's `would_change`.
+    // What is not printed draws nothing new: another writer, a line's mark that a dig changed it.
     expect(await ask({ ...page, reports: [reports[0]!, { ...reports[1]!, writer: null }] })).toBe("%PDF-6");
-    expect(await ask(holding({ end_game: { ...RECIPE, open: RECIPE.open.map((item) => ({ ...item, would_change: null })) } }))).toBe("%PDF-1");
+    expect(await ask(holding({ end_game: { ...RECIPE, parts: RECIPE.parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, changed: true as const })) })) } }))).toBe("%PDF-1");
     expect(render).toHaveBeenCalledTimes(8);
+    // What an open point would change is printed, and so is the line of a debate too long to be read whole: each a new document.
+    expect(await ask(holding({ end_game: { ...RECIPE, open: RECIPE.open.map((item) => ({ ...item, would_change: "The crumb would be richer." })) } }))).toBe("%PDF-9");
+    expect(await ask(holding({ end_game: { ...RECIPE, shortened: true } }))).toBe("%PDF-10");
   });
 
   it("two visitors asking at once share one drawing", async () => {

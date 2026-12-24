@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Решено в дебатах, в ответе этого нет",
   "public.report.endGame.foundLeftOut": "Найдено в дебатах, не использовано в ответе",
   "public.report.endGame.corrected": "Исправлено нашей командой",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "и ещё {count} позиция",
   "public.story.morePaths.few": "и ещё {count} позиции",
   "public.story.morePaths.many": "и ещё {count} позиций",

@@ -941,9 +941,11 @@
   "v4.public.addedPath.wouldChange": "{name} добави този път на {date}, като се задълбочи в това какво би променило отговора",
   "v4.public.addedPath.objection": "{name} добави този път на {date}, като се задълбочи във възражение срещу отговора",
   "v4.public.addedPath.leftOut": "{name} добави този път на {date}, като се задълбочи в път, оставен настрана в началото",
+  "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
   "v4.public.addedPathGone.wouldChange": "Участник добави този път на {date}, като се задълбочи в това какво би променило отговора",
   "v4.public.addedPathGone.objection": "Участник добави този път на {date}, като се задълбочи във възражение срещу отговора",
   "v4.public.addedPathGone.leftOut": "Участник добави този път на {date}, като се задълбочи в път, оставен настрана в началото",
+  "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
   "v4.public.card.addsPath": "Ако задълбочаването бъде допуснато, то се показва на тази страница като нов път, а основният отговор се пренаписва, за да го включи.",
   "v4.public.card.dug": "В тази карта вече има задълбочаване и пътят ѝ е на тази страница.",
   "v4.public.card.toPath": "Отидете на пътя ѝ",
@@ -1628,6 +1630,7 @@
   "v4.privateCopy.addedPath.wouldChange": "Your private dig added this path on {date}, by digging into what would change the answer",
   "v4.privateCopy.addedPath.objection": "Your private dig added this path on {date}, by digging into an objection to the answer",
   "v4.privateCopy.addedPath.leftOut": "Your private dig added this path on {date}, by digging into a path that was left out at the start",
+  "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
   "v4.privateCopy.notWritten": "A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.",
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
@@ -1689,5 +1692,7 @@
   "v4.endGame.updatedAfterDig": "Обновен след Вашето задълбочаване",
   "v4.endGame.settledLeftOut": "Изяснено в дебата, няма го в отговора",
   "v4.endGame.foundLeftOut": "Открито в дебата, не е използвано в отговора",
-  "v4.endGame.corrected": "Поправен от нашия екип"
+  "v4.endGame.corrected": "Поправен от нашия екип",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

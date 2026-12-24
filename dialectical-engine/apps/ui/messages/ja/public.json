@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "ディベートで決着したが、回答には含まれていない",
   "public.report.endGame.foundLeftOut": "ディベートで見つかったが、回答には使われていない",
   "public.report.endGame.corrected": "当社チームが訂正",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.other": "ほか{count}件の立場",
   "public.publication.contentCheck.refusedHeading": "この議論は公開されませんでした",
   "public.publication.contentCheck.refusedWhatBlock": "自動チェックにより、この議論にルールに違反する文章が見つかったため、議論は公開されませんでした。",

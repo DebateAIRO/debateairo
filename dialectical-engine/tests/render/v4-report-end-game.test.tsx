@@ -180,6 +180,24 @@ describe("a report whose answer is the thing asked for", () => {
   });
 });
 
+describe("what stage 2 added, on a report", () => {
+  const LONG_LINE = "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.";
+  it("what a point would change, twelve things set aside whole with the long debate's line last, and no mark of anybody's dig", async () => {
+    const lines = RECIPE.parts[0]!.lines.map((line, at) => (at === 0 ? { ...line, changed: true as const } : line));
+    const body = await report({ end_game: { ...RECIPE, parts: [{ ...RECIPE.parts[0]!, lines }], shortened: true,
+      open: [{ text: "Which flour", mark: "NOT_CHECKED", would_change: "The crumb would be richer." }, { text: "Which oven", mark: "STILL_OPEN", would_change: null }],
+      set_aside: Array.from({ length: 12 }, (_, at) => ({ what: `Idea ${String(at + 1)}`, why: "It dries out.", reason: null })) } });
+    expect(openItem(body, "Which flour")).toBe("Which flour Not checked in this debate The crumb would be richer.");
+    expect(openItem(body, "Which oven")).toBe("Which oven still open");
+    const aside = [...body.querySelectorAll("[data-end-game-details] section")].find((one) => flat(one.querySelector("h2")) === "Set aside, and why")!;
+    expect(aside.querySelectorAll("li")).toHaveLength(12);
+    expect(aside.querySelector("button")).toBeNull();
+    expect(flat(aside.lastElementChild)).toBe(LONG_LINE);
+    expect(flat(body)).not.toMatch(/changed after your dig|Updated after your dig/u);
+    expect(flat(await report({ end_game: RECIPE }))).not.toContain(LONG_LINE);
+  });
+});
+
 describe("a report of a public debate whose page the team corrected", () => {
   for (const harm of [true, false]) {
     it(`shows their plain lines and says so, nothing of the structure (harm ${String(harm)})`, async () => {

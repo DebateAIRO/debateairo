@@ -2637,7 +2637,7 @@ function V4Debate({
       {/* A phone away from the question's own screen keeps the card's title alone. */}
       {answerFolded ? null : (
         <>
-          <V4EndGameDetails game={endGame} catalog={catalog} />
+          <V4EndGameDetails game={endGame} catalog={catalog} foldSetAside />
           <V4AnswerHistory map={view} mainAnswer={served?.answer.main_answer} answeredAt={served?.answer.as_of ?? null}
             firstText={served === null ? null : composedText(served.answer)} lang={endGame.lang} catalog={catalog} locale={locale}>
             {shareLine}

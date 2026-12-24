@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { PublicDebateSchema } from "@debateai/contract";
 import { V4RewriteCardNote } from "../../apps/ui/components/v4/V4PathRewrite.js";
+import { V4PublicPathNote } from "../../apps/ui/components/v4/V4PublicLane.js";
 import { t } from "../../apps/ui/lib/i18n/translate.js";
 import { PrivateCopyProvider, type PrivateCopyLane } from "../../apps/ui/lib/v4/privateCopy.js";
 import type { V4Path } from "../../apps/ui/lib/v4/types.js";
+import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
+import { publicPathViews } from "../../apps/ui/lib/v4/publicPage.js";
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
+import v4Romanian from "../../apps/ui/messages/ro/v4.json" with { type: "json" };
+import { seedOpenPointPage } from "../../tools/v4-mock-api/public-seed.js";
 
 /*
  * The line under a path a dig added, on a public page's map and on the person's private copy of it: the person's own private dig's path is
@@ -37,6 +43,20 @@ describe("the line under an added path", () => {
     expect(line(own, lane([OWN_REF]))).toBe(t(CATALOG, "v4.privateCopy.addedPath.wouldChange", { date: DATE }));
     expect(line(ownNoKind, lane([OWN_REF]))).toBe(t(CATALOG, "v4.privateCopy.addedBy", { date: DATE }));
     expect(line(own, lane([OWN_REF]))).not.toContain("public page");
+  });
+
+  it("the path their own private dig on an open point added says so, on its card and in its panel, English and Romanian; never another kind's words", () => {
+    const page = PublicDebateSchema.parse(seedOpenPointPage());
+    const ref = page.contributions![0]!.update_ref!;
+    const view = publicPathViews(page).at(-1)!;
+    const panel = (catalog: Record<string, string>, locale: string): string => new DOMParser().parseFromString(renderToStaticMarkup(
+      <PrivateCopyProvider value={lane([ref])}><V4PublicPathNote path={view} catalog={catalog} locale={locale} actions={false} /></PrivateCopyProvider>), "text/html")
+      .querySelector("[data-private-copy-own-added]")?.textContent ?? "";
+    expect(line(publicMapOf(page).map.paths.at(-1)!, lane([ref]))).toBe("Your private dig added this path on 24 December 2026, by digging into a point the answer left open");
+    expect(panel(CATALOG, "en")).toBe("Your private dig added this path on 24 December, by digging into a point the answer left open");
+    expect(panel(v4Romanian as Record<string, string>, "ro")).toBe("Aprofundarea dumneavoastră privată a adăugat această cale pe 24 decembrie, pornind de la un punct lăsat nelămurit de răspuns");
+    // The name on the row is the page's own; the copy's reader is told it is theirs, by no name.
+    expect(panel(CATALOG, "en")).not.toMatch(/Maria|left out at the start|added to this/u);
   });
 
   it("on the copy, a path someone else added keeps today's sentence", () => {

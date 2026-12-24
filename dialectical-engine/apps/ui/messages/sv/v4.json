@@ -941,9 +941,11 @@
   "v4.public.addedPath.wouldChange": "{name} lade till det här spåret den {date} genom att fördjupa sig i vad som skulle ändra svaret",
   "v4.public.addedPath.objection": "{name} lade till det här spåret den {date} genom att fördjupa sig i en invändning mot svaret",
   "v4.public.addedPath.leftOut": "{name} lade till det här spåret den {date} genom att fördjupa sig i ett spår som valdes bort i början",
+  "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
   "v4.public.addedPathGone.wouldChange": "En bidragsgivare lade till det här spåret den {date} genom att fördjupa sig i vad som skulle ändra svaret",
   "v4.public.addedPathGone.objection": "En bidragsgivare lade till det här spåret den {date} genom att fördjupa sig i en invändning mot svaret",
   "v4.public.addedPathGone.leftOut": "En bidragsgivare lade till det här spåret den {date} genom att fördjupa sig i ett spår som valdes bort i början",
+  "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
   "v4.public.card.addsPath": "Om den tillåts visas den på den här sidan som ett nytt spår, och huvudsvaret skrivs om så att det tar med spåret.",
   "v4.public.card.dug": "Det här kortet har fördjupats, och dess spår finns på den här sidan.",
   "v4.public.card.toPath": "Gå till dess spår",
@@ -1628,6 +1630,7 @@
   "v4.privateCopy.addedPath.wouldChange": "Your private dig added this path on {date}, by digging into what would change the answer",
   "v4.privateCopy.addedPath.objection": "Your private dig added this path on {date}, by digging into an objection to the answer",
   "v4.privateCopy.addedPath.leftOut": "Your private dig added this path on {date}, by digging into a path that was left out at the start",
+  "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
   "v4.privateCopy.notWritten": "A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.",
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
@@ -1689,5 +1692,7 @@
   "v4.endGame.updatedAfterDig": "Uppdaterat efter din fördjupning",
   "v4.endGame.settledLeftOut": "Avgjort i debatten, inte med i svaret",
   "v4.endGame.foundLeftOut": "Hittat i debatten, inte använt i svaret",
-  "v4.endGame.corrected": "Rättat av vårt team"
+  "v4.endGame.corrected": "Rättat av vårt team",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

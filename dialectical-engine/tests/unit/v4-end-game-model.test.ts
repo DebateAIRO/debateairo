@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CorrectedEndGameSchema, EndGameSchema, type EndGame, type PublicDebate } from "../../packages/contract/src/index.js";
 import { END_GAME_FOLD_LINES, resultLeadOf, resultRowOf, updatedByOwnersDig, v4EndGameOf } from "../../apps/ui/lib/v4/endGameModel.js";
+import { pathSettledOf } from "../../apps/ui/lib/v4/pathSettled.js";
 import { ROW_SAMPLES } from "../support/end-game-samples.js";
 
 /*
@@ -218,10 +219,10 @@ describe("v4EndGameOf", () => {
     expect([view.askedFor, view.title, view.lang, view.harm, view.corrected]).toEqual(["a complete recipe you can bake", "Two-day panettone", "en", false, null]);
     expect(view.parts.map((part) => part.heading)).toEqual(["First dough", null]);
     expect(view.parts.flatMap((part) => part.lines)).toEqual([
-      { text: "Strong flour: 500 g", row: { name: "Strong flour", amount: "500 g" }, state: "SETTLED", other: null, unargued: false },
-      { text: "Butter: 180 g", row: { name: "Butter", amount: "180 g" }, state: "STILL_OPEN", other: "200 g", unargued: false },
-      { text: "Salt: 4 g", row: { name: "Salt", amount: "4 g" }, state: "NOT_ARGUED", other: null, unargued: true },
-      { text: "Bake at 180 °C for 45 minutes", row: null, state: "SETTLED", other: null, unargued: false }
+      { text: "Strong flour: 500 g", row: { name: "Strong flour", amount: "500 g" }, state: "SETTLED", other: null, unargued: false, changed: false },
+      { text: "Butter: 180 g", row: { name: "Butter", amount: "180 g" }, state: "STILL_OPEN", other: "200 g", unargued: false, changed: false },
+      { text: "Salt: 4 g", row: { name: "Salt", amount: "4 g" }, state: "NOT_ARGUED", other: null, unargued: true, changed: false },
+      { text: "Bake at 180 °C for 45 minutes", row: null, state: "SETTLED", other: null, unargued: false, changed: false }
     ]);
     expect(view.lineCount).toBe(5);
     expect(view.anyUnargued).toBe(true);
@@ -245,9 +246,16 @@ describe("v4EndGameOf", () => {
     expect(view.setAside.map((item) => item.site === true)).toEqual([false, true]);
   });
 
+  it("a line a dig changed is told apart; a debate too long to be read whole is, and no other says anything of it", () => {
+    const lines = [{ ...settled("Butter: 170 g"), changed: true as const }, settled("Salt: 8 g")];
+    expect(viewOf(game({ parts: [{ heading: null, lines }] })).parts[0]!.lines.map((line) => line.changed)).toEqual([true, false]);
+    expect(viewOf(game({ shortened: true })).shortened).toBe(true);
+    expect(viewOf(game())).not.toHaveProperty("shortened");
+  });
+
   it("a line whose words look like a mark is an ordinary settled line", () => {
     const line = viewOf(game({ parts: [{ heading: null, lines: [settled("Butter [still open: or 200 g]")] }] })).parts[0]!.lines[0]!;
-    expect(line).toEqual({ text: "Butter [still open: or 200 g]", row: null, state: "SETTLED", other: null, unargued: false });
+    expect(line).toEqual({ text: "Butter [still open: or 200 g]", row: null, state: "SETTLED", other: null, unargued: false, changed: false });
   });
 
   it("the pages it builds on: a title, else the site; null stays null, none stays none", () => {
@@ -269,5 +277,21 @@ describe("v4EndGameOf", () => {
       .toMatchObject({ corrected: { answer: [], details: [] }, lineCount: 0, harm: true });
     const page: Pick<PublicDebate, "end_game" | "advice_line"> = { advice_line: true };
     expect(v4EndGameOf(page.end_game, "en", CATALOG)).toBeNull();
+  });
+});
+
+describe("pathSettledOf: what a path settled, as its card draws it", () => {
+  const items = [{ text: "Salt: 8 g", open: false, other: null }, { text: "Butter: 180 g", open: true, other: "200 g" }, { text: "Yeast: 7 g", open: true, other: null }];
+  it("the server's items, on a path a dig rewrote too: the settled ones, the disputed ones apart", () => {
+    const drawn = { settled: ["Salt: 8 g"], stillOpen: [{ text: "Butter: 180 g", other: "200 g" }, { text: "Yeast: 7 g", other: null }] };
+    for (const rewritten of [false, true]) expect(pathSettledOf(items, "Salt: 8 g\nButter: 180 g (200 g)", rewritten)).toEqual(drawn);
+    expect(pathSettledOf(items.slice(0, 1), undefined, false)).toEqual({ settled: ["Salt: 8 g"] });
+  });
+  it("without items, stage 1's lines, and none on a path a dig rewrote; an empty list says that nothing was settled, in the text's own sentence", () => {
+    expect(pathSettledOf(undefined, " Flour: 500 g \n\nWater: 230 g", false)).toEqual({ settled: ["Flour: 500 g", "Water: 230 g"] });
+    expect(pathSettledOf(undefined, "Flour: 500 g", true)).toEqual({ settled: [] });
+    expect(pathSettledOf(undefined, undefined, false)).toEqual({ settled: [] });
+    expect(pathSettledOf([], "The arguing settled no amount.", false)).toEqual({ settled: ["The arguing settled no amount."] });
+    expect(pathSettledOf([], "Flour: 500 g", true)).toEqual({ settled: [] });
   });
 });

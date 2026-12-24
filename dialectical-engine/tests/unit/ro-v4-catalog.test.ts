@@ -66,6 +66,8 @@ describe("ro/v4.json keeps the catalogue contract", () => {
       expect(value, key).not.toMatch(/[şţŞŢ]/u);
       expect(value, key).not.toContain("\"");
       if (key.startsWith("v4.askText.") || key.startsWith("v4.digText.")) continue;
+      // The end game, stage 2: approved in English alone, so it waits in English, letter for letter, until its Task 38 (WAITING_FOR_TASK_38).
+      if (key === "v4.endGame.shortened" && value === english[key]) continue;
       expect(value, key).not.toContain("“");
       expect(value, key).not.toMatch(/\bAI\b|AI-/u);
     }

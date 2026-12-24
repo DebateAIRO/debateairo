@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "辩论中已解决，但不在答案中",
   "public.report.endGame.foundLeftOut": "辩论中发现，但未用于答案",
   "public.report.endGame.corrected": "已由我们的团队更正",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.other": "另有 {count} 个立场",
   "public.publication.contentCheck.refusedHeading": "我们没有发布这场辩论",
   "public.publication.contentCheck.refusedWhatBlock": "自动检查发现这场辩论中有违反我们规则的文本，因此未予发布。",

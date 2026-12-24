@@ -941,9 +941,11 @@
   "v4.public.addedPath.wouldChange": "{name} added this path on {date}, by digging into what would change the answer",
   "v4.public.addedPath.objection": "{name} added this path on {date}, by digging into an objection to the answer",
   "v4.public.addedPath.leftOut": "{name} added this path on {date}, by digging into a path that was left out at the start",
+  "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
   "v4.public.addedPathGone.wouldChange": "A contributor added this path on {date}, by digging into what would change the answer",
   "v4.public.addedPathGone.objection": "A contributor added this path on {date}, by digging into an objection to the answer",
   "v4.public.addedPathGone.leftOut": "A contributor added this path on {date}, by digging into a path that was left out at the start",
+  "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
   "v4.public.card.addsPath": "If it is allowed, it shows on this page as a new path, and the main answer is rewritten to take it in.",
   "v4.public.card.dug": "This card was dug, and its path is on this page.",
   "v4.public.card.toPath": "Go to its path",
@@ -1628,6 +1630,7 @@
   "v4.privateCopy.addedPath.wouldChange": "Your private dig added this path on {date}, by digging into what would change the answer",
   "v4.privateCopy.addedPath.objection": "Your private dig added this path on {date}, by digging into an objection to the answer",
   "v4.privateCopy.addedPath.leftOut": "Your private dig added this path on {date}, by digging into a path that was left out at the start",
+  "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
   "v4.privateCopy.notWritten": "A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.",
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
@@ -1689,5 +1692,7 @@
   "v4.endGame.updatedAfterDig": "Updated after your dig",
   "v4.endGame.settledLeftOut": "Settled in the debate, not in the answer",
   "v4.endGame.foundLeftOut": "Found in the debate, not used in the answer",
-  "v4.endGame.corrected": "Corrected by our team"
+  "v4.endGame.corrected": "Corrected by our team",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

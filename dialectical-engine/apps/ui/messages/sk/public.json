@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Rozhodnuté v debate, v odpovedi to nie je",
   "public.report.endGame.foundLeftOut": "Nájdené v debate, v odpovedi nepoužité",
   "public.report.endGame.corrected": "Opravené naším tímom",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "a ešte {count} stanovisko",
   "public.story.morePaths.few": "a ešte {count} stanoviská",
   "public.story.morePaths.many": "a ešte {count} stanoviska",

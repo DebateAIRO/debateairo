@@ -100,6 +100,23 @@ describe("the owner's map of a public debate", () => {
     expect(page().querySelector(".m4PublicReportOlder")).toBeNull();
   });
 
+  it("the path a dig on an open point of the answer added is drawn the same way, the owner's own dig on that point under it", async () => {
+    const place = `op:${"0a".repeat(16)}`;
+    publicState.shown = { ...changes(false), added_paths: [{ ...changes(false).added_paths[0]!, position_ref: `added:${place}` }] };
+    const runId = crypto.randomUUID();
+    harness.records = { parent: null, children: [{ parent_run_id: runId, child_run_id: DIG, places: ["eg:first:1", place], mode: "quick", created_at: "2026-12-01T10:00:00.000Z" }] };
+    await mountMap(1600, runId);
+    await settle();
+    const card = page().querySelector<HTMLElement>(`[data-row="path:added:${place}"]`)!;
+    expect(card.textContent).toContain("Winter ridership decides it: a new path.");
+    expect(card.textContent).toContain("Steady Lark added this path on the public page on 2 December 2026");
+    expect(card.closest<HTMLElement>(".m4MapBranch")!.querySelector(`[data-row="dig:${DIG}@path:added:${place}"]`)).not.toBeNull();
+    expect(page().querySelector<HTMLElement>(".m4MapRootLeaves")!.querySelector(`[data-row^="dig:${DIG}"]`)).toBeNull();
+    // The card for what would change the answer was not dug: it stays. No sign of the place's name is read by anyone.
+    expect(page().querySelector('[data-row="open:w@root"]')).not.toBeNull();
+    expect(page().textContent).not.toMatch(/op:[0-9a-f]|eg:first|left out at the start/u);
+  });
+
   it("no notice when the page's report is not older; a private debate reads nothing and draws no added path", async () => {
     publicState.shown = changes(false);
     await mountMap(1600);

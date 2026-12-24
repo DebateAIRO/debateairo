@@ -92,9 +92,11 @@ export function webLink(link: string | null): string | null {
   }
 }
 
-/** One line of the thing: its name and amount when it reads as one, its state, a still-open line's other option, and whether its amount
- *  was argued by no path (its "*"). */
-export type V4EndGameLine = { text: string; row: { name: string; amount: string } | null; state: EndGameLineState; other: string | null; unargued: boolean };
+/** One line of the thing: its name and amount when it reads as one, its state, a still-open line's other option, whether its amount was
+ *  argued by no path (its "*"), and whether the dig that wrote this version changed it: said only on the person's own debate page, after
+ *  their own dig (`updatedByOwnersDig`). */
+export type V4EndGameLine = { text: string; row: { name: string; amount: string } | null; state: EndGameLineState; other: string | null; unargued: boolean;
+  changed: boolean };
 
 export type V4EndGame = {
   /** null when the team corrected it: the page is not told what was asked for. */
@@ -109,9 +111,12 @@ export type V4EndGame = {
   /** Why this version, what stands against it (left out when nothing does), what to do next. */
   reasons: string[];
   choices: { choice: string; why: string }[];
+  /** Each with its mark and `would_change`, what it would change, as the server checked it; null: it sent none, and nothing is said of it. */
   open: EndGame["open"];
   /** `site`: the reason is the site's own words ("not read in full"), not the debate's text. */
   setAside: { what: string; why: string; site?: true }[];
+  /** The debate was too long for the AI that wrote the answer to read whole: the last line of "Set aside, and why" says so. */
+  shortened?: true;
   checkingChanged: string | null;
   /** Any line of it, behind the fold too, holds an amount that was not argued. */
   anyUnargued: boolean;
@@ -135,7 +140,8 @@ export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lan
   const parts = endGame.parts.map((part) => ({
     heading: part.heading,
     lines: part.lines.map((line): V4EndGameLine =>
-      ({ text: line.text, row: resultRowOf(line.text), state: line.state, other: line.other, unargued: line.unargued_amount }))
+      ({ text: line.text, row: resultRowOf(line.text), state: line.state, other: line.other, unargued: line.unargued_amount,
+        changed: line.changed === true }))
   }));
   const { why_this_version, stands_against, what_next } = endGame.reasons;
   return {
@@ -149,6 +155,7 @@ export function v4EndGameOf(endGame: EndGame | CorrectedEndGame | undefined, lan
     open: [...endGame.open],
     setAside: endGame.set_aside.map(({ what, why }) =>
       (why === null ? { what, why: t(catalog, "v4.endGame.notReadInFull"), site: true as const } : { what, why })),
+    ...(endGame.shortened === true ? { shortened: true as const } : {}),
     checkingChanged: endGame.checking_changed,
     anyUnargued: parts.some((part) => part.lines.some((line) => line.unargued)),
     buildsOn: endGame.builds_on === null ? null

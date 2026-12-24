@@ -941,9 +941,11 @@
   "v4.public.addedPath.wouldChange": "Προσθήκη διαδρομής από {name} στις {date}, με εμβάθυνση σε ό,τι θα άλλαζε την απάντηση",
   "v4.public.addedPath.objection": "Προσθήκη διαδρομής από {name} στις {date}, με εμβάθυνση σε μια αντίρρηση στην απάντηση",
   "v4.public.addedPath.leftOut": "Προσθήκη διαδρομής από {name} στις {date}, με εμβάθυνση σε μια διαδρομή που αφέθηκε εκτός στην αρχή",
+  "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
   "v4.public.addedPathGone.wouldChange": "Προσθήκη διαδρομής από έναν συνεισφέροντα στις {date}, με εμβάθυνση σε ό,τι θα άλλαζε την απάντηση",
   "v4.public.addedPathGone.objection": "Προσθήκη διαδρομής από έναν συνεισφέροντα στις {date}, με εμβάθυνση σε μια αντίρρηση στην απάντηση",
   "v4.public.addedPathGone.leftOut": "Προσθήκη διαδρομής από έναν συνεισφέροντα στις {date}, με εμβάθυνση σε μια διαδρομή που αφέθηκε εκτός στην αρχή",
+  "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
   "v4.public.card.addsPath": "Αν επιτραπεί, εμφανίζεται σε αυτή τη σελίδα ως νέα διαδρομή, και η κύρια απάντηση ξαναγράφεται ώστε να τη λαμβάνει υπόψη.",
   "v4.public.card.dug": "Σε αυτή την κάρτα έγινε εμβάθυνση, και η διαδρομή της βρίσκεται σε αυτή τη σελίδα.",
   "v4.public.card.toPath": "Μεταβείτε στη διαδρομή της",
@@ -1628,6 +1630,7 @@
   "v4.privateCopy.addedPath.wouldChange": "Your private dig added this path on {date}, by digging into what would change the answer",
   "v4.privateCopy.addedPath.objection": "Your private dig added this path on {date}, by digging into an objection to the answer",
   "v4.privateCopy.addedPath.leftOut": "Your private dig added this path on {date}, by digging into a path that was left out at the start",
+  "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
   "v4.privateCopy.notWritten": "A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.",
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
@@ -1689,5 +1692,7 @@
   "v4.endGame.updatedAfterDig": "Ενημερώθηκε μετά την εμβάθυνσή σας",
   "v4.endGame.settledLeftOut": "Ξεκαθαρίστηκε στην αντιπαράθεση, δεν υπάρχει στην απάντηση",
   "v4.endGame.foundLeftOut": "Βρέθηκε στην αντιπαράθεση, δεν χρησιμοποιήθηκε στην απάντηση",
-  "v4.endGame.corrected": "Διορθώθηκε από την ομάδα μας"
+  "v4.endGame.corrected": "Διορθώθηκε από την ομάδα μας",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

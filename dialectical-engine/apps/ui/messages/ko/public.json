@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "토론에서 해결되었지만 답에는 없음",
   "public.report.endGame.foundLeftOut": "토론에서 발견되었지만 답에는 사용되지 않음",
   "public.report.endGame.corrected": "당사 팀이 정정함",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.other": "외 {count}개 입장",
   "public.publication.contentCheck.refusedHeading": "이 토론을 게시하지 않았습니다",
   "public.publication.contentCheck.refusedWhatBlock": "자동 검사에서 이 토론에 규칙을 위반하는 텍스트가 발견되어 토론을 게시하지 않았습니다.",

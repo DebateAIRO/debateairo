@@ -80,6 +80,13 @@ describe("the owner's map of a public debate: paths added from cards under the m
     expect(mapWith(changes([{ ref: "added:w" }]), answer).paths.map((path) => path.id)).toEqual(["n-hybrid", "n-yes", "n-not-now", "added:w"]);
   });
 
+  it("the path an open point of the answer got is drawn like any other, and no card leaves the map for it", () => {
+    const place = `op:${"0a".repeat(16)}`;
+    const map = mapWith(changes([{ ref: `added:${place}` }]));
+    expect(map.paths.at(-1)).toMatchObject({ line: `The path added:${place} added.`, added: { place, on: "2026-12-02", by: "Steady Lark" } });
+    expect(map.open).toEqual(mapWith().open);
+  });
+
   it("says the public report is older exactly when the page does", () => {
     expect(mapWith(changes([], true)).publicReportOlder).toBe(true);
     expect(mapWith(changes([{ ref: "added:w" }]))).not.toHaveProperty("publicReportOlder");

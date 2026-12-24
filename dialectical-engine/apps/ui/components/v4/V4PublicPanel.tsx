@@ -25,7 +25,7 @@ import { V4PrivateCopyDigsHere } from "./V4PrivateCopyDigState";
 import { howSureSentence } from "./V4TrustBar";
 import { V4CallsFold, V4PublicDigCalls } from "./V4Calls";
 import { V4DigGaveBack } from "./V4DigGaveBack";
-import { V4PathSettledList } from "./V4EndGame";
+import { V4PathSettled } from "./V4EndGame";
 import { V4PanelHeading, V4PointTeasers } from "./V4AnswerTeasers";
 import { pointSourceTargets } from "@/lib/v4/sourceCodes";
 import { resultWordKey } from "@/lib/v4/digResult";
@@ -391,9 +391,8 @@ function PathBody(props: PublicPanelProps & Readonly<{ path: V4Path; label: stri
           <p className="m4PanelText" {...(path.decides.theirs ? { lang: storyLocale, dir: "auto" as const } : aiText(storyLocale))}>{path.decides.question}</p>
         </Section>
       )}
-      {path.decides === undefined || path.decides.settled.length === 0 ? null : (
-        <Section title={t(catalog, "v4.paths.partSettled")}><V4PathSettledList decides={{ ...path.decides, lang: storyLocale }} /></Section>
-      )}
+      {path.decides === undefined ? null
+        : <V4PathSettled decides={{ ...path.decides, lang: storyLocale }} catalog={catalog} block={(heading, list) => <Section title={heading}>{list}</Section>} />}
       {found}
       {path.open.length > 0 ? (
         <Section title={t(catalog, "v4.panel.whereToDig")}>

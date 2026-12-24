@@ -5,7 +5,7 @@ import { PublicDebateSchema, type Answer, type PublicDebate } from "../../packag
 import { publicHasWords, publicMapOf, publicSidesOf } from "../../apps/ui/lib/v4/publicMap.js";
 import { publicReportWriting, reportShown } from "../../apps/ui/lib/v4/publicReport.js";
 import { pointsOf, pointsOfNodes } from "../../apps/ui/lib/v4/trust.js";
-import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { PUBLIC_POINT_PATH_REF, seedOpenPointPage, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 
 /*
  * Owner's screen review, 3 Nov 2026 (public-d1 A, public-f1, r2-20 A, journey-f12, public-f9): the public page reads a public debate as the person's own
@@ -68,6 +68,16 @@ describe("a public debate as a V4 map", () => {
     const after = publicMapOf(contributed).map;
     expect(after.paths[0]!.trust).toBe("DIDNT_HOLD");
     expect(after.points.find((point) => point.id === "p-fares")!.trust).toBe("DIDNT_HOLD");
+  });
+
+  it("the path a dug open point got stands last, at its text, naming the point's place and the day; no card leaves the map for it", () => {
+    const page = PublicDebateSchema.parse(seedOpenPointPage());
+    const { map } = publicMapOf(page);
+    const row = page.contributions![0]!;
+    expect(map.paths.at(-1)).toMatchObject({ id: PUBLIC_POINT_PATH_REF, line: row.line,
+      added: { place: PUBLIC_POINT_PATH_REF.slice("added:".length), on: "2026-12-24", by: "Maria", from: "openPoint", summary: row.summary } });
+    const { contributions: _none, ...before } = page;
+    expect(map.open.map((question) => question.id)).toEqual(publicMapOf(before).map.open.map((question) => question.id));
   });
 
   it("a published tree with no story reads as the own map does: one path holding every point, with no word of its own", () => {

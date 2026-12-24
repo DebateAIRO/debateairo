@@ -971,9 +971,11 @@
   "v4.public.addedPath.wouldChange": "{name} dodał(a) tę ścieżkę {date}, pogłębiając to, co mogłoby zmienić odpowiedź",
   "v4.public.addedPath.objection": "{name} dodał(a) tę ścieżkę {date}, pogłębiając zastrzeżenie do odpowiedzi",
   "v4.public.addedPath.leftOut": "{name} dodał(a) tę ścieżkę {date}, pogłębiając ścieżkę pominiętą na początku",
+  "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
   "v4.public.addedPathGone.wouldChange": "Współtwórca dodał(a) tę ścieżkę {date}, pogłębiając to, co mogłoby zmienić odpowiedź",
   "v4.public.addedPathGone.objection": "Współtwórca dodał(a) tę ścieżkę {date}, pogłębiając zastrzeżenie do odpowiedzi",
   "v4.public.addedPathGone.leftOut": "Współtwórca dodał(a) tę ścieżkę {date}, pogłębiając ścieżkę pominiętą na początku",
+  "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
   "v4.public.card.addsPath": "Jeśli pogłębienie zostanie dopuszczone, pojawi się na tej stronie jako nowa ścieżka, a główna odpowiedź zostanie napisana od nowa tak, by ją uwzględnić.",
   "v4.public.card.dug": "Ta karta została pogłębiona, a jej ścieżka jest na tej stronie.",
   "v4.public.card.toPath": "Przejdź do jej ścieżki",
@@ -1718,6 +1720,7 @@
   "v4.privateCopy.addedPath.wouldChange": "Your private dig added this path on {date}, by digging into what would change the answer",
   "v4.privateCopy.addedPath.objection": "Your private dig added this path on {date}, by digging into an objection to the answer",
   "v4.privateCopy.addedPath.leftOut": "Your private dig added this path on {date}, by digging into a path that was left out at the start",
+  "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
   "v4.privateCopy.notWritten": "A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.",
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
@@ -1779,5 +1782,7 @@
   "v4.endGame.updatedAfterDig": "Zaktualizowano po Twoim pogłębieniu",
   "v4.endGame.settledLeftOut": "Rozstrzygnięte w debacie, nie ma tego w odpowiedzi",
   "v4.endGame.foundLeftOut": "Znalezione w debacie, niewykorzystane w odpowiedzi",
-  "v4.endGame.corrected": "Poprawione przez nasz zespół"
+  "v4.endGame.corrected": "Poprawione przez nasz zespół",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

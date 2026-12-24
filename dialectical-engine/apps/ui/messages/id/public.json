@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Dipastikan dalam debat, tidak ada dalam jawaban",
   "public.report.endGame.foundLeftOut": "Ditemukan dalam debat, tidak dipakai dalam jawaban",
   "public.report.endGame.corrected": "Diperbaiki oleh tim kami",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.other": "dan {count} posisi lainnya",
   "public.publication.contentCheck.refusedHeading": "Kami tidak menerbitkan debat ini",
   "public.publication.contentCheck.refusedWhatBlock": "Pemeriksaan otomatis menemukan teks dalam debat ini yang melanggar aturan kami, sehingga debat tidak diterbitkan.",

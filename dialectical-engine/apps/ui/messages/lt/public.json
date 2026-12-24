@@ -197,6 +197,7 @@
   "public.report.endGame.settledLeftOut": "Išspręsta debatuose, atsakyme to nėra",
   "public.report.endGame.foundLeftOut": "Rasta debatuose, atsakyme nepanaudota",
   "public.report.endGame.corrected": "Pataisė mūsų komanda",
+  "public.report.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "public.story.morePaths.one": "ir dar {count} pozicija",
   "public.story.morePaths.few": "ir dar {count} pozicijos",
   "public.story.morePaths.many": "ir dar {count} pozicijos",

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, type ReactElement } from "react";
@@ -80,7 +81,7 @@ import { V4PublicLaneProvider, V4PublicReportBar } from "../../apps/ui/component
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { ReadPageAgainContext, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
-import { contributionOf, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
+import { contributionOf, PUBLIC_POINT_PATH_REF, seedOpenPointPage, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
 import { digCheckNothingNewReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { WAIT_AFTER_FAILURE_MS } from "../../apps/ui/lib/v4/useWaitPolling.js";
 import { WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
@@ -345,6 +346,79 @@ describe("what the public page shows", () => {
     expect(panel().querySelector("[data-public-added-path]")!.textContent)
       .toBe("A contributor added this path on 4 November, by digging into an objection to the answer");
     expect(text()).not.toContain("Gentle Finch");
+  });
+
+  const openPointPage = (contributor: string | null = "Maria"): PublicDebate => {
+    const page = PublicDebateSchema.parse(seedOpenPointPage());
+    return { ...page, contributions: page.contributions!.map((row) => ({ ...row, contributor })) };
+  };
+  const controls = (where: HTMLElement): string[] => [...where.querySelectorAll("button, a, summary")]
+    .map((one) => `${one.tagName} ${one.getAttribute("class") ?? ""} ${one.hasAttribute("data-public-dig-path-link") ? "way to a dig's path" : one.textContent?.trim() ?? ""}`);
+
+  it("the path a dug open point got says so, with the contributor's name and when, in its panel and nowhere in another kind's words", async () => {
+    await mount(openPointPage());
+    expect(pathCards()).toEqual(["p-dough", "p-baking", PUBLIC_POINT_PATH_REF]);
+    const card = mapCard(`path:${PUBLIC_POINT_PATH_REF}`)!;
+    expect(card.textContent).toContain("Maria added this path on the public page on 24 December 2026");
+    const added = await openPlace(`path:${PUBLIC_POINT_PATH_REF}`);
+    expect(added.querySelector("[data-public-added-path]")!.textContent).toBe("Maria added this path on 24 December, by digging into a point the answer left open");
+    expect(added.querySelector("[data-public-added-path]")!.getAttribute("data-public-added-path")).toBe("openPoint");
+    // What the dig settled stands there too, and the way to what it found.
+    expect(added.textContent).toContain(openPointPage().contributions![0]!.settled);
+    expect(added.querySelector("[data-public-dig-path-link]")).not.toBeNull();
+    for (const place of [added, host!.querySelector<HTMLElement>("[data-public-map]")!]) expect(place.textContent).not.toMatch(/left out at the start|added to this|op:[0-9a-f]/u);
+  });
+
+  it("the name went: \"A contributor\", with the same words after it", async () => {
+    await mount(openPointPage(null));
+    expect((await openPlace(`path:${PUBLIC_POINT_PATH_REF}`)).querySelector("[data-public-added-path]")!.textContent)
+      .toBe("A contributor added this path on 24 December, by digging into a point the answer left open");
+    expect(text()).not.toContain("Maria");
+  });
+
+  it("that path offers what a path added from an objection offers, signed in and signed out, and a dig its dig found leads back to the same place", async () => {
+    // The same page, its added path dug from an objection instead.
+    const fromAnObjection = (): PublicDebate => {
+      const page = openPointPage();
+      return { ...page, contributions: page.contributions!.map((row) => ({ ...row, position_ref: "added:o:0" })) };
+    };
+    for (const session of [true, false]) {
+      lane.session = session;
+      const seen: string[][] = [];
+      for (const [page, ref] of [[openPointPage(), PUBLIC_POINT_PATH_REF], [fromAnObjection(), "added:o:0"]] as const) {
+        const map = await mount(page);
+        const places = [controls(await openPlace(`path:${ref}`))];
+        await openPlace(firstSub());
+        places.push(controls(panel()));
+        seen.push(places.flat());
+        const back = panel().querySelector<HTMLAnchorElement>("[data-public-sign-in] a");
+        expect(back !== null, String(session)).toBe(!session);
+        // The address names references only, never the point's words.
+        if (back !== null) expect(decodeURIComponent(back.href)).not.toMatch(/Butter|dough|baking/u);
+        await act(async () => root!.unmount());
+        map.remove();
+        root = null;
+        window.history.replaceState(null, "", "/");
+      }
+      expect(seen[0], String(session)).toEqual(seen[1]);
+      expect(seen[0]!.length).toBeGreaterThan(2);
+    }
+  });
+
+  it("the three older kinds are drawn as before, mark for mark", async () => {
+    // TODAY: their panels and cards from the code before an open point could add a path.
+    const drawn: string[] = [];
+    for (const ref of ["added:w", "added:o:0", "added:more-kp07"]) {
+      const map = await mount(withAddedPath(ref, "Gentle Finch"));
+      const card = mapCard(`path:${ref}`)!.outerHTML;
+      drawn.push(card, (await openPlace(`path:${ref}`)).outerHTML);
+      await act(async () => root!.unmount());
+      map.remove();
+      root = null;
+      window.history.replaceState(null, "", "/");
+    }
+    const same = drawn.join("\n").replace(/«[^»]*»|:R[0-9a-zA-Z_]*:|:r[0-9a-zA-Z_]*:|_[rR]_[0-9a-zA-Z_]*_/gu, "ID");
+    expect(createHash("sha256").update(same, "utf8").digest("hex")).toBe("bba7ed62e628968688b480a53415851cdec169177dc38ca455264907e45c2672");
   });
 
   it("a contribution on a path the page does not have shows nowhere, also when its reference only looks added", async () => {

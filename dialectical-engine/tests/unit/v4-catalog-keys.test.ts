@@ -833,6 +833,9 @@ const END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.endGame.settledLeftOut": "Settled in the debate, not in the answer",
   "v4.endGame.foundLeftOut": "Found in the debate, not used in the answer",
   "v4.endGame.corrected": "Corrected by our team",
+  // Stage 2, "nothing lost" (L31 and L44, approved 23 and 24 Dec 2026).
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer.",
   "v4.paths.decides": "Decides:",
   "v4.paths.partSettled": "What this part settled",
   "v4.paths.writingEndGame": "Writing what you asked for",
@@ -844,17 +847,24 @@ const placeholdersOf = (line: string): string[] => [...line.matchAll(/\{[^{}]*\}
 
 /**
  * The PDF reads the question's language, so it has its own copy of the lines it prints (`public.report.endGame.*`), in English the same words
- * as their `v4.endGame.*` twins. A page never folds and no dig of its reader's wrote it, so it has neither "Show all" nor "Updated after your dig".
+ * as their `v4.endGame.*` twins. A page never folds and no dig of its reader's wrote it, so it has neither "Show all" nor "Updated after your dig",
+ * nor the mark of a line that dig changed.
  */
 const PDF_END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(
   Object.entries(END_GAME_LINES)
-    .filter(([key]) => key.startsWith("v4.endGame.") && key !== "v4.endGame.showAll" && key !== "v4.endGame.updatedAfterDig")
+    .filter(([key]) => key.startsWith("v4.endGame.") && !["v4.endGame.showAll", "v4.endGame.updatedAfterDig", "v4.endGame.changedAfterDig"].includes(key))
     .map(([key, words]) => [key.replace(/^v4\./u, "public.report."), words])));
+
+/**
+ * Stage 2's lines, in English in every language until its Task 38 translates them. The guide's stop list names each one
+ * (deploy/preview-release/v1/README.md, "Before the first upload with results", point (f)), so no upload goes out before that.
+ */
+const WAITING_FOR_TASK_38: readonly string[] = ["v4.endGame.changedAfterDig", "v4.endGame.shortened", "public.report.endGame.shortened"];
 
 /** Every key the end game added or changed, in the page's file and in the PDF's: a translation in each of the 34 other languages. */
 const END_GAME_KEYS: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
-  public: [...Object.keys(PDF_END_GAME_LINES), "public.report.result.amountsNote"],
-  v4: [...Object.keys(END_GAME_LINES), "v4.result.amountsNote"]
+  public: [...Object.keys(PDF_END_GAME_LINES), "public.report.result.amountsNote"].filter((key) => !WAITING_FOR_TASK_38.includes(key)),
+  v4: [...Object.keys(END_GAME_LINES), "v4.result.amountsNote"].filter((key) => !WAITING_FOR_TASK_38.includes(key))
 });
 
 /**
@@ -879,7 +889,7 @@ describe("the end game's words", () => {
   };
 
   it("the PDF's copy is the page's words in English, and every catalogue holds exactly its keys", () => {
-    expect(Object.keys(PDF_END_GAME_LINES)).toHaveLength(13);
+    expect(Object.keys(PDF_END_GAME_LINES)).toHaveLength(14);
     const english = readLocale("en", "public");
     expect(Object.fromEntries(Object.keys(english).filter((key) => key.startsWith("public.report.endGame.")).map((key) => [key, english[key]])))
       .toEqual(PDF_END_GAME_LINES);
@@ -906,6 +916,13 @@ describe("the end game's words", () => {
       const english = readLocale("en", file);
       const words = readLocale(locale, file);
       for (const key of END_GAME_KEYS[file]) expect(placeholdersOf(words[key] ?? ""), `${file}:${key}`).toEqual(placeholdersOf(english[key] ?? ""));
+    }
+  });
+
+  it("stage 2's lines wait in English in every language, each exactly until it is translated", () => {
+    for (const key of WAITING_FOR_TASK_38) {
+      const file = key.startsWith("v4.") ? "v4" : "public";
+      expect(locales.filter((locale) => readLocale(locale, file)[key] !== readLocale("en", file)[key]), `${key} is translated: take it off WAITING_FOR_TASK_38`).toEqual([]);
     }
   });
 
@@ -1029,8 +1046,9 @@ describe("V4 catalogue keys", () => {
       ...DIG_MODES.map((mode) => `v4.digMode.${mode}`),
       // V4 start step, Task 55e: the main answer's line and the answer card's line for every trigger, PATH_ADDED's included.
       ...MAIN_ANSWER_TRIGGERS.flatMap((trigger) => [`v4.mainAnswer.trigger.${trigger}`, `v4.answerCard.updated.${trigger}`]),
-      // A path a dig added on a public page says who added it, from each kind of card under the main question, with a name or without.
-      ...PUBLIC_ADDED_FROM.flatMap((from) => [`v4.public.addedPath.${from}`, `v4.public.addedPathGone.${from}`])
+      // A path a dig added on a public page says who added it, from each kind of place it can be dug from, with a name or without; on a
+      // person's private copy, that their own private dig did.
+      ...PUBLIC_ADDED_FROM.flatMap((from) => [`v4.public.addedPath.${from}`, `v4.public.addedPathGone.${from}`, `v4.privateCopy.addedPath.${from}`])
     ];
     expect(built.filter((key) => !(key in catalog))).toEqual([]);
     // Every key built at run time from a literal stem ("v4.x.${…}") has at least one catalogue key under that stem, and a
@@ -1045,6 +1063,24 @@ describe("V4 catalogue keys", () => {
         expect(absent, `${path}: ${stem}<kind>`).toEqual([]);
       }
     }
+  });
+
+  it("a path that came from an open point is credited in the owner's words of 24 December, English and Romanian; every other language has the lines", () => {
+    const words = (locale: string) => JSON.parse(readFileSync(join(ui, "messages", locale, "v4.json"), "utf8")) as Record<string, string>;
+    const APPROVED = {
+      en: { "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
+        "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
+        "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open" },
+      ro: { "v4.public.addedPath.openPoint": "{name} a adăugat această cale pe {date}, aprofundând un punct lăsat nelămurit de răspuns",
+        "v4.public.addedPathGone.openPoint": "Un contribuitor a adăugat această cale pe {date}, aprofundând un punct lăsat nelămurit de răspuns",
+        "v4.privateCopy.addedPath.openPoint": "Aprofundarea dumneavoastră privată a adăugat această cale pe {date}, pornind de la un punct lăsat nelămurit de răspuns" }
+    } as const;
+    const keys = Object.keys(APPROVED.en);
+    for (const locale of ["en", "ro"] as const) expect(Object.fromEntries(keys.map((key) => [key, words(locale)[key]])), locale).toEqual(APPROVED[locale]);
+    const marks = (line: string | undefined) => (line?.match(/\{[^{}]*\}/gu) ?? []).sort();
+    const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+    expect(locales).toHaveLength(35);
+    for (const locale of locales) for (const [key, line] of Object.entries(APPROVED.en)) expect(marks(words(locale)[key]), `${locale}:${key}`).toEqual(marks(line));
   });
 
   it("the owner-approved web and dig lines are in the catalogue word for word", () => {

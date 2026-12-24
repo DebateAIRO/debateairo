@@ -926,9 +926,11 @@
   "v4.public.addedPath.wouldChange": "{name} 于 {date} 通过深挖什么会改变答案，添加了这条路径",
   "v4.public.addedPath.objection": "{name} 于 {date} 通过深挖对答案的一条异议，添加了这条路径",
   "v4.public.addedPath.leftOut": "{name} 于 {date} 通过深挖一条一开始被搁置的路径，添加了这条路径",
+  "v4.public.addedPath.openPoint": "{name} added this path on {date}, by digging into a point the answer left open",
   "v4.public.addedPathGone.wouldChange": "一位贡献者于 {date} 通过深挖什么会改变答案，添加了这条路径",
   "v4.public.addedPathGone.objection": "一位贡献者于 {date} 通过深挖对答案的一条异议，添加了这条路径",
   "v4.public.addedPathGone.leftOut": "一位贡献者于 {date} 通过深挖一条一开始被搁置的路径，添加了这条路径",
+  "v4.public.addedPathGone.openPoint": "A contributor added this path on {date}, by digging into a point the answer left open",
   "v4.public.card.addsPath": "如果这次深挖获得允许，它会作为一条新路径显示在此页面上，主要答案也会改写以纳入它。",
   "v4.public.card.dug": "这张卡片已被深挖，它的路径就在此页面上。",
   "v4.public.card.toPath": "前往它的路径",
@@ -1583,6 +1585,7 @@
   "v4.privateCopy.addedPath.wouldChange": "Your private dig added this path on {date}, by digging into what would change the answer",
   "v4.privateCopy.addedPath.objection": "Your private dig added this path on {date}, by digging into an objection to the answer",
   "v4.privateCopy.addedPath.leftOut": "Your private dig added this path on {date}, by digging into a path that was left out at the start",
+  "v4.privateCopy.addedPath.openPoint": "Your private dig added this path on {date}, by digging into a point the answer left open",
   "v4.privateCopy.notWritten": "A problem on our side kept this dig from being written onto your copy. Nothing that was already written is lost.",
   "v4.privateCopy.listTitle": "A private copy of a public debate",
   "v4.privateCopy.listGone": "Something of your private copy is left. Open it to see it or delete it.",
@@ -1644,5 +1647,7 @@
   "v4.endGame.updatedAfterDig": "已在您深挖后更新",
   "v4.endGame.settledLeftOut": "辩论中已解决，但不在答案中",
   "v4.endGame.foundLeftOut": "辩论中发现，但未用于答案",
-  "v4.endGame.corrected": "已由我们的团队更正"
+  "v4.endGame.corrected": "已由我们的团队更正",
+  "v4.endGame.changedAfterDig": "changed after your dig",
+  "v4.endGame.shortened": "This debate was very long, so the AI that wrote this answer did not read every argument and every quote from a web page. It did read everything the paths settled, and every objection made straight against an answer."
 }

@@ -186,6 +186,46 @@ export const PUBLIC_END_GAME: EndGame = Object.freeze<EndGame>({
 });
 
 /**
+ * A page with a path that came from an open point of the answer: two paths did not agree on one amount, a visitor dug into that point, which
+ * belonged to no path, and the dig added a path of its own. The point is closed in the answer, which has taken the amount in. The path is
+ * named by the point's own words, as the server names it (packages/serve `publicOpenPointPlaceOf`; a test holds the two together). On its
+ * own, not among `seedPublicDebates()`: the list of public debates keeps its five rows.
+ */
+export const PUBLIC_REF_OPEN_POINT = "f4000000-0000-4000-8000-000000000005";
+export const PUBLIC_DUG_POINT_TEXT = "The dough — Butter: 180 g / The baking — Butter: 200 g";
+export const PUBLIC_POINT_PATH_REF = "added:op:61f5a532930e7d9107df96fd836c9396";
+export function seedOpenPointPage(): Record<string, unknown> {
+  const end_game: EndGame = {
+    ...PUBLIC_END_GAME, asked_for: "a complete recipe", title: "A tall panettone for a home oven",
+    parts: [{ heading: "The dough", lines: [planLine("Flour: 500 g"), planLine("Butter: 180 g")] }, { heading: "The baking", lines: [planLine("45 minutes at 170 °C")] }],
+    choices: [{ choice: "A slow first rise", why: "It keeps the crumb open." }],
+    reasons: { why_this_version: "It rises well without a baker's oven.", stands_against: "It takes two days.", what_next: "Bake it once as it stands." },
+    open: [{ text: "Whether a second night in the cold helps", mark: "NOT_CHECKED", would_change: null }], set_aside: [], builds_on: []
+  };
+  return {
+    ...plainPage(PUBLIC_REF_OPEN_POINT, "Calm Otter", "Give me a complete recipe for panettone.", "2026-12-23T08:00:00.000Z", {
+      headline: "Our answer: a slow dough with 180 g of butter.",
+      summary: "You asked for a complete recipe for panettone. A slow first rise and a buttery dough give a tall loaf in a home oven.",
+      path: { position_ref: "p-dough", fate: "HELD_UP", line: "A slow dough rises best: held up.", node_refs: ["p-dough"] },
+      more: [{ position_ref: "p-baking", fate: "PARTLY_HELD", line: "A home oven bakes it well: partly held.", node_refs: ["p-baking"] }],
+      change: "Bakers who get a taller loaf from a quick dough."
+    }),
+    end_game,
+    contributions: [{
+      position_ref: PUBLIC_POINT_PATH_REF, contributor: "Maria", contributed_on: "2026-12-24",
+      line: "180 g of butter for 500 g of flour keeps the loaf tall: held up.",
+      summary: "A dig compared the two amounts. With 200 g the dough rose less in a home oven.",
+      fate: "HELD_UP", what_changed: ["A new path: which of the two amounts of butter the recipe needs."],
+      update_ref: "f4100000-0000-4000-8000-000000000005", own_rewrite: true, on_ref: null,
+      dig_paths: [{ position_ref: "f4100000-0000-4000-8000-0000000000e1", line: "More butter makes a heavier dough: held up.", fate: "HELD_UP",
+        points: ["Fat slows the rise, so a heavier dough needs a stronger oven."] }],
+      added_path: true, result: "SETTLED", basis: "REASONING", settled: "180 g of butter, not 200 g."
+    }],
+    main_answer_update: { updated_at: "2026-12-24T10:00:00.000Z", segments: endGamePlainTexts(end_game).map((text) => ({ text })) }
+  };
+}
+
+/**
  * The API's rule: once staff corrected a page's text, the page serves the two plain texts line by line, with the warning, and nothing of the
  * structure, so a correction is never undone by a mark or a list. On the mock every correction is a pointer into the first copy, so the
  * lines are the thing's own, as they were written. Its reports show the same, also one written before the correction. A page without one is

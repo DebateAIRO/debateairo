@@ -3,6 +3,7 @@ import { buildPublicDebatePresentation } from "../publicDebatePresentation.js";
 import type { MessageCatalog } from "../i18n/translate.js";
 import { dugCardPlaces, stillOpenItems } from "./digResult.js";
 import { restarMap, withoutDugCards, withStillOpen } from "./mapModel.js";
+import { pathSettledOf } from "./pathSettled.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
 import { answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOfNodes, publicCountsOf } from "./trust.js";
 import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
@@ -163,7 +164,7 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
       ...(view?.title === null || view?.title === undefined ? {} : { title: { text: view.title, theirs: view.ownWords.includes(view.title) } }),
       ...(asksForAThing && branch !== undefined ? { decides: {
         question: branch.question, theirs: branch.author === "PERSON_EDITED" || branch.author === "PERSON_OWN_VIEW",
-        settled: rewritten ? [] : (branch.settled ?? "").split("\n").map((item) => item.trim()).filter((item) => item.length > 0)
+        ...pathSettledOf(branch.settled_items, branch.settled, rewritten)
       } } : {}),
       ...(result === undefined ? {} : { result })
     };
@@ -176,9 +177,10 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     const { counts: allCounts, unchecked: allUnchecked } = countTrust(allPoints);
     paths.push({ id: "all", fate: null, line: first, points: allPoints, counts: allCounts, unchecked: allUnchecked, open: stillArguedUnder(allPoints, "all", debate.one_company === true) });
   }
-  // The paths digs added from cards under the main question, after the story's (publicPathViews lists them last): no published points, so no bar;
+  // The paths digs added from cards under the main question or from open points of the answer, after the story's (publicPathViews lists them last):
+  // no published points, so no bar;
   // only a path that fell has a word of its own ("Didn't hold"), as on any rewritten path.
-  // Each says which card it was dug from, when and by whom, and the page's summary of it, as the owner's map of a public debate draws it.
+  // Each says which card or open point it was dug from, when and by whom, and the page's summary of it, as the owner's map of a public debate draws it.
   for (const view of pageViews.slice(story?.paths.length ?? 0)) {
     views.set(view.ref, view);
     const place = publicAddedPathPlaceOf(view.ref);
