@@ -465,7 +465,7 @@ export const START_STEP_UNREACHABLE = "START_STEP_UNREACHABLE" as const;
 
 /**
  * The note that end games are off under the checked version: no debate admitted under it writes one, though its person asked for a
- * thing (its debate shape row has no `endGameAttackers`, which every version this code publishes carries).
+ * thing (its debate shape row has no `endGameAttackers`, which a version carries only once end games were switched on).
  */
 export const END_GAME_OFF_UNDER_THIS_VERSION = "END_GAME_OFF_UNDER_THIS_VERSION" as const;
 /** The note that end games are off under the checked version by the owner's own setting (`endGame: false`). */

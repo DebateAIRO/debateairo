@@ -61,6 +61,8 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
   })
 }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   contractClient: {
     readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
     readDigLinks: async () => ({ parent: null, children: [] }),

@@ -10,8 +10,9 @@ import { SignInAndSend, SignInEndedLine, useSignInToSend } from "@/components/au
 import { throughSignIn } from "@/lib/signInAgain";
 import { signInEnded } from "@/lib/signInEnd";
 import { I, Spot, Tile } from "@/components/ui/kit";
-import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
+import { usePublicSessionTurn, usePublicSignedIn } from "@/components/v4/V4PublicSession";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
+import { pageText, typedPartOf, writtenOver, type WrittenOver } from "@/lib/v4/typedPart";
 import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 
 /**
@@ -75,8 +76,11 @@ function FlagDialog({ id, label, closeLabel, asks, onClose, toggle, initialFocus
     </div>
   );
 }
-export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement = "top", send = (ref, body) => contractClient.flagPublicDebate(ref, body),
-  readSession = validateSession }: Readonly<{
+export function V4PublicFlag(props: FlagProps) {
+  // Somebody else on the page: a form of their own, closed.
+  return <Flag key={usePublicSessionTurn()} {...props} />;
+}
+type FlagProps = Readonly<{
   publicRef: string; catalog: MessageCatalog;
   /** At the foot of a question: that question, already written in "Where is the problem?" (the person can still change it). */
   where?: string;
@@ -84,17 +88,25 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
   placement?: "top" | "foot";
   send?: (publicRef: string, body: Readonly<{ where: string; claim: string; good_faith: true }>) => Promise<PublicFlagAnswer>;
   readSession?: () => Promise<unknown>;
-}>) {
+}>;
+
+function Flag({ publicRef, catalog, where: whereShown, placement = "top", send = (ref, body) => contractClient.flagPublicDebate(ref, body),
+  readSession = validateSession }: FlagProps) {
   const ids = useId();
   const signedIn = usePublicSignedIn(readSession);
   const hidIt = useContext(PublicReportHidItContext);
   // A private copy is the person's own: nothing of it goes to the team from a report, so its view offers none.
   const inPrivateCopy = usePrivateCopyLane() !== null;
   const [open, setOpen] = useState(false);
-  const [where, setWhere] = useState(() => (whereShown ?? "").slice(0, 300));
+  /** Null until the person changes it: it then says the question as the page has it now. */
+  const [changed, setChanged] = useState<WrittenOver | null>(null);
+  const filledIn = (whereShown ?? "").slice(0, 300);
+  const where = changed?.text ?? filledIn;
   const [claim, setClaim] = useState("");
   // The question the page wrote in "where" is not the person's.
-  useWordsInBox([...(where === (whereShown ?? "").slice(0, 300) ? [] : [{ of: "REPORT_WHERE" as const, text: where }]), { of: "REPORT_CLAIM", text: claim }]);
+  const ownWhere = changed === null ? "" : typedPartOf(changed);
+  useWordsInBox([...(ownWhere === "" ? [] : [{ of: "REPORT_WHERE" as const, text: where, ...(ownWhere === where.trim() ? {} : { own: ownWhere }) }]),
+    { of: "REPORT_CLAIM", text: claim }]);
   const [goodFaith, setGoodFaith] = useState(false);
   const [tooShort, setTooShort] = useState<Readonly<{ where: boolean; claim: boolean; goodFaith: boolean }>>({ where: false, claim: false, goodFaith: false });
   const [sending, setSending] = useState(false);
@@ -157,7 +169,7 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
       }, first === undefined ? {} : { first, returnFocus: sendButton });
       // Before the words are cleared: the page keeps them, to copy, when it takes the dialog away.
       if (answer.state === "HIDDEN") hidIt?.();
-      setWhere((whereShown ?? "").slice(0, 300));
+      setChanged(null);
       setClaim("");
       setGoodFaith(false);
       if (openRef.current) {
@@ -229,7 +241,7 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
                 <input
                   ref={whereField} id={`${ids}-where`} className="input" name="where" dir="auto" required maxLength={300} autoComplete="off" value={where}
                   aria-invalid={tooShort.where || undefined} aria-describedby={tooShort.where ? whereHint : undefined}
-                  onChange={(event) => setWhere(event.target.value)}
+                  onChange={(event) => setChanged(writtenOver(changed ?? pageText(filledIn), event.target.value))}
                 />
                 {tooShort.where ? more(whereHint, "v4.public.flag.whereMore") : null}
               </div>

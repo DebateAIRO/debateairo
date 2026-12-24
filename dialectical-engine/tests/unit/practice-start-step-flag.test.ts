@@ -348,7 +348,7 @@ describe("Task 91b: Step 4's --shape-policy file keeps its startStep", () => {
     expect(policy.plans.free).toEqual(lean.plans.free);
     expect(policy.plans.premium).toEqual(lean.plans.plus);
     expect(policy.startStep).toEqual(debateShapeStartStepStartValues());
-    // As every version this release publishes (`withEndGamePolicy`): an answer that is the thing asked for can be practised.
+    // With the end game (`withEndGamePolicy`), whatever the live version says: an answer that is the thing asked for can be practised.
     expect(policy.endGameAttackers).toEqual(END_GAME_ATTACKERS_START);
     expect(practiceStartShapePolicyOf(exported([{ version: "5", value: { ...lean, endGame: false } }])).endGameAttackers).toBeUndefined();
     // It reads back through --shape-policy exactly as written.

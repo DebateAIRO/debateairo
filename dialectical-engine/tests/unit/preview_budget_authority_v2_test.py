@@ -334,7 +334,8 @@ class PhaseTests(GateTest):
             'vendor_cost_unreported_streak': 0, 'today_vendor_cost_unreported': 0, 'undelivered_streak': 0,
             'today_undelivered': 0, 'today_refused_or_lost': 0,
             'today_kept': 0, 'today_kept_taken': 0, 'today_kept_expired': 0, 'today_kept_dropped': 0,
-            'today_uncertain': 0, 'halts': [], 'halts_dropped': 0, 'today_web_reopens': 0, 'reopens': []})
+            'today_uncertain': 0, 'halts': [], 'halts_dropped': 0, 'today_web_reopens': 0, 'reopens': [],
+            'today_trials': 0, 'today_trials_usd': '0', 'trial_in_flight': False, 'holding_back': False, 'trial': None, 'self_reopens': []})
 
     def test_status_of_uninitialized_directory_refuses_without_creating_files(self):
         gate = self.gate()
@@ -1209,7 +1210,7 @@ class IpcTests(GateTest):
             gate.call(operation_id, charge='0.0166')
         line, payload = self.exchange(gate, self.ok)
         self.assertIn(b' 409 ', line)
-        self.assertEqual(json.loads(payload), {'error': 'TEAM_DAILY_BUDGET_REACHED'})
+        self.assertEqual(json.loads(payload), {'error': 'TEAM_DAILY_BUDGET_REACHED', 'turned_away': 'day_money_used'})
         self.assertEqual(gate.status()['state'], 'active')
 
     def test_refusal_body_maps_only_the_public_codes(self):
@@ -1431,23 +1432,25 @@ class UnsentCallTests(GateTest):
         for number in range(1, 5):
             self.call_unsent(gate, 'op-%d' % number)
             self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', number))
-        self.call_unsent(gate, 'op-5')
+        with self.refused('CONCURRENCY_LIMIT_REACHED'):
+            gate.call('op-5', dispatch=no_network)  # Held back: only the gate's own call may be the fifth.
+        self.assertEqual(gate.own_call(self.unsent), 'not_reached')
         status = gate.status()
         self.assertEqual((status['state'], status['reason'], status['in_flight'], status['today_posts']),
                          ('halted', 'provider_unreachable', 0, 0))
-        self.assertEqual(status['halts'][-1]['entry_id'], 'preview-test:' + SCOPE + ':op-5')
+        self.assertTrue(status['halts'][-1]['entry_id'].startswith('preview-trial:' + SCOPE + ':'))
         with self.refused('AUTHORITY_HALTED'):
             gate.call('op-6')
         self.assertEqual(bridge.UNSENT_HALT_STREAK, 5)
 
     def test_any_settled_reply_resets_the_streak(self):
         gate = self.gate().ready()
-        for number in range(4):
+        for number in range(3):
             self.call_unsent(gate, 'a-%d' % number)
         gate.call('ok-1')
-        for number in range(4):
+        for number in range(3):
             self.call_unsent(gate, 'b-%d' % number)
-        self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', 4))
+        self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', 3))
 
     def test_streak_survives_a_restart_and_activation_resets_it(self):
         gate = self.gate().ready()
@@ -1455,7 +1458,7 @@ class UnsentCallTests(GateTest):
             self.call_unsent(gate, 'a-%d' % number)
         self.assertEqual(bridge.recover_interrupted(gate.private, now=gate.clock), {'interrupted': 0, 'unrecorded_uncertain': 0})
         self.assertEqual(gate.status()['unsent_streak'], 4)
-        self.call_unsent(gate, 'a-4')
+        self.assertEqual(gate.own_call(self.unsent), 'not_reached')
         self.assertEqual(gate.status()['reason'], 'provider_unreachable')
         gate.activate()
         self.assertEqual((gate.status()['state'], gate.status()['unsent_streak']), ('active', 0))

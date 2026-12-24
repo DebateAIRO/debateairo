@@ -202,7 +202,7 @@ describe("what the report's PDF prints", () => {
   });
 
   it("only AIs from one company took part: the meta lines print S10 under the web note; without the fact the model is as before", () => {
-    const S10 = "Only AIs from one company took part in this debate, so no AI from another company checked it.";
+    const S10 = "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.";
     const plain = buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: versionWith(words), catalogs: english, free: true });
     const fact = buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: versionWith(words), catalogs: english, free: true,
       oneCompany: true });
@@ -210,13 +210,15 @@ describe("what the report's PDF prints", () => {
     expect(buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: versionWith(words), catalogs: english, free: true,
       oneCompany: false })).toEqual(plain);
     expect(fact.oneCompany).toBe(S10);
-    // Every other part is as before, and the paths are exactly those of the same version with its words capped (never "Sure" nor "Sure, for
-    // the case named": lib/v4/trust.ts oneCompanyReportPaths) printed without the fact.
+    // Every other part is as before, and the paths are exactly those of the same version with no sure word of a path's own
+    // (lib/v4/trust.ts oneCompanyReportPaths); a point keeps the word another company's AI gave it.
     const cappedVersion = { ...versionWith(words), paths: oneCompanyReportPaths(versionWith(words).paths) } as FinishedInvestigationReport;
     const expected = buildInvestigationReportPdfModel({ question: "Should the city build a pier?", version: cappedVersion, catalogs: english, free: true });
     const { oneCompany: _line, ...rest } = fact;
-    expect(rest).toEqual(expected);
-    expect(JSON.stringify(fact.paths)).not.toMatch(/"Sure/u);
+    // A path whose word is worked out from its points has none here either, so only the paths' own words differ.
+    const withoutWords = (model: typeof expected) => ({ ...model, paths: { ...model.paths!, items: model.paths!.items.map((path) => ({ ...path, trustWords: null })) } });
+    expect(withoutWords(rest as typeof expected)).toEqual(withoutWords(expected));
+    expect(fact.paths!.items.map((path) => path.trustWords).filter((word) => word !== null && word.startsWith("Sure"))).toEqual([]);
     expect(JSON.stringify(plain.paths)).toMatch(/"Sure/u);
     // The document draws it as a meta line, right after "Not checked on the web.".
     const texts: string[] = [];

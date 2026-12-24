@@ -244,6 +244,7 @@ button.card{width:100%;font:inherit;line-height:inherit;cursor:pointer}
 /* a folded path (a laptop) says its leaves wait behind the open-ground mark */
 .mp-groundLeft{display:inline-flex;align-items:center;gap:8px}
 i.mp-kOpen{display:inline-block;width:10px;height:10px;border:1.5px dashed var(--muted);border-radius:3px}
+i.mp-kSame{border:1px dashed var(--muted)}
 .key i.mp-kNew{background:var(--pro-bg);box-shadow:inset 0 0 0 1.5px var(--pro)}
 ul.mp-keyList{margin:0;padding:0}
 .mp-keyBreak{flex-basis:100%;height:0}
@@ -887,6 +888,8 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
   .mp-sNews{padding:12px 14px 14px}
   .mp-sNews > :not(.mp-tHead){padding-left:0}
   .mp-sHost{left:var(--gut);bottom:16px}
+  /* the line about a new version stays for as long as the person writes, so it leaves the Help button (56 px) in reach */
+  html:has(.supportWidget) .mp-sHost:has([data-page-changed]){max-width:calc(100vw - var(--gut) * 2 - 64px)}
 }
 @media (prefers-reduced-motion: reduce){
   .mp-undo > .mp-sLine{animation:none}

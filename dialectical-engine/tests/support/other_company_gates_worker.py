@@ -1,6 +1,7 @@
 """Real spending gates (packages/providers/ops/preview_budget_authority.py) for a test in TypeScript (other-company-gates.ts): one JSON question a line, one
 JSON answer a line. {"op":"call","gate":g,"at":ms,"reached":b,"model":m}: one call through the gate, answered by its vendor or never
-reaching it; the answer is "ANSWERED" or the gate's refusal. {"op":"state","gate":g,"at":ms}: the gate's own /state answer, reused for a
+reaching it; the answer is "ANSWERED" or the gate's refusal. A gate that holds calls back makes its own call first, which finds the vendor as
+this call would. {"op":"state","gate":g,"at":ms}: the gate's own /state answer, reused for a
 second as its server does. {"op":"together","gate":g,"at":ms,"models":[m]}: these calls under way at once, none reaching the vendor; the
 answer is the gate's refusals, one a call. {"op":"figures","gate":g}: its state, reason and count now. `at`: milliseconds since the start.
 
@@ -20,6 +21,7 @@ import preview_budget_authority_anthropic_test as anthropic  # noqa: E402
 from preview_budget_authority_fixture import DEEPSEEK, HOST, KEY, MIMO, MODEL, PEER, QWEN, SCOPE, Gate, body, envelope, load_bridge, provider_response  # noqa: E402
 
 deepinfra = load_bridge()
+OWN_CALL_AFTER = 30
 
 
 class Served:
@@ -36,6 +38,11 @@ class Served:
     def call(self, reached, model):
         def unreached(_sent, _key):
             raise self.bridge.helper.RequestNotSent('request_not_sent')
+        if self.gate.status()['holding_back']:
+            # Its server makes it by itself some seconds after the last failure: those seconds pass here, for every later question too.
+            self.start += timedelta(seconds=OWN_CALL_AFTER)
+            self.gate.own_call(unreached if not reached else lambda sent, _key: (200, self.reply(json.loads(sent)['model'])),
+                               after=OWN_CALL_AFTER, key=self.key)
         self.calls += 1
         try:
             self.bridge.execute_request(
@@ -69,7 +76,7 @@ class Served:
 GATES = {'anthropic': Served(anthropic.bridge, anthropic.KEY, lambda model, op: anthropic.envelope(anthropic.request(model=model), op),
                              lambda model: anthropic.message(model=model), provider='anthropic', enabled_models=[anthropic.HAIKU]),
          'deepinfra': Served(deepinfra, KEY, lambda model, op: envelope(body(model=model), op),
-                             lambda model: provider_response('0.01', model), enabled_models=[MODEL, DEEPSEEK, MIMO, QWEN])}
+                             lambda model: provider_response('0.00001', model), enabled_models=[MODEL, DEEPSEEK, MIMO, QWEN])}
 try:
     for line in sys.stdin:
         asked = json.loads(line)

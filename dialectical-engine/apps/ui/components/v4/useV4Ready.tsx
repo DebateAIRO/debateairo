@@ -310,7 +310,7 @@ export function useV4Ready(input: V4ReadyInput): V4Ready {
   const underCrumbs = (
     <>
       {sinceWord === undefined ? null : (
-        <p className="sm t2 m4PanelSince">{t(catalog, "v4.panel.sinceLastLooked", { result: t(catalog, `v4.digsDid.result.${sinceWord}`) })}</p>
+        <p className="sm t2 m4PanelSince">{t(catalog, "v4.panel.sinceLastLooked", { result: t(catalog, sinceWord === "UNCHANGED" ? "v4.rewrite.state.NO_CHANGE" : `v4.digsDid.result.${sinceWord}`) })}</p>
       )}
       {input.phone ? null : tourBar}
     </>

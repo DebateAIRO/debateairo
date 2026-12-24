@@ -80,3 +80,39 @@ export async function homeCardsOf(first: HomePage, readPage: (offset: number) =>
   }
   return { cards, onlyCopyDigs: cards.length === 0 && copyDigs };
 }
+
+/** How many rows the home list's first page asks for: the server as it draws the page, and the browser as it looks whether the list changed. */
+export const HOME_INDEX_ROWS = 50;
+
+/**
+ * What a read of the home list's first page said, as a short text that differs once any of it does. Null when the drawn list shows more than
+ * that read says, so that only a new drawing tells: a waiting debate's expected start, and cards that come from a later page.
+ */
+export function homeIndexMark(index: AnswerIndex): string | null {
+  if (index.open_runs.some((run) => run.state === "WAITING") || (index.total > 0 && [...index.items, ...index.open_runs].every(isPrivateCopyDigRow))) return null;
+  return shortMark(JSON.stringify(index));
+}
+
+/** What the server says with each drawing of the home page, so that the browser can tell it from every other. */
+export type HomeDrawing = Readonly<{
+  /** Another one each time the server draws. */
+  name: string;
+  /** Which session it was drawn for (`homeSessionMark`); null when that is not known. */
+  session: string | null;
+  /** False: the server could not confirm the session, and the page says so. */
+  confirmed: boolean;
+}>;
+
+/** A session's readable cookie as a mark to compare with: the cookie cannot be told from it. */
+export const homeSessionMark = (readableCookie: string | null): string | null => (readableCookie === null ? null : shortMark(readableCookie));
+
+/** A short text that differs once anything in `said` does. */
+function shortMark(said: string): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (let at = 0; at < said.length; at += 1) {
+    const unit = said.charCodeAt(at);
+    a = Math.imul(a ^ unit, 2654435761);
+    b = Math.imul(b ^ unit, 1597334677);
+  }
+  return `${said.length.toString(36)}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
