@@ -1082,7 +1082,7 @@
   "v4.public.signedOut.createAccount": "أنشئ حسابًا مجانيًا",
   "v4.public.signedOut.signIn": "تسجيل الدخول",
   "v4.public.oneMoment": "لحظة واحدة…",
-  "v4.public.dig.terms": "يستهلك هذا من حصتك أنت. يتحقق منه نموذج ذكاء اصطناعي قبل أن يتمكن من تغيير هذه الصفحة العامة، إلا إذا لم تكتب شيئًا من عندك ولم يقرأ التعمّق أي صفحات ويب.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "كيف يعمل هذا",
   "v4.public.dig.termsMore": "إذا لم يجتز الفحص، يبقى خاصًا بك ولا تتغيّر الصفحة. وإذا لم يجتز جزء لاحق من التحديث الفحص، تحتفظ الصفحة بنصها الأقدم ويظل ذلك الجزء محسوبًا من حصتك.",
   "v4.public.dig.notJoined": "تعذّر ضم هذا التعمّق إلى المناظرة العامة، لذلك يجري كمناظرة خاصة بك ولا تتغيّر الصفحة العامة.",

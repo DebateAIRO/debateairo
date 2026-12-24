@@ -1062,7 +1062,7 @@
   "v4.public.signedOut.createAccount": "Cruthaigh cuntas saor in aisce",
   "v4.public.signedOut.signIn": "Sínigh isteach",
   "v4.public.oneMoment": "Nóiméad amháin…",
-  "v4.public.dig.terms": "Úsáideann sé seo do chuóta féin. Seiceálann samhail IS é sula bhféadfaidh sé an leathanach poiblí seo a athrú, mura rud é nár chlóscríobh tú aon rud de do chuid féin agus nár léigh an tochailt aon leathanach gréasáin.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Conas a oibríonn sé seo",
   "v4.public.dig.termsMore": "Mura n-éiríonn leis sa tseiceáil, fanann sé príobháideach agatsa agus ní athraítear an leathanach. Mura n-éiríonn le cuid níos déanaí den nuashonrú, coinníonn an leathanach a théacs níos sine agus áirítear an chuid sin i do chuóta fós.",
   "v4.public.dig.notJoined": "Níorbh fhéidir an tochailt seo a chur leis an díospóireacht phoiblí, mar sin ritheann sí mar dhíospóireacht phríobháideach duitse amháin agus ní athraítear an leathanach poiblí.",

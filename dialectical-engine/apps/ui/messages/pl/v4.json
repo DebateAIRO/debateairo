@@ -1032,7 +1032,7 @@
   "v4.public.signedOut.createAccount": "Załóż bezpłatne konto",
   "v4.public.signedOut.signIn": "Zaloguj się",
   "v4.public.oneMoment": "Chwileczkę…",
-  "v4.public.dig.terms": "To korzysta z Twojej własnej puli. Zanim zmieni tę publiczną stronę, sprawdzi to model AI, chyba że nic nie wpiszesz od siebie, a pogłębienie nie przeczyta żadnej strony internetowej.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Jak to działa",
   "v4.public.dig.termsMore": "Jeśli nie przejdzie sprawdzenia, pozostanie widoczne tylko dla Ciebie, a strona się nie zmieni. Jeśli późniejsza część aktualizacji nie przejdzie sprawdzenia, strona zachowa swój starszy tekst, a ta część i tak liczy się do Twojej puli.",
   "v4.public.dig.notJoined": "To pogłębienie nie mogło dołączyć do publicznej debaty, więc działa jako Twoja prywatna debata, a publiczna strona się nie zmienia.",

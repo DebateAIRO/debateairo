@@ -1002,7 +1002,7 @@
   "v4.public.signedOut.createAccount": "निःशुल्क खाता बनाएँ",
   "v4.public.signedOut.signIn": "साइन इन करें",
   "v4.public.oneMoment": "एक क्षण…",
-  "v4.public.dig.terms": "इसमें आपका अपना कोटा लगता है। यह सार्वजनिक पेज बदल सके, उससे पहले एक AI इसे जाँचता है, सिवाय तब के जब आपने अपनी ओर से कुछ भी टाइप नहीं किया हो और गहरी खोज ने कोई वेब पेज नहीं पढ़ा हो।",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "यह कैसे काम करता है",
   "v4.public.dig.termsMore": "अगर यह जाँच में पास नहीं होता, तो यह केवल आपके लिए निजी रहता है और पेज नहीं बदलता। अगर अपडेट का कोई बाद का हिस्सा पास नहीं होता, तो पेज पर पुराना पाठ बना रहता है और वह हिस्सा फिर भी आपके कोटे में गिना जाता है।",
   "v4.public.dig.notJoined": "यह गहरी खोज सार्वजनिक वाद-विवाद से नहीं जुड़ सकी, इसलिए यह आपके अपने निजी वाद-विवाद के रूप में चलती है और सार्वजनिक पेज नहीं बदलता।",

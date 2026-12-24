@@ -987,7 +987,7 @@
   "v4.public.signedOut.createAccount": "Buat akun gratis",
   "v4.public.signedOut.signIn": "Masuk",
   "v4.public.oneMoment": "Sebentar…",
-  "v4.public.dig.terms": "Ini memakai kuota Anda sendiri. Sebuah AI memeriksanya sebelum dapat mengubah halaman publik ini, kecuali jika Anda tidak mengetik apa pun sendiri dan penelusuran tidak membaca halaman web apa pun.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Cara kerjanya",
   "v4.public.dig.termsMore": "Jika tidak lolos pemeriksaan, ini tetap privat bagi Anda dan halaman tidak berubah. Jika bagian berikutnya dari pembaruan tidak lolos, halaman tetap memakai teks lamanya, dan bagian itu tetap dihitung dalam kuota Anda.",
   "v4.public.dig.notJoined": "Penelusuran ini tidak dapat bergabung dengan debat publik, jadi dijalankan sebagai debat privat Anda sendiri dan halaman publik tidak berubah.",

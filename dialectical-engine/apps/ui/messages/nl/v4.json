@@ -1002,7 +1002,7 @@
   "v4.public.signedOut.createAccount": "Maak een gratis account aan",
   "v4.public.signedOut.signIn": "Aanmelden",
   "v4.public.oneMoment": "Een ogenblik…",
-  "v4.public.dig.terms": "Dit gebruikt uw eigen quotum. Een AI controleert het voordat het deze openbare pagina kan veranderen, tenzij u niets eigens hebt getypt en de verdieping geen webpagina’s heeft gelezen.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Zo werkt dit",
   "v4.public.dig.termsMore": "Haalt het de controle niet, dan blijft het privé voor u en blijft de pagina ongewijzigd. Haalt een later deel van de wijziging de controle niet, dan houdt de pagina haar oudere tekst en telt dat deel nog mee in uw quotum.",
   "v4.public.dig.notJoined": "Deze verdieping kon niet aan het openbare debat worden toegevoegd, dus ze draait als uw eigen privédebat en de openbare pagina blijft ongewijzigd.",

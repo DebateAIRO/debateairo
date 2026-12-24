@@ -987,7 +987,7 @@
   "v4.public.signedOut.createAccount": "创建免费账户",
   "v4.public.signedOut.signIn": "登录",
   "v4.public.oneMoment": "请稍候…",
-  "v4.public.dig.terms": "这会消耗您自己的额度。它在改变这个公开页面之前，会先由一个 AI 核查，除非您没有输入任何自己的内容，并且这次深挖没有读取任何网页。",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "运作方式",
   "v4.public.dig.termsMore": "如果它未通过核查，它会对您保持私密，页面也不会改变。如果更新的后续部分未通过核查，页面会保留原先的文字，而那一部分仍会计入您的额度。",
   "v4.public.dig.notJoined": "这次深挖无法并入公开辩论，因此它会作为您自己的私密辩论运行，公开页面不会改变。",

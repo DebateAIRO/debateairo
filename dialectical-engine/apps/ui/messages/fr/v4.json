@@ -1022,7 +1022,7 @@
   "v4.public.signedOut.createAccount": "Créer un compte gratuit",
   "v4.public.signedOut.signIn": "Se connecter",
   "v4.public.oneMoment": "Un instant…",
-  "v4.public.dig.terms": "Cela utilise votre propre quota. Un modèle d’IA vérifie le résultat avant qu’il puisse modifier cette page publique, sauf si vous n’avez rien saisi vous-même et que l’approfondissement n’a lu aucune page web.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Comment cela fonctionne",
   "v4.public.dig.termsMore": "Si le résultat ne réussit pas la vérification, il reste privé, visible par vous seul, et la page est inchangée. Si une partie ultérieure de la mise à jour ne réussit pas la vérification, la page conserve son ancien texte, et cette partie compte quand même dans votre quota.",
   "v4.public.dig.notJoined": "Cet approfondissement n’a pas pu rejoindre le débat public : il se déroule donc comme votre propre débat privé, et la page publique est inchangée.",

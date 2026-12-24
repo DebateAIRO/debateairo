@@ -5337,10 +5337,13 @@ The points, each to be done first but for the exceptions above:
   - a debate or a dig that waits for the AIs to be free: `v4.wait.ais.*`, `v4.rewrite.digCard.waitingForAis`,
     `v4.askError.waitingLimit`;
   - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
+  - what a dig on a public debate uses, and that in one case there may be no check: `v4.public.dig.terms`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`;
   - the privacy page (`apps/ui/legal/<language>/privacy-policy.md`), five places: in section 2 the row on questions not started
     yet (who reads them), the row on AI calls (which calls before a debate count), and in the paragraph on Next its first two
-    sentences and its ten minutes in memory; in section 5, what the check before a debate is sent.
+    sentences and its ten minutes in memory; in section 5, what the check before a debate is sent;
+  - the terms page (`apps/ui/legal/<language>/terms-of-service.md`), one sentence: in section 9, under "The check before anything
+    goes public", "In one case there may be no check: …".
 
   Translated, but older than their English: these lines still say "at the top" in the other 33 languages, and what they point
   at stands below the answer now (English and Romanian say so): `v4.paidBand.marks`, `v4.rail.goodTimeHint`.

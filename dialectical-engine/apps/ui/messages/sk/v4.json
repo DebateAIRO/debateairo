@@ -1032,7 +1032,7 @@
   "v4.public.signedOut.createAccount": "Vytvoriť bezplatný účet",
   "v4.public.signedOut.signIn": "Prihlásiť sa",
   "v4.public.oneMoment": "Chvíľku…",
-  "v4.public.dig.terms": "Spotrebuje to vašu vlastnú kvótu. Skôr než to môže zmeniť túto verejnú stránku, overí to model AI, okrem prípadu, keď ste nenapísali nič vlastné a prehĺbenie nečítalo žiadne webové stránky.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Ako to funguje",
   "v4.public.dig.termsMore": "Ak to neprejde kontrolou, zostane to súkromné, len pre vás, a stránka sa nezmení. Ak neprejde kontrolou neskoršia časť aktualizácie, stránka si ponechá staršie znenie a táto časť sa aj tak započíta do vašej kvóty.",
   "v4.public.dig.notJoined": "Toto prehĺbenie sa nemohlo pripojiť k verejnej debate, preto beží ako vaša vlastná súkromná debata a verejná stránka sa nezmenila.",

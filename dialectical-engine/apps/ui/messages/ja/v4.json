@@ -987,7 +987,7 @@
   "v4.public.signedOut.createAccount": "無料アカウントを作成",
   "v4.public.signedOut.signIn": "ログイン",
   "v4.public.oneMoment": "少々お待ちください…",
-  "v4.public.dig.terms": "これにはあなた自身の利用枠を使います。この公開ページに反映される前に、AIが内容を確認します。ただし、あなたが自分では何も入力せず、掘り下げがウェブページを1つも読まなかった場合は除きます。",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "仕組み",
   "v4.public.dig.termsMore": "確認を通過しなかった場合は、あなただけの非公開のものとして残り、ページは変わりません。更新の後半部分が確認を通過しなかった場合は、ページは以前の文章のままとなり、その部分も利用枠に計上されます。",
   "v4.public.dig.notJoined": "この掘り下げは公開ディベートに加われなかったため、あなた専用の非公開ディベートとして実行されます。公開ページは変わりません。",

@@ -1002,7 +1002,7 @@
   "v4.public.signedOut.createAccount": "Ein kostenloses Konto erstellen",
   "v4.public.signedOut.signIn": "Anmelden",
   "v4.public.oneMoment": "Einen Moment…",
-  "v4.public.dig.terms": "Dafür wird Ihr eigenes Kontingent verwendet. Ein KI-Modell prüft das Ergebnis, bevor es diese öffentliche Seite ändern kann, es sei denn, Sie haben nichts Eigenes eingegeben und die Vertiefung hat keine Webseiten gelesen.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "So funktioniert es",
   "v4.public.dig.termsMore": "Besteht es die Prüfung nicht, bleibt es privat bei Ihnen, und die Seite bleibt unverändert. Besteht ein späterer Teil der Aktualisierung die Prüfung nicht, behält die Seite ihren älteren Text, und dieser Teil wird trotzdem auf Ihr Kontingent angerechnet.",
   "v4.public.dig.notJoined": "Diese Vertiefung konnte nicht in die öffentliche Debatte aufgenommen werden, daher läuft sie als Ihre eigene private Debatte, und die öffentliche Seite bleibt unverändert.",

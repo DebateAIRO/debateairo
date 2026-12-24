@@ -813,7 +813,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     await openRows();
     await click(firstOpen());
     const box = host!.querySelector("[data-public-dig]")!;
-    expect(box.querySelector("[data-public-dig-terms]")!.textContent).toBe("This uses your own quota. An AI checks it before it can change this public page, unless you typed nothing of your own and it read no web pages.");
+    expect(box.querySelector("[data-public-dig-terms]")!.textContent).toBe("This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.");
     const how = box.querySelector<HTMLElement>(".fold.pd-how")!;
     expect(how.classList.contains("open")).toBe(false);
     expect(how.querySelector(".foldH")!.textContent).toBe("How this works");
