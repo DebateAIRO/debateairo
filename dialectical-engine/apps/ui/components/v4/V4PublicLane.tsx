@@ -39,6 +39,7 @@ import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
 import { V4PublicDigCalls } from "./V4Calls";
 import { SignedInActions } from "@/components/v4/V4PublicLaneSignedInLazy";
 import { V4PrivateCopyDigsHere } from "@/components/v4/V4PrivateCopyDigState";
+import type { SeveralDig } from "@/lib/v4/useLinkedCards";
 import { useIsOwnPrivateRow, usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /*
@@ -153,10 +154,10 @@ export type LaneActions = Readonly<{
    */
   startDig(path: PublicPathView, press: DigPress): Promise<number | DigRefused | null>;
   /**
-   * The same for several cards under the main question: a dig of its own for each, all in one Undo window. Null once they wait (or a
-   * screen took over). Absent: the cards are dug one at a time.
+   * The same for cards under the main question: a dig for each card, and one for the cards of a link, all in one Undo window. Null once they
+   * wait (or a screen took over). Absent: the cards are dug one at a time.
    */
-  startSeveral?(cards: readonly PublicPathView[], mode: DigMode): Promise<DigRefused | null>;
+  startSeveral?(digs: readonly SeveralDig[], mode: DigMode): Promise<DigRefused | null>;
   /** What that many digs take together, in the words one dig's share is said in; null: not known. */
   severalShare?(count: number, mode: DigMode): string | null;
   /** A brief was refused because the page is out of date: the page is read again and redrawn (V4PublicLaneConfig readAgain). */
@@ -278,8 +279,12 @@ function Addition({ addition, catalog, locale }: Readonly<{ addition: PublicAddi
   }
   return (
     <p className="sm mut" data-public-added-by {...(addition.from === undefined ? {} : { "data-public-added-path": addition.from })}>
-      {/* The addition that added the path itself says so, and from which kind of card under the main question it was dug. */}
-      {addition.from !== undefined
+      {/* The addition that added the path itself says so, and from which kind of card under the main question it was dug, or from how many. */}
+      {addition.cards !== undefined
+        ? (addition.contributor === null
+          ? t(catalog, "v4.public.addedPathGone.linked", { date, count: addition.cards })
+          : t(catalog, "v4.public.addedPath.linked", { name: addition.contributor, date, count: addition.cards }))
+        : addition.from !== undefined
         ? (addition.contributor === null
           ? t(catalog, `v4.public.addedPathGone.${addition.from}`, { date })
           : t(catalog, `v4.public.addedPath.${addition.from}`, { name: addition.contributor, date }))

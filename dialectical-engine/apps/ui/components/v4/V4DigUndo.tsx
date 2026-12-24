@@ -48,7 +48,7 @@ const LINES_WIDE = 3;
 const LINES_PHONE = 2;
 const NARROW_QUERY = "(max-width: 767px)";
 
-function shorten(text: string): string {
+export function shorten(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length <= SHORT_QUESTION ? flat : `${flat.slice(0, SHORT_QUESTION - 1).trimEnd()}…`;
 }

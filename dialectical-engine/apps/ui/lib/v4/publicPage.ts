@@ -1,6 +1,6 @@
 import {
   type PublicDigCalls,
-  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf, publicDigCheckedPoints,
+  ContractHttpError, DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH, DIG_TOO_DEEP, openQuestionPickOf, PublicDigParentSchema, publicAddedPathPlaceOf, publicAddedPathRefOf, publicDigCheckedPoints, StartPathsSchema,
   type ContractClient, type DigSuggestion, type PublicContribution, type PublicDigCheckedPoint, type PublicDigSource, type PublicDebate, type PublicDigParent, type PublicReportVersion, type StartPaths, type StoryFate
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
@@ -10,6 +10,7 @@ import { digLanguageOf, digQuestion } from "./askText.js";
 import { publicDigCauseKey, publicDigRefusalCauseOf } from "./digPageChange.js";
 import { digResultViewOf, type V4DigResultView } from "./digResult.js";
 import { limitLine, limitLineWhileReportWaits, reportWaitLine, type MoneyLine } from "./money.js";
+import type { CardTaken } from "./severalDigs.js";
 import { sourceTargets } from "./sourceCodes.js";
 import { openPick, ownViewPick, publicParentOf, suggestionPick } from "./suggestions.js";
 import { TRUST_WORDS, type DigBriefChoice, type DigMode, type DigTarget, type TrustCounts, type V4OpenQuestion, type V4Path } from "./types.js";
@@ -37,6 +38,8 @@ export function publicAddedFromOf(ref: string): PublicAddedFrom | null {
  * itself, dug from that kind of card under the main question; absent on every other addition.
  */
 export type PublicAddition = Readonly<{ contributor: string | null; on: string; whatChanged: readonly string[]; from?: PublicAddedFrom;
+  /** It added the path from this many cards linked into one; absent: from the one card `from` names, or no path was added. */
+  cards?: number;
   /** The contribution's reference (`update_ref`), when it has one: a person's private copy names its own rows by it. */
   ref?: string;
   /** The places (from 0) of `whatChanged` the contribution's author edited (`authorEdits`); absent when none. */
@@ -248,7 +251,8 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     else delete path.edited;
     if (result !== null) path.result = result;
     const whatChangedEdited = contribution.what_changed.flatMap((_, at) => (edits.has(`what_changed/${String(at)}`) ? [at] : []));
-    path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from }),
+    path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from,
+      ...(contribution.joined_cards === undefined ? {} : { cards: contribution.joined_cards.length }) }),
       ...(whatChangedEdited.length === 0 ? {} : { whatChangedEdited }), ...(contribution.update_ref === undefined ? {} : { ref: contribution.update_ref }) });
   }
   return paths;
@@ -360,6 +364,41 @@ export function publicCardDigAsk(input: Readonly<{
   return parsed.success
     ? { questionLine: digQuestion(target, input.question, input.catalog, digLanguageOf(input.language, input.locale), input.brief), parent: parsed.data, target }
     : null;
+}
+
+/** The order the site keeps linked cards in: what would change the answer, the objections by number, then the paths left out. The first names the path. */
+export function byCardOrder(a: string, b: string): number {
+  const rank = (place: string): number => (place === "w" ? -1 : place.startsWith("o:") ? Number(place.slice("o:".length)) : Number.POSITIVE_INFINITY);
+  return rank(a) === rank(b) ? (a < b ? -1 : a > b ? 1 : 0) : rank(a) - rank(b);
+}
+
+/**
+ * What a dig of several linked cards sends: every card's place, and each card as a pick in the page's own words, numbered in the cards'
+ * order. The dig's one path (`path`) names them in the order its words were joined in (`members`, places): by that order the server knows
+ * words the page joined from an AI's, which are never the person's. Null when it would not pass the contract's shape: nothing is sent then.
+ */
+export function publicLinkedDigAsk(input: Readonly<{
+  publicRef: string; question: string; cards: readonly PublicPathView[]; path: Readonly<{ title: string; question: string; combine_ref?: string; members: readonly string[] }>;
+  catalog: MessageCatalog; locale: string; mode: DigMode; language?: string | null;
+}>): Readonly<{ questionLine: string; parent: PublicDigParent; target: DigTarget; startPaths: StartPaths }> | null {
+  const cards = input.cards.flatMap(({ card, line }) => (card === undefined ? [] : [{ ...card, text: line }])).sort((a, b) => byCardOrder(a.place, b.place));
+  const picks = cards.map((card) => openQuestionPickOf(card));
+  const first = cards[0];
+  if (first === undefined || cards.length < 2 || cards.length < input.cards.length || picks.includes(null)) return null;
+  const standIn: V4Path = { id: first.place, fate: null, line: "", points: [], counts: emptyTrustCounts(), unchecked: 0, open: [] };
+  const target: DigTarget = { kind: "picks", path: standIn,
+    picks: cards.map((card) => openPick({ id: card.place, kind: card.kind, text: card.text, star: false, pathId: null })) };
+  const parent = PublicDigParentSchema.safeParse({ public_ref: input.publicRef, places: cards.map((card) => card.place), mode: input.mode, picks });
+  const members = input.path.members.map((place) => ({ pick_no: cards.findIndex((card) => card.place === place) + 1 }));
+  const paths = StartPathsSchema.safeParse({ source: "DIG_PICKS", paths: [{ ...input.path, members }], width: 1, chosen_by: "PERSON" });
+  return parent.success && paths.success
+    ? { questionLine: digQuestion(target, input.question, input.catalog, digLanguageOf(input.language, input.locale)), parent: parent.data, target, startPaths: paths.data }
+    : null;
+}
+
+/** Why a path of linked cards cannot be dug: which of them another dig took, how, and what to do about it. `card`: its words. */
+export function linkedCardTakenWords(how: CardTaken, card: string, catalog: MessageCatalog): string {
+  return t(catalog, how === "DUG" ? "v4.cards.linkedDug" : "v4.cards.linkedDigging", { card });
 }
 
 /**

@@ -53,10 +53,10 @@ export type DigUndoResult =
    * one company" sends this dig again as it was sent, with the notice's sign (startDigWithOneCompany).
    * `typed`: what the person typed for it, where its box may be gone from the page: the note then holds it to be copied. A box that is
    * still there takes the refusal over with the words still in it, and the note goes.
-   * `cardTaken`: another dig had already taken the card. `debateGone`: the debate had left its public page, so its words are not repeated.
+   * `cardTaken`: another dig had already taken the card; of several linked cards, `takenCard` is the one, in its own words. `debateGone`: the debate had left its public page, so its words are not repeated.
    */
   | Readonly<{ kind: "REFUSED"; message: string; briefStale?: true; onPrivateCopy?: true; oneCompany?: OneCompanyAsk; typed?: readonly DigTypedWords[];
-    cardTaken?: CardTaken; debateGone?: true }>
+    cardTaken?: CardTaken; takenCard?: string; debateGone?: true }>
   /** A pop-up took over, or nothing was sent: the note goes quietly. */
   | Readonly<{ kind: "STOPPED" }>;
 
@@ -430,9 +430,11 @@ export function markDigFocused(id: number): void {
   update(id, { focused: true });
 }
 
-/** The cards of the main question a dig names, by the tray's keys. */
+/** The cards of the main question a dig names, by the tray's keys; on a public page a dig stands at the place of its first card. */
 export function rootCardsOf(target: DigTarget): readonly string[] {
-  if (target.kind === "picks") return target.path === null ? target.picks.map((pick) => pick.key) : [];
+  if (target.kind === "picks") {
+    return target.picks.filter((pick) => target.path === null || (pick.kind === "OPEN" && pick.question.pathId === null)).map((pick) => pick.key);
+  }
   return target.kind === "open" ? target.questions.filter((question) => question.pathId === null).map((question) => `open:${question.id}`) : [];
 }
 

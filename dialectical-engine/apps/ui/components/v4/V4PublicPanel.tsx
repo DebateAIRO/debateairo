@@ -1,7 +1,7 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
-import { cutQuoteAtWordEdge, type PublicDebate, type WebSource } from "@debateai/contract";
+import { Fragment, useContext, useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { cutQuoteAtWordEdge, LINKED_PUBLIC_CARDS_MAX, type PublicDebate, type WebSource } from "@debateai/contract";
 import { cx, I, Mix, TrustWord, HowSure, type Trust } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -17,7 +17,14 @@ import { basisKey, TRUST_WORDS, type ReadingLevel, type TrustBasis, type TrustCo
 import { openKindWords, rootPanelOpen, shortText, viaKeyboard } from "./V4MapTree";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
 import { useCardTicks, type CardTicks } from "@/lib/v4/useCardTicks";
-import { severalCardsOf, V4SeveralCards } from "./V4SeveralCards";
+import { useLinkedCards, type LinkedCards } from "@/lib/v4/useLinkedCards";
+import { takenCards } from "@/lib/v4/linkedCards";
+import { digsHere, usePublicDigsOnPage, waitingPublicDig } from "@/lib/v4/publicDig";
+import { useDigUndo } from "@/lib/v4/digUndo";
+import { digPageChangeOf } from "@/lib/v4/digPageChange";
+import { picksMax } from "@/lib/v4/suggestions";
+import { V4LinkedCards } from "./V4LinkedCards";
+import { CardHeld, HeldCardsContext, severalCardsOf, V4SeveralCards } from "./V4SeveralCards";
 import { digFromWords, useDigMakers, useLaneActions, V4EditedByAuthor, V4PublicDigBox, V4PublicPathNote } from "./V4PublicLane";
 import { PublicSourceCard } from "./V4PublicSource";
 import { V4PublicFlag } from "./V4PublicFlag";
@@ -312,8 +319,11 @@ function OpenRow({ question, onSelect, catalog, storyLocale, pointer = false }: 
   );
 }
 
-/** What the panel keeps while the page is open: the cards ticked under the question; `onDigOne` opens a card with its dig box open. */
-type PanelMemory = Readonly<{ ticks: CardTicks; onDigOne: (card: string) => void }>;
+/**
+ * What the panel keeps while the page is open: the cards ticked under the question, or, where they may be linked (`linked`), their list;
+ * `onDigOne` opens a card with its dig box open.
+ */
+type PanelMemory = Readonly<{ ticks: CardTicks; linked: LinkedCards | null; onDigOne: (card: string) => void }>;
 
 /**
  * The question's own panel: where to dig from here (the cards under the question, and the star when it sits on a path). A signed-in reader
@@ -338,7 +348,10 @@ function RootBody(props: PublicPanelProps & PanelMemory) {
             {rows.map((question) => <OpenRow key={question.id} question={question} onSelect={props.onSelect} catalog={props.catalog} storyLocale={props.storyLocale} />)}
           </ul>
         )}
-        {several ? (
+        {several && props.linked !== null ? (
+          <V4LinkedCards questions={cards.map((one) => one.question)} list={props.linked} onOpen={(card, keyboard) => props.onSelect(`open:${card}`, keyboard)}
+            onDigOne={props.onDigOne} catalog={props.catalog} locale={props.locale} storyLocale={props.storyLocale} />
+        ) : several ? (
           <V4SeveralCards questions={cards.map((one) => one.question)} ticks={props.ticks} onOpen={(card, keyboard) => props.onSelect(`open:${card}`, keyboard)}
             onDigOne={props.onDigOne} catalog={props.catalog} locale={props.locale} storyLocale={props.storyLocale} />
         ) : null}
@@ -482,6 +495,11 @@ function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion;
   const dug = card === null ? null : publicCardPathOf(debate, card.ref);
   const pointView = path === null ? null : publicPointView(question, { ref: path.positionRef ?? path.id, line: path.line });
   const box = card ?? pointView;
+  // Somebody is digging this card: nothing to press here until their path is on the page. The reader's own dig shows in the box itself.
+  const isHeld = useContext(HeldCardsContext).has(card?.ref ?? "");
+  const started = usePublicDigsOnPage(debate.public_ref);
+  const waits = useDigUndo();
+  const heldByAnother = card !== null && isHeld && !started.some((dig) => digsHere(dig, card)) && waitingPublicDig(waits, debate.public_ref, card) === null;
   return (
     <>
       <Section title={t(catalog, "v4.panel.answerHere")}>
@@ -496,6 +514,10 @@ function OpenBody(props: PublicPanelProps & Readonly<{ question: V4OpenQuestion;
             {t(catalog, "v4.public.card.toPath")}
           </button>
         </p>
+      ) : props.actions && heldByAnother ? (
+        <section className="mp-sec m4PanelSection m4PanelDig" data-public-open-held="">
+          <CardHeld catalog={catalog} />
+        </section>
       ) : props.actions && box !== null ? (
         <section className="mp-sec m4PanelSection m4PanelDig" data-public-open-dig>
           <V4PublicDigBox path={box} catalog={catalog} locale={locale} openAtFirst={props.digAtFirst} />
@@ -528,11 +550,32 @@ function SubBody(props: PublicPanelProps & Readonly<{ sub: PublicSub; path: V4Pa
   );
 }
 
+/** The list of the question's cards where the page's read lets a signed-in reader link them; null anywhere else. */
+function useLinkedList({ debate, map, actions: canPress }: PublicPanelProps): LinkedCards | null {
+  const actions = useLaneActions();
+  const onCopy = usePrivateCopyLane() !== null;
+  const digs = usePublicDigsOnPage(debate.public_ref);
+  const cards = useMemo(() => severalCardsOf(rootPanelOpen(map, [])).map(({ card }) => card), [map]);
+  const taken = useMemo(() => takenCards(debate, digs.filter((dig) => dig.digRef === null).flatMap((dig) => dig.cards ?? [dig.pathRef])), [debate, digs]);
+  const freePlan = actions?.planTier !== "premium";
+  return useLinkedCards({
+    enabled: debate.cards_link === true && canPress && !onCopy && actions?.startSeveral !== undefined, publicRef: debate.public_ref,
+    readingLevel: publicDebateLevel(debate), freePlan, max: Math.min(LINKED_PUBLIC_CARDS_MAX, picksMax(freePlan ? "free" : "premium")), cards, taken,
+    // The page is read again and shows which card it was; the list then says what to do.
+    onRefused: (failure) => {
+      const change = digPageChangeOf(failure, "PUBLIC");
+      if (change !== null) void actions?.readAgain?.(change, document.querySelector("[data-several-cards]"));
+    }
+  });
+}
+
 export function V4PublicPanel(props: PublicPanelProps) {
   const { catalog, debate, selected, onSelect } = props;
   const resolved = resolve(props);
   // Kept here, above the open place's own body: the ticks stay while another place is read.
   const ticks = useCardTicks(debate.public_ref, useMemo(() => severalCardsOf(props.map.open).map(({ question }) => question.id), [props.map]));
+  const linked = useLinkedList(props);
+  const held = useMemo(() => new Set(debate.held_cards ?? []), [debate.held_cards]);
   const [digAt, setDigAt] = useState<V4Selection | null>(null);
   useEffect(() => {
     // Once: opened again later, the card's box starts closed as ever.
@@ -570,10 +613,11 @@ export function V4PublicPanel(props: PublicPanelProps) {
     kind = t(catalog, "v4.public.panel.question");
     // The question is the asker's own words, never marked as AI text.
     heading = { text: debate.question, ai: false };
-    body = <RootBody {...props} ticks={ticks} onDigOne={onDigOne} />;
+    body = <RootBody {...props} ticks={ticks} linked={linked} onDigOne={onDigOne} />;
     parts = [root];
   }
   return (
+    <HeldCardsContext value={held}>
     <div className={`mp-panel m4Panel m4Panel-${resolved.kind}`} data-public-panel={resolved.kind}>
       <div className="mp-pBody">
         <div className="stack g8">
@@ -595,6 +639,7 @@ export function V4PublicPanel(props: PublicPanelProps) {
         <Fragment key={props.selected}>{body}</Fragment>
       </div>
     </div>
+    </HeldCardsContext>
   );
 }
 

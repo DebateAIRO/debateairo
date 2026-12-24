@@ -6,7 +6,7 @@ import { RunNotContinuedSchema, type RunNotContinued } from "./web.js";
 import { FinishedMailRequestSchema, FinishedMailResponseSchema, type FinishedMailResponse } from "./failed-tasks.js";
 // Upvotes on public debates (spec 2026-11-26): the press's request and answer, and the own-votes read.
 import { OwnPublicDebateSchema, OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicDebate, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
-import { OwnerPublicChangesSchema, READS_CARDS_QUERY, type OwnerPublicChanges } from "./web.js";
+import { OwnerPublicChangesSchema, PublicCardPlaceSchema, READS_CARDS_QUERY, type OwnerPublicChanges } from "./web.js";
 // A person's private copy of a public debate: the offer, their copy's state and its debate, its one Delete and a dig's Try again.
 import { PrivateCopyDeleteAnswerSchema, PrivateCopyDeleteRequestSchema, PrivateCopyOfferSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   type PrivateCopyDeleteAnswer, type PrivateCopyOffer, type PrivateCopyPage, type PrivateCopyRetryAnswer } from "./web.js";
@@ -242,6 +242,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
   let waiting: ContractWaitingRefusal | null = null;
   let questionNotStarted: import("./question-check.js").QuestionNotStarted | null = null;
   let passkeyTrustedFrom: string | null = null;
+  let takenCard: string | null = null;
   try {
     const candidate: unknown = await response.json();
     if (response.status === 409) {
@@ -262,6 +263,8 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
       }
       const newPasskey = response.status === 409 ? PasskeyNotYetTrustedSchema.safeParse(body) : null;
       if (newPasskey?.success === true) passkeyTrustedFrom = newPasskey.data.trusted_from;
+      const card = response.status === 409 ? PublicCardPlaceSchema.safeParse(body.card) : null;
+      if (card?.success === true) takenCard = card.data;
       const questionRefusal = response.status === 422 ? QuestionNotStartedSchema.safeParse(body) : null;
       if (questionRefusal?.success === true) {
         questionNotStarted = Object.freeze({ kind: questionRefusal.data.kind, screen: questionRefusal.data.screen,
@@ -279,7 +282,7 @@ async function contractErrorForResponse(response: Response): Promise<ContractHtt
     : serverCode ?? serverMessage ?? `Contract request failed with ${response.status}`;
   return new ContractHttpError(
     codeForStatus(response.status), response.status, detail, serverCode, statement, waiting,
-    retryAfterMs(response.headers.get("retry-after")), questionNotStarted, passkeyTrustedFrom
+    retryAfterMs(response.headers.get("retry-after")), questionNotStarted, passkeyTrustedFrom, takenCard
   );
 }
 

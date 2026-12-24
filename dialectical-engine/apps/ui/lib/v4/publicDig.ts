@@ -6,7 +6,7 @@ import {
 import { contractClient } from "../contractClient.js";
 import type { AskRoom } from "../billing/room.js";
 import { wentPublicWithNoCheck } from "./digCheck.js";
-import type { DigUndoEntry } from "./digUndo.js";
+import { rootCardsOf, type DigUndoEntry } from "./digUndo.js";
 import { digUpToPercent } from "./money.js";
 import { waitStateOfRun, type WaitState } from "./stateWords.js";
 
@@ -34,12 +34,14 @@ export function publicDigParentKey(publicRef: string, digRef: string | null): st
 
 /**
  * The waiting dig (counting or being sent) of this path's box, or null. One waiting dig per box, whether it digs the picks made there
- * (`picks:<ref>`) or, started from the path's brief with nothing picked, the whole path (`path:<ref>`).
+ * (`picks:<ref>`) or, started from the path's brief with nothing picked, the whole path (`path:<ref>`). A card under the main question has
+ * one also while a dig of several linked cards takes it.
  */
 export function waitingPublicDig(entries: readonly DigUndoEntry[], publicRef: string, path: Readonly<{ ref: string; digRef: string | null }>): DigUndoEntry | null {
   const parent = publicDigParentKey(publicRef, path.digRef);
   return entries.find((entry) => (entry.phase === "COUNTING" || entry.phase === "SENDING")
-    && entry.parentRunId === parent && (entry.targetKey === `picks:${path.ref}` || entry.targetKey === `path:${path.ref}`)) ?? null;
+    && entry.parentRunId === parent && (entry.targetKey === `picks:${path.ref}` || entry.targetKey === `path:${path.ref}`
+      || rootCardsOf(entry.dig.target).includes(`open:${path.ref}`))) ?? null;
 }
 
 /**
@@ -65,6 +67,8 @@ export type PublicDigStarted = Readonly<{
   pathRef: string;
   /** The dig the path hangs under (null: the debate's own path). */
   digRef: string | null;
+  /** A dig of several linked cards: the places of all of them, `pathRef` first. Absent on any other dig. */
+  cards?: readonly string[];
   /** A dig on a card under the main question: the path it adds ("added:w"), where its result shows on the page. Absent on a path's dig. */
   addsPath?: string;
   /** A dig on a still-argued point: the path it rewrites (its position), where its result shows on the page. Absent otherwise. */
@@ -104,10 +108,15 @@ function subscribe(listener: () => void): () => void {
 const getStarted = (): readonly PublicDigStarted[] => started;
 const getServerStarted = (): readonly PublicDigStarted[] => EMPTY;
 
+/** Whether a started dig is of this path, or of this card, dug alone or linked with others. */
+export function digsHere(dig: Pick<PublicDigStarted, "pathRef" | "digRef" | "cards">, path: Readonly<{ ref: string; digRef: string | null }>): boolean {
+  return dig.digRef === path.digRef && (dig.pathRef === path.ref || dig.cards?.includes(path.ref) === true);
+}
+
 /** This visit's started digs on one path of one public page, oldest first. */
 export function usePublicDigsStarted(publicRef: string, path: Readonly<{ ref: string; digRef: string | null }>): readonly PublicDigStarted[] {
   const all = useSyncExternalStore(subscribe, getStarted, getServerStarted);
-  return useMemo(() => all.filter((dig) => dig.publicRef === publicRef && dig.pathRef === path.ref && dig.digRef === path.digRef),
+  return useMemo(() => all.filter((dig) => dig.publicRef === publicRef && digsHere(dig, path)),
     [all, publicRef, path.ref, path.digRef]);
 }
 

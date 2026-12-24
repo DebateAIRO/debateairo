@@ -7,7 +7,7 @@ import { digTargetQuestions } from "@/lib/v4/askText";
 import { clock24 } from "@/lib/v4/clock";
 import { dismissDig, holdDig, markDigFocused, startDigWithOneCompany, undoDig, type DigUndoEntry } from "@/lib/v4/digUndo";
 import { severalOutcome, severalPercent, severalPhase, type CardTaken, type SeveralOutcome } from "@/lib/v4/severalDigs";
-import { DigFirstQuestion, digNoteLabel, shortDigWords } from "./V4DigUndo";
+import { DigFirstQuestion, digNoteLabel, shortDigWords, shorten } from "./V4DigUndo";
 import { unDot, V4MapUndoNote } from "./V4MapUndoNote";
 import { V4OneCompanyNotice } from "./V4OneCompanyNotice";
 
@@ -28,6 +28,14 @@ function plainCards(entries: readonly DigUndoEntry[]): string {
 
 /** Stands in for the card's words while the sentence around them is read from the catalogue (they are AI text). */
 const CARD_MARK = "\u0000card\u0000";
+
+/** The words of the card another dig had taken: of several linked ones, the very one. */
+function takenWords(entry: DigUndoEntry): string {
+  const card = entry.result?.kind === "REFUSED" ? entry.result.takenCard : undefined;
+  return card === undefined ? shortDigWords(entry.dig.target) : shorten(card);
+}
+const TakenCard = ({ entry }: Readonly<{ entry: DigUndoEntry }>) => entry.result?.kind === "REFUSED" && entry.result.takenCard !== undefined
+  ? <span data-ai-generated="true">{takenWords(entry)}</span> : <DigFirstQuestion target={entry.dig.target} />;
 
 /** The sentence for a card another dig had taken; `card`: its words, or the mark they are put in at. */
 function takenLine(outcome: SeveralOutcome, how: CardTaken, card: string, catalog: MessageCatalog, locale: string): string {
@@ -87,7 +95,7 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
       {started === null ? null : <span data-several-started="">{started}</span>}
       {outcome.taken.map(({ entry, how }) => {
         const [before = "", after = ""] = takenLine(outcome, how, CARD_MARK, catalog, locale).split(CARD_MARK);
-        return <span key={entry.id} data-several-taken={how}>{before}<DigFirstQuestion target={entry.dig.target} />{after}</span>;
+        return <span key={entry.id} data-several-taken={how}>{before}<TakenCard entry={entry} />{after}</span>;
       })}
       {outcome.refused.map((group) => (
         <span key={group.entries[0]!.id} data-several-refused="">{outcome.named ? <Cards entries={group.entries} /> : null}{group.message}</span>
@@ -105,7 +113,7 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
   );
   const said = [
     ...(started === null ? [] : [started]),
-    ...outcome.taken.map(({ entry, how }) => takenLine(outcome, how, shortDigWords(entry.dig.target), catalog, locale)),
+    ...outcome.taken.map(({ entry, how }) => takenLine(outcome, how, takenWords(entry), catalog, locale)),
     ...outcome.refused.map((group) => `${outcome.named ? `${plainCards(group.entries)} ` : ""}${group.message}`),
     ...(held.length === 0 ? [] : [`${t(catalog, "v4.oneCompany.ask.title")}. ${t(catalog, held.length > 1 ? "v4.oneCompany.digs.body" : "v4.oneCompany.dig.body")}${outcome.named ? ` ${plainCards(held)}` : ""}`])
   ].join(" ");
