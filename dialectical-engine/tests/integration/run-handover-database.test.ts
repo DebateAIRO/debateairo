@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WorkItemRepository } from "@debateai/battery";
 import {
   createPool, PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresInvestigationRepository, PostgresInvestigationRunnerRepository, PostgresWebEvidenceRepository,
-  WEB_EVIDENCE_CARRIERS, encryptAttestedLeasedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease, type WebSealed
+  PostgresPassageRetentionRepository, WEB_EVIDENCE_CARRIERS, WEB_SHOWN_QUOTE_CARRIER, decryptLeasedContentForRun, encryptAttestedLeasedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease, type WebSealed
 } from "@debateai/db";
 import { addressKey } from "../../packages/evidence/src/host-filter.js";
 const { countOpenWork } = await import("../../deploy/" + "preview-lifecycle/v1/release-table.mjs") as unknown as {
@@ -292,6 +292,25 @@ describe("what a paused debate found stays until it finishes", () => {
     expect(read).toMatchObject({ site: "s.example", title: "A", note: "It is a report." });
     expect(read.quotes.join(" ")).toContain("harbour report");
     expect(read.quotes.every((quote) => quote.length <= 120)).toBe(true);
+  });
+
+  it("a complete example keeps its mark when the sweep writes the short quote the step did not reach (the end game, stage 2, Task 28)", async () => {
+    const stopped = await debateOfA(true);
+    await withPassages(stopped.runId);
+    const extractId = webStepRowId(stopped.runId, "extract", "S1-2");
+    const opened = () => withRunContentLease(db(), [stopped.runId], async () => {
+      const leased = await prepareLeasedContentEncryptionForRun(db(), stopped.runId);
+      try {
+        await new PostgresWebEvidenceRepository(db()).recordExtract({ runId: stopped.runId, extractId, pageId: webStepRowId(stopped.runId, "other", "x"), label: "S1-2", foundBy: [1],
+          quote: encryptAttestedLeasedContentForRun(leased, WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: "Butter 180 g", example: true })! });
+        await backfillShownQuotes(db() as never, stopped.runId);
+        return ((await new PostgresPassageRetentionRepository(db()).readShownQuotes(stopped.runId)) ?? [])
+          .map((quote) => [quote.label, decryptLeasedContentForRun<unknown>(leased, WEB_SHOWN_QUOTE_CARRIER, quote.extract_id, quote.content, null)]);
+      } finally { await leased.close(); }
+    });
+    const quotes = new Map(await opened() as [string, unknown][]);
+    expect(quotes.get("S1-2")).toEqual({ quote: "Butter 180 g", example: true });
+    expect(Object.keys(quotes.get("S1-1") as object)).toEqual(["quote"]);
   });
 
   it("a debate with nothing open past its 30 days loses its other pages as before", async () => {

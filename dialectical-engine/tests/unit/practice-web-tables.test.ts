@@ -87,6 +87,17 @@ describe("W5-2 the web table", () => {
     expect(practiceWebLines(block, usd).join("\n")).toContain("search fee $0 (not paid $0.002000000)");
   });
 
+  it("a path that kept no top page but a page with a complete example has its pack counted, and no top page (the end game, stage 2)", () => {
+    const facts: PracticeWebFacts = { ...FACTS, picks: [], extracts: [{ pathRef: "p1", label: "S1-1", foundBy: [1] }], packs: [{ pathRef: "p1", extractLabels: ["S1-1"] }] };
+    const block = practiceWebBlock(facts);
+    expect(block.paths[0]).toMatchObject({ top: [], extractsKept: 1, extractsInPack: 1, sure: 1 });
+    expect(practiceWebLines(block, usd).find((line) => line.startsWith("| p1 |"))).toContain("| 3 / 4 | - | - | 1 | 6 | 1 | 1 |");
+    // One with only the lost mark: a pack with no quote.
+    expect(practiceWebBlock({ ...facts, extracts: [], packs: [{ pathRef: "p1", extractLabels: [] }] }).paths[0]).toMatchObject({ top: [], extractsInPack: 0 });
+    // What a reader marked as an example counts among what it proposed, as what is kept of it counts among what is kept.
+    expect(practiceProposedExtracts(JSON.stringify({ pages: [{ extracts: ["a"], examples: ["b", "c"] }, { examples: "none" }] }))).toBe(3);
+  });
+
   it("shows one table row per path, counts and codes only", () => {
     const lines = practiceWebLines(practiceWebBlock(FACTS), usd);
     expect(lines).toContain("| path | plan | searches (answered / failed) | pages read / found | top pages (rank: grades 1/2/3) | reader spread | "

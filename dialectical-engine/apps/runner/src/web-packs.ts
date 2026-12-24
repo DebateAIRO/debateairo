@@ -202,6 +202,21 @@ export function webPackShown(pack: WebPack, limit: number = WEB_PACK_LIMITS.byte
   return shown();
 }
 
+/**
+ * THE PACKS READ TOGETHER, each as its even share of the room shows it (`webDigPackBytes`). A pack whose pages all stand there for a
+ * complete example, without a top page (stage 2, Task 28), is read for that example only: where it is lost, or finds no room in the share,
+ * the pack is no block of its own and takes no share from the others. Its lost mark is read from the pack itself (`packOf`). Every other
+ * pack shares as it always did.
+ */
+export function webPacksShown<T extends Readonly<{ pack: WebPack }>>(reads: readonly T[]): readonly Readonly<{ read: T; shown: ShownPack }>[] {
+  const at = (among: readonly T[]) => among.map((read) => Object.freeze({ read, shown: webPackShown(read.pack, webDigPackBytes(among.length)) }));
+  const forExamplesOnly = (pack: WebPack): boolean => pack.pages.length > 0 && pack.pages.every((page) => page.forExample === true);
+  const holdsExample = (pack: WebPack): boolean => pack.extracts.some((extract) => extract.example === true);
+  const first = at(reads.filter(({ pack }) => !forExamplesOnly(pack) || holdsExample(pack)));
+  const kept = first.filter(({ read, shown }) => !forExamplesOnly(read.pack) || shown.extracts.length > 0);
+  return Object.freeze(kept.length === first.length ? first : at(kept.map(({ read }) => read)));
+}
+
 /* ----------------------------------------------------------------- the debate's packs */
 
 /** Which material field a pack backs in a leg (the leg's own field names; `path_question`: a path's root, V4 start step Task 48). */
@@ -275,7 +290,7 @@ export function debateWebPacks(packs: readonly WebPack[], shared: readonly WebPa
 
 /**
  * The `sources` text a leg reads: one entry per pack it is given, in the order given (own path first), each naming the
- * field it backs. Undefined when none of the paths kept a pack (the leg is then today's).
+ * field it backs. Undefined when none of the paths kept a pack that shows anything (the leg is then today's).
  */
 export function webSourcesText(packs: DebateWebPacks | null,
   entries: readonly Readonly<{ pathRef: string | null; for: WebPackFor }>[]): string | undefined {
@@ -290,12 +305,11 @@ export function webSourcesText(packs: DebateWebPacks | null,
     if (reads.length > 0) {
       if (digShown) return [];
       digShown = true;
-      const each = webDigPackBytes(reads.length);
       // A pick's words are cut on whole characters: half an emoji in a prompt can make a vendor refuse the request.
-      return reads.map((read) => Object.freeze({ for: digFors.join(", "), chosen: cutOnWholeCharacters(read.chosen, WEB_DIG_CHOSEN_MAX_CHARS), ...webPackShown(read.pack, each) }));
+      return webPacksShown(reads).map(({ read, shown }) => Object.freeze({ for: digFors.join(", "), chosen: cutOnWholeCharacters(read.chosen, WEB_DIG_CHOSEN_MAX_CHARS), ...shown }));
     }
     const pack = packs.packOf(entry.pathRef);
-    return pack === undefined ? [] : [Object.freeze({ for: entry.for, ...webPackShown(pack) })];
+    return pack === undefined ? [] : webPacksShown([{ pack }]).map(({ shown }) => Object.freeze({ for: entry.for, ...shown }));
   });
   return shown.length === 0 ? undefined : JSON.stringify(shown);
 }

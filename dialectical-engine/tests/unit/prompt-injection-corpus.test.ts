@@ -8,6 +8,8 @@ import { ASK_CLARIFY_V2_DRAFT_CONTRACT, ASK_CLARIFY_V3_PROMPT_CONTRACT, framedAs
 import {
   WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, webReadAllExampleMaterialFields, webReadTopExampleMaterialFields
 } from "@debateai/judgement";
+// The end game, stage 2 (Task 28): a complete example in the sources of those who argue.
+import { debateWebPacks, legWithWebSources } from "../../apps/runner/src/web-packs.js";
 import {
   REPORT_ANSWER_V4_PROMPT_CONTRACT, STORY_PATHS_V7_PROMPT_CONTRACT, storyContractForReader, storyContractInArgumentLanguage, storyPathsMaterial,
   type StoryPathsMaterialInput
@@ -1029,6 +1031,15 @@ const HAND_OFFS = [
     payloadIn: "wanted",
     render: (attack: string): readonly PromptPacket[] => [buildFramedPrompt({ contract: WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT,
       material: webReadTopExampleMaterialFields({ ...WEB_READER_BOXES, wanted: attack }) }).packet]
+  },
+  // The end game, stage 2 (Task 28): a complete example copied from a page, whole, before those who argue. Its words are the page's own.
+  {
+    name: "web:arguing (sources — a complete example, in its page's words)",
+    payloadIn: "sources",
+    render: (attack: string): readonly PromptPacket[] => [framedJudgePromptForTest(legWithWebSources({ kind: "attack", positionUnderDebate: CLEAN_STATEMENT },
+      debateWebPacks([{ pathRef: "b1", pages: [{ pageId: "p7", rank: 6, title: "A page", site: "one.example", date: null, readDepth: "whole", forExample: true }],
+        extracts: [{ label: "S1-1", pageId: "p7", quote: attack, example: true }] }]), { own: "b1" }), QUESTION, "English", "resolved", null,
+      { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord }).packet]
   }
 ] as const;
 
@@ -1107,8 +1118,9 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     // person's answers to an earlier wording's questions, a typed "Other…" answer among them).
     // Design Document v2 (16b): 47 -> 48, the clarifying call's version 3 reading the same `earlier` (no new field name).
     // The end game, stage 2 (Task 27): 48 -> 50 and 35 -> 36, with the page readers' `wanted` (reader 1's call, and readers 2 and 3's).
-    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(50);
-    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(36);
+    // The end game, stage 2 (Task 28): 50 -> 51 and 36 -> 37, with a complete example in the `sources` of those who argue.
+    expect(HAND_OFFS.map(({ name }) => name)).toHaveLength(51);
+    expect(new Set(HAND_OFFS.map(({ payloadIn }) => payloadIn)).size).toBe(37);
     // Every row's name says which lane it belongs to, so the count above cannot
     // be satisfied by three more copies of one lane.
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("support:"))).toHaveLength(4);
@@ -1118,7 +1130,7 @@ describe("V-11 layer 4 — the injection corpus covers both languages and every 
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("start:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("paths:"))).toHaveLength(5);
     expect(HAND_OFFS.filter(({ name }) => name.startsWith("ask:"))).toHaveLength(2);
-    expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(2);
+    expect(HAND_OFFS.filter(({ name }) => name.startsWith("web:"))).toHaveLength(3);
   });
 
   /**

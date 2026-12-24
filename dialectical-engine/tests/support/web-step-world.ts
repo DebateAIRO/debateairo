@@ -328,3 +328,30 @@ export function stepInput(overrides: Partial<WebStepInput> & Readonly<{
 
 /** The keyed digest a page id would get in this world (for checking references). */
 export const digestOf = (pageId: string, text: string): Buffer => runWebPageTextDigest(LEASE, pageId, text);
+
+/* ----------------------------------------------------------------- a debate that stops and goes on (0139, in memory) */
+
+/** The in-memory store with 0139's shown quotes beside it, and the moments a later copy of the run may find it in. */
+export function retainedWorld() {
+  const store = memoryStore();
+  const shown = new Map<string, Readonly<{ value: Row; row: Row }>>();
+  const retention: NonNullable<WebStepPorts["retention"]> = {
+    recordReplyText: async () => "RECORDED",
+    recordShownQuote: async (_run, extractId, sealed) => {
+      if (shown.has(extractId)) return "ALREADY";
+      const extract = store.extracts.get(extractId)!;
+      const search = store.searches.get(store.pages.get(extract.pageId as string)!.searchId as string)!;
+      shown.set(extractId, { value: openedValue(sealed) as Row, row: { extract_id: extractId, page_id: extract.pageId, path_ref: search.pathRef,
+        label: extract.label, found_by: [...(extract.foundBy as number[])], created_at: "now", content: sealed.envelope } });
+      return "RECORDED";
+    },
+    readShownQuotes: async () => [...shown.values()].map((entry) => entry.row as never)
+  };
+  return { store, shown, prepare: async (): Promise<WebStepPorts> => ({ ...(await store.prepare()), retention }),
+    /** It stopped after its picks were written, before its pack. */
+    stopBeforePack: () => { store.packs.clear(); },
+    /** It stopped after its quotes were written, before its picks. */
+    stopBeforePicks: () => { store.packs.clear(); store.picks.clear(); },
+    /** 0139's wipe: the picked pages' texts, every quote and every pack go; the shown quotes, picks and readings stay. */
+    sweep: () => { for (const pageId of new Set([...store.picks.values()].flat())) store.texts.delete(pageId); store.extracts.clear(); store.packs.clear(); } };
+}

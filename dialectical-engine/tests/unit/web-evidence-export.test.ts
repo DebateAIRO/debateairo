@@ -110,6 +110,18 @@ describe("web sources, investigations and the reserve in the data export", () =>
     expect(JSON.stringify(h.openRunContent.mock.calls)).not.toContain("ct-pack");
   });
 
+  it("gives a complete example's quote as it gives every quote: the runner's own mark is left out (the end game, stage 2, Task 28)", async () => {
+    const quoteOf = async (value: unknown): Promise<unknown> => {
+      const h = harness();
+      h.openRunContent.mockImplementation(async (_run, items) => items.map(item => item.carrier === "identity.web_extract" ? value : { opened: item.carrier }));
+      return (await h.collect()).debates.web_sources[0]!.quotes[0]!.quote;
+    };
+    expect(await quoteOf({ quote: "Butter 180 g", example: true })).toEqual({ quote: "Butter 180 g" });
+    const today = { quote: "Butter 180 g", note: "A note.", language: "en" };
+    expect(await quoteOf(today)).toEqual(today);
+    expect(await quoteOf(null)).toBeNull();
+  });
+
   it("puts each debate's web sources in debates.json under archive names, with UTC times and no internal value", async () => {
     const snapshot = await harness().collect();
     const archive = readZip(buildArchive(snapshot, loadArchiveCatalog("en")).zip);

@@ -417,6 +417,12 @@ async function collectWebSources(raw: RawExportRows, ownerView: OwnerViewPort, d
       const { content: _sealed, ...rest } = project(source, columns);
       return { ...rest, [name]: value(index) };
     };
+    /** A quote as every export gives it: the runner's own mark of a complete example is no word of the person's debate, and is left out. */
+    const unmarked = (quote: unknown): unknown => {
+      if (typeof quote !== "object" || quote === null || !("example" in quote)) return quote;
+      const { example: _mark, ...rest } = quote;
+      return rest;
+    };
     const pathOf = new Map(searches.map((source) => [string(source.search_id), source.path_ref]));
     const topRank = new Map(picks.map((pick) => [string(pick.page_id), pick.rank]));
     entries.push({
@@ -428,7 +434,10 @@ async function collectWebSources(raw: RawExportRows, ownerView: OwnerViewPort, d
           read_depth, text_state, found_at, about };
       }),
       readings: readings.map((source, index) => strip(source, keep.readings, "line", readingSlots[index]!) as WebSourceEntry["readings"][number]),
-      quotes: extracts.map((source, index) => strip(source, keep.extracts, "quote", extractSlots[index]!) as WebSourceEntry["quotes"][number]),
+      quotes: extracts.map((source, index) => {
+        const entry = strip(source, keep.extracts, "quote", extractSlots[index]!);
+        return { ...entry, quote: unmarked(entry.quote) } as WebSourceEntry["quotes"][number];
+      }),
       added_to_researched: researched,
     });
   }

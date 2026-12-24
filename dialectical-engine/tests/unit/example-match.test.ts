@@ -271,6 +271,16 @@ describe("the limits", () => {
   });
 });
 
+it("place says where the words stand, and tells a hidden sign from words that are not there; find gives the words, and no reason but the two", () => {
+  const text = `Butter 180 g.\nButter \u202E180 g. ${"a ".repeat(20_500)}b`;
+  const page = examplePage(text);
+  expect(page.place("Butter 180 g")).toEqual({ kind: "FOUND", start: 0, end: 12 });
+  expect(page.place("Butter \u202E180 g")).toEqual({ kind: "NOT_READ", why: "HIDDEN_SIGN" });
+  expect(page.find("Butter \u202E180 g")).toEqual(NOT_ON_PAGE);
+  expect(page.place("Butter 190 g")).toEqual(NOT_ON_PAGE);
+  expect(page.place(`${"a ".repeat(20_000)}b`)).toEqual(TOO_LONG);
+});
+
 it("a page read once answers for many examples as findExample does", () => {
   const page = examplePage(`Intro.\n${TABLE}\nMore.`);
   for (const example of ["Strong flour 500 g Butter 180 g", "Butter 190 g", "Intro."]) {

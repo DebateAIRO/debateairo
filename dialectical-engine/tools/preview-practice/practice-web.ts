@@ -6,7 +6,7 @@
  * each (the reader spread: the highest grade less the lowest), the extracts kept (0132) and dropped (proposed by a reader
  * and not kept: its page was not a top page, the word-for-word check refused it, or it repeated one already kept), how
  * many went into the path's
- * pack, how many points are "Sure" on this path's extracts, and its money and time. Below it: the planner's own calls,
+ * pack (a pack may hold only a page with a complete example: such a path has no top page), how many points are "Sure" on this path's extracts, and its money and time. Below it: the planner's own calls,
  * the points that are at most "Sure, for the case named", and the web calls no path could be named for.
  *
  * Counts, grades, codes, money and time only: never a search word, a page, a title, a line or a quote (report.md and
@@ -235,14 +235,14 @@ export function practiceReplyObject(content: string): Record<string, unknown> | 
   return attempt(content) ?? (first >= 0 && last > first ? attempt(content.slice(first, last + 1)) : null);
 }
 
-/** How many extracts a reader's reply proposed (`pages[].extracts[]`), 0 for anything else. */
+/** How many extracts a reader's reply proposed (`pages[].extracts[]`, and the complete examples beside them in `pages[].examples[]`), 0 for anything else. */
 export function practiceProposedExtracts(content: string | null): number {
   const reply = content === null ? null : practiceReplyObject(content);
   const pages = reply?.pages;
   if (!Array.isArray(pages)) return 0;
   return pages.reduce<number>((sum, page) => {
-    const extracts = typeof page === "object" && page !== null ? (page as { extracts?: unknown }).extracts : undefined;
-    return sum + (Array.isArray(extracts) ? extracts.length : 0);
+    const { extracts, examples } = (typeof page === "object" && page !== null ? page : {}) as { extracts?: unknown; examples?: unknown };
+    return sum + (Array.isArray(extracts) ? extracts.length : 0) + (Array.isArray(examples) ? examples.length : 0);
   }, 0);
 }
 

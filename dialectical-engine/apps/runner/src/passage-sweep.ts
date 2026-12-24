@@ -39,9 +39,11 @@ export async function backfillShownQuotes(pool: Pool, runId: string): Promise<nu
   try {
     for (const extract of missing) {
       const opened = decryptLeasedContentForRun<unknown>(leased, WEB_EVIDENCE_CARRIERS.extract, extract.extract_id, extract.content, null);
-      const quote = typeof opened === "object" && opened !== null ? (opened as { readonly quote?: unknown }).quote : null;
+      const { quote, example } = (typeof opened === "object" && opened !== null ? opened : {}) as { readonly quote?: unknown; readonly example?: unknown };
       if (typeof quote !== "string") continue;
-      const sealed = encryptAttestedLeasedContentForRun(leased, WEB_SHOWN_QUOTE_CARRIER, extract.extract_id, { quote: cutQuoteAtWordEdge(quote) });
+      // The mark of a complete example goes with it, as the web step writes it (stage 2, Task 28): the page reads it from the shown quote.
+      const sealed = encryptAttestedLeasedContentForRun(leased, WEB_SHOWN_QUOTE_CARRIER, extract.extract_id,
+        { quote: cutQuoteAtWordEdge(quote), ...(example === true ? { example: true } : {}) });
       if (sealed !== null && await retention.recordShownQuote(runId, extract.extract_id, sealed) === "RECORDED") written += 1;
     }
     await leased.assertLive();

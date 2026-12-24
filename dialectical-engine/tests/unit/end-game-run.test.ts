@@ -409,6 +409,31 @@ describe("endGameMaterialOf", () => {
     expect(JSON.parse(fieldOf(built, "pages"))[0].pages[0].extracts).toEqual([recipe, "80 g", "Dough needs rest."]);
   });
 
+  it("an ordinary quote with exactly the example's own text is given once (review of 28a, minor 5)", async () => {
+    const recipe = example("Long", 20_000);
+    const held = pack("b1", [[page("p1"), [recipe, recipe, "Dough needs rest."]]]);
+    for (const marked of [0, 1]) {
+      const built = (await materialOf({ packs: debateWebPacks([{ ...held, extracts: held.extracts.map((extract, at) => at === marked ? { ...extract, example: true as const } : extract) }]) }))!;
+      expect(JSON.parse(fieldOf(built, "pages"))[0].pages[0].extracts, String(marked)).toEqual([recipe, "Dough needs rest."]);
+    }
+  });
+
+  it("a path without a top page gives the writer its example whole; one with only a lost example is no entry and takes no room from the others", async () => {
+    const forExample = (pathRef: string, quotes: readonly string[]): WebPack => {
+      const held = pack(pathRef, [[page("x1", { forExample: true, ...(quotes.length === 0 ? { exampleLost: true } : {}) }), quotes]]);
+      return { ...held, extracts: held.extracts.map((extract) => ({ ...extract, example: true as const })) };
+    };
+    const facts = pack("b1", [[page("p1"), Array.from({ length: 60 }, (_unused, at) => padded(`Fact ${String(at)}.`, 190))]]);
+    const pagesWith = async (over: readonly WebPack[]) => JSON.parse(fieldOf((await materialOf({ packs: debateWebPacks([facts, ...over]) }))!, "pages")) as { path: string; pages: { extracts?: string[] }[] }[];
+    expect(await pagesWith([forExample("b2", [])])).toEqual(await pagesWith([]));
+    const recipe = example("Long", 20_000);
+    const both = await pagesWith([forExample("b2", [recipe])]);
+    expect(both[1]!.pages.map((entry) => entry.extracts)).toEqual([[recipe]]);
+    expect(both[0]).toEqual((await pagesWith([]))[0]);
+    // With only lost examples in the whole debate there is no pages field.
+    expect((await materialOf({ packs: debateWebPacks([forExample("b1", [])]) }))!.material.shared.map((entry) => entry.name)).not.toContain("pages");
+  });
+
   it("asks the address of each page that holds an example, and only of those, and names it", async () => {
     const asked: string[] = [];
     const built = (await materialOf({ pageLinkOf: async (pageId) => { asked.push(pageId); return `https://bakery.example/${pageId}`; },

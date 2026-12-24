@@ -112,6 +112,23 @@ describe("a page that holds a complete example", () => {
     expect(examplesIn(pack).map((extract) => extract.quote)).toEqual(["1'500 g flour, 8 g salt.", "500 g flour, 8 g salt."]);
   });
 
+  it("copies that only overlap, one with the heading and one with the closing words, are one example and take one of the three places", async () => {
+    const text = `Dough of the house\n${RECIPE}\nRest it 12 hours.\nElse: ${recipeNo(1)}\nOr: ${recipeNo(2)}`;
+    const run = await stored(top({ p1: { text, examples: { 1: [`Dough of the house\n${COPY}`, recipeNo(1)], 2: [`${COPY}\nRest it 12 hours.`], 3: [recipeNo(2)] } } }));
+    const value = run.value as { extracts: { quote: string; found_by: number[] }[] };
+    expect(value.extracts.map((extract) => [extract.quote, extract.found_by])).toEqual([[`Dough of the house\n${RECIPE}\nRest it 12 hours.`, [1, 2]],
+      [recipeNo(1), [1]], [recipeNo(2), [3]]]);
+    expect(lostIn(run.pack!)).toEqual([]);
+  });
+
+  it("two that overlap and are too long together: the longer is kept, whole, and the page says that it lost one", async () => {
+    const [start, end] = [`Dough: ${"fold and rest\n".repeat(2_000)}`, `${"shape and wait\n".repeat(1_900)}Bake it.`];
+    const middle = "Now weigh 500 g of flour.\n";
+    const pack = await packAfter(top({ p1: { text: `${start}${middle}${end}`, examples: { 1: [`${start}${middle}`.trim()], 2: [`${middle}${end}`] } } }));
+    expect(examplesIn(pack).map((extract) => extract.quote)).toEqual([`${middle}${end}`]);
+    expect(lostIn(pack)).toEqual(["p1"]);
+  });
+
   it("an ordinary extract that lies inside the example stays in the stored pack: what is shown decides whether it is needed (web-packs-legs)", async () => {
     const quotes: readonly Quote[] = [{ pageId: "p7", quote: "Butter | 180 g", foundBy: [1] }, { pageId: "p1", quote: "Butter | 180 g", foundBy: [1] },
       { pageId: "p7", quote: "80 g", foundBy: [1] }, { pageId: "p7", quote: "Before.", foundBy: [1] }];
@@ -164,6 +181,37 @@ describe("the limits: nothing is cut, and nothing goes in silence", () => {
     expect(run.pack!.extracts).toEqual([]);
     expect(lostIn(run.pack!)).toEqual([]);
     expect(run.logged).toEqual([{ event: "EXAMPLE_NOT_ON_PAGE", detail: { runId: RUN_ID, path: 0, pageId: "p7", readers: [1] } }]);
+  });
+
+  it("one whose words hold a sign that hides or turns text is logged by its own code, never as missing from its page, and shown nowhere", async () => {
+    for (const sign of ["\u202E", "\u{E0041}"]) {
+      const text = `Butter 180 g, ${sign}salt 8 g.`;
+      const run = await stored([...top(), { id: "p7", text, examples: { 1: [text], 2: [text] } }]);
+      expect([run.pack!.extracts, lostIn(run.pack!)]).toEqual([[], []]);
+      expect(run.logged).toEqual([{ event: "EXAMPLE_HOLDS_HIDDEN_SIGN", detail: { runId: RUN_ID, path: 0, pageId: "p7", readers: [1, 2] } }]);
+    }
+  });
+
+  it("a page that joined and holds nothing but the mark goes without its note, which nobody would read", async () => {
+    const pack = (await stored(four)).value as { pages: { page_id: string; note: string | null }[] };
+    expect(pack.pages.map((page) => [page.page_id, page.note])).toEqual([...[...TOP, "p7", "p8"].map((id) => [id, `Note on ${id}.`]), ["p6", null]]);
+  });
+
+  it("a pack past its room says how many pages it holds, those of the examples too", async () => {
+    const seal = (carrier: string, primaryKey: string, value: unknown): WebSealed => {
+      const sealed = CIPHER.seal(carrier, primaryKey, value);
+      return carrier === "identity.web_pack" ? { ...sealed, envelope: { ...sealed.envelope, pad: "x".repeat(WEB_STORED_ROW_ROOM.pack) } as never } : sealed;
+    };
+    const run = await stored(four, { seal });
+    expect([run.pack, run.outcome.packId]).toEqual([null, null]);
+    expect(run.logged.find((line) => line.event === "WEB_PACK_OVER_ROOM")!.detail).toEqual({ runId: RUN_ID, path: 0, pages: 8 });
+  });
+
+  it("without a top page the pack holds the examples' pages alone, and no pick is recorded", async () => {
+    const run = await stored([onP7], { keptTop: [] });
+    expect(run.pack!.pages.map((page) => [page.pageId, page.rank])).toEqual([["p7", 1]]);
+    expect(run.pack!.extracts).toEqual([{ label: "S1-1", pageId: "p7", quote: IN_THE_PAGES_WORDS, example: true }]);
+    expect([run.picks, run.store.writes]).toEqual([undefined, ["extract", "pack"]]);
   });
 
   it("examples are stored first, so the 64 extracts of a pack never leave one out", async () => {

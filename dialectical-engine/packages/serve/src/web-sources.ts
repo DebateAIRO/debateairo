@@ -36,8 +36,8 @@ import { exhaustive } from "@debateai/kernel";
 export type WebStoredPageAbout = Readonly<{ url: string; site: string; title: string | null; date: string | null }>;
 /** identity.web_reading's sealed value for reader 1: its one line about the page, in the site's language then (Q8). */
 export type WebStoredReadingLine = Readonly<{ line: string; language: string; leads?: readonly string[] }>;
-/** identity.web_extract's sealed value: the checked extract, word for word as the page writes it. */
-export type WebStoredExtractQuote = Readonly<{ quote: string }>;
+/** identity.web_extract's sealed value: the checked extract, word for word as the page writes it; marked when it is a complete example (stage 2, Task 28). */
+export type WebStoredExtractQuote = Readonly<{ quote: string; example?: true }>;
 /** identity.web_plan_path's sealed value (0134, NO_SEARCH_PLANNED only): the planner's reason, model text. */
 export type WebStoredPlanReason = Readonly<{ reason: string }>;
 
@@ -160,6 +160,8 @@ export function serveWebEvidence(input: Readonly<{
 
   const pathOfSearch = new Map(searches.map((search) => [search.searchId, search.pathRef]));
   const topPages = new Set((evidence?.picks ?? []).map((pick) => pick.pageId));
+  // A page read for its complete example stands in its path's pack beside the top pages, so it is not one of the other pages.
+  const forExample = new Set((evidence?.extracts ?? []).filter((extract) => isRecord(extract.quote) && extract.quote.example === true).map((extract) => extract.pageId));
   const weighed = new Set((evidence?.researched ?? []).filter((chosen) => chosen.outcome !== null).map((chosen) => chosen.pageId));
   const readersOf = new Map<string, Set<number>>();
   const lineOf = new Map<string, WebExplanation>();
@@ -221,7 +223,7 @@ export function serveWebEvidence(input: Readonly<{
     const links = new Set<string>();
     for (const page of evidence?.pages ?? []) {
       const fields = pageFields.get(page.pageId);
-      if (pathOfSearch.get(page.searchId) !== pathRef || topPages.has(page.pageId) || fields === undefined
+      if (pathOfSearch.get(page.searchId) !== pathRef || topPages.has(page.pageId) || forExample.has(page.pageId) || fields === undefined
         || links.has(fields.link) || pages.length >= WEB_CONTRACT_LIMITS.otherPagesPerPathMax) continue;
       const { published_on: _date, ...shown } = fields;
       const chosen = researched(pathRef, page.pageId);

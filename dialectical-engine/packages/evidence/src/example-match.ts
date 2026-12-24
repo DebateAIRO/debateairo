@@ -30,8 +30,8 @@ export const EXAMPLE_LIMITS = Object.freeze({
 
 export type ExampleFound = Readonly<{ kind: "FOUND"; text: string }> | Readonly<{ kind: "NOT_READ"; why: "NOT_ON_PAGE" | "TOO_LONG" }>;
 
-const NOT_ON_PAGE: ExampleFound = Object.freeze({ kind: "NOT_READ", why: "NOT_ON_PAGE" });
-const TOO_LONG: ExampleFound = Object.freeze({ kind: "NOT_READ", why: "TOO_LONG" });
+const NOT_ON_PAGE = Object.freeze({ kind: "NOT_READ", why: "NOT_ON_PAGE" } as const);
+const TOO_LONG = Object.freeze({ kind: "NOT_READ", why: "TOO_LONG" } as const);
 
 /* ----------------------------------------------------------------- the characters */
 
@@ -239,14 +239,15 @@ function partsARange(text: string, place: number): boolean {
   return RANGE_BEFORE.test(before) && NUMBER_JUST_AFTER.test(after) || NUMBER_JUST_BEFORE.test(before) && RANGE_AFTER.test(after);
 }
 
-/** The page's words at a place, if they may be used. */
-function used(text: string): ExampleFound {
-  if (UNSAFE.test(text)) return NOT_ON_PAGE;
-  return Buffer.byteLength(text, "utf8") > EXAMPLE_LIMITS.maxBytes ? TOO_LONG : Object.freeze({ kind: "FOUND", text });
-}
+/** Where an example stands on its page (`start` up to `end`), or why its words are not used: HIDDEN_SIGN when they hold a sign that hides or turns text. */
+export type ExamplePlace = Readonly<{ kind: "FOUND"; start: number; end: number }>
+  | Readonly<{ kind: "NOT_READ"; why: "NOT_ON_PAGE" | "TOO_LONG" | "HIDDEN_SIGN" }>;
 
-/** A page read once for many examples. */
-export type ExamplePage = Readonly<{ find: (example: string) => ExampleFound }>;
+/**
+ * A page read once for many examples: `find` gives the page's own words, `place` where they stand, so two copies of one passage can be told
+ * to overlap. To `find`, words that hold a hidden sign are as good as not on the page.
+ */
+export type ExamplePage = Readonly<{ find: (example: string) => ExampleFound; place: (example: string) => ExamplePlace }>;
 
 export function examplePage(pageText: string): ExamplePage {
   let read: readonly Token[] | null = null;
@@ -264,19 +265,31 @@ export function examplePage(pageText: string): ExamplePage {
     return !((page[first]?.start ?? -1) >= start && maybeOneAmount(pageText, page[first - 1], page[first])
       || (page[next - 1]?.end ?? Infinity) <= end && maybeOneAmount(pageText, page[next - 1], page[next]));
   };
+  /** The page's words at a place, if they may be used. */
+  const used = (start: number, end: number): ExamplePlace => {
+    const text = pageText.slice(start, end);
+    if (UNSAFE.test(text)) return Object.freeze({ kind: "NOT_READ", why: "HIDDEN_SIGN" });
+    return Buffer.byteLength(text, "utf8") > EXAMPLE_LIMITS.maxBytes ? TOO_LONG : Object.freeze({ kind: "FOUND", start, end });
+  };
+  const place = (example: string): ExamplePlace => {
+    const sought = tokensOf(example);
+    if (sought.length === 0) return NOT_ON_PAGE;
+    const exact = findVerbatim(pageText, example);
+    if (exact !== null && whole(exact.start, exact.end)) return used(exact.start, exact.end);
+    const page = pageTokens();
+    const first = runOf(page, sought, (from) => {
+      const last = from + sought.length - 1;
+      return !maybeOneAmount(pageText, page[from - 1], page[from]) && !maybeOneAmount(pageText, page[last], page[last + 1])
+        && !partsARange(pageText, page[from]!.start) && !partsARange(pageText, page[last]!.end);
+    });
+    return first < 0 ? NOT_ON_PAGE : used(page[first]!.start, page[first + sought.length - 1]!.end);
+  };
   return Object.freeze({
+    place,
     find(example: string): ExampleFound {
-      const sought = tokensOf(example);
-      if (sought.length === 0) return NOT_ON_PAGE;
-      const exact = findVerbatim(pageText, example);
-      if (exact !== null && whole(exact.start, exact.end)) return used(exact.text);
-      const page = pageTokens();
-      const first = runOf(page, sought, (from) => {
-        const last = from + sought.length - 1;
-        return !maybeOneAmount(pageText, page[from - 1], page[from]) && !maybeOneAmount(pageText, page[last], page[last + 1])
-          && !partsARange(pageText, page[from]!.start) && !partsARange(pageText, page[last]!.end);
-      });
-      return first < 0 ? NOT_ON_PAGE : used(pageText.slice(page[first]!.start, page[first + sought.length - 1]!.end));
+      const found = place(example);
+      if (found.kind === "FOUND") return Object.freeze({ kind: "FOUND", text: pageText.slice(found.start, found.end) });
+      return found.why === "TOO_LONG" ? TOO_LONG : NOT_ON_PAGE;
     }
   });
 }
