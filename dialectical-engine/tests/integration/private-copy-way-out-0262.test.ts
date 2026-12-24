@@ -548,6 +548,26 @@ describe("0262: a dig's round ends with an outcome its owner reads, and may be r
     expect((await asOwner(bo, () => api().readOwnPage(bo.ownerRef, debate.ref)))?.ends[0]).toMatchObject({ round: 2, outcome: "UNWRITTEN", reopenable: false });
   }, 300_000);
 
+  it("the main site guide's look before the runner's restart tells the paused debates from the running ones, and only reads", async () => {
+    const guide = await readFile(new URL("../../deploy/preview-auth-dev/v1/MAIN-SITE.md", import.meta.url), "utf8");
+    const looks = [...guide.matchAll(/`psqlq "(SELECT [^"`]*run_work_is_parked[^"`]*)"`/gu)].map((match) => match[1]!);
+    expect(looks).toHaveLength(1);
+    const ana = await account();
+    const [running, paused, done] = [await digRun(ana), await digRun(ana), await digRun(ana)];
+    await work(running, "READY");
+    await work(paused, "READY");
+    await work(done, "DONE");
+    await seeded([["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros) VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '1 day',1,1,1)",
+      [paused, ana.ownerRef]]]);
+    const reader = await database.pool.connect();
+    try {
+      await reader.query("BEGIN READ ONLY");
+      const rows = (await reader.query<string[]>({ text: looks[0]!, rowMode: "array" })).rows.filter(([run]) => [running, paused, done].includes(run!));
+      expect(new Map(rows as Array<[string, string]>)).toEqual(new Map([[running, "running or queued"], [paused, "paused"]]));
+    } finally { await reader.query("ROLLBACK"); reader.release(); }
+    await seeded([["UPDATE core.work_item SET state='DONE' WHERE run_id = ANY($1::uuid[])", [[running, paused]]]]);
+  }, 300_000);
+
   it("the release guide's look before a way back counts an unfinished private dig on a debate with a result, and only reads", async () => {
     const guide = await readFile(new URL("../../deploy/preview-release/v1/README.md", import.meta.url), "utf8");
     const lines = [...guide.matchAll(/`\. \/root\/preview-archive\/rNN-names\.sh; psqlq "(SELECT [^"`]+)"`/gu)].map((match) => match[1]!);
