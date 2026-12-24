@@ -160,7 +160,50 @@ describe("B5: the phone's stack in a short window", () => {
     });
   });
 
+  it.each([".mp-sBar > .btn.grow", ".btn.m4DigFailedRetry"])("%s grows with its words and is never under a finger's height", (button) => {
+    const job = body(button);
+    expect(job).toContain("white-space:normal");
+    expect(job).toContain("height:auto");
+    expect(job).toContain("min-height:44px");
+    expect(job).toMatch(/padding-block:\d+px/u);
+  });
+
   it("adds no --v4-undo-* custom property", () => {
     expect(map).not.toMatch(/--v4-undo-[\w-]+:/u);
+  });
+
+  it("what became of several digs of one press shows whole over the bar at 375 x 812, inside the window's promises, and past that scrolls in the note", () => {
+    const stackNote = ".mp-sStackPhone:has(.toast.mp-sPress)";
+    const note = ".mp-sStackPhone .toast.mp-sPress";
+    const at = (selector: string, height: number, whereBar: number): number => evaluate(dvhLine(body(selector)), height, whereBar);
+    // As its sentence for two held digs measures in a browser at 375 px wide.
+    expect(at(note, 812, 77)).toBeGreaterThanOrEqual(452);
+    for (const [height, whereBar] of [[812, 77], [667, 77], [568, 77]] as const) {
+      expect(height - whereBar - at(stackNote, height, whereBar)).toBeGreaterThanOrEqual(64);
+      expect(at(stackNote, height, whereBar)).toBeLessThanOrEqual(height * 0.75);
+      // The bar (67 px) and the 10 px above the note stay out of the note's own height, so Close and Start are both in view.
+      expect(at(stackNote, height, whereBar) - at(note, height, whereBar)).toBe(77);
+    }
+    expect(at(note, 256, 77)).toBe(120);
+    // The line before it, for a browser without dvh, says the same in vh.
+    for (const selector of [stackNote, note]) {
+      const [older, newer] = body(selector).split(";max-height:");
+      expect(older!.replace("max-height:", "").replaceAll("vh", "dvh")).toBe(newer);
+    }
+    // The Undo seconds, and the send after them, have the same room: "Starts in a few seconds" and the share are read whole.
+    const waiting = ".mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending))";
+    const waitingTop = `${waiting}:not(:has(.m4RepStrip-bottom)) > .mp-sStackTop`;
+    expect(body(waiting)).toBe(body(stackNote));
+    expect(map.indexOf(`${waiting}{`)).toBeGreaterThan(map.indexOf(".mp-sStackPhone{"));
+    expect(map.indexOf(`${waiting}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
+    // Beside the box "Keep this dig private" the notes' usual budget would cut it again.
+    expect(body(waitingTop)).toBe("max-height:none");
+    expect(map.indexOf(`${waitingTop}{`)).toBeGreaterThan(map.indexOf(".mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{"));
+    // The states are the ones the note draws.
+    const noteSource = readFileSync(resolve(import.meta.dirname, "../../apps/ui/components/v4/V4MapUndoNote.tsx"), "utf8");
+    expect(noteSource).toContain("`m4Undo-${state}`");
+    // The report's strip still shows whole, and the note's rule outranks the one it has outside the stack.
+    expect(map.indexOf(`${stackNote}{`)).toBeLessThan(map.indexOf(".mp-sStackPhone:has(.m4RepStrip-bottom){"));
+    expect(map.indexOf(`${note}{`)).toBeGreaterThan(map.indexOf("\n.toast.mp-sPress{"));
   });
 });
