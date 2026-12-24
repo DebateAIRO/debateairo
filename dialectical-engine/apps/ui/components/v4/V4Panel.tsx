@@ -985,7 +985,7 @@ function RootBody(props: Readonly<{ panel: PanelProps }>) {
   // map-f14 / dig-f4: the tray shows only from two picks, so a pick made here is dug by this panel's own pinned button
   // ("Dig into this", question 1 B), offered only when the panel lists every pick (Task 62: its "+ N more" picks too).
   const cards = cardsOfPlace(panel.choice, null);
-  const picksTarget = panel.choice?.canDig === true ? mainQuestionTarget(open, more, panel.choice.draft, map.paths) : null;
+  const picksTarget = panel.choice?.canDig === true ? mainQuestionTarget(open, more, panel.choice.draft, map.paths, (key) => cards !== null && cards.takenAs(key) !== null) : null;
   const digId = useId();
   // DATA-2: with no short answer yet, the whole composed answer is shown, so there is always an answer to read.
   const fallback = (map.fallbackText ?? "").split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter((paragraph) => paragraph.length > 0);

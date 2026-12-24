@@ -215,14 +215,15 @@ export function digSuggestionsWithMore(answer: Answer, suggestions: readonly V4D
 /**
  * V4 start step, Task 62: the dig the main question's own button makes of the picks, only when that panel lists every one of
  * them (its open questions, `listed`, and its MORE picks, `mainPicks`); else null (the tray digs them). As digDock.ts's
- * rootPicksTarget, with the MORE picks.
+ * rootPicksTarget, with the MORE picks. `kept`: the panel's list still shows this ticked card, though the map no longer offers it (another
+ * dig took it): the button stays, and says why it rests.
  */
 export function mainQuestionTarget(listed: readonly V4OpenQuestion[], mainPicks: readonly V4DigPick[], draft: V4DigDraft,
-  paths: readonly V4Path[]): DigTarget | null {
+  paths: readonly V4Path[], kept: (key: string) => boolean = () => false): DigTarget | null {
   if (draft.picks.length === 0) return null;
   const open = new Set(listed.map((question) => question.id));
   const more = new Set(mainPicks.flatMap((pick) => (pick.kind === "MORE" ? [pick.key] : [])));
-  const all = draft.picks.every((pick) => (pick.kind === "OPEN" && open.has(pick.question.id)) || (pick.kind === "MORE" && more.has(pick.key)));
+  const all = draft.picks.every((pick) => (pick.kind === "OPEN" && open.has(pick.question.id)) || (pick.kind === "MORE" && more.has(pick.key)) || kept(pick.key));
   return all ? draftTarget(draft, paths) : null;
 }
 

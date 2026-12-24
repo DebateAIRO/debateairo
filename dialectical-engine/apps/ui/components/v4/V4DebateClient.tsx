@@ -2811,7 +2811,7 @@ function V4Debate({
       publicNote={picksNote}
       // Task 62: the main question's own button also digs its "+ N more" picks when it lists every pick.
       withDig={!(panelDigsPicks(shownSelection, draft, rootPanelOpen(view, digs), view.paths)
-        || (shownSelection === "root" && mainQuestionTarget(rootPanelOpen(view, digs), mainQuestionPicks, draft, view.paths) !== null))}
+        || (shownSelection === "root" && mainQuestionTarget(rootPanelOpen(view, digs), mainQuestionPicks, draft, view.paths, (key) => digCards.takenAs(key) !== null) !== null))}
       onDig={() => startDig(picksTarget)}
       {...(keepPrivateBox === undefined ? {} : { keepPrivate: keepPrivateFor(picksTarget)! })}
       onClear={clearPicks}

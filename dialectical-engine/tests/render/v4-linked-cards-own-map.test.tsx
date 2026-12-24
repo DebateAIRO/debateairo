@@ -125,7 +125,7 @@ describe("cards under the main question of the person's own public debate, where
     expect(page().textContent).not.toContain(CATALOG["v4.cards.each"]);
   });
 
-  it("the server offers no linking, or the digs may be kept private: the list is as it was, with the line that says so", async () => {
+  it("the server offers no linking: the list is as it was, with the line that says so", async () => {
     stage.changes = changes({ cards_link: undefined });
     await mount();
     expect(box(M1)).toBeNull();
@@ -136,6 +136,14 @@ describe("cards under the main question of the person's own public debate, where
     await click(digButton());
     await undoRunsOut();
     expect(sent()).toEqual([alone(M1), alone(M2)]);
+  });
+
+  it("the digs may be kept private: no linking either, whatever the server offers", async () => {
+    stage.offered = true;
+    await mount();
+    expect(box(M1)).toBeNull();
+    expect(panel().querySelector("[data-pick-act]")).toBeNull();
+    expect(panel().querySelectorAll(".mp-pRows input[type=checkbox]").length).toBeGreaterThan(MORE.length);
   });
 
   it("nothing linked: a dig for each card, sent once, in the list's order, with nothing asked of an AI", async () => {
@@ -360,6 +368,7 @@ describe("cards under the main question of the person's own public debate, where
     expect(notes()).toContain(word("v4.cards.linkedDug", { card: QUESTION(M2) }));
     expect(inGroup()).toEqual([key(M1), key(M2)]);
     expect(why()).toContain(word("v4.cards.linkedDug", { card: QUESTION(M2) }));
+    expect(digButton().getAttribute("aria-disabled")).toBe("true");
     await click(act_(row(M2), "out"));
     expect(row(M2)).toBeNull();
     expect(ticked()).toEqual([key(M1)]);
@@ -395,6 +404,22 @@ describe("cards under the main question of the person's own public debate, where
     expect(flat(page())).toContain(word("v4.public.addedPath.linked", { name: "Quiet Heron", date: formatDate("en", "2026-12-24T00:00:00.000Z", { dateStyle: "long", timeZone: "UTC" }), count: 2 }));
     expect([box(M1), box(M2)]).toEqual([null, null]);
     expect(row(M1)).toBeNull();
+    expect(box(M3)).not.toBeNull();
+  });
+
+  it("an open question the link took is no card any more either, though only the path's first card names it", async () => {
+    await mount();
+    const open = panel().querySelector<HTMLElement>('[data-pick-box^="open:"]')!.getAttribute("data-pick-box")!;
+    const place = open.slice("open:".length);
+    await unmountMap();
+    stage.changes = changes({
+      added_paths: [{ position_ref: "added:more-kp01", line: "Prices fell while plants were late.", summary: "What both show together.", fate: "HELD_UP",
+        added_on: "2026-12-24", added_by: "Quiet Heron", joined_cards: [M1, place] } as OwnerPublicChanges["added_paths"][number]],
+      dug_cards: [{ place: M1, position_ref: "added:more-kp01" }, { place, position_ref: "added:more-kp01" }]
+    });
+    await mount();
+    expect(row(M1)).toBeNull();
+    expect(row(place)).toBeNull();
     expect(box(M3)).not.toBeNull();
   });
 
