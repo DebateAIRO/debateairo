@@ -18,6 +18,8 @@ import { cleanInputPageOf, cleanedCopyOf, shownChangesOf, type ShownChange, type
  * - One server works on a proposal at a time, by a hold it renews before each call. The hold also answers whether the debate is still there and
  *   still the same: once it was deleted or changed, no further call leaves with its text.
  * - Each AI answer is kept, sealed under the debate's own key, the moment it comes. A restart, or an AI that did not answer, buys none twice.
+ * - The person's quota pays for one proposing answer and one check of it in all, for one text of their debate. Whatever is asked again, and
+ *   whatever comes to nothing, the site pays.
  * - Before a version is shown to anyone, the whole cleaned copy goes through the check that every public debate goes through. When it is published
  *   it goes through it again.
  * - Nothing here tells a text or a detail: the log carries ids, codes and counts.
@@ -32,7 +34,12 @@ export const CLEANED_VERSION_DEFAULTS = Object.freeze({
   holdSeconds: 180, holdEveryMs: 60_000, callMs: 180_000,
   /** The wait before the next try after an AI did not answer, by how many tries there were; the last one stays. */
   waitSeconds: Object.freeze([60, 120, 300, 600, 1_800]),
-  /** Sends after which no version is looked for any more: an AI that answers and never usably is paid each time. */
+  /**
+   * The answers nothing could be made of, after which no version is looked for any more: as many as a press of Make public makes. They are
+   * the site's cost. An AI that does not answer is no such answer: the work waits for it.
+   */
+  uselessAnswersMost: 8,
+  /** Sends after which no version is looked for either, whatever became of them: a guard against work that never ends. */
   sendsMost: 60
 });
 
@@ -65,27 +72,32 @@ export type CleanedVersionSweepDeps = Readonly<{
   ais(mine: () => boolean): Readonly<{ ports: readonly PublicationJudgePort[]; mayAsk(): Promise<boolean> }>;
   /** Two AIs of one company are not two opinions. */
   companyOf(port: PublicationJudgePort): string;
-  /** The check every public copy goes through. */
-  contentCheck(ports: readonly PublicationJudgePort[]): PublicationContentCheck;
-  /** One paid call, on the debate, so it counts in its owner's quota. */
-  recordSpend(call: Readonly<{ runId: string; providerRef: string; modelId: string; inputTokens: number; outputTokens: number }>): Promise<number>;
+  /** The check every public copy goes through; the parts it allowed in an earlier try stand, as in Make public's own tries. */
+  contentCheck(ports: readonly PublicationJudgePort[], earlier: Readonly<{ allowedBefore: ReadonlySet<string>; allowed: (key: string) => void }>): PublicationContentCheck;
+  chargeOf(paid: PaidAnswer): number;
+  /** One paid answer, on the debate: in its owner's quota, or the site's own cost. */
+  recordSpend(call: PaidAnswer & Readonly<{ runId: string; payer: "PERSON" | "SITE"; chargeMicros: number }>): Promise<void>;
   current?: () => boolean;
   log?: (event: string, detail: Readonly<Record<string, unknown>>) => void;
   defaults?: Partial<Record<Exclude<keyof typeof CLEANED_VERSION_DEFAULTS, "waitSeconds">, number>>;
 }>;
 
-/** One AI as the proposer asks it. What each send cost is added to `cost`, whether or not its answer can be used. */
-export function cleanAiOf(port: PublicationJudgePort, company: string, callMs: number, cost: (usage: Readonly<{ inputTokens: number; outputTokens: number }>) => Promise<void>,
-  beforeSend: () => Promise<boolean>): CleanAi {
+export type PaidAnswer = Readonly<{ providerRef: string; modelId: string; inputTokens: number; outputTokens: number }>;
+/** What the site hears of each send: that it leaves (false: it does not), that an AI answered it, that the AI answered with no text to read. */
+type SendsHeard = Readonly<{ beforeSend(): Promise<boolean>; answered(paid: PaidAnswer): void; useless(): Promise<void> }>;
+
+/** One AI as the proposer asks it. */
+function cleanAiOf(port: PublicationJudgePort, company: string, callMs: number, heard: SendsHeard): CleanAi {
   return Object.freeze({
     company,
     async send(packet): Promise<CleanSend> {
-      if (!await beforeSend()) return { ok: false, why: "STOP" };
+      if (!await heard.beforeSend()) return { ok: false, why: "STOP" };
       try {
         const reply = await port.complete({ packet, signal: AbortSignal.timeout(callMs) });
-        await cost({ inputTokens: reply.usage?.input_tokens ?? 0, outputTokens: reply.usage?.output_tokens ?? 0 });
+        heard.answered({ providerRef: port.providerRef, modelId: port.modelId, inputTokens: reply.usage?.input_tokens ?? 0, outputTokens: reply.usage?.output_tokens ?? 0 });
         return { ok: true, text: reply.text };
       } catch (error) {
+        if (error instanceof PublicationJudgeFailure && error.answered) await heard.useless();
         // `noBackup`: a vendor that would not read the text (it answered so), or the gate's money stop.
         return { ok: false, why: !(error instanceof PublicationJudgeFailure) || !error.noBackup ? "NO_ANSWER" : error.answered ? "DECLINED" : "STOP" };
       }
@@ -118,6 +130,8 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
   let looking: Promise<void> | null = null;
   let again = false;
   let settledAfter: string | null = null;
+  /** What the check already allowed of a version, while this server lives: a try that waited for an AI asks only the rest again. */
+  const allowed = new Map<string, Set<string>>();
 
   /** Null: over, one way or another. Else the seconds until the next try. */
   async function prepare(runId: string, taken: CleanedVersionTry): Promise<number | null> {
@@ -137,39 +151,81 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
       return null;
     }
     const input: CleanInput = { page: cleanInputPageOf(copy.debate), question: copy.debate.question, refused: kept.refused, possiblyIllegal: kept.possibly_illegal };
+    // No stand-in can be put into a language that is not known, so no AI is paid to find that out.
+    if (input.page.language.toLowerCase().split("-")[0] === "und") {
+      await deps.proposals.finish(id, { outcome: "CANNOT" });
+      log("CLEANED_VERSION_DONE", { runId, outcome: "CANNOT" });
+      return null;
+    }
     const answers = new Map<string, CleanAnswer>();
     for (const part of kept.part_answers) {
       answers.set(part.call_key, await deps.open(runId, CLEANED_VERSION_CARRIERS.partAnswer, cleanedPartSealIdOf(id, part.call_key), part.content) as CleanAnswer);
     }
     const { ports, mayAsk } = deps.ais(() => mine);
     let sent = kept.sends;
-    let spent = 0;
-    const asked = ports.map((port) => cleanAiOf(port, deps.companyOf(port), limits.callMs, async (usage) => {
+    let useless = kept.useless_answers;
+    let silent = 0;
+    /** Paid, and not yet known to be of use: the send after it says that it was not. */
+    let paid: PaidAnswer | null = null;
+    // What the person has paid for already, for this text: each task once, in whichever round.
+    const personPaid = new Set<CleanAnswer["task"]>(kept.made_before ? ["PROPOSE", "CHECK"] : [...answers.values()].map((answer) => answer.task));
+    const charge = async (call: PaidAnswer, payer: "PERSON" | "SITE"): Promise<void> => {
       // The answer was paid for: a charge that could not be written never loses it.
-      try { spent += await deps.recordSpend({ runId, providerRef: port.providerRef, modelId: port.modelId, ...usage }); }
+      try { await deps.recordSpend({ ...call, runId, payer, chargeMicros: deps.chargeOf(call) }); }
       catch (error) { log("CLEANED_VERSION_SPEND_UNRECORDED", { runId, code: codeOf(error) }); }
-    }, hold));
+    };
+    const noteUseless = async (chargeMicros: number): Promise<void> => {
+      useless += 1;
+      silent -= 1;
+      await deps.proposals.noteUnanswered(id, 1, 1, chargeMicros);
+    };
+    const settlePaid = async (): Promise<void> => {
+      const call = paid;
+      paid = null;
+      if (call === null) return;
+      await noteUseless(deps.chargeOf(call));
+      await charge(call, "SITE");
+    };
+    const givenUp = async (): Promise<null> => {
+      log("CLEANED_VERSION_GIVEN_UP", { runId, sends: sent, useless });
+      await deps.proposals.finish(id, { outcome: "CANNOT" });
+      return null;
+    };
+    const asked = ports.map((port) => cleanAiOf(port, deps.companyOf(port), limits.callMs, {
+      beforeSend: async () => {
+        await settlePaid();
+        if (useless >= limits.uselessAnswersMost || !await hold()) return false;
+        sent += 1;
+        silent += 1;
+        return true;
+      },
+      answered: (call) => { paid = call; }, useless: () => noteUseless(0)
+    }));
     for (;;) {
       const step = nextCleanStep(input, answers);
-      if (step.kind === "DONE") return await ready(runId, taken, kept, copy, input, step.version, ports, hold);
+      if (step.kind === "DONE") return await ready(runId, taken, kept, copy, input, step.version, ports, hold, useless);
       for (const call of step.calls) {
-        if (sent >= limits.sendsMost) {
-          log("CLEANED_VERSION_GIVEN_UP", { runId, sends: sent });
-          await deps.proposals.finish(id, { outcome: "CANNOT" });
-          return null;
-        }
+        if (sent >= limits.sendsMost || useless >= limits.uselessAnswersMost) return await givenUp();
         if (!await hold()) return null;
         if (ports.length === 0 || !await mayAsk()) return waitAfter(taken.tries);
-        spent = 0;
+        silent = 0;
         const reply = await askCleanCall(call, asked, cleanProposersOf(answers));
-        sent += reply.sends;
         if (reply.kind === "UNANSWERED") {
-          if (reply.sends > 0) await deps.proposals.noteUnanswered(id, reply.sends, spent);
+          await settlePaid();
+          if (silent > 0) await deps.proposals.noteUnanswered(id, silent, 0, 0);
           log("CLEANED_VERSION_UNANSWERED", { runId, call: call.key, codes: reply.codes });
-          return mine ? waitAfter(taken.tries) : null;
+          if (!mine) return null;
+          return useless >= limits.uselessAnswersMost ? await givenUp() : waitAfter(taken.tries);
         }
+        const answer = paid as PaidAnswer | null;
+        paid = null;
         const content = await deps.seal(runId, CLEANED_VERSION_CARRIERS.partAnswer, cleanedPartSealIdOf(id, call.key), reply.answer);
-        if (content === null || await deps.proposals.recordPartAnswer({ proposalId: id, callKey: call.key, sends: reply.sends, spentMicros: spent, content }) === "NOT_OPEN") return null;
+        const stored = content === null ? "NOT_OPEN" : await deps.proposals.recordPartAnswer({ proposalId: id, callKey: call.key, sends: silent,
+          spentMicros: answer === null ? 0 : deps.chargeOf(answer), content });
+        // Kept first and charged after: a server that stops in between never makes the person pay for the same step again.
+        if (answer !== null) await charge(answer, stored === "RECORDED" && !personPaid.has(call.task) ? "PERSON" : "SITE");
+        personPaid.add(call.task);
+        if (stored === "NOT_OPEN") return null;
         answers.set(call.key, reply.answer);
       }
     }
@@ -177,9 +233,10 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
 
   /** The version is made. Only one whose whole copy the check allows is offered; one it refuses is made again, with what it named. */
   async function ready(runId: string, taken: CleanedVersionTry, kept: CleanedVersionCurrent, copy: CleanableCopy, input: CleanInput, version: CleanedVersion,
-    ports: readonly PublicationJudgePort[], hold: () => Promise<boolean>): Promise<number | null> {
+    ports: readonly PublicationJudgePort[], hold: () => Promise<boolean>, useless: number): Promise<number | null> {
     const id = taken.proposal_id;
     const over = async (outcome: "NOTHING_TO_CHANGE" | "CANNOT" | "FOR_THE_TEAM"): Promise<null> => {
+      allowed.delete(id);
       await deps.proposals.finish(id, { outcome });
       log("CLEANED_VERSION_DONE", { runId, outcome });
       return null;
@@ -189,12 +246,28 @@ export function createCleanedVersionSweep(deps: CleanedVersionSweepDeps): Cleane
     const cleaned = cleanedCopyOf(copy.debate, version);
     if (cleaned === null) return await over("CANNOT");
     if (!await hold()) return null;
-    const checked = await deps.contentCheck(ports).check({ runId, snapshot: cleaned });
+    // As in Make public's own tries: a check in which an AI answered and no part more was allowed counts as an answer of no use.
+    let replied = false, allowedMore = false;
+    const heard = ports.map((port): PublicationJudgePort => ({ providerRef: port.providerRef, modelId: port.modelId, async complete(call) {
+      try {
+        const reply = await port.complete(call);
+        replied = true;
+        return reply;
+      } catch (error) {
+        if (error instanceof PublicationJudgeFailure && error.answered) replied = true;
+        throw error;
+      }
+    } }));
+    const before = allowed.get(id) ?? new Set<string>();
+    allowed.set(id, before);
+    const checked = await deps.contentCheck(heard, { allowedBefore: new Set(before), allowed: (key) => { allowedMore = true; before.add(key); } }).check({ runId, snapshot: cleaned });
     if (checked.outcome === "UNAVAILABLE") {
-      // A check that was begun was paid for: it counts with the sends, so one that never comes to an end is given up like them.
-      if (checked.not_asked !== true) await deps.proposals.noteUnanswered(id, 1, 0);
-      return kept.sends >= limits.sendsMost ? await over("CANNOT") : waitAfter(taken.tries);
+      if (checked.not_asked === true) return waitAfter(taken.tries);
+      const noUse = replied && !allowedMore ? 1 : 0;
+      await deps.proposals.noteUnanswered(id, 1, noUse, 0);
+      return useless + noUse >= limits.uselessAnswersMost || kept.sends >= limits.sendsMost ? await over("CANNOT") : waitAfter(taken.tries);
     }
+    allowed.delete(id);
     if (checked.outcome !== "ALLOW") {
       const begun = await openProposal(deps.proposals, { ...copy, runId, debateStand: kept.debate_stand, versionRefused: true,
         refused: joinedRefusals(kept.refused, checked.refused ?? []), possiblyIllegal: kept.possibly_illegal || checked.statement.ground === "TERMS_AND_POSSIBLY_ILLEGAL" });

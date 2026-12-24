@@ -3111,7 +3111,7 @@ if (publications !== undefined) {
   });
   const logEvent = (event: string, detail: Readonly<Record<string, unknown>>): void => { console.error(JSON.stringify({ event, ...detail })); };
   // Migration 0299: a debate the check refused gets a version that can go public, prepared by the site beside the request, with the check's own
-  // AIs and by the rules of the calls the server makes by itself. What it pays is on the debate, so it counts in its owner's quota.
+  // AIs and by the rules of the calls the server makes by itself. One proposing answer and one check of it count in the owner's quota; the rest is the site's.
   const cleanedVersionSweep = cleanedVersionSweepOf({
     pool, publications, gates: startGates, judge: publicationJudgeSwitch.current, backupJudges: publicationBackupJudges, contentCheck: backgroundPublicationCheck,
     withContentLease: (runId, use) => application.withContentLease(runId, use),

@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0299_cleaned_versions.sql",
-    "sha256": "d19b138b962930d189e9c19e03ee27cb71f8b64a1501c4111129836dda418ace"
+    "sha256": "6bcb8b9d1d23e8ffa8e18e8c60db309a24a3d2c009efc00377892d7a26cd185f"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

@@ -17,8 +17,8 @@ const TAKEN_OUT_TEXT: Readonly<Record<string, string>> = Object.freeze({ en: "Th
 const OMITTED = "[…]";
 const takenOutText = (language: string): string => TAKEN_OUT_TEXT[language.toLowerCase().split("-")[0] ?? ""] ?? OMITTED;
 
-/** The page as the proposer reads it. */
-export const cleanInputPageOf = (debate: PublicDebate): CleanPage => cleanPageOf(debate, CHECKED_TEXT_PATHS, debate.language ?? "en");
+/** The page as the proposer reads it. A copy that says no language is one whose language is not known. */
+export const cleanInputPageOf = (debate: PublicDebate): CleanPage => cleanPageOf(debate, CHECKED_TEXT_PATHS, debate.language ?? "und");
 
 type Json = Record<string, unknown> | unknown[];
 const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null;

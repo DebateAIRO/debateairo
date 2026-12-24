@@ -25,7 +25,7 @@ const FUNCTIONS: readonly string[] = [
   "cleaned_version.end_try(uuid,uuid,integer)",
   "cleaned_version.begin(uuid,uuid,text,integer,text,text,jsonb,boolean,text,boolean)",
   "cleaned_version.record_part_answer(uuid,text,integer,bigint,jsonb,bytea)",
-  "cleaned_version.note_unanswered(uuid,integer,bigint)",
+  "cleaned_version.note_unanswered(uuid,integer,integer,bigint)",
   "cleaned_version.finish(uuid,text,jsonb,bytea)",
   "cleaned_version.read_current(uuid)",
   "cleaned_version.record_words_result(uuid,uuid,jsonb,integer,integer,bigint)",

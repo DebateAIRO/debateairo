@@ -36,7 +36,8 @@ export type CleanedVersionSweepWiring = Readonly<{
   /** The rules for the calls the server makes by itself; null where the site has no gates. */
   gates: StartGates | null;
   judge: () => PublicationJudgePort | null; backupJudges: readonly PublicationJudgePort[];
-  contentCheck(over: Readonly<{ judge: () => PublicationJudgePort | null; backups: readonly PublicationJudgePort[] }>): PublicationContentCheck;
+  contentCheck(over: Readonly<{ judge: () => PublicationJudgePort | null; backups: readonly PublicationJudgePort[]; allowedBefore: ReadonlySet<string>;
+    allowed: (key: string) => void }>): PublicationContentCheck;
   withContentLease<T>(runId: string, use: () => Promise<T>): Promise<T>;
   readAnswer(runId: string, ownerRef: string): Promise<Answer | null>;
   current?: () => boolean;
@@ -61,14 +62,15 @@ export function cleanedVersionSweepOf(wiring: CleanedVersionSweepWiring): Cleane
       return { ports: calls === null ? all : calls.publication(all), mayAsk: async () => calls === null || await calls.anyOpen(all.map((port) => port.modelId)) };
     },
     companyOf: (port) => companyOf(port.modelId),
-    contentCheck: (ports) => wiring.contentCheck({ judge: () => ports[0] ?? null, backups: ports.slice(1) }),
-    recordSpend: async ({ runId, providerRef, modelId, inputTokens, outputTokens }) => {
+    contentCheck: (ports, earlier) => wiring.contentCheck({ judge: () => ports[0] ?? null, backups: ports.slice(1), ...earlier }),
+    chargeOf: ({ modelId, inputTokens, outputTokens }) => {
       const price = previewModelRow(modelId);
-      const chargeMicros = price === undefined ? 0 : Math.ceil(inputTokens * Number(price.inputUsdPerM) + outputTokens * Number(price.outputUsdPerM));
-      await new PostgresModelSpendStore(pool).recordSpend({ spendId: randomUUID(), spendSource: "CONTRIBUTION_CHECK", runId, providerRef,
-        chargedOn: (wiring.now?.() ?? new Date()).toISOString().slice(0, 10), chargeMicros, inputTokens, outputTokens });
-      return chargeMicros;
+      return price === undefined ? 0 : Math.ceil(inputTokens * Number(price.inputUsdPerM) + outputTokens * Number(price.outputUsdPerM));
     },
+    // The site's share stands under the safety check's source, which no person's quota counts.
+    recordSpend: ({ runId, payer, providerRef, chargeMicros, inputTokens, outputTokens }) => new PostgresModelSpendStore(pool).recordSpend({
+      spendId: randomUUID(), spendSource: payer === "PERSON" ? "CONTRIBUTION_CHECK" : "SYNTHESIS_CHECK", runId, providerRef,
+      chargedOn: (wiring.now?.() ?? new Date()).toISOString().slice(0, 10), chargeMicros, inputTokens, outputTokens }),
     ...(wiring.current === undefined ? {} : { current: wiring.current }), ...(wiring.log === undefined ? {} : { log: wiring.log })
   });
 }

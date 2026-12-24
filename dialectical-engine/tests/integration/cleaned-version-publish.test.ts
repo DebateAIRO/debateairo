@@ -220,9 +220,11 @@ describe("a debate the check refused for a private person's name", () => {
     expect(page.end_game).toBeDefined();
     expect(await on.read()).toEqual({ state: "NONE" });
     expect(JSON.stringify(run.answer)).toMatch(LEAK);
-    // What the preparing cost is on the debate, so it counts in its owner's quota.
-    expect((await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM ledger.model_spend WHERE run_id=$1 AND spend_source='CONTRIBUTION_CHECK'", [run.runId])).rows[0]!.n)
-      .toBe(on.sent.filter(({ check }) => !check).length);
+    // The person's quota pays for one proposing answer and one check of it; every other call of the preparing is written as the site's.
+    const paid = async (source: string) => (await database.pool.query<{ n: number }>("SELECT count(*)::int AS n FROM ledger.model_spend WHERE run_id=$1 AND spend_source=$2", [run.runId, source])).rows[0]!.n;
+    const cleaning = on.sent.filter(({ check }) => !check).length;
+    expect(cleaning).toBeGreaterThan(2);
+    expect([await paid("CONTRIBUTION_CHECK"), await paid("SYNTHESIS_CHECK")]).toEqual([2, cleaning - 2]);
   }, 300_000);
 
   it("kept private: a press under way stops, nothing is public, and asked again the same version is offered with no new cleaning call", async () => {

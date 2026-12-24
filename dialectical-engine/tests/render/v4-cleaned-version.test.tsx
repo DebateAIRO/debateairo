@@ -197,26 +197,21 @@ describe("the version that can go public", () => {
     expect([scene.presses, dialog(), flat(opener())]).toEqual([0, null, words("title")]);
   });
 
-  it.each(["PASSWORD_RESET", "ACCOUNT_RECOVERED", "PASSKEY_REMOVED", "ACCOUNT_LOCKED", "ACCOUNT_CLOSING"])(
-    "a request stopped for the account itself (%s) says why and offers no version, not even one agreed to; Make public starts from the debate's own text", async (reason) => {
+  it.each(["PASSWORD_RESET", "ACCOUNT_RECOVERED", "PASSKEY_REMOVED", "ACCOUNT_LOCKED", "ACCOUNT_CLOSING", "NOT_CHECKED"])(
+    "a request that stopped (%s) says why beside the version, which stays on offer; a press is for the version, after the warning and the security check", async (reason) => {
       for (const state of ["OFFERED", "ACCEPTED"]) {
         Object.assign(scene, { cleaned: { ...READY, state }, kept: { state: "ENDED", reason }, pressedFor: [], presses: 0 });
         await mountMap(1600);
-        expect([opener(), where()], state).toEqual([null, CATALOG[`v4.publishRequest.ended.${reason}`]]);
-        expect(flat(page().querySelector("[data-debate-head]"))).not.toContain(words("waiting"));
-        await press(at("open")!);
+        expect([flat(opener()), where(), at("open")], state).toEqual([words("title"), CATALOG[`v4.publishRequest.ended.${reason}`], null]);
+        await press(opener()!);
+        await press(named(words("publish"), dialog()!));
         await press(named(CATALOG["v4.makePublic.confirm"]!, dialog()!));
+        expect(scene.presses, state).toBe(0);
         await press(named("Confirm it is you"));
-        expect(scene.pressedFor, state).toEqual([null]);
+        expect(scene.pressedFor, state).toEqual([PROPOSAL]);
         await unmountMap();
       }
     });
-
-  it("a request for it that ended because nothing could be checked says so beside the version, which stays", async () => {
-    Object.assign(scene, { cleaned: { ...READY, state: "ACCEPTED" }, kept: { state: "ENDED", reason: "NOT_CHECKED" } });
-    await mountMap(1600);
-    expect([flat(opener()), where()]).toEqual([words("title"), CATALOG["v4.publishRequest.ended.NOT_CHECKED"]]);
-  });
 
   it("Keep it private: it is said, the version goes, and Make public is offered again", async () => {
     scene.answer = async () => { scene.cleaned = { state: "NONE" }; return { state: "SAID" }; };

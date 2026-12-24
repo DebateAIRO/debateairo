@@ -9,7 +9,7 @@ import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { PublishFailure, PublishVisibility } from "@/lib/publication/publishDebate";
 import {
-  endedBesideTheVersion, endedForTheAccount, endedRequestWords, isOpenRequest, openRequestWords, pressMakePublic, readRequest, useRequestLooks
+  endedBesideTheVersion, endedRequestWords, isOpenRequest, openRequestWords, pressMakePublic, readRequest, useRequestLooks
 } from "@/lib/publication/publishRequest";
 import { safeReturnPath } from "@/lib/returnPath";
 import { confirmationRanOut, signInHasEnded } from "@/lib/signInEnded";
@@ -387,7 +387,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   const waiting = !isOpen && wait?.state === "WAITING";
   /** While a press is open, the version is what that press is for, or an older one's. */
   const preparing = !isOpen && !waiting && cleaned?.state === "PREPARING";
-  const version = endedForTheAccount(asked) ? null : readyVersionOf(cleaned);
+  const version = readyVersionOf(cleaned);
 
   /** Shows where a kept press stands; an end that takes the debate elsewhere is handed to the page. */
   const show = (now: PublishRequestState): void => {

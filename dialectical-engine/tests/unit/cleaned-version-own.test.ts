@@ -71,6 +71,7 @@ describe("a text of the owner's debate that its page never showed", () => {
     ["says nothing of what was taken out", published, PAGE, "Would a second oven pay?", true],
     ["says the name", published, PAGE, "Would Ilinca Vrabiescu move?", false],
     ["says a part of it", published, PAGE, "Would Mrs Vrabiescu move?", false],
+    ["may say it: a part of it beside somebody else's name", published, PAGE, "Would Radu Vrabiescu move?", false],
     ["another page of theirs", published, PROPOSAL, "Would a second oven pay?", false],
     ["what was taken out is not known", null, PAGE, "Would a second oven pay?", false]
   ])("%s", async (_what, own, page, text, may) => { expect(await owned(own).versions.mayGoOnPage(ASKER, page, text)).toBe(may); });

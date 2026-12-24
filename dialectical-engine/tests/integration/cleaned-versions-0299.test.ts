@@ -158,11 +158,11 @@ describe("0299: a cleaned version kept until its owner answers", () => {
       content: await seal(asked.runId, CLEANED_VERSION_CARRIERS.partAnswer, cleanedPartSealIdOf(asked.proposalId, key), part) });
     expect(await keep("propose:1")).toBe("RECORDED");
     expect(await keep("propose:1")).toBe("ALREADY");
-    expect(await site.noteUnanswered(asked.proposalId, 3, 50)).toBe(true);
+    expect(await site.noteUnanswered(asked.proposalId, 3, 2, 50)).toBe(true);
     // The server went down and comes back: the same proposal, with the answer it already paid for.
     expect(await begin(asked.runId)).toEqual({ outcome: "RESUMED", proposal_id: asked.proposalId, round: 1 });
     const again = (await site.readCurrent(asked.runId))!;
-    expect(again).toMatchObject({ state: "PREPARING", calls: 1, sends: 5, spent_micros: 350, changed: false, content: null, owner_ref: owner.ownerRef, words: null });
+    expect(again).toMatchObject({ state: "PREPARING", calls: 1, sends: 5, useless_answers: 2, made_before: false, spent_micros: 350, changed: false, content: null, owner_ref: owner.ownerRef, words: null });
     expect(again.part_answers.map((one) => one.call_key)).toEqual(["propose:1"]);
     expect(await open(asked.runId, CLEANED_VERSION_CARRIERS.partAnswer, cleanedPartSealIdOf(asked.proposalId, "propose:1"), again.part_answers[0]!.content)).toEqual(part);
     expect(await readOwn(asked.runId)).toMatchObject({ state: "PREPARING", content: null });
@@ -423,7 +423,7 @@ describe("0299: a cleaned version kept until its owner answers", () => {
     const second = (await site.readCurrent(asked.runId))!.proposal_id;
     // Prepared with another wording: the answers kept do not fit it.
     expect(await begin(asked.runId, { refused: wider, madeWith: "other@1" })).toMatchObject({ outcome: "NEW", round: 3 });
-    expect(await site.noteUnanswered(second, 1, 1)).toBe(false);
+    expect(await site.noteUnanswered(second, 1, 1, 1)).toBe(false);
     const third = (await site.readCurrent(asked.runId))!.proposal_id;
     expect(await site.finish(third, { outcome: "NOTHING_TO_CHANGE" })).toBe("STORED");
     expect(await readOwn(asked.runId)).toMatchObject({ state: "NOT_POSSIBLE", outcome: "NOTHING_TO_CHANGE", content: null });
@@ -540,7 +540,7 @@ describe("0299: a cleaned version kept until its owner answers", () => {
     await site.recordPartAnswer({ proposalId: asked.proposalId, callKey: "propose:1", sends: 1, spentMicros: 1, content });
     const refuses = (sql: string, id: string) => expect(database.pool.query(sql, [id]), sql).rejects.toMatchObject({ code: "55000", message: "CLEANED_VERSION_FIXED" });
     await refuses("UPDATE cleaned_version.part_answer SET recorded_at=now() WHERE proposal_id=$1", asked.proposalId);
-    for (const change of ["copy_digest=repeat('0',64)", "debate_stand=repeat('0',64)", "owner_ref=gen_random_uuid()", "spent_micros=0", "refused='[{\"kind\":\"STORY\",\"refusedFor\":[\"UNSURE\"]}]'"]) {
+    for (const change of ["copy_digest=repeat('0',64)", "debate_stand=repeat('0',64)", "owner_ref=gen_random_uuid()", "spent_micros=0", "useless_answers=-1", "refused='[{\"kind\":\"STORY\",\"refusedFor\":[\"UNSURE\"]}]'"]) {
       await refuses(`UPDATE cleaned_version.proposal SET ${change} WHERE proposal_id=$1`, asked.proposalId);
     }
     await site.finish(asked.proposalId, { outcome: "READY", content: await versionOf(asked.runId, asked.proposalId) });

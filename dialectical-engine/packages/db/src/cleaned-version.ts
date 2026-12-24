@@ -42,7 +42,12 @@ export type CleanedVersionTry = Readonly<{ try_id: string; proposal_id: string; 
 export type CleanedVersionCurrent = Readonly<{
   proposal_id: string; run_id: string; owner_ref: string; round: number; answer_id: string; answer_version: number; copy_digest: string; debate_stand: string;
   refused: readonly CleanedVersionRefusal[]; possibly_illegal: boolean; made_with: string; state: Exclude<CleanedVersionState, "OUT_OF_DATE">; state_since: string;
-  outcome: CleanedVersionOutcome | null; calls: number; sends: number; spent_micros: number; accepted_digest: string | null; publication_ref: string | null;
+  outcome: CleanedVersionOutcome | null; calls: number; sends: number; spent_micros: number;
+  /** A version was looked for in this very text before. */
+  made_before: boolean;
+  /** The answers nothing could be made of, over every round for this text with this wording. */
+  useless_answers: number;
+  accepted_digest: string | null; publication_ref: string | null;
   /** The debate moved past it: it can be neither offered nor published. */
   changed: boolean;
   content: CryptoEnvelope | null;
@@ -138,9 +143,9 @@ export class PostgresCleanedVersionRepository {
       JSON.stringify(input.content.envelope), input.content.attestation]);
   }
 
-  /** Sends that brought no answer. False: the proposal is over. */
-  noteUnanswered(proposalId: string, sends: number, spentMicros: number): Promise<boolean> {
-    return this.one("cleaned_version.note_unanswered($1,$2,$3)", [proposalId, sends, spentMicros]);
+  /** Sends that brought nothing to use; `uselessAnswers` of them an AI did answer. False: the proposal is over. */
+  noteUnanswered(proposalId: string, sends: number, uselessAnswers: number, spentMicros: number): Promise<boolean> {
+    return this.one("cleaned_version.note_unanswered($1,$2,$3,$4)", [proposalId, sends, uselessAnswers, spentMicros]);
   }
 
   /** The end of the preparing. READY and INCOMPLETE carry the sealed version; the other outcomes carry nothing, and never mean "publish". */
