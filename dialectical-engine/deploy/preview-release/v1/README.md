@@ -7803,6 +7803,8 @@ Right before SB7, fresh in the live chat; SB7 to SB13 run on it. It names:
 - only when SB3's `NEWNUM` is not empty: the inputs it names; and, with plans in `LIMITS`, those plans, and for each
   one whose limit goes lower or is said to have changed either that nobody holds it or the date the people on it were
   told, and for each one whose limit goes higher that the number was checked twice;
+- only when SB3's `ENDGAME` is `on`: that results come on with this upload, and that they go up without a trial with
+  real AIs before it;
 - the new commit and its release key;
 - the switch;
 - only when this upload adds a new AI company: that the Privacy Policy §14 notice went out (by email and in the
@@ -9109,6 +9111,8 @@ start step added, nothing else), the Anthropic gate's four calls at once, and MA
 sign-ups. On the upload that brings the OpenAI gate, it also names whether Luna comes through OpenAI (its probe passed)
 or the upload goes on without Luna ("If OpenAI's probe fails"), and the notice to OpenAI as a new recipient as that
 section says.
+When SB3's `ENDGAME` is `on`, the yes before DR2 also says that results come on with this upload, and that they go up
+without a trial with real AIs before it.
 When this upload adds the Caddy payment-marks rule, the yes before DR2 names PM2 too, and comes before MT1.
 When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice and the dated
 Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same six lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`. When

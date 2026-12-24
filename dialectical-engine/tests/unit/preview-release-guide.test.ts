@@ -4211,6 +4211,9 @@ describe('the end game in the guide: the way back, what people and the team see'
       i: ['Upload the repairs of 24 December whole, never one of their branches alone.']
     };
     for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
+    // What (b) promises of the owner's yes stands in the two lists the operator asks it from.
+    expect(flat(sectionOf(guide, '### SB6. The owner\'s fresh yes'))).toContain('- only when SB3\'s `ENDGAME` is `on`: that results come on with this upload, and that they go up without a trial with real AIs before it;');
+    expect(flat(sectionOf(guide, DRAINED))).toContain('When SB3\'s `ENDGAME` is `on`, the yes before DR2 also says that results come on with this upload, and that they go up without a trial with real AIs before it.');
     // (a) The guide tells two sentences apart: the page says the new one, and the old one is gone.
     const [before, now] = ['When you press Next, several AIs, ', 'When you press Next, one AI reads your question'];
     expect(stopPoint('a')).toContain('"When you press Next, several AIs, …"');
