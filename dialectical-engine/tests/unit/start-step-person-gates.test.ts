@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { PreviewGateUnavailable, PreviewGateUnsent, PreviewUnbilledRefusal } from "@debateai/providers";
-import { PERSON_GATE, createPersonGates } from "../../apps/api/src/start-step/person-gates.js";
+import { PERSON_GATE, createPersonGates, type PersonGateGoes } from "../../apps/api/src/start-step/person-gates.js";
 import { GATE_READING } from "../../apps/api/src/start-step/gates.js";
 
 type Call = { readonly at: number; held: boolean; answer(): void; unsent(): void; other(): void };
@@ -55,7 +55,7 @@ function world(options: Readonly<{ count?: number; provider?: string; state?: st
   } };
   const gates = createPersonGates({ anthropic: port }, pause, () => time, options.lastTry === undefined ? {} : { mayTryLast: options.lastTry });
   const ends: string[] = [];
-  const ask = (name: string, signal?: AbortSignal): void => {
+  const ask = (name: string, signal?: AbortSignal, goes?: PersonGateGoes): void => {
     void gates.send("anthropic", () => new Promise<string>((resolve, reject) => {
       let order = -1;
       const call: Call = { at: time, held: false,
@@ -70,7 +70,7 @@ function world(options: Readonly<{ count?: number; provider?: string; state?: st
       calls.push(call);
       if (inFlight < places) hold();
       else queue.push(hold);
-    }), signal).then((value) => { ends.push(`${name} ${value}`); }, (error: unknown) => {
+    }), signal, undefined, goes).then((value) => { ends.push(`${name} ${value}`); }, (error: unknown) => {
       ends.push(`${name} ${error instanceof PreviewGateUnavailable ? "kept back" : error instanceof PreviewGateUnsent ? "unsent" : "ended"}`);
     });
   };
@@ -117,6 +117,32 @@ describe("a gate is asked for its count before every call", () => {
     atFour.ask("a");
     await atFour.pass(GATE_READING.settlesMs);
     expect([atFour.calls.length, atFour.ends]).toEqual([0, ["a kept back"]]);
+  });
+
+  it("a call wanted only for so long: it goes when its turn comes in that time, and is told so once; past it, it is kept back at the next look and never goes", async () => {
+    for (const [turnComesAt, goes] of [[10_000, true], [30_000, false]] as const) {
+      const one = world({ noPlaces: true });
+      for (const name of ["a", "b", "c"]) one.ask(name);
+      await one.pass(0);
+      const left: number[] = [];
+      const until = one.now() + 15_000;
+      one.ask("d", undefined, { wanted: () => one.now() < until, left: () => { left.push(one.now()); } });
+      await one.pass(turnComesAt);
+      expect(one.ends).toEqual(goes ? [] : ["d kept back"]);
+      for (const call of one.calls.slice(0, 3)) call.answer();
+      await one.pass(120_000);
+      expect([one.calls.length, left.length]).toEqual(goes ? [4, 1] : [3, 0]);
+      if (goes) expect(left[0]).toBeLessThan(until);
+    }
+  });
+
+  it("one no longer wanted when the gate's answer comes does not go", async () => {
+    const one = world();
+    let wanted = true;
+    one.ask("a", undefined, { wanted: () => wanted, left: () => { throw new Error("it went"); } });
+    wanted = false;
+    await one.pass(0);
+    expect([one.reads(), one.calls.length, one.ends]).toEqual([1, 0, ["a kept back"]]);
   });
 
   it("no gate of that name here: no call", async () => {

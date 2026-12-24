@@ -11,7 +11,7 @@ import { setImmediate as soon } from "node:timers/promises";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
 import type { AskClarifyChargeEntry, PreStartChargeEntry } from "@debateai/budget";
 import type { FundingBasis } from "@debateai/kernel";
-import type { StartListsEvent } from "@debateai/contract";
+import type { AskRequest, StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
 import type { MapCallOutcome, MapCallRequest } from "@debateai/map";
 import {
@@ -103,12 +103,17 @@ export const CLARIFY_OUTCOME = "What should the answer give you?";
 export async function beforeStartServer(options: Readonly<{
   /** The clarifying AI also writes the outcome question (CLARIFY_OUTCOME), asked under the real sealed instruction. */
   outcome?: boolean;
+  /** That question's first answer is the one assumed for a person who gives none. */
+  outcomeAssumed?: boolean;
   /** The clarifying calls one person may make (made up; ample when not given). */
   clarifyLimits?: Readonly<{ perHour: number; perDay: number }>;
   /** Which kept questions are away because their debates wait (0293's rows). */
   waiting?: Parameters<typeof createSavedQuestionService>[0]["waiting"];
   /** false: a server from before the kept copy was finished by itself. */
-  finishesKept?: boolean; identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
+  finishesKept?: boolean;
+  /** The server also takes a Start: the start step on for its settings version, the ask accepted (`started`), and the question check there. */
+  takesStart?: boolean;
+  identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
   /** The language check and the question check ask their AIs too, through the guard: the first AI, once more when it was not reached, then the backup. */
   checksAsk?: boolean;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
@@ -121,6 +126,8 @@ export async function beforeStartServer(options: Readonly<{
     /** The clarifying call's reservation, made on the person's request before the call. */
     reserve?: Parameters<typeof createAskClarify>[0]["reserve"];
   }>;
+  /** Somebody else's public debates, as the routes read them. A dig's points on one go through the gates as a press on it does. */
+  publicTree?: unknown;
   /** What the process before it left: the database, the folder of keys, the key it signed with and its person. */
   from?: Readonly<{ maria: TestHttpIdentity; store: FakeSavedQuestionStore; keys: MemorySavedQuestionKeyStore; key: ReturnType<typeof newStartStepKey> }>;
 }> = {}) {
@@ -177,7 +184,7 @@ export async function beforeStartServer(options: Readonly<{
             asked.push({ kind, line: JSON.stringify(request.spec.material) });
             await answered(kind);
             await gates.sent(provider, model, true);
-          });
+          }, undefined, undefined, input.goes);
         } catch {
           input.onCallEnd({ callSiteKey: request.callSiteKey, model, outcome: "FAILED", ms: 1 });
           return { kind: "FAILED", code: "TEST_GATE_NOT_ASKED" };
@@ -196,8 +203,13 @@ export async function beforeStartServer(options: Readonly<{
     if (outOfReach.has(provider)) await unreached(provider, model);
     await personGates.send(provider, async () => { checksAsked += 1; await gates.sent(provider, model, true); });
   };
+  /** The texts the question check was given, at Next, at "Show me the paths" and at Start, in order. */
+  const checked: string[] = [];
+  /** The asks a Start had accepted. */
+  const started: AskRequest[] = [];
   /** As the site's own: a question no AI could read is not let through; the language is then the one the server reads by itself. */
-  const questionCheck = { check: async () => {
+  const questionCheck = { check: async (text = "") => {
+    checked.push(text);
     if (options.checksAsk !== true) return { outcome: "PASS" as const };
     return checkCall("anthropic", HAIKU).catch((error: unknown) => {
       if (error instanceof PreviewGateUnsent) return checkCall("anthropic", HAIKU);
@@ -230,7 +242,7 @@ export async function beforeStartServer(options: Readonly<{
         purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] },
         ...(options.outcome === true ? { outcome: { text: CLARIFY_OUTCOME, answers: ["A complete plan", "A judgement with its reasons"],
           sentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."],
-          briefs: ["The plan names every step, in order.", null] } } : {}) });
+          briefs: ["The plan names every step, in order.", null], ...(options.outcomeAssumed === true ? { assumed: 1 } : {}) } } : {}) });
     },
     reserve: money?.reserve ?? (async () => undefined), record: async (entry) => { clarifyCharged += 1; await record(entry); }, ...making, clock: () => new Date(), report: () => undefined,
     ...(options.outcome === true ? {} : { sealed: [] }) });
@@ -255,12 +267,17 @@ export async function beforeStartServer(options: Readonly<{
   const service = createSavedQuestionService({ store, keys, key, ...(options.waiting === undefined ? {} : { waiting: options.waiting }), report: (code: string) => { reports.push(code); } });
   const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
-  const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false });
+  const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false,
+    ...(options.takesStart === true ? { debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } } : {}) });
   const api = buildApi({
-    application: { readRunAnswer: async () => null, ...money?.application } as unknown as AskApplication,
+    application: { readRunAnswer: async () => null, ...(options.takesStart === true ? { linkPreStartTry: async () => 0,
+      submit: async (ask: AskRequest) => { started.push(ask); return { run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" as const }; } } : {}),
+      ...money?.application } as unknown as AskApplication,
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
-    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }) },
-    questionCheck: { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
+    askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: account.funding }),
+      ...(options.publicTree === undefined ? {} : { readRoom: async () => ({ planId: null, newStarts: account.room ? "OPEN" : "BLOCKED_UNTIL_RESET" }) }) },
+    ...(options.publicTree === undefined ? {} : { publicTree: options.publicTree, publicDigGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)) }),
+    questionCheck: options.takesStart === true ? questionCheck : { check: async () => ({ outcome: "PASS" as const }) }, ...(money?.beforeStart === undefined ? {} : { beforeStart: money.beforeStart }),
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
     activeAccountOf: async (ownerRef: string) => owners.get(ownerRef) ?? null, startGates: createStartGates(gates.ports, options.gatePause ?? (async () => undefined)),
     startPassesOneAtATime: options.oneAtATime ?? (async (pass: (mine: () => boolean) => Promise<unknown>) => pass(() => true))
@@ -300,7 +317,7 @@ export async function beforeStartServer(options: Readonly<{
     /** The pass the server makes by itself, once a minute after it starts, over the readings that stopped with the one before. */
     resumeTick: (): Promise<number> => api.startResumeTick(),
     /** The count of each stand-in gate: calls that never reached its vendor, with no answer in between. */
-    counts: standIns.counts, personGates,
+    counts: standIns.counts, personGates, checked, started,
     owners, opens, account, outOfReach, unanswered: (): number => unanswered, maria, key, store, keys, step, service, api, reports, fetchAs,
     /** The checks and the clarifying port as Start's own route has them, and how many calls of the two checks were answered. */
     questionCheck, askClarify, checksAsked: (): number => checksAsked,

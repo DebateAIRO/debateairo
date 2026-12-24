@@ -2226,16 +2226,18 @@ export class PostgresModelSpendStore implements ModelSpendStore {
   static #ownerSpendFrom(rule: BeforeStartRule): string {
     const columns = "own.spend_id, own.run_id, own.attempt_id, own.spend_source, own.charge_micros";
     const again = countedAgainSql(rule, "$1::uuid", "$2::timestamptz", "$3::timestamptz");
+    // Written before the statement it goes into, not inside it: the check that every statement names its account reads whole strings.
+    const atTheFinish = again === null ? "" : `
+         UNION ALL
+         SELECT ${columns}, again.finished_at FROM ${again} AS again
+         JOIN ledger.model_spend AS own ON own.run_id = again.run_id AND own.recorded_at < again.counts_before
+         WHERE again.run_id = scope.run_id`;
     return `FROM billing.run_charge_scope AS scope
        JOIN LATERAL (
          SELECT ${columns}, own.recorded_at AS counts_at FROM ledger.model_spend AS own
          WHERE own.run_id = scope.run_id AND own.recorded_at >= $2 AND own.recorded_at < $3
            AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = own.run_id
-             AND own.recorded_at < ledger.spend_waived_until(own.run_id))${again === null ? "" : `
-         UNION ALL
-         SELECT ${columns}, again.finished_at FROM ${again} AS again
-         JOIN ledger.model_spend AS own ON own.run_id = again.run_id AND own.recorded_at < again.counts_before
-         WHERE again.run_id = scope.run_id`}
+             AND own.recorded_at < ledger.spend_waived_until(own.run_id))${atTheFinish}
        ) AS spend ON true
        WHERE scope.owner_ref = $1::uuid AND scope.funding_kind='SUBSCRIPTION'
          AND NOT EXISTS (
@@ -2411,6 +2413,13 @@ export class PostgresModelSpendStore implements ModelSpendStore {
     ownerRef: string, from: Date, withdrewAt: Date
   ): Promise<Readonly<{ spentMicros: number; liveRuns: number }>> {
     const again = countedAgainSql(this.beforeStart, "$1::uuid", "$2::timestamptz", "$3::timestamptz");
+    const atTheFinish = again === null ? "" : `
+          + (SELECT coalesce(sum(spend.charge_micros), 0)
+          FROM ${again} AS again
+          JOIN scoped ON scoped.run_id = again.run_id
+          JOIN ledger.model_spend AS spend ON spend.run_id = again.run_id AND spend.recorded_at < again.counts_before
+          WHERE spend.spend_source IN (${OWNER_SPEND_SOURCES_SQL})
+            AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id))`;
     const result = await this.pool.query<{ spent: string; live_runs: number }>(
       `WITH scoped AS (
          SELECT scope.run_id, scope.admitted_at
@@ -2440,13 +2449,7 @@ export class PostgresModelSpendStore implements ModelSpendStore {
             AND coalesce(prompt.recorded_at, spend.recorded_at) < $3
             AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id
               AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))
-            AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id))${again === null ? "" : `
-          + (SELECT coalesce(sum(spend.charge_micros), 0)
-          FROM ${again} AS again
-          JOIN scoped ON scoped.run_id = again.run_id
-          JOIN ledger.model_spend AS spend ON spend.run_id = again.run_id AND spend.recorded_at < again.counts_before
-          WHERE spend.spend_source IN (${OWNER_SPEND_SOURCES_SQL})
-            AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id))`}
+            AND NOT EXISTS (SELECT 1 FROM unnest(ledger.call_waived_attempts($1::uuid)) AS waived(attempt_id) WHERE waived.attempt_id = spend.attempt_id))${atTheFinish}
           + ${beforeStartSpentSql(this.beforeStart, "$1::uuid", "$2::timestamptz", "$3::timestamptz")}
           + identity.read_public_report_spent_by_funding($1::uuid, $2::timestamptz, $3::timestamptz, false))::text AS spent,
          (SELECT count(*)

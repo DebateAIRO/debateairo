@@ -229,11 +229,14 @@ describe("POST /v1/asks at Start: the paths signed at Next are verified and hand
     await h.api.close();
   });
 
-  it("read-d3: an answer the page wrote into the line is said once (Romania), as the check reads it", async () => {
+  it("read-d3: an answer written into the line in the page's own sentence is read once, with the answer itself beside it", async () => {
     const h = apiOver();
     const line = `${Q}\n\nLooking at Romania.`;
     expect((await h.post(startAsk({ question_line: line, purpose_lines: { answers: [ROMANIA] } }))).statusCode).toBe(202);
-    expect(h.checked).toEqual([line]);
+    expect(h.checked).toEqual([`${line}\n\n${purposeAnswerSentence(ROMANIA)}`]);
+    const said = `${Q}\n\n${purposeAnswerSentence(ROMANIA)}`;
+    expect((await h.post(startAsk({ question_line: said, purpose_lines: { answers: [ROMANIA] } }))).statusCode).toBe(202);
+    expect(h.checked.slice(1)).toEqual([said]);
     await h.api.close();
   });
 
@@ -285,14 +288,14 @@ describe("a result answer's brief is read as the person's words at Start", () =>
     const response = await h.post(startAsk({ purpose_lines: { answers: [answerOf(`A full plan, and ${REFUSED}`)] } }));
     expect(response.statusCode).toBe(422);
     expect(response.json()).toMatchObject({ error: "QUESTION_NOT_STARTED", kind: "DRUGS" });
-    expect(h.checked).toEqual([`A full plan, and ${REFUSED}`]);
+    expect(h.checked).toEqual([`What I want to get is: a plan.\nA full plan, and ${REFUSED}`]);
     expect(h.submitted).toEqual([]);
     await h.api.close();
   });
 
   it("a brief equal to its answer costs no extra text: nothing to check on the line as checked at Next", async () => {
     const h = apiOver({ outcomeOf: refuseOnBrief });
-    expect((await h.post(startAsk({ purpose_lines: { answers: [answerOf("a plan")] } }))).statusCode).toBe(202);
+    expect((await h.post(startAsk({ question_line: LINE, purpose_lines: { answers: [answerOf("a plan")] } }, {}, { questionLine: LINE }))).statusCode).toBe(202);
     expect(h.checked).toEqual([]);
     expect(startQuestionCheckText({ questionLine: LINE, purposeLines: { answers: [answerOf("a plan")] }, ownWords: [], startCheckVerified: false,
       questionEdited: false })).toBe(questionWithPurposeLines(LINE, { answers: [answerOf("a plan")] }));
@@ -304,7 +307,7 @@ describe("a result answer's brief is read as the person's words at Start", () =>
     expect(startQuestionCheckText({ questionLine: LINE, purposeLines: lines, ownWords: ["Nuclear waste"], startCheckVerified: true, questionEdited: false }))
       .toBe("the cost\nA plan for every week\nNuclear waste");
     expect(startQuestionCheckText({ questionLine: LINE, purposeLines: lines, ownWords: ["Nuclear waste"], startCheckVerified: true, questionEdited: true }))
-      .toBe(`${questionWithPurposeLines(LINE, lines, { answersSaid: true })}\n\nA plan for every week\nNuclear waste`);
+      .toBe(`${questionWithPurposeLines(LINE, lines)}\n\nA plan for every week\nNuclear waste`);
     expect(startQuestionCheckText({ questionLine: LINE, purposeLines: lines, ownWords: [], startCheckVerified: false, questionEdited: false }))
       .toBe(`${questionWithPurposeLines(LINE, lines)}\n\nA plan for every week`);
   });
@@ -344,7 +347,17 @@ describe("a result answer's brief is read as the person's words at Start", () =>
     expect(response.statusCode).toBe(422);
     expect(response.json()).toEqual({ error: CRISIS_SUPPORT_OFFERED, message: CRISIS_SUPPORT_OFFERED, country: null });
     expect([h.consentReads(), h.checked.length, h.submitted.length]).toEqual([0, 0, 0]);
-    expect(startTextsOfBody({ purpose_lines: { answers: [answerOf("a plan"), answerOf("A plan for every week")] } })).toEqual(["A plan for every week"]);
+    expect(startTextsOfBody({ question_line: LINE, purpose_lines: { answers: [answerOf("a plan"), answerOf("A plan for every week")] } }))
+      .toEqual(["A plan for every week"]);
+    await h.api.close();
+  });
+
+  it("crisis words in an answer the line does not hold: the same help, no model reads them", async () => {
+    const h = apiOver();
+    const response = await h.post(startAsk({ purpose_lines: { answers: [{ question: "What do you want?", answer: CRISIS }] } }));
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: CRISIS_SUPPORT_OFFERED });
+    expect([h.checked.length, h.submitted.length]).toEqual([0, 0]);
     await h.api.close();
   });
 });
@@ -799,10 +812,53 @@ describe("startTextsOfBody: what the person wrote on step 2, read from the unpar
     }
   });
 
+  it("an answer given whose words the line does not hold is read; one the line says, or the page's assumption, is not", () => {
+    const answers = [{ question: "Where?", answer: "Romania" }, { question: "When?", answer: "By 2050" }, { question: "Why?", answer: "To vote", assumed: true }];
+    expect(startTextsOfBody({ question_line: "Nuclear plants?\n\nWhere? Romania.", purpose_lines: { answers } })).toEqual(["By 2050"]);
+    expect(startTextsOfBody({ purpose_lines: { answers: [{ question: "Where?", answer: " " }, { question: "When?", answer: 4 }] } })).toEqual([]);
+  });
+
   it("a text longer than the contract allows is not read (the parse refuses it as malformed)", () => {
     const long = "a".repeat(START_STEP_LIMITS.ownTextMaxChars + 1);
     expect(startTextsOfBody({ start_paths: { paths: [{ title: "a".repeat(START_STEP_LIMITS.pathTitleMaxChars + 1), question: "q",
       members: [{ own_text: long }, { own_text: "kept" }] }] } })).toEqual(["q", "kept"]);
+  });
+});
+
+/*
+ * What the AIs are asked to write is read before the debate starts. The check from Next vouches for one line; an answer beside it that the
+ * line does not hold (changed or added after Next, by a request made by hand) was read by no check.
+ */
+describe("an answer the check from Next did not read is read at Start", () => {
+  const REFUSED = "a way to buy cocaine for the workers";
+  const refuse = (text: string): QuestionCheckOutcome => (text.includes(REFUSED)
+    ? { outcome: "REFUSE", kind: "DRUGS", screen: "REFUSE", emergencyNumber: false } : { outcome: "PASS" });
+  const WHAT = "What should the answer give you?";
+  const CASES: ReadonlyArray<readonly [string, Partial<AskRequest>, readonly string[]]> = [
+    ["an answer added, the line unchanged", { purpose_lines: { answers: [{ question: WHAT, answer: REFUSED }] } }, [`${WHAT} ${REFUSED}.`]],
+    ["an answer that asks for a thing, its brief the same words (a typed \"Other…\")",
+      { purpose_lines: { answers: [{ question: WHAT, answer: REFUSED, result: true, brief: REFUSED }] } }, [`${WHAT} ${REFUSED}.`]],
+    ["the words in the label of the question it answers", { purpose_lines: { answers: [{ question: REFUSED, answer: "Yes" }] } }, [`${REFUSED} Yes.`]],
+    ["an answer marked as the page's assumption", { purpose_lines: { answers: [{ question: WHAT, answer: REFUSED, assumed: true }] } }, [`${WHAT} ${REFUSED}.`]],
+    ["the line changed too, without the answer", { question_line: Q_EDITED, purpose_lines: { answers: [{ question: WHAT, answer: REFUSED }] } },
+      [`${Q_EDITED}\n\n${WHAT} ${REFUSED}.`]]
+  ];
+  it.each(CASES)("%s: one check reads it, 422, submit never called", async (_name, extra, checked) => {
+    const h = apiOver({ outcomeOf: refuse });
+    const response = await h.post(startAsk(extra));
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ error: "QUESTION_NOT_STARTED", kind: "DRUGS" });
+    expect(h.checked).toEqual(checked);
+    expect(h.submitted).toEqual([]);
+    await h.api.close();
+  });
+
+  it("a healthy answer sent the same way is read once and starts", async () => {
+    const h = apiOver({ outcomeOf: refuse });
+    expect((await h.post(startAsk({ purpose_lines: { answers: [ROMANIA] } }))).statusCode).toBe(202);
+    expect(h.checked).toEqual([purposeAnswerSentence(ROMANIA)]);
+    expect(h.submitted).toHaveLength(1);
+    await h.api.close();
   });
 });
 
@@ -812,12 +868,15 @@ describe("startQuestionCheckText: the one check at Start", () => {
 
   it("a verified check, the line unchanged: only the unsaid lines and the own words; null when there are none", () => {
     expect(startQuestionCheckText(input())).toBeNull();
-    expect(startQuestionCheckText(input({ purposeLines: { answers: [ROMANIA] } }))).toBeNull();
+    // An answer is said only by its own words in the line; one the line does not hold was read by no check.
+    expect(startQuestionCheckText(input({ purposeLines: { answers: [ROMANIA] } }))).toBe(purposeAnswerSentence(ROMANIA));
+    expect(startQuestionCheckText(input({ questionLine: `${Q} ${purposeAnswerSentence(ROMANIA)}`, purposeLines: { answers: [ROMANIA] } }))).toBeNull();
     expect(startQuestionCheckText(input({ purposeLines: { matters: "the cost" }, ownWords: ["Mine", "My words."] }))).toBe("the cost\nMine\nMy words.");
   });
 
-  it("a verified check, the line changed: the line with the unsaid lines (answers said), a blank line, the own words", () => {
-    expect(startQuestionCheckText(input({ questionLine: Q_EDITED, questionEdited: true, purposeLines: { answers: [ROMANIA] } }))).toBe(Q_EDITED);
+  it("a verified check, the line changed: the line with the unsaid lines (the answers it does not hold too), a blank line, the own words", () => {
+    expect(startQuestionCheckText(input({ questionLine: Q_EDITED, questionEdited: true, purposeLines: { answers: [ROMANIA] } })))
+      .toBe(`${Q_EDITED}\n\n${purposeAnswerSentence(ROMANIA)}`);
     expect(startQuestionCheckText(input({ questionLine: Q_EDITED, questionEdited: true, purposeLines: { matters: "the cost" },
       ownWords: ["Mine"] }))).toBe(`${Q_EDITED}\n\nthe cost\n\nMine`);
   });
