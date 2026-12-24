@@ -7,6 +7,9 @@ import ts from "typescript";
 const root = process.cwd();
 const ownedFiles = [
   "components/LoginFlow.tsx",
+  "components/auth/signInSteps.ts",
+  "components/auth/SignInStepParts.tsx",
+  "components/auth/PasskeyHereOffer.tsx",
   "components/SignUpFlow.tsx",
   "components/auth/EmailPendingScreen.tsx",
   "components/auth/PhoneField.tsx",

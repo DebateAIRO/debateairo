@@ -10,11 +10,15 @@ import {
 } from "@debateai/crypto";
 import {
   configureContentEncryption, createPool, PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository,
-  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository
+  PostgresStartPathsStore, RUNNER_CAPACITY, RUNNER_DATABASE_POOLS, RunRepository,
+  privateContentStays
 } from "@debateai/db";
 import { createTeamAlarmRowWriter, startTeamAlarmRetirement } from "@debateai/db";
 import { MemoryRepository } from "@debateai/memory";
 import { MonthPause, monthPaused } from "./month-pause.js";
+import { createChecksSpareGates } from "./checks-spare-gates.js";
+import { createClaimProbes } from "./claim-probes.js";
+import { createGateBook } from "./gate-book.js";
 import { createOwnCompanyChecks } from "./own-company-checks.js";
 import { createOtherCompanyCheckers } from "./other-company-checkers.js";
 import { composeReturningCompanies } from "./returning-companies.js";
@@ -48,7 +52,7 @@ import {
 // ONE line on purpose: `tests/architecture/dev-runner-provider-set.test.ts` pins this
 // import line so `probeTarget` — the persisting probe — cannot enter this module under
 // any local name (codex r2 B1). A multi-line import hides the specifiers from that pin.
-import { createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
+import { personGatePortsOf, previewModelRowForRef, createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
 import {
   STORY_SHAPES_DIR_ENV_KEY,
   StoryWriter,
@@ -73,6 +77,7 @@ import { announceRunnerReady } from "./runner-ready.js";
 import {
   countModelCalls,
   createModelCallCounter,
+  createReleaseDrainReading,
   createRunnerRetirementSignal,
   createTaskExecutionCounter,
   honourStandingRetireRequest,
@@ -362,6 +367,15 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
     finalWriterTermsOf: finalWriterTermsResolver(runFinalWriterTerms)
   });
 }
+// Preview only: ONE count of each gate for the whole process, and every check of every debate and of the work after it held to it.
+const gateBook = previewGate === undefined ? null : createGateBook({ readGate: previewGateStateReader(previewGate) });
+const checksSpareGates = previewGate === undefined || gateBook === null ? null
+  : createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook, stays: (runId) => privateContentStays(pool, runId) });
+/** Whether this release is on its way out, as its last read said: the release in front then has the gates' last tries. */
+const releaseDrains = createReleaseDrainReading();
+/** Preview only: the small calls of every pickup, by the rule of a person's press and on the same count (claim-probes.ts). */
+const claimProbes = previewGate === undefined || gateBook === null ? null : createClaimProbes({ book: gateBook, gates: personGatePortsOf(previewGate),
+  mayTryLast: () => !releaseDrains.known() });
 /**
  * LG-A (spec 2026-10-15, L32; controller ruling 1, ruling R10): every target's gateway first, so the structure-repair
  * route can name the repair model's own (Haiku's, through its own gate); then every target's gateway is wrapped by
@@ -370,7 +384,8 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
  * wrapped gateway is the gateway itself, byte for byte: today's follow-ups. The route's repair calls ask the debate's lane
  * for the repair model's slots the original call does not hold (`structureRepairThroughLane`): the owner's limits hold.
  */
-const targetGateways = new Map(providerTargets.map((target) => [target.providerRef, targetGateway(target)] as const));
+const targetGateways = new Map(providerTargets.map((target) => [target.providerRef,
+  checksSpareGates === null ? targetGateway(target) : checksSpareGates.gateway(target.providerRef, targetGateway(target))] as const));
 // A run admitted with no structure repair (its receipt says so) never reaches the route, before any lane slot is asked.
 const structureRepairRoute = previewGate === undefined ? null : runStructureRepairChoice(structureRepairThroughLane(
   previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate)),
@@ -508,19 +523,22 @@ const returningCompanies = previewGate === undefined ? undefined : composeReturn
 /**
  * The claim-time probe of one target (both claim probes below). Spec 2026-10-11 busy model §2: on the
  * preview, a gate-proven unbilled refusal gets the one 60-second resend, as at ask time, and the claim
- * keeps the LAST observation (the runner records it). Off the preview: one probe, exactly as before.
+ * keeps the LAST observation (the runner records it). Pickups at the same moment share it, and it leaves by the gate's own count
+ * (claim-probes.ts). Off the preview: one probe, exactly as before.
  */
-function observeClaimTarget(target: (typeof providerTargets)[number]) {
+function observeClaimTarget(target: (typeof providerTargets)[number], stays: () => Promise<boolean>) {
   // R1: a probe is a model call through the gate too (its 60-second resend included): counted until it settles.
   const leave = modelCalls.enter();
-  return observeClaimTimeTarget({
+  const gate = previewModelRowForRef(target.providerRef)?.provider ?? null;
+  const observe = (wanted: () => Promise<boolean>) => observeClaimTimeTarget({
     preview: previewGate !== undefined,
     target,
     timeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
     ...(previewGate === undefined ? {} : previewProbeControls(target)),
-    fetchImplementation: previewFetch,
+    fetchImplementation: claimProbes === null || gate === null ? previewFetch : claimProbes.fetchAt(gate, previewFetch, wanted),
     clock: () => new Date()
-  }).finally(leave);
+  });
+  return (claimProbes === null ? observe(stays) : claimProbes.shared(target.providerRef, stays, observe)).finally(leave);
 }
 // Side-by-side spec §3: every work repository this process builds serves only this release's work items (claims,
 // renewals, the start-up re-send, failure writes), and its failure writes land only under this worker's live claim.
@@ -586,7 +604,7 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   // asks for one no-hold check at claim, so no freshness window is consulted.
   // A member with no configured target is ABSENT with the reason the runner
   // already understands, never a silent pass.
-  claimTimeProbe: async (member) => {
+  claimTimeProbe: async (member, stays) => {
     const target = providerTargets.find((candidate) => candidate.providerRef === member.provider_ref);
     if (target === undefined) {
       return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
@@ -594,7 +612,7 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
     // OBSERVE only. The runner persists the claim-time verdict itself in both
     // arms (DR-182), so a persisting probe here would write the same re-probe
     // twice under two evidence refs — codex r1 B1.
-    const observation = await observeClaimTarget(target);
+    const observation = await observeClaimTarget(target, stays);
     return {
       state: observation.state,
       modelId: observation.modelId,
@@ -631,14 +649,14 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
   // DEBATEAI_BODY_COST_FALLBACK lines, named here so the shipped wiring says
   // where they go.
   costSubstitutions: { log: logBodyCostFallback },
-  claimTimeSynthesisRoleProbe: async (providerRef) => {
+  claimTimeSynthesisRoleProbe: async (providerRef, stays) => {
     const target = providerTargets.find((candidate) => candidate.providerRef === providerRef);
     if (target === undefined) {
       return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
     }
     // The same target probe validates the configured model identity. The runner
     // persists this observation separately from the selected debate panel.
-    const observation = await observeClaimTarget(target);
+    const observation = await observeClaimTarget(target, stays);
     return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
   },
   // Role rotation, Task 11: a sealed answer role stands in for an unavailable pinned member only when the debate's
@@ -660,8 +678,9 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
     guardOf: runnerSite.money === null ? null : runCostEnvelopeGuard, pause: monthPause }),
   callSubjects: previewGate === undefined ? targetCallSubjects(providerTargets) : previewCallSubjects(previewGate),
   // Preview only: a one-company debate's checks by its own AIs never close the gate it stands on (own-company-checks.ts).
-  ...(previewGate === undefined ? {} : {
-    oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), readGate: previewGateStateReader(previewGate) })
+  ...(previewGate === undefined || gateBook === null ? {} : {
+    checksSpareTheirGates: true as const,
+    oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), book: gateBook })
   }),
   // Preview only: the AIs of a company that can be reached again take over a one-company debate's checks still to come.
   ...(previewGate === undefined || returningCompanies === undefined ? {} : {
@@ -730,7 +749,7 @@ await refusePreviewOutsiderWork({
 // (packages/db/src/pool-budget.ts). Unset, Hatchet hands one worker 100.
 const worker = await hatchet.worker(environment.HATCHET_WORKER_NAME, { slots: RUNNER_CAPACITY.concurrentRuns });
 await worker.registerWorkflows([task]);
-const retirementStore = postgresRunnerRetirementStore(pool, workFence);
+const retirementStore = releaseDrains.reading(postgresRunnerRetirementStore(pool, workFence));
 // X2 (final review): one read of this release's facts BEFORE the worker starts. Under a standing retire request on a
 // DRAINING release (a restart mid-drain) both stops are on before the first claim, so nothing is claimed or paid for
 // before the backstop's first pass, and the start-up re-send is skipped (it would only hand back work to refuse).

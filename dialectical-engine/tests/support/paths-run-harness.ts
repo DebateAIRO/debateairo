@@ -7,7 +7,9 @@
 // (`scriptedShapeAnswers`, the later steps' defaults), each path's web planner planning a search on Plus when asked; and the
 // runner composed as main.ts composes it, to a completed answer. Every name, question and page is made up.
 import { StartMenuSchema, type PurposeLines, type StartMenu, type StartPathsSource } from "@debateai/contract";
-import { PostgresStartPathsStore, type PathProgressStore, type Pool, type StoredStartPath, type StoredStartPathSet } from "@debateai/db";
+import {
+  PostgresStartPathsStore, type PathProgressStore, type PathResultsStore, type Pool, type StoredStartPath, type StoredStartPathSet
+} from "@debateai/db";
 import type { PreviewGateRemaining, ProviderCallRequest } from "@debateai/providers";
 import type { RotatedRoles } from "@debateai/scorecard";
 import { mapPromptContractHash } from "@debateai/map";
@@ -16,6 +18,7 @@ import type { DebateShapeSettings } from "@debateai/contract";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import type { OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import type { ReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
@@ -114,6 +117,11 @@ export type PathsDebateOptions = Readonly<{
   source?: StartPathsSource;
   /** The companies on the panel (default 4). */
   makers?: number;
+  /**
+   * The end game's attackers on the receipt (`end_game_attackers`, billed as `serve_leg.attack_sites`), as the admission mints them for an
+   * ask that wants a thing; absent, a receipt without an end game (today's).
+   */
+  endGameAttackers?: number;
   depth?: number;
   question?: string;
   /** The run's own reading level (depth params); absent, none. */
@@ -128,6 +136,8 @@ export type PathsDebateOptions = Readonly<{
   delayMs?: (request: GateRequest) => number;
   /** The runner's progress store (default 0161's on the runner's pool). */
   pathProgress?: PathProgressStore;
+  /** Intent first, part 3a: the runner's answers-so-far and result store (default the runner's pool's). */
+  pathResults?: PathResultsStore;
   /** The admitted run, given; absent, a new one. */
   debate?: AdmittedRun;
   /** Review Focus 2: the Anthropic gate offers the FINAL_WRITER tier (its `/remaining` names final-writer room), as on the preview. */
@@ -160,10 +170,18 @@ export type PathsDebateOptions = Readonly<{
   returningCompanies?: Pick<ReturningCompanies, "pickup">;
   /** The runner's shared book of the debate's own company's checks; absent, its own over gates that are always open. */
   ownChecks?: OwnCompanyChecks;
+  /** The runner's rule that no check closes a gate, one for every debate of a runner; absent, checks are made as any other call. */
+  checksSpareGates?: ChecksSpareGates;
+  /** Runs before each AI is asked at the pickup whether it answers. */
+  atPickup?: (providerRef: string) => Promise<void>;
   /** No rotation pin: the debate's answer roles are the register's own refs (a one-company debate never has one). */
   noRotation?: true;
   /** Each model's claim probes in turn (the stubs' `probeScripts`: UNBILLED makes the member absent at the claim); absent, all OK. */
   probeScripts?: Readonly<Record<string, readonly ("OK" | "UNBILLED")[]>>;
+  /** The gates' debate scripts; `{ unbilled: [] }` serves GLM as every other model. Absent, a GLM request is a billed vendor 500 (startGates). */
+  gateDebate?: Parameters<PathsHarness["startGates"]>[1];
+  /** The release the runner is (a run the real door admitted is stamped with the door's own); absent, `legacy`. */
+  releaseKey?: string;
   /** What each gate says it serves; absent, the stubs' default (the five reviewed models). */
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
   /** A hosted runner's money (each call charged through its guard); absent, no money bound and nothing charged. */
@@ -200,7 +218,9 @@ export async function admittedPathsRun(harness: PathsHarness, pool: Pool, option
   const panelRefs = options.panelRefs ?? panelOf(options.makers ?? PANEL_REFS.length);
   const makers = options.oneCompany === true ? 1 : options.makers ?? panelRefs.length;
   // One company: the sizes as two companies' less the grading (`oneCompanyShape`), as `resolveDebateShapeV2` gives for one company.
-  const minted = pathsShapeOf(plan, count, source, options.oneCompany === true ? 2 : makers);
+  // The end game's attackers as given (an ask that wants a thing), on the shape as minted.
+  const minted: DebateShapeV2Input = Object.freeze({ ...pathsShapeOf(plan, count, source, options.oneCompany === true ? 2 : makers),
+    ...(options.endGameAttackers === undefined ? {} : { endGameAttackers: options.endGameAttackers }) });
   const shape: DebateShapeV2Input = options.oneCompany === true ? Object.freeze({ ...minted, graders: 0, closeCallExtraGraders: 0 }) : minted;
   const { length, engine } = newGradingReceipt({ makers, mapOpening: false, plan, answerLength: PATHS_SETTINGS.answerLength });
   const debate = options.debate ?? await harness.admittedRun(options.label, {
@@ -237,7 +257,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
   const scripted = scriptedShapeAnswers(debate.question);
   const before = options.before;
   const planSearch = options.web?.planSearch === true;
-  const gates = await harness.startGates(options.probeScripts ?? {}, options.pathRewrite === true ? { unbilled: [] } : undefined, (request, chat) => before?.(request, chat)
+  const gates = await harness.startGates(options.probeScripts ?? {}, options.gateDebate ?? (options.pathRewrite === true ? { unbilled: [] } : undefined), (request, chat) => before?.(request, chat)
     ?? (planSearch ? plannedSearchFor(request, chat) ?? readEveryPage(request, chat) : null) ?? scripted(request, chat), options.delayMs, undefined,
   options.enabledModels);
   const web = options.web === undefined ? null : pathsWebSettings(options.web.webPlan);
@@ -246,8 +266,10 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.panelScoring === undefined ? {} : { panelScoring: options.panelScoring }),
     debateShape: { mapContractHash: mapPromptContractHash() },
     engine: NEW_GRADING_RUNNER,
+    ...(options.money === undefined ? {} : { money: options.money }),
     ...(web === null ? {} : { webSearch: web.settings }),
     ...(options.pathProgress === undefined ? {} : { pathProgress: options.pathProgress }),
+    ...(options.pathResults === undefined ? {} : { pathResults: options.pathResults }),
     ...(options.finalWriterTier === true ? { gateRemaining: { anthropic: async () => FINAL_WRITER_ROOM } } : {}),
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.reword === undefined ? {} : { reword: options.reword }),
@@ -256,6 +278,9 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
       typeof options.otherCheckers === "function" ? otherCompanyCheckersOf(options.otherCheckers) : options.otherCheckers }),
     ...(options.returningCompanies === undefined ? {} : { returningCompanies: options.returningCompanies }),
     ...(options.ownChecks === undefined ? {} : { oneCompanyOwnChecks: options.ownChecks }),
+    ...(options.checksSpareGates === undefined ? {} : { checksSpareGates: options.checksSpareGates }),
+    ...(options.atPickup === undefined ? {} : { atPickup: options.atPickup }),
+    ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });
   return { gates, composed, web };

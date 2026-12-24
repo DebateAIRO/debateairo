@@ -31,7 +31,7 @@ import {
 } from "../../packages/crypto/src/index.js";
 import {
   EntitlementRepository, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInternalAllowanceRepository, PostgresInvestigationReportRepository,
-  PostgresInvestigationRepository, PostgresOwnClosingsReader, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicFlagRepository, PostgresPublicPageRepository,
+  PostgresInvestigationRepository, PostgresOwnClosingsReader, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository, PostgresPublicFlagRepository, PostgresPublicPageRepository,
   PostgresPublicReviewRepository, PostgresPublicTreeRepository, PostgresPublicationRepository, PostgresStartPathsStore, PostgresWebResearchedRepository, ProviderProbeRepository,
   RunWaitRepository, ServeDisclosureRepository, configureContentEncryption, contentCipherFor, createPool, crossAccountPool, migrate, PostgresReportMailWishRepository, type Pool
 } from "@debateai/db";
@@ -46,6 +46,7 @@ import {
   type DebateShapePolicy
 } from "@debateai/register";
 import { buildProviderPriceMap } from "@debateai/runner";
+import { postgresEndGameReadPorts, readAdviceLine } from "@debateai/serve";
 import { StoryRepository, loadStoryPack, resolveStoryPackDir } from "@debateai/story";
 import { PostgresAskApplication, buildApi, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from "../../packages/register/src/staff-access-policy.js";
@@ -565,7 +566,9 @@ export async function startR22World(options: R22WorldOptions = {}) {
     stories: new RepositoryAnswerStoryApplication(storyRepository), disclosures: new RepositoryAnswerDisclosureApplication(new ServeDisclosureRepository(apiPool)), mapViews, accountMemory,
     digModel: new PostgresDigModelRepository(apiPool), investigations,
     investigationReports: { reports: new PostgresInvestigationReportRepository(apiPool), investigations, owns: async (ownerRef: string, runId: string) => (await accountMemory.readLastVisit(ownerRef, runId)) !== null,
-      openRootContent: investigationReportContentOpener(apiPool) },
+      openRootContent: investigationReportContentOpener(apiPool),
+      readReportEndGames: (rootRunId: string) => new PostgresPathResultsRepository(apiPool).readReportEndGames(rootRunId),
+      readAdviceLine: (rootRunId: string) => readAdviceLine(postgresEndGameReadPorts(apiPool), rootRunId) },
     // The report by email (0198), as main.ts: a ticked press keeps its wish on the request login.
     reportMailWishes: new PostgresReportMailWishRepository(apiPool),
     webResearched: { record: (ownerRef: string, runId: string, pageId: string) => new PostgresWebResearchedRepository(apiPool).record(ownerRef, runId, pageId),
@@ -574,7 +577,8 @@ export async function startR22World(options: R22WorldOptions = {}) {
     // The settlement on the pool's system login, as main.ts builds it (X38): 0171 makes it the cross-account marker's alone.
     publicFlags: { limits: abuseLimits.publicFlag, repository: new PostgresPublicFlagRepository(apiPool), settlement: new PostgresPublicFlagRepository(crossAccountPool(apiPool, "X38")), judge: () => flagJudge,
       seal: (ref: string, runId: string, value: unknown) => publications.withReviewKey(ref, runId, (each) => each.encrypt(value)), readPublicDebate: (ref: string) => publications.readPublicDebate(ref) },
-    publicTree: { pool: apiPool, tree: new PostgresPublicTreeRepository(apiPool), contributions: new PostgresPublicDebateRepository(apiPool), readPublicDebate: (ref: string) => publications.readPublicDebate(ref) },
+    publicTree: { pool: apiPool, tree: new PostgresPublicTreeRepository(apiPool), contributions: new PostgresPublicDebateRepository(apiPool), readPublicDebate: (ref: string) => publications.readPublicDebate(ref),
+      readPublicPageForDig: (ref: string) => publications.readPublicPageForDig(ref) },
     askClarify, monthRoom: askRoom,
     // Task 86, as main.ts: the step and the key it signs with, together, and the same chosen paths store the AskApplication holds.
     startStep, startStepKey, startPaths,
@@ -597,7 +601,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
 
   // THE RUNNER, by the practice's composition (kept equal to the runner's main.ts by the drift test), with the stand-in in the search gate's place.
   const standIn = practiceWithSearchStandIn(environment, budgetPorts, search);
-  const composed = await composePracticeRunner({ pool: runnerPool, environment: standIn.environment, budgetPorts: standIn.budgetPorts, remaining, keepAlivePool: await runnerOwn("keepAlive"),
+  const composed = await composePracticeRunner({ pool: runnerPool, environment: standIn.environment, budgetPorts: standIn.budgetPorts, remaining, sockets: stubs.sockets, keepAlivePool: await runnerOwn("keepAlive"),
     wait: async () => undefined, sleep: async () => undefined, storyLog: (event, detail) => { log(`story ${event} ${JSON.stringify(detail)}`); } });
   const members = [composed.providerTopology.primary, ...(composed.providerTopology.critique === undefined ? [] : [composed.providerTopology.critique]), ...composed.providerTopology.additionalMakers];
   const runnerLog = (event: string, detail: Record<string, unknown>): void => { log(`runner ${event} ${JSON.stringify(detail)}`); };

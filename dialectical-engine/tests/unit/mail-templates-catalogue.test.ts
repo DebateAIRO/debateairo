@@ -60,7 +60,7 @@ const walkOf = (sentence: MailSentence): Walk => {
 };
 
 /** A param a block of the mail shows by itself, not through a sentence: a button's or link's url, a code, a block. */
-type Shown = Readonly<{ param: string; kind: "url" | "text" | "block"; where: string }>;
+type Shown = Readonly<{ param: string; kind: "url" | "text" | "block" | "notice"; where: string }>;
 /** Where a mail's sentences sit: the subject, the headline, the preheader, and each block's sentences and labels. */
 type Place = Readonly<{ where: string; walk: Walk }>;
 
@@ -74,6 +74,7 @@ function partsOf(template: MailTemplateDefinition): Readonly<{ places: Place[]; 
     const where = `paragraph ${index}`;
     if (typeof paragraph === "string" || "ifAttached" in paragraph || "ifParam" in paragraph) places.push({ where, walk: walkOf(paragraph) });
     else if ("block" in paragraph) shown.push({ param: paragraph.block, kind: "block", where });
+    else if ("notice" in paragraph) shown.push({ param: paragraph.notice, kind: "notice", where });
     else if ("button" in paragraph) {
       shown.push({ param: paragraph.button, kind: "url", where });
       places.push({ where: `${where} button label`, walk: walkOf(paragraph.label) });
@@ -178,8 +179,8 @@ describe("P17 mail catalogues", () => {
     expect(report.some(({ walk }) => walk.empty && walk.leaves.some((leaf) => leaf.attachment === "missing"))).toBe(true);
     const kinds = new Set(Object.values(MAIL_TEMPLATES).flatMap((template) => template.paragraphs.map((paragraph) =>
       typeof paragraph === "string" ? "sentence" : Object.keys(paragraph).find((name) =>
-        ["block", "button", "link", "code", "small", "sign", "aside", "facts", "ifAttached", "ifParam"].includes(name)) ?? "unknown")));
-    expect([...kinds].sort()).toEqual(["aside", "block", "button", "code", "facts", "ifAttached", "ifParam", "sentence", "sign", "small"]);
+        ["block", "notice", "button", "link", "code", "small", "sign", "aside", "facts", "ifAttached", "ifParam"].includes(name)) ?? "unknown")));
+    expect([...kinds].sort()).toEqual(["aside", "block", "button", "code", "facts", "ifAttached", "ifParam", "notice", "sentence", "sign", "small"]);
   });
 
   it("reads an optional param only where it is present, and tests each param as its kind allows", () => {

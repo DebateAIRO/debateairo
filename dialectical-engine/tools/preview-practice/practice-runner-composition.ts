@@ -41,7 +41,8 @@
  */
 import type { Pool } from "pg";
 import {
-  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository
+  PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository,
+  privateContentStays
 } from "@debateai/db";
 import { createTerminalActivationEvaluator, WorkItemRepository } from "@debateai/battery";
 import { TypedDomainError } from "@debateai/kernel";
@@ -63,8 +64,10 @@ import {
   createPreviewBusyCoordinator,
   createPreviewGuardedFetch,
   observeClaimTimeTarget,
+  personGatePortsOf,
   PREVIEW_GLM_DEADLINE_MS,
   previewFinalWriterTierUnreadLine,
+  previewModelRowForRef,
   previewProbeControls,
   previewRunResilience,
   previewSealedRoleFallbackCovered,
@@ -99,6 +102,9 @@ import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, prev
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "../../apps/runner/src/structure-repair-choice.js";
 import { MonthPause, monthPaused } from "../../apps/runner/src/month-pause.js";
+import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import { createClaimProbes } from "../../apps/runner/src/claim-probes.js";
+import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import { createOtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
 import { composeReturningCompanies } from "../../apps/runner/src/returning-companies.js";
@@ -113,6 +119,7 @@ import {
 } from "../../apps/runner/src/run-settings.js";
 import { createRunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
+import type { PracticeSockets } from "./practice-settings.js";
 import { PracticeCallStats } from "./practice-parallel.js";
 
 /** The runner settings the practice needs: the non-secret runner.env keys the operator exports (README step S-2). */
@@ -185,6 +192,8 @@ export async function composePracticeRunner(input: Readonly<{
   budgetPorts: PreviewBudgetPorts;
   /** Each gate's read-only `/remaining` (the forwarded sockets): the call scheduler's gate slots, read once. */
   remaining: Readonly<Partial<Record<PreviewProviderName, () => Promise<PreviewGateRemaining>>>>;
+  /** The forwarded sockets, where each gate's own count is read; the settings name the server's. */
+  sockets: PracticeSockets;
   /** The claim renewals' own pool (main.ts: RUNNER_DATABASE_POOLS.keepAlive), distinct from `pool`. */
   keepAlivePool: Pool;
   /** The practice's --call-concurrency: used as it is, instead of the register's row. Absent: the register's row (main.ts). */
@@ -343,7 +352,17 @@ export async function composePracticeRunner(input: Readonly<{
    * target (the practice proof exercises it); without a Haiku target it is null and nothing is wrapped. Its repair calls
    * ask the debate's lane for the repair model's slots the original call does not hold (`structureRepairThroughLane`).
    */
-  const targetGateways = new Map(providerTargets.map((target) => [target.providerRef, targetGateway(target)] as const));
+  // As main.ts: one count of each gate for the whole process, and every check and every small call of a pickup held to it.
+  const forwarded = Object.freeze({ ...previewGate, budget_socket: input.sockets.deepinfra, anthropic_budget_socket: input.sockets.anthropic,
+    ...(input.sockets.nanogpt === undefined ? {} : { nanogpt_budget_socket: input.sockets.nanogpt }),
+    ...(input.sockets.openai === undefined ? {} : { openai_budget_socket: input.sockets.openai }) });
+  const gateBook = createGateBook({ readGate: previewGateStateReader(forwarded) });
+  const checksSpareGates = createChecksSpareGates({ subjects: previewCallSubjects(previewGate), book: gateBook,
+    stays: (runId) => privateContentStays(pool, runId),
+    ...(input.sleep === undefined ? {} : { sleep: input.sleep }) });
+  const claimProbes = createClaimProbes({ book: gateBook, gates: personGatePortsOf(forwarded) });
+  const targetGateways = new Map(providerTargets.map((target) =>
+    [target.providerRef, checksSpareGates.gateway(target.providerRef, targetGateway(target))] as const));
   // As main.ts: a run admitted with no structure repair (its receipt says so) never reaches the route.
   const structureRepairRoute = runStructureRepairChoice(structureRepairThroughLane(
     previewStructureRepairRoute(providerTargets, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(previewGate)),
@@ -397,16 +416,17 @@ export async function composePracticeRunner(input: Readonly<{
   const returningCompanies = composeReturningCompanies({
     pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch
   });
-  function observeClaimTarget(target: (typeof providerTargets)[number]) {
-    return observeClaimTimeTarget({
+  function observeClaimTarget(target: (typeof providerTargets)[number], stays: () => Promise<boolean>) {
+    const gate = previewModelRowForRef(target.providerRef)?.provider ?? null;
+    return claimProbes.shared(target.providerRef, stays, (wanted) => observeClaimTimeTarget({
       preview: true,
       ...(input.sleep === undefined ? {} : { sleep: input.sleep }),
       target,
       timeoutMs: PREVIEW_GLM_DEADLINE_MS,
       ...previewProbeControls(target),
-      fetchImplementation: previewFetch,
+      fetchImplementation: gate === null ? previewFetch : claimProbes.fetchAt(gate, previewFetch, wanted),
       clock: () => new Date()
-    });
+    }));
   }
   const wait = input.wait ?? ((cooldownMs: number) => new Promise<void>((resolve) => setTimeout(resolve, cooldownMs)));
   // V4 start step, Tasks 53 and 56, as main.ts: the one chosen paths store, read by a path debate and marking a ticked first debate DUE.
@@ -438,12 +458,12 @@ export async function composePracticeRunner(input: Readonly<{
     propagationNumberKind: environment.PROPAGATION_NUMBER_KIND,
     propagationProducer: environment.PROPAGATION_PRODUCER,
     resolveTerminalActivations: createTerminalActivationEvaluator(pool),
-    claimTimeProbe: async (member) => {
+    claimTimeProbe: async (member, stays) => {
       const target = providerTargets.find((candidate) => candidate.providerRef === member.provider_ref);
       if (target === undefined) {
         return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
       }
-      const observation = await observeClaimTarget(target);
+      const observation = await observeClaimTarget(target, stays);
       return {
         state: observation.state,
         modelId: observation.modelId,
@@ -460,12 +480,12 @@ export async function composePracticeRunner(input: Readonly<{
     bodyCostFallback: envelopeBand !== null,
     serveDisclosure: { log: logServeDisclosure },
     costSubstitutions: { log: logBodyCostFallback },
-    claimTimeSynthesisRoleProbe: async (providerRef) => {
+    claimTimeSynthesisRoleProbe: async (providerRef, stays) => {
       const target = providerTargets.find((candidate) => candidate.providerRef === providerRef);
       if (target === undefined) {
         return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
       }
-      const observation = await observeClaimTarget(target);
+      const observation = await observeClaimTarget(target, stays);
       return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
     },
     // Run resilience (spec docs/superpowers/specs/2026-10-12-preview-run-resilience-design.md; ruling R-c), as main.ts
@@ -479,7 +499,8 @@ export async function composePracticeRunner(input: Readonly<{
     callScheduler: runnerCallScheduler,
     callSubjects: previewCallSubjects(previewGate),
     // As main.ts: a one-company debate's checks by its own AIs never close the gate it stands on.
-    oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), readGate: previewGateStateReader(previewGate) }),
+    checksSpareTheirGates: true as const,
+    oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), book: gateBook }),
     // As main.ts: the AIs of a company that can be reached again take over a one-company debate's checks still to come.
     returningCompanies,
     oneCompanyOtherCheckers: createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate),

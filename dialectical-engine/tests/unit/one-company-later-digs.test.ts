@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, publicTrustCounts, type PublicDebate } from "@debateai/contract";
 import type { PublicPageUpdateRead } from "@debateai/db";
 import { oneCompanyShownOf } from "../../apps/api/src/one-company-tree.js";
-import { mainAnswerWithCompanies } from "@debateai/serve";
+import { mainAnswerWithCompanies, mainAnswerWithDiggers } from "@debateai/serve";
 import type { Answer } from "@debateai/contract";
 import { withMainAnswerCompanies, withRewriteCompanies } from "../../apps/api/src/one-company-tree.js";
 import { mergedPublicPage } from "../../apps/api/src/public-tree.js";
@@ -139,6 +139,25 @@ describe("the reverse case on the owner's answer: a main-answer version a one-co
     await withMainAnswerCompanies({ query: async (...args: unknown[]) => { ownAsked.push(args); return { rows: [versions[0]] }; } } as never, "run-1", OWNER,
       { run_ref: "run-1", main_answer: { ...main, history: [main.history[0]!], current: main.history[0]! } } as unknown as Answer);
     expect(ownAsked).toHaveLength(1);
+  });
+
+  it("whose dig wrote each version: the reader's own or a visitor's, the current one too, in the same one query; nobody is named when it cannot be told", async () => {
+    const answer = { run_ref: "run-1", main_answer: main } as unknown as Answer;
+    const read = (rows: readonly unknown[]) => withMainAnswerCompanies({ query: async (sql: string) => {
+      expect(sql).toContain("version->>'paid_by_owner_ref'");
+      return { rows };
+    } } as never, "run-1", OWNER, answer);
+    const own = { answer_seq: 1, trigger_run_id: "dig-own", owned: true, one_company: false, dug_by: "OWNER" };
+    const told = await read([own, { ...own, answer_seq: 2, trigger_run_id: "dig-own-two", dug_by: "VISITOR" }]);
+    expect(told?.main_answer?.history.map((each) => each.dug_by)).toEqual(["OWNER", "VISITOR"]);
+    expect(told?.main_answer?.current).toMatchObject({ version: 2, dug_by: "VISITOR" });
+    // Its account is gone (null), or a value of no meaning: the version says nobody's.
+    const gone = await read([own, { ...own, answer_seq: 2, dug_by: null }]);
+    expect(gone?.main_answer?.current).not.toHaveProperty("dug_by");
+    expect(gone?.main_answer?.history[0]).toMatchObject({ dug_by: "OWNER" });
+    const failed = await withMainAnswerCompanies({ query: async () => { throw new Error("down"); } } as never, "run-1", OWNER, answer);
+    expect(failed?.main_answer?.history.map((each) => "dug_by" in each)).toEqual([false, false]);
+    expect(mainAnswerWithDiggers(main, new Map())).toBe(main);
   });
 });
 

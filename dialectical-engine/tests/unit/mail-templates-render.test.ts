@@ -153,6 +153,18 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   deleteOn: "2027-01-12",
   copyUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111/private-copy",
   hiddenCount: "2",
+  // The team's notices about debates that wait for AIs: the words of the moment, and one block of each kind.
+  subject: "DeepInfra has used 80% of its limit for today",
+  headline: "DeepInfra has used 80% of its limit for today",
+  body: JSON.stringify([
+    { kind: "paragraph", words: ["At this pace it is used up at about ", { bold: "13:45" }, "."] },
+    { kind: "button", label: "Open the team page", url: "https://dezbatere.ro/admin" },
+    { kind: "heading", title: "Who answers" },
+    { kind: "columns", points: [{ label: "14:00", value: 1 }, { label: "14:05", value: null }] },
+    { kind: "answers", rows: [{ name: "DeepInfra", state: "at its limit", calls: [{ label: "Now", answered: 0, not_answered: 6 }], note: null }] },
+    { kind: "moments", rows: [{ at: "13:42", words: "DeepInfra used up its limit for today." }], after: null },
+    { kind: "small", words: ["Counts only."] }
+  ]),
   refundList: `- charge 0123456789abcdef0123456789abcdef, NETOPIA payment ntp-1: refund 12.10 USD (part of the payment)\n  ${HOST_REFUND_DONE}`,
   nextSteps: "SmartBill never confirmed it: look for it in SmartBill; if it is there, record it with the --record command"
     + " below; run the command as root on the server:\n"

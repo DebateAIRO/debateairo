@@ -8,7 +8,8 @@ import { AnswerSchema, InvestigationReportsSchema, type Answer, type AnswerStory
 /*
  * What a finished dig may say in a debate one company wrote. Nothing calls the answer or a path confirmed or holding there, also when
  * another company agreed with a point of the dig: the page says that the dig did not change the path. The dig's own result word ("Settled")
- * stands, whoever checked its points. In a debate of several companies every word is as before. And the report's sentence on who checked the points follows the points. Made-up texts.
+ * stands, whoever checked its points. In a debate of several companies every word is as before. And the report's sentence on who checked
+ * the points follows the points. Made-up texts.
  */
 
 const card = vi.hoisted(() => ({ answer: null as unknown }));
@@ -19,6 +20,7 @@ vi.mock("@/lib/api", async (original) => ({
 }));
 
 import v4 from "../../apps/ui/messages/en/v4.json" with { type: "json" };
+import v4Romanian from "../../apps/ui/messages/ro/v4.json" with { type: "json" };
 import { V4ChangesBar } from "../../apps/ui/components/v4/V4ChangesBar.js";
 import { DigResultWord } from "../../apps/ui/components/v4/V4DigGaveBack.js";
 import { DigCardWords, digNote } from "../../apps/ui/components/v4/V4MapTree.js";
@@ -239,6 +241,8 @@ describe("who checked the points, over the report's words", () => {
     for (const points of [[], [unchecked], pointsOf("OTHER"), [doubted(false)]]) expect(lead(false, points)).toBe(second);
     for (const points of [pointsOf("SAME"), pointsOf("BOTH"), [doubted(true)]]) expect(lead(false, points)).toBe(grey);
     expect(lead(false, pointsOf("OTHER"), [{ points: [{ text: "x", trust: null, mark: "SAME_COMPANY_AGREED", sources: [] }] }])).toBe(grey);
+    expect(v4Romanian["v4.report.checkedSomeSameCompany"]).toBe(
+      "Punctele cu care a fost de acord doar un model de IA al aceleiași companii și cele pe care nu le-a verificat nimeni apar în gri, fiecare cu semnul lui.");
   });
 });
 

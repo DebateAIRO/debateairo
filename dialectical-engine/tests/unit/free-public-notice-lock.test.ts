@@ -69,7 +69,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; publicTree?:
     admissionView: async () => viewOf(input.view === "OFF" ? debateShapePolicyStartValues() : POLICY_ON),
     ...(billing === undefined ? {} : { askBilling: billing }),
     ...(input.publicTree === false ? {} : { publicTree: { pool: {} as never, tree: { readTreeOfRun: async () => null } as never,
-      contributions: { recordFreeNotice } as never, readPublicDebate: async () => null } })
+      contributions: { recordFreeNotice } as never, readPublicDebate: async () => null, readPublicPageForDig: async () => null } })
   } as never);
   const post = (payload: AskRequest, headers: Readonly<Record<string, string>> = HEADERS) =>
     api.inject({ method: "POST", url: "/v1/asks", headers, payload });

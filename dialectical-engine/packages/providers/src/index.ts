@@ -3954,5 +3954,8 @@ export * from "./preview-remaining.js";
 export * from "./kept-answer-mark.js";
 // The gate's /state and /reopen, for the Owner's Gates tab on the Team page.
 export * from "./preview-gate-state.js";
+// The numbers of a gate's count, shared by every road that reads it before a call.
+export * from "./gate-count.js";
+export * from "./person-gates.js";
 // Spec 2026-10-12 §4.2–§4.4: the owner's thinking-level table, the step names and the level lookup.
 export * from "./preview-thinking.js";

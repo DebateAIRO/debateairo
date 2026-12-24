@@ -14,6 +14,7 @@ import {
   parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow, previewTargetJsonRow, type PreviewBudgetExecution, type ProviderDiscoveryTarget
 } from "@debateai/providers";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
+import { createPersonGates } from "@debateai/providers";
 import { createStartBusyBook, startSeatsFor } from "../../apps/api/src/start-step/seats.js";
 import {
   START_STEP_CALL_BOUNDS, createStartTransport, preStartKindOfCallSite, type StartCallEnd
@@ -258,6 +259,44 @@ describe("the preview transport", () => {
       } finally {
         vi.useRealTimers();
       }
+    }
+  });
+
+  it("a call that says when it goes: with no guard before the gate it says so as it is sent; one its guard keeps back says nothing, is not sent and not charged", async () => {
+    for (const [guarded, wanted] of [[false, true], [true, true], [true, false]] as const) {
+      const log: string[] = [];
+      const gate = createPreviewGuardedFetch({ execute: async () => { log.push("sent"); return { status: 200, body: JSON.stringify({ id: "fixture", model: GLM,
+        choices: [{ message: { content: '{"paths":["a"]}' }, finish_reason: "stop" }], usage: { prompt_tokens: 100, completion_tokens: 20 } }) }; } });
+      const port = { state: async () => ({ provider: "deepinfra", state: "active", windowOpen: true, counts: { unsent_streak: 0, in_flight: 0 } }) as never, places: async () => 10 };
+      const money = charges();
+      const caller = createStartTransport({ targets: TARGETS, fetch: guarded ? createPersonGates({ deepinfra: port }).behind(gate) : gate })
+        .callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: () => undefined, once: true, goes: { wanted: () => wanted, left: () => { log.push("left"); } },
+          seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }) });
+      expect((await caller.call(request("START:list:1", GLM, "Z.AI"))).kind).toBe(wanted ? "OK" : "FAILED");
+      expect([log, money.entries.length]).toEqual(wanted ? [["left", "sent"], 1] : [[], 0]);
+    }
+  });
+
+  it("nine calls of a person's own to a vendor out of reach, each sent again a minute later: the gate counts three and keeps its last try, and nothing is charged", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      let count = 0;
+      const port = { state: async () => ({ provider: "deepinfra", state: "active", windowOpen: true, counts: { unsent_streak: count, in_flight: 0 } }) as never, places: async () => 10 };
+      const transport = createStartTransport({ targets: TARGETS, fetch: createPersonGates({ deepinfra: port }).behind(createPreviewGuardedFetch({
+        execute: async () => { count += 1; throw new PreviewGateUnsent(); } })) });
+      const money = charges();
+      const ends: StartCallEnd[] = [];
+      const caller = transport.callerFor({ config: CONFIG, busy: createStartBusyBook(), onCallEnd: (end) => { ends.push(end); },
+        seamFor: (kind, target) => money.book.seamFor({ ownerRef: OWNER, funding: null, kind, target }) });
+      const outcomes = Promise.all(Array.from({ length: 9 }, (_, at) => caller.call(request(`START:list:${String(at + 1)}`, at % 2 === 0 ? GLM : QWEN, "Z.AI"))));
+      await vi.advanceTimersByTimeAsync(5_000);
+      // The six the guard did not let through ended then, as with a gate that is shut; the three that were sent wait for their minute.
+      expect([count, ends.length]).toEqual([3, 6]);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect((await outcomes).map((one) => one.kind)).toEqual(Array.from({ length: 9 }, () => "FAILED"));
+      expect([count, money.entries.length]).toEqual([3, 0]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

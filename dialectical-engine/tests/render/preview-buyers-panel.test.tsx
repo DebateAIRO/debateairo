@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PreviewBuyersPanel } from "../../apps/ui/components/PreviewBuyersPanel.js";
 import { createPreviewBuyersClient } from "../../apps/ui/lib/previewBuyersApi.js";
+import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import english from "../../apps/ui/messages/en/staff.json";
 import romanian from "../../apps/ui/messages/ro/staff.json";
 import { CSRF_COOKIE, holdReadableCookies, STAFF_CSRF_COOKIE } from "../support/sessionCookie.js";
@@ -348,6 +349,7 @@ describe("privacy and the words", () => {
   const ours = (catalog: Record<string, string>) => Object.entries(catalog).filter(([key]) => key.startsWith("staff.previewBuyers."));
   it("the typed address goes only in request bodies: never in a path, browser storage or the page; the staff guards go with every change", async () => {
     vi.spyOn(document, "cookie", "get").mockReturnValue(`__Host-debateai-csrf=${"p".repeat(43)}; __Host-debateai-staff-csrf=${"s".repeat(43)}`);
+    pageLoaded(() => "p".repeat(43), "/admin");
     const api = server(basePage, { after: withNew });
     await mount(api);
     await allow(ADDRESS);

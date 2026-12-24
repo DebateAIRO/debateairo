@@ -76,6 +76,16 @@ function still(cell: DockCell): DockCell {
   return cell === "now" ? "" : cell;
 }
 
+/**
+ * Where the writing of the thing the person asked for stands, in words ("Writing what you asked for", then "Other AIs are checking it"),
+ * as the server says it (`answer_step`); null while the debate waits, and for every debate whose read names no step. In a debate one company's
+ * AIs write, the writer's own model may be among those that check it, and who does is not known yet: there the first words stay until it is ready.
+ */
+export function answerStepWords(run: RunProjection, catalog: MessageCatalog): string | null {
+  if (run.answer_step === undefined || !isWorking(waitStateOfRun(run))) return null;
+  return t(catalog, run.answer_step === "WRITING" || run.one_company === true ? "v4.paths.writingEndGame" : "v4.paths.checkingEndGame");
+}
+
 /** What the bar says about one run: its words at rest, its count opened, the meter's spoken label and its clock time. */
 export type DockWords = Readonly<{
   /** The slim line's words: the count, or "Writing your answer" once every path is done, or the state word while it waits. */
@@ -105,7 +115,7 @@ export function dockWordsOf(run: RunProjection, catalog: MessageCatalog, locale:
   const ready = paths.filter((path) => path.state === "ARGUED").length;
   const fell = paths.filter((path) => path.state === "FAILED").length;
   const writing = working && everyPathDone(paths);
-  const writingWords = t(catalog, "v4.paths.writingAnswer");
+  const writingWords = answerStepWords(run, catalog) ?? t(catalog, "v4.paths.writingAnswer");
   let count: string;
   if (!working) count = stateWordText(state, catalog, locale, checkedAt);
   else if (paths.length === 0) count = t(catalog, "v4.state.LOOKING");

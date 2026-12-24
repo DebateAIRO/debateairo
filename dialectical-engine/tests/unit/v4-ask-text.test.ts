@@ -15,9 +15,8 @@ import {
   digLanguageOf,
   digQuestion,
   digTargetQuestions,
-  FREE_GOAL_CHOICES_MAX,
+  GOAL_ANSWERS_MAX,
   goalChoiceCount,
-  goalWithinPlan,
   ownWords,
   parseDigDetail,
   parseDigQuestion,
@@ -29,6 +28,7 @@ import {
   sameQuestionText,
   startsWithLabel
 } from "../../apps/ui/lib/v4/askText.js";
+import * as askText from "../../apps/ui/lib/v4/askText.js";
 import { morePick } from "../../apps/ui/lib/v4/suggestions.js";
 import { EMPTY_GOAL, type DigTarget, type V4OpenQuestion, type V4Path } from "../../apps/ui/lib/v4/types.js";
 
@@ -115,12 +115,10 @@ describe("composeQuestion", () => {
   });
 });
 
-describe("the step-2 choices on Free (owner 2026-10-29: capped at 3)", () => {
+describe("the step-2 choices: counted, and never capped by plan (intent first, Task 4)", () => {
   const FULL = Object.freeze({ answers: Object.freeze([WHERE, WHEN]), matters: "prices" });
-  const OVER = Object.freeze({ answers: Object.freeze([WHERE, WHEN, WHY]), matters: "prices" });
 
   it("counts each set choice once: each question answered and what matters", () => {
-    expect(FREE_GOAL_CHOICES_MAX).toBe(3);
     expect(goalChoiceCount(EMPTY_GOAL)).toBe(0);
     expect(goalChoiceCount(FULL)).toBe(3);
     // V4 start step, Task 76h (read-f8): only real answers count. A pressed "Other" with nothing typed in it is not a choice
@@ -128,30 +126,79 @@ describe("the step-2 choices on Free (owner 2026-10-29: capped at 3)", () => {
     expect(goalChoiceCount({ answers: [{ question: "Where?", answer: "", other: true }], matters: "  " })).toBe(0);
     expect(goalChoiceCount({ answers: [{ question: "Where?", answer: "   ", other: true }, WHEN], matters: "" })).toBe(1);
     expect(goalChoiceCount({ answers: [{ question: "Where?", answer: "Cluj", other: true }], matters: "" })).toBe(1);
-    // So Free keeps the first three real answers, whatever empty "Other" lies between them.
-    const BLANK = { question: "Whose?", answer: "", other: true };
-    const PAST_THE_CAP = { answers: [WHERE, BLANK, WHEN, WHY, { question: "How much?", answer: "A lot", other: false }], matters: "" };
-    expect(goalChoiceCount(PAST_THE_CAP)).toBe(4);
-    expect(goalWithinPlan(PAST_THE_CAP, "free").answers.filter((given) => given.answer.trim().length > 0)).toEqual([WHERE, WHEN, WHY]);
-  });
-
-  it("Free keeps the first 3 choices in the order they are sent and drops the rest from the end", () => {
-    expect(goalWithinPlan(FULL, "free")).toBe(FULL);
-    // Decision 2: no angles left to drop, so the cap drops what matters first.
-    expect(goalWithinPlan(OVER, "free")).toEqual({ answers: [WHERE, WHEN, WHY], matters: "" });
-    expect(goalWithinPlan({ answers: [WHERE, WHEN, WHY, { question: "Whose?", answer: "Mine", other: false }], matters: "x" }, "free"))
-      .toEqual({ answers: [WHERE, WHEN, WHY], matters: "" });
-    const sent = composeQuestion(QUESTION, goalWithinPlan(OVER, "free"), CATALOG);
-    expect(sent.split("\n\n")[1]!.split("\n")).toEqual(["Where? Bucharest.", "Over what time? The next 5 years.", "What is it for? To decide."]);
   });
 
   it("decision 2: a goal holds the answers and what matters, and no angles", () => {
     expect(Object.keys(EMPTY_GOAL).sort()).toEqual(["answers", "matters"]);
-    expect(Object.keys(goalWithinPlan(OVER, "free")).sort()).toEqual(["answers", "matters"]);
   });
 
-  it("a paid plan keeps every choice, the same object", () => {
-    expect(goalWithinPlan(OVER, "premium")).toBe(OVER);
+  // The spec (2026-12-21 §5): "On every plan the person may answer every question shown." Free's cap of 3 is gone; the most
+  // answers an ask carries is the contract's own room, on every plan.
+  it("Free's cap is gone: no Free constant, no plan trimming, and the room is the contract's on every plan", () => {
+    expect("FREE_GOAL_CHOICES_MAX" in askText).toBe(false);
+    expect("goalWithinPlan" in askText).toBe(false);
+    expect(GOAL_ANSWERS_MAX).toBe(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax);
+  });
+
+  it("a goal with five answers is sent whole", () => {
+    const FIVE = { answers: [WHERE, WHEN, WHY, { question: "Whose money?", answer: "Public", other: false },
+      { question: "How big?", answer: "Two plants", other: false }], matters: "" };
+    const lines = purposeLinesOfGoal(FIVE)!;
+    expect(lines.answers).toHaveLength(5);
+    expect(PurposeLinesSchema.safeParse(lines).success).toBe(true);
+    expect(composeQuestion(QUESTION, FIVE, CATALOG).split("\n\n")[1]!.split("\n")).toHaveLength(5);
+  });
+});
+
+/*
+ * Intent first (plan 2026-12-21, Task 4): the outcome question ("What should the answer give you?", in the AI's words) comes
+ * first. Its chosen answer goes marked `result: true` with its brief when that brief is not null; a typed "Other…" answer to it
+ * goes marked, its words the brief.
+ */
+describe("the outcome question and its marks (intent first, Task 4)", () => {
+  const OUTCOME = {
+    text: "What should the answer give you?",
+    answers: ["A complete recipe I can bake", "Which recipe is the best"],
+    briefs: ["Every ingredient in grams, the schedule and the oven.", null],
+    assumed: 1
+  };
+  const REPLY = { source: "AI" as const, outcome: OUTCOME, questions: [{ text: "Which contest?", answers: ["The town fair", "The national one"] }],
+    purpose: { text: "What for?", answers: ["To win", "To learn"] }, cares: { text: "What do you care about most?", answers: ["Taste", "Looks"] } };
+
+  it("clarifyingQuestions puts the outcome question first, then the AI's, the purpose and the care question", () => {
+    expect(clarifyingQuestions(REPLY).map((question) => question.text))
+      .toEqual(["What should the answer give you?", "Which contest?", "What for?", "What do you care about most?"]);
+    const { outcome: _left, ...older } = REPLY;
+    expect(clarifyingQuestions(older).map((question) => question.text)).toEqual(["Which contest?", "What for?", "What do you care about most?"]);
+  });
+
+  it("an answer with a brief goes marked `result` with its brief; one whose brief is null goes unmarked", () => {
+    const recipe = { question: OUTCOME.text, answer: OUTCOME.answers[0]!, other: false, result: true as const, brief: OUTCOME.briefs[0]! };
+    const lines = purposeLinesOfGoal({ answers: [recipe, WHERE], matters: "" })!;
+    expect(lines).toEqual({ answers: [
+      { question: OUTCOME.text, answer: "A complete recipe I can bake", result: true, brief: "Every ingredient in grams, the schedule and the oven." },
+      { question: "Where?", answer: "Bucharest" }
+    ] });
+    expect(PurposeLinesSchema.safeParse(lines).success).toBe(true);
+    const best = { question: OUTCOME.text, answer: OUTCOME.answers[1]!, other: false };
+    expect(purposeLinesOfGoal({ answers: [best], matters: "" })).toEqual({ answers: [{ question: OUTCOME.text, answer: "Which recipe is the best" }] });
+  });
+
+  it("a typed 'Other…' answer goes marked `result`, the person's words its brief", () => {
+    const typed = { question: OUTCOME.text, answer: " A plan  for \n my shop ", other: true, result: true as const };
+    const lines = purposeLinesOfGoal({ answers: [typed], matters: "" })!;
+    expect(lines).toEqual({ answers: [{ question: OUTCOME.text, answer: "A plan for my shop", result: true, brief: "A plan for my shop" }] });
+    expect(PurposeLinesSchema.safeParse(lines).success).toBe(true);
+    // The marks never reach the question's words.
+    expect(composeQuestion(QUESTION, { answers: [typed], matters: "" }, CATALOG)).toBe(
+      "Should Romania build more nuclear plants?\n\nWhat should the answer give you? A plan for my shop.");
+  });
+
+  it("a result answer is never marked `cares`, even under a question the page was told is a care question", () => {
+    const recipe = { question: OUTCOME.text, answer: OUTCOME.answers[0]!, other: false, result: true as const, brief: OUTCOME.briefs[0]! };
+    const lines = purposeLinesOfGoal({ answers: [recipe], matters: "" }, [OUTCOME.text])!;
+    expect(lines.answers![0]!.cares).toBeUndefined();
+    expect(PurposeLinesSchema.safeParse(lines).success).toBe(true);
   });
 });
 

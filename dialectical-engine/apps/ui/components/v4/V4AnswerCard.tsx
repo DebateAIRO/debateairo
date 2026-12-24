@@ -370,6 +370,56 @@ function versionTitle(version: Version, catalog: MessageCatalog, locale: string)
   return date === null ? t(catalog, "v4.answerCard.first") : t(catalog, "v4.answerCard.firstOn", { date });
 }
 
+/** The earlier answers' fold: each with its date and its words. */
+function EarlierVersions(props: Omit<VersionProps, "version" | "lead"> & Readonly<{ earlier: readonly Version[] }>) {
+  const { earlier, ...version } = props;
+  if (earlier.length === 0) return null;
+  return (
+    <div className="mp-inl sm m4AnswerMore m4AnswerEarlier">
+      <Fold head={t(props.catalog, "v4.mainAnswer.earlier")}>
+        <div className="mp-inB">
+          {earlier.map((one) => (
+            <article key={one.key} className="stack g8 m4AnswerVersion">
+              <h3 className="b m4AnswerSectionTitle">{versionTitle(one, props.catalog, props.locale)}</h3>
+              <VersionBody {...version} version={one} lead={false} />
+            </article>
+          ))}
+        </div>
+      </Fold>
+    </div>
+  );
+}
+
+/**
+ * Where the answer is the thing the person asked for (V4EndGame.tsx draws it, so there is no answer card): what stands under it of the
+ * answer's versions. What the latest dig moved, the answer being written again, why and when it was updated, the earlier answers (the
+ * first one in its own words, `firstText`), and the page's own lines. Nothing when there is none of it.
+ * `update`: a public page's changed main answer (it keeps no history); its words are the thing's own, so only its notes stand here.
+ * `firstMore`: what the page keeps with the first answer (a public page: its paths as they first read).
+ */
+export function V4AnswerHistory(props: Readonly<{ map: V4Map; mainAnswer: AnswerMainAnswer | null | undefined; answeredAt: string | null;
+  update?: Readonly<{ at: string; segments: readonly string[]; moved?: string | undefined }> | null; firstMore?: ReactNode;
+  firstText: string | null; lang?: string | undefined; catalog: MessageCatalog; locale: string; children?: ReactNode }>) {
+  const { map, catalog, locale, lang } = props;
+  const versions = answerVersions({ mainAnswer: props.mainAnswer, answeredAt: props.answeredAt, update: props.update ?? null });
+  const current = versions[0]!;
+  const writing = props.mainAnswer?.writing === true;
+  const own = props.children !== undefined && props.children !== null && props.children !== false;
+  if (current.kind === "FIRST" && !writing && !own) return null;
+  const pathName = (positionRef: string): string | null => answerPathName(map, positionRef);
+  const shared = { map, catalog, locale, pathName, canDigNow: false, lang,
+    firstWords: () => <><Segments segments={props.firstText === null ? [] : [props.firstText]} lead={false} lang={lang} heading="" />{props.firstMore}</> };
+  return (
+    <div className="stack g8 m4EndGameHistory" data-end-game-history="">
+      <VersionMoved version={current} current catalog={catalog} lang={lang} />
+      {writing ? <p className="sm mut m4AnswerNote" role="status">{t(catalog, "v4.mainAnswer.writing")}</p> : null}
+      {props.children}
+      <VersionNotes {...shared} version={current} lead />
+      <EarlierVersions {...shared} earlier={versions.slice(1)} />
+    </div>
+  );
+}
+
 export function V4AnswerCard(props: Readonly<{
   map: V4Map;
   mainAnswer: AnswerMainAnswer | null | undefined;
@@ -424,6 +474,11 @@ export function V4AnswerCard(props: Readonly<{
    * this dig found", in its eyebrow, its region and its folded line. Absent: the answer's own words, as before.
    */
   label?: string;
+  /**
+   * The question asked for a thing on a subject that could harm, and this answer is its plain text (the answer's `advice_line`): the
+   * warning line stands above its paragraphs, the same words as on the thing's own card. Absent or false: no line.
+   */
+  adviceLine?: boolean;
 }>) {
   const { map, catalog, locale } = props;
   const canDigNow = props.canDigNow !== false;
@@ -458,8 +513,8 @@ export function V4AnswerCard(props: Readonly<{
   // The redesign (12-map.js answer): the answer first, on the dark slab in a tray. On the left what is said (the label, the
   // headline, the short answer, "Read the whole answer"); on the right how sure it is (the sentence, the bar, what the
   // shades mean), when and why it was updated, and the earlier versions. map-d1: folded, it is one line on the slab.
-  const fold = (words: string, body: ReactNode, small: boolean, className: string) => (
-    <div className={`mp-inl${small ? " sm" : ""} ${className}`}>
+  const fold = (words: string, body: ReactNode, className: string) => (
+    <div className={`mp-inl ${className}`}>
       <Fold head={words}>{body}</Fold>
     </div>
   );
@@ -501,6 +556,7 @@ export function V4AnswerCard(props: Readonly<{
                 </button>
               ) : null}
             </div>
+            {props.adviceLine === true ? <p className="m4ResultWarn" data-advice-line="">{t(catalog, "v4.result.notAdvice")}</p> : null}
             <VersionWords version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} firstWords={props.firstWords}
               lang={props.lang} />
             {/* V 2026-12-18: what stands after the answer's words, and on the right how sure, what would change the answer and the
@@ -519,7 +575,7 @@ export function V4AnswerCard(props: Readonly<{
                   </section>
                 ))}
               </div>
-            ), false, "m4AnswerMore") : null}
+            ), "m4AnswerMore") : null}
             </div>
           </div>
           <div className="mp-ansR">
@@ -567,17 +623,8 @@ export function V4AnswerCard(props: Readonly<{
             <div className="mp-ansNotes">
             {props.children}
             <VersionNotes version={current} map={map} catalog={catalog} locale={locale} lead pathName={pathName} canDigNow={canDigNow} />
-            {earlier.length > 0 ? fold(t(catalog, "v4.mainAnswer.earlier"), (
-              <div className="mp-inB">
-                {earlier.map((version) => (
-                  <article key={version.key} className="stack g8 m4AnswerVersion">
-                    <h3 className="b m4AnswerSectionTitle">{versionTitle(version, catalog, locale)}</h3>
-                    <VersionBody version={version} map={map} catalog={catalog} locale={locale} lead={false} pathName={pathName} canDigNow={canDigNow}
-                      firstWords={props.firstWords} lang={props.lang} />
-                  </article>
-                ))}
-              </div>
-            ), true, "m4AnswerMore m4AnswerEarlier") : null}
+            <EarlierVersions earlier={earlier} map={map} catalog={catalog} locale={locale} pathName={pathName} canDigNow={canDigNow}
+              firstWords={props.firstWords} lang={props.lang} />
             </div>
           </div>
         </div>

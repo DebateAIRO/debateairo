@@ -1,14 +1,17 @@
 import { StoryFateSchema, type StoryFate } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigModelRunnerRepository, PostgresDigPicksRunnerRepository,
   PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun,
-  encryptAttestedContentForRun, withRunContentLease, type CryptoEnvelope, type PathLineEntry, type Pool, type WebSealed
+  encryptAttestedContentForRun, endGamePartOf, notebookPartOf, withRunContentLease, type CryptoEnvelope, type PathLineEntry, type Pool, type WebSealed
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
+import { pageLinkReaderOf } from "./end-game.js";
+import { endsThisCopy } from "./engine-judging.js";
 import { postgresInvestigationCloseSources } from "./investigation-close-sources.js";
 import type { AddedPath, MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { postgresPathRewriteSources, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
+import { readDebateWebPacks } from "./web-packs.js";
 
 /**
  * THE TREE'S SOURCES IN POSTGRESQL (plan 2026-10-31-r22-owner-changes decisions 2, 3, 5), on the runner's pool: 0138's turns, line and main
@@ -33,7 +36,7 @@ export function newestEntryOf(entries: readonly PathLineEntry[], positionRef: st
     && !entry.held && !entry.hidden && entry.entry_id !== null).at(-1) ?? null;
 }
 
-const seal = (pool: Pool, runId: string, carrier: typeof PATH_UPDATE_CARRIER | typeof MAIN_ANSWER_UPDATE_CARRIER, id: string, content: unknown, failure: string): Promise<WebSealed> =>
+const seal = (pool: Pool, runId: string, carrier: typeof PATH_UPDATE_CARRIER | typeof MAIN_ANSWER_UPDATE_CARRIER | typeof PATH_RESULT_CARRIERS.part, id: string, content: unknown, failure: string): Promise<WebSealed> =>
   withRunContentLease(pool, [runId], async () => {
     const sealed = await encryptAttestedContentForRun(pool, runId, carrier, id, content);
     if (sealed === null) throw new TypedDomainError(failure, "Kept only under its run's key");
@@ -76,7 +79,7 @@ export async function readRecentTreeDigs(pool: Pool, since: Date, before: Date, 
   return Object.freeze(rows.map((row) => row.run_id));
 }
 
-export function postgresTreeUpdatePorts(pool: Pool): TreeUpdatePorts {
+export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail: Record<string, unknown>) => void): TreeUpdatePorts {
   const tree = new PostgresTreeUpdateRunnerRepository(pool);
   const digModel = new PostgresDigModelRunnerRepository(pool);
   const picks = new PostgresDigPicksRunnerRepository(pool);
@@ -84,7 +87,7 @@ export function postgresTreeUpdatePorts(pool: Pool): TreeUpdatePorts {
   const startPaths = new PostgresStartPathsStore(pool);
   const pathResults = new PostgresPathResultsRepository(pool);
   const sources = postgresPathRewriteSources(pool);
-  const closing = postgresInvestigationCloseSources(pool);
+  const closing = postgresInvestigationCloseSources(pool, log);
   /**
    * V4 start step, Task 55e: the run as a first-level path of its first debate, by the investigation's own rule (investigation-close-sources):
    * a private dig whose picks hang under the main question of the first debate (0135's set, 0138's climb), both path debates (0159), each
@@ -143,6 +146,12 @@ export function postgresTreeUpdatePorts(pool: Pool): TreeUpdatePorts {
       seal(pool, digRunId, PATH_UPDATE_CARRIER, updateId, content, "PATH_CLIMB_ENCRYPTION_REQUIRED"),
     sealMainAnswer: (rootRunId: string, updateId: string, content: MainAnswerContent) =>
       seal(pool, rootRunId, MAIN_ANSWER_UPDATE_CARRIER, updateId, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED"),
+    // The structure and the notebook of a version, each its own part under the root's key, as the version's text.
+    sealEndGameParts: async (rootRunId, updateId, parts) => Object.freeze({
+      endGame: await seal(pool, rootRunId, PATH_RESULT_CARRIERS.part, endGamePartOf(updateId), parts.endGame, "MAIN_ANSWER_ENCRYPTION_REQUIRED"),
+      notebook: await seal(pool, rootRunId, PATH_RESULT_CARRIERS.part, notebookPartOf(updateId), parts.notebook, "MAIN_ANSWER_ENCRYPTION_REQUIRED") }),
+    pagesOf: async (rootRunId) => Object.freeze({ packs: await readDebateWebPacks({ pool, runId: rootRunId, abandon: endsThisCopy }),
+      pageLinkOf: pageLinkReaderOf(pool, rootRunId) }),
     openMainAnswer: async (rootRunId, row) => {
       const opened = await withRunContentLease(pool, [rootRunId], () => decryptContentForRun<unknown>(pool, rootRunId, MAIN_ANSWER_UPDATE_CARRIER,
         row.update_id, row.content, null));

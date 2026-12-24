@@ -6,6 +6,8 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { createOtherCompanyCheckers, type OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import { createChecksSpareGates, type ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
+import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import { createReturningCompanies, type ReturningCompanies, type WhoIsBack } from "../../apps/runner/src/returning-companies.js";
 import { createCallScheduler } from "../../apps/runner/src/call-scheduler.js";
@@ -44,6 +46,12 @@ export function otherCompanyCheckersOf(named: () => readonly NamedForTest[],
 export const ownCompanyChecksOf = (readGate: (gate: string) => Promise<PreviewGateState> = async (gate) => gateStateFor(gate),
   sleep: (milliseconds: number) => Promise<void> = async () => undefined, now: () => number = Date.now): OwnCompanyChecks =>
   createOwnCompanyChecks({ subjects, readGate, sleep, now });
+
+/** The runner's rule that no check closes a gate, one per process, over gates `readGate` reads; its waits are not waited. `now`: its clock.
+ * `stays`: whether a debate was not deleted. */
+export const checksSpareGatesOf = (readGate: (gate: string) => Promise<PreviewGateState>, now: () => number = Date.now,
+  stays?: (runId: string) => Promise<boolean>): ChecksSpareGates =>
+  createChecksSpareGates({ subjects, book: createGateBook({ readGate, now }), now, ...(stays === undefined ? {} : { stays }), sleep: async () => undefined });
 
 export function realGates() {
   const worker = spawn("/usr/bin/python3", [resolve("tests/support/other_company_gates_worker.py")], { stdio: ["pipe", "pipe", "pipe"],

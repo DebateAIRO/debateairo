@@ -85,7 +85,7 @@ function OpenRow(props: Readonly<{ question: V4OpenQuestion; pieces: MapPiecesPr
           aria-current={selected ? "true" : undefined}
           onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
         >
-          <span className="sm mut m4MapNote"><span data-pick-note="">{openNote(question, picked, pieces.catalog)}</span></span>
+          <span className="sm mut m4MapNote"><span data-pick-note="">{openNote(question, picked, pieces.choice, pieces.catalog)}</span></span>
           {question.star ? (
             <span className="sm b m4MapStarWords"><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(pieces.catalog, "v4.map.starHint")}</span>
           ) : null}

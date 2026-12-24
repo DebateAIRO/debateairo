@@ -11,6 +11,7 @@ import {
   type RunProjection
 } from "@debateai/contract";
 import { API_BASE, contractClient, createSameOriginFetch, isNotFound } from "../contractClient.js";
+import { throughSignIn } from "../signInAgain.js";
 import { DIG_PROGRESS_ABSENT, digProgressPath, parseDigProgress, type DigProgressRead } from "./digProgress.js";
 import { quotaSomeUsed, quotaUntouched } from "./failedRun.js";
 import { buildV4Map, isFinishedRewrite } from "./mapModel.js";
@@ -151,7 +152,7 @@ export async function loadV4(
 }
 
 /** The run's question language as a usable tag: "und" (detection not confident) and a missing tag are unknown. */
-function argumentLanguage(run: RunProjection): string | null {
+export function argumentLanguage(run: RunProjection): string | null {
   const tag = run.argument_language?.tag ?? null;
   return tag === null || tag === "und" ? null : tag;
 }
@@ -336,7 +337,7 @@ export async function writeReport(runId: string, client: Pick<ContractClient, "w
   options: Readonly<{ emailReport?: boolean }> = {}): Promise<WriteReportResult> {
   try {
     // The report by email: a press with the box unticked sends the body it always sent.
-    const answer = await Promise.resolve().then(() => options.emailReport === true ? client.writeReport(runId, { emailReport: true }) : client.writeReport(runId));
+    const answer = await throughSignIn(async () => options.emailReport === true ? client.writeReport(runId, { emailReport: true }) : client.writeReport(runId));
     if ("state" in answer) return { kind: "WRITING", reportVersion: answer.report_version, waitingForDigs: answer.waiting_for_digs, emailed: answer.email_report === true };
     return { kind: "CLOSED" };
   } catch (failure) {
@@ -351,7 +352,7 @@ export type AddResearchedResult = "READING" | "WAITS_FOR_RESET" | "TRY_AGAIN";
 /** "Add to researched" on one of a path's other pages (a path's id on the map may carry "#2": the position is what the server knows). */
 export async function addToResearched(runId: string, pathId: string, pageRef: string, client: Pick<ContractClient, "addToResearched"> = contractClient): Promise<AddResearchedResult> {
   try {
-    const answer = await Promise.resolve().then(() => client.addToResearched(runId, { position_ref: pathId.replace(/#[0-9]+$/u, ""), page_ref: pageRef }));
+    const answer = await throughSignIn(async () => client.addToResearched(runId, { position_ref: pathId.replace(/#[0-9]+$/u, ""), page_ref: pageRef }));
     if ("state" in answer) return "READING";
     return answer.error === "WEB_RESEARCHED_WAITS_FOR_RESET" ? "WAITS_FOR_RESET" : "TRY_AGAIN";
   } catch {
@@ -364,7 +365,7 @@ export type ReopenResult = Readonly<{ kind: "OPEN" }> | Readonly<{ kind: "WRITIN
 /** "Keep digging": reopens a closed investigation; refused (nothing changed) while a version is being written. */
 export async function reopenInvestigation(runId: string, client: Pick<ContractClient, "reopenInvestigation"> = contractClient): Promise<ReopenResult> {
   try {
-    const answer = await Promise.resolve().then(() => client.reopenInvestigation(runId));
+    const answer = await throughSignIn(async () => client.reopenInvestigation(runId));
     return "state" in answer ? { kind: "OPEN" } : { kind: "WRITING" };
   } catch {
     return { kind: "FAILED" };

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  COST_STEP_WORDS, EXPECTED_GATE_CALLS, EXPECTED_PLAN_FAMILIES, TYPICAL_RUN_SPEND_SOURCES, callSiteFamily, plannedCallsOfPathDebate,
+  COST_STEP_NAMES, COST_STEP_WORDS, EXPECTED_GATE_CALLS, EXPECTED_PLAN_FAMILIES, TYPICAL_RUN_SPEND_SOURCES, callSiteFamily, plannedCallsOfPathDebate,
   webCallTokens, type PlannedDebate
 } from "@debateai/budget";
 import { webSitesOf, type DebateShapeV2Input } from "@debateai/register";
@@ -166,9 +166,16 @@ describe("the first figure's plan answers to the runner and the gates", () => {
         for (const depth of [1, 2]) {
           for (const web of [null, "QUICK", "THOROUGH"] as const) {
             for (const plan of ["plus", "free"] as const) {
-              const debate: PlannedDebate = { shape: shape(3, pathsSource, plan), depth, panelModels: panel, comparingJudges: 2, investigations: 3,
-                web: web === null ? null : webSitesOf({ kind: "PATHS", depth: web, paths: 3, origin }), origin, digLevel: 3 };
-              for (const call of plannedCallsOfPathDebate(debate)) priced.add(call.kind);
+              // The end game, stage 1: a first debate where the person asked for a thing (Free: no attacker).
+              for (const endGame of origin === "START" ? [null, { attackers: plan === "free" ? 0 : 2, attackerModels: panel }] : [null]) {
+                // Task 11: a dig of a debate that has an end game writes the whole answer again.
+                for (const endGameUpdate of origin === "DIG" ? [false, true] : [false]) {
+                  const debate: PlannedDebate = { shape: shape(3, pathsSource, plan), depth, panelModels: panel, comparingJudges: 2, investigations: 3,
+                    web: web === null ? null : webSitesOf({ kind: "PATHS", depth: web, paths: 3, origin }), origin, digLevel: 3,
+                    ...(endGame === null ? {} : { endGame }), ...(endGameUpdate ? { endGameUpdate: true as const } : {}) };
+                  for (const call of plannedCallsOfPathDebate(debate)) priced.add(call.kind);
+                }
+              }
             }
           }
         }
@@ -177,6 +184,18 @@ describe("the first figure's plan answers to the runner and the gates", () => {
     expect([...priced].filter((kind) => !COUNTED.has(kind)).sort()).toEqual([]);
     // And every family it counts is priced by some plan: a counted family never stands for nothing.
     expect([...COUNTED].filter((kind) => !priced.has(kind)).sort()).toEqual([]);
+  });
+
+  // The end game, stage 1 (Tasks 6 and 11): the calls the old result step made are gone from the code, so no family is theirs; an attacker's
+  // call is counted, under the gates' own kind for it.
+  it("no RESULT: family is left in the plan or the read-out; an attack is counted, and the gates name it", () => {
+    for (const listed of [EXPECTED_PLAN_FAMILIES, COST_STEP_WORDS, COST_STEP_NAMES]) {
+      expect(Object.keys(listed).filter((family) => /^(?:ANSWER_UPDATE:)?RESULT/u.test(family))).toEqual([]);
+    }
+    expect(EXPECTED_PLAN_FAMILIES["ENDGAME:ATTACK"]).toEqual({ counted: "ENDGAME:ATTACK" });
+    expect(EXPECTED_GATE_CALLS.END_GAME_ATTACK).toEqual({ counted: ["ENDGAME:ATTACK"] });
+    expect(EXPECTED_GATE_CALLS.ANSWER_CHECKER).toEqual({ counted: ["POST_COMPOSE_R9:EVALUATOR"] });
+    expect(Object.keys(EXPECTED_GATE_CALLS).filter((kind) => kind.startsWith("RESULT_"))).toEqual([]);
   });
 
   it("step 0243 counts a run's own work by the same sources the samples and the person's own-work share count", async () => {

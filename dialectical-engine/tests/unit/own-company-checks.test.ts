@@ -18,8 +18,8 @@ const check = (writer: string) => ({ callSiteKey: `check:${writer}` }) as unknow
 const answer = (writer: string) => ({ callSiteKey: `answer:${writer}` }) as unknown as ProviderCallRequest;
 const OTHER_CALL = { callSiteKey: "write" } as unknown as ProviderCallRequest;
 const checkOf = (request: ProviderCallRequest) => {
-  const [, kind, writerRef] = /^(check|answer):(.)$/u.exec(request.callSiteKey) ?? [];
-  return writerRef === undefined ? null : { writerRef, writerIsLast: kind === "answer" };
+  const [, kind, writerRef] = /^(check|answer|last):(.)$/u.exec(request.callSiteKey) ?? [];
+  return writerRef === undefined ? null : { writerRef, writerIsLast: kind === "answer", ...(kind === "last" ? { lastOffer: true as const } : {}) };
 };
 
 let gates: ReturnType<typeof realGates>;
@@ -50,6 +50,59 @@ function world(down: ReadonlySet<string>, over: Partial<Parameters<typeof create
   };
   return { book, debate, ask, sent, waits, most: () => most };
 }
+
+describe("a debate its person deleted", () => {
+  const GONE = "Private content is no longer available";
+  const inDebate = (book: ReturnType<typeof world>["book"], stays: () => Promise<boolean>, refs = "ABC"): CompanyChecksOfDebate => {
+    const one = book.ofDebate(checkOf, stays);
+    for (const ref of refs) one.guarded(ref, { call: async () => RESULT });
+    return one;
+  };
+
+  it("sends no check, and neither reads a gate nor waits for one", async () => {
+    let read = 0;
+    const { book, ask, sent, waits } = world(new Set(), { readGate: async () => { read += 1; return gateStateFor("deepinfra"); } });
+    const one = inDebate(book, async () => false);
+    for (const request of [check("A"), check("B")]) expect(await ask(one, "B", request)).toContain(GONE);
+    expect([sent, waits, read]).toEqual([[], [], 0]);
+    // What is no check is not this rule's.
+    expect(await ask(one, "B", OTHER_CALL)).toBe("ANSWERED");
+  });
+
+  it("deleted while its check waits for the second try: it is not sent again, and another debate's check that waited for it is", async () => {
+    const down = new Set(["A"]);
+    let there = true;
+    let over = (): void => undefined;
+    const minute = new Promise<void>((resolve) => { over = resolve; });
+    const { book, ask, sent } = world(down, { sleep: () => minute });
+    const [gone, other] = [inDebate(book, async () => there, "A"), inDebate(book, async () => true, "A")];
+    const first = ask(gone, "A", check("A"));
+    await vi.waitFor(() => { expect(sent).toEqual(["A"]); });
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const waiting = ask(other, "A", check("A"));
+    there = false;
+    down.clear();
+    over();
+    expect(await first).toContain(GONE);
+    expect([await waiting, sent]).toEqual(["ANSWERED", ["A", "A"]]);
+  }, 20_000);
+
+  it("does not wait out the minute of another debate's second try", async () => {
+    const minute = new Promise<void>(() => undefined);
+    const { book, ask, sent } = world(new Set(["A"]), { sleep: () => minute });
+    void ask(inDebate(book, async () => true, "A"), "A", check("A"));
+    await vi.waitFor(() => { expect(sent).toEqual(["A"]); });
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    expect(await ask(inDebate(book, async () => false, "A"), "A", check("A"))).toContain(GONE);
+  }, 5_000);
+
+  it("one that cannot be read stops that check alone, as one not sent", async () => {
+    const { book, ask, sent } = world(new Set());
+    let reads = 0;
+    const one = inDebate(book, async () => { reads += 1; if (reads === 1) throw new Error("no database"); return true; });
+    expect([await ask(one, "B", check("A")), await ask(one, "B", check("A")), sent]).toEqual(["NOT_SENT", "ANSWERED", ["B"]]);
+  });
+});
 
 describe("another model than the writer's", () => {
   it("is sent once when it cannot be delivered, however many checks want it at once; then it is passed over in that debate", async () => {
@@ -137,12 +190,13 @@ describe("another model than the writer's", () => {
   it("nor does the answer to a check that was already under way at the loss", async () => {
     const { debate } = world(new Set(), { readGate: async () => gateStateFor("deepinfra") });
     const one = debate("AB");
-    const asked = (reply: Promise<ProviderCallResult>) => one.inTurn("B", one.guarded("B", { call: () => reply })).call(check("A")).then(() => "ANSWERED", () => "LOST");
+    let left = 0;
+    const asked = (reply: Promise<ProviderCallResult>) => one.inTurn("B", one.guarded("B", { call: () => { left += 1; return reply; } })).call(check("A")).then(() => "ANSWERED", () => "LOST");
     let answer = (): void => undefined;
     let lose = (): void => undefined;
     const ends = [asked(new Promise((resolve) => { setTimeout(resolve, 20, RESULT); })), asked(new Promise((resolve) => { answer = () => { resolve(RESULT); }; })),
       asked(new Promise((_resolve, reject) => { lose = () => { reject(unsent()); }; }))];
-    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    await expect.poll(() => left, { timeout: 10_000 }).toBe(3);
     lose();
     expect([await ends[2], one.passedOver("B", "A")]).toEqual(["LOST", true]);
     answer();
@@ -194,6 +248,28 @@ describe("the last one left", () => {
     expect([await ask(debate("A"), "A", check("A")), sent]).toEqual(["ANSWERED", ["A", "A"]]);
   });
 
+  it("lost while others wait to leave: they wait for its resend too, and all of them are answered", async () => {
+    const down = new Set<string>();
+    let sentWhileDown = 0;
+    const { debate, ask, sent } = world(down, { sleep: async () => { sentWhileDown = sent.length; await new Promise((resolve) => { setTimeout(resolve, 1_300); }); down.clear(); } });
+    const one = debate("A");
+    // Another debate's model behind the gate has answered nothing yet: the first check is alone, and its answer lets the others go.
+    const first = ask(one, "A", check("A"));
+    const others = Array.from({ length: 8 }, () => ask(one, "A", check("A")));
+    void first.then(() => { down.add("A"); });
+    expect(await Promise.all([first, ...others])).toEqual(Array(9).fill("ANSWERED"));
+    // One lost, sent once more; nobody else left while the company was away.
+    expect([sentWhileDown, sent.length]).toEqual([2, 10]);
+  }, 60_000);
+
+  it("offered to everybody once more, a check has nobody behind it, whatever the writer's model answered since", async () => {
+    const { debate, ask, sent } = world(new Set());
+    await gates.alreadyAt("deepinfra", MODEL.C!, 1);
+    const one = debate("AB");
+    expect(await ask(one, "A", check("B"))).toBe("NOT_SENT");
+    expect([await ask(one, "A", { callSiteKey: "last:B" } as unknown as ProviderCallRequest), sent]).toEqual(["ANSWERED", ["A"]]);
+  });
+
   it("while the writer's own model cannot be reached, another model is the last one left: it is asked although the gate counts a call", async () => {
     const { debate, ask, sent } = world(new Set(["B"]));
     const one = debate();
@@ -201,12 +277,12 @@ describe("the last one left", () => {
     expect([one.passedOver("A", "B"), await ask(one, "A", check("B")), sent]).toEqual([false, "ANSWERED", ["B", "A"]]);
   });
 
-  it("no check is sent, first or again, that could close the gate; the gate at three takes one, at four none", async () => {
-    for (const [counted, sends] of [[2, 2], [3, 1], [4, 0]] as const) {
+  it("no check is sent, first or again, that could leave the gate counting four; the gate at two takes one, at three none", async () => {
+    for (const [counted, sends] of [[1, 2], [2, 1], [3, 0], [4, 0]] as const) {
       const { debate, ask, sent } = world(new Set(["A"]));
       await gates.alreadyAt("deepinfra", MODEL.C!, counted);
       expect(await ask(debate("A"), "A", check("A")), String(counted)).toBe(sends === 0 ? "NOT_SENT" : "NOT_REACHED");
-      expect([sent.length, await gates.figures("deepinfra")], String(counted)).toMatchObject([sends, { state: "active", count: 4 }]);
+      expect([sent.length, await gates.figures("deepinfra")], String(counted)).toMatchObject([sends, { state: "active", count: counted + sends }]);
       gates.close();
     }
   });
@@ -230,7 +306,7 @@ describe("no check closes the gate, whatever its answer cannot show yet", () => 
     };
   }
   /** Debates at once whose checks nobody can be reached for, each asked down its list; every one of them ends. */
-  async function allLost(over: { debates: number; down: string; readGate: Parameters<typeof createOwnCompanyChecks>[0]["readGate"] }) {
+  async function allLost(over: { debates: number; down: string; readGate: (gate: string) => Promise<ReturnType<typeof gateStateFor>> }) {
     const { debate, ask, sent } = world(new Set(over.down), { readGate: over.readGate });
     await Promise.all(Array.from({ length: over.debates }, async () => {
       const one = debate("AB");
@@ -274,7 +350,7 @@ describe("no check closes the gate, whatever its answer cannot show yet", () => 
   it("a gate that cannot be read: what was lost here is its count, and an answer clears it", async () => {
     const unread = () => Promise.reject(new Error("no answer"));
     const { lost, now } = await allLost({ debates: 3, down: "AB", readGate: unread });
-    expect([lost, now.state, now.count]).toEqual([4, "active", 4]);
+    expect([lost, now.state, now.count]).toEqual([3, "active", 3]);
     gates.close();
     const down = new Set(["A"]);
     const { debate, ask } = world(down, { readGate: unread });
@@ -331,12 +407,16 @@ describe("how fast the checks leave", () => {
   /** `count` points, half by each model, each checked by the other. */
   const points = (count: number, how = "") => Array.from({ length: count }, (_, n) => n % 2 === 0 ? [`B${how}`, check("A")] as const : [`A${how}`, check("B")] as const);
 
-  it("a healthy company's checks end a turn after the same calls without the guard, each AI's first alone; never more at once than the lane lets", async () => {
+  it("a healthy company's checks end a turn and a few seconds after the same calls without the guard, each AI's first alone, the others a quarter of a second apart; never more at once than the lane lets", async () => {
     for (const [count, takes, turns] of [[15, 8_000, 1], [15, 20_000, 1], [15, 40_000, 1], [30, 20_000, 2]] as const) {
       const unguarded = await timed({ takes }).all(points(count, " unguarded"));
       const guarded = timed({ takes });
       const ended = await guarded.all(points(count));
-      expect(ended - unguarded, `${String(count)} of ${String(takes)}`).toBeLessThanOrEqual((turns * TURN) / 1_000 + 0.1);
+      expect(ended - unguarded, `${String(count)} of ${String(takes)}`).toBeLessThanOrEqual((turns * TURN) / 1_000 + 5.1);
+      for (const ref of ["A", "B"]) {
+        const checks = guarded.left.filter((call) => call.ref === ref).map((call) => call.at);
+        expect(checks.every((at, n) => n === 0 || at - checks[n - 1]! >= 0.15), `${ref}, ${String(count)} of ${String(takes)}`).toBe(true);
+      }
       expect(guarded.most()).toBe(3);
     }
   });
@@ -349,20 +429,21 @@ describe("how fast the checks leave", () => {
     const writes = [0, 1].map(() => gateway.B!.call(OTHER_CALL));
     await vi.advanceTimersByTimeAsync(0);
     expect(left.slice(1)).toEqual([{ ref: "B", key: "write", at: 1 }, { ref: "B", key: "write", at: 1 }]);
-    // Answered, the first lets the others go together, as far as there are places.
+    // Answered, the first lets the others go, a quarter of a second apart, as far as there are places.
     await vi.advanceTimersByTimeAsync(4_000);
     expect(left.filter((call) => call.key !== "write").length).toBe(2);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(left.filter((call) => call.key !== "write").length).toBe(4);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(left.filter((call) => call.key !== "write").map((call) => call.at)).toEqual([0, 5, 6, 6.3]);
     await vi.advanceTimersByTimeAsync(3_600_000);
     await Promise.all([...checks, ...writes]);
   });
 
   it("while the gate counts an undelivered call, or cannot be read, the last one left goes one by one although it answers", async () => {
-    for (const state of [() => gateStateFor("deepinfra", { unsent: 1 }), () => null]) {
+    for (const [state, leaves] of [[() => gateStateFor("deepinfra", { unsent: 1 }), [0, 7, 20, 27]], [() => null, [0, 7, 14, 21]]] as const) {
       const { all, left } = timed({ takes: 20_000, state });
       await all(Array.from({ length: 4 }, () => ["A", answer("A")] as const));
-      expect(left.map((call) => call.at)).toEqual([0, 7, 14, 21]);
+      // Beside a count of one the third waits for the first to end: were all three lost, the last try would not be left to a person's press.
+      expect(left.map((call) => call.at)).toEqual(leaves);
     }
   });
 
@@ -370,7 +451,7 @@ describe("how fast the checks leave", () => {
     let away = false;
     const { gateway, left } = timed({ takes: 5_000, lost: (ref) => ref === "B" && away });
     const checks = Array.from({ length: 12 }, () => gateway.B!.call(check("A")).then(() => "ANSWERED", () => "NOT"));
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(7_000);
     expect(left).toHaveLength(4);
     away = true;
     await vi.advanceTimersByTimeAsync(3_600_000);
@@ -394,8 +475,7 @@ describe("how fast the checks leave", () => {
     await soon();
     expect(left).toBe(1);
     first.answer();
-    await soon();
-    expect(left).toBe(4);
+    await expect.poll(() => left, { timeout: 10_000 }).toBe(4);
     lost.lose();
     lostToo.lose();
     expect([await lost.ended, await lostToo.ended, one.passedOver("B", "A")]).toEqual(["LOST", "LOST", true]);

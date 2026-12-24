@@ -168,6 +168,8 @@ export const REPORT_STORY_CONTRACT_ID = "report.story.v1" as const;
 export const REPORT_STORY_CHECK_CONTRACT_ID = "report.story-check.v1" as const;
 
 const STRICT = "Return only one JSON object with exactly this schema and no additional keys:";
+/** The line the forms open with, for a file that writes a form of its own. */
+export { STRICT as STRICT_FORM_LINE };
 
 /** The answer's form (code's): one or two segments, each with the refs it rests on. */
 export const REPORT_ANSWER_FORM = [
@@ -560,9 +562,9 @@ export const REPORT_PLAIN_SEALED_CONTRACTS: readonly PromptContract[] = Object.f
  * dig settled and the narrower point it left open (`settled`, `still_open`). Its check is its own (answer-update-check.v1): the v5
  * check's words and one criterion on the three, with `this_dig` in its material, so the update makes the same number of calls as before.
  * Code checks the three texts too, each best-effort: one that breaks a rule is left out, never a reason to fail the version. The
- * report itself keeps the v6 writers and the v5 check. DRAFT WORDING, the owner's to approve.
+ * report itself keeps the v6 writers and the v5 check. The lines below: APPROVED 22 Dec 2026.
  */
-// DRAFT WORDING — for the owner's review.
+// APPROVED 22 Dec 2026.
 export const ANSWER_UPDATE_MOVED_LINES = "This answer is a new version, written because of one follow-up debate, which `this_dig` names. "
   + "Besides the answer, write \"What moved\": one plain sentence saying what changed in the answer because of that follow-up debate, "
   + "in terms of the question itself, or, when the answer did not change, that it did not and why. When `this_dig` is marked "
@@ -699,7 +701,9 @@ export const REPORT_STORY_V4_SEALED_CONTRACTS: readonly PromptContract[] = Objec
 
 /* ----------------------------------------------------------------- the call sites */
 
-/** GRAPHIC (report-graphics.ts): the one call after the story, round 1 only, on a private debate's report only. */
+/**
+ * GRAPHIC (report-graphics.ts): the one call after the story, round 1 only, on a private debate's report only.
+ */
 export type ReportSite = "ANSWER" | "ANSWER_ASKED" | "ANSWER_CHECK" | "STORY" | "STORY_CHECK" | "GRAPHIC";
 /**
  * `INVESTIGATION_REPORT:{site}:{round}` on the story lane, rounds 1 to 4 (two rounds, then the backup writer's two): the
@@ -1061,6 +1065,11 @@ export const AnswerUpdateCheckReplySchema = checkerReply(ANSWER_UPDATE_PARTS as 
 const ANSWER_UPDATE_RULES: StepRules<ReportAnswerDraft> = Object.freeze({
   ...ANSWER_RULES, checker: AnswerUpdateCheckReplySchema as unknown as z.ZodType<CheckerVerdict>
 });
+/**
+ * The end game, stage 1: the material field that holds the thing the person asked for (its text, `endGameText`), which the report opens
+ * with. The approved words of report.answer.*.end-game.v1 and report.answer-check.end-game.v1 name it.
+ */
+export const ANSWER_ASKED_FOR_FIELD = "answer_asked_for" as const;
 const STORY_RULES: StepRules<ReportStoryDraft> = Object.freeze({
   draft: ReportStoryReplySchema, issues: reportStoryIssues, checker: ReportStoryCheckReplySchema as unknown as z.ZodType<CheckerVerdict>,
   misleadingOf: (verdict) => !verdict.satisfied && verdict.misleading === true
@@ -1392,7 +1401,15 @@ async function writeStep<D>(call: StepRun, step: StepCall<D>): Promise<ReportSte
  * v1), which says what moved and, for a dig that added a path (`material.index.update`), what it settled and left open. Absent: the
  * report's v6 writer.
  */
-export type OverallAnswerCall = Omit<ReportRunCall, "free" | "storyLanguageCheck"> & Readonly<{ update?: true }>;
+export type OverallAnswerCall = Omit<ReportRunCall, "free" | "storyLanguageCheck"> & Readonly<{
+  update?: true;
+  /**
+   * The end game, stage 1, a report's answer only (never an update's): the material holds the thing the person asked for
+   * (`ANSWER_ASKED_FOR_FIELD`, after the dossier's shared fields), so the writer and the check each ask the version of today's contract that
+   * is told of it (report.answer.end-game.v1 with its follow-up and later versions, report.answer-check.end-game.v1). Absent: today's.
+   */
+  endGame?: true;
+}>;
 
 /**
  * THE OVERALL ANSWER, the one checked step the final report and every automatic main-answer update share (decisions 3, 4 and 26):
@@ -1408,17 +1425,24 @@ export async function writeOverallAnswer(call: OverallAnswerCall,
   notCheckedWhen?: (error: unknown) => boolean): Promise<OverallAnswerWritten> {
   let material = call.material;
   let askArtifactRef: string | null = null;
+  // The contracts told of the end game are built from this file's own (end-game-prompts.ts imports it), so they are read once both files
+  // have loaded; without an end game nothing is read and today's contracts are asked.
+  const told = call.endGame === true && call.update !== true ? await import("./end-game-prompts.js") : null;
+  const followUps = call.material.index.cardRefs.length > 0;
   const written = await writeStep<ReportAnswerDraft>(call, {
     writerSite: "ANSWER", checkerSite: "ANSWER_CHECK",
     // The v6 writers and the v5 check, goal or not: their goal and purpose lines speak only when the question says so. The line on
     // the follow-up debates is sent only when the material holds them.
-    writerContract: call.update === true ? answerUpdateV1Contract({ followUps: call.material.index.cardRefs.length > 0, later: call.later })
-      : reportAnswerV6Contract({ followUps: call.material.index.cardRefs.length > 0, later: call.later }),
+    writerContract: told !== null ? told.reportAnswerEndGameContract({ followUps, later: call.later })
+      : call.update === true ? answerUpdateV1Contract({ followUps, later: call.later }) : reportAnswerV6Contract({ followUps, later: call.later }),
     // An update's own check reads what moved and the dig's result too, and may name those parts.
-    checkerContract: call.update === true ? ANSWER_UPDATE_CHECK_V1_PROMPT_CONTRACT : REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT,
+    checkerContract: told !== null ? told.REPORT_ANSWER_CHECK_END_GAME_PROMPT_CONTRACT
+      : call.update === true ? ANSWER_UPDATE_CHECK_V1_PROMPT_CONTRACT : REPORT_ANSWER_CHECK_V5_PROMPT_CONTRACT,
     rules: call.update === true ? ANSWER_UPDATE_RULES : ANSWER_RULES,
     ...(call.update === true ? { partsLanguageCheck: call.answerLanguageCheck } : {}),
-    writerMaterial: () => material.answerWriter, checkerMaterialOf: (candidate) => material.answerCheckerOf(candidate), index: () => material.index,
+    writerMaterial: () => material.answerWriter,
+    checkerMaterialOf: (candidate) => material.answerCheckerOf(candidate),
+    index: () => material.index,
     asking: {
       askable: () => material.deeper?.names ?? null,
       ask: async (names, artifactRef) => {
@@ -1436,9 +1460,10 @@ export async function writeOverallAnswer(call: OverallAnswerCall,
 /**
  * The report's two checked steps: the answer, then (only over a served answer) the story. Never throws for a provider, a
  * refused call or the closing's ceiling: a step that stops keeps its last checked draft (READY_WITH_RESERVATION) or ends
- * FAILED, as the story loop does.
+ * FAILED, as the story loop does. The end game, stage 1: `endGame` reaches the answer's step (`writeOverallAnswer`); the story is told as
+ * today.
  */
-export async function writeInvestigationReport(call: ReportRunCall): Promise<ReportWritten> {
+export async function writeInvestigationReport(call: ReportRunCall & Pick<OverallAnswerCall, "endGame">): Promise<ReportWritten> {
   const lastRound = Math.min(storyLoopLastRound(), INVESTIGATION_REPORT_LAST_ROUND);
   if (!Number.isInteger(call.maxRounds) || call.maxRounds < 1 || 2 * call.maxRounds > lastRound) {
     throw new TypedDomainError("INVESTIGATION_REPORT_ROUNDS_INVALID", "A report step runs 1 or 2 rounds, and the backup's after them");

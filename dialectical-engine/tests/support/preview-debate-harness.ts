@@ -16,7 +16,7 @@ import { createInitialBatteryRows, WorkItemRepository } from "@debateai/battery"
 import { NO_STRUCTURE_REPAIR_RECEIPT_MEMBER } from "@debateai/budget";
 import {
   PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, RunRepository, insertRunRoleRotation,
-  type DiscoveredPanelMember, type PathProgressStore, type Pool
+  type DiscoveredPanelMember, type PathProgressStore, type PathResultsStore, type Pool
 } from "@debateai/db";
 import {
   assertPreviewProviderTargets,
@@ -105,6 +105,7 @@ import {
   type RunSettingsVersions
 } from "../../apps/runner/src/run-settings.js";
 import type { OtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import type { ChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import { createOwnCompanyChecks, type OwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
 import type { ReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import {
@@ -427,6 +428,10 @@ export function previewDebateHarness(input: Readonly<{
       returningCompanies?: Pick<ReturningCompanies, "pickup">;
       /** One runner's own-company checks between several runners; absent, each runner its own, over gates that are always open. */
       oneCompanyOwnChecks?: OwnCompanyChecks;
+      /** The runner's rule that no check closes a gate, as main.ts wires it on the preview; absent, checks are made as any other call. */
+      checksSpareGates?: ChecksSpareGates;
+      /** Runs before each AI is asked at the pickup whether it answers. */
+      atPickup?: (providerRef: string) => Promise<void>;
       /**
        * Side-by-side spec §13 (Task S19): the runner composed PER SETTINGS VERSION, as apps/runner/src/main.ts composes it
        * from the loader's cache (apps/runner/src/run-settings.ts): the site version's debate members spread once
@@ -443,6 +448,8 @@ export function previewDebateHarness(input: Readonly<{
       webSearch?: WebStepRunnerSettings;
       /** V4 start step, Task 53: a path debate's progress store; absent, 0161's on the runner's pool, as main.ts composes it. */
       pathProgress?: PathProgressStore;
+      /** Intent first, part 3a: a path debate's answers-so-far and result store; absent, the runner's pool's, as main.ts composes it. */
+      pathResults?: PathResultsStore;
       /**
        * V4 start step, Task 53 (Review Focus 2): each gate's read-only `/remaining`, as main.ts passes `previewGateRemaining` to the
        * call policy, so a final writer may get the FINAL_WRITER tier; absent, none (a final writer asks at the row's own bound).
@@ -454,6 +461,8 @@ export function previewDebateHarness(input: Readonly<{
        * settled run gets its story).
        */
       pathRewrite?: boolean;
+      /** What the path rewrite and the tree's updates log; absent, nothing is kept. */
+      treeLog?: (event: string, detail: Record<string, unknown>) => void;
       /**
        * V4 start step, Task 54d: the story writer's charts and tables call (one call after every accepted story), switched on as
        * main.ts and the practice runner switch it on; absent, off, as this harness has always composed its story writer.
@@ -566,14 +575,17 @@ export function previewDebateHarness(input: Readonly<{
         ...(options.gateRemaining === undefined ? {} : { gateRemaining: options.gateRemaining })
       }
     ));
+    // As main.ts, when given: every check of the debate holds to its gate's count.
+    const sparing = (target: ProviderDiscoveryTarget): ProviderGateway =>
+      options.checksSpareGates === undefined ? targetGateway(target) : options.checksSpareGates.gateway(target.providerRef, targetGateway(target));
     // LG-A (final review I-1): main.ts's order when the route is asked for; otherwise each target's gateway as before.
     const targetGateways = options.structureRepair === true
-      ? new Map(TARGETS.map((target) => [target.providerRef, targetGateway(target)] as const)) : null;
+      ? new Map(TARGETS.map((target) => [target.providerRef, sparing(target)] as const)) : null;
     // As main.ts: a run admitted with no structure repair (its receipt says so) never reaches the route.
     const structureRepairRoute = targetGateways === null ? null : runStructureRepairChoice(structureRepairThroughLane(
       previewStructureRepairRoute(TARGETS, (providerRef) => targetGateways.get(providerRef)), previewCallSubjects(PREVIEW)),
       runReceiptRefusesStructureRepair(own));
-    const topology = createRunnerProviderTopology(TARGETS, (target) => targetGateways === null ? targetGateway(target)
+    const topology = createRunnerProviderTopology(TARGETS, (target) => targetGateways === null ? sparing(target)
       : withStructureRepair(targetGateways.get(target.providerRef)!, structureRepairRoute));
     const story = new StoryWriter({
       pool: own, pack: PACK,
@@ -601,6 +613,7 @@ export function previewDebateHarness(input: Readonly<{
     const probe = async (providerRef: string) => {
       const target = TARGETS.find((candidate) => candidate.providerRef === providerRef);
       if (target === undefined) return { state: "ABSENT" as const, modelId: null, failureCode: "CLAIM_GATEWAY_UNRESOLVED" };
+      await options.atPickup?.(providerRef);
       const observation = await observe(target);
       return { state: observation.state, modelId: observation.modelId, failureCode: observation.failureCode };
     };
@@ -619,7 +632,7 @@ export function previewDebateHarness(input: Readonly<{
     const fixture = fixtureSettings();
     // V4 start step, Task 55, as main.ts: the path rewrite over the configured members, on the runner's own pool.
     const pathRewrite = options.pathRewrite !== true ? undefined : composePathRewrite({ pool: own, targets: TARGETS,
-      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: () => undefined });
+      members: [topology.primary, ...(topology.critique === undefined ? [] : [topology.critique]), ...topology.additionalMakers], log: options.treeLog ?? (() => undefined) });
     if (options.pathRewrite === true && pathRewrite === undefined) throw new Error("test: the targets hold no Haiku or no GLM for the path rewrite");
     const runner = new WalkingSkeletonRunner(own, topology.primary.provider, {
       ...fixture,
@@ -655,6 +668,7 @@ export function previewDebateHarness(input: Readonly<{
       // As main.ts, over gates that are always open.
       oneCompanyOwnChecks: options.oneCompanyOwnChecks ?? createOwnCompanyChecks({ subjects: previewCallSubjects(PREVIEW),
         readGate: async () => { throw new Error("test: no gate state is given"); }, sleep: async (milliseconds) => { callSleeps.push(milliseconds); } }),
+      ...(options.checksSpareGates === undefined ? {} : { checksSpareTheirGates: true as const }),
       ...(options.oneCompanyOtherCheckers === undefined ? {} : { oneCompanyOtherCheckers: options.oneCompanyOtherCheckers }),
       ...(options.returningCompanies === undefined ? {} : { returningCompanies: options.returningCompanies }),
       // Side-by-side spec §13 (Task S19), as main.ts's literal: the site version's debate members, then every debate on its
@@ -669,7 +683,7 @@ export function previewDebateHarness(input: Readonly<{
       // V4 start step, Task 53, as main.ts: the run → final-writer terms map, and a path debate's stores on the runner's pool.
       runFinalWriterTerms,
       startPaths: new PostgresStartPathsStore(own),
-      pathResults: new PostgresPathResultsRepository(own),
+      pathResults: options.pathResults ?? new PostgresPathResultsRepository(own),
       pathProgress: options.pathProgress ?? new PostgresPathProgressRepository(own),
       ...(options.webSearch === undefined ? {} : { webSearch: options.webSearch }),
       ...(pathRewrite === undefined ? {} : { pathRewrite: pathRewrite.settings }),
@@ -679,7 +693,7 @@ export function previewDebateHarness(input: Readonly<{
         wait: async (cooldownMs) => { holdWaits.push(cooldownMs); }
       }
     });
-    return { runner, topology, probeSleeps, callSleeps, holdWaits, holdRecords, callScheduler, lanes, laneDebateIds, laneEvents };
+    return { runner, treeSweep: pathRewrite?.treeSweep ?? null, topology, probeSleeps, callSleeps, holdWaits, holdRecords, callScheduler, lanes, laneDebateIds, laneEvents };
   }
 
   const panelMember = (providerRef: string, asOf: string): DiscoveredPanelMember => Object.freeze({
@@ -877,6 +891,6 @@ export function previewDebateHarness(input: Readonly<{
   }
 
   return {
-    startGates, fixtureSettings, previewRunner, admittedRun, modelCalls, completedRun, disclosureOf, bodyFactsOf, servedAnswer
+    startGates, fixtureSettings, previewRunner, panelMember, admittedRun, modelCalls, completedRun, disclosureOf, bodyFactsOf, servedAnswer
   };
 }

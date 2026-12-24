@@ -20,6 +20,9 @@ export type RunPathPointState = typeof RUN_PATH_POINT_STATES[number];
 /** The carry-on line's parts, in their order: "Your answer · then a dig on each path · then your report". */
 export const CARRY_ON_PARTS = Object.freeze(["ANSWER", "DIGS", "REPORT"] as const);
 export type CarryOnPart = typeof CARRY_ON_PARTS[number];
+/** The end game, while it runs and every path is done: the answer is being written, then other AIs check it (`RunProjection.answer_step`). */
+export const RUN_ANSWER_STEPS = Object.freeze(["WRITING", "CHECKING"] as const);
+export type RunAnswerStep = typeof RUN_ANSWER_STEPS[number];
 
 const R = RUN_PATH_LIMITS;
 

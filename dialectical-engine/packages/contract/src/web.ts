@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
-import { MENU_PATH_REF_PATTERN, READING_LEVELS } from "@debateai/kernel";
+import { MENU_PATH_REF_PATTERN } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { PublicDigCallsSchema } from "./call-counts.js";
 import { CatalogLocaleCodeSchema } from "./locale.js";
@@ -29,6 +29,8 @@ import { PublicRefusalReasonSchema } from "./refusal-reason.js";
  *
  * It imports only zod and the zod-only modules beside it (never ./index.js), for the module-cycle reason map-view.ts gives.
  */
+/** Decision 29: how many questions the AI may add beside the purpose question (WEB_CONTRACT_LIMITS.clarifyQuestionsMax). */
+const CLARIFY_QUESTIONS_MAX = 3;
 export const WEB_CONTRACT_LIMITS = Object.freeze({
   /** Owner rule: every quote shown to people is at most 120 characters. */
   quoteMaxChars: 120,
@@ -59,7 +61,13 @@ export const WEB_CONTRACT_LIMITS = Object.freeze({
   /** A debate's place, time and purpose lines (decision 5): each one line, the person's own words or a catalogue sentence. */
   purposeLineMaxChars: 500,
   /** Decision 29: dynamic step 2. How many questions the AI may add beside the one about what the answer is for, and how long each part may be. */
-  clarifyQuestionsMax: 3,
+  clarifyQuestionsMax: CLARIFY_QUESTIONS_MAX,
+  /**
+   * Intent first (plan 2026-12-21, Task 1): how many clarifying answers one ask may carry (and how many questions an earlier reading
+   * may hold): the AI's questions, the purpose question, the care question and the outcome question. Was `clarifyQuestionsMax + 2`
+   * (a widening only: every stored line still parses).
+   */
+  clarifyAnswersGivenMax: CLARIFY_QUESTIONS_MAX + 3,
   clarifyQuestionMaxChars: 200,
   clarifyAnswersMin: 2,
   clarifyAnswersMax: 4,
@@ -128,7 +136,7 @@ export const WEB_EXTRACT_ID_PATTERN = /^S[0-9]{1,4}-[0-9]{1,4}$/u;
 export const WEB_REF_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u;
 const WebRefSchema = z.string().regex(WEB_REF_PATTERN);
 /** A path is named by the opening position (root node id) that argued it, as story paths and the map view name it. */
-const PositionRefSchema = z.string().trim().min(1).max(160);
+export const PositionRefSchema = z.string().trim().min(1).max(160);
 
 /**
  * A path a dig added to a public debate from a card under the main question is named after that card: "would change the answer"
@@ -1070,10 +1078,18 @@ const PurposeLineSchema = z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.purpo
  * question's own text never says it (the page writes only the person's answers into the question), so the investigation reads it as a
  * line of its own (`purposeLinesUnsaid`). An assumed answer is never a stated goal: it never carries `cares`. Absent on every answer
  * the person gave, and on every line stored before (a widening only).
+ * Intent first (plan 2026-12-21, Task 1): `result`, on an answer to the outcome question ("What should the answer give you?") that asks
+ * for a usable thing (a recipe, a plan), and `brief`, the one sentence saying what must be written out for that thing to be complete
+ * (the outcome question's brief for the answer, or the person's own words for a typed one). A brief only rides a result answer, and a
+ * result answer is never the care question's stated goal. Neither is ever written into the question (`purposeAnswerSentence` reads the
+ * question and the answer only). Absent on every other answer, and on every line stored before (a widening only).
  */
 export const PurposeAnswerSchema = z.object({ question: PurposeLineSchema, answer: PurposeLineSchema, cares: z.literal(true).optional(),
-  assumed: z.literal(true).optional() }).strict()
-  .refine((answer) => answer.assumed !== true || answer.cares !== true, { message: "an assumed answer is not a stated goal", path: ["cares"] });
+  assumed: z.literal(true).optional(), result: z.literal(true).optional(), brief: PurposeLineSchema.optional() }).strict()
+  .refine((answer) => answer.assumed !== true || answer.cares !== true, { message: "an assumed answer is not a stated goal", path: ["cares"] })
+  .refine((answer) => answer.brief === undefined || answer.result === true,
+    { message: "a brief belongs to an answer that asks for a result", path: ["brief"] })
+  .refine((answer) => answer.result !== true || answer.cares !== true, { message: "a stated goal is not a result", path: ["result"] });
 export type PurposeAnswer = z.infer<typeof PurposeAnswerSchema>;
 
 /**
@@ -1083,18 +1099,70 @@ export type PurposeAnswer = z.infer<typeof PurposeAnswerSchema>;
  * readable. Stored encrypted, written at the ask, passed to every rewrite, answer update and report. An old debate has none.
  * V4 start step, Task 76d (owner answer Q4): `answers` has room for the answer to "What do you care about most?" too (a widening only:
  * every stored line still parses).
+ * Intent first (plan 2026-12-21, Task 1): `answers` has room for the outcome question's answer too (`clarifyAnswersGivenMax`), and
+ * `harm` is the clarifying call's mark that acting on a wrong answer could harm the person's health, legal position or money, carried
+ * to the stored run. It is a mark on the lines, not a line: alone it does not make lines. Absent on every line stored before.
  */
 export const PurposeLinesSchema = z.object({
   place: PurposeLineSchema.optional(),
   time: PurposeLineSchema.optional(),
   purpose: PurposeLineSchema.optional(),
-  answers: z.array(PurposeAnswerSchema).min(1).max(WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2).optional(),
+  answers: z.array(PurposeAnswerSchema).min(1).max(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax).optional(),
   matters: PurposeLineSchema.optional(),
-  angles: z.array(PurposeLineSchema).min(1).max(WEB_CONTRACT_LIMITS.anglesMax).optional()
+  angles: z.array(PurposeLineSchema).min(1).max(WEB_CONTRACT_LIMITS.anglesMax).optional(),
+  harm: z.literal(true).optional()
 }).strict().refine((lines) => lines.place !== undefined || lines.time !== undefined || lines.purpose !== undefined
   || lines.answers !== undefined || lines.matters !== undefined || lines.angles !== undefined,
 { message: "at least one line" });
 export type PurposeLines = z.infer<typeof PurposeLinesSchema>;
+
+/** Intent first (Task 1): whether the clarifying call marked the question as one where a wrong answer could harm the person. */
+export function purposeLinesHarm(lines: PurposeLines | null | undefined): boolean {
+  return lines?.harm === true;
+}
+
+/** Intent first (Task 1): whether the person's answers ask for a usable thing (an answer carries `result`). */
+export function purposeLinesAskForResult(lines: PurposeLines | null | undefined): boolean {
+  return (lines?.answers ?? []).some((answer) => answer.result === true);
+}
+
+/** Intent first (Task 1): what the result must hold: the brief of the first answer with `result`, else that answer's own words; null without one. */
+export function resultBriefOf(lines: PurposeLines | null | undefined): string | null {
+  const asked = (lines?.answers ?? []).find((answer) => answer.result === true);
+  return asked === undefined ? null : asked.brief ?? asked.answer;
+}
+
+/**
+ * Intent first (plan 2026-12-21, Task 10): the answers a clarifying reply assumed, as Start sends them for a person who answered none of
+ * its questions ("Just answer it", where the server itself asks the clarifying call). First the outcome question's own assumed answer
+ * (its `assumed`, counted from 1), with `result` and its brief when that brief is not null; then, in the sentence's order, the answer
+ * each part of the sentence assumes for its question (the purpose, the care question, the AI's own), once per question; the part for
+ * the outcome question is that question's answer already. Each marked `assumed`, never `cares`; each text one line within a purpose
+ * line's length. None for a NONE reply, an outcome question with no assumed answer (the harm rule may leave it none) or no sentence.
+ * They are the answers the page's Start sends for a person who changes nothing on step 2 (apps/ui/lib/v4/readRestatement.ts).
+ */
+export function assumedPurposeAnswersOf(reply: AskClarifyResponse): PurposeAnswer[] {
+  if (reply.source !== "AI") return [];
+  const line = (text: string): string => text.replace(/\s+/gu, " ").trim().slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars).trim();
+  const assumed: PurposeAnswer[] = [];
+  const seen = new Set<string>();
+  const add = (questionText: string, answerText: string | undefined, brief: string | null): void => {
+    const question = line(questionText);
+    const answer = line(answerText ?? "");
+    if (question.length === 0 || answer.length === 0 || seen.has(question)) return;
+    seen.add(question);
+    const briefLine = brief === null ? "" : line(brief);
+    assumed.push({ question, answer, assumed: true, ...(briefLine.length === 0 ? {} : { result: true as const, brief: briefLine }) });
+  };
+  const outcome = reply.outcome;
+  if (outcome?.assumed !== undefined) add(outcome.text, outcome.answers[outcome.assumed - 1], outcome.briefs[outcome.assumed - 1] ?? null);
+  for (const part of reply.restatement?.parts ?? []) {
+    if (!("about" in part) || part.about === "outcome") continue;
+    const asked = part.about === "purpose" ? reply.purpose : part.about === "cares" ? reply.cares : reply.questions[part.about];
+    if (asked !== undefined) add(asked.text, asked.answers[part.assumed], null);
+  }
+  return assumed.slice(0, WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax);
+}
 
 /** One answered question as the AIs and the person read it, added to the question: "Where? Bucharest." Its ending fits the script it is in. */
 export function purposeAnswerSentence(answer: PurposeAnswer): string {
@@ -1157,27 +1225,54 @@ const ClarifyAnswerSchema = z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.cla
  * for each answer, in the person's voice ("I mean the next 25 years."), exactly one per answer and in the same order; `about_place`, on
  * the one question that asks where (the page puts the site's country first among its answers). Both are absent from a version 1 reply.
  */
-export const ClarifyQuestionSchema = z.object({
+const ClarifyQuestionShape = {
   text: ClarifyTextSchema,
   answers: z.array(ClarifyAnswerSchema).min(WEB_CONTRACT_LIMITS.clarifyAnswersMin).max(WEB_CONTRACT_LIMITS.clarifyAnswersMax),
   sentences: z.array(ClarifyTextSchema).min(WEB_CONTRACT_LIMITS.clarifyAnswersMin).max(WEB_CONTRACT_LIMITS.clarifyAnswersMax).optional(),
   about_place: z.literal(true).optional()
-}).strict().refine((question) => question.sentences === undefined || question.sentences.length === question.answers.length,
+};
+const oneSentencePerAnswer = (question: Readonly<{ answers: readonly string[]; sentences?: readonly string[] | undefined }>): boolean =>
+  question.sentences === undefined || question.sentences.length === question.answers.length;
+export const ClarifyQuestionSchema = z.object(ClarifyQuestionShape).strict().refine(oneSentencePerAnswer,
   { message: "one sentence per answer", path: ["sentences"] });
 export type ClarifyQuestion = z.infer<typeof ClarifyQuestionSchema>;
 
 /**
+ * Intent first (plan 2026-12-21, Task 1): the outcome question, "What should the answer give you?" in the AI's words. A clarifying
+ * question with, for each answer and in the same order, its brief: the one sentence saying what must be written out for the thing that
+ * answer asks for to be complete, or null when the answer asks for a judgement rather than a thing. `assumed` is the place of the answer
+ * the AI assumed, counted from 1 (left out when it assumes none). The page sends the chosen answer with `result` and its brief
+ * (`PurposeAnswerSchema`) when that brief is not null.
+ */
+export const ClarifyOutcomeQuestionSchema = z.object({
+  ...ClarifyQuestionShape,
+  briefs: z.array(PurposeLineSchema.nullable()).min(WEB_CONTRACT_LIMITS.clarifyAnswersMin).max(WEB_CONTRACT_LIMITS.clarifyAnswersMax),
+  assumed: z.number().int().min(1).max(WEB_CONTRACT_LIMITS.clarifyAnswersMax).optional()
+}).strict()
+  .refine(oneSentencePerAnswer, { message: "one sentence per answer", path: ["sentences"] })
+  .refine((question) => question.briefs.length === question.answers.length, { message: "one brief per answer", path: ["briefs"] })
+  .refine((question) => question.assumed === undefined || question.assumed <= question.answers.length,
+    { message: "the assumed answer is one of the answers", path: ["assumed"] });
+export type ClarifyOutcomeQuestion = z.infer<typeof ClarifyOutcomeQuestionSchema>;
+
+/**
  * read-f1 (Task 76d): the questions the page showed for an earlier wording of the question (the AI's, the purpose question and the care
  * question) and the answers the person gave them. The API reads it under version 2's words, which the sealed version 3 holds.
+ * Intent first (Task 1): room for the outcome question and its answer too (`clarifyAnswersGivenMax`).
  */
 export const AskClarifyEarlierSchema = z.object({
-  questions: z.array(ClarifyQuestionSchema).max(WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2),
-  answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2)
+  questions: z.array(ClarifyQuestionSchema).max(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax),
+  answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax)
 }).strict();
 export type AskClarifyEarlier = z.infer<typeof AskClarifyEarlierSchema>;
 
-/** POST /v1/asks/clarify: the question as typed. Nothing else; the person is the session's. Task 76d (read-f1): and, after a new wording, `earlier`. */
+/**
+ * POST /v1/asks/clarify: the question as typed. Nothing else; the person is the session's. Task 76d (read-f1): and, after a new wording, `earlier`.
+ * Intent first (Task 1): `with_outcome`, sent by a page that shows the outcome question; the API writes the outcome block only then, so an
+ * older page keeps today's reply.
+ */
 export const AskClarifyRequestSchema = z.object({ question_line: z.string().trim().min(1), earlier: AskClarifyEarlierSchema.optional(),
+  with_outcome: z.literal(true).optional(),
   /** Only what is still being written, or was just written, for this line (as StartListsRequestSchema's): no AI is asked for it. */
   join_only: z.literal(true).optional() }).strict();
 export type AskClarifyRequest = z.infer<typeof AskClarifyRequestSchema>;
@@ -1192,7 +1287,8 @@ export type AskClarifyRequest = z.infer<typeof AskClarifyRequestSchema>;
 export const ClarifyRestatementPartSchema = z.union([
   z.object({ text: z.string().min(1).max(WEB_CONTRACT_LIMITS.clarifyRestatementTextMaxChars) }).strict(),
   z.object({
-    about: z.union([z.number().int().min(0).max(WEB_CONTRACT_LIMITS.clarifyQuestionsMax - 1), z.literal("purpose"), z.literal("cares")]),
+    about: z.union([z.number().int().min(0).max(WEB_CONTRACT_LIMITS.clarifyQuestionsMax - 1), z.literal("purpose"), z.literal("cares"),
+      z.literal("outcome")]),
     phrases: z.array(ClarifyTextSchema).min(WEB_CONTRACT_LIMITS.clarifyAnswersMin).max(WEB_CONTRACT_LIMITS.clarifyAnswersMax),
     assumed: z.number().int().min(0).max(WEB_CONTRACT_LIMITS.clarifyAnswersMax - 1)
   }).strict()
@@ -1216,17 +1312,24 @@ export type ClarifyRestatement = z.infer<typeof ClarifyRestatementSchema>;
  * shows the assumptions and, at Start, sends each one the person left unchanged as an answer marked `assumed` (`PurposeAnswerSchema`),
  * while the sentence is on screen; with the person's own words in its place it sends none. A reply without it is whole, and the page
  * then shows step 2 as it did before.
+ * Intent first (plan 2026-12-21, Task 1): `outcome`, the outcome question (`ClarifyOutcomeQuestionSchema`), written only when the
+ * request asked `with_outcome`; it counts as a question of its own, and a restatement part may stand for its answer (`about: "outcome"`).
+ * `harm`, the call's mark that acting on a wrong answer to this question could harm the person's health, legal position or money; the
+ * page carries it into the purpose lines. Both are absent from a version 4 reply, which reads as before.
  */
 export const AskClarifyResponseSchema = z.discriminatedUnion("source", [
   z.object({ source: z.literal("AI"), questions: z.array(ClarifyQuestionSchema).max(WEB_CONTRACT_LIMITS.clarifyQuestionsMax), purpose: ClarifyQuestionSchema.optional(),
-    cares: ClarifyQuestionSchema.optional(), restatement: ClarifyRestatementSchema.optional() }).strict()
-    .refine((reply) => reply.questions.length > 0 || reply.purpose !== undefined || reply.cares !== undefined, { message: "at least one question" })
+    cares: ClarifyQuestionSchema.optional(), restatement: ClarifyRestatementSchema.optional(), outcome: ClarifyOutcomeQuestionSchema.optional(),
+    harm: z.literal(true).optional() }).strict()
+    .refine((reply) => reply.questions.length > 0 || reply.purpose !== undefined || reply.cares !== undefined || reply.outcome !== undefined,
+      { message: "at least one question" })
     .superRefine((reply, context) => {
-      const seen = new Set<number | "purpose" | "cares">();
+      const seen = new Set<number | "purpose" | "cares" | "outcome">();
       (reply.restatement?.parts ?? []).forEach((part, at) => {
         if (!("about" in part)) return;
         const path = ["restatement", "parts", at];
-        const question = part.about === "purpose" ? reply.purpose : part.about === "cares" ? reply.cares : reply.questions[part.about];
+        const question = part.about === "purpose" ? reply.purpose : part.about === "cares" ? reply.cares
+          : part.about === "outcome" ? reply.outcome : reply.questions[part.about];
         if (question === undefined) {
           context.addIssue({ code: "custom", message: "a part names a question of this reply", path: [...path, "about"] });
           return;
@@ -1271,7 +1374,12 @@ export const MainAnswerVersionSchema = z.object({
    * This version was written and checked by the AIs of one company: the dig whose change made it ran on one company (its own receipt's
    * `one_company` member, read at each read). Last and optional: absent on every other version, and on an answer read before it.
    */
-  one_company: z.literal(true).optional()
+  one_company: z.literal(true).optional(),
+  /**
+   * Whose dig this version was written after, to the debate's own reader: their own, or a visitor's on its public page. Read at each read,
+   * never stored. Last and optional: absent when it cannot be told (the digger's account is gone, or the read failed), and then nobody is named.
+   */
+  dug_by: z.enum(["OWNER", "VISITOR"]).optional()
 }).strict();
 export type MainAnswerVersion = z.infer<typeof MainAnswerVersionSchema>;
 
@@ -1765,82 +1873,6 @@ export const PublicMainAnswerSchema = z.object({
   one_company: z.literal(true).optional()
 }).strict();
 export type PublicMainAnswer = z.infer<typeof PublicMainAnswerSchema>;
-
-/**
- * Decision 13: what the runner may read of a public debate: the page and nothing else, sealed for it by the API under a live run's key
- * (0147's identity.public_material), because the runner holds no publication key and a stranger's AI work must read nothing private. Ids
- * here are the page's own: never a run id.
- */
-const MaterialTextSchema = z.string().min(1).max(40_000);
-export const PublicMaterialPointSchema = z.object({
-  id: z.string().min(1).max(200),
-  text: MaterialTextSchema,
-  on_id: z.string().min(1).max(200).nullable(),
-  side: z.enum(["for", "against"]).nullable(),
-  disputed: z.boolean()
-}).strict();
-export const PublicMaterialExtractSchema = z.object({
-  point_id: z.string().min(1).max(200),
-  label: z.string().min(1).max(32),
-  site: z.string().min(1).max(500),
-  title: z.string().max(2_000).nullable(),
-  link: z.string().max(4_000).nullable(),
-  quote: z.string().min(1).max(4_000),
-  note: z.string().max(4_000).nullable()
-}).strict();
-export const PublicMaterialPathSchema = z.object({
-  ref: PositionRefSchema,
-  story_line: MaterialTextSchema,
-  story_fate: StoryFateSchema,
-  /** Its newest text on the page, when a contribution changed it. */
-  line: MaterialTextSchema,
-  summary: MaterialTextSchema.nullable(),
-  fate: StoryFateSchema,
-  /** When that text was written (the source's time); null: the first snapshot's. */
-  written_at: z.iso.datetime().nullable(),
-  points: z.array(PublicMaterialPointSchema),
-  extracts: z.array(PublicMaterialExtractSchema)
-}).strict();
-export const PublicMaterialDigSchema = z.object({
-  ref: z.uuid(),
-  /** The dig it was dug from (its reference), or null: the first debate. */
-  parent_ref: z.uuid().nullable(),
-  position_ref: PositionRefSchema,
-  level: z.number().int().min(1).max(DIG_LEVEL_MAX),
-  contributed_at: z.iso.datetime(),
-  line: MaterialTextSchema,
-  summary: MaterialTextSchema,
-  fate: StoryFateSchema,
-  what_changed: z.array(MaterialTextSchema),
-  paths: z.array(PublicMaterialPathSchema)
-}).strict();
-export const PublicMaterialSchema = z.object({
-  v: z.literal(1),
-  publication_ref: z.uuid(),
-  as_of: z.iso.datetime(),
-  question: MaterialTextSchema,
-  language: z.string().max(64).nullable(),
-  answer: z.object({ headline: MaterialTextSchema, summary: MaterialTextSchema, change: MaterialTextSchema, confidence: MaterialTextSchema.nullable() }).strict().nullable(),
-  /** The main answer as the page shows it now, with how many versions led to it; null: the first snapshot's still stands. */
-  main_answer: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
-  paths: z.array(PublicMaterialPathSchema),
-  digs: z.array(PublicMaterialDigSchema),
-  /** The newest report's answer on the page, for a later version's writer (decision 26's "earlier" line). */
-  earlier_report: z.object({ version: z.number().int().min(1), segments: z.array(MaterialTextSchema).min(1) }).strict().nullable(),
-  /** The reading level the debate was asked at, as its page carries it, for the public report's writer. Last and optional: a copy kept before it parses. */
-  reading_level: z.enum(READING_LEVELS).optional(),
-  /**
-   * Only on the copy of a dig on a card under the main question (its reference names the card, PUBLIC_ADDED_PATH_PREFIX): the card's place and
-   * its text, as the API read it when it admitted the dig, from the page (what would change the answer, an objection) or from the debate's
-   * owner's own list (a path left out before Start), never from what the dig sent. The new path is written from it. A runner of a release
-   * before this member cannot read such a copy and leaves the dig for a runner that can.
-   */
-  card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict().optional()
-}).strict();
-export type PublicMaterial = z.infer<typeof PublicMaterialSchema>;
-export type PublicMaterialPath = z.infer<typeof PublicMaterialPathSchema>;
-export type PublicMaterialDig = z.infer<typeof PublicMaterialDigSchema>;
-export type PublicMaterialPoint = z.infer<typeof PublicMaterialPointSchema>;
 
 /**
  * GET /v1/account/moderation-statements (migration 0157; DSA Art 17; the owner's D1 of 6 November 2026): the signed-in person's own statements of reasons,

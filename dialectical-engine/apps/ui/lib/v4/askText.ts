@@ -34,16 +34,14 @@ function oneLine(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
-/** Owner 2026-10-29 (Free plan shape): a Free ask carries at most this many D2 choices; a paid plan has no cap. */
-export const FREE_GOAL_CHOICES_MAX = 3;
-
 /**
- * V4 start step, independent review of Task 76g (read-f1): the most answers any ask (and any merge before Start) carries, on every
- * plan: the wire's own room (PurposeLinesSchema and StartMergeRequestSchema, `clarifyQuestionsMax + 2`). One reading never asks
- * more questions than that; the blocks a new reading keeps, and "Put it back", can put more on screen, so the page stops the
- * answers there, the way Free's cap does at FREE_GOAL_CHOICES_MAX. A paid plan otherwise has no cap.
+ * V4 start step, independent review of Task 76g (read-f1): the most answers any ask (and any merge before Start) carries: the wire's
+ * own room (PurposeLinesSchema and StartMergeRequestSchema). One reading never asks more questions than that; the blocks a new
+ * reading keeps, and "Put it back", can put more on screen, so the page stops the answers there.
+ * Intent first (plan 2026-12-21, Task 4; spec §5: "On every plan the person may answer every question shown"): the room is
+ * `clarifyAnswersGivenMax` (room for the outcome question's answer too), the same on every plan; Free's cap of 3 is gone.
  */
-export const GOAL_ANSWERS_MAX = WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2;
+export const GOAL_ANSWERS_MAX = WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax;
 
 /**
  * V4 start step, Task 76h (read-f8): whether an answer is a real choice. A pressed "Other" with nothing typed in it says nothing
@@ -59,30 +57,24 @@ export function goalChoiceCount(goal: V4Goal): number {
 }
 
 /**
- * The goal a plan may send. A paid plan: the goal itself. Free: at most FREE_GOAL_CHOICES_MAX choices, the first ones in the order they are sent
- * (the answers, then what matters); the rest are dropped from the end. A goal already within the cap is returned as it is. Task 76h: an
- * empty "Other" counts nothing, so it never takes a real answer's place (it is kept: it sends nothing).
- */
-export function goalWithinPlan(goal: V4Goal, planTier: "free" | "premium"): V4Goal {
-  if (planTier !== "free" || goalChoiceCount(goal) <= FREE_GOAL_CHOICES_MAX) return goal;
-  let counted = 0;
-  const answers = goal.answers.filter((given) => {
-    if (!answerCounts(given)) return true;
-    counted += 1;
-    return counted <= FREE_GOAL_CHOICES_MAX;
-  });
-  const keepsMatters = oneLine(goal.matters).length > 0 && answers.filter(answerCounts).length < FREE_GOAL_CHOICES_MAX;
-  return Object.freeze({ answers: Object.freeze(answers), matters: keepsMatters ? goal.matters : "" });
-}
-
-/**
  * The answers as sent: one line each; a pressed "Other" with nothing typed says nothing. Task 50b: an answer to one of `cares` (the
  * words of each "What do you care about most?" the page was given) goes marked `cares: true`, offered or typed.
+ * Intent first (plan 2026-12-21, Task 4): an answer to the outcome question that asks for a thing (`result`, set by the page when the
+ * chosen answer's brief is not null, or on a typed "Other…" answer) goes marked `result: true` with its brief: the outcome question's
+ * brief for an offered answer, the person's own words for a typed one. A result answer is never marked `cares` (the contract refuses
+ * both on one answer).
  */
 function sentAnswers(goal: V4Goal, cares: readonly string[] = []): readonly PurposeAnswer[] {
   const line = (text: string): string => oneLine(text).slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
-  return goal.answers.flatMap((given) => (oneLine(given.answer).length === 0 ? [] : [{ question: line(given.question), answer: line(given.answer),
-    ...(cares.includes(given.question) ? { cares: true as const } : {}) }]));
+  return goal.answers.flatMap((given): PurposeAnswer[] => {
+    if (oneLine(given.answer).length === 0) return [];
+    const answer = { question: line(given.question), answer: line(given.answer) };
+    if (given.result === true) {
+      const brief = given.other ? answer.answer : line(given.brief ?? "");
+      return [{ ...answer, result: true as const, ...(brief.length === 0 ? {} : { brief }) }];
+    }
+    return [{ ...answer, ...(cares.includes(given.question) ? { cares: true as const } : {}) }];
+  });
 }
 
 /**
@@ -113,10 +105,14 @@ export function purposeLinesOfGoal(goal: V4Goal, cares?: readonly string[]): Pur
  * The questions a reply puts on the page, in order: the AI's, then the one about what the answer is for; none when no AI could help
  * (decision 31). V4 start step, Task 76d (owner answer Q4): version 2's "What do you care about most?" shows last, after the purpose
  * question, and is answered like any other.
+ * Intent first (plan 2026-12-21, Task 4; spec §5): the outcome question ("What should the answer give you?", in the AI's words) shows
+ * first, as it came (with its briefs and its assumed answer; the restated sentence names it `about: "outcome"`). A reply without one
+ * (version 4) puts the same questions on the page as before.
  */
 export function clarifyingQuestions(reply: AskClarifyResponse): readonly ClarifyQuestion[] {
   return reply.source === "AI"
-    ? Object.freeze([...reply.questions, ...(reply.purpose === undefined ? [] : [reply.purpose]), ...(reply.cares === undefined ? [] : [reply.cares])])
+    ? Object.freeze([...(reply.outcome === undefined ? [] : [reply.outcome]), ...reply.questions, ...(reply.purpose === undefined ? [] : [reply.purpose]),
+      ...(reply.cares === undefined ? [] : [reply.cares])])
     : Object.freeze([]);
 }
 

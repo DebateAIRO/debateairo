@@ -1,6 +1,6 @@
 import { PostgresInvestigationRunnerRepository, crossAccount, type Pool } from "@debateai/db";
 import type { Answer, OtherCompanyChecked, PathRewrite } from "@debateai/contract";
-import { mainAnswerWithCompanies, runAndDigsBelow } from "@debateai/serve";
+import { mainAnswerWithCompanies, mainAnswerWithDiggers, runAndDigsBelow } from "@debateai/serve";
 import { readRunReceiptOneCompany } from "./web-researched.js";
 
 /**
@@ -67,7 +67,7 @@ async function readOneCompanyRuns(pool: Pick<Pool, "query">, runId: string): Pro
 
 /**
  * The checks these runs ($2) hold, each with the company whose AI made it: their points' (`ledger.node_review`), their paths' answers' and
- * their stories' (the answered calls at their checkers' places), and the served answer's of the debate itself ($1), the last of those its
+ * their stories', the attacks on a composed answer (the answered calls at their places), and the served answer's of the debate itself ($1), the last of those its
  * conformance record names. The company is the recorded reply's own, beside the companies of its run's panel frozen at Start, which wrote it.
  */
 const OTHER_COMPANY_CHECKED_SQL = `WITH wrote AS (
@@ -78,7 +78,8 @@ const OTHER_COMPANY_CHECKED_SQL = `WITH wrote AS (
     UNION ALL
     SELECT entry.run_id, false, artifact.maker FROM ledger.ledger_entry AS entry
       JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = entry.raw_artifact_ref
-     WHERE entry.run_id = ANY($2::uuid[]) AND entry.outcome = 'OK' AND (entry.call_site_key LIKE 'PATH_OUTCOME:CHECKER:%' OR entry.call_site_key LIKE 'STORY:CHECKER:%')
+     WHERE entry.run_id = ANY($2::uuid[]) AND entry.outcome = 'OK' AND (entry.call_site_key LIKE 'PATH_OUTCOME:CHECKER:%' OR entry.call_site_key LIKE 'STORY:CHECKER:%'
+       OR entry.call_site_key LIKE 'ENDGAME:ATTACK:%')
     UNION ALL
     SELECT $1::uuid, true, artifact.maker FROM (SELECT answer.conformance_record_id FROM serve.answer AS answer WHERE answer.run_id = $1::uuid
              ORDER BY answer.answer_version DESC LIMIT 1) AS served
@@ -108,10 +109,13 @@ export async function readCompaniesShown(pool: Pick<Pool, "query">, runId: strin
 /**
  * Each main-answer version of a run (by its number) with its trigger run, whether the reader owns that run (`owned`, $2 and $3:
  * `core.run_is_owned_by`) and, when it does, whether that run's own receipt says one company. The same answer inside a request and
- * outside one: another account's run gives no yes here.
+ * outside one: another account's run gives no yes here. `dug_by`: whose dig wrote the version, from the row's own record of who paid for it,
+ * which never leaves the statement; null once that account is gone.
  */
 const MAIN_ANSWER_COMPANIES_SQL = `SELECT (version->>'answer_seq')::int AS answer_seq, lower(version->>'trigger_run_id') AS trigger_run_id,
-    run.run_id IS NOT NULL AS owned, COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS one_company
+    run.run_id IS NOT NULL AS owned, COALESCE(run.envelope_basis->'one_company' = 'true'::jsonb, false) AS one_company,
+    CASE WHEN run.run_id IS NOT NULL OR lower(version->>'paid_by_owner_ref') = ($2::uuid)::text THEN 'OWNER'
+      WHEN $2::uuid IS NOT NULL AND version->>'paid_by_owner_ref' IS NOT NULL THEN 'VISITOR' END AS dug_by
   FROM jsonb_array_elements(COALESCE(identity.read_main_answer_updates_of_run($1), '[]'::jsonb)) AS version
   LEFT JOIN core.run AS run ON run.run_id = (version->>'trigger_run_id')::uuid
     AND COALESCE(core.run_is_owned_by(run.run_id, $2::uuid, $3), false)`;
@@ -125,7 +129,8 @@ const RECEIPTS_ONE_COMPANY_SQL = `SELECT lower(run.run_id::text) AS run_id FROM 
   WHERE run.run_id = ANY($1::uuid[]) AND run.envelope_basis->'one_company' = 'true'::jsonb`;
 
 /**
- * The owner's answer with each version of its main answer a dig of one company wrote saying so (`one_company`): the runner wrote and
+ * The owner's answer with whose dig each version of its main answer was written after (`dug_by`: theirs, or a visitor's on the public page;
+ * absent when it cannot be told), and with each version a dig of one company wrote saying so (`one_company`): the runner wrote and
  * checked that version within the dig's company, whatever the debate's own. Read only when a version is shown, in one query: each
  * version's trigger run (through the reader serve's answer read uses) beside that run's receipt.
  *
@@ -143,7 +148,7 @@ export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: 
   ownership: Readonly<{ ownerRef: string | null; legacyAskerId: string | null }>, answer: Answer | null): Promise<Answer | null> {
   const main = answer?.main_answer;
   if (answer === null || main === undefined || main.history.length === 0) return answer;
-  const rows = await pool.query<{ answer_seq: number; trigger_run_id: string; owned: boolean; one_company: boolean }>(MAIN_ANSWER_COMPANIES_SQL,
+  const rows = await pool.query<{ answer_seq: number; trigger_run_id: string; owned: boolean; one_company: boolean; dug_by?: "OWNER" | "VISITOR" | null }>(MAIN_ANSWER_COMPANIES_SQL,
     [runId, ownership.ownerRef, ownership.legacyAskerId]).then((read) => read.rows, (error: unknown) => unread("VERSIONS", error));
   if (rows === null) {
     const all = new Map(main.history.map((version) => [version.version, "unread"] as const));
@@ -153,7 +158,8 @@ export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: 
   const others = [...new Set(rows.filter((row) => !row.owned).map((row) => row.trigger_run_id))];
   const othersOne = others.length === 0 ? [] : await crossAccount("X46", () => oneCompanyRunsOf(pool, others, "OTHERS_TRIGGERS"));
   const oneCompany = new Set([...rows.filter((row) => row.owned && row.one_company).map((row) => row.trigger_run_id), ...othersOne]);
-  return { ...answer, main_answer: mainAnswerWithCompanies(main, triggers, oneCompany) };
+  const dugBy = new Map(rows.flatMap((row) => (row.dug_by === "OWNER" || row.dug_by === "VISITOR" ? [[row.answer_seq, row.dug_by] as const] : [])));
+  return { ...answer, main_answer: mainAnswerWithDiggers(mainAnswerWithCompanies(main, triggers, oneCompany), dugBy) };
 }
 
 /** Of these runs, those whose own receipt says one company; every one of them when that cannot be read. */

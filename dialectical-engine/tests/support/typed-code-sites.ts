@@ -29,6 +29,8 @@ export const DECLARED_CODE_SITES: readonly (DeclaredSite & Readonly<{ catchAll?:
       "QUESTION_LANGUAGE_FAST_CHECK_REPLY_UNREADABLE", "QUESTION_LANGUAGE_FAST_CHECK_GATE_FAILED", "QUESTION_LANGUAGE_FAST_CHECK_SKIPPED_DAY_POT",
       "QUESTION_LANGUAGE_FAST_CHECK_SPEND_RECORD_DOWN"],
     why: "the fast check's own failures, its skip codes (fast-check.ts) and a typed code it passes on; QUESTION_LANGUAGE_FAST_CHECK_HTTP_<status> names an HTTP status" },
+  { file: "packages/providers/src/person-gates.ts", expr: "class PersonGateHeld extends PreviewGateUnavailable", count: 1, codes: ["PROVIDER_GATE_UNAVAILABLE"],
+    why: "preview-test.ts's PreviewGateUnavailable hands super() this code; the class only tells a call the server's guard held from one the gate refused" },
   { file: "apps/runner/src/index.ts", expr: "PATHS_RUN_CODES.unconfigured", count: 1, codes: ["PATHS_RUNNER_UNCONFIGURED"], why: "paths-run.ts PATHS_RUN_CODES" },
   { file: "apps/runner/src/index.ts", expr: "PATHS_RUN_CODES.overReceipt", count: 2, codes: ["PATHS_OVER_RECEIPT"], why: "paths-run.ts PATHS_RUN_CODES" },
   { file: "apps/runner/src/paths-run.ts", expr: "PATHS_RUN_CODES.noSet", count: 1, codes: ["PATHS_SET_MISSING"], why: "PATHS_RUN_CODES" },

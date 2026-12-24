@@ -25,6 +25,12 @@
  */
 import { webCase, type WebCase } from "./web-seed.js";
 
+/** The debates whose answer is the thing the person asked for (end-game-seed.ts). */
+export {
+  askedEndGameOf, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameAnswerPart, endGameFailedRunOf, endGameFailedRunPart, endGameSceneInvestigation,
+  type EndGameScene
+} from "./end-game-seed.js";
+
 type Maker = "OpenAI" | "Anthropic" | "xAI";
 type Way = "LOOKED_UP" | "RAN" | "REASONING";
 type Outcome = "agree" | "dispute" | "cannot-assess";

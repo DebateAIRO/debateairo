@@ -18,9 +18,9 @@ import { TypedDomainError } from "@debateai/kernel";
 import type { QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import { questionLanguageReferenceKeyFrom } from "../../apps/api/src/question-language/reference.js";
 import {
-  newStartStepKey, newStartTryRef, signStartCheck, signStartCombine, signStartList, signStartMenu, startCanonicalJson, startDigTryRefOf,
-  startMembersHash, startRefQuestionOf, startRefVersionOf, startStepKeyFrom, startTryRefOfCheck, verifyStartCheck, verifyStartCombine, verifyStartList,
-  verifyStartMenu, verifyStartMergeRequest
+  newStartStepKey, newStartTryRef, signStartCheck, signStartCombine, signStartList, signStartMenu, startBoxHashOf, startCanonicalJson,
+  startDigTryRefOf, startMembersHash, startQuestionHashOf, startRefQuestionOf, startRefVersionOf, startStepKeyFrom, startTryRefOfCheck,
+  verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartListsCheck, verifyStartMenu, verifyStartMergeRequest
 } from "../../apps/api/src/start-step/signing.js";
 
 const key = newStartStepKey();
@@ -267,6 +267,14 @@ describe("the start step's signed references (spec 2026-11-03 §4.1)", () => {
       expect(payloadOf(combineRef)).toEqual({ v: 1, t: "COMBINE", o: sha("start-step-owner:owner:4444").slice(0, 32),
         c: startCanonicalJson(context), m: membersHash, h: sha(`${words.title}\0${words.question}`) });
     });
+
+    it("one asked on a menu also carries its question's hash, and nothing else changes: it verifies on its own menu as before", () => {
+      const ref = signStartCombine(key, { ownerScope: BINDING.ownerScope, context, membersHash, ...words, questionLine: ` ${QUESTION} ` });
+      expect(payloadOf(ref)).toEqual({ ...payloadOf(combineRef), q: sha(QUESTION) });
+      expect(verifyCombine({ ref })).toBeUndefined();
+      expect(codeOf(() => verifyCombine({ ref, context: { kind: "MENU", menuId: "BBBBBBBBBBBBBBBBBBBBBB" } }))).toBe("START_PATHS_INVALID");
+      expect(startRefQuestionOf(key, ref), "it stands for no reading").toBeNull();
+    });
   });
 
   describe("the merge request", () => {
@@ -283,16 +291,16 @@ describe("the start step's signed references (spec 2026-11-03 §4.1)", () => {
 
     it("verifies the check, every list and the prior menu, and names the reading's version", () => {
       expect(verifyMerge({ lists: [signedList(LIST1), signedList(LIST2)] }))
-        .toEqual({ lock: PLAIN_LOCK, lists: [LIST1, LIST2], prior: null, readingVersion: 31 });
+        .toEqual({ lock: PLAIN_LOCK, lists: [LIST1, LIST2], prior: null, readingVersion: 31, boxHash: null });
       expect(verifyMerge({ lists: [signedList(LIST2)], prior_menu: signedMenu() }))
-        .toEqual({ lock: PLAIN_LOCK, lists: [LIST2], prior: MENU, readingVersion: 31 });
+        .toEqual({ lock: PLAIN_LOCK, lists: [LIST2], prior: MENU, readingVersion: 31, boxHash: null });
     });
 
     it("a reading under an older settings version verifies and names that version (Task 26b, answer Q8: the merge signs its menu with it)", () => {
       expect(verifyMerge({ check_ref: checkUnder(30), lists: [signedList(LIST1, 30), signedList(LIST2, 30)] }))
-        .toEqual({ lock: PLAIN_LOCK, lists: [LIST1, LIST2], prior: null, readingVersion: 30 });
+        .toEqual({ lock: PLAIN_LOCK, lists: [LIST1, LIST2], prior: null, readingVersion: 30, boxHash: null });
       expect(verifyMerge({ check_ref: checkUnder(30), lists: [signedList(LIST2, 30)], prior_menu: signedMenu(30) }))
-        .toEqual({ lock: PLAIN_LOCK, lists: [LIST2], prior: MENU, readingVersion: 30 });
+        .toEqual({ lock: PLAIN_LOCK, lists: [LIST2], prior: MENU, readingVersion: 30, boxHash: null });
     });
 
     it.each([
@@ -314,6 +322,73 @@ describe("the start step's signed references (spec 2026-11-03 §4.1)", () => {
     it("is stale when the check was for another question", () => {
       const other = signStartCheck(key, { ...BINDING, questionLine: OTHER_QUESTION, lock: PLAIN_LOCK, originalQuestionLine: null });
       expect(codeOf(() => verifyMerge({ check_ref: other }))).toBe("START_PATHS_STALE");
+    });
+
+    // Intent first (plan 2026-12-21, Task 6): the lists carry the box material's hash `b`; one merge joins lists of one box material only.
+    describe("the box material (Task 6)", () => {
+      const B1 = startBoxHashOf(`${QUESTION} Where? In Cernavodă.`, [{ question: "Where?", answer: "In Cernavodă" }]);
+      const B2 = startBoxHashOf(QUESTION, [{ question: "Where?", answer: "In Cernavodă", assumed: true }]);
+      const boxed = (list: StartList, boxHash: string | null) => ({ list, ref: signStartList(key, { ...BINDING, list, boxHash }) });
+      const boxedMenu = (boxHash: string | null) => ({ menu: MENU, ref: signStartMenu(key, { ...BINDING, menu: MENU, boxHash }) });
+
+      it("lists of one b merge and name it; a menu signed with it carries it", () => {
+        expect(verifyMerge({ lists: [boxed(LIST1, B1), boxed(LIST2, B1)] }))
+          .toEqual({ lock: PLAIN_LOCK, lists: [LIST1, LIST2], prior: null, readingVersion: 31, boxHash: B1 });
+        expect(verifyMerge({ lists: [boxed(LIST2, B1)], prior_menu: boxedMenu(B1) }).boxHash).toBe(B1);
+        expect(payloadOf(boxedMenu(B1).ref)).toEqual({ v: 1, t: "MENU", o: sha("start-step-owner:owner:4444").slice(0, 32), q: sha(QUESTION),
+          p: "premium", s: 31, h: sha(startCanonicalJson(MENU)), b: B1 });
+        // A list or menu with a b verifies on its own, as before (Start reads neither's b), for the bare line.
+        expect(verifyStartList(key, { ...BINDING, signed: boxed(LIST1, B1) })).toEqual(LIST1);
+        expect(verifyStartMenu(key, { ...BINDING, signed: boxedMenu(B1) })).toEqual(MENU);
+      });
+
+      it.each([
+        ["two lists of two box materials", { lists: [boxed(LIST1, B1), boxed(LIST2, B2)] }],
+        ["a list with a b beside one with none", { lists: [boxed(LIST1, B1), boxed(LIST2, null)] }],
+        ["a list beside a menu of another box material", { lists: [boxed(LIST2, B2)], prior_menu: boxedMenu(B1) }],
+        ["a list with no b beside a menu with one", { lists: [boxed(LIST2, null)], prior_menu: boxedMenu(B1) }]
+      ])("is stale with %s", (_name, over) => {
+        expect(codeOf(() => verifyMerge(over))).toBe("START_PATHS_STALE");
+      });
+
+      it("the hash: sha256 of the trimmed box line and each answer's question, answer, assumed, result and brief, in order", () => {
+        const answers = [{ question: "What I want to get is:", answer: "a recipe", result: true as const, brief: "A recipe with its steps." },
+          { question: "Who will eat it?", answer: "Two adults", assumed: true as const }];
+        expect(startBoxHashOf(`  ${QUESTION}  `, answers)).toBe(sha(startCanonicalJson({ box_line: QUESTION,
+          answers: [["What I want to get is:", "a recipe", false, true, "A recipe with its steps."], ["Who will eat it?", "Two adults", true, false, null]] })));
+        expect(startBoxHashOf(QUESTION, answers)).toMatch(/^[0-9a-f]{64}$/u);
+        expect(startBoxHashOf(QUESTION, [])).not.toBe(startQuestionHashOf(QUESTION));
+        // Any member, and the order, changes it.
+        const { assumed: _assumed, ...given } = answers[1]!;
+        const variants = [startBoxHashOf(QUESTION, answers), startBoxHashOf(QUESTION, [...answers].reverse()),
+          startBoxHashOf(QUESTION, [answers[0]!, given]), startBoxHashOf(QUESTION, [{ ...answers[0]!, brief: "Steps." },
+            answers[1]!]), startBoxHashOf(OTHER_QUESTION, answers), startBoxHashOf(QUESTION, [answers[0]!])];
+        expect(new Set(variants).size).toBe(variants.length);
+      });
+    });
+  });
+
+  describe("the check a lists post carries (Task 6)", () => {
+    const tryRef = "5c".repeat(32);
+    const check = (over: Partial<Parameters<typeof signStartCheck>[1]> = {}) =>
+      signStartCheck(key, { ...BINDING, lock: PLAIN_LOCK, originalQuestionLine: null, tryRef, ...over });
+    const verifyLists = (ref: string, over: Partial<Parameters<typeof verifyStartListsCheck>[1]> = {}) => verifyStartListsCheck(key,
+      { ownerScope: BINDING.ownerScope, questionLine: QUESTION, planKey: BINDING.planKey, ref, ...over });
+
+    it("hands back its lock, its try and its version, the version not compared", () => {
+      expect(verifyLists(check())).toEqual({ lock: PLAIN_LOCK, tryRef, readingVersion: 31 });
+      expect(verifyLists(check({ settingsVersion: 29 })).readingVersion).toBe(29);
+    });
+
+    it.each([
+      ["a check for another line", () => verifyLists(check({ questionLine: OTHER_QUESTION })), "START_PATHS_STALE"],
+      ["a check for another plan", () => verifyLists(check({ planKey: "max" })), "START_PATHS_STALE"],
+      ["a check that names no try", () => verifyLists(signStartCheck(key, { ...BINDING, lock: PLAIN_LOCK, originalQuestionLine: null })), "START_PATHS_STALE"],
+      ["another person's check", () => verifyLists(check({ ownerScope: "owner:5555" })), "START_PATHS_INVALID"],
+      ["a list's reference", () => verifyLists(signStartList(key, { ...BINDING, list: LIST1 })), "START_PATHS_INVALID"],
+      ["a forged check", () => verifyLists(flippedMac(check())), "START_PATHS_INVALID"]
+    ])("refuses %s", (_name, run, code) => {
+      expect(codeOf(run)).toBe(code);
     });
   });
 

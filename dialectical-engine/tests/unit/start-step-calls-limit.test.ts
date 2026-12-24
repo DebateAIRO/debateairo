@@ -26,7 +26,8 @@ import { TEST_HOSTED_BILLING_ON, hostedPreviewSourceRows } from "../support/host
 
 const START_CALLS = Object.freeze({ key: "owner" as const, limit: 2, window_ms: 60_000, capacity: 1_024 });
 const REFUSED = Object.freeze({ error: "ADMISSION_RATE_LIMITED", message: "ADMISSION_RATE_LIMITED" });
-const START_ROUTES = Object.freeze(["lists", "merge", "combine", "fit"].map((name) => `/v1/asks/paths/${name}`));
+// Intent first (plan 2026-12-21, Task 5): the check at Next, its own call, is admitted as the lists are.
+const START_ROUTES = Object.freeze(["check", "lists", "merge", "combine", "fit"].map((name) => `/v1/asks/paths/${name}`));
 
 /** The admission refusals the API logged, whatever else went to the error log. */
 function refusals(log: { mock: { calls: unknown[][] } }): Record<string, unknown>[] {
@@ -86,7 +87,7 @@ describe("the register's start_step_calls budget", () => {
   });
 });
 
-describe("the four calls before Start charge the signed-in person's startStepCalls budget", () => {
+describe("the calls before Start charge the signed-in person's startStepCalls budget", () => {
   function harness(policy: AdmissionPolicy, identities: readonly TestHttpIdentity[]) {
     let now = new Date("2026-11-09T12:00:00.000Z");
     // No start step composed: an empty body is refused 400 when the route reads it, so any 429 below can only be the budget,
@@ -108,7 +109,7 @@ describe("the four calls before Start charge the signed-in person's startStepCal
     };
   }
 
-  it("refuses 429 with the wait once a person has spent it, across the four calls, per person", async () => {
+  it("refuses 429 with the wait once a person has spent it, across the calls, per person", async () => {
     const asker = testHttpIdentity("start-calls-a"), other = testHttpIdentity("start-calls-b");
     const h = harness(withBudget(START_CALLS), [asker, other]);
     try {
@@ -136,7 +137,7 @@ describe("the four calls before Start charge the signed-in person's startStepCal
     }
   });
 
-  it("charges each of the four calls, and no other call", async () => {
+  it("charges each of the five calls (the check, the lists, the merge, the combine, the fit) once a call, and no other call", async () => {
     const people = START_ROUTES.map((_, index) => testHttpIdentity(`start-calls-route-${index}`));
     const outsider = testHttpIdentity("start-calls-outsider");
     const h = harness(withBudget({ ...START_CALLS, limit: 1 }), [...people, outsider]);
@@ -149,7 +150,7 @@ describe("the four calls before Start charge the signed-in person's startStepCal
         expect(second.statusCode, url).toBe(429);
         expect(second.json(), url).toEqual(REFUSED);
       }
-      // A call before Start that runs no small AI of these four never charges the budget, however often it is made.
+      // A call before Start that is none of these five never charges the budget, however often it is made.
       for (let index = 0; index < 3; index += 1) {
         expect((await h.post(outsider, "/v1/asks/clarify")).statusCode).not.toBe(429);
       }

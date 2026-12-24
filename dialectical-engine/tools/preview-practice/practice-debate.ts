@@ -76,6 +76,7 @@ import {
 } from "./practice-language.js";
 import { readPracticeInvestigations, type PracticeInvestigationBlock } from "./practice-investigations.js";
 import { readPracticeRewrites, type PracticeRewriteBlock } from "./practice-rewrites.js";
+import { practiceWishOf, readPracticeEndGame, type PracticeEndGameBlock } from "./practice-end-game.js";
 import { practiceWithSearchStandIn, type PracticeSearchStandIn } from "./practice-search-stand-in.js";
 import { readPracticeLedgerCalls, readPracticeWeb, type PracticeWebBlock } from "./practice-web.js";
 import { practiceJudgesBlocks, readPracticeJudges, type PracticeJudgesBlocks } from "./practice-judges.js";
@@ -281,6 +282,8 @@ export type PracticeDebateResult = Readonly<{
   web?: PracticeWebBlock;
   /** W5-2: the rewrite table, per dig under the run (practice-rewrites.ts); absent without a dig (today's keys). */
   rewrites?: PracticeRewriteBlock;
+  /** The end game, stage 1 (--wants-thing): what the debate wrote, in counts (practice-end-game.ts); null when it could not be read, absent when no thing was asked for. */
+  endGame?: PracticeEndGameBlock | null;
   /** Engine redesign R2: the comparing judges' votes, the label and its trigger, the judging time, D1's conditional winner (engine 2 only). */
   judges?: PracticeJudgesBlocks;
   /**
@@ -999,7 +1002,7 @@ export async function runPracticeDebate(input: Readonly<{
     // W5-2: the stand-in is one more gate port, beside the watched ones; the runner's settings are composed as main.ts's.
     const standIn = practiceWithSearchStandIn(settings.runner, input.budgetPorts, input.searchStandIn);
     const runner = await composePracticeRunner({ pool, environment: standIn.environment, budgetPorts: standIn.budgetPorts,
-      remaining: remainingPorts, keepAlivePool: database.extraPool(),
+      remaining: remainingPorts, sockets: input.sockets, keepAlivePool: database.extraPool(),
       ...(input.callConcurrency === undefined ? {} : { callConcurrency: input.callConcurrency }),
       // V4 start step, Task 91f: the plan its web step reads where billing (off here) pinned none: premium PLUS, free FREE; else none.
       ...(input.start === undefined ? {} : { webPlan: practiceStartWebPlan(input.start) }),
@@ -1016,7 +1019,9 @@ export async function runPracticeDebate(input: Readonly<{
       risk_tier: "casual", tier_source: "ASKER",
       tier_provenance_ref: "asker-declaration:preview-practice", composition_budget_tier: "high", plan_tier: "premium",
       depth_params: { depth: input.depth, ...asked }, decision_scope: "preview practice", as_of: input.asOf ?? new Date().toISOString(),
-      steering_presets: [], steering_annotations: [], ...freeAsk
+      steering_presets: [], steering_annotations: [], ...freeAsk,
+      // The end game, stage 1 (--wants-thing): step 2's answer of a person who asks for a thing.
+      ...(input.start?.wantsThing === true ? { purpose_lines: { answers: [practiceWishOf(question.id)] } } : {})
     } as unknown as AskRequest;
     const session = { asker_id: `owner:${ownerRef}`, session_id: sessionId, caller_scope: "ASKER",
       ownership_provenance: "server_session", provisional_identity_model: false } as Session;
@@ -1217,6 +1222,16 @@ export async function runPracticeDebate(input: Readonly<{
     } catch (error) {
       progress(`rewrite table: could not be read (${codeOf(error)})`);
     }
+    // The end game, stage 1: what a --wants-thing debate wrote. A reading that breaks costs only this block, and the run is then not proven.
+    let endGame: PracticeEndGameBlock | null | undefined;
+    if (input.start?.wantsThing === true) {
+      try {
+        endGame = await readPracticeEndGame(pool, job.runId);
+      } catch (error) {
+        endGame = null;
+        progress(`end game: could not be read (${codeOf(error)})`);
+      }
+    }
     // R2 B11: the comparing judges, read before the database goes. A receipt without the engine member: absent. A reading
     // that breaks costs only this block, never the report.
     let judges: PracticeJudgesBlocks | undefined;
@@ -1374,6 +1389,7 @@ export async function runPracticeDebate(input: Readonly<{
       ...(investigations === undefined ? {} : { investigations }),
       ...(web === undefined ? {} : { web }),
       ...(rewrites === undefined ? {} : { rewrites }),
+      ...(endGame === undefined ? {} : { endGame }),
       ...(judges === undefined ? {} : { judges }),
       ...(writerPins === undefined ? {} : { writerPins }),
       ...(deployment === undefined ? {} : { deployment })

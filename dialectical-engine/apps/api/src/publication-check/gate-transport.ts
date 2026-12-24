@@ -1,6 +1,6 @@
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  anthropicMessagesRequestBody, anthropicMessagesRequestHeaders, assertFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_GATE_SLOT_WAIT_MS,
+  PersonGateHeld, anthropicMessagesRequestBody, anthropicMessagesRequestHeaders, assertFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_GATE_SLOT_WAIT_MS,
   PREVIEW_PROVIDER_NAMES, PREVIEW_REQUEST_BODY_MAX_BYTES, PreviewGateUnsent, PreviewModelCooling, PreviewModelNotServed, previewModelRow,
   openAiRequiredMembers, previewModelSeatable, previewProviderOutputTokensMember, previewProviderSocket, previewSamplingMembers, PreviewUnbilledRefusal,
   PreviewVendorRefusedUnbilled, PROVIDER_CONTENT_REFUSED, PROVIDER_GATE_UNAVAILABLE, PROVIDER_REPLY_UNSUPPORTED, ProviderUnbilledRefusal,
@@ -114,14 +114,15 @@ export class ContentCheckGateFailure extends Error {
 
 /**
  * A refusal the app can tell reserved nothing: the guarded fetch's own refusal (a TypeError), the gate's busy, cooling,
- * not-served and never-reached answers (ProviderUnbilledRefusal), and a day whose pot or call count is used up. Not here,
+ * not-served and never-reached answers (ProviderUnbilledRefusal), a day whose pot or call count is used up, and a call this
+ * server's guard kept from the gate (PersonGateHeld). Not here,
  * so counted as possibly charged: the gate's opaque PREVIEW_TEST_AUTHORITY_STOPPED, which covers every failure after a
  * reservation as well as refusals before one (a caller its GO does not list, a request it finds invalid); a halted gate,
  * which the guarded fetch reads the same way whether the gate said AUTHORITY_HALTED before reserving or stopped a call it
  * had sent and then halted; and a line the gate closed without an answer.
  */
 function reservedNothing(error: unknown): boolean {
-  return error instanceof TypeError || error instanceof ProviderUnbilledRefusal
+  return error instanceof TypeError || error instanceof ProviderUnbilledRefusal || error instanceof PersonGateHeld
     || (error instanceof TypedDomainError && error.code === "DAILY_COST_ENVELOPE_REACHED");
 }
 
@@ -234,7 +235,7 @@ const counted = (value: unknown): value is number => typeof value === "number" &
  * One check call through the Anthropic gate: Claude Haiku 5.5, the gate's lowest level, no key header, the exact Messages URL
  * the guarded fetch routes to that gate.
  *
- * `fetch` is the guarded fetch over gate ports that half-close on an abort (main.ts: previewLanguageCheckFetch). The caller's
+ * `fetch` is the guarded fetch over gate ports that half-close on an abort (main.ts: contentCheckFetch). The caller's
  * signal goes to it, so a call still waiting in the gate's queue when the check's time runs out is cancelled before the gate
  * sends it (nothing paid), and a call the gate already sent is delivered and dropped, never cut off: a gate whose paid reply
  * cannot be delivered halts. The time limit is raced here too, so the check ends on time whatever the port does.

@@ -10,6 +10,8 @@
 //  (d) a debate of several companies with the web on: today's planner, reader 1 and readers 2 and 3;
 //  (e) a one-company dig of that debate: the pages the debate read are reused, never read again, their readings carried over; a new
 //      top page the dig reads itself has reader 1 alone; no AI of another company is asked;
+//  (f) intent first (joined 21 Dec): a one-company debate that asked for a thing plans and reads with the result's own contracts on the
+//      company's model; readers 2 and 3 are still never asked; its answer is written and checked by the company;
 //  and the two production reads of the receipt "Add to researched" keys on (the API's, on the person's own request pool; the runner
 //  sweep's default, on the runner's login), on the stored receipts.
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and page is made up.
@@ -19,6 +21,8 @@ import {
   contentCipherFor, createPool, migrate,
   type Pool, type StoredStartPathSet
 } from "@debateai/db";
+import type { PurposeLines } from "@debateai/contract";
+import { WEB_DIG_PLANNER_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_CONTRACT_ID } from "@debateai/judgement";
 import { ServeRepository } from "@debateai/serve";
 import { readRunReceiptOneCompany } from "../../apps/api/src/web-researched.js";
 import { cheapestFirst } from "../../apps/runner/src/cheapest-first.js";
@@ -277,4 +281,31 @@ describe("a one-company dig of a debate of several companies", () => {
     expect(newTops.length).toBeGreaterThan(0);
     for (const pageId of newTops) expect(byPage.get(pageId), pageId).toEqual([{ reader: 1, maker: "deepseek" }]);
   }, 1_800_000);
+});
+
+describe("a one-company debate that asked for a thing, with the web on", () => {
+  it("(f) its web part asks the result's contracts of the company's model only, no reader 2 or 3; the answer asked for is written and checked by it", async () => {
+    const lines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+      result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+    const run = await runPathsDebate(harness, database.pool, options("result", { oneCompany: true, panelRefs: [DS], endGameAttackers: 0,
+      purposeLines: lines }));
+    // Every call of the debate, web part and answer included, went to the company's one model.
+    expect(run.gates.requests.filter((request) => request.kind !== "PROBE" && request.model !== DEEPSEEK)).toEqual([]);
+    const web = webRequests(run.gates.requests);
+    const planners = web.filter((request) => request.kind === "WEB_DIG_PLAN");
+    expect(planners.length).toBeGreaterThan(0);
+    for (const planner of planners) expect(materialOf(planner).contractId).toBe(WEB_DIG_PLANNER_RESULT_CONTRACT_ID);
+    const readers = web.filter((request) => request.kind === "WEB_READ_ALL" && request.answer === "OK");
+    expect(readers.length).toBeGreaterThan(0);
+    for (const reader of readers) expect(materialOf(reader).contractId).toBe(WEB_READ_ALL_RESULT_CONTRACT_ID);
+    expect(web.filter((request) => request.kind === "WEB_READ_TOP")).toEqual([]);
+    // The answer asked for: written and checked by the company's model on the main answer's keys, told of the pages; no attacker on this receipt.
+    const written = run.gates.requests.filter((request) => request.kind === "END_GAME_WRITE");
+    expect(written.map((request) => request.model)).toEqual([DEEPSEEK]);
+    expect(materialOf(written[0]!).fields.map((entry) => entry.name)).toContain("pages");
+    expect(run.gates.requests.filter((request) => request.kind === "END_GAME_ATTACK")).toEqual([]);
+    const answered = run.calls.filter((call) => /^(COMPOSER|POST_COMPOSE_R9|ENDGAME|RESULT):/u.test(call.call_site_key));
+    expect(answered.length).toBeGreaterThanOrEqual(2);
+    expect(answered.every((call) => call.actor_ref === DS && /^(COMPOSER|POST_COMPOSE_R9):/u.test(call.call_site_key))).toBe(true);
+  }, 900_000);
 });

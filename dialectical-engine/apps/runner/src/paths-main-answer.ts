@@ -143,7 +143,7 @@ export function pathsDossierInput(input: Readonly<{ runId: string; question: Pat
 }
 
 /** Each ref the answer may rest on that names a node of the run: a path's A-ref → its root, a P-ref → the point. */
-function refToNodeOf(input: DossierInput, paths: readonly PathsDossierPath[]): ReadonlyMap<string, string> {
+export function refToNodeOf(input: DossierInput, paths: readonly PathsDossierPath[]): ReadonlyMap<string, string> {
   const refs = dossierRefsOf(input, []);
   const nodes = new Map<string, string>();
   for (const path of paths) {
@@ -230,7 +230,7 @@ export async function runPathsMainAnswer(input: PathsMainAnswerInput): Promise<R
       // A failing log sink never costs the run its answer.
     }
   };
-  const dossierInput = pathsDossierInput({ runId: input.runId, question: input.question, paths: input.paths, answerWords: input.answerWords });
+  const dossierInput = pathsDossierInput(input);
   const built = await fitDossierToTokenLine(dossierInput, input.tokenCount, log);
   if (built.kind === "TOO_LARGE") {
     log(PATHS_MAIN_ANSWER_DOSSIER_TOO_LARGE, { bodyBytes: built.bodyBytes });
