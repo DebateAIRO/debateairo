@@ -4044,7 +4044,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(policyWritesEndGame(withEndGamePolicy(before))).toBe(true);
     expect(policyWritesEndGame(withEndGamePolicy({ ...before, endGame: false }))).toBe(false);
     // The page always asks for the outcome question, and the server answers what the page asked for, whatever the settings say.
-    expect(read('apps/ui/lib/v4/useAskClarify.ts')).toContain('contractClient.clarifyAsk({ ...body, with_outcome: true }, controller.signal)');
+    expect(read('apps/ui/lib/v4/useAskClarify.ts')).toContain('contractClient.clarifyAsk(saying({ ...body, with_outcome: true as const }, beforeStartId), controller.signal)');
     const api = read('apps/api/src/index.ts');
     const route = api.slice(api.indexOf('if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema'));
     expect(route.slice(0, route.indexOf('return reply.send(answer)'))).toContain('body.data.with_outcome === true ? await reader.read(');
