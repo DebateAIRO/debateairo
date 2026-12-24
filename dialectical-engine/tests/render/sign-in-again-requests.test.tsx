@@ -9,6 +9,7 @@ import { createDebate } from "../../apps/ui/lib/askApi.js";
 import { closeSignInAgain, hostSignInAgain, readSignInAgain, signInAgainPageOpened, type SignInPurpose } from "../../apps/ui/lib/signInAgain.js";
 import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
+import { cancelWaiting } from "../../apps/ui/lib/v4/cancelWaiting.js";
 import { saveFinishedMail } from "../../apps/ui/lib/v4/finishedMail.js";
 import { addToResearched, reopenInvestigation, writeReport } from "../../apps/ui/lib/v4/load.js";
 import { continueRun, continueStopped } from "../../apps/ui/lib/v4/money.js";
@@ -87,6 +88,7 @@ const CASES: readonly Case[] = [
   { name: "Add to researched", route: "addToResearched", answer: { state: "READING" }, purpose: "REQUEST", send: (client) => addToResearched(RUN, "p1#2", "page", client), done: "READING", cancelled: "TRY_AGAIN" },
   { name: "Keep digging", route: "reopenInvestigation", answer: { state: "OPEN" }, purpose: "REQUEST", send: (client) => reopenInvestigation(RUN, client), done: { kind: "OPEN" }, cancelled: { kind: "FAILED" } },
   { name: "Email me when it has finished", route: "setFinishedMail", answer: { on: true }, purpose: "REQUEST", send: (client) => saveFinishedMail(RUN, true, client), done: true, cancelled: null },
+  { name: "Cancel while it waits", route: "cancelRun", answer: { state: "CANCELLED", question_kept: true }, purpose: "REQUEST", send: (client) => cancelWaiting(RUN, client), done: { kind: "CANCELLED", questionKept: true }, cancelled: { kind: "FAILED" } },
   { name: "Try again on a private copy", route: "retryPrivateCopyDig", answer: { state: "RUNNING" }, purpose: "REQUEST", send: (client) => retryPrivateCopyDig(REF, RUN, client), done: "RUNNING", cancelled: "FAILED" },
   { name: "Write a report on a public debate", route: "writePublicReport", answer: { state: "WRITING", report_version: 3 }, purpose: "REQUEST",
     send: (client) => pressPublicReport(REF, { catalog: CATALOG, room: null, locale: "en" }, client), done: { kind: "WRITING", version: 3 }, cancelled: { kind: "REFUSED", message: CATALOG["v4.public.report.failed"] } }
