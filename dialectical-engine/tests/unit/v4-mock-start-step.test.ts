@@ -10,7 +10,7 @@ import {
   type AskRequest, type SignedStartList, type SignedStartMenu, type StartCheckEvent, type StartListsEvent, type StartListsRequest
 } from "../../packages/contract/src/index.js";
 import { parseStartStepFrames } from "../../packages/contract/src/client.js";
-import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
+import { ASK_CLARIFY_GO_ON_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
 
 /*
  * V4 start step, Task 80 (items ask-f9, choose-d2, ask-f2; owner answers Q8 and Q14; Task 76d's clarify members; 4 Nov night: ask-d3,
@@ -654,7 +654,7 @@ describe("V4 mock API: the clarifying questions (Task 80)", () => {
     expect(reply.questions.find((question) => question.text === "Over what time?")!.answers.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("#late answers at 9_000 ms and not before; #slow never before the page's own wait", async () => {
+  it("#late answers at 9_000 ms and not before; #slow 5 s after the person may go on without it; #fail has none for a page that only listens", async () => {
     const late = new FakeResponse();
     const handled = mock.routeStartStep(fakeRequest({ question_line: `${QUESTION} #late` }), late as unknown as ServerResponse, "/v1/asks/clarify", "POST");
     await vi.advanceTimersByTimeAsync(8_999);
@@ -665,10 +665,13 @@ describe("V4 mock API: the clarifying questions (Task 80)", () => {
     expect(AskClarifyResponseSchema.safeParse(jsonOf(late)).success).toBe(true);
     const slow = new FakeResponse();
     const slowHandled = mock.routeStartStep(fakeRequest({ question_line: `${QUESTION} #slow` }), slow as unknown as ServerResponse, "/v1/asks/clarify", "POST");
-    await vi.advanceTimersByTimeAsync(ASK_CLARIFY_PAGE_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(ASK_CLARIFY_GO_ON_MS + 4_999);
     expect(slow.writableEnded).toBe(false);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(1);
     expect(await slowHandled).toBe(true);
+    expect(jsonOf(slow)).toMatchObject({ source: "AI" });
+    expect(mock.mockClarify({ question_line: `${QUESTION} #fail` }).status).toBe(503);
+    expect(mock.mockClarify({ question_line: `${QUESTION} #fail`, join_only: true })).toMatchObject({ status: 200, body: { source: "NONE" } });
   });
 
   it("a second, different line after a first reading with questions gets them reworded: \"By when?\" keeps the answers but the last (read-f1)", () => {

@@ -1,5 +1,11 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { ASK_CLARIFY_CALL_LIMIT_MAX_MS, askClarifyPolicyStartValues } from "@debateai/register";
 import { describe, expect, it } from "vitest";
 import {
+  ASK_CLARIFY_GO_ON_MS,
+  ASK_CLARIFY_LISTEN_AGAIN_MS,
+  ASK_CLARIFY_LISTEN_MS,
   ASK_CLARIFY_PAGE_WAIT_MS,
   ASK_CLARIFY_STILL_MS,
   ASK_CLARIFY_USUAL_TOP_MS,
@@ -38,9 +44,20 @@ describe("the clarifying call's wait lines (ask-d3)", () => {
     expect(ASK_CLARIFY_USUAL_TOP_MS).toBeNull();
   });
 
-  // Until Task 4b sets the page's wait anew: the API's own bound is a setting of up to 180 s since Task 4a, and an answer past this wait is kept for the person.
-  it("the page's wait is 10 seconds", () => {
-    expect(ASK_CLARIFY_PAGE_WAIT_MS).toBe(10_000);
+  // Stage 1 repairs, Task 4b: the call's own limit is a server setting, so the page's whole wait is reckoned from its largest value.
+  it("the page's whole wait is the largest limit the server's setting allows, plus 2 seconds; the person may go on after the setting's own start value", () => {
+    expect(ASK_CLARIFY_PAGE_WAIT_MS).toBe(ASK_CLARIFY_CALL_LIMIT_MAX_MS + 2_000);
+    expect(ASK_CLARIFY_GO_ON_MS).toBe(askClarifyPolicyStartValues().go_on_ms);
+  });
+
+  it("one request is let go before the website's own forwarding would cut it, and the pauses after a broken one only grow", () => {
+    const route = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/api/[...path]/route.ts"), "utf8");
+    const cutMs = Number(/const UPSTREAM_TIMEOUT_MS = ([\d_]+);/u.exec(route)![1]!.replaceAll("_", ""));
+    expect(cutMs).toBe(30_000);
+    expect(ASK_CLARIFY_LISTEN_MS).toBe(25_000);
+    expect(ASK_CLARIFY_LISTEN_MS).toBeLessThan(cutMs);
+    expect(ASK_CLARIFY_LISTEN_AGAIN_MS).toEqual([2_000, 4_000, 8_000, 15_000]);
+    expect(ASK_CLARIFY_LISTEN_AGAIN_MS.every((pause, at) => at === 0 || pause > ASK_CLARIFY_LISTEN_AGAIN_MS[at - 1]!)).toBe(true);
   });
 });
 

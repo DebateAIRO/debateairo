@@ -127,14 +127,19 @@ export function outcomeAssumedAnswerOf(reply: AskClarifyResponse | null, goal: V
  * sentence's, each once), so a person who changes nothing sends exactly what the server assumes for them. Left out: each one whose
  * question the person gave an answer that says something, and, while the box stands where the sentence was (`sentenceShown`
  * false), every one but the outcome question's (it binds the run whether or not the sentence shows). None with no AI reply.
+ * Stage 1 repairs (Task 4b): `listsFor`, what the paths were asked for with (null: not asked yet). Questions may come after that; an
+ * assumption then counts only when its question stands in those answers already, so one the paths were not written for goes only once
+ * the person ticks it.
  */
-export function assumedAnswersLeft(reply: AskClarifyResponse | null, goal: V4Goal, sentenceShown: boolean): readonly PurposeAnswer[] {
+export function assumedAnswersLeft(reply: AskClarifyResponse | null, goal: V4Goal, sentenceShown: boolean,
+  listsFor?: Readonly<{ answers?: readonly PurposeAnswer[] | undefined }> | null): readonly PurposeAnswer[] {
   if (reply === null || reply.source !== "AI") return Object.freeze([]);
   const line = (text: string): string => oneLine(text).slice(0, WEB_CONTRACT_LIMITS.purposeLineMaxChars).trim();
   const answered = new Set(goal.answers.filter((given) => answerCounts(given)).map((given) => line(given.question)));
   const outcome = reply.outcome === undefined ? null : line(reply.outcome.text);
-  return Object.freeze(assumedPurposeAnswersOf(reply)
-    .filter((answer) => !answered.has(answer.question) && (sentenceShown || answer.question === outcome)));
+  const writtenFor = listsFor === undefined || listsFor === null ? null : new Set((listsFor.answers ?? []).map((given) => line(given.question)));
+  return Object.freeze(assumedPurposeAnswersOf(reply).filter((answer) => !answered.has(answer.question)
+    && (sentenceShown || answer.question === outcome) && (writtenFor === null || writtenFor.has(answer.question))));
 }
 
 /**

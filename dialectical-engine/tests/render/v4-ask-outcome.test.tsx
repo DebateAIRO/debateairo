@@ -36,6 +36,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 }));
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -66,6 +67,7 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
 afterEach(async () => {
+  vi.useRealTimers();
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
@@ -319,15 +321,20 @@ describe("final review A2: a new page with an API that does not know `with_outco
     expect(blocks(page)).toEqual([]);
   });
 
-  it("a failure that is not a 400 is not asked again", async () => {
+  it("a failure that is not a 400 is not asked again: the page then only listens", async () => {
     for (const failure of [new ContractHttpError("SERVER_FAILURE", 503, "busy", "CLARIFY_UNAVAILABLE"), new TypeError("Failed to fetch")]) {
+      vi.useFakeTimers();
       clarify.requests = [];
       clarify.answer = async () => { throw failure; };
       const page = await atStepTwo();
       expect(clarify.requests, String(failure)).toEqual([{ question_line: QUESTION, with_outcome: true, before_start_id: expect.any(String) }]);
+      await act(async () => { await vi.advanceTimersByTimeAsync(ASK_CLARIFY_PAGE_WAIT_MS); });
+      expect(clarify.requests.length, String(failure)).toBeGreaterThan(2);
+      for (const later of clarify.requests.slice(1)) expect(later).toEqual({ question_line: QUESTION, with_outcome: true, join_only: true, before_start_id: expect.any(String) });
       expect(blocks(page)).toEqual([]);
       await act(async () => root?.unmount());
       host?.remove();
+      vi.useRealTimers();
     }
   });
 });

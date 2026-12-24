@@ -431,7 +431,7 @@ import { createStartKeeping } from "./start-step/keeping.js";
 import type { StartGates } from "./start-step/gates.js";
 import { createStartResume, type StartResumeDeps } from "./start-step/resume.js";
 import { startStepBindingOf, type StartCombineInput, type StartStepContext, type StartStepPort } from "./start-step/step.js";
-import { openStartStream, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
+import { openStartStream, startAnswerOrDraining, startClientGoneOf, type StartStream, type StartStreamStop } from "./start-step/stream.js";
 // V4 start step, Task 39e: the questions not started yet (saved questions spec 2026-11-04), their five routes and the removal at Start.
 import { registerSavedQuestionRoutes } from "./saved-questions/routes.js";
 import { registerImproveSettingRoutes, type ImproveSettingApplication } from "./improve-setting.js";
@@ -5956,7 +5956,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A page that shows the outcome question asks for it; an older page never does. It is asked only under settings that write what it offers
     // (outcomeQuestionAsked); under any other the page shows the other questions alone.
     const withOutcome = body.data.with_outcome === true && await outcomeQuestionAsked();
-    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question, withOutcome, listener) ?? none));
+    // The call may outlive this process's stop, so while it drains the listening ends with 503 (nobody had the reply here), and the page
+    // listens again at the next process.
+    let letGo = false;
+    const heard = body.data.join_only !== true ? none : await startAnswerOrDraining(Promise.resolve(options.askClarify!.joined?.(asker.ownerRef, question,
+      withOutcome, { ...listener, listening: () => !letGo && !gone.aborted })), () => options.readiness?.draining() ?? false);
+    if (heard === "DRAINING") {
+      letGo = true;
+      return reply.status(503).header("cache-control", "no-store").send({ error: "DRAINING", message: "DRAINING" });
+    }
+    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(heard ?? none));
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);

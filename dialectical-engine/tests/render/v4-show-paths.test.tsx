@@ -506,7 +506,7 @@ describe("review of Task 7", () => {
     await emitCheck(CHECK, DONE);
     await click(justLink());
     expect(server.lists).toHaveLength(0);
-    await act(async () => { reply.reject(new TypeError("Failed to fetch")); });
+    await act(async () => { reply.reject(new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED")); });
     await settle();
     expect(server.lists).toHaveLength(1);
     expect(server.lists[0]!.input).toMatchObject({ box_line: Q, said: { answers: [] } });
@@ -514,7 +514,7 @@ describe("review of Task 7", () => {
 
   it("a failed clarifying call (or one with no questions) still shows the button, and the lists go with no answers", async () => {
     for (const fails of [true, false]) {
-      server.clarifyAnswer = () => fails ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve({ source: "NONE" });
+      server.clarifyAnswer = () => fails ? Promise.reject(new ContractHttpError("TOO_MANY_REQUESTS", 429, "RATE_LIMITED")) : Promise.resolve({ source: "NONE" });
       server.checks = [];
       server.lists = [];
       await checked();

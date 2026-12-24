@@ -39,7 +39,7 @@ import {
   type StartMergeEvent, type StartMergeRequest, type StartStepRoom
 } from "../../packages/contract/src/index.js";
 import { startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
-import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
+import { ASK_CLARIFY_GO_ON_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
 
 export type StartMockPlan = "PLUS" | "FREE";
 type Timed = Readonly<{ atMs: number; event: StartListsEvent }>;
@@ -69,10 +69,10 @@ const LATE_MERGE_MS = 1_000;
 const COMBINE_MS = 1_000;
 const FIT_MS = 800;
 const HEARTBEAT_MS = 10_000;
-/** The clarifying call: as before; `#late` (ask-d3) at 9 s; `#slow` always past the page's own wait (5 s more), whatever that is. */
+/** The clarifying call: as before; `#late` (ask-d3) at 9 s; `#slow` always 5 s past the moment the person may go on without it. */
 const CLARIFY_MS = 900;
 const CLARIFY_LATE_MS = 9_000;
-const CLARIFY_SLOW_MS = ASK_CLARIFY_PAGE_WAIT_MS + 5_000;
+const CLARIFY_SLOW_MS = ASK_CLARIFY_GO_ON_MS + 5_000;
 const SEATS: Readonly<Record<StartMockPlan, number>> = Object.freeze({ PLUS: 4, FREE: 2 });
 /** Made-up shares of today (Free: of the month) a debate of 1, 2, … paths takes: Plus at depth 1, Plus deeper, Free. */
 const PLUS_FIRST_SHARES = Object.freeze([6, 9, 12, 15, 18, 21, 24]);
@@ -611,7 +611,7 @@ function clarifyReplyOf(line: string, reworded: boolean, withOutcome = false): A
 let firstClarifyLine: string | null = null;
 
 /**
- * POST /v1/asks/clarify's answer and when it comes: `#fail` 503, `#late` after 9 s (ask-d3), `#slow` past the page's own wait, else
+ * POST /v1/asks/clarify's answer and when it comes: `#fail` 503 (and none to a page that only listens), `#late` after 9 s (ask-d3), `#slow` after 20 s, else
  * after 0.9 s. A second, different line from the mock's person after a first reading with questions gets that reading's questions
  * reworded ("Over what time?" becomes "By when?", its answers kept but the last), so the page shows kept and set-aside answers.
  * Intent first (Task 9): asked `with_outcome`, the reply also has the outcome question (OUTCOME).
@@ -619,7 +619,9 @@ let firstClarifyLine: string | null = null;
 export function mockClarify(request: AskClarifyRequest): Readonly<{ delayMs: number; status: 200 | 503; body: unknown }> {
   const line = request.question_line.trim();
   const delayMs = line.endsWith("#slow") ? CLARIFY_SLOW_MS : line.endsWith("#late") ? CLARIFY_LATE_MS : CLARIFY_MS;
-  if (line.endsWith("#fail")) return { delayMs, status: 503, body: { error: "MOCK_FAILURE", message: "MOCK_FAILURE" } };
+  if (line.endsWith("#fail")) {
+    return request.join_only === true ? { delayMs, status: 200, body: { source: "NONE" } } : { delayMs, status: 503, body: { error: "MOCK_FAILURE", message: "MOCK_FAILURE" } };
+  }
   const withOutcome = request.with_outcome === true;
   const plain = clarifyReplyOf(line, false, withOutcome);
   if (plain.source !== "AI" || plain.questions.length === 0) return { delayMs, status: 200, body: plain };
