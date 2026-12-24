@@ -20,7 +20,7 @@ import {
 import {
   PostgresDigAttemptRunnerRepository, PostgresDigCheckRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository,
   PostgresPublicFlagRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository, PostgresPublicationRepository, PostgresStartPathsStore, 
-  PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, configureContentEncryption, contentCipherFor, createPool, decryptContentForRun, encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
+  PATH_REWRITE_CARRIER, PATH_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigModelRunnerRepository, PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, configureContentEncryption, contentCipherFor, createPool, decryptContentForRun, encryptAttestedContentForRun, migrate, withRunContentLease, type Pool
 } from "@debateai/db";
 import type { PromptPacket } from "@debateai/providers";
 import { readPromptFrame } from "@debateai/providers";
@@ -1071,6 +1071,40 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(itemsGiven(next)).toEqual([[BUTTER, "Yeast: 7 g"]]);
     expect(JSON.stringify([next.sent, await page(debate)])).not.toContain("REFUSED-ITEM");
   }, 600_000);
+
+  it("why a dig did not take something is given to its own person's next digs alone, never to another person's, a visitor's or the author's private one", async () => {
+    const WHY = "ANAS-REASON: it melts in her kitchen.";
+    const debate = await published();
+    const { run: hers, who: ana } = await visitorDig(debate, world({ title: "No butter", items: adds("Yeast: 7 g"), noButter: WHY }), { marked: true });
+    const reasonsOf = (content: Readonly<Record<string, unknown>>) => (content.settles as { not_taken: readonly { why: string }[] }).not_taken.map((one) => one.why);
+    const publicRow = async (run: string) => {
+      const row = (await new PostgresPublicTreeRunnerRepository(runner).readLine(debate.root))!.find((one) => one.source === "PATH_UPDATE" && one.kind === "PUBLIC_DIG" && one.run_id === run)!;
+      return withRunContentLease(runner, [run], () => decryptContentForRun<Record<string, unknown>>(runner, run, PATH_UPDATE_CARRIER, row.entry_id!, row.content!, {}));
+    };
+    const privateRow = async (run: string) => {
+      const row = (await new PostgresDigModelRunnerRepository(runner).readPathRewrites(debate.root))!.paths.find((one) => one.run_id === run)!;
+      return withRunContentLease(runner, [run], () => decryptContentForRun<Record<string, unknown>>(runner, run, PATH_REWRITE_CARRIER, row.rewrite_id!, row.content as CryptoEnvelope, {}));
+    };
+    expect(reasonsOf(await publicRow(hers))).toContain(WHY);
+
+    const his = world({ title: "Bogdan's" });
+    const { run } = await visitorDig(debate, his, { marked: true });
+    expect(itemsGiven(his)).toEqual([["Yeast: 7 g"]]);
+    expect(his.sent.map(contractOf)).toContain("public.dig-check.v1");
+    expect(his.sent.filter((packet) => JSON.stringify(packet).includes("ANAS-REASON")).map(contractOf)).toEqual([]);
+    expect(reasonsOf(await publicRow(run))).not.toContain(WHY);
+    expect(JSON.stringify(await page(debate))).not.toContain("ANAS-REASON");
+    await digErased(run);
+
+    const authors = world({ title: "The author's" });
+    const mine = await ownDig(debate, authors, true);
+    expect(itemsGiven(authors)).toEqual([["Yeast: 7 g"]]);
+    expect([JSON.stringify(authors.sent), JSON.stringify(await privateRow(mine))].filter((text) => text.includes("ANAS-REASON"))).toEqual([]);
+
+    // Ana's own next dig keeps her reasons.
+    const again = await visitorDig(debate, world({ title: "Ana again" }), { marked: true }, ana);
+    expect(reasonsOf(await publicRow(again.run))).toContain(WHY);
+  }, 60_000);
 
   it("the digger's version without an item the check refused: the item from before the dig is back, and the next dig reads it", async () => {
     const debate = await published();

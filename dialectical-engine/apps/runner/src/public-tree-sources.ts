@@ -14,7 +14,7 @@ import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText 
 import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { childStatementOf, type PathRewriteDigPath, type PathRewriteExtract, type PathRewriteParentPath, type PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./path-rewrite.js";
-import { openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
+import { asThePageShows, openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
 import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
 import {
   alsoSettledOf, noOwnPages, ownFindingsOf, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type EarlierAnswer, type PathTextRead,
@@ -436,6 +436,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
    * allowed; a level above it is checked by the page's own sweep. The items handed on can be an older row's than the path's newest, so each row asked
    * for them is noted by itself, by the rule for the texts (`noteRead`); a row older than the one that has them is asked by nobody. A row over it of
    * which nobody can tell whether the page shows it (`unsure`) is LATER: what the page settles is not known now, so an older list never stands for it.
+   * Of another person's row only the items are handed on, as its page shows them (`asThePageShows`).
    */
   const itemsBefore = async (lineRunId: string, positionRef: string, { rows, unsure }: LineRows) => {
     const rewrites: StoredPathRewriteText[] = [];
@@ -444,7 +445,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
       if (Date.parse(row.entry.recorded_at!) <= unsureUntil) break;
       if (!isRecord(row.content)) continue;
       await noteRead(lineRunId, [row]);
-      rewrites.push(row.content);
+      rewrites.push(await isOwn(row.entry.run_id) ? row.content : asThePageShows(row.content));
       if (row.content.settles !== undefined) break;
     }
     // Asked only when no row over it has items.

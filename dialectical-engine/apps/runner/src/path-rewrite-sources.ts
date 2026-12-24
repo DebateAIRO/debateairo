@@ -309,6 +309,14 @@ export function settlesOnTheLine(rows: readonly unknown[], outcome: Readonly<{ s
   return outcome?.settled === undefined ? null : undefined;
 }
 
+/**
+ * Another person's row as a dig may read it: the items it settled, as its public page shows them, and nothing of what it did not take or why. Those are
+ * that person's own, and the page shows them to nobody. The line of a path that settled nothing stays, for the row to read; no AI is given it.
+ */
+export function asThePageShows(row: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  return isRecord(row.settles) ? Object.freeze({ ...row, settles: Object.freeze({ ...row.settles, not_taken: [] }) }) : row;
+}
+
 /** The copy sealed for this dig or this report's carrier (0147), opened under the key of the run it is kept with. Null: there is none. */
 export async function openPublicMaterial(pool: Pool, materialId: string): Promise<PublicMaterial | null> {
   const row = await new PostgresPublicTreeRunnerRepository(pool).readMaterial(materialId);
@@ -378,10 +386,18 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
     const at = line.findIndex((entry) => entry.entry_id!.toLowerCase() === baseId.toLowerCase());
     return (at === -1 ? line : line.slice(0, at + 1)).filter((entry) => own.has(entry)).reverse();
   };
-  /** What path `positionRef` settles on `line` (`rowsUpTo`), and the debate's other paths. Each row opens under its own dig's key. */
+  /**
+   * What path `positionRef` settles on `line` (`rowsUpTo`), and the debate's other paths. Each row opens under its own dig's key; one of a
+   * visitor's, on the author's own page, gives only what that page shows (`asThePageShows`).
+   */
   const itemsOf = async (parentRunId: string, positionRef: string, line: readonly PathLineEntry[]): Promise<Pick<PathRewriteParentPath, "settles" | "otherPaths">> => {
     const rewrites = line.length === 0 ? [] : (await digModel.readPathRewrites(parentRunId))?.paths ?? [];
     const rows: unknown[] = [];
+    let author: Promise<string | null> | null = null;
+    const isAuthors = async (runId: string): Promise<boolean> => {
+      const owner = await (author ??= ownerOfRun(pool, parentRunId));
+      return owner !== null && await ownerOfRun(pool, runId) === owner;
+    };
     for (const entry of line) {
       const climbed = entry.source === "PATH_UPDATE";
       const content = climbed ? entry.content : rewrites.find((candidate) => candidate.rewrite_id === entry.entry_id)?.content ?? null;
@@ -391,7 +407,7 @@ export function postgresPathRewriteSources(pool: Pool): PathRewriteSources {
         if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return null;
         throw error;
       });
-      rows.push(opened);
+      rows.push(climbed && isRecord(opened) && !await isAuthors(entry.run_id) ? asThePageShows(opened) : opened);
       if (!isRecord(opened) || opened.settles !== undefined) break;
     }
     const outcome = [...await pathResults.readPathOutcomes(parentRunId)].find(([pathId]) => pathId === positionRef)?.[1] ?? null;
