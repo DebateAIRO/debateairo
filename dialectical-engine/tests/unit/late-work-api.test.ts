@@ -79,7 +79,7 @@ describe("a late report's versions", () => {
     return {
       reports: { read: async () => ({ investigation: { investigation_id: INVESTIGATION, root_run_id: RUN, state: "closed", members: [], closings: input.closings },
         reports: input.reports, waiting: 0 }) as never },
-      investigations: {} as never, owns: async () => true, openRootContent: async () => [],
+      investigations: {} as never, owns: async () => true, openRootContent: async () => [], readReportEndGames: async () => new Map(), readAdviceLine: async () => null,
       readLate: async (ownerRef, rootRunId) => { expect([ownerRef, rootRunId]).toEqual([OWNER, RUN]); return input.late; }
     };
   }

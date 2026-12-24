@@ -1,15 +1,17 @@
 import type { Pool } from "pg";
 import {
-  ANSWER_BRANCH_LIMITS, RUN_PATH_LIMITS, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, startMoreOf, type AnswerBranch, type AnswerBranches, type BranchState,
-  type PathGapRound, type PathId, type PathOutcome, type RunPathFinding, type RunPathPointState, type RunPathProgress,
-  type RunPathSameCompanyPoint
+  ANSWER_BRANCH_LIMITS, PurposeLinesSchema, RUN_PATH_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, purposeLinesHarm, startMoreOf,
+  type Answer, type AnswerBranch, type AnswerBranches, type BranchState, type EndGame, type PathGapRound, type PathId, type PathOutcome, type PurposeLines,
+  type RunAnswerStep, type RunPathFinding, type RunPathPointState, type RunPathProgress, type RunPathSameCompanyPoint
 } from "@debateai/contract";
 import {
-  PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, decryptLeasedContentForRun,
-  prepareLeasedContentEncryptionForRun, withRunContentLease, type CryptoEnvelope, type PathProgressRead, type PathProgressStore,
+  PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRunnerRepository,
+  RUN_PURPOSE_LINES_CARRIER, decryptContentForRun, decryptLeasedContentForRun, prepareLeasedContentEncryptionForRun, withRunContentLease,
+  type AnswerVersionKey, type CryptoEnvelope, type PathProgressRead, type PathProgressStore,
   type PathResultsStore, type PathRootInForce, type StartPathsStore, type StoredStartPathSet
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
+import { structureRepairAnsweredSql } from "@debateai/ledger";
 import { isShapeReceiptV2 } from "@debateai/register";
 
 /**
@@ -97,6 +99,138 @@ export async function readAnswerBranches(ports: BranchReadPorts, runId: string, 
     || !branches.paths.some((path) => path.state === "ARGUED" && path.outcome !== null && path.outcome.trust === null)
     || !await ports.readOneCompanyPointsChecked(runId)) return branches;
   return answerBranchesOf({ set, roots, outcomes, gap: gap?.round ?? null, phase, oneCompanyPointsChecked: true });
+}
+
+/* ----------------------------------------------------------------- the end game of the version whose text is served (stage 1) */
+
+/**
+ * `runHasEndGame`: whether the debate's answer is the thing its person asked for: any version ever had an end game, from the parts' names
+ * (0280), nothing opened, an erased debate's too; or its receipt holds one (`end_game_attackers`) and it was too wide to be written as one, or
+ * nobody could write it to the last try, so it was given the ordinary answer and keeps no part (apps/runner end-game.ts).
+ */
+export type EndGameReadPorts = Pick<PathResultsStore, "readEndGame">
+  & Readonly<{ runHasEndGame(runId: string): Promise<boolean>; readPurposeLines(runId: string): Promise<PurposeLines | null> }>;
+
+/** The debate's erasure goes on, as every read of its answer does; any other failure of a read reads as `otherwise`. */
+const erasedOr = <T>(otherwise: T) => (error: unknown): T => {
+  if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") throw error;
+  return otherwise;
+};
+
+/** A failure as a log may name it: its code when it has one in a code's shape (ours, or the database's SQLSTATE), else its class; never its words. */
+const diagnosticOf = (error: unknown): string => {
+  const code = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
+  return typeof code === "string" && /^[A-Z0-9][A-Z0-9_]{0,95}$/u.test(code) ? code : error instanceof Error ? error.name : "UNKNOWN";
+};
+
+/**
+ * Whether `endGame` is the structure of `text`, a version's segments as they were stored: only when they are its own two plain texts, character
+ * for character. The page and the report withhold a structure by it, and that of a first answer one of whose numbers was put out of force
+ * (`readAnswerProjection`; the runner's investigation-close-sources.ts).
+ */
+export function endGameIsOfText(endGame: EndGame, text: readonly string[]): boolean {
+  const own = endGamePlainTexts(endGame);
+  return text.length === own.length && own.every((one, at) => one === text[at]);
+}
+
+/** One structure withheld, told by the run and a code or a class, never by a text. */
+const tellEndGameUnread = (runId: string, diagnostic: string): void => {
+  console.error(JSON.stringify({ event: "serve.end_game_unread", run_id: runId, diagnostic }));
+};
+
+/** A failed read of a debate's end game or its line, told as above by the failure's code or class; the debate's erasure is no fault and is not told. */
+export function tellEndGameReadFailed(runId: string, error: unknown): void {
+  if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return;
+  tellEndGameUnread(runId, diagnosticOf(error));
+}
+
+/**
+ * The end game of `version`, and of no other: a version without one has none, never an older version's under its newer text. One that cannot
+ * be read or opened is none as well: a broken structure never costs the person the answer. A read that throws is told by the run and the
+ * failure's code or class, never its message; the debate's erasure is no fault and is not told.
+ */
+export function readEndGameOf(ports: Pick<EndGameReadPorts, "readEndGame">, runId: string, version: AnswerVersionKey): Promise<EndGame | null> {
+  return ports.readEndGame(runId, version).catch((error: unknown) => {
+    const none = erasedOr(null)(error);
+    tellEndGameUnread(runId, diagnosticOf(error));
+    return none;
+  });
+}
+
+/**
+ * Whether the line that the answer is no professional advice stays on a version that has no end game to say it. Null: the debate asked for no
+ * thing (`runHasEndGame`), so its answer never said the line. Else the `harm` mark of the debate's own purpose lines, read here, since an
+ * answer read inside a caller's lease (a publication's) is read without them; true when there are none or they cannot be read, so the line is
+ * never lost.
+ */
+export async function readAdviceLine(ports: Pick<EndGameReadPorts, "runHasEndGame" | "readPurposeLines">, runId: string): Promise<boolean | null> {
+  if (!await ports.runHasEndGame(runId)) return null;
+  return ports.readPurposeLines(runId).then((lines) => lines === null || purposeLinesHarm(lines), erasedOr(true));
+}
+
+/**
+ * The end game, stage 1: what the served answer says beside its text, read under the answer's own lease or its caller's: `end_game`, the
+ * structure of `version`, the version whose text is served (null: the answer serves no text now, so no structure goes out either), or, when
+ * there is none, `advice_line`. A debate that asked for no thing (every judgement debate) costs one read and gets neither.
+ * `text`: that version's segments as they were stored (before the contract trims a newer version's). A structure goes out only when they are
+ * its own two plain texts, character for character: two copies of a run may store the one an end game and the other an ordinary answer, and a
+ * structure is never shown beside another reply's text. It is then withheld as one that cannot be read, told by TEXT_MISMATCH.
+ * Neither, and nothing read, on a debate that keeps no paths (every R22 answer), for a legacy asker and on a dig's own answer: a dig is told
+ * by the caller, or by its paths, a dig's picks, where the caller's lease keeps the dig's own rows from being read.
+ */
+export async function endGameMembersOf(ports: EndGameReadPorts, input: Readonly<{ runId: string; branches: AnswerBranches | null;
+  version: AnswerVersionKey | null; text: readonly string[]; legacyAsker: boolean; dig: boolean }>): Promise<Pick<Answer, "end_game" | "advice_line">> {
+  if (input.branches === null || input.legacyAsker || input.dig || input.branches.source === "DIG_PICKS") return {};
+  if (!await ports.runHasEndGame(input.runId)) return {};
+  const endGame = input.version === null ? null : await readEndGameOf(ports, input.runId, input.version);
+  if (endGame !== null) {
+    if (endGameIsOfText(endGame, input.text)) return { end_game: endGame };
+    tellEndGameUnread(input.runId, "TEXT_MISMATCH");
+  }
+  const said = await readAdviceLine({ ...ports, runHasEndGame: async () => true }, input.runId);
+  return said === true ? { advice_line: true } : {};
+}
+
+/**
+ * The end-game reads on the runtime's pool: 0280's parts and 0138's purpose lines, each opened under the debate's key in the lease that is
+ * held. Lines that open and are not lines read as none; a debate erased before its lines are read throws PRIVATE_CONTENT_ERASED.
+ */
+export function postgresEndGameReadPorts(pool: Pool): EndGameReadPorts {
+  const results = new PostgresPathResultsRepository(pool);
+  const tree = new PostgresTreeUpdateRunnerRepository(pool);
+  return Object.freeze({
+    runHasEndGame: async (runId: string) =>
+      (await pool.query<{ has: boolean }>(`SELECT core.run_has_end_game($1) OR EXISTS (SELECT 1 FROM core.run AS run
+        WHERE run.run_id = $1 AND run.envelope_basis->'shape'->'end_game_attackers' IS NOT NULL) AS has`, [runId])).rows[0]?.has === true,
+    readEndGame: (runId: string, version: AnswerVersionKey) => results.readEndGame(runId, version),
+    readPurposeLines: (runId: string) => withRunContentLease(pool, [runId], async () => {
+      const sealed = await tree.readPurposeLines(runId);
+      if (sealed === null) return null;
+      const lines = PurposeLinesSchema.safeParse(await decryptContentForRun<unknown>(pool, runId, RUN_PURPOSE_LINES_CARRIER, runId, sealed, null));
+      return lines.success ? lines.data : null;
+    })
+  });
+}
+
+/**
+ * Whether the answer of a debate that still runs is being written or checked (`RunProjection.answer_step`), read once every path is done.
+ * Null unless the debate's receipt holds an end game (`end_game_attackers`, Free's 0 included). WRITING until a reply of the answer's writer
+ * is recorded, at any key it or its backup is asked (apps/runner end-game.ts), a reply its structure repair answered included; then CHECKING.
+ * A debate too wide for its end game reads the same: its ordinary answer is asked at those keys. The ledger is asked only for such a debate.
+ *
+ * NO OWNER CHECK OF ITS OWN: callers outside this package must use `ServeRepository.readRunAnswerStep`, which has it.
+ */
+export async function readAnswerStep(pool: Pool, runId: string): Promise<RunAnswerStep | null> {
+  const row = (await pool.query<{ envelope_basis: unknown; replied: boolean }>(
+    `SELECT run.envelope_basis, CASE WHEN run.envelope_basis->'shape'->'end_game_attackers' IS NULL THEN false
+         ELSE EXISTS (SELECT 1 FROM ledger.ledger_entry AS entry
+           WHERE entry.run_id = run.run_id AND entry.action_kind = 'MODEL_CALL' AND entry.call_site_key LIKE 'COMPOSER:SYNTHESIZER:%'
+             AND (entry.outcome = 'OK' OR ${structureRepairAnsweredSql("entry")})) END AS replied
+       FROM core.run AS run WHERE run.run_id = $1`, [runId])).rows[0];
+  if (row === undefined || !isObject(row.envelope_basis) || !isShapeReceiptV2(row.envelope_basis)) return null;
+  const shape = row.envelope_basis.shape;
+  if (!isObject(shape) || shape.end_game_attackers === undefined) return null;
+  return row.replied ? "CHECKING" : "WRITING";
 }
 
 /** A path debate's web paths are stored and served by path id: the path id is the position everywhere (`webPathsAtRoots`). */

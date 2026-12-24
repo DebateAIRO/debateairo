@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import type { CryptoEnvelope } from "@debateai/crypto";
+import { writeAnswerVersion, type EndGameParts } from "./end-game-parts.js";
 import type { MainAnswerUpdateRecord, MainAnswerUpdateRead, PathClimbNext, PathLineEntry, PathUpdateCauseKind, PathUpdateKind, PathUpdateRecord, PathUpdateTurnRead } from "./tree-updates.js";
 import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
 import type { RefusalRecord } from "./public-debates.js";
@@ -259,12 +260,15 @@ export class PostgresPublicTreeRunnerRepository {
   }
 
   /** Task 57p: 0169's writer, the version's settings version last. */
-  async recordGoneAnswer(record: MainAnswerUpdateRecord & PieceSettingsVersion): Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_PUBLIC" | "BASE_MOVED"; answerSeq: number | null }>> {
-    const row = (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_PUBLIC" | "BASE_MOVED"; answer_seq: number | null }>(
-      "SELECT outcome,answer_seq FROM identity.record_public_answer_update_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13,$14::jsonb,$15,$16)",
-      [record.updateId, record.triggerRunId, record.rootRunId, record.basedOnUpdateId, record.triggerKind, record.triggerId, record.outcome, record.failureCode,
+  async recordGoneAnswer(record: MainAnswerUpdateRecord & PieceSettingsVersion & Readonly<{ endGameParts?: EndGameParts }>):
+    Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_PUBLIC" | "BASE_MOVED"; answerSeq: number | null }>> {
+    const row = await writeAnswerVersion<{ outcome: "RECORDED" | "ALREADY" | "NOT_PUBLIC" | "BASE_MOVED"; answer_seq: number | null }>(this.pool, {
+      sql: "SELECT outcome,answer_seq FROM identity.record_public_answer_update_with_settings($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12::jsonb,$13,$14::jsonb,$15,$16)",
+      values: [record.updateId, record.triggerRunId, record.rootRunId, record.basedOnUpdateId, record.triggerKind, record.triggerId, record.outcome, record.failureCode,
         lineage(record.writerLineage), lineage(record.checkerLineage), record.rounds, JSON.stringify(record.artifactRefs), record.spentMicros,
-        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion])).rows[0]!;
+        record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion]
+      // The version's text is under the dig's own key here, so its two parts are kept with the dig's run.
+    }, record.endGameParts === undefined ? null : { runId: record.triggerRunId, version: record.updateId, ...record.endGameParts });
     return Object.freeze({ outcome: row.outcome, answerSeq: row.answer_seq });
   }
 
@@ -294,13 +298,17 @@ export type PublicPageOwed = Readonly<{
   step: number | null; recorded_at: string; fate_before: string | null; content: CryptoEnvelope;
 }>;
 export type PublicReportOwed = Readonly<{ report_id: string; publication_ref: string; report_version: number; carrier_run_id: string; recorded_at: string; content: CryptoEnvelope }>;
+/** 0281: a piece beside a public page's copies: "first", "advice", or the public reference of the version whose piece it is. */
+export type PublicResultPieceRead = Readonly<{ piece: string; recorded_at: string; content: CryptoEnvelope }>;
 export type PublicReportCopyRead = Readonly<{ report_version: number; recorded_at: string; requested_at: string; writer: string | null; content: CryptoEnvelope }>;
 
 /**
  * The API's sweep and its anonymous read. The sweep's methods (`readChecksPassed`, `readPageOwed`, `readReportsOwed`, `recordReportCopy`,
  * `recordSkip`, `recordReportCheck`, `readFreeOwner`) need the cross-account marker (debateai_rls_all_accounts), which the runner, the scheduler and
  * the API's system pool outside a request hold and the API's request login does not (0171), so they run outside a request; `readReports` (the public
- * page's read) stays debateai_runtime's, which the API's roles inherit.
+ * page's read) stays debateai_runtime's, which the API's roles inherit. Of 0281's pieces beside the page's copies, `recordResult` (a debate's own
+ * two) and `readResult` are debateai_runtime's too: the publish that calls the writer runs on the request login or the system login, both of
+ * which hold it. `recordUpdateResult` (an update's piece) is the sweep's, so the marker's.
  */
 export class PostgresPublicPageRepository {
   constructor(private readonly pool: Executor) {}
@@ -324,6 +332,43 @@ export class PostgresPublicPageRepository {
 
   async readReports(publicationRef: string): Promise<readonly PublicReportCopyRead[]> {
     return (await this.pool.query<{ reports: PublicReportCopyRead[] }>("SELECT identity.read_public_debate_reports($1) AS reports", [publicationRef])).rows[0]!.reports;
+  }
+
+  /**
+   * 0281: a published debate's own two pieces, each sealed under the publication's key, in one call: its first end game (null: it has none to
+   * keep) and its advice flag. RECORDED (a piece was written), ALREADY (the first ones stay) or NOT_FOUND (no such publication, it is not
+   * public now, its first copy was purged, or the connection is not its owner's: `ownerRef` in their own request, or a login with the
+   * cross-account marker).
+   */
+  async recordResult(publicationRef: string, ownerRef: string, first: CryptoEnvelope | null, advice: CryptoEnvelope): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_FOUND" }>(
+      "SELECT identity.record_public_debate_result($1,$2,$3::jsonb,$4::jsonb) AS outcome",
+      [publicationRef, ownerRef, first === null ? null : JSON.stringify(first), JSON.stringify(advice)])).rows[0]!.outcome;
+  }
+
+  /**
+   * 0281: the piece of one later version of the answer, by the version's own id, written before that version goes on the page. NOT_FOUND: the
+   * page is not public now, or the version is not one it may show (no allowed contribution on this page caused it, it failed, a review closed
+   * it, or its copy was purged). The cross-account marker's alone.
+   */
+  async recordUpdateResult(publicationRef: string, updateId: string, content: CryptoEnvelope): Promise<"RECORDED" | "ALREADY" | "NOT_FOUND"> {
+    return (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_FOUND" }>(
+      "SELECT identity.record_public_debate_result_update($1,$2,$3::jsonb) AS outcome", [publicationRef, updateId, JSON.stringify(content)])).rows[0]!.outcome;
+  }
+
+  /** 0281: the pieces of the versions the page shows, and its advice flag, while the debate is public; none when it has none or is not public now. */
+  async readResult(publicationRef: string): Promise<readonly PublicResultPieceRead[]> {
+    return (await this.pool.query<{ pieces: PublicResultPieceRead[] | null }>(
+      "SELECT identity.read_public_debate_result($1) AS pieces", [publicationRef])).rows[0]?.pieces ?? [];
+  }
+
+  /**
+   * Whether the debate asked for a thing: a part of an end game is kept with it (0280, whose names outlive its erasure), or its receipt says
+   * it writes one, also when its answer came out an ordinary one. The rule the owner's own answer reads by (packages/serve, branches.ts).
+   */
+  async runHasEndGame(runId: string): Promise<boolean> {
+    return (await this.pool.query<{ has: boolean }>(`SELECT core.run_has_end_game($1) OR EXISTS (SELECT 1 FROM core.run AS run
+      WHERE run.run_id = $1 AND run.envelope_basis->'shape'->'end_game_attackers' IS NOT NULL) AS has`, [runId])).rows[0]?.has === true;
   }
 
   /**

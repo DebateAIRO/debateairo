@@ -17,6 +17,9 @@
  * start-month.jsonl in the --out folder, after a line naming the run (plan, paths, digs, question). Their figures go nowhere else: the
  * progress log says how many lines were written and where, never what they cost.
  *
+ * `--wants-thing` (the end game, stage 1): the practice person asks for a plan (practice-end-game.ts), told to the lists and to Start as
+ * the page tells them; a dig never carries it.
+ *
  * The practice asks without billing, so its plan key is the tier's (`debateShapePlanKeyOf`: free or premium). Plus is measured as
  * premium: the --shape-policy file Step 4 writes gives `plans.premium` the Plus row's sizes in the throwaway register only.
  */
@@ -26,12 +29,12 @@ import type { Pool } from "pg";
 import {
   StartPathsSchema, startListNosOfMenu, type AccountReadingLevel, type AskParent, type AskRequest, type DigPick, type DigSuggestionKind,
   type SignedStartList, type SignedStartMenu, type SiteLanguage, type StartCombineMember, type StartMenuPath, type StartMergeResponse,
-  type StartPathChoice, type StartPaths
+  type PurposeAnswer, type StartPathChoice, type StartPaths
 } from "@debateai/contract";
 import { START_STEP_LIMITS, TypedDomainError } from "@debateai/kernel";
 import { structureRepairOriginalKey } from "@debateai/providers";
 import {
-  DEBATE_SHAPE_POLICY_ROW_KEY, debateShapeStartStepStartValues, parseDebateShapePolicy, type BillingPlans, type DebateShapePolicy, type PlanId,
+  DEBATE_SHAPE_POLICY_ROW_KEY, debateShapeStartStepStartValues, parseDebateShapePolicy, policyWritesEndGame, withEndGamePolicy, type BillingPlans, type DebateShapePolicy, type PlanId,
   type FreeFixedGauges
 } from "@debateai/register";
 import {
@@ -43,6 +46,7 @@ import {
 } from "../../apps/api/src/start-paths-at-ask.js";
 import type { StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import type { StartStepContext, StartStepPort } from "../../apps/api/src/start-step/step.js";
+import { PRACTICE_WANTS_THING_SWITCH } from "./practice-end-game.js";
 import { callFamilyOf } from "./practice-lanes.js";
 import { parsePracticeRegisterExport, type PracticeRegisterExport } from "./practice-register-import.js";
 import { PracticeRefusal } from "./practice-settings.js";
@@ -52,8 +56,11 @@ import { readPracticeLedgerCalls } from "./practice-web.js";
 /** The two debate-only flags. */
 export const PRACTICE_START_FLAGS = Object.freeze(["--start-step", "--digs"] as const);
 
-/** `--start-step <plan>:<paths>` and `--digs <n>`: the plan key the practice asks under, How wide, and the digs after the debate. */
-export type PracticeStartStep = Readonly<{ plan: "free" | "premium"; paths: number; digs: 0 | 1 | 2 }>;
+/**
+ * `--start-step <plan>:<paths>` and `--digs <n>`: the plan key the practice asks under, How wide, and the digs after the debate;
+ * `wantsThing` (--wants-thing): the practice person asks for a plan.
+ */
+export type PracticeStartStep = Readonly<{ plan: "free" | "premium"; paths: number; digs: 0 | 1 | 2; wantsThing?: true }>;
 
 /** The file the month's lines are appended to, in the --out folder (Step 4's three runs share one folder). */
 export const PRACTICE_START_MONTH_FILE = "start-month.jsonl";
@@ -65,16 +72,17 @@ const START_STEP_FLAG = /^(free|premium):([1-9][0-9]?)$/u;
 
 /**
  * The start step's flags of a command line: null when neither is given (today's debate command, unchanged). Either outside debate
- * mode is refused; so is `--digs` without `--start-step`. `free` takes at most 3 paths (Free's cap in code), `premium` at most How
+ * mode is refused; so are `--digs` and `--wants-thing` without `--start-step`. `free` takes at most 3 paths (Free's cap in code), `premium` at most How
  * wide's widest; `--digs` is 0, 1 or 2. Every refusal is PRACTICE_FLAG_VALUE_INVALID naming the flag only (the value is never
  * repeated). Read before anything starts, so a bad value can never start a paid run.
  */
-export function practiceStartStepFromArgs(mode: string, flags: ReadonlyMap<string, string>): PracticeStartStep | null {
-  const given = PRACTICE_START_FLAGS.filter((flag) => flags.has(flag));
+export function practiceStartStepFromArgs(mode: string, flags: ReadonlyMap<string, string>, switches: ReadonlySet<string> = new Set()): PracticeStartStep | null {
+  const wantsThing = switches.has(PRACTICE_WANTS_THING_SWITCH);
+  const given = [...PRACTICE_START_FLAGS.filter((flag) => flags.has(flag)), ...(wantsThing ? [PRACTICE_WANTS_THING_SWITCH] : [])];
   if (given.length === 0) return null;
   if (mode !== "debate") throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", `${given[0]!} (debate mode only)`);
   const text = flags.get("--start-step");
-  if (text === undefined) throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--digs");
+  if (text === undefined) throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", given[0]!);
   const match = START_STEP_FLAG.exec(text);
   const plan = match?.[1] as PracticeStartStep["plan"] | undefined;
   const paths = Number(match?.[2]);
@@ -83,7 +91,7 @@ export function practiceStartStepFromArgs(mode: string, flags: ReadonlyMap<strin
   }
   const digsText = flags.get("--digs") ?? "0";
   if (!/^[0-2]$/u.test(digsText)) throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--digs");
-  return Object.freeze({ plan, paths, digs: Number(digsText) as PracticeStartStep["digs"] });
+  return Object.freeze({ plan, paths, digs: Number(digsText) as PracticeStartStep["digs"], ...(wantsThing ? { wantsThing: true as const } : {}) });
 }
 
 /**
@@ -101,7 +109,8 @@ export function practiceStartWebPlan(start: PracticeStartStep | undefined): Plan
 /**
  * The start step is on for the plan in the version the debate runs on (its row's switch, the engine row in force: the one v2
  * predicate), and How wide offers the number of paths given; else refused before any AI is asked. How wide's options are product
- * values, not money, so the refusal may name them.
+ * values, not money, so the refusal may name them. With `--wants-thing` the version must write end games too, else the paid debate would
+ * end in an ordinary answer.
  */
 export function assertPracticeStartInForce(start: PracticeStartStep, view: StartStepView): void {
   const widths = startWidthsOfView(view, start.plan);
@@ -112,20 +121,24 @@ export function assertPracticeStartInForce(start: PracticeStartStep, view: Start
   if (!widths.options.includes(start.paths)) {
     throw new PracticeRefusal("PRACTICE_START_STEP_WIDTH_NOT_OFFERED", `--start-step (How wide offers ${widths.options.join(", ")} on this plan)`);
   }
+  if (start.wantsThing === true && !policyWritesEndGame(view.debateShapePolicy)) {
+    throw new PracticeRefusal("PRACTICE_END_GAME_NOT_IN_FORCE",
+      `${PRACTICE_WANTS_THING_SWITCH} (the version's debate-shape row names no endGameAttackers, or holds "endGame": false; --shape-policy)`);
+  }
 }
 
 /**
  * Step 4's --shape-policy file (plan Task 91b Step 4; written outside the repository, never committed): the export's own
  * debateShapePolicy row of its newest version (so `plans.free` is the release's own Free row, never the start values), the start
  * step's start values added, and `plans.premium` given that row's Plus sizes (the practice asks without billing, so Plus is measured
- * as premium). Checked by the register's own parser; refused when the newest version holds no such row.
+ * as premium), and the end-game policy as every version this release publishes gets it (`withEndGamePolicy`). Checked by the register's own parser; refused when the newest version holds no such row.
  */
 export function practiceStartShapePolicyOf(register: PracticeRegisterExport): DebateShapePolicy {
   const newest = register.versions[register.versions.length - 1]?.register_version;
   const row = register.rows.find((one) => one.register_version === newest && one.row_key === DEBATE_SHAPE_POLICY_ROW_KEY);
   if (row === undefined) throw new PracticeRefusal("PRACTICE_START_SHAPE_ROW_MISSING", "the export's newest version holds no debateShapePolicy row");
   const own = parseDebateShapePolicy(JSON.parse(row.value_json));
-  return parseDebateShapePolicy({ ...own, plans: { ...own.plans, premium: own.plans.plus }, startStep: debateShapeStartStepStartValues() });
+  return parseDebateShapePolicy(withEndGamePolicy({ ...own, plans: { ...own.plans, premium: own.plans.plus }, startStep: debateShapeStartStepStartValues() }));
 }
 
 /** Writes Step 4's file from the export file (a new file only, private); nothing is printed: the file is the only output. */
@@ -179,7 +192,7 @@ function unmergedOf(menu: SignedStartMenu, held: readonly SignedStartList[]): re
  * paths put together (a menu of fewer paths asks none). Every call goes through `step`, so each is charged to the person (0158).
  */
 export async function drivePracticeStartStep(input: Readonly<{ step: StartStepPort; context: StartStepContext; questionLine: string;
-  siteLanguage: SiteLanguage | undefined; readingLevel: AccountReadingLevel }>): Promise<PracticeStartDrive> {
+  siteLanguage: SiteLanguage | undefined; readingLevel: AccountReadingLevel; said?: readonly PurposeAnswer[] }>): Promise<PracticeStartDrive> {
   const { step, context, questionLine, readingLevel } = input;
   const lists: SignedStartList[] = [];
   const late: SignedStartList[] = [];
@@ -188,9 +201,18 @@ export async function drivePracticeStartStep(input: Readonly<{ step: StartStepPo
   const mergeOf = (checkRef: string, signed: readonly SignedStartList[], prior?: SignedStartMenu): Promise<StartMergeResponse> =>
     step.merge({ ...context, question_line: questionLine, check_ref: checkRef, reading_level: readingLevel, lists: [...signed],
       ...(prior === undefined ? {} : { prior_menu: prior }) }, RUNS_ON);
-  // The practice tool publishes nothing: its question is judged as private text.
-  await step.lists({ ...context, country: null, textGoesPublic: false, question_line: questionLine, reading_level: readingLevel,
-    ...(input.siteLanguage === undefined ? {} : { site_language: input.siteLanguage }) }, (event) => {
+  // The practice tool publishes nothing: its question is judged as private text. Intent first (Task 6): the check at Next first, then
+  // the lists posted with its answer; the practice asks no clarifying questions, so the box holds the question alone and nothing is said,
+  // but for the thing a `--wants-thing` person asks for.
+  const asked = { ...context, country: null, textGoesPublic: false, question_line: questionLine, reading_level: readingLevel,
+    ...(input.siteLanguage === undefined ? {} : { site_language: input.siteLanguage }) };
+  const checked: { ref: string | null } = { ref: null };
+  await step.check(asked, (event) => {
+    if (event.event === "check") checked.ref = event.data.check_ref;
+    else if (event.event === "none") seen.none = event.data.reason;
+    else if (event.event === "end") seen.end = event.data.reason;
+  }, RUNS_ON);
+  if (checked.ref !== null) await step.lists({ ...asked, check: checked.ref, box_line: questionLine, said: { answers: [...(input.said ?? [])] } }, (event) => {
     if (event.event === "check") seen.check = event.data.check_ref;
     else if (event.event === "list") lists.push(event.data.list);
     else if (event.event === "late_list") late.push(event.data.list);
@@ -281,7 +303,7 @@ export async function practiceStartAtNext(input: Readonly<{
   const context: StartStepContext = Object.freeze({ ownerRef: input.ownerRef, ownerScope: binding.ownerScope, funding: null,
     planKey: binding.planKey, settingsVersion: binding.settingsVersion });
   const drive = await drivePracticeStartStep({ step: input.step, context, questionLine: input.request.question_line,
-    siteLanguage: input.request.site_language, readingLevel: input.readingLevel });
+    siteLanguage: input.request.site_language, readingLevel: input.readingLevel, said: input.request.purpose_lines?.answers ?? [] });
   input.progress(`start step: ${String(drive.lists.length)} list(s) by the cut, ${String(drive.late.length)} after it, ${String(drive.merges)} merge(s), `
     + `${drive.menu === null ? "no menu" : `a menu of ${String(drive.menu.menu.paths.length)} path(s)`}; the combine ${drive.combine === "AI"
       ? "written" : drive.combine === "NONE" ? "answered none" : "not asked"}`);
@@ -350,7 +372,7 @@ export type PracticeStartRun = Readonly<{ runId: string; workItemId: string }>;
 export async function practiceStartDigs(input: Readonly<{
   start: PracticeStartStep; key: StartStepKey; view: StartStepView; ownerRef: string; settingsVersion: number;
   parent: Readonly<{ runId: string; questionLine: string }>;
-  /** The debate's own ask (its settings and language); the dig drops its start members and sends its own line and parent. */
+  /** The debate's own ask (its settings and language); the dig drops its start members and step 2's lines and sends its own line and parent. */
   request: AskRequest;
   readAnswer(runId: string): Promise<PracticeDigSource>;
   ports: Readonly<{ admission: DigAdmissionPorts; join: DigJoinPort; picks: DigPicksPort }>;
@@ -363,9 +385,10 @@ export async function practiceStartDigs(input: Readonly<{
   const answer = await input.readAnswer(input.parent.runId).catch(() => null);
   const taken = new Set<string>();
   const runs: string[] = [];
-  const { start_check: _check, start_paths: _paths, ...base } = input.request;
+  const { start_check: _check, start_paths: _paths, purpose_lines: _lines, ...base } = input.request;
   void _check;
   void _paths;
+  void _lines;
   for (let digNo = 1; digNo <= start.digs; digNo += 1) {
     const picks = practiceDigPicks(answer, taken, start.paths);
     if (picks.length === 0) {
@@ -411,13 +434,13 @@ export async function practiceStartDigs(input: Readonly<{
 
 /* ------------------------------------------------------------------ the month */
 
-/** The calls that end a debate: each path's answer so far (writer and checker), the main answer and its check, and the story. */
-const END_OF_DEBATE_FAMILIES: ReadonlySet<string> = new Set(["PATH_OUTCOME", "SYNTHESIZER", "EVALUATOR", "STORYTELLER", "STORY_CHECKER",
-  "STORY_CHARTS"]);
+/** The calls that end a debate: each path's answer so far (writer and checker), the main answer, its check and its attackers, and the story. */
+const END_OF_DEBATE_FAMILIES: ReadonlySet<string> = new Set(["PATH_OUTCOME", "SYNTHESIZER", "EVALUATOR", "ENDGAME", "STORYTELLER",
+  "STORY_CHECKER", "STORY_CHARTS"]);
 
 /**
  * A run's model call's phase: every call of a dig is the dig's; a debate's call ends it (END_OF_DEBATE) when it is a path's answer so
- * far, the main answer, its check or the story (a structure repair of one of them too: it is that call's), else it is the debate's.
+ * far, the main answer, its check, an attack on it or the story (a structure repair of one of them too: it is that call's), else it is the debate's.
  */
 export function practiceStartPhaseOf(callSiteKey: string, dig: boolean): PracticeStartMonthPhase {
   if (dig) return "DIG";

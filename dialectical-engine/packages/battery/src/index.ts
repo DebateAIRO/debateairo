@@ -315,6 +315,28 @@ export const RUN_STOPS_NOT_OURS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Task 57m (owner 8 Nov: "We should stop after 2 continues that fail"; "Yes, same rule" for a whole debate): after this many continues that
+ * ended FAILED again on our side (0168's `failed_continues`, which never counts an update's set-aside), a debate or a dig is no longer
+ * continued.
+ */
+const FAILED_CONTINUES_MAX = 2;
+
+/** THE RULE of that limit, for all who ask it: whether so many continues that failed end a debate's or a dig's continuing. */
+export function failedContinuesAtLimit(failedContinues: number): boolean {
+  return failedContinues >= FAILED_CONTINUES_MAX;
+}
+
+/**
+ * Whether a debate that is running now is tried again should this copy stop on our side: its one automatic retry is not used yet, or its
+ * person may still press Continue (apps/api/src/run-continue.ts, the same count: a copy that Continue re-opened adds its own failure to it).
+ * `failedContinues` null: no owner, so nobody can continue it. A team's Reopen, past the person's own limit, is never counted on.
+ */
+export function runMayBeTriedAgain(tries: Readonly<{ retried: boolean; reopened: boolean; failedContinues: number | null }>): boolean {
+  if (!tries.retried) return true;
+  return tries.failedContinues !== null && !failedContinuesAtLimit(tries.failedContinues + (tries.reopened ? 1 : 0));
+}
+
+/**
  * V4 start step, Task 57h (the 57f/57g review; the owner's 7 Nov words "Only if we can't re-use, then we need to pay for this ourselves") —
  * THE CLAIM-TIME REFUSALS A PATH DEBATE'S STORED SET MAKES FINAL: its set missing (PATHS_SET_MISSING), the menu it built refused by the
  * contract (START_MENU_INVALID), more paths than its receipt priced (PATHS_OVER_RECEIPT). The runner records each, as it is, as the work
