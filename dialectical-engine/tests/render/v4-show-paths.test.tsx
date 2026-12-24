@@ -376,21 +376,23 @@ describe("the one-company notice after Next, the questions and \"Show me the pat
     expect(router.push).toHaveBeenCalledWith("/debates/11111111-1111-4111-8111-111111111111");
   });
 
-  it("\"Try again later\": the notice goes and the paths and the answers stay; nothing else is sent", async () => {
+  it("\"Wait for the others\" sends the same ask with the paths shown, to wait; no list is asked again", async () => {
     server.createDebate.mockRejectedValueOnce(HELD());
     await checked();
     await click(showButton()!);
     await emitLists(list(1), list(2), cut(2));
     await answerMerge();
-    const shown = rows().map((row) => row.textContent);
     await click(startButton());
     await sent();
     saysNotStartedYet();
-    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-later]")!);
+    await click(notice()!.querySelector<HTMLButtonElement>("[data-one-company-wait]")!);
+    await sent();
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    const [first, second] = server.createDebate.mock.calls as unknown[][];
+    expect(second![7]).toEqual({ ...(first![7] as object | undefined), waitForOthers: true });
+    expect(second![8]).toEqual(first![8]);
     expect(notice()).toBeNull();
-    expect(rows().map((row) => row.textContent)).toEqual(shown);
-    expect(showButton()).toBeUndefined();
-    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(1);
   });
 

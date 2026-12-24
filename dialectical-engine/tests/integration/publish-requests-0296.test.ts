@@ -1185,6 +1185,23 @@ describe("0296: beside the release before, the deletion, the pages and the login
     expect(await rowOf(publishing.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
   }, 240_000);
 
+  it("a no that comes after the person asked to delete the debate: the request stays ended as deleted, and the erasure takes the kept no with it", async () => {
+    const run = await askedRun("no-after-delete");
+    const grant = await grantFor(run, "DELETE_PRIVATE_DEBATE");
+    let deleting: Promise<string> | null = null;
+    const askDelete = () => deleting ??= new PostgresDebateDeletionRepository(logins.apiPools().erasure).press({ runId: run.runId, userId: owner.userId, ownerRef: owner.ownerRef,
+      sessionId: run.sessionId, grantTokenHash: hashToken("step-up-grant", grant) }, 2_000);
+    const kept = () => database.pool.query("SELECT statement->>'outcome' AS outcome FROM identity.publish_refusal WHERE run_id=$1", [run.runId]).then(({ rows }) => rows);
+    expect(await press(run)).toBe("ASKED");
+    expect(await sweep(BLOCK, { only: run.runId, whileAsked: askDelete })).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
+    expect(await deleting).toBe("KEPT");
+    expect(await rowOf(run.runId)).toMatchObject({ stage: "ENDED", ended_reason: "DELETED" });
+    expect(await kept()).toEqual([{ outcome: "BLOCK" }]);
+    await seeded([["INSERT INTO serve.private_run_erasure_tombstone (run_id,completed_at,destroyed_key_count,already_absent_key_count) VALUES ($1,clock_timestamp(),1,0)", [run.runId]]]);
+    await database.pool.query("SELECT erasure_publish_request.forget_erased_debate($1)", [run.runId]);
+    expect([await rowOf(run.runId), await kept()]).toEqual([undefined, []]);
+  }, 240_000);
+
   it("goes with the erased debate, and only then", async () => {
     const run = await askedRun("forget");
     await press(run);
