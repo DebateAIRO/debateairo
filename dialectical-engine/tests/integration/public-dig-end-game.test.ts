@@ -961,6 +961,36 @@ describe("a visitor's version the page's own check did not let through is not on
     expect(await linesOn()).toEqual(["Partly: only for me."]);
   }, 600_000);
 
+  // Code calls a text unchanged while under a fifth of its words differ: the page is never owed it (0250), so nothing ever checks those words.
+  it("a visitor's climbed text that came out unchanged is never taken for shown, also when the page shows a text of that dig on a path of the same name", async () => {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above", line: "Partly: the cold dough keeps its shape through a long slow rise overnight." }));
+    const under = { under: { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref } };
+    const settledUnder = async (line: string, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; climbed: string }>> => {
+      const { run } = await visitorStarts(debate, under, digger);
+      const by = world({ title: "From under a dig", line });
+      await settled(run, by);
+      await advancePublicDig(by.composed.publicTree, run);
+      const levels = await rowsOf<{ update_id: string }>("SELECT turn.update_id FROM identity.path_update_turn AS turn WHERE turn.run_id=$1 AND turn.climb_step > 0", [run]);
+      expect(levels).toHaveLength(1);
+      return { run, climbed: levels[0]!.update_id };
+    };
+    const theirs = await settledUnder("Partly: the stiff dough keeps its shape through a long slow rise overnight.");
+    expect(await rowsOf("SELECT outcome, changed FROM identity.path_update WHERE update_id=$1", [theirs.climbed])).toEqual([{ outcome: "READY", changed: false }]);
+    await pageSweep();
+    // The page takes a text of that dig from another level, whose path has the name of the debate's own.
+    const [copy] = await rowsOf<{ content: CryptoEnvelope }>("SELECT content_ciphertext AS content FROM identity.public_debate_update WHERE publication_ref=$1 AND dig_run_id=$2 AND kind='PATH' ORDER BY update_seq LIMIT 1", [debate.ref, theirs.run]);
+    expect(await new PostgresPublicDebateRunnerRepository(api).recordPageUpdate({ updateId: randomUUID(), publicationRef: debate.ref, kind: "PATH", positionRef: debate.position, digRunId: theirs.run, content: copy!.content })).toMatchObject({ outcome: "RECORDED" });
+    expect([...(await asOwner(debate.author, () => new PostgresOwnPageReader(request).climbedShown([theirs.run]))).keys()]).toEqual([climbedTextKey(theirs.run, debate.position)]);
+    const mine = await settledUnder("Partly: mine, on their stiff dough.", debate.author);
+    expect(await rowsOf("SELECT outcome, changed FROM identity.path_update WHERE update_id=$1", [mine.climbed])).toEqual([{ outcome: "READY", changed: true }]);
+    await ownDig(debate, world({ title: "Only for me", line: "Partly: only for me." }));
+    const answer = await ownPage(debate);
+    expect(answer.path_rewrites?.paths.map((path) => path.history.map((one) => "text" in one ? one.text.line : one.state))).toEqual([["Partly: only for me."]]);
+    expect(JSON.stringify(answer)).not.toContain("stiff dough");
+    expect((await exported(debate)).text).not.toContain("keeps its shape through");
+  }, 600_000);
+
   it("the author's own public version stored after a visitor's refused one: off their page while it waits, on it as soon as the public page shows it", async () => {
     const debate = await published();
     await visitorDig(debate, world({ title: "The good loaf" }));
