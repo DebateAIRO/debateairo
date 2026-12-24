@@ -344,7 +344,8 @@ export const AskParentSchema = z.object({
    */
   keep_private: z.boolean().optional(),
   /**
-   * The page told the person that this dig stays private, because their own page holds a private dig of theirs (`Answer.holds_private_dig`).
+   * The page told the person that this dig stays private, because their own page holds a private dig of theirs (`Answer.holds_private_dig`),
+   * or knew that the public page is hidden or not there, and said nothing of public.
    * The server decides that itself, whatever is sent; with this it never starts the dig on the public page instead: it refuses, and nothing starts.
    */
   stays_private: z.literal(true).optional()

@@ -121,7 +121,7 @@ export function useDigQueue(input: Readonly<{
   onSending?: (pickKeys: readonly string[]) => void;
   /** The debate is public, so its digs go public too (they read a refusal named text by text). Absent or false: a private debate. */
   digsGoPublic?: boolean;
-  /** Every dig from this page stays private, and the page says so: each dig pressed here asks for exactly that (`stays_private`). */
+  /** Every dig from this page stays private, and the page says so or says nothing of public: each dig pressed here asks for exactly that (`stays_private`). */
   digsStayPrivate?: boolean;
   /**
    * A dig kept private (the box ticked on the author's map of their public debate) started: the page takes the author to their private
