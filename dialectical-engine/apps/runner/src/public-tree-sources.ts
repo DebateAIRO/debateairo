@@ -2,7 +2,7 @@ import {
   StoryFateSchema, cutQuoteAtWordEdge, isPublicAddedPathRef, publicAddedPathPlaceOf, readingLevelOf, type PublicMaterial, type PublicMaterialPath, type StoryFate
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicReviewRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository,
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease,
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
@@ -19,7 +19,7 @@ import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources
 import {
   alsoSettledOf, noOwnPages, ownFindingsOf, publicEndGameBasisOf, sealedPartsOf, versionPartsOf, type EarlierAnswer, type PathTextRead, type VersionFound
 } from "./public-end-game.js";
-import { isUncheckedLevel, pageListsOf, pageTakesOf } from "./own-page-rows.js";
+import { isUncheckedLevel, ownerOfRun, pageListsOf, pageTakesOf } from "./own-page-rows.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 
 /**
@@ -31,6 +31,9 @@ import { readReplayBook, readTrySubjects } from "./run-replay.js";
  *  - The one thing newer than the copy: a contribution ALLOWED after the copy was made, on the path line 0138 keeps, opened under its digger's key. Only a row whose contribution is
  *    ALLOWED counts; the author's private rewrites on the same line, and a held or refused dig, never do. The newer of the two wins (`written_at`); a digger who erased their account
  *    leaves no row, and the page's copy of their text stands.
+ *  - OF ANOTHER PERSON'S WORK, ONLY WHAT THE PAGE SHOWS (the owner's rule of 24 December 2026): a text or a version of theirs that still waits for the page's check is theirs alone, so it
+ *    is not opened and the one the page shows stands. The debate's first author is another person to a visitor, and a visitor to them. The digger's own earlier public texts are read
+ *    while they wait too. `rowsOn` holds the rule for the paths' texts, `pageCheckReader` for the versions of the answer.
  *  - What the dig made of itself (its picks, its stored paths) is its own, under its own key.
  * WHY THE LINE IS SAFE TO READ: 0147's identity.read_public_path_line lists every row of a path, private ones too, to the runner's login (a request connection gets only its own runs'
  * rows since 0171), and the runner holds every live key, so this is a rule of code, not a
@@ -142,17 +145,22 @@ type AllowedRow = Readonly<{ entry: PathLineEntry; content: unknown; text: Reado
 /** Of such rows, each path's newest text. */
 const newestTextsOf = (rows: readonly AllowedRow[]): NewerTexts =>
   new Map(rows.map(({ entry, text }) => [entry.position_ref.toLowerCase(), { written_at: entry.recorded_at!, ...text }] as const));
-/** Every such row, oldest first, with what it says and all its sealed text holds. */
-async function allowedRowsOf(pool: Pool, line: readonly PathLineEntry[]): Promise<readonly AllowedRow[]> {
+/** Every such row that `mayRead` lets the dig read, oldest first, with what it says and all its sealed text holds. No other is opened. */
+async function allowedRowsOf(pool: Pool, line: readonly PathLineEntry[],
+  mayRead: (entry: PathLineEntry, contribution: PublicContributionRead) => Promise<boolean>): Promise<readonly AllowedRow[]> {
   const contributions = new PostgresPublicDebateRunnerRepository(pool);
-  const allowed = new Map<string, boolean>();
+  const allowed = new Map<string, PublicContributionRead | null>();
   const rows: AllowedRow[] = [];
   for (const entry of line) {
     if (entry.source !== "PATH_UPDATE" || entry.held || entry.hidden || entry.entry_id === null || entry.content === null || entry.recorded_at === null
       || (entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION")) continue;
     const key = entry.run_id.toLowerCase();
-    if (!allowed.has(key)) allowed.set(key, (await contributions.readContribution(entry.run_id))?.outcome === "ALLOWED");
-    if (allowed.get(key) !== true || isUncheckedLevel(entry)) continue;
+    if (!allowed.has(key)) {
+      const read = await contributions.readContribution(entry.run_id);
+      allowed.set(key, read?.outcome === "ALLOWED" ? read : null);
+    }
+    const contribution = allowed.get(key) ?? null;
+    if (contribution === null || isUncheckedLevel(entry) || !await mayRead(entry, contribution)) continue;
     const opened = await withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, PATH_UPDATE_CARRIER, entry.entry_id!, entry.content, null)).catch(() => null);
     const text = textOfContent(opened);
     if (text !== null) rows.push(Object.freeze({ entry, content: opened, text }));
@@ -306,6 +314,7 @@ export const pageAnswerOf = (page: PublicMaterial): EarlierAnswer | null =>
   page.main_answer === null ? null : Object.freeze({ version: page.main_answer.version, segments: page.main_answer.segments });
 
 const same = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
+const codeOf = (error: unknown): string => error instanceof TypedDomainError ? error.code : error instanceof Error ? error.name : "UNTYPED";
 
 /** The path of the first debate a dig's work ends on, up a lane's own climb: the one it dug, or the one its climb reaches. */
 export async function rootPathOf(readClimbNext: TreeUpdatePorts["tree"]["readClimbNext"], digRunId: string): Promise<string | null> {
@@ -378,9 +387,22 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
       if (unshown) readUnshown.add(entry.entry_id!.toLowerCase());
     }
   };
-  /** The newest public texts on a debate's paths, noted (`noteRead`): of `onlyPath` alone when a reader takes no other. */
+  let digger: Promise<string | null> | null = null;
+  /** Whether a dig is this one's person's own. One nobody owns any more is another person's. */
+  const isOwn = async (runId: string): Promise<boolean> => {
+    if (same(runId, digRunId)) return true;
+    const mine = await (digger ??= ownerOfRun(pool, digRunId));
+    return mine !== null && await ownerOfRun(pool, runId) === mine;
+  };
+  /** The rows of a debate's paths this dig may read: its person's own, and of anybody else's only those the page shows now (`pageTakesOf`). */
+  const rowsOn = async (lineRunId: string): Promise<readonly AllowedRow[]> => {
+    const takes = pageTakesOf(pool, digRunId, pageListsOf(pool, digRunId, log), log);
+    return allowedRowsOf(pool, (await publicTree.readLine(lineRunId)) ?? [],
+      async (entry, contribution) => await isOwn(entry.run_id) || await takes.pathTakenAt(lineRunId, entry, contribution) !== null);
+  };
+  /** The newest such texts on a debate's paths, noted (`noteRead`): of `onlyPath` alone when a reader takes no other. */
   const textsOn = async (lineRunId: string, onlyPath: string | null = null): Promise<NewerTexts> => {
-    const rows = await allowedRowsOf(pool, (await publicTree.readLine(lineRunId)) ?? []);
+    const rows = await rowsOn(lineRunId);
     await noteRead(lineRunId, rows, onlyPath);
     return newestTextsOf(rows);
   };
@@ -427,22 +449,39 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
     return own === "REVIEWED" || (own === "NO_LINE" && await new PostgresPublicReviewRepository(pool).isHeld(contribution.publication_ref));
   };
   /**
-   * Whether a later dig may go on from a version, as far as the page's own check goes: it still waits for that check, or the page shows the
-   * main answer of the same dig. Any other was not let through (refused, or never checked, opened or read), and nothing of it may be read for a dig. What waits is asked
+   * Whether this dig may go on from a version, as far as the page's own check goes: the page shows the main answer of the same dig, or it is this person's own and
+   * still waits for that check. Any other was not let through (refused, or never checked, opened or read) or is still another person's alone, and nothing of it may be read for this dig. What waits is asked
    * first, so a version let through between the two reads is on the page by the second. A list that cannot be read is logged and shows nothing, and
    * a version waiting past the most one read lists counts as not let through. One of these is made for each reading of the answer, after its
    * rows were read, and asks each list once.
+   * `holdsParts`: whether the page keeps the version's structure and notebook beside it. It may show a version as its plain text alone, its check never
+   * having read the rest; of another person's version the rest is then not read either.
    */
   const pageCheckReader = () => {
     const lists = pageListsOf(pool, digRunId, log);
     const waits = async (row: MainAnswerUpdateRead): Promise<boolean> => (await lists.waiting()).ids.has(row.update_id.toLowerCase());
+    const shownAs = async (contribution: PublicContributionRead): Promise<readonly string[]> => (await lists.shown(contribution.publication_ref))
+      .filter((one) => one.kind === "MAIN_ANSWER" && one.contributed_at === contribution.contributed_at).map((one) => one.update_id.toLowerCase());
     return Object.freeze({
       waits,
-      mayOpen: async (row: MainAnswerUpdateRead, contribution: PublicContributionRead): Promise<boolean> => await waits(row)
-        || (await lists.shown(contribution.publication_ref)).some((one) => one.kind === "MAIN_ANSWER" && one.contributed_at === contribution.contributed_at)
+      mayOpen: async (row: MainAnswerUpdateRead, contribution: PublicContributionRead): Promise<boolean> => (await waits(row) && await isOwn(row.trigger_run_id))
+        || (await shownAs(contribution)).length > 0,
+      holdsParts: async (row: MainAnswerUpdateRead): Promise<boolean> => {
+        if (await isOwn(row.trigger_run_id)) return true;
+        const contribution = await contributions.readContribution(row.trigger_run_id);
+        if (contribution === null) return false;
+        const shown = await shownAs(contribution);
+        const kept = await new PostgresPublicPageRepository(pool).readResult(contribution.publication_ref).catch((error: unknown) => {
+          log?.("PUBLIC_PAGE_LIST_UNREAD", { runId: digRunId, list: "PIECES", code: codeOf(error) });
+          return [];
+        });
+        return kept.some(({ piece }) => shown.includes(piece.toLowerCase()));
+      }
     });
   };
   type LetThrough = ReturnType<typeof pageCheckReader>;
+  /** The number of the version `openMainAnswer` last gave the texts of in place of the one it was asked for; null: it gave that one. */
+  let openedAs: number | null = null;
   /**
    * The version a public dig opens from `row`, with the run whose key it is under; null: the page's own answer stands; NOT_LET_THROUGH: the
    * page's own check did not let this one onto the page, so the one before it is asked. By `openMainAnswer`'s rules below, which every reader
@@ -495,7 +534,8 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
       if (found === "NOT_LET_THROUGH") continue;
       const segments = segmentsOf(found?.opened);
       return found === null || segments === null ? null
-        : Object.freeze({ key: found.row.update_id, version: found.row.answer_seq, segments, parts: () => versionPartsOf(pool, found.under, found.row.update_id) });
+        : Object.freeze({ key: found.row.update_id, version: found.row.answer_seq, segments, parts: async () => await letThrough.holdsParts(found.row)
+          ? versionPartsOf(pool, found.under, found.row.update_id) : Object.freeze({ endGame: null, notebook: null }) });
     }
     return null;
   };
@@ -573,7 +613,9 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
     openMainAnswer: async (rootRunId, row) => {
       const letThrough = pageCheckReader();
       const found = await openedVersion(rootRunId, row, letThrough);
-      return found === "NOT_LET_THROUGH" ? (await newestPublicVersion(rootRunId, letThrough))?.segments ?? null : segmentsOf(found?.opened);
+      const before = found === "NOT_LET_THROUGH" ? await newestPublicVersion(rootRunId, letThrough) : null;
+      openedAs = before?.version ?? null;
+      return found === "NOT_LET_THROUGH" ? before?.segments ?? null : segmentsOf(found?.opened);
     },
     // The structure and the notebook of a version, each its own part, under the key and with the run its text is under (`sealMainAnswer`).
     sealEndGameParts: async (rootRunId, updateId, parts) => {
@@ -597,10 +639,10 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
         newest: () => newestPublicVersion(rootRunId) });
       if (again !== null) {
         // The debate's own line alone says what its paths say now: a dig's paths share their names (b1, b2, …) with the debate's.
-        const rows = await allowedRowsOf(pool, (await publicTree.readLine(rootRunId)) ?? []);
+        const rows = await rowsOn(rootRunId);
         await noteRead(rootRunId, rows);
         const onRoot = same(contribution.parent_run_id, rootRunId);
-        const parentRows = onRoot ? rows : await allowedRowsOf(pool, (await publicTree.readLine(contribution.parent_run_id)) ?? []);
+        const parentRows = onRoot ? rows : await rowsOn(contribution.parent_run_id);
         const ownRow = parentRows.filter(({ entry }) => same(entry.run_id, digRunId) && entry.climb_step === 0).at(-1);
         const stored = await storedInput();
         return publicEndGameInputOf({ page, again, ask, rootRunId, rows: rows.map(({ entry, text }) => ({ ref: entry.position_ref, written_at: entry.recorded_at!, ...text })),
@@ -622,7 +664,9 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
         picks: Object.freeze((kept?.picks ?? []).map((pick) => Object.freeze({ text: pick.text, by: pick.author }))), rewrite: null,
         ownMaterial: Object.freeze({ answer: Object.freeze([]), paths: stored.digPaths, sources: await ownDossierSources(stored.digPaths) }) });
       const input = dossierFromMaterial(page, { newer, ...(ownDig === undefined ? {} : { own: ownDig }),
-        earlier: earlier ?? pageAnswerOf(page) });
+        // Named by its own number, not by that of the newer one it stands for: a version of somebody else's stored meanwhile then changes nothing in what the
+        // writer is asked, and the calls already paid for answer it.
+        earlier: earlier === null ? pageAnswerOf(page) : openedAs === null ? earlier : Object.freeze({ version: openedAs, segments: earlier.segments }) });
       // The debate never had an end game: the ordinary answer update writes its next version.
       return Object.freeze({ input: withReadingLevel(input, readingLevelOf(ask.depthParams)), free: ask.planTier === "free", questionLine: page.question,
         endGame: null });

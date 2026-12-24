@@ -1680,7 +1680,7 @@ describe("a dig on a card under the main question, through the asks route", () =
     expect(started).toHaveLength(2);
     await settled(eveRun, world);
     // The first was allowed by the one check as soon as it was judged (0250), so it no longer holds the path's line: the second's own
-    // rewrite is written at once, on the first one's text.
+    // rewrite is written at once, and from the card: the page does not show the first one's text yet, so it is that person's alone.
     const { workItemId } = await persistTerminalRun({ pool: database.pool, runId: danRun, fixtureKey: randomUUID(), factBundle: FACTS });
     const { publicDigOnSettle } = await import("../../apps/runner/src/public-contribution.js");
     expect(await publicDigOnSettle({ ...world.composed.publicTree, wait: { pollMs: 1, maxWaitMs: 20 } }, () => world.composed.settings)(
@@ -1690,9 +1690,9 @@ describe("a dig on a card under the main question, through the asks route", () =
     await settleAll(world);
     for (const run of [eveRun, danRun]) expect(await new PostgresPublicDebateRunnerRepository(runner).readContribution(run), run).toMatchObject({ outcome: "ALLOWED" });
     const onPath = (await page(debate.ref)).contributions!.filter((one) => one.position_ref === "added:w");
-    // The first allowed adds the path from the card; the second is a change of that path, written on the first one's text through the path's line.
+    // The first allowed adds the path from the card; the second is a change of that path, written from the card as well.
     expect(onPath.map((one) => [one.contributor, one.added_path === true])).toEqual([[pseudonymOf(eve), true], [pseudonymOf(dan), false]]);
-    expect(writersOf(world.sent).map(pathLineOf)).toEqual([CHANGE_TEXT, onPath[0]!.line]);
+    expect(writersOf(world.sent).map(pathLineOf)).toEqual([CHANGE_TEXT, CHANGE_TEXT]);
     // Each dig's calls are recorded on its own run, which its own person started: nobody's dig is charged to anybody else.
     for (const run of [eveRun, danRun]) expect(await countOf(run), run).toBeGreaterThan(0);
     expect(await countOf(debate.root)).toBe(0);
