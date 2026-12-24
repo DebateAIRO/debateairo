@@ -150,7 +150,7 @@ the switch and a settings activation leave it out when it is not installed, not 
 `active`, and name it (`skipped by its own switch`, `gatesSkipped`, `PREVIEW_SETTINGS_GATES_SKIPPED`); a restart asks
 the owner instead of stopping. A version that seats `gpt-6-luna` still needs this gate installed, on this release's
 gate code and `active` (`SETTINGS_GATE_UNANSWERED:openai` otherwise), and so does any check once the boot drop-in is in
-place. A rollback wants every gate `active`.
+place. A rollback leaves the gate off in the same way, unless the version it goes back to seats one of its AIs.
 
 ## Install (operator, as root: `sudo -i`, in this order)
 

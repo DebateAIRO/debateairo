@@ -840,7 +840,13 @@ app's thinking levels). The gate checks MiMo's sampling exactly, so an old helpe
 call of an app with #154, and the new helper refuses an older app's temperature 1: app and helper go
 up together.
 
-For each gate, as root, when no debate is running (`status` shows `in_flight` 0). The blocks of steps 1
+**Only for a gate that is on.** Before step 1 of the first gate, run GATESTAND ("A gate that opens itself again: installing
+this change"; it only reads) and write its whole answer down. A gate that is on says `state active`. A gate that was
+switched off says `state halted (last halt: operator_stop)`: leave it exactly as it is, none of the steps, because step 6
+would switch it on again. Go by that note, never by a later look: step 2 stops the gate, so a gate left halfway says
+`operator_stop` too.
+
+For every gate that is on, one after the other, as root, when no debate is running (`status` shows `in_flight` 0). The blocks of steps 1
 and 4 are written for the DeepInfra gate; for another gate, set `G` and `GO` from this table instead. Steps 2 and 6
 use that gate's `P` (its private state folder) too, and every step names that gate's own service and its README's
 step numbers:
@@ -851,14 +857,14 @@ step numbers:
 | Anthropic | `/opt/debateai-v3-preview/operator/anthropic-budget-v1` | `/etc/debateai-v3-preview/provider-anthropic-go-v1.json` | `/var/lib/debateai-v3-preview/provider-anthropic-authority-v1` | `debateai-preview-anthropic-budget.service` |
 | Perplexity | `/opt/debateai-v3-preview/operator/perplexity-budget-v1` | `/etc/debateai-v3-preview/provider-perplexity-go-v1.json` | `/var/lib/debateai-v3-preview/provider-perplexity-authority-v1` | `debateai-preview-perplexity-budget.service` |
 
-1. Keep a copy of both gate files and the GO:
+1. For every gate that is on: keep a copy of both gate files and the GO:
 
    ```sh
    G=/opt/debateai-v3-preview/operator/deepinfra-budget-v3; GO=/etc/debateai-v3-preview/provider-deepinfra-go-v3.json
    B=/root/preview-archive/redeploy-$(date -u +%Y%m%dT%H%M%SZ)-$(basename "$G"); install -d -o root -g root -m 0700 "$B"
    cp -a "$G/preview_budget_authority.py" "$G/preview_budget_helper.py" "$GO" "$B/" && echo "$B" && ls -l "$B"
    ```
-2. `stop` (Daily operations, "Emergency off", level 1), with this gate's own `G`, `GO` and `P` (set them first, from
+2. For every gate that is on: `stop` (Daily operations, "Emergency off", level 1), with this gate's own `G`, `GO` and `P` (set them first, from
    the table). The line first checks that the three name one gate (the GO's `provider`), so a value left over from
    another gate stops nothing and prints `NOT_ONE_GATE: set G, GO and P from the table`:
 
@@ -869,9 +875,9 @@ step numbers:
    It prints `"state": "halted"` and a `reason`. The reason should be `operator_stop`; any other means the gate had
    already halted by itself (the first reason stays while a gate is halted): read why ("Re-open after a halt") before
    you go on.
-3. Install both gate files from the reviewed release (install step 1 of that gate's README) and
+3. For every gate that is on: install both gate files from the reviewed release (install step 1 of that gate's README) and
    check their hashes as that step says.
-4. Write the GO again, changing ONLY its two hashes. The `diff` is for reading: it shows the two
+4. For every gate that is on: write the GO again, changing ONLY its two hashes. The `diff` is for reading: it shows the two
    changed hash lines (`bridge_sha256`, `helper_sha256`). The `cmp` line is the check: it compares
    the two GOs without those two keys, prints `ONLY_HASHES_CHANGED` and only then installs the new GO.
    If anything else changed, the GO is left as it was and it prints `GO_NOT_REPLACED: stop here`
@@ -886,14 +892,15 @@ step numbers:
    ```
    `deploy/preview-release/v1/README.md` "Publishing the call-concurrency row", step 0, checks both
    files and both hashes against the release and stops on any difference.
-5. Restart the gate's service (the table's last column) so the running gate loads the new code, then check it runs:
+5. For every gate that is on: restart its service (the table's last column) so the running gate loads the new code, then check it runs:
    `systemctl is-active <the service>` must print `active`. A start check that refuses shows only systemd's
    `Job for ... failed` here; its code is in the journal (`journalctl -u <the service> -n 20 -o cat`). Repair what
    it names ("DeepInfra moved", "A start refused with `MODEL_NOT_LISTED`" below; README-perplexity.md, "Daily
    operations", the paragraph on `PERPLEXITY_ADDRESSES_CHANGED`; for the Anthropic gate, ask),
    then run `systemctl reset-failed <the service>` before the repair's own restart: the unit retries by itself every
    30 seconds, and after four tries systemd refuses every start for 15 minutes.
-6. `activate` (owner's yes), with this gate's own `G`, `GO` and `P`, checked as in step 2:
+6. For every gate that was on before step 1, and never for another: `activate` (owner's yes), with this gate's own `G`, `GO`
+   and `P`, checked as in step 2:
 
    ```sh
    if jq -e --arg g "$G" --arg p "$P" '.provider as $n | ($g | contains("/" + $n + "-budget-")) and ($p | contains("/provider-" + $n + "-authority-"))' "$GO" >/dev/null; then /usr/bin/python3 -I "$G/preview_budget_authority.py" activate --private "$P" --go "$GO"; else echo "NOT_ONE_GATE: set G, GO and P from the table"; fi
@@ -911,7 +918,8 @@ pass sign). `$B` names the copy of the gate whose step 1 ran last; for another g
 After a closed window (the root shell was lost in the middle of these steps): open a new root shell and first read
 where every gate stands with the release guide's GATES4 (it only reads). Set `G`, `GO` and `P` again from the table
 for the gate you were on (`R` for step 3: as the release guide's piece 1 says). Never paste step 1 again: it would
-copy the half-new state and point `B` at that copy. Then finish that gate's remaining steps (each step can run again:
+copy the half-new state and point `B` at that copy. Then, only for a gate your note of GATESTAND shows as on (without the
+note, ask), finish that gate's remaining steps (each step can run again:
 `stop` on a halted gate only adds a history line, and steps 3 and 4 write the same bytes again), or go back. The right
 copy folder for a way back is that gate's `/root/preview-archive/redeploy-<time>-<gate folder>` with the latest time
 before the `halted_at` its `status` prints (`ls -d /root/preview-archive/redeploy-*-<gate folder>` lists them, oldest
@@ -1179,8 +1187,8 @@ Every other halt shows the reason and the `activate` command on the page, with n
 `activate` leaves the website's count as it is.
 
 This change is in `preview_budget_authority.py`, so the gate's hash changes again in every GO. It comes in the same
-upload as "No halt for one odd answer", and the same six steps install both, on every installed gate (DeepInfra,
-Anthropic, Perplexity and NanoGPT), one gate at a time. A gate whose GO does not name
+upload as "No halt for one odd answer", and the same six steps install both, on every gate that is on (of DeepInfra,
+Anthropic, Perplexity and NanoGPT), one gate at a time; a gate that is off is left exactly as it is. A gate whose GO does not name
 `reopen_peer_uids` works exactly as before, and the page shows no button for it.
 
 The button, per gate, only with the owner's yes for that gate: between step 4 and step 5 (the gate is stopped), add
@@ -1423,7 +1431,8 @@ for X in deepinfra-budget-v3:provider-deepinfra-authority-v3:provider-budget ant
 done
 ```
 
-**Only the gates that say `state active` before you begin take the change.** Write those names down. Leave every other gate
+**Only the gates that say `state active` before you begin take the change.** Write the whole answer down before the first
+step: a gate left halfway through its steps says `operator_stop` too, exactly like one that was switched off. Leave every other gate
 exactly as it is: none of the six steps. A gate that was switched off stays off: step 6 (`activate`) would open it. Its
 older program does no harm, because a gate that is not `active` takes no calls. If it is ever opened again, it takes the six
 steps then. When its last halt is not `operator_stop`, the gate halted by itself: read why ("Re-open after a halt") and

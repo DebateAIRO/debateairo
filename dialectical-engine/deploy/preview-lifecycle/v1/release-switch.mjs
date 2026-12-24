@@ -42,6 +42,9 @@
 // the version can seat on at its gate, through the operator's one check), before anything is written — the new release's
 // own site version included (SB3's LINEUP= can give it a new line-up). "Activate nothing", a rollback's and a revert's
 // re-activation skip it (restoring a known state must work while a gate is down).
+// A gate that is switched off (common.mjs gateSkippable: a switch of its own, its boot drop-in out) does not stop a
+// rollback either, and is never switched on for one: the rollback asks only whether the version it leaves in force seats
+// one of that gate's AIs (settings-version.mjs settingsGatesNeeded), and refuses before anything is touched if it does.
 // Final fix wave S10: `--expect-active <v>` refuses SETTINGS_ACTIVE_VERSION_MOVED, before anything is written, when the
 // effective active version the switch plan read is not `v` (an activation landed after the guide's own read, SB13/DR6).
 //
@@ -77,7 +80,7 @@ import { LAYOUT, RELEASE_LABEL, atomicWrite, bootDropInPresent, ensureDirectory,
 import { releaseInfos, slotsOf } from './release-info.mjs';
 import { disarmTimers as disarmRetireTimers, gateState } from './release-retire.mjs';
 import { RELEASE_KEY_PATTERN, countOpenWork, readCurrentRelease, readReleaseEvents, readReleaseState, recordReleaseEvent, recordReleaseSwitch } from './release-table.mjs';
-import { checkSettingsGatesLive, planSettingsForSwitch } from './settings-version.mjs';
+import { checkSettingsGatesLive, planSettingsForSwitch, settingsGatesNeeded } from './settings-version.mjs';
 
 /**
  * Caddy's health_interval and health_fails, and the take-out time they make, the switch's take-traffic delay, the edge
@@ -274,6 +277,7 @@ function withDefaults(layout, deps) {
     planSettings: deps.planSettings ?? (input => planSettingsForSwitch({ ...input, layout, deps: { run } })),
     // Ruling R60: the live condition 6 for a forward switch's `--activate <v>` (settings-version.mjs, from the new release's folder).
     checkGatesLive: deps.checkGatesLive ?? (input => checkSettingsGatesLive({ ...input, layout, deps: { run } })),
+    gatesNeeded: deps.gatesNeeded ?? (input => settingsGatesNeeded({ ...input, layout, deps: { run } })),
     recordReleaseEvent: deps.recordReleaseEvent ?? (input => recordReleaseEvent({ ...input, layout, run })),
     gateState: gate => gateState(gate, { run }),
     // Whether a gate with a switch of its own has its boot drop-in in place (common.mjs gateSkippable).
@@ -551,9 +555,23 @@ async function recordPairStopped(releaseKey, recordedBy, io) {
 }
 
 /**
- * The gates a forward switch wants active, read once: `off` names every gate that is not active, but for one that may be
+ * A rollback's switched-off gates (`skipped`, gatesNotActive), before anything is touched: the version it leaves in force
+ * must seat none of their AIs, asked of the older release itself. One it seats, or an answer that cannot be read, refuses.
+ */
+async function rollbackLeavesOut(io, { to, fromKey, settings, skipped }) {
+  if (skipped.length === 0) return;
+  const version = settings.activate ?? effectiveActiveOf(settings, fromKey);
+  let needed;
+  try { needed = await io.gatesNeeded({ label: to, version, gates: skipped }); }
+  catch (error) { refuse(codeOf(error) === 'UNEXPECTED' ? 'SETTINGS_GATES_NEEDED_UNREAD' : codeOf(error), { gates: skipped, version }); }
+  if (needed.length) refuse('ROLLBACK_NEEDS_GATE', { gates: needed, version });
+}
+
+/**
+ * The gates a switch wants active, read once: `off` names every gate that is not active, but for one that may be
  * left out (common.mjs gateSkippable: a switch of its own, its boot drop-in out), which `skipped` names instead. The
- * switch then proves that the version it leaves in force seats none of a skipped gate's models (forwardActivationGates).
+ * switch then proves that the version it leaves in force seats none of a skipped gate's models (forwardActivationGates;
+ * a rollback: rollbackLeavesOut).
  */
 async function gatesNotActive(layout, io) {
   const off = [], skipped = [];
@@ -565,7 +583,7 @@ async function gatesNotActive(layout, io) {
 }
 
 /** Every read-only condition of the switch (spec §6); SWITCH_PRECONDITION_FAILED names each one that fails. */
-async function preconditions({ to, from, oldPairStopped, rollback, layout, io }) {
+async function preconditions({ to, from, oldPairStopped, rollback, leftOut, layout, io }) {
   const releases = await io.releases();
   const toRelease = own(releases, to), fromRelease = own(releases, from);
   const fields = [];
@@ -602,12 +620,12 @@ async function preconditions({ to, from, oldPairStopped, rollback, layout, io })
     const edge = await readEdge(layout, io);
     if (edge.failed || edge.status !== 200 || edge.release !== fromKey) fields.push('edge');
   }
-  // A rollback wants every gate active: it goes back to an older release's code, which the live check cannot fingerprint.
+  // A rollback may leave out only the switched-off gates it asked the older release about before it started anything.
   const gates = await gatesNotActive(layout, io);
-  if (gates.off.length || (rollback && gates.skipped.length)) fields.push('gates');
+  if (gates.off.length || (rollback && gates.skipped.some(name => !leftOut.includes(name)))) fields.push('gates');
   if (await io.pathExists(`${layout.lockRoot}/${MAINTENANCE_PENDING_NAME}`)) fields.push('maintenance');
   if (fields.length) refuse('SWITCH_PRECONDITION_FAILED', fields);
-  return { toKey, fromKey, watch: Object.freeze({ slot: toRelease.slot }), skipped: rollback ? Object.freeze([]) : gates.skipped };
+  return { toKey, fromKey, watch: Object.freeze({ slot: toRelease.slot }), skipped: gates.skipped };
 }
 
 /**
@@ -708,11 +726,11 @@ function assertExpectedActive(settings, fromKey, expectActive) {
   if (effectiveActive !== expectActive) refuse('SETTINGS_ACTIVE_VERSION_MOVED', { expected: expectActive, effectiveActive });
 }
 
-async function runSwitch({ to, from, oldPairStopped, rollback, activate = null, expectActive = null, settings: planned = null, layout, io }) {
+async function runSwitch({ to, from, oldPairStopped, rollback, activate = null, expectActive = null, settings: planned = null, leftOut = [], layout, io }) {
   requireLabel(to); requireLabel(from);
   if (to === from) refuse('SWITCH_PRECONDITION_FAILED', ['labels']);
   const recordedBy = rollback ? ROLLBACK_BY : RECORDED_BY;
-  const { toKey, fromKey, watch, skipped } = await preconditions({ to, from, oldPairStopped, rollback, layout, io });
+  const { toKey, fromKey, watch, skipped } = await preconditions({ to, from, oldPairStopped, rollback, leftOut, layout, io });
   const settings = planned ?? await settingsPlan(io, { newKey: toKey, labels: [to, from], activate,
     next: `${toolOf(layout)} switch --to ${to} --from ${from}${oldPairStopped ? ' --old-pair-stopped' : ''} --activate <a version it passed>` });
   assertExpectedActive(settings, fromKey, expectActive);
@@ -914,14 +932,14 @@ async function rollbackAfterSwitch({ to, from, layout, io }) {
   // A half-done rollback left it STAGED; it drained before, and may have RETIRED in between (D10 review).
   const restaged = state === 'STAGED' && (await io.readReleaseEvents({ releaseKey: toKey })).some(event => event.kind === 'DRAINING');
   if (state !== 'DRAINING' && state !== 'RETIRED' && !restaged) fields.push('state');
-  let gatesActive = true;
-  for (const gate of layout.gates) if (await io.gateState(gate) !== 'active') gatesActive = false;
-  if (!gatesActive) fields.push('gates');
+  const gates = await gatesNotActive(layout, io);
+  if (gates.off.length) fields.push('gates');
   if (await io.pathExists(`${layout.lockRoot}/${MAINTENANCE_PENDING_NAME}`)) fields.push('maintenance');
   if (fields.length) refuse('ROLLBACK_PRECONDITION_FAILED', fields);
   // Spec §11, ruling R78: the older release's settings, planned before anything is touched (the operator keeps the pointer
   // when it passed it, else re-activates what was last active on it, else its own site version, D1).
   const settings = await settingsPlan(io, { newKey: toKey, labels: [to, from], activate: 'rollback' });
+  await rollbackLeavesOut(io, { to, fromKey, settings, skipped: gates.skipped });
 
   await io.disarmTimers({ label: to });
   if (state !== 'STAGED') await recordEvent(io, { releaseKey: toKey, kind: 'STAGED', recordedBy: ROLLBACK_BY, written: after => after.state === 'STAGED' });
@@ -941,7 +959,7 @@ async function rollbackAfterSwitch({ to, from, layout, io }) {
   await start('api', announced('api', startedLineOf(layout, 'api')), FRONT_START_WAIT_MS, 'ROLLBACK_API_NOT_STARTED');
   await start('ui', async () => waitingWebsite(await readWebsite(toRelease.slot, layout, io), toKey, ['NOT_CURRENT']),
     FRONT_START_WAIT_MS, 'ROLLBACK_UI_NOT_READY');
-  const result = await runSwitch({ to, from, oldPairStopped: false, rollback: true, settings, layout, io });
+  const result = await runSwitch({ to, from, oldPairStopped: false, rollback: true, settings, leftOut: gates.skipped, layout, io });
   return Object.freeze({ ...result, event: 'PREVIEW_RELEASE_ROLLED_BACK', started: Object.freeze(started) });
 }
 
