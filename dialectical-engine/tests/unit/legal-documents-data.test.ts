@@ -548,7 +548,7 @@ describe("legal documents — generated data", () => {
       // allowance, after that. The row on emails about a private copy follows the row on emails when a debate finishes.
       // The row on requests to make a debate public follows the one on the end-of-debate check.
       expect(table.items).toHaveLength(25);
-      expect(table.items.some((item) => item.startsWith("Emails when a debate finishes — When a debate or a dig stops on our side and you tick"))).toBe(true);
+      expect(table.items.some((item) => item.startsWith("Emails when a debate finishes — When a debate or a dig waits for the AIs, or stops on our side, and you tick"))).toBe(true);
       expect(table.items.some((item) => item.startsWith("Debates we could not continue — When a debate or a dig of yours stops on our side and cannot be continued"))).toBe(true);
       expect(table.items.some((item) => item.startsWith("AI calls and your allowance — For each AI call and each web search made for a debate or dig of yours"))).toBe(true);
       expect(table.items.some((item) => item.startsWith("Reports by email — When you tick \"Email me the report as a PDF when it's ready\", we keep which report you asked for"))).toBe(true);
