@@ -122,6 +122,8 @@ export type AddDigInput = Readonly<{
   /** A dig pressed on a public page: its reference (see DigUndoEntry.publicRef). */
   publicRef?: string;
   send: (dig: PendingDig) => Promise<DigUndoResult>;
+  /** What the dig waits for before its request goes out (the words of its linked cards). Stopped meanwhile, it is not sent. */
+  before?: () => Promise<unknown>;
   /** The plain line for a send that never answered ("We couldn't start this dig. Please try again."). */
   failedLine: string;
   /**
@@ -138,6 +140,7 @@ export type AddDigInput = Readonly<{
 type Slot = {
   entry: DigUndoEntry;
   send: AddDigInput["send"];
+  before: AddDigInput["before"];
   failedLine: string;
   unconfirmedLine: string;
   alive: () => boolean;
@@ -283,9 +286,13 @@ export function startDigWithOneCompany(id: number): void {
 function sendInLine(id: number, slot: Slot): void {
   chain = chain.then(async () => {
     if (slotOf(id) === undefined || slot.entry.phase !== "SENDING") return;
-    slot.out = true;
-    const sent = Promise.resolve()
-      .then(() => slot.send(slot.entry.dig))
+    const goes = (): Promise<DigUndoResult> | null => {
+      if (slotOf(id) === undefined || slot.entry.phase !== "SENDING") return null;
+      slot.out = true;
+      return slot.send(slot.entry.dig);
+    };
+    const sent = (slot.before === undefined ? Promise.resolve() : slot.before().catch(() => undefined))
+      .then(goes)
       .catch((): DigUndoResult => ({ kind: "STOPPED" }));
     for (;;) {
       let watchdog: ReturnType<typeof setTimeout> | undefined;
@@ -295,7 +302,7 @@ function sendInLine(id: number, slot: Slot): void {
       const first = await Promise.race([sent, slowNow]);
       clearTimeout(watchdog);
       if (first !== "SLOW") {
-        settle(id, first);
+        if (first !== null) settle(id, first);
         return;
       }
       // Still on its page: the send keeps its place in the line (nothing is called "couldn't start" while it may still
@@ -306,7 +313,7 @@ function sendInLine(id: number, slot: Slot): void {
     if (slotOf(id) !== undefined) update(id, { phase: "REFUSED", result: { kind: "REFUSED", message: slot.unconfirmedLine } });
     // A late answer still counts when it did start the dig (the map finds it in any case, from the account's records).
     void sent.then((late) => {
-      if (late.kind === "STARTED" && slotOf(id) !== undefined) settle(id, late);
+      if (late?.kind === "STARTED" && slotOf(id) !== undefined) settle(id, late);
     });
   });
 }
@@ -397,6 +404,7 @@ function putDig(input: AddDigInput, batch?: DigUndoEntry["batch"]): number {
   const slot: Slot = {
     entry,
     send: input.send,
+    before: input.before,
     failedLine: input.failedLine,
     unconfirmedLine: input.unconfirmedLine ?? input.failedLine,
     alive: input.alive ?? (() => false),

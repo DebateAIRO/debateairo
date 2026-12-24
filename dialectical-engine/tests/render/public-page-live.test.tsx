@@ -20,6 +20,7 @@ const lane = vi.hoisted(() => ({
   readSession: vi.fn(),
   readOwnPublicDebate: vi.fn(),
   submit: vi.fn(),
+  combine: vi.fn(),
   refresh: vi.fn(),
   /** Every read made with the person's session, by name. */
   own: [] as string[],
@@ -37,7 +38,7 @@ const client = vi.hoisted(() => {
     readRunVisibility: withSession("readRunVisibility", async () => { throw new Error("not read"); }),
     readAnswerIndex: withSession("readAnswerIndex", async () => { throw new Error("not read"); }),
     digBrief: async () => ({ source: "NONE" }),
-    startPathCombine: async () => ({ source: "AI", title: "Towns and drivers", question: "Do small towns and drivers change it?", combine_ref: "cmb.sig" }),
+    startPathCombine: () => lane.combine(),
     readReadingLevel: async () => ({ reading_level: "plain" }),
     saveReadingLevel: async () => ({ reading_level: "plain" })
   };
@@ -78,6 +79,8 @@ const page = (question?: string): PublicDebate => {
 const NEW = "Should cities make public transport free everywhere?";
 const NEWER = "Should every town make public transport free?";
 const PATH = "path:p-fares";
+/** The words an AI joins two linked cards in. */
+const JOINED = { source: "AI", title: "Towns and drivers", question: "Do small towns and drivers change it?", combine_ref: "cmb.sig" };
 const TYPED = "Rural towns differ.";
 const WAITS = "This debate has changed. The new version appears when you finish here.";
 const SESSION = (letter: string): string => `__Host-debateai-csrf=${letter.repeat(43)}`;
@@ -174,6 +177,7 @@ beforeEach(() => {
   lane.readPublicDebate.mockReset().mockImplementation(async () => structuredClone(serverHolds));
   lane.readOwnPublicDebate.mockReset().mockImplementation(async () => ({ run_id: null }));
   lane.submit.mockReset();
+  lane.combine.mockReset().mockImplementation(async () => JOINED);
   signOutElsewhere();
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   vi.spyOn(document, "cookie", "get").mockImplementation(() => cookie);
@@ -1786,6 +1790,31 @@ describe("linked cards under the question, while the page stays open", () => {
     await leaves();
     expect(kept()).toEqual([MINE.trim()]);
     expect(onScreen()).not.toContain("small towns and drivers");
+  });
+
+  it.each([
+    ["the person signs out", async () => { signOutElsewhere(); await see("visible"); }, true],
+    ["the debate leaves its page", () => leaves(), true],
+    ["another person signs in", async () => { signIn("b", "ben"); await see("visible"); }, false]
+  ])("%s while an AI writes the words a pressed dig waits for: it is not sent, and is no dig of the page", async (_who, happens, said) => {
+    let answer: (words: unknown) => void = () => undefined;
+    lane.combine.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    lane.submit.mockImplementation(async () => ({ kind: "STARTED", runId: "99999999-9999-4999-8999-999999999999" }));
+    await mount(undefined, linking());
+    await click(host.querySelector('[data-pick-box="o:0"]'));
+    await click(host.querySelector('[data-pick-row="o:0"] [data-pick-act="link"]'));
+    await click(host.querySelector('[data-pick-target="o:1"]'));
+    await click(host.querySelector("[data-several-start]"));
+    await pass(DIG_UNDO_MS + 1);
+    await flush();
+    expect(lane.combine).toHaveBeenCalledOnce();
+    expect(readDigUndo().map((entry) => entry.phase)).toEqual(["SENDING"]);
+    await happens();
+    await act(async () => answer(JOINED));
+    await flush();
+    expect(lane.submit).not.toHaveBeenCalled();
+    // The note says so where the page stays; the next person is told nothing of it.
+    expect(readDigUndo().map((entry) => entry.result)).toEqual(said ? [expect.objectContaining({ kind: "REFUSED", message: V4["v4.undo.cancelled"] })] : []);
   });
 
   it("the debate leaves after a refusal that named a card: the note no longer names it", async () => {
