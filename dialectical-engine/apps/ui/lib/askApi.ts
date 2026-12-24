@@ -8,7 +8,7 @@
 import {
   AskParentSchema,
   AskRequestSchema,
-  ContractHttpError,
+  BeforeStartIdSchema,
   PublicDigParentSchema,
   SavedQuestionIdSchema,
   StartCheckSchema,
@@ -32,6 +32,7 @@ import {
 import { contractClient, requireToken } from "./contractClient.js";
 import { throughSignIn } from "./signInAgain.js";
 import { isModelStrength } from "./modelStrength.js";
+import { asServersKnowIt } from "./v4/beforeStartId.js";
 import { QuestionLanguageChoiceNeededError } from "./v3/requestFailure.js";
 
 type AskConfig = Record<string, unknown>;
@@ -114,11 +115,6 @@ export { isQuestionLanguageCheckStale, QuestionLanguageChoiceNeededError } from 
 /** Side-by-side spec §13 (Task S12): the ask's 409 "the settings changed under the page" (`./v3/requestFailure.ts`). */
 export { isAskSettingsChanged } from "./v3/requestFailure.js";
 
-/** The API's 400 for a request whose shape it does not know (a server of the release before, which reads asks strictly). */
-export function isMalformedRequest(failure: unknown): boolean {
-  return failure instanceof ContractHttpError && failure.status === 400 && failure.serverCode === "MALFORMED_REQUEST";
-}
-
 /**
  * Builds the V3 ask strictly from user-supplied fields (S14 precedent: every
  * contract value is explicit input — no hidden defaults, no invented
@@ -149,7 +145,7 @@ export async function createDebate(
    * does not parse is refused before anything is sent.
    */
   startLane?: Readonly<{ startCheck?: StartCheck; startPaths?: StartPaths; carryOnToReport?: true; savedQuestionId?: string; digBriefRef?: string;
-    digOnPublic?: true }>
+    digOnPublic?: true; beforeStartId?: string }>
 ): Promise<AskStarted> {
   const riskTier = requiredString(config, "risk_tier");
   if (!RISK_TIERS.has(riskTier)) throw new Error("ASK_FIELD_REQUIRED: risk_tier must be casual, standard, or high-stakes.");
@@ -203,25 +199,23 @@ export async function createDebate(
     ...(startLane?.digBriefRef === undefined ? {} : { dig_brief_ref: AskRequestSchema.shape.dig_brief_ref.parse(startLane.digBriefRef) }),
     // A dig on a public debate: this page reads a refusal named text by text, so it says so (a page built before gets the refusal's older
     // shape). A private debate's dig sends nothing new.
-    ...(publicLane?.publicParent === undefined && startLane?.digOnPublic !== true ? {} : { reads_typed_texts: true as const })
+    ...(publicLane?.publicParent === undefined && startLane?.digOnPublic !== true ? {} : { reads_typed_texts: true as const }),
+    // Which question or dig box the calls before this Start were made for, so the server gives them to the debate (absent: today's bytes).
+    ...(startLane?.beforeStartId === undefined ? {} : { before_start_id: BeforeStartIdSchema.parse(startLane.beforeStartId) })
   };
   requireToken(token);
   // An ask whose sign-in ended asks for it over the page and goes once more after it (lib/signInAgain.ts): the API refused it before its own
   // work, so nothing was started or counted by the first send.
   const purpose = ask.parent === undefined && ask.public_parent === undefined ? "START" as const : "DIG" as const;
-  // A server of the release before reads every ask against its own strict shape and refuses these members as malformed: once, the same ask
-  // goes again without them (the older shape is the safe one, and the server judges the dig as it always did).
-  const send = async <T>(call: (sent: AskRequest) => Promise<T>): Promise<T> => {
-    try {
-      return await throughSignIn(() => call(ask), { purpose });
-    } catch (failure) {
-      const { dig_brief_ref: _ref, reads_typed_texts: _reads, ...older } = ask;
-      void _ref;
-      void _reads;
-      if (!isMalformedRequest(failure) || Object.keys(older).length === Object.keys(ask).length) throw failure;
-      return await call(older);
-    }
-  };
+  // A server of a release before reads every ask against its own strict shape and refuses these members as malformed: the same ask then goes
+  // again without the newest, and once more without the others (the older shape is the safe one, and the server judges the dig as it always did).
+  const { before_start_id: _id, ...unnamed } = ask;
+  const { dig_brief_ref: _ref, reads_typed_texts: _reads, ...older } = unnamed;
+  void _id;
+  void _ref;
+  void _reads;
+  const send = <T>(call: (sent: AskRequest) => Promise<T>): Promise<T> =>
+    throughSignIn(() => asServersKnowIt<AskRequest, T>([ask, unnamed, older], call), { purpose });
   if (language === undefined) {                                   // today's call, unchanged
     const accepted = await send((sent) => client.submitAsk(sent));
     return askStartedOf(accepted);

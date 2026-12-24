@@ -39,6 +39,7 @@ import {
   type V4Selection
 } from "@/lib/v4/types";
 import { cardLabel, digQuestionIsAi } from "@/lib/v4/mapLooks";
+import { digBoxKey } from "@/lib/v4/beforeStartId";
 import { briefFallbackOf } from "@/lib/v4/digBrief";
 import { V4DigBrief } from "@/components/v4/V4DigBrief";
 import { textLangOf } from "@/components/debateTextLang";
@@ -174,6 +175,8 @@ type PanelProps = Readonly<{
    * point shows the brief first (components/v4/V4DigBrief.tsx), and the dig starts only from its Start. Absent: no brief anywhere.
    */
   digBrief?: (target: DigTarget) => DigBriefRequest | null;
+  /** The debate its dig boxes are of (lib/v4/beforeStartId.ts digBoxKey). Absent: a brief names no box. */
+  digsKeptOf?: string;
   /** How wide in the brief of a dig of `target`: one path for each candidate beside one path (undefined: one path only). */
   digBriefWide?: (target: DigTarget) => DigBriefWide | undefined;
   /** This person's plan searches the web (Free never does): the brief then says nothing about facts. */
@@ -793,6 +796,7 @@ function DigBlock(props: Readonly<{ target: DigTarget; panel: PanelProps; again?
           key={subject}
           {...(panel.choice?.questionOffer === undefined ? {} : { questionOffer: panel.choice.questionOffer })}
           request={briefRequest}
+          {...(panel.digsKeptOf === undefined ? {} : { box: digBoxKey(panel.digsKeptOf, briefRequest.place) })}
           fallback={briefFallbackOf(props.target)}
           searchesWeb={panel.searchesWeb === true}
           shareLine={shareLine}
