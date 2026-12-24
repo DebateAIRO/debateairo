@@ -3,7 +3,10 @@ import { crossAccount } from "@debateai/db";
 import {
   AnswerLengthSchema, DepthModeSchema, ScrutinySchema, START_STEP_LIMITS, type AnswerLength, type DepthMode, type Scrutiny
 } from "@debateai/contract";
-import { DEBATE_SHAPE_PLAN_KEYS, webSitesOf, type CostEstimateStartPolicy, type DebateShapePlanKey, type WebSiteInput } from "@debateai/register";
+import {
+  DEBATE_SHAPE_PLAN_KEYS, debateShapePolicyStartValues, pathDebateArguingCalls, webSitesOf, type CostEstimateStartPolicy, type DebateShapePlanKey,
+  type DebateShapePolicy, type WebSiteInput
+} from "@debateai/register";
 import { chargeMicrosForUsage, type ProviderTargetPrice } from "./cost-envelope.js";
 import { WEB_SEARCH_REQUEST_MICROS, isWebSearchProviderRef } from "./web-charge.js";
 import { estimateDigUpdatesMicros, estimateWebPartMicros, type WebRolePrices } from "./web-estimate.js";
@@ -68,6 +71,9 @@ export type RunShapeClass = Readonly<{
   plan: DebateShapePlanKey; depthMode: DepthMode; scrutiny: Scrutiny; answerLength: AnswerLength; paths?: number;
 }>;
 
+/** Task 28b: what a path debate's arguing calls are counted from beside its paths: its depth and its shape settings (its class's own). */
+export type ArguingClass = Readonly<{ depth: number; shape: RunShapeClass }>;
+
 /**
  * V4 start step, Task 37: the paths a depth's start figure stands for. A path debate short of samples starts at
  * ceil(figure x paths / 3), capped at the run's maximum. Module-local: the source-purity law refuses an exported numeric
@@ -83,9 +89,9 @@ export interface CostEstimator {
    * V4 start step, Task 37: a path debate's web part at its most (every chosen path a pack of its own, at a debate's
    * start), for the share shown before Start; absent or null: not known. Task 79b: `origin` "DIG" prices a path debate's
    * dig (its own results per search, as the ask's receipt counts it); absent: a debate's start, as before. Task 28b (the end game, stage 2):
-   * `ownExamples` true prices a run whose paths also read their own examples; absent: today's figure.
+   * `ownExamples` prices a run whose paths also read their own examples, in every call the debate of that class argues with; absent: today's figure.
    */
-  pathsWebPartMicros?(web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin?: "START" | "DIG"; ownExamples?: true }>): number | null;
+  pathsWebPartMicros?(web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin?: "START" | "DIG"; ownExamples?: ArguingClass }>): number | null;
   /** The owner's ruling (31 Oct): what follows a dig at this level, for the same share; absent or null: not known. */
   digUpdatesPartMicros?(dig: Readonly<{ level: number; free: boolean }>): number | null;
 }
@@ -256,12 +262,12 @@ export function priceRecentRun(
 
 /**
  * The end game, stage 2, Task 28b: what the paths' reading of their own examples adds to a web part, at its prices: the web part with it less the
- * same one without it; 0 where the estimator cannot price a web part.
+ * same one without it; 0 where the estimator cannot price a web part. `debate`: the class whose arguing calls read them.
  */
 export function ownExamplesMicrosOf(estimator: Pick<CostEstimator, "pathsWebPartMicros"> | null | undefined,
-  web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin: "START" | "DIG" }>): number {
+  web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin: "START" | "DIG" }>, debate: ArguingClass): number {
   const without = estimator?.pathsWebPartMicros?.(web) ?? null;
-  const own = estimator?.pathsWebPartMicros?.({ ...web, ownExamples: true }) ?? null;
+  const own = estimator?.pathsWebPartMicros?.({ ...web, ownExamples: debate }) ?? null;
   return without === null || own === null ? 0 : Math.max(0, own - without);
 }
 
@@ -275,6 +281,7 @@ export class RecentRunsCostEstimator implements CostEstimator {
   readonly #cacheMs: number;
   readonly #start: CostEstimateStartPolicy | null;
   readonly #webPrices: WebRolePrices | null;
+  readonly #shapePolicy: () => DebateShapePolicy | null;
   readonly #cache = new Map<string, Readonly<{ at: number; value: number }>>();
 
   constructor(options: Readonly<{
@@ -296,6 +303,12 @@ export class RecentRunsCostEstimator implements CostEstimator {
      * start figure plus its web part. Null or left out: a web class short of samples answers the maximum.
      */
     webPrices?: WebRolePrices | null;
+    /**
+     * Task 28b: the version's debate shape row in force, which says how many calls a debate argues with (`pathDebateArguingCalls`). Read when
+     * asked, since a version reads its money before its shape. Null or left out (a site version without the row stands in for one that could not
+     * be read): the code's own start values.
+     */
+    shapePolicy?: () => DebateShapePolicy | null;
   }>) {
     this.#source = options.source;
     this.#prices = options.prices;
@@ -306,6 +319,7 @@ export class RecentRunsCostEstimator implements CostEstimator {
     this.#cacheMs = options.cacheMs ?? 60_000;
     this.#start = options.start ?? null;
     this.#webPrices = options.webPrices ?? null;
+    this.#shapePolicy = options.shapePolicy ?? (() => null);
     for (const value of [this.#maximumMicros, this.#sampleSize, this.#lookbackMs, this.#cacheMs]) {
       if (!Number.isSafeInteger(value) || value < 1) throw new TypeError("COST_ESTIMATE_OPTIONS_INVALID");
     }
@@ -330,12 +344,19 @@ export class RecentRunsCostEstimator implements CostEstimator {
    * searches on a Quick look, 8 on a Thorough one, its readers and its pick; every path's arguing reading every path's
    * pack), for the share shown before Start. Null with no web prices. Like a dig's, only the share reads it. Task 79b: a
    * path debate's dig asks it from a dig's origin (`origin` "DIG"), the share shown before the dig. Task 28b: with `ownExamples`, each path's
-   * arguing reads that path's own examples too.
+   * arguing reads that path's own examples too, in every call a debate of that class argues with.
    */
-  pathsWebPartMicros(web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin?: "START" | "DIG"; ownExamples?: true }>): number | null {
+  pathsWebPartMicros(web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin?: "START" | "DIG"; ownExamples?: ArguingClass }>): number | null {
     if (this.#webPrices === null) return null;
+    const { ownExamples } = web;
     return estimateWebPartMicros(webSitesOf({ kind: "PATHS", depth: web.depth, paths: web.paths, origin: web.origin ?? "START",
-      ...(web.ownExamples === true ? { ownExamples: true as const } : {}) }), this.#webPrices).totalMicros;
+      ...(ownExamples === undefined ? {} : { ownExamples: true as const }) }), this.#webPrices, undefined,
+    ownExamples === undefined ? undefined : this.#arguingCalls(ownExamples, web.paths)).totalMicros;
+  }
+
+  /** The calls a debate of this class argues with at `paths` paths, on the version's row. */
+  #arguingCalls(debate: ArguingClass, paths: number): number {
+    return pathDebateArguingCalls(this.#shapePolicy() ?? debateShapePolicyStartValues(), debate.shape, paths, debate.depth);
   }
 
   /** What follows a dig: its rewrite, the climb and the main answer's update. Null with no web prices. Like the web part, only the line reads it. */
@@ -365,9 +386,12 @@ export class RecentRunsCostEstimator implements CostEstimator {
     const depthStart = depthFigure === null || paths === undefined ? depthFigure
       : Math.ceil((depthFigure * paths) / V2_START_FIGURE_PATHS_BASIS);
     // W2-2: a web class starts at its depth's figure plus its web part at the caps; without web prices, the maximum.
+    // Task 28b: one whose paths read their own examples counts the calls of its own class (a path debate's, so it names its paths).
+    const arguingCalls = settings.web?.ownExamples !== true || settings.shape === undefined ? undefined
+      : this.#arguingCalls({ depth: settings.depth, shape: settings.shape }, settings.web.paths!);
     const startMicros = depthStart === null || settings.web === undefined ? depthStart
       : this.#webPrices === null ? null
-        : depthStart + estimateWebPartMicros(webSitesOf(settings.web), this.#webPrices).totalMicros;
+        : depthStart + estimateWebPartMicros(webSitesOf(settings.web), this.#webPrices, undefined, arguingCalls).totalMicros;
     const start = this.#start === null || this.#prices.size === 0 ? {} : {
       minSamples: this.#start.minSamples,
       startMicros: startMicros !== null && Number.isSafeInteger(startMicros) ? startMicros : null

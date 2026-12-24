@@ -376,7 +376,9 @@ export async function loadAdmissionSettings(pool: Pool, version: number, site: A
         // Fresh-site estimate: the site's starting figures (a SITE row, read once from the site version).
         start: site.costEstimateStart,
         // Web search (W2-2): a web class short of samples starts at its depth's figure plus its web part at the caps.
-        webPrices: previewWebRolePrices(site.prices)
+        webPrices: previewWebRolePrices(site.prices),
+        // Task 28b: how many calls a debate argues with is this version's shape row's, read below; the estimator asks only once the version is made.
+        shapePolicy: () => debateShapeInForcePolicy
       }),
       // The typical figure shown before a start: what similar finished runs were really charged, under the same cap.
       typicalEstimator: site.recentRunUsage === null ? null : new RecentChargesTypicalEstimator({

@@ -302,3 +302,14 @@ export function resolveDebateShapeV2(policy: DebateShapePolicy, plan: DebateShap
     ...(writesEndGame ? { endGameAttackers: oneCompany === true ? attackers : Math.min(attackers, makers - 1) } : {})
   });
 }
+
+/**
+ * The end game, stage 2, Task 28b (fix round 2): how many calls a path debate argues with, openings, points, deeper rounds and scrutiny, for its
+ * settings on a version's row, before any receipt exists. The receipt's own count (`debateShapeSiteCountsV2`), which the runner's plan is held to
+ * (path-plan.ts `pathPlanFitsReceipt`), and no second table. The panel's makers and where the paths come from move none of these calls.
+ */
+export function pathDebateArguingCalls(policy: DebateShapePolicy,
+  settings: Readonly<{ plan: DebateShapePlanKey; depthMode: DepthMode; scrutiny: Scrutiny; answerLength: AnswerLength }>, paths: number, depth: number): number {
+  const { plan, depthMode, scrutiny, answerLength } = settings;
+  return debateShapeSiteCountsV2(resolveDebateShapeV2(policy, plan, { depthMode, scrutiny, answerLength, paths, pathsSource: "MENU" }, 2), depth).nodes;
+}

@@ -1573,7 +1573,10 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
     const estimator = await this.#estimatorFor(question.registerVersion);
     const picks = Math.max(question.dig.picks ?? 1, 1);
     const { paths } = question.dig;
-    const ownExamples = paths?.ownExamples !== true || paths.web === null ? 0 : ownExamplesMicrosOf(estimator, { depth: paths.web, paths: picks, origin: "DIG" });
+    const { depth, shape } = question.settingsClass;
+    // A dig argues as many paths as it may look into at most, however many places were picked.
+    const ownExamples = paths?.ownExamples !== true || paths.web === null || shape === undefined ? 0
+      : ownExamplesMicrosOf(estimator, { depth: paths.web, paths: Math.min(picks, paths.maxPaths), origin: "DIG" }, { depth, shape });
     return (estimator.digWebPartMicros?.({ depth: question.dig.mode === "thorough" ? "THOROUGH" : "QUICK", digPicks: picks }) ?? 0) + ownExamples;
   }
 
@@ -1611,7 +1614,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       }
       const arguing = await estimator.estimateMicros(Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths }) }));
       const web = start.web === null ? 0 : estimator.pathsWebPartMicros?.({ depth: start.web, paths,
-        ...(start.result === true ? { ownExamples: true as const } : {}) }) ?? 0;
+        ...(start.result === true ? { ownExamples: { depth: question.settingsClass.depth, shape } } : {}) }) ?? 0;
       shares.push(wholeSharePercent(arguing + web, today.limitMicros));
     }
     return { startShareByPaths: Object.freeze(shares) };
@@ -1644,7 +1647,7 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
       }
       const arguing = await estimator.estimateMicros(Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths: count }) }));
       const web = paths.web === null ? 0 : estimator.pathsWebPartMicros?.({ depth: paths.web, paths: count, origin: "DIG",
-        ...(paths.ownExamples === true ? { ownExamples: true as const } : {}) }) ?? 0;
+        ...(paths.ownExamples === true ? { ownExamples: { depth: question.settingsClass.depth, shape } } : {}) }) ?? 0;
       shares.push(wholeSharePercent(arguing + web + updates, today.limitMicros));
     }
     return { digShareByPaths: Object.freeze(shares) };

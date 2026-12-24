@@ -34,10 +34,9 @@ import { WEB_SEARCH_REQUEST_MICROS } from "./web-charge.js";
  *  - pickInputTokensPerPage: a page's title, site, grade and one line as the pick reads them.
  *  - plannerInputTokensPerPack: a path, its points for and against and what they rest on (design §2: about 6,000).
  *  - packReadTokensPerPack: a path's pack read across its arguing calls (design §4.2: about 40,000 tokens).
- *  - ownExampleReadTokensPerPath (the end game, stage 2, Task 28b): one path's own complete examples read across its arguing calls: at most 17
- *    of them on a Thorough debate, 16,000 bytes each time (apps/runner web-packs.ts `OWN_EXAMPLES_MAX_BYTES`) at 3 bytes a token, rounded up. A
- *    Quick look argues about 5 calls a path and is counted the same: the web part does not know how many rounds are argued, and this is the
- *    careful side.
+ *  - ownExampleTokensPerCall (the end game, stage 2, Task 28b): the most one arguing call may read of its path's own complete examples, with
+ *    their pages' titles and sites: 20,800 bytes (apps/runner web-packs.ts `WEB_OWN_EXAMPLES_FIELD_MAX_BYTES`, pinned equal by
+ *    tests/unit/web-estimate.test.ts) at 3 bytes a token, rounded up. How many calls read it is the debate's own number, handed in.
  *  - digPlannerInputTokens: one chosen path's planner on a dig: what is chosen and what the whole debate already investigated
  *    (apps/runner investigation-digest.ts cuts it at 32,000 bytes, 2 bytes a token).
  *  - digSuggest*: the suggestions on a dig's own paths (W4-3): one small call per path, at the most paths a map has, and one for the
@@ -52,7 +51,7 @@ export const WEB_CALL_ALLOWANCES = Object.freeze({
   plannerInputTokensPerPack: 6_000,
   plannerOutputTokens: 8_192,
   packReadTokensPerPack: 40_000,
-  ownExampleReadTokensPerPath: 91_000,
+  ownExampleTokensPerCall: 6_934,
   digPlannerInputTokens: 18_000,
   digSuggestPaths: 6,
   digSuggestInputTokens: 22_000,
@@ -90,15 +89,23 @@ export type WebPartEstimate = Readonly<{
   totalMicros: number;
 }>;
 
-/** The tokens of each web call, at the caps (the preview's gate check prices the same calls on each gate). */
-export function webCallTokens(sites: WebSites): Readonly<{
+/**
+ * The tokens of each web call, at the caps (the preview's gate check prices the same calls on each gate). `arguingCalls`: the calls the debate
+ * argues with (`pathDebateArguingCalls`), needed by a web part whose paths read their own examples and by no other; without it such a part has no
+ * price, for a guess could show a share lower than what the debate can take.
+ */
+export function webCallTokens(sites: WebSites, arguingCalls?: number): Readonly<{
   readerOne: Readonly<{ calls: number; inputTokens: number; outputTokens: number }>;
   pick: Readonly<{ calls: number; inputTokens: number; outputTokens: number }>;
   topReaders: Readonly<{ calls: number; inputTokens: number; outputTokens: number }>;
   planner: Readonly<{ calls: number; inputTokens: number; outputTokens: number }>;
   pack: Readonly<{ calls: number; inputTokens: number; outputTokens: number }>;
+  /** Task 28b: only where the paths read their own examples. */
+  ownExamples?: Readonly<{ calls: number; inputTokens: number; outputTokens: number }>;
 }> {
   const a = WEB_CALL_ALLOWANCES;
+  const reads = sites.ownExamples !== true ? 0 : arguingCalls ?? 0;
+  if (sites.ownExamples === true && (!Number.isSafeInteger(reads) || reads < 1)) throw new TypeError("WEB_ESTIMATE_ARGUING_CALLS_INVALID");
   const readerOneInput = Math.min(sites.readerBatchTokens, sites.pageTokensPerPack) + a.instructionTokens;
   // Every Haiku call stays under the 100,000-token price line (owner rule): a reader-1 batch that could pass it is a
   // counting defect, refused here before any estimate is made.
@@ -120,13 +127,13 @@ export function webCallTokens(sites: WebSites): Readonly<{
     // A dig's legs read all its picks' packs together, at most three packs' worth (apps/runner web-packs.ts `WEB_DIG_SOURCES_BYTES`).
     // V4 start step, Task 37: on a path debate every path's arguing reads every chosen path's pack (owner 31 Oct), so each of its
     // packs is read `packReadsPerCall` (= packs) times; `webSitesOf` always sets it on PATHS.
-    // Task 28b: a path's own examples are read by that path's arguing alone, once for each path. This line is multiplied by packs x packs, so
-    // each path's reading is spread over the packs. No call is added: they are read inside calls the debate already counts.
     pack: Object.freeze({
       calls: sites.kind === "PATHS" ? sites.packs * (sites.packReadsPerCall ?? sites.packs)
         : sites.kind === "DIG" ? Math.min(sites.packs, 3) : sites.packs,
-      inputTokens: a.packReadTokensPerPack + (sites.ownExamples === true ? Math.ceil(a.ownExampleReadTokensPerPath / sites.packs) : 0), outputTokens: 0
-    })
+      inputTokens: a.packReadTokensPerPack, outputTokens: 0
+    }),
+    // Task 28b: a path's own examples are read by that path's arguing alone, in each of its calls. The debate makes no call more for them.
+    ...(reads === 0 ? {} : { ownExamples: Object.freeze({ calls: reads, inputTokens: a.ownExampleTokensPerCall, outputTokens: 0 }) })
   });
 }
 
@@ -140,10 +147,10 @@ function callMicros(price: ProviderTargetPrice, inputTokens: number, outputToken
   });
 }
 
-/** The web part at the caps, in USD micro-units, each part rounded up. */
-export function estimateWebPartMicros(sites: WebSites, prices: WebRolePrices, searchMicros: number = WEB_SEARCH_REQUEST_MICROS): WebPartEstimate {
+/** The web part at the caps, in USD micro-units, each part rounded up. `arguingCalls`: as `webCallTokens` reads it; the pack's part holds what they add. */
+export function estimateWebPartMicros(sites: WebSites, prices: WebRolePrices, searchMicros: number = WEB_SEARCH_REQUEST_MICROS, arguingCalls?: number): WebPartEstimate {
   if (!Number.isSafeInteger(searchMicros) || searchMicros < 1) throw new TypeError("WEB_ESTIMATE_SEARCH_PRICE_INVALID");
-  const tokens = webCallTokens(sites);
+  const tokens = webCallTokens(sites, arguingCalls);
   const part = (price: ProviderTargetPrice, call: Readonly<{ calls: number; inputTokens: number; outputTokens: number }>, cached: boolean) =>
     call.calls * callMicros(price, call.inputTokens, call.outputTokens, cached);
   const searchTotal = sites.searches * searchMicros;
@@ -151,7 +158,7 @@ export function estimateWebPartMicros(sites: WebSites, prices: WebRolePrices, se
   const pickMicros = part(prices.pick, tokens.pick, true);
   const topReaderMicros = part(prices.topReaders, tokens.topReaders, true);
   const plannerMicros = part(prices.planner, tokens.planner, true);
-  const packMicros = part(prices.pack, tokens.pack, false);
+  const packMicros = part(prices.pack, tokens.pack, false) + (tokens.ownExamples === undefined ? 0 : part(prices.pack, tokens.ownExamples, false));
   const a = WEB_CALL_ALLOWANCES;
   const suggestMicros = sites.kind !== "DIG" ? 0 : a.digSuggestPaths
     * callMicros(prices.readerOne, a.digSuggestInputTokens + a.instructionTokens, a.digSuggestOutputTokens, true);

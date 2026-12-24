@@ -121,8 +121,9 @@ describe("the end game, stage 2, Task 28b: a debate that reads its own examples 
 
   it("so one estimator never answers one with the other's stored figure, whichever is asked first", async () => {
     const today = 50_000 + estimateWebPartMicros(PATHS_5, ROLES).totalMicros;
-    const marked = 50_000 + estimateWebPartMicros(webSitesOf(own), ROLES).totalMicros;
-    expect(marked - today).toBe(91_000);
+    const marked = 50_000 + estimateWebPartMicros(webSitesOf(own), ROLES, undefined, 25).totalMicros;
+    // 25 arguing calls of 6,934 tokens at 0.20 a million, rounded up a call.
+    expect(marked - today).toBe(34_675);
     for (const order of [[web, own], [own, web]]) {
       const one = estimator(100_000_000);
       for (const asked of order) expect(await one.estimateMicros({ ...shaped(5), web: asked })).toBe(asked === own ? marked : today);
@@ -131,10 +132,26 @@ describe("the end game, stage 2, Task 28b: a debate that reads its own examples 
 
   it("the share before Start asks for it: a debate's start and a dig, each more than without", () => {
     for (const origin of ["START", "DIG"] as const) {
-      const priced = estimator().pathsWebPartMicros({ depth: "QUICK", paths: 5, origin, ownExamples: true })!;
-      expect(priced).toBe(estimateWebPartMicros(webSitesOf({ ...own, origin }), ROLES).totalMicros);
-      expect(priced - estimator().pathsWebPartMicros({ depth: "QUICK", paths: 5, origin })!).toBe(91_000);
+      const priced = estimator().pathsWebPartMicros({ depth: "QUICK", paths: 5, origin, ownExamples: { depth: 1, shape: SHAPE } })!;
+      expect(priced).toBe(estimateWebPartMicros(webSitesOf({ ...own, origin }), ROLES, undefined, 25).totalMicros);
+      expect(priced - estimator().pathsWebPartMicros({ depth: "QUICK", paths: 5, origin })!).toBe(34_675);
     }
+  });
+
+  it("the calls are those of the debate's own settings on the version's own shape row, whatever the web's depth is called", () => {
+    const more = (one: RecentRunsCostEstimator, ownExamples: { depth: number; shape: typeof SHAPE | (Omit<typeof SHAPE, "scrutiny"> & { scrutiny: "deep" }) }, paths = 3) =>
+      one.pathsWebPartMicros({ depth: "QUICK", paths, ownExamples })! - one.pathsWebPartMicros({ depth: "QUICK", paths })!;
+    expect(more(estimator(), { depth: 1, shape: SHAPE })).toBe(15 * 1_387);
+    expect(more(estimator(), { depth: 2, shape: SHAPE })).toBe(27 * 1_387);
+    expect(more(estimator(), { depth: 2, shape: { ...SHAPE, scrutiny: "deep" } })).toBe(51 * 1_387);
+    expect(more(estimator(), { depth: 2, shape: { ...SHAPE, scrutiny: "deep" } }, 1)).toBe(33 * 1_387);
+    // A version whose row argues one point more on each path is priced for it; one with no row in force, by the code's own start values.
+    const start = debateShapePolicyStartValues();
+    const wider = { ...start, plans: { ...start.plans, plus: { ...start.plans.plus, pointsPerAnswer: start.plans.plus.pointsPerAnswer + 1 } } } as DebateShapePolicy;
+    const on = (policy: DebateShapePolicy | null) => new RecentRunsCostEstimator({ source: { readRecentRunUsage: async () => [] }, prices: PRICES, maximumMicros: 1_000_000,
+      webPrices: ROLES, shapePolicy: () => policy });
+    expect(more(on(wider), { depth: 1, shape: SHAPE })).toBe(18 * 1_387);
+    expect(more(on(null), { depth: 1, shape: SHAPE })).toBe(15 * 1_387);
   });
 });
 

@@ -63,8 +63,9 @@ const WEB_DIG_PICKS_MOST = 16 as const;
 export const WEB_DIG_ROOT_SOURCES_MAX_BYTES = WEB_DIG_SOURCES_BYTES + WEB_DIG_PICKS_MOST * (WEB_DIG_CHOSEN_MAX_CHARS * 4 + 64);
 /**
  * The end game, stage 2, Task 28b: a path's own complete examples, whole, in the calls that argue that path, on a run marked for it
- * (result-debate.ts `readsOwnExamplesOf`): the most bytes of all of them together, which the price before Start counts (packages/budget
- * web-estimate.ts `ownExampleReadTokensPerPath`), and with each one's id, title and site around them, for a path's three at most.
+ * (result-debate.ts `readsOwnExamplesOf`): the most bytes of all of them together, and with each one's id, title and site around them, for a path's three at most.
+ * The second is the most a call is ever sent (`ownExamplesText`), and what the price before Start counts for each arguing call
+ * (packages/budget web-estimate.ts `ownExampleTokensPerCall`).
  */
 const OWN_EXAMPLES_LIMITS = Object.freeze({ bytes: 16_000, examples: 3, titleMaxChars: 300, bytesPerCharacter: 4, aroundBytes: 400 });
 export const OWN_EXAMPLES_MAX_BYTES = OWN_EXAMPLES_LIMITS.bytes;
@@ -344,7 +345,8 @@ export function webSourcesText(packs: DebateWebPacks | null,
  * THE PATH'S OWN EXAMPLES (Task 28c), as every leg that argues that path reads them beside the shared `sources`: the complete examples of its
  * own pack that the packs shown to it do not already hold, best page first, each whole or not at all, within OWN_EXAMPLES_MAX_BYTES together
  * (each counted as JSON writes it, without its two quotation marks); one that does not fit is passed over and a smaller one after it still
- * tried. Undefined: nothing to add (a run without the mark, a path that kept no pack or no example, or every example shown already), and the leg
+ * tried. The whole text stays within WEB_OWN_EXAMPLES_FIELD_MAX_BYTES, which is priced; only a title of signs JSON writes six bytes long could
+ * pass it, and then none is sent. Undefined: nothing to add (a run without the mark, a path that kept no pack or no example, or every example shown already), and the leg
  * sends today's bytes. Pure: the stored packs and the mark alone decide, so every copy of a run sends the same bytes.
  */
 export function ownExamplesText(packs: DebateWebPacks | null, pathRef: string | null): string | undefined {
@@ -370,7 +372,9 @@ export function ownExamplesText(packs: DebateWebPacks | null, pathRef: string | 
       site: page.site, date: page.date, read: page.readDepth }));
     extracts.push(...kept.map((extract) => Object.freeze({ id: extract.label, page: page.rank, quote: extract.quote })));
   }
-  return extracts.length === 0 ? undefined : JSON.stringify({ pages, extracts });
+  if (extracts.length === 0) return undefined;
+  const text = JSON.stringify({ pages, extracts });
+  return Buffer.byteLength(text, "utf8") > WEB_OWN_EXAMPLES_FIELD_MAX_BYTES ? undefined : text;
 }
 
 /**

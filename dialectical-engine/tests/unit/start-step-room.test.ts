@@ -142,7 +142,8 @@ describe("the room read's share for each number of paths", () => {
   it("a start that asks for a thing and searches: each width's web part is asked with its own examples; Free, which never searches, asks none", async () => {
     const asked: Asked = { estimates: [], web: [] };
     await roomWith({ windows: [PAID_DAY], asked }).readRoom({ ...PLUS_QUESTION, start: { maxPaths: 3, web: "THOROUGH", result: true } });
-    expect(asked.web).toEqual([1, 2, 3].map((paths) => ({ depth: "THOROUGH", paths, ownExamples: true })));
+    const { depth, shape } = PLUS_QUESTION.settingsClass;
+    expect(asked.web).toEqual([1, 2, 3].map((paths) => ({ depth: "THOROUGH", paths, ownExamples: { depth, shape } })));
     const free: Asked = { estimates: [], web: [] };
     const answer = await roomWith({ windows: [FREE_MONTH], asked: free }).readRoom({ ...FREE_QUESTION, start: { maxPaths: 3, web: null, result: true } });
     expect(answer.startShareByPaths).toEqual([1, 2, 3]);
@@ -153,7 +154,8 @@ describe("the room read's share for each number of paths", () => {
     const price = (input: number, output: number): ProviderTargetPrice => Object.freeze({ inputMicrosPerMillionTokens: input, outputMicrosPerMillionTokens: output });
     const roles: WebRolePrices = Object.freeze({ readerOne: price(100_000, 500_000), pick: price(100_000, 500_000), topReaders: price(200_000, 600_000),
       planner: price(200_000, 600_000), pack: price(200_000, 600_000) });
-    const limit = 5_000_000;
+    // Small enough that a Quick look's reading (15 calls at 3 paths) is a whole point and does not go away in the rounding.
+    const limit = 2_400_000;
     const estimator = new RecentRunsCostEstimator({ source: { readRecentRunUsage: async () => [] }, prices: new Map([["provider:made-up", price(100_000, 400_000)]]),
       maximumMicros: 100_000_000, start: { minSamples: 5, startMicrosByDepth: new Map([[1, 30_000]]) }, webPrices: roles, clock: () => NOW });
     const shares = async (question: RoomQuestion, start: RoomQuestion["start"], window: PersonWindow) =>
