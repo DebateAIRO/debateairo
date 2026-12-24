@@ -60,7 +60,7 @@ import {
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf,
   privateCopyRefusedAnswer, privateCopyReserve, privateCopyRetry, type PrivateCopyBriefScope, type PrivateCopyDig, type PrivateCopyPorts
 } from "./private-copy.js";
-import { clarifyForAsk, type AskClarifyPort } from "./ask-clarify.js";
+import { clarifyForAsk, type AskClarifyListener, type AskClarifyPort } from "./ask-clarify.js";
 import type { DigBriefPort } from "./dig-brief.js";
 import { briefSourceOfPublic, digBriefMaterialOf, languageNameOf, ownBriefSourceOf, type DigBriefSource } from "./dig-brief-material.js";
 import { catalogLocaleOf, resolveSourceMailLocale } from "./mail-locale.js";
@@ -95,6 +95,7 @@ import {
   DigBriefRequestSchema,
   DigBriefResponseSchema,
   AskClarifyResponseSchema,
+  type AskClarifyResponse,
   assumedPurposeAnswersOf,
   PurposeLinesSchema,
   DeploymentSchema,
@@ -5632,8 +5633,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           : await options.askRoom.readPersonPool(owner.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
         if (pool.empty) return null;
         // Task 10 follow-up: a page that goes away never cuts this wait short, since the Start goes on without it: the debate takes the
-        // answers it is charged for. The read's own deadline (8 s, retries included) bounds the call, and aborts the vendor call when it
-        // passes (the Start then goes on with the ask as sent); the person's pool, read just above, has no timer of its own.
+        // answers it is charged for. The Start waits 15 s at most, retries included (ASK_CLARIFY_START_WAIT_MS); then the debate starts as
+        // sent, and the call it began ends and is the site's. The person's pool, read just above, has no timer of its own.
         const answer = await clarifyForAsk({ owner: { ownerRef: owner.ownerRef, funding: pool.funding }, questionLine: ask.question_line,
           signal: new AbortController().signal, port: reader });
         if (answer === null || answer.source !== "AI") return null;
@@ -5881,6 +5882,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // their own words, so it is read for crisis words too); the reading frames them only once version 2 of the call is sealed.
     const earlier = body.data.earlier ?? null;
     const none = { source: "NONE" as const };
+    // Whether the page is still there when the reply comes, and, when it is not, whether the question the account keeps took it: that decides
+    // who pays (ask-clarify.ts, Money).
+    const gone = startClientGoneOf(reply);
+    let keptHere = false;
+    const keep = (clarify: AskClarifyResponse) => {
+      keptHere = true;
+      return startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify });
+    };
+    const listener: AskClarifyListener = { listening: () => !gone.aborted, keep: async (clarify) => await keep(clarify) === "KEPT" };
     // The question and the answers are screened together under the same caps as the ask's (crisisCheckTexts): a text or a
     // request past its cap is answered as a crisis would be, with no questions.
     const mayAsk = options.askClarify !== undefined
@@ -5892,16 +5902,14 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     if (!mayAsk) return reply.send(none);
     // A pool that cannot be read is treated as empty: nothing is spent that cannot be counted, and the person carries on.
     // A page that came back only hears what is still being written or was just written: it spends nothing, so no pool is read for it.
-    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question, body.data.with_outcome === true) ?? none));
+    if (body.data.join_only === true) return reply.send(AskClarifyResponseSchema.parse(await options.askClarify!.joined?.(asker.ownerRef, question, body.data.with_outcome === true, listener) ?? none));
     const pool = options.askRoom?.readPersonPool === undefined ? { empty: false, funding: null }
       : await options.askRoom.readPersonPool(asker.ownerRef, new Date()).catch(() => ({ empty: true, funding: null }));
     if (pool.empty) return reply.send(none);
     // Intent first (plan 2026-12-21, Task 3): a page that shows the outcome question asks for it; an older page never does, and its read is today's.
-    const reader = options.askClarify!;
-    const answer = AskClarifyResponseSchema.parse(body.data.with_outcome === true ? await reader.read(asker.ownerRef, question, pool.funding, earlier, true)
-      : await reader.read(asker.ownerRef, question, pool.funding, earlier));
-    // An answer given is kept with the question at once, whether or not the page is still there to save it.
-    if (answer.source === "AI") void startKeeping.finish(callerOfAsker(asker), null, { kind: "CLARIFY", readLine: question, clarify: answer });
+    const answer = AskClarifyResponseSchema.parse(await options.askClarify!.read(asker.ownerRef, question, pool.funding, earlier, body.data.with_outcome === true, listener));
+    // An answer given is kept with the question at once, whether or not the page is still there to save it (gone, it was offered there already).
+    if (answer.source === "AI" && !keptHere) void keep(answer);
     return reply.send(answer);
   });
 

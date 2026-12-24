@@ -865,11 +865,12 @@ describe("final review A9 (c): Start asks the clarifying call itself when the pa
     expect(thingAnswers).toEqual(assumedPurposeAnswersOf(reply));
   });
 
-  it("lines sent, or a page that came by step 2, keep what was sent; #none, #fail and the calls past 8 s give none", () => {
+  it("lines sent, or a page that came by step 2, keep what was sent; #none, #fail and the call the Start's 15 s end give none; one of 9 s is waited for", () => {
     const sent = { answers: [{ question: "Which region?", answer: "The north." }] };
     expect(mock.mockStartPurposeLines(bare(QUESTION, { purpose_lines: sent }))).toEqual(sent);
     expect(mock.mockStartPurposeLines(bare(QUESTION, { start_check: { ref: "x.mock" } }))).toBeUndefined();
-    for (const scene of [" #none", " #fail", " #late", " #slow"]) expect(mock.mockStartPurposeLines(bare(`${QUESTION}${scene}`)), scene).toBeUndefined();
+    for (const scene of [" #none", " #fail", " #slow"]) expect(mock.mockStartPurposeLines(bare(`${QUESTION}${scene}`)), scene).toBeUndefined();
+    expect(mock.mockStartPurposeLines(bare(`${QUESTION} #late`))?.answers?.length).toBeGreaterThan(0);
   });
 
   it("server.ts asks it for a signed-in person's new question only, and refuses a stranger's clarifying call (401)", () => {

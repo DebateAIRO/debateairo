@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { ASK_CLARIFY_MODEL_SETTINGS } from "../../apps/api/src/ask-clarify.js";
 import {
   ASK_CLARIFY_PAGE_WAIT_MS,
   ASK_CLARIFY_STILL_MS,
@@ -39,8 +38,8 @@ describe("the clarifying call's wait lines (ask-d3)", () => {
     expect(ASK_CLARIFY_USUAL_TOP_MS).toBeNull();
   });
 
-  it("the page's wait is the API's own bound plus 2 seconds, so the server always answers first", () => {
-    expect(ASK_CLARIFY_PAGE_WAIT_MS).toBe(ASK_CLARIFY_MODEL_SETTINGS.timeoutMs + 2_000);
+  // Until Task 4b sets the page's wait anew: the API's own bound is a setting of up to 180 s since Task 4a, and an answer past this wait is kept for the person.
+  it("the page's wait is 10 seconds", () => {
     expect(ASK_CLARIFY_PAGE_WAIT_MS).toBe(10_000);
   });
 });

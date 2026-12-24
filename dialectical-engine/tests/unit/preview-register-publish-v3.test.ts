@@ -356,6 +356,32 @@ describe('publish kit v3: the optional debateShapePolicy row and the sealed map 
   });
 });
 
+describe('publish kit v3: the optional askClarifyPolicy row (stage 1 repairs 2026-12-24)', () => {
+  const KEY = 'askClarifyPolicy';
+  const policy = { kind: 'ASK_CLARIFY_POLICY', version: 1, call_limit_ms: 120_000 };
+  /** v3's fourteenth argument is v2's thirteenth. */
+  const v3 = async (askClarify?: unknown) => [...await (buildPreviewSourceRowsV3 as (...args: unknown[]) => Promise<readonly Row[]>)(await loadBootstrapRegister(), runtime, ON, undefined, undefined,
+    null, null, null, null, null, null, null, null, askClarify)] as Row[];
+  const rowOf = (rows: readonly Row[]) => rows.find(row => row.rowKey === KEY);
+
+  it('passes through to kit v2: one row when supplied, none by default; carried unchanged when the source leaves it out; a broken one is refused, also before anything is sealed', async () => {
+    const f = await fixture();
+    const absent = await v3(), given = await v3(policy);
+    expect(rowOf(absent)).toBeUndefined();
+    expect(given.filter(row => row.rowKey !== KEY)).toEqual(absent);
+    expect(JSON.parse(rowOf(given)!.valueJsonText)).toEqual(policy);
+    await expect(v3({ ...policy, wait_ms: 1 })).rejects.toThrow('ASK_CLARIFY_POLICY_INVALID:$.wait_ms');
+    const base = [...compose(given, f.v12).rows] as Row[];
+    expect(() => assertHostedPreviewBootRows(base as any)).not.toThrow();
+    const kept = compose(absent, base, '13');
+    expect(rowOf([...kept.rows] as Row[])).toEqual(rowOf(base));
+    expect(kept.delta).toEqual([]);
+    const broken = base.map(row => row.rowKey === KEY ? { ...row, valueJsonText: row.valueJsonText.replace('"ASK_CLARIFY_POLICY"', '"X"') } : row);
+    expect(refusal(() => compose(absent, broken, '13'))).toContain('ASK_CLARIFY_POLICY_INVALID:$.kind');
+    expect(refusal(() => assertHostedPreviewBootRows(broken as any))).toContain('ASK_CLARIFY_POLICY_INVALID:$.kind');
+  });
+});
+
 describe('publish kit v3: the optional questionLanguagePolicy row (ruling L-KIT, P2L Task 12)', () => {
   const policy = questionLanguagePolicyStartValues();
   const shape = debateShapePolicyStartValues();

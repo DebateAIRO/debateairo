@@ -79,7 +79,7 @@ import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { startStepKeyFrom } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep, startStepRouteOf } from "../../apps/api/src/start-step/step.js";
 import { createStartTransport } from "../../apps/api/src/start-step/transport.js";
-import { preStartChargeWriterPresent, questionCheckSpendWriterPresent, recordAskClarifyCharge, recordPreStartCharge, recordQuestionCheckSpend, reserveAskClarifyCharge } from "@debateai/budget";
+import { preStartChargeWriterPresent, questionCheckSpendWriterPresent, recordAskClarifyCharge, recordLanguageCheckSpend, recordPreStartCharge, recordQuestionCheckSpend, reserveAskClarifyCharge } from "@debateai/budget";
 import { closingReservesOf, readAbuseLimits, readQuestionCheckPolicy } from "@debateai/register";
 import { sweepInvestigationClosings } from "../../apps/runner/src/investigation-close.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
@@ -527,7 +527,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
     transportFor: askClarifyTransportFor(await questionLanguageSiteRoute({ mode: environment.DEPLOYMENT_MODE, policy: ASK_CLARIFY_ROUTE_POLICY, dayCeilingMicros: money.siteCostEnvelopePolicy.dailyCeilingMicros,
       previewGate, previewFetch, readCredential: () => { throw new TypeError("R22_NO_CREDENTIAL"); }, spend: { writerPresent: async () => true, record: async () => undefined },
       daySpentMicros: (day: string) => new PostgresModelSpendStore(apiPool).readDaySpentMicros(day), report: () => undefined } as never)),
-    record: (entry) => recordAskClarifyCharge(crossAccountPool(apiPool, "X32"), entry), reserve: (entry) => reserveAskClarifyCharge(apiPool, entry), clock: () => new Date(), report: () => undefined });
+    record: (entry) => recordAskClarifyCharge(crossAccountPool(apiPool, "X32"), entry), recordSite: (entry) => recordLanguageCheckSpend(crossAccountPool(apiPool, "X30"), entry), reserve: (entry) => reserveAskClarifyCharge(apiPool, entry), clock: () => new Date(), report: () => undefined });
   // 2026-11-02: the question check exactly as main.ts composes it on the preview, through the Anthropic gate's stand-in (it was a stub
   // that always passed, and R22 reached the test site with a check that could never run). A world where it is off refuses to start.
   const questionCheckOff: string[] = [];
