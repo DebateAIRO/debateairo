@@ -53,6 +53,8 @@ export type V4WaitCardTrail = Readonly<{
 export type V4WaitCardProps = Readonly<{
   /** What is happening, from the shared list (waitStateOfRun / waitStateOfDig, or a state built by the page). */
   state: WaitState;
+  /** The state line in the page's own words, where it knows more than the state says (where the writing stands); absent: the state's. */
+  word?: string | null;
   /** The person's own words (askText.ts ownWords), shown as the card's heading; null or absent: no heading. */
   question?: string | null;
   /** 1 on the question's own page (the tab title follows it); 2 or 3 inside another card or on the map. */
@@ -148,7 +150,7 @@ export function V4WaitCard(props: V4WaitCardProps) {
   // The moment the card compares with: the last check, else when it was first shown (never a running clock).
   const [shownAt] = useState(() => Date.now());
   const now = checkedAt ?? shownAt;
-  const word = stateWordText(state, catalog, locale, now);
+  const word = props.word ?? stateWordText(state, catalog, locale, now);
   const highlighted = useSoftHighlight(word);
   const working = isWorking(state);
   const dot = waitDotOf(state);

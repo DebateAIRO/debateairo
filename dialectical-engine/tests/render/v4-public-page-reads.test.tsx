@@ -1,16 +1,21 @@
 // @vitest-environment jsdom
 
+import { createHash } from "node:crypto";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
-import type { PublicDebate } from "../../packages/contract/src/index.js";
+import { PublicDebateSchema, type CorrectedEndGame, type EndGame, type PublicDebate } from "../../packages/contract/src/index.js";
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { V4AnswerCard } from "../../apps/ui/components/v4/V4AnswerCard.js";
 import { V4PublicReportPage } from "../../apps/ui/components/v4/V4PublicReportPage.js";
+import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { publicMapOf } from "../../apps/ui/lib/v4/publicMap.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
+import { skipsALevel } from "../support/heading-order.js";
 import {
   publicReadsDebate, READS_ARGUED_FIRST, READS_ARGUED_POINT, READS_CONFIDENCE, READS_DIG_LINE, READS_RAW_POINT, READS_SHORT_ANSWER,
   READS_UPDATE_PARAGRAPHS, READS_UPDATE_SECOND, READS_WHOLE_SECOND
@@ -201,5 +206,174 @@ describe("a dig path's raw arguments", () => {
     expect(fold.querySelector(".foldH")!.getAttribute("aria-expanded")).toBe("false");
     expect(shown(b2)).toContain(READS_DIG_LINE);
     expect(shown(b2)).not.toContain("(S2-16)");
+  });
+});
+
+// The thing the person asked for is the public page's answer; one the team corrected shows their plain lines; an ordinary answer to a
+// question that could harm carries the warning; any other page is today's.
+describe("the thing the person asked for, on a public page", () => {
+  const RECIPE = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+  type Holds = Readonly<{ end_game?: EndGame | CorrectedEndGame; advice_line?: true }>;
+  const debateWith = (holds: Holds, base: PublicDebate = publicReadsDebate()): PublicDebate => PublicDebateSchema.parse({ ...base, ...holds });
+  const flat = (node: Element | null | undefined): string => (node?.textContent ?? "").replace(/\s+/gu, " ").trim();
+  const rows = (node: ParentNode): HTMLElement[] => [...node.querySelectorAll<HTMLElement>("[data-end-game-row]")];
+  const follows = (first: Node, second: Node): boolean => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  /** The page's markup with React's own ids made alike. */
+  const markupOf = (debate: PublicDebate): string => renderToStaticMarkup(
+    <PublicDebateOverview debate={debate} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
+  ).replace(/«[^»]*»|:R[0-9a-zA-Z_]*:|:r[0-9a-zA-Z_]*:|_R_[0-9a-zA-Z_]*_/gu, "ID");
+
+  it("a debate that judges, and any other with no such thing, is today's page, mark for mark", () => {
+    // TODAY: these two pages' digests from the code before the thing asked for was drawn here.
+    expect(createHash("sha256").update(markupOf(publicReadsDebate()), "utf8").digest("hex")).toBe("966d3a9ed1524d7efa70ceb7d4fde51bc36f180290afb2b28d94e5aa84ae120e");
+    expect(createHash("sha256").update(markupOf(PublicDebateSchema.parse(seedPublicDebates()[0])), "utf8").digest("hex")).toBe("1db9264a1e81e4321ef3fe2a0ed7743e66f0882ec709053ee0453cd6d922d8a2");
+  });
+
+  it("takes the answer's place: what was asked for, the thing, what could change it, why, what was set aside, the map, the story", async () => {
+    const page = await mount(debateWith({ end_game: RECIPE }));
+    const answer = page.querySelector<HTMLElement>("[data-public-answer]")!;
+    expect(page.querySelectorAll("[data-public-answer]")).toHaveLength(1);
+    expect(skipsALevel(page, 1)).toBe(false);
+    expect(answer.querySelector(".m4AnswerCard")).toBeNull();
+    const card = answer.querySelector("section[data-end-game]")!;
+    expect(flat(answer.querySelector("[data-end-game-asked]"))).toBe("You asked for: a complete recipe you can bake");
+    expect(flat(card.querySelector("h2"))).toBe(RECIPE.title);
+    expect([...answer.querySelectorAll("[data-end-game-details] h2")].map(flat)).toEqual(["What could still change it", "Why this version", "Set aside, and why"]);
+    // How sure the answer is keeps its own word and sentence, in the card.
+    expect(flat(card)).toContain(READS_CONFIDENCE);
+    // The story of the debate comes after the map, closed until opened.
+    const story = page.querySelector("[data-end-game-story]")!;
+    expect(follows(page.querySelector("[data-path-card]")!, story)).toBe(true);
+    expect(flat(story.querySelector(".foldH"))).toBe(V4["v4.report.fullStoryHeading"]);
+    // No visitor's dig wrote it, and the page never folds its card.
+    expect(flat(page)).not.toContain(V4["v4.endGame.updatedAfterDig"]);
+    expect(card.querySelector(".m4ResultFold")).toBeNull();
+    // A long one shows its first lines, and "Show all" opens the rest.
+    expect(rows(page)).toHaveLength(15);
+    await act(async () => { card.querySelector<HTMLButtonElement>(".m4EndGameAll")!.click(); });
+    expect(rows(page)).toHaveLength(31);
+  });
+
+  it("after a contribution the first answer stays readable under it; the newest one is the thing itself, never read twice", async () => {
+    const page = await mount(debateWith({ end_game: RECIPE }));
+    const earlier = page.querySelector("[data-public-answer] .m4AnswerEarlier")!;
+    expect(flat(earlier.querySelector(".foldH"))).toBe(V4["v4.mainAnswer.earlier"]);
+    expect(flat(earlier)).toContain(publicReadsDebate().answer.summary_segments[0]!.text);
+    expect(flat(page)).not.toContain(READS_UPDATE_SECOND);
+  });
+
+  /** The page's debate with what its first path settled for the thing, in words that stand nowhere else on it. */
+  const SETTLED = ["Zanzibar cloves at dusk", "Quince paste rests nine days"];
+  const settledDebate = (): PublicDebate => {
+    const base = publicReadsDebate();
+    return { ...base, branches: { ...base.branches!, paths: base.branches!.paths.map((path, at) => (at === 0 ? { ...path, settled: SETTLED.join("\n") } : path)) } } as PublicDebate;
+  };
+
+  // It has no title to be a heading, so it carries one only a screen reader finds, as an ordinary answer with no headline does.
+  it("one the team corrected skips no heading level, with an earlier answer under it and with none", async () => {
+    const { main_answer_update: _update, ...once } = publicReadsDebate();
+    for (const [base, earlier] of [[publicReadsDebate(), 1], [once as PublicDebate, 0]] as const) {
+      const page = await mount(debateWith({ end_game: correctedGame(false) }, base));
+      expect(page.querySelectorAll(".m4AnswerEarlier h3")).toHaveLength(earlier);
+      expect(skipsALevel(page, 1), `${String(earlier)} earlier`).toBe(false);
+      expect([...page.querySelectorAll("section[data-end-game] h2")].map((heading) => [heading.className, flat(heading)])).toEqual([["sr", V4["v4.mainAnswer.title"]]]);
+      await act(async () => root?.unmount());
+      page.remove();
+    }
+  });
+
+  for (const harm of [true, false]) {
+    it(`one the team corrected: their plain lines, "Corrected by our team", never folded, nothing of the structure (harm ${String(harm)})`, async () => {
+      const debate = debateWith({ end_game: correctedGame(harm) }, settledDebate());
+      const page = await mount(debate);
+      expect(rows(page).map(flat)).toEqual(["Panettone for a home oven", "Butter: 160 g", "Bake it at 165 °C"]);
+      expect(flat(page)).toContain("Corrected by our team");
+      expect(flat(page)).toContain("The lower heat is safer for the middle.");
+      expect(flat(page).includes(ADVICE)).toBe(harm);
+      const answer = page.querySelector("[data-public-answer]")!;
+      expect(flat(answer)).not.toContain(V4["v4.result.ownKnowledge"]);
+      expect(answer.querySelector("[data-end-game-asked], [data-end-game-mark], [data-end-game-open], .m4EndGameAll, .m4ResultFold")).toBeNull();
+      // The team's words stand among the AI's: the card keeps its one badge, and every line of both texts is marked.
+      expect(answer.querySelectorAll("section[data-end-game] .aiBadge")).toHaveLength(1);
+      const lines = [...rows(page), ...answer.querySelectorAll("[data-end-game-details] > *")];
+      expect(lines).toHaveLength(4);
+      for (const line of lines) expect(line.getAttribute("data-ai-generated"), flat(line)).toBe("true");
+      // The section still has a heading a screen reader finds, and no level is skipped under the page's own h1 (the debate's head, outside this).
+      expect(page.querySelector("[data-public-answer-first] h2")).not.toBeNull();
+      expect(skipsALevel(page, 1)).toBe(false);
+      // What the paths decide and settled belongs to the thing as it was written, which staff's page does not show: nowhere on the whole page,
+      // not on the path's card on the map, and not once that path is opened.
+      const first = debate.branches!.paths[0]!.path_id;
+      const nothingHeld = (part: Element, where: string) => {
+        // The page's own help on the four trust words says "still open" of a word, on every public page; nothing else may.
+        const beside = part.cloneNode(true) as Element;
+        for (const help of beside.querySelectorAll(".pd-words")) help.remove();
+        const text = flat(beside);
+        for (const words of ["still open", V4["v4.paths.decides"]!, V4["v4.paths.partSettled"]!, ...SETTLED]) expect(text, `${where}: ${words}`).not.toContain(words);
+        expect(beside.querySelector("[data-path-decides], .m4PathSettled, .m4PathSettledList"), where).toBeNull();
+      };
+      nothingHeld(page, "the page");
+      nothingHeld(mapCard(page, first).closest("li")!, "the path's card");
+      const panel = await pathPanel(page, first);
+      expect(flat(panel.querySelector("h2, h3"))).not.toBe("");
+      nothingHeld(panel, "the path's panel");
+      nothingHeld(page, "the page with the path open");
+    });
+  }
+
+  it("only its reasons corrected: the thing as it was written, the shorter reasons", async () => {
+    const page = await mount(debateWith({ end_game: reasonsCorrectedGame() }));
+    expect(rows(page).map(flat)).toContain("Butter: 180 g");
+    expect(flat(page)).toContain("Shorter reasons.");
+  });
+
+  // An open page may be handed the debate again, read later: it draws what that read holds, never what the first one held.
+  it("the same page handed a later read follows it: the thing, the ordinary answer with its warning, the team's lines, and back", async () => {
+    const page = await mount(debateWith({ end_game: RECIPE }));
+    const read = (debate: PublicDebate) => act(async () => root!.render(
+      <PublicDebateOverview debate={debate} catalog={PUBLIC} storyCatalog={PUBLIC} storyLocale="en" locale="en" onDetails={() => undefined} onRead={() => undefined} />
+    ));
+    const whole = () => {
+      expect(flat(page.querySelector("section[data-end-game] h2"))).toBe(RECIPE.title);
+      expect(page.querySelectorAll("[data-end-game-details], [data-end-game-story]")).toHaveLength(2);
+      expect(page.querySelector("[data-path-decides]")).not.toBeNull();
+      expect(page.querySelector(".m4AnswerCard, [data-advice-line]")).toBeNull();
+    };
+    whole();
+    await read(debateWith({ advice_line: true }));
+    expect(page.querySelector("[data-end-game], [data-end-game-row], [data-end-game-details], [data-end-game-story], [data-path-decides]")).toBeNull();
+    expect(flat(page.querySelector(".m4AnswerCard [data-advice-line]"))).toBe(ADVICE);
+    await read(debateWith({ end_game: RECIPE }));
+    whole();
+    await read(debateWith({ end_game: correctedGame(false) }));
+    expect(rows(page).map(flat)).toEqual(["Panettone for a home oven", "Butter: 160 g", "Bake it at 165 °C"]);
+    expect(flat(page)).toContain("Corrected by our team");
+    expect(flat(page)).not.toContain(RECIPE.title);
+    expect(page.querySelector("[data-path-decides], [data-end-game-open], [data-end-game-asked]")).toBeNull();
+    await read(debateWith({ end_game: RECIPE }));
+    whole();
+    expect(flat(page)).not.toContain("Corrected by our team");
+  });
+
+  it("the warning alone, over an ordinary answer: today's page and that one line", async () => {
+    const plain = markupOf(debateWith({}));
+    const warned = markupOf(debateWith({ advice_line: true }));
+    expect(plain).not.toContain(ADVICE);
+    const line = `<p class="m4ResultWarn" data-advice-line="">${ADVICE}</p>`;
+    expect(warned.split(line)).toHaveLength(2);
+    expect(warned.replace(line, "")).toBe(plain);
+  });
+
+  it("each path says what it decides and what it settled, on its card and in its panel, with no way to dig from a page anyone can read", async () => {
+    const debate = debateWith({ end_game: RECIPE }, settledDebate());
+    const first = debate.branches!.paths[0]!;
+    const page = await mount(debate);
+    const card = page.querySelector(`[data-path-card="${first.path_id}"]`)!;
+    expect(flat(card.querySelector("[data-path-decides]"))).toBe(`Decides: ${first.question}`);
+    expect([...card.querySelectorAll(".m4PathSettledList li")].map(flat)).toEqual(SETTLED);
+    const panel = await pathPanel(page, first.path_id);
+    expect([...panel.querySelectorAll("h3")].map(flat)).toEqual(expect.arrayContaining(["Decides:", "What this part settled"]));
+    // An ordinary debate's paths say neither.
+    expect(markupOf(debateWith({}, settledDebate()))).not.toContain("data-path-decides");
   });
 });

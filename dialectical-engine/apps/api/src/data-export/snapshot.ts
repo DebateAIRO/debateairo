@@ -2,7 +2,7 @@ import type { ExportSnapshot, DebateEntry, RoleRotation, Row, SupportCaseEntry, 
 import type { RecordAad } from "../../../../packages/crypto/src/records.js";
 import { TypedDomainError } from "@debateai/kernel";
 import { PUBLIC_REPORT_CARRIER_MARK } from "@debateai/db";
-import { SavedQuestionDocSchema, savedQuestionOwnWords } from "@debateai/contract";
+import { SavedQuestionDocSchema, savedQuestionFromStore, savedQuestionOwnWords } from "@debateai/contract";
 import { DataExportBuildError, project, row, rows, string, type RawRow } from "./raw-rows.js";
 import { arrangeDigs, DIG_KEEP_COLUMNS, DIG_RAW_SECTIONS, type DigExportCarrier } from "./digs.js";
 
@@ -451,7 +451,7 @@ async function collectQuestionsNotStarted(raw: RawExportRows, claim: ExportClaim
     if (decrypt.openSavedQuestion === undefined) throw new DataExportBuildError("DATA_EXPORT_DECRYPT_FAILED");
     const text = await decrypt.openSavedQuestion(claim.userId, claim.ownerRef, string(id), "content", envelope);
     if (text === null) continue;
-    const doc = SavedQuestionDocSchema.parse(JSON.parse(text));
+    const doc = SavedQuestionDocSchema.parse(savedQuestionFromStore(JSON.parse(text)));
     const { reading, page } = doc;
     const titled = (paths: readonly Readonly<{ title: string; question: string }>[]) => paths.map(({ title, question }) => ({ title, question }));
     entries.push({

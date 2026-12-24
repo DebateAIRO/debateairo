@@ -193,6 +193,7 @@ function site(who: Person) {
       readPublicDebate: (ref: string) => reads.readPublicDebate(ref) },
     privateCopy: privateCopyPortsOf({ offered: true, pool: request, systemTarget: crossAccountPool(request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),
+      readPublicPageForDig: (ref, view) => reads.readPublicPageForDig(ref, view),
       isUnderReview: (ref) => reads.isUnderReview(ref) })
   } as never);
   const headers = testSessionHeaders(who.identity, true);

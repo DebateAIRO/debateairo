@@ -7,6 +7,7 @@
 import type { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  EXPECTED_PLAN_FAMILIES,
   PostgresCallChargeSource,
   PostgresExpectedRunSampleSource,
   RecentChargesExpectedEstimator,
@@ -277,6 +278,134 @@ describe("plannedCallsOfPathDebate", () => {
     // A dig of picks builds none.
     const picked = Object.fromEntries(plannedCallsOfPathDebate(debate(1, { origin: "DIG" })).map((call) => [call.kind, call.calls]));
     expect(picked["MAP:list"]).toBeUndefined();
+  });
+
+  it("a dig of a debate with an end game: on a paid plan one repair and one check of it, on Free its one possible repair, over every call it had", () => {
+    const paid = debate(1, { origin: "DIG", digLevel: 2 });
+    const free = { ...paid, shape: { ...paid.shape, plan: "free" as const } };
+    for (const [dig, added] of [[paid, [{ kind: "ANSWER_UPDATE:ANSWER", calls: 1, models: [], endGame: true },
+      { kind: "ANSWER_UPDATE:ANSWER_CHECK", calls: 1, models: [], endGame: true }]],
+    [free, [{ kind: "ANSWER_UPDATE:ANSWER", calls: 1, models: [], endGame: true, possible: true }]]] as const) {
+      const planned = plannedCallsOfPathDebate({ ...dig, endGameUpdate: true });
+      expect(planned.filter((call) => call.endGame === true)).toEqual(added);
+      expect(planned.filter((call) => call.endGame !== true)).toEqual(plannedCallsOfPathDebate(dig));
+    }
+  });
+
+  // The end game, stage 1 (Task 6): a debate where the person asked for a thing plans the answer calls it adds.
+  const thing = (attackers: number, paths = 3): PlannedDebate => ({ ...debate(paths), endGame: { attackers, attackerModels: ["ai-two"] } });
+  const answerCalls = (planned: PlannedDebate, kind: string): number =>
+    plannedCallsOfPathDebate(planned).filter((call) => call.kind === kind).reduce((sum, call) => sum + call.calls, 0);
+
+  it("a debate with an end game: one repair, one check of it and each attacker once, on top of every call it had", () => {
+    for (const attackers of [0, 1, 2, 3]) {
+      const planned = plannedCallsOfPathDebate(thing(attackers));
+      const added = planned.filter((call) => call.endGame === true);
+      expect(added, String(attackers)).toEqual([
+        { kind: "COMPOSER:SYNTHESIZER", calls: 1, models: [], endGame: true }, { kind: "POST_COMPOSE_R9:EVALUATOR", calls: 1, models: [], endGame: true },
+        ...(attackers === 0 ? [] : [{ kind: "ENDGAME:ATTACK", calls: attackers, models: ["ai-two"], endGame: true }])]);
+      expect(planned.filter((call) => call.endGame !== true)).toEqual(plannedCallsOfPathDebate(debate(3)));
+      expect([answerCalls(thing(attackers), "COMPOSER:SYNTHESIZER"), answerCalls(thing(attackers), "POST_COMPOSE_R9:EVALUATOR")]).toEqual([2, 2]);
+    }
+  });
+
+  it("Free: every call it had, and its one possible repair (a writer's call, with no check of it), marked for the high figure only", () => {
+    const free = { ...debate(3), shape: { ...shape(3), plan: "free" as const } };
+    expect(plannedCallsOfPathDebate(free).some((call) => call.possible === true)).toBe(false);
+    const planned = plannedCallsOfPathDebate({ ...free, endGame: { attackers: 0, attackerModels: [] } });
+    expect(planned.filter((call) => call.possible !== true)).toEqual(plannedCallsOfPathDebate(free));
+    expect(planned.filter((call) => call.possible === true)).toEqual([{ kind: "COMPOSER:SYNTHESIZER", calls: 1, models: [], endGame: true, possible: true }]);
+    // A paid plan's repair is planned, never only possible.
+    expect(plannedCallsOfPathDebate(thing(2)).some((call) => call.possible === true)).toBe(false);
+  });
+
+  it("refuses an end game with more than 3 attackers, with attackers and no AI to price them on, or on a dig", () => {
+    expect(() => plannedCallsOfPathDebate(thing(4))).toThrow(TypeError);
+    expect(() => plannedCallsOfPathDebate({ ...debate(3), endGame: { attackers: 1, attackerModels: [] } })).toThrow(TypeError);
+    expect(() => plannedCallsOfPathDebate({ ...debate(1, { origin: "DIG" }), endGame: { attackers: 1, attackerModels: ["ai-two"] } })).toThrow(TypeError);
+  });
+
+  it("no plan counts a RESULT: call any more; an attack is counted under its own kind", () => {
+    expect(plannedCallsOfPathDebate(thing(3)).filter((call) => call.kind.startsWith("RESULT"))).toEqual([]);
+    expect(Object.keys(EXPECTED_PLAN_FAMILIES).filter((family) => family.includes("RESULT"))).toEqual([]);
+    expect(EXPECTED_PLAN_FAMILIES["ENDGAME:ATTACK"]).toEqual({ counted: "ENDGAME:ATTACK" });
+  });
+});
+
+describe("the figure of a debate with an end game", () => {
+  const KIND: ExpectedRunKind = { planTier: "premium", panel: "plus", depth: 1, ...STANDARD, web: false, origin: "START", paths: 2 };
+  const plain = plannedCallsOfPathDebate(debate(2));
+  const asked = plannedCallsOfPathDebate({ ...debate(2), endGame: { attackers: 2, attackerModels: ["ai-two"] } });
+  const { paths: _paths, ...family } = KIND;
+  const measured = { [expectedFamilyKey(family)]: { 2: [11_000, 22_000, 33_000, 44_000, 55_000] } };
+  const typicalOf = async (plan: readonly PlannedCall[], calls: readonly CallCharge[], runs: Parameters<typeof samplesOf>[0]) =>
+    new RecentChargesExpectedEstimator({ samples: samplesOf(runs).source, calls: { readCallCharges: async () => calls }, maximumMicros: MAX })
+      .expectedCost({ kind: KIND, plan });
+  /** The site's calls, with one of the panel's AIs checking answers too. */
+  const answerOnly: readonly CallCharge[] = [...CALLS, ...threeCalls("POST_COMPOSE_R9:EVALUATOR", "ai-two", 5_500)];
+
+  it("an attack with no calls of its own is priced as the same AI's check of an answer, never as an average call", () => {
+    const table = callCostTableOf(answerOnly);
+    expect(table.perCall("ENDGAME:ATTACK", ["ai-two"])).toMatchObject({ medianMicros: 5_500, from: "KIND" });
+    // An AI with no check of its own: every AI's checks together.
+    expect(table.perCall("ENDGAME:ATTACK", ["ai-new"])?.medianMicros).toBe(table.perCall("POST_COMPOSE_R9:EVALUATOR", [])!.medianMicros);
+    // Once there are attacks, their own price.
+    expect(callCostTableOf([...answerOnly, ...threeCalls("ENDGAME:ATTACK", "ai-two", 9_900)]).perCall("ENDGAME:ATTACK", ["ai-two"]))
+      .toMatchObject({ medianMicros: 9_900, from: "MODEL" });
+  });
+
+  it("FIRST: the plan's own price, the end game's calls in it", async () => {
+    const checks = callCostTableOf(answerOnly).perCall("POST_COMPOSE_R9:EVALUATOR", [])!.medianMicros;
+    const [without, asks_] = [await typicalOf(plain, answerOnly, {}), await typicalOf(asked, answerOnly, {})];
+    expect([without.basis, asks_.basis]).toEqual(["FIRST", "FIRST"]);
+    expect(asks_.typicalMicros - without.typicalMicros).toBe(11_000 + checks + 2 * 5_500);
+  });
+
+  it("MEASURED: the kind's finished runs may hold no end game, so its calls are added to what they cost", async () => {
+    const checks = callCostTableOf(answerOnly).perCall("POST_COMPOSE_R9:EVALUATOR", [])!.medianMicros;
+    const [without, asks_] = [await typicalOf(plain, answerOnly, measured), await typicalOf(asked, answerOnly, measured)];
+    expect(without).toMatchObject({ basis: "MEASURED", typicalMicros: 33_000, measuredRuns: 5 });
+    expect(asks_).toMatchObject({ basis: "MEASURED", typicalMicros: 33_000 + 11_000 + checks + 11_000, measuredRuns: 5 });
+    expect(asks_.highMicros).toBeGreaterThan(without.highMicros);
+  });
+
+  it("with no recent call to price them by, the end game's calls still add their share of the debate's calls", async () => {
+    const count = (plan: readonly PlannedCall[]) => plan.reduce((sum, call) => sum + call.calls, 0);
+    for (const runs of [{}, measured]) {
+      const [without, asks_] = [await typicalOf(plain, [], runs), await typicalOf(asked, [], runs)];
+      expect(asks_.typicalMicros).toBe(Math.round(without.typicalMicros * (count(asked) / count(plain))));
+    }
+  });
+
+  // Free's one possible repair is in the figure's upper member, whatever that member rests on, and in no other.
+  describe("on Free, the possible repair", () => {
+    const freeDebate = { ...debate(2), shape: { ...shape(2), plan: "free" as const } };
+    const freePlain = plannedCallsOfPathDebate(freeDebate);
+    const freeAsked = plannedCallsOfPathDebate({ ...freeDebate, endGame: { attackers: 0, attackerModels: [] } });
+    const runsOf = (costs: readonly number[]) => ({ [expectedFamilyKey(family)]: { 2: costs } });
+    const cases = [
+      ["FIRST", {}],
+      ["MEASURED, the 90th percentile already above 125% of the median", runsOf([11_000, 22_000, 33_000, 44_000, 55_000])],
+      ["MEASURED, the least band above the 90th percentile", runsOf([33_000, 33_000, 33_000, 33_000, 33_000])]
+    ] as const;
+    for (const [name, runs] of cases) {
+      it(`${name}: one writer call at its high price on the upper figure, the typical and the low one as they were`, async () => {
+        const [without, asks_] = [await typicalOf(freePlain, answerOnly, runs), await typicalOf(freeAsked, answerOnly, runs)];
+        const writer = callCostTableOf(answerOnly).perCall("COMPOSER:SYNTHESIZER", [])!.highMicros;
+        expect(asks_).toEqual({ ...without, highMicros: without.highMicros + writer });
+      });
+
+      it(`${name}: with no recent call to price it by, the share it is of the debate's calls`, async () => {
+        const [without, asks_] = [await typicalOf(freePlain, [], runs), await typicalOf(freeAsked, [], runs)];
+        const count = freePlain.reduce((sum, call) => sum + call.calls, 0);
+        expect(asks_).toEqual({ ...without, highMicros: Math.round(without.highMicros * (1 + 1 / count)) });
+      });
+    }
+
+    it("never past the most one run may spend", async () => {
+      const figure = expectedFigureOf({ samples: [], plan: freeAsked, table: TABLE, maximumMicros: 60_000, fallbackTypicalMicros: 50_000 });
+      expect(figure.highMicros).toBe(60_000);
+    });
   });
 });
 

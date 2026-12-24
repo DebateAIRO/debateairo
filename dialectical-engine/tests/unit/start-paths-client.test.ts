@@ -6,7 +6,7 @@
  * response; a refusal (409 START_PATHS_STALE) rejects with its status.
  */
 import { describe, expect, it } from "vitest";
-import { ContractHttpError, StartMergeRequestSchema, createContractClient, parseStartStepFrames, type StartListsEvent } from "@debateai/contract";
+import { ContractHttpError, StartMergeRequestSchema, createContractClient, parseStartStepFrames, type StartListsEvent, type StartListsRequest } from "@debateai/contract";
 
 const REF = "eyJhIjoxfQ.c2lnbmF0dXJl";
 const MENU = {
@@ -36,7 +36,9 @@ function fakeFetch(status: number, chunks: readonly string[], seen: Seen[] = [])
 const frame = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 const client = (fetchImplementation: typeof fetch) =>
   createContractClient("https://api.example.test", fetchImplementation, { mode: "cookie", cookieHeader: "s=1", csrfToken: () => "t" });
-const LISTS_INPUT = { question_line: "Should Romania build new nuclear plants?", reading_level: "plain" } as const;
+// Intent first (Task 6): the lists are posted with the signed check, the box as it stands and what the person said.
+const LISTS_INPUT: StartListsRequest = { question_line: "Should Romania build new nuclear plants?", check: REF, reading_level: "plain",
+  box_line: "Should Romania build new nuclear plants?", said: { answers: [] } };
 const MERGE_INPUT = StartMergeRequestSchema.parse({ question_line: "Should Romania build new nuclear plants?", check_ref: REF,
   reading_level: "plain", lists: [{ ref: REF, list: { list_no: 1, angles: MENU.angles,
     viewpoints: MENU.viewpoints.map(({ repeat_ids: _drop, ...words }) => words) } }] });

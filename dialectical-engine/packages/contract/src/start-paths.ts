@@ -214,12 +214,32 @@ export function startListNosOfMenu(menu: StartMenu): readonly number[] {
  */
 const JoinOnlySchema = z.literal(true);
 
-/** POST of the lists stream: the three ask members the language step reads, plus the person's reading level. */
-export const StartListsRequestSchema = z.object({
+/**
+ * POST of the check at Next (POST /v1/asks/paths/check; intent first, plan 2026-12-21, Task 5): the three ask members the language
+ * step reads, plus the person's reading level.
+ */
+export const StartCheckRequestSchema = z.object({
   question_line: z.string().trim().min(1),
   site_language: SiteLanguageSchema.optional(),
   reading_level: AccountReadingLevelSchema,
+  question_language_choice: QuestionLanguageChoiceSchema.optional()
+}).strict();
+export type StartCheckRequest = z.infer<typeof StartCheckRequestSchema>;
+/**
+ * POST of the lists stream (intent first, plan 2026-12-21, Task 6: "Show me the paths"): the lists are written from the box material, after
+ * the check. `question_line`: the line read at Next, bare, as the check was signed for it (every signature stays on it); `check`: the signed
+ * check the check call sent, its token as the page received it (the lists run under its language and its try, and ask no check again);
+ * `box_line`: the question box as it stands (the question and the sentences of the answers the person ticked); `said.answers`: every answer,
+ * the ticked and the assumed ones, at most `clarifyAnswersGivenMax`.
+ */
+export const StartListsRequestSchema = z.object({
+  question_line: z.string().trim().min(1),
+  check: StartRefSchema,
+  site_language: SiteLanguageSchema.optional(),
+  reading_level: AccountReadingLevelSchema,
   question_language_choice: QuestionLanguageChoiceSchema.optional(),
+  box_line: z.string().trim().min(1),
+  said: z.object({ answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax) }).strict(),
   join_only: JoinOnlySchema.optional()
 }).strict();
 export type StartListsRequest = z.infer<typeof StartListsRequestSchema>;
@@ -227,17 +247,27 @@ export type StartListsRequest = z.infer<typeof StartListsRequestSchema>;
 const NoneReasonSchema = z.enum(START_STEP_NONE_REASONS);
 const event = <Name extends string, Data extends z.ZodTypeAny>(name: Name, data: Data) =>
   z.object({ event: z.literal(name), data }).strict();
+// The events the check and the lists stream share, one schema each, so the check's signed `check` is the lists stream's own.
+const CheckEvent = event("check", z.object({ check_ref: StartRefSchema, language: NamedLanguageSchema, seats: z.number().int().min(1).max(L.listsMax) })
+  .strict());
+const LanguageOfferEvent = event("language_offer", z.object({ offer: QuestionLanguageOfferSchema }).strict());
+const RefusedEvent = event("refused", z.object({ status: z.literal(422), body: z.record(z.string(), z.unknown()) }).strict());
+const NoneEvent = event("none", z.object({ reason: NoneReasonSchema }).strict());
+const EndEvent = event("end", z.object({ reason: z.enum(START_LISTS_END_REASONS) }).strict());
+/** The check's events (Task 5): the signed check, the language offer, the refusal, or none, and exactly one end, last. */
+export const StartCheckEventSchema = z.discriminatedUnion("event", [CheckEvent, LanguageOfferEvent, RefusedEvent, NoneEvent, EndEvent]);
+export type StartCheckEvent = z.infer<typeof StartCheckEventSchema>;
 /** The lists stream's events, each as its SSE name and its data. */
 export const StartListsEventSchema = z.discriminatedUnion("event", [
-  event("check", z.object({ check_ref: StartRefSchema, language: NamedLanguageSchema, seats: z.number().int().min(1).max(L.listsMax) }).strict()),
-  event("language_offer", z.object({ offer: QuestionLanguageOfferSchema }).strict()),
-  event("refused", z.object({ status: z.literal(422), body: z.record(z.string(), z.unknown()) }).strict()),
+  CheckEvent,
+  LanguageOfferEvent,
+  RefusedEvent,
   event("progress", z.object({ answered: z.number().int().min(0).max(L.listsMax), of: z.number().int().min(1).max(L.listsMax) }).strict()),
   event("list", z.object({ list: SignedStartListSchema }).strict()),
   event("cut", z.object({ lists_in: z.number().int().min(0).max(L.listsMax) }).strict()),
   event("late_list", z.object({ list: SignedStartListSchema }).strict()),
-  event("none", z.object({ reason: NoneReasonSchema }).strict()),
-  event("end", z.object({ reason: z.enum(START_LISTS_END_REASONS) }).strict())
+  NoneEvent,
+  EndEvent
 ]);
 export type StartListsEvent = z.infer<typeof StartListsEventSchema>;
 
@@ -249,7 +279,8 @@ export const StartMergeRequestSchema = z.object({
   lists: z.array(SignedStartListSchema).min(1).max(L.listsMax),
   clarify: z.object({
     // Task 76d (owner answer Q4): the same room as PurposeLinesSchema.answers, the care question's answer included (a widening only).
-    answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyQuestionsMax + 2).optional(),
+    // Intent first (plan 2026-12-21, Task 1): and the outcome question's answer (clarifyAnswersGivenMax, a widening only).
+    answers: z.array(PurposeAnswerSchema).max(WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax).optional(),
     matters: z.string().trim().min(1).max(WEB_CONTRACT_LIMITS.purposeLineMaxChars).optional()
   }).strict().optional(),
   prior_menu: SignedStartMenuSchema.optional(),
