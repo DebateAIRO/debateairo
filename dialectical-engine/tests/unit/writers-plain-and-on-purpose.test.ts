@@ -355,7 +355,7 @@ describe("the clarifying questions speak in the same familiar form as the answer
     expect(ASK_CLARIFY_V4_PROMPT_CONTRACT.instruction).toBe(`${ASK_CLARIFY_V3_PROMPT_CONTRACT.instruction} ${ASK_CLARIFY_V4_ADDRESS_SENTENCE}`);
     expect(ASK_CLARIFY_V4_PROMPT_CONTRACT.answerForm).toBe(ASK_CLARIFY_V3_PROMPT_CONTRACT.answerForm);
     expect(ASK_CLARIFY_V4_ADDRESS_SENTENCE).toContain("familiar form");
-    expect(ASK_CLARIFY_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(["ask.clarify.v1", "ask.clarify.v3", "ask.clarify.v4"]);
+    expect(ASK_CLARIFY_SEALED_CONTRACTS.map((contract) => contract.contractId)).toEqual(["ask.clarify.v1", "ask.clarify.v3", "ask.clarify.v4", "ask.clarify.v5"]);
     expect(engineSealedContracts().map((contract) => contract.contractId)).toContain("ask.clarify.v4");
     const packet = framedAskClarify("Should I move?", { contract: ASK_CLARIFY_V4_PROMPT_CONTRACT,
       earlier: { questions: [{ text: "Where?", answers: ["Cluj"] }], answers: [{ question: "Where?", answer: "Cluj" }] } });

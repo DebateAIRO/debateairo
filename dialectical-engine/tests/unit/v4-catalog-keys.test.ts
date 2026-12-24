@@ -694,7 +694,13 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   // V4 start step, Task 76 (r2-6, choose-f15, ask-f7; 4 Nov night ask-f13, the owner's words of record :239): step 2's calm
   // no-questions line, Free's one joined line, the screens' way back and "Use my words instead", shown at the click-test.
   "v4.read.noQuestions",
-  "v4.read.freeJoined",
+  // Intent first (plan 2026-12-21, Task 4): Free answers every question, so its one line names only the paths (it replaces
+  // v4.read.freeJoined).
+  "v4.read.freePaths",
+  // Intent first (plan 2026-12-21, Task 7; spec §5 and list P): the button at the bottom of step 2's questions that asks for the paths.
+  "v4.read.showPaths",
+  // Intent first (plan 2026-12-21, Task 8; spec §6 part 2 and list P): the line that writes the paths again after an answer changed.
+  "v4.read.pathsAgain",
   "v4.ask.editMyQuestion",
   "v4.ask.useMyWords",
   // V4 start step, Task 76b (answers Q11 and Q13; 4 Nov night read-f3: the record's example words and the coordinator's):
@@ -705,17 +711,17 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.ask.checkingPlan",
   "v4.ask.planUnknown",
   // V4 start step, Task 76c (read-f2, choose-f2, choose-f21; the spec's words for answers Q2 and Q3): step 1's line after Back,
-  // the logo's question, and a started question's line with its map, shown at the click-test.
-  "v4.ask.pathsKept",
+  // the logo's question, and a started question's line with its map, shown at the click-test. Intent first (plan 2026-12-21,
+  // Task 7): step 1's line after Back now names the button that asks for the paths (it replaces v4.ask.pathsKept).
+  "v4.ask.pathsKeptShow",
   "v4.ask.leavePaths",
   "v4.ask.started",
   "v4.ask.openItsMap",
-  // V4 start step, Task 76h (ask-d3: the owner's words of 4 Nov night; read-f8: the record's example, approved at the
-  // click-test): the clarifying call's slow-wait lines, its "Try again", and Free's cap line.
+  // V4 start step, Task 76h (ask-d3: the owner's words of 4 Nov night): the clarifying call's slow-wait lines and its "Try
+  // again". (Free's cap line, v4.read.capReached, retired with the cap: intent first, Task 4.)
   "v4.read.clarifyStill",
   "v4.read.clarifyLonger",
   "v4.read.clarifyTryAgain",
-  "v4.read.capReached",
   // V4 start step, Task 76g (read-f1, the owner's words of record :303): a new reading's line for an answer it set aside, and
   // its button, shown at the click-test.
   "v4.read.setAside",
@@ -793,7 +799,156 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.share.live.overAboutDig",
   "v4.share.live.overBetweenDig",
   "v4.share.reportAddedTiny"
+  // Intent first's four result lines (RESULT_LINES below) left this list: approved word for word (owner 22 Dec 2026, design 2026-12-22,
+  // wording P').
 ]);
+
+/**
+ * Intent first, part 3b (spec 2026-12-21 §7 list P, plan decision 5): the four of that list the end game still says, word for word. The
+ * other four (its heading, its two lists' titles and "What testing changed") went with the block that drew them. "Builds on:" is one key
+ * with its list of pages as a placeholder, split around the list as the answer card splits a path's name.
+ */
+const RESULT_LINES: Readonly<Record<string, string>> = Object.freeze({
+  "v4.result.buildsOn": "Builds on: {pages}",
+  "v4.result.ownKnowledge": "Written from the AIs' own knowledge. No sources were checked.",
+  "v4.result.amountsNote": "Some amounts come from the AI that wrote the answer and were not argued in the debate.",
+  "v4.result.notAdvice": "This is not professional advice. Check it with a qualified person before you act."
+});
+
+/**
+ * The end game (design 2026-12-22, wording P', approved 22 Dec 2026): the words around the answer that is the thing asked for, on the
+ * debate page. Approved, so not among the drafts above.
+ */
+const END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze({
+  "v4.endGame.askedFor": "You asked for: {what}",
+  "v4.endGame.showAll": "Show all",
+  "v4.endGame.stillOpen": "still open",
+  "v4.endGame.stillOpenOr": "still open: or {other}",
+  "v4.endGame.notArgued": "not argued in this debate",
+  "v4.endGame.couldChange": "What could still change it",
+  "v4.endGame.notChecked": "Not checked in this debate",
+  "v4.endGame.why": "Why this version",
+  "v4.endGame.setAside": "Set aside, and why",
+  "v4.endGame.notReadInFull": "not read in full",
+  "v4.endGame.checkingChanged": "What checking changed",
+  "v4.endGame.updatedAfterDig": "Updated after your dig",
+  "v4.endGame.settledLeftOut": "Settled in the debate, not in the answer",
+  "v4.endGame.foundLeftOut": "Found in the debate, not used in the answer",
+  "v4.endGame.corrected": "Corrected by our team",
+  "v4.paths.decides": "Decides:",
+  "v4.paths.partSettled": "What this part settled",
+  "v4.paths.writingEndGame": "Writing what you asked for",
+  "v4.paths.checkingEndGame": "Other AIs are checking it"
+});
+
+/** Every `{placeholder}` of a line, each as often as it is written, in a fixed order. */
+const placeholdersOf = (line: string): string[] => [...line.matchAll(/\{[^{}]*\}/gu)].map((match) => match[0]).sort();
+
+/**
+ * The PDF reads the question's language, so it has its own copy of the lines it prints (`public.report.endGame.*`), in English the same words
+ * as their `v4.endGame.*` twins. A page never folds and no dig of its reader's wrote it, so it has neither "Show all" nor "Updated after your dig".
+ */
+const PDF_END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze(Object.fromEntries(
+  Object.entries(END_GAME_LINES)
+    .filter(([key]) => key.startsWith("v4.endGame.") && key !== "v4.endGame.showAll" && key !== "v4.endGame.updatedAfterDig")
+    .map(([key, words]) => [key.replace(/^v4\./u, "public.report."), words])));
+
+/** Every key the end game added or changed, in the page's file and in the PDF's: a translation in each of the 34 other languages. */
+const END_GAME_KEYS: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
+  public: [...Object.keys(PDF_END_GAME_LINES), "public.report.result.amountsNote"],
+  v4: [...Object.keys(END_GAME_LINES), "v4.result.amountsNote"]
+});
+
+/**
+ * The lines of the intent-first and end-game translation waves: the end game's in the PDF (public.json) and on the page (v4.json), and the
+ * ask screen's two buttons and two lines.
+ */
+const INTENT_FIRST_TRANSLATED: Readonly<Record<"public" | "v4", readonly string[]>> = Object.freeze({
+  public: [...new Set([...Object.keys(RESULT_LINES).map((key) => key.replace(/^v4\.result\./u, "public.report.result.")), ...END_GAME_KEYS.public])],
+  v4: [...new Set([...Object.keys(RESULT_LINES), ...END_GAME_KEYS.v4,
+    "v4.read.showPaths", "v4.read.pathsAgain", "v4.read.freePaths", "v4.ask.pathsKeptShow"])]
+});
+
+describe("the end game's words", () => {
+  const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+  const readLocale = (locale: string, file: "public" | "v4") =>
+    JSON.parse(readFileSync(join(ui, "messages", locale, `${file}.json`), "utf8")) as Record<string, string>;
+  /** The keys a language lacks, leaves empty or still says in English. */
+  const untranslated = (locale: string, file: "public" | "v4", keys: readonly string[]): string[] => {
+    const english = readLocale("en", file);
+    const words = readLocale(locale, file);
+    return keys.filter((key) => (words[key]?.trim() ?? "") === "" || words[key] === english[key]);
+  };
+
+  it("the PDF's copy is the page's words in English, and every catalogue holds exactly its keys", () => {
+    expect(Object.keys(PDF_END_GAME_LINES)).toHaveLength(13);
+    const english = readLocale("en", "public");
+    expect(Object.fromEntries(Object.keys(english).filter((key) => key.startsWith("public.report.endGame.")).map((key) => [key, english[key]])))
+      .toEqual(PDF_END_GAME_LINES);
+    for (const locale of locales) {
+      expect(Object.keys(readLocale(locale, "public")).filter((key) => key.startsWith("public.report.endGame.")), locale)
+        .toEqual(Object.keys(english).filter((key) => key.startsWith("public.report.endGame.")));
+    }
+    // The four lines both keep are the same words in English too.
+    for (const [key, words] of Object.entries(RESULT_LINES)) expect(english[key.replace(/^v4\./u, "public.report.")], key).toBe(words);
+  });
+
+  it("are the approved words, whole, in English, no draft, and every catalogue holds exactly their keys", () => {
+    const own = (words: Record<string, string>) => Object.keys(words).filter((key) => key.startsWith("v4.endGame.") || key in END_GAME_LINES);
+    expect(Object.fromEntries(own(catalog).map((key) => [key, catalog[key]]))).toEqual(END_GAME_LINES);
+    expect(locales.length).toBe(35);
+    for (const locale of locales) expect(own(readLocale(locale, "v4")), locale).toEqual(own(catalog));
+    expect(Object.keys(END_GAME_LINES).filter((key) => DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+  });
+
+  it.each(locales.filter((locale) => locale !== "en"))("are translated, page and PDF, with the English placeholders: %s", (locale) => {
+    expect({ public: untranslated(locale, "public", END_GAME_KEYS.public), v4: untranslated(locale, "v4", END_GAME_KEYS.v4) })
+      .toEqual({ public: [], v4: [] });
+    for (const file of ["public", "v4"] as const) {
+      const english = readLocale("en", file);
+      const words = readLocale(locale, file);
+      for (const key of END_GAME_KEYS[file]) expect(placeholdersOf(words[key] ?? ""), `${file}:${key}`).toEqual(placeholdersOf(english[key] ?? ""));
+    }
+  });
+
+  it("each has a note for the translators", () => {
+    const notes = JSON.parse(readFileSync(join(ui, "messages", "en", "_notes.json"), "utf8")) as Record<string, string>;
+    expect([...Object.keys(END_GAME_LINES), ...Object.keys(PDF_END_GAME_LINES)].filter((key) => (notes[key]?.trim() ?? "") === "")).toEqual([]);
+  });
+});
+
+describe("intent first, part 3b: the lines of its result the end game still says", () => {
+  const locales = readdirSync(join(ui, "messages")).filter((entry) => statSync(join(ui, "messages", entry)).isDirectory());
+  const readLocale = (locale: string, file: "public" | "v4") =>
+    JSON.parse(readFileSync(join(ui, "messages", locale, `${file}.json`), "utf8")) as Record<string, string>;
+
+  it("are list P's words in English and a translation in each of the 34 other catalogs, approved, so no draft", () => {
+    expect(locales.length).toBe(35);
+    expect(Object.fromEntries(Object.keys(RESULT_LINES).map((key) => [key, catalog[key]]))).toEqual(RESULT_LINES);
+    for (const locale of locales.filter((entry) => entry !== "en")) {
+      const words = readLocale(locale, "v4");
+      for (const [key, english] of Object.entries(RESULT_LINES)) {
+        expect(words[key]?.trim(), `${locale}:${key}`).toBeTruthy();
+        expect(words[key], `${locale}:${key} is the English line`).not.toBe(english);
+        expect(placeholdersOf(words[key] ?? ""), `${locale}:${key}`).toEqual(placeholdersOf(english));
+      }
+    }
+    expect(Object.keys(RESULT_LINES).filter((key) => DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+  });
+
+  it("keep exactly the English placeholders, each as often, in every language's PDF and page lines of the translation wave", () => {
+    for (const file of ["public", "v4"] as const) {
+      const english = readLocale("en", file);
+      for (const locale of locales) {
+        const words = readLocale(locale, file);
+        for (const key of INTENT_FIRST_TRANSLATED[file]) {
+          expect(typeof english[key], `en/${file}:${key}`).toBe("string");
+          expect(placeholdersOf(words[key] ?? ""), `${locale}/${file}:${key}`).toEqual(placeholdersOf(english[key] ?? ""));
+        }
+      }
+    }
+  });
+});
 
 /**
  * The sentences of one honest figure for what a debate takes, pinned word for word: before Start a first estimate says its range (a dig's in today's dig words, with the report's line on the person's own map); while a debate runs, the live
@@ -1543,9 +1698,9 @@ describe("the owner's 3 Nov screen review", () => {
 describe("V4 start step, Task 61: the map's paths", () => {
   const paths = Object.keys(catalog).filter((key) => key.startsWith("v4.paths."));
 
-  it("every v4.paths.* key is drafted until the click-test", () => {
+  it("every v4.paths.* key is drafted until the click-test, but for the end game's approved four", () => {
     expect(paths.length).toBeGreaterThan(0);
-    expect(paths.filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key))).toEqual([]);
+    expect(paths.filter((key) => !DRAFTED_UNTIL_CLICK_TEST.includes(key) && !(key in END_GAME_LINES))).toEqual([]);
     for (const key of ["v4.paths.lookedInto", "v4.paths.carryOn", "v4.paths.digDeeper"]) expect(key in catalog, key).toBe(false);
   });
 
@@ -1590,7 +1745,7 @@ const START_STEP_FAMILIES: readonly string[] = [
   "v4.start.", "v4.ask.", "v4.paths.", "v4.saved.", "v4.read.", "v4.report.", "v4.investigation.updatedByDig",
   "v4.digPaths.", "v4.failed.continue", "v4.failed.changeQuestion", "v4.money.startsWait.PERSON_MONTH_NO_REPORT",
   "v4.answerCard.updated.PATH_ADDED", "v4.mainAnswer.trigger.PATH_ADDED", "v4.ready.shortAnswer", "v4.public.pathOwnWords",
-  "v4.web.ownKnowledge", "v4.pointDig."
+  "v4.web.ownKnowledge", "v4.pointDig.", "v4.result.", "v4.endGame."
 ];
 const START_STEP_ENGINE_WORDS = /\b(?:score|strength|threshold|Haiku|GLM|DeepSeek|checker|raised by|votes?)\b/iu;
 const START_STEP_NOT_PLAIN = /allowance|left after|let the ais choose|starting as soon as|usually/iu;

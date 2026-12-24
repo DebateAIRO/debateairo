@@ -59,14 +59,17 @@ import { typedPublicNotes } from "@/lib/v4/publicNotes";
 import type { V4ResearchedPress } from "@/components/v4/V4Sources";
 import { V4ChangedSince } from "@/components/v4/V4PathRewrite";
 import { digLinkOnMap, openNowSelection } from "@/lib/v4/openNow";
-import { answerPathName, V4AnswerCard } from "@/components/v4/V4AnswerCard";
+import { answerPathName, V4AnswerCard, V4AnswerHistory } from "@/components/v4/V4AnswerCard";
+import { V4EndGameCard, V4EndGameDetails } from "@/components/v4/V4EndGame";
+import { V4TrustBar } from "@/components/v4/V4TrustBar";
 import { V4RunTotals } from "@/components/v4/V4Totals";
 import { V4PathList, V4SkipToAnswer, V4WhereBar } from "@/components/v4/V4MapPlace";
 import { V4Rail, type V4DigCounts } from "@/components/v4/V4Rail";
 import { useMapView } from "@/components/v4/useMapView";
 import { useStoppedContinue } from "@/components/v4/useStoppedContinue";
 import { V4Steps } from "@/components/v4/V4Steps";
-import { I, Note, Says, State } from "@/components/ui/kit";
+import { I, Note, Says, ShadeKey, State } from "@/components/ui/kit";
+import { Fold } from "@/components/ui/live";
 import { useV4Ready } from "@/components/v4/useV4Ready";
 import { useMapReport } from "@/components/v4/useMapReport";
 import { digAboutLine } from "@/components/v4/digAbout";
@@ -94,7 +97,7 @@ import { waitingDigQuestionOf } from "@/lib/v4/reportWriting";
 import { useUnseenSaving, useVisitMemory } from "@/lib/v4/useVisitMemory";
 import { selectedDigOf, usePausedBarJob } from "@/lib/v4/usePausedBarJob";
 import {
-  addToResearched, loadAnswer, loadDigProgress, loadDigTrail, loadDigView, loadStory, loadV4, storyReadFailed, type DigTrail, type V4Load
+  addToResearched, argumentLanguage, loadAnswer, loadDigProgress, loadDigTrail, loadDigView, loadStory, loadV4, storyReadFailed, type DigTrail, type V4Load
 } from "@/lib/v4/load";
 import { ranOnFree, researchedWaiting } from "@/lib/v4/web";
 import { V4MakePublic, type MadePublicBecause } from "@/components/v4/V4MakePublic";
@@ -104,7 +107,11 @@ import { contributionDeletable, digApartOf, publicDigHref, readDigListFacts, rea
   from "@/lib/v4/digApart";
 import { V4DigApart } from "@/components/v4/V4DigApart";
 import { CheckRemovalNotice } from "@/components/CheckRemovalNotice";
-import { buildV4Map, buildV4PendingMap, buildV4RunMap, rewriteByDig, rewriteWaiting, uniqueOpenQuestions } from "@/lib/v4/mapModel";
+import {
+  buildV4Map, buildV4PendingMap, buildV4RunMap, composedText, rewriteByDig, rewriteWaiting, uniqueOpenQuestions, v4FailedWritingPaths
+} from "@/lib/v4/mapModel";
+import { updatedByOwnersDig, v4EndGameOf } from "@/lib/v4/endGameModel";
+import { wordsOfMap } from "@/lib/v4/trust";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLines, typicalShareLine, type MoneyLine, type RunShareRead } from "@/lib/v4/money";
 import { digBriefWideOf, digHoldsPicks, digNamesItsBriefPlace, type DigBriefWide } from "@/lib/v4/digBriefWide";
@@ -116,7 +123,7 @@ import { useQuotaMoments } from "@/lib/v4/useQuotaMoments";
 import { pausedDigCount, pauseOfDig, pauseOfRun } from "@/lib/v4/monthPause";
 import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
 import { stateWordText, waitStateOfRun } from "@/lib/v4/stateWords";
-import { dockMeterOf, dockWordsOf } from "@/lib/v4/runDock";
+import { answerStepWords, dockMeterOf, dockWordsOf } from "@/lib/v4/runDock";
 import { V4RunMeter } from "@/components/v4/V4RunMeter";
 import {
   addPick,
@@ -665,16 +672,21 @@ function V4Debate({
   // The owner's map of a public debate: what its page shows that the answer does not (read below, once the debate is known to be public).
   const [publicRead, setPublicRead] = useState<Readonly<{ runId: string; changes: OwnerPublicChanges }> | null>(null);
   const publicChanges = served !== null && publicRead !== null && publicRead.runId === served.runId ? publicRead.changes : null;
+  // The language the debate was argued in goes on the AI text of the thing it was asked for (the run read's, else the story's).
+  const debateLanguage = served?.language ?? served?.story?.language ?? null;
   // The server said this debate is hidden or no longer public (`round`: the times it was made public here by then): nothing of its page is
   // shown until a newer read finds it, or it is made public again.
   const [publicGone, setPublicGone] = useState<Readonly<{ runId: string; round: number }> | null>(null);
   const wordsKept = useWordsKept();
   // TIME-6/FIT-5: once the page stops waiting, the map says the summary is unavailable, not "still being written".
   const map = useMemo<V4Map | null>(
-    () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges,
+    () => (served === null ? null : buildV4Map({ runId: served.runId, answer: served.answer, story, storyGaveUp, publicChanges, language: debateLanguage,
       ...(oneCompany ? { oneCompany: true } : {}) })),
-    [served, story, storyGaveUp, publicChanges, oneCompany]
+    [served, story, storyGaveUp, publicChanges, debateLanguage, oneCompany]
   );
+  // The end game (design 2026-12-22): the thing the person asked for, when the answer is that thing; it then stands in the answer card's
+  // place. Null on every other debate, and on a version that carries no structure (its text is the answer card's).
+  const endGame = useMemo(() => v4EndGameOf(served?.answer.end_game, debateLanguage ?? undefined, catalog), [served, debateLanguage, catalog]);
   const servedRunId = served?.runId ?? null;
   const servedQuestionLine = served?.answer.question_line ?? null;
   // ── V4 start step, Task 62 (wait-d1, map-d2): a path debate's run read draws the map at once, before the answer ─────────
@@ -1912,6 +1924,8 @@ function V4Debate({
     reportHref,
     // Task 62 (wait-f10): a short answer that came after the page had stopped waiting for it.
     shortAnswerLate,
+    // An answer that is the thing asked for was whole from its first moment: its story coming late is no answer becoming ready.
+    answerIsTheThing: endGame !== null,
     catalog,
     locale
   });
@@ -2323,6 +2337,8 @@ function V4Debate({
               {...(parentRetry === undefined ? {} : { digRetry: parentRetry })}
               // Task 57g: "Continue where it stopped" only when the read says `continuable` ("Ask this again" then says "Change the question").
               {...(stoppedContinue.offered ? { onContinue: stoppedContinue.press, continueNote: stoppedContinue.note } : {})}
+              // Only the writing of its answer failed: what its paths found stays readable under the way on.
+              paths={v4FailedWritingPaths(load.run, argumentLanguage(load.run))}
               // 0261: a question the team ended may be deleted by its person here, with the usual dialog; a dig belongs to its debate.
               {...(load.run.ended === true && !isDigPage && recordParent === null ? { deleteDebate: (
                 <V4DeletePrivate runId={runId} catalog={catalog} publicCatalog={publicCatalog} digWorking={false} withDigs={false}
@@ -2435,7 +2451,7 @@ function V4Debate({
   const waitWords = !runPhase || runRead === null ? null : dockWordsOf(runRead, catalog, locale, runPolling.checkedAt ?? Date.now());
   const waitBar: V4BarJob | null = !runPhase || runRead === null || waitWords === null ? null : {
     kind: "status",
-    text: allFilled && running ? t(catalog, "v4.paths.writingAnswer") : waitWords.working ? waitWords.line : stateWordText(waitStateOfRun(runRead), catalog, locale),
+    text: allFilled && running ? answerStepWords(runRead, catalog) ?? t(catalog, "v4.paths.writingAnswer") : waitWords.working ? waitWords.line : stateWordText(waitStateOfRun(runRead), catalog, locale),
     working: running,
     meter: <V4RunMeter segments={dockMeterOf(runRead)} label={waitWords.meterLabel} catalog={catalog} />
   };
@@ -2518,7 +2534,46 @@ function V4Debate({
     ? runShareLines(runShare.read, view.dig !== null && view.dig !== undefined, locale) : [];
   const rootShown = shownSelection === "root";
   const answerFolded = layout === "phone" && !rootShown;
-  const answerCard = (
+  const shareLine = shareLines.length === 0 ? null
+    : <p className="sm mut" data-run-share="">{shareLines.map((line) => t(catalog, line.key, line.values)).join(" ")}</p>;
+  const answerCard = endGame !== null ? (
+    <>
+      <V4EndGameCard
+        game={endGame}
+        catalog={catalog}
+        locale={locale}
+        folded={answerFolded}
+        updatedAfterDig={updatedByOwnersDig(served?.answer.main_answer?.current)}
+        howSure={(
+          <>
+            <div className="m4AnswerSure">
+              <V4TrustBar counts={view.counts} unchecked={view.unchecked} catalog={catalog} size="large" showCounts answerWord={view.mainTrust ?? null}
+                {...(view.oneCompany === true ? { oneCompany: true } : {})} {...(view.answerOneCompany === true ? { answerOneCompany: true } : {})} />
+            </div>
+            <ShadeKey
+              sure={t(catalog, "v4.trust.SURE")}
+              cased={t(catalog, "v4.trust.SURE_FOR_CASE")}
+              argued={t(catalog, "v4.trust.STILL_ARGUED")}
+              fell={t(catalog, "v4.trust.DIDNT_HOLD")}
+              {...(view.oneCompany === true ? { only: wordsOfMap(view) } : {})}
+            />
+            {oneCompany || view.answerOneCompany === true
+              ? <p className="sm t2 m4AnswerNote" data-one-company-trust="">{t(catalog, "v4.oneCompany.trust")}</p> : null}
+          </>
+        )}
+      />
+      {/* A phone away from the question's own screen keeps the card's title alone. */}
+      {answerFolded ? null : (
+        <>
+          <V4EndGameDetails game={endGame} catalog={catalog} />
+          <V4AnswerHistory map={view} mainAnswer={served?.answer.main_answer} answeredAt={served?.answer.as_of ?? null}
+            firstText={served === null ? null : composedText(served.answer)} lang={endGame.lang} catalog={catalog} locale={locale}>
+            {shareLine}
+          </V4AnswerHistory>
+        </>
+      )}
+    </>
+  ) : (
     <V4AnswerCard
       map={view}
       // A dig that keeps a page of its own names its short answer as what it found, never as a debate's answer.
@@ -2546,6 +2601,8 @@ function V4Debate({
       // report waits for digs or is written: digging rests then).
       canDigNow={canDig && startsWait === null && !report.digsRest}
       oneCompany={oneCompany}
+      // A question that asked for a thing on a subject that could harm, answered in plain text: the warning line above its paragraphs.
+      adviceLine={served?.answer.advice_line === true}
       folded={answerFolded}
       onUnfold={() => select("root", false)}
       catalog={catalog}
@@ -2553,9 +2610,26 @@ function V4Debate({
     >
       {/* Task 61 / 62: on a path debate, how sure the main answer is, worked out from its paths' words. */}
       <V4MainAnswer mainAnswer={null} mainTrust={view.mainTrust ?? null} catalog={catalog} locale={locale} />
-      {shareLines.length === 0 ? null
-        : <p className="sm mut" data-run-share="">{shareLines.map((line) => t(catalog, line.key, line.values)).join(" ")}</p>}
+      {shareLine}
     </V4AnswerCard>
+  );
+  // Where the thing asked for is the answer, the debate's story is read after the paths, once it is written.
+  const storyAfter = endGame === null || answerFolded || map === null || (map.headline === null && map.summary === null && map.sections.length === 0) ? null : (
+    <section className="mp-inl m4AnswerMore m4EndGameStory" data-end-game-story="">
+      <Fold head={t(catalog, "v4.report.fullStoryHeading")}>
+        <div className="mp-inB m4AnswerMoreBody" data-ai-generated="true" dir="auto" {...(endGame.lang === undefined ? {} : { lang: endGame.lang })}>
+          {map.headline === null ? null : <p className="b m4AnswerText">{map.headline}</p>}
+          {map.summary === null ? null : <p className="t2 m4AnswerText">{map.summary}</p>}
+          {map.sections.map((section, index) => (
+            <section key={index} className="stack g8">
+              {section.title.trim().length > 0 ? <h3 className="h-sec m4AnswerSectionTitle">{section.title}</h3> : null}
+              {section.paragraphs.map((paragraph, at) => <p key={at} className="t2 m4AnswerText">{paragraph}</p>)}
+            </section>
+          ))}
+        </div>
+        {map.reservation ? <p className="sm mut m4AnswerNote">{t(catalog, map.notChecked === true ? "v4.story.notChecked" : "v4.story.reservation")}</p> : null}
+      </Fold>
+    </section>
   );
   // The tray of picks (components/v4/V4DigTray.tsx). dig-f4 / map-f14 (3 Nov): on a computer the tray shows from the second
   // pick (the first while new digs wait, public-d4 A), docked at the foot of the panel column, with no dig button of its
@@ -2810,7 +2884,8 @@ function V4Debate({
               <p className="q big m4DebStatusQuestion">{firstCardQuestion(view)}</p>
             </section>
           ) : null}
-          {/* Task 62: the answer card waits for the answer (during the run the map's first card is the question). */}
+          {/* Task 62: the answer card waits for the answer (during the run the map's first card is the question). Where the answer is the
+              thing the person asked for, that thing stands here in its place. */}
           {runPhase ? null : answerCard}
           {/* report-d2: the report waiting for digs, being written or not written, in the shared waiting card. */}
           {runPhase || storyWait || apartShown ? null : report.waitCard}
@@ -2952,6 +3027,7 @@ function V4Debate({
             ) : null}
           </div>
           )}
+          {runPhase || storyWait ? null : storyAfter}
         </div>
       </div>
 

@@ -7,7 +7,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  ContractHttpError, warmCrisisCheck, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
+  ContractHttpError, warmCrisisCheck, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest, type StartFitResponse,
   type StartListsEvent, type StartListsRequest, type StartMenu, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
@@ -20,6 +20,7 @@ import {
  * header are the real ones; the saved-question calls are the real contract client's over a fetch stand-in; the AI calls, the
  * session, the consent and the header's account parts are stood in. Every figure and text is made up.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -31,6 +32,7 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   clarified: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -118,6 +120,10 @@ vi.mock("@/lib/api", async () => {
         server.clarified.push(input.question_line);
         return server.clarifyAnswer(input.question_line);
       },
+      startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+        abortable(signal, reject);
+        server.checks.push({ input, onEvent });
+      }),
       startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
         abortable(signal, reject);
         server.lists.push({ input, onEvent });
@@ -176,7 +182,9 @@ const room = (over: Record<string, unknown> = {}) => ({
   room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS", start_step: START_STEP, settings_version: 31, ...over
 });
 
-const CHECK: StartListsEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const CHECK: StartCheckEvent = { event: "check", data: { check_ref: "chk.sig", language: { code: "en", name: "English" }, seats: 4 } };
+const DONE: StartCheckEvent = { event: "end", data: { reason: "DONE" } };
+const SHOW = CATALOG["v4.read.showPaths"]!;
 const list = (n: number): StartListsEvent => ({ event: "list", data: { list: signedList(n) } });
 const cut = (listsIn: number): StartListsEvent => ({ event: "cut", data: { lists_in: listsIn } });
 
@@ -204,6 +212,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.clarified = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -346,6 +355,16 @@ async function emit(...events: StartListsEvent[]): Promise<void> {
   await settle();
 }
 
+async function emitCheck(...events: StartCheckEvent[]): Promise<void> {
+  await act(async () => { for (const event of events) server.checks.at(-1)!.onEvent(event); });
+  await settle();
+}
+
+/** Intent first (Task 7): step 2's "Show me the paths", which asks the lists. */
+async function showPaths(): Promise<void> {
+  await click(buttonNamed(SHOW, host!)!);
+}
+
 async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
   await act(async () => { server.merges.at(-1)!.answer({ source: "AI", menu: signedMenu(menu) }); });
   await settle();
@@ -355,22 +374,25 @@ async function answerMerge(menu: StartMenu = NUCLEAR_MENU): Promise<void> {
 const TRY = { id: expect.stringMatching(/^[0-9a-f-]{36}$/u) as string, at: expect.any(Number) as number };
 
 /**
- * Next, the check (the first save), then the lists as they land and the list put together (each saved at once). The lists' own save is
- * taken off the record here, so each test below counts the saves after the list.
+ * Next, the check (the first save), "Show me the paths" (Task 7), then the lists as they land and the list put together (each saved at
+ * once, the press too). The press's and the lists' own saves are taken off the record here, so each test below counts the saves after the list.
  */
 async function toSaved(): Promise<void> {
   await mount();
   await click(nextButton());
   expect(onStepTwo()).toBe(true);
-  await emit(CHECK);
+  await emitCheck(CHECK, DONE);
+  await showPaths();
   await emit(list(1), list(2), cut(2));
   await answerMerge();
   expect(writes("POST")).toHaveLength(1);
-  const [lists, ready, ...more] = writes("PUT");
+  const [asked, lists, ready, ...more] = writes("PUT");
   expect(more).toEqual([]);
+  expect(asked!.body!.doc!.page).toMatchObject({ lists_asked: true, lists_for: { line: Q } });
+  expect(asked!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", menu: null, late_lists: [] });
   expect(lists!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", late_lists: [signedList(1), signedList(2)] });
   expect(ready!.body!.doc!.reading.end).toBe("READY");
-  net.calls.splice(net.calls.indexOf(lists!), 1);
+  for (const one of [asked!, lists!]) net.calls.splice(net.calls.indexOf(one), 1);
 }
 
 describe("the first save (owner card 'When saved': automatically after Next; spec §3.3)", () => {
@@ -381,7 +403,7 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     expect(onStepTwo()).toBe(true);
     // Next reads the list of kept questions once more (the same words are not read twice), and writes nothing.
     expect(net.calls.slice(before)).toEqual([expect.objectContaining({ method: "GET", path: SAVED })]);
-    await emit(CHECK);
+    await emitCheck(CHECK, DONE);
     expect(writes("PUT")).toEqual([]);
     const posts = writes("POST");
     expect(posts).toHaveLength(1);
@@ -389,6 +411,9 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     expect(posts[0]!.body!.doc!.reading.check).toEqual({ ref: "chk.sig" });
     expect(posts[0]!.body!.doc!.reading.end).toBe("LEFT_EARLY");
     expect(posts[0]!.body!.doc!.reading.read_line).toBe(Q);
+    // Intent first (Task 7): the save comes from the check; no list was asked yet.
+    expect(posts[0]!.body!.doc!.page.lists_asked).toBe(false);
+    expect(posts[0]!.body!.doc!.page).not.toHaveProperty("lists_for");
     // The id goes into step 2's entry beside the words, the router's own keys stay, and the address names neither.
     const state = stateAsRead() as { __NA?: boolean; tree?: unknown; v4ask?: unknown };
     expect(state.v4ask).toEqual({ step: "read", words: Q, savedId: ID, tried: TRY });
@@ -396,16 +421,21 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     expect(state.tree).toEqual([1]);
     expect(window.location.search).toBe("?step=2");
     expect(window.location.href).not.toContain(ID);
+    await showPaths();
     await emit(list(1), list(2), cut(2));
     await answerMerge();
-    const puts = writes("PUT");
-    // The lists as they landed, then the list put together.
+    const [asked, ...puts] = writes("PUT");
+    // The press: what the paths were asked for, and nothing of them yet. Then the lists as they landed, then the list put together.
+    expect(asked!.body!.doc!.page).toMatchObject({ lists_asked: true, lists_for: { line: Q, answers: [] } });
+    expect(asked!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", menu: null, late_lists: [] });
     expect(puts).toHaveLength(2);
-    expect(puts.map((put) => put.path)).toEqual([`${SAVED}/${ID}`, `${SAVED}/${ID}`]);
-    expect(puts.map((put) => put.body!.revision)).toEqual([1, 2]);
+    expect([asked!, ...puts].map((put) => put.path)).toEqual([`${SAVED}/${ID}`, `${SAVED}/${ID}`, `${SAVED}/${ID}`]);
+    expect([asked!, ...puts].map((put) => put.body!.revision)).toEqual([1, 2, 3]);
     expect(puts[0]!.body!.doc!.reading).toMatchObject({ end: "LEFT_EARLY", late_lists: [signedList(1), signedList(2)] });
     expect(puts[1]!.body!.doc!.reading.end).toBe("READY");
     expect(puts[1]!.body!.doc!.reading.menu).toEqual(signedMenu(NUCLEAR_MENU));
+    expect(puts[1]!.body!.doc!.page.lists_asked).toBe(true);
+    expect(puts[1]!.body!.doc!.page.lists_for).toEqual({ line: Q, answers: [] });
     expect(writes("POST")).toHaveLength(1);
     // A reload asks no AI again, so the card never says it does.
     expect(textCount(RELOAD_LINE)).toBe(0);
@@ -419,7 +449,7 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     expect(writes("PUT")).toHaveLength(1);
     await wait(1);
     expect(writes("PUT")).toHaveLength(2);
-    expect(writes("PUT")[1]!.body!.revision).toBe(3);
+    expect(writes("PUT")[1]!.body!.revision).toBe(4);
     expect(writes("PUT")[1]!.body!.doc!.page.box.text).toBe(`${Q}\n\nUntil when? Up to 2050.`);
     await click(buttonNamed("Up to 2030.")!);
     await wait(300);
@@ -445,7 +475,7 @@ describe("the first save (owner card 'When saved': automatically after Next; spe
     consent.yes = true;
     await mount();
     await click(nextButton());
-    await emit({ event: "none", data: { reason: "NOT_ASKED" } });
+    await emitCheck({ event: "none", data: { reason: "NOT_ASKED" } });
     await click(buttonNamed("Up to 2050.")!);
     await act(async () => { await new Promise((done) => setTimeout(done, 1_100)); });
     await settle();
@@ -508,10 +538,11 @@ describe("when saving stops (spec §3.3)", () => {
     net.answer = (call) => call.method === "POST" ? net.json(409, { error: "SAVED_QUESTIONS_FULL", message: "SAVED_QUESTIONS_FULL" }) : undefined;
     await mount();
     await click(nextButton());
-    await emit(CHECK);
+    await emitCheck(CHECK, DONE);
     expect(writes("POST")).toHaveLength(1);
     expect(textCount(FULL)).toBe(1);
     const after = accountCalls().length;
+    await showPaths();
     await emit(list(1), list(2), cut(2));
     await answerMerge();
     await click(buttonNamed("Up to 2050.")!);
@@ -526,7 +557,8 @@ describe("when saving stops (spec §3.3)", () => {
     net.answer = (call) => call.method === "POST" && full ? net.json(409, { error: "SAVED_QUESTIONS_FULL", message: "SAVED_QUESTIONS_FULL" }) : undefined;
     await mount();
     await click(nextButton());
-    await emit(CHECK);
+    await emitCheck(CHECK, DONE);
+    await showPaths();
     await emit(list(1), list(2), cut(2));
     await answerMerge();
     const again = async (): Promise<void> => {
@@ -620,13 +652,16 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
     await type(stepOneBox(), changed);
     await click(nextButton());
     expect(onStepTwo()).toBe(true);
-    expect(server.lists).toHaveLength(2);
-    await emit(CHECK);
+    // Task 7: Next posts the check again (the lists wait for "Show me the paths").
+    expect(server.checks).toHaveLength(2);
+    expect(server.lists).toHaveLength(1);
+    await emitCheck(CHECK, DONE);
     const [first, second, ...more] = writes("POST");
     expect(more).toEqual([]);
     expect(writes("PUT")).toHaveLength(1);
     expect(second!.body!.doc!.reading.read_line).toBe(changed);
     expect(second!.body!.doc!.reading.end).toBe("LEFT_EARLY");
+    expect(second!.body!.doc!.page.lists_asked).toBe(false);
     const tryOf = (call: typeof first): unknown => (call!.body!.doc!.page as unknown as { try?: { id?: unknown } }).try?.id;
     expect(tryOf(second)).toEqual(TRY.id);
     expect(tryOf(second)).not.toBe(tryOf(first));

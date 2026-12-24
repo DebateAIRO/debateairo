@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  warmCrisisCheck, type AskClarifyResponse, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
+  warmCrisisCheck, type AskClarifyResponse, type StartCheckEvent, type StartCheckRequest, type StartCombineRequest, type StartCombineResponse, type StartFitRequest,
   type StartFitResponse, type StartListsEvent, type StartListsRequest, type StartMergeRequest, type StartMergeResponse
 } from "@debateai/contract";
 
@@ -18,6 +18,7 @@ import {
  * and the bar are the real ones; the saved-question calls are the real contract client's over a fetch stand-in; the AI calls,
  * the session, the consent and the header are stood in. Every figure and text is made up.
  */
+type CheckCall = { input: StartCheckRequest; onEvent: (event: StartCheckEvent) => void };
 type ListsCall = { input: StartListsRequest; onEvent: (event: StartListsEvent) => void };
 type MergeCall = { input: StartMergeRequest; answer: (response: StartMergeResponse) => void };
 type CombineCall = { input: StartCombineRequest; answer: (response: StartCombineResponse) => void };
@@ -29,6 +30,7 @@ const server = vi.hoisted(() => ({
   roomReads: 0,
   clarifyAnswer: (_line: string): Promise<unknown> => Promise.resolve({ source: "NONE" }),
   clarified: [] as string[],
+  checks: [] as CheckCall[],
   lists: [] as ListsCall[],
   merges: [] as MergeCall[],
   combines: [] as CombineCall[],
@@ -100,6 +102,10 @@ vi.mock("@/lib/api", async () => {
         server.clarified.push(input.question_line);
         return server.clarifyAnswer(input.question_line);
       },
+      startPathCheck: (input: StartCheckRequest, onEvent: (event: StartCheckEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
+        abortable(signal, reject);
+        server.checks.push({ input, onEvent });
+      }),
       startPathLists: (input: StartListsRequest, onEvent: (event: StartListsEvent) => void, signal: AbortSignal) => new Promise<void>((_resolve, reject) => {
         abortable(signal, reject);
         server.lists.push({ input, onEvent });
@@ -150,7 +156,11 @@ const SAVED = "/v1/account/saved-questions";
 const PICKED = "5a1c0f3e-2b7d-4c9e-8f00-000000000c07";
 const SAVED_AT = "2026-10-22T09:00:00.000Z";
 const AI = { source: "AI", questions: [{ text: "Until when?", answers: ["Up to 2030.", "Up to 2050."] }] } as const satisfies AskClarifyResponse;
-const KEPT_LINE = "Your paths are kept. Press Next to see them.";
+// Intent first (Task 7): the old line "Your paths are kept. Press Next to see them." is retired; a reading checked with no list
+// asked yet says this one instead, and a reading with its list says nothing.
+const RETIRED_KEPT_LINE = "Your paths are kept. Press Next to see them.";
+const KEPT_SHOW_LINE = "Your question is kept. Press Next, then Show me the paths.";
+const SHOW = "Show me the paths";
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
 const LEFT_EARLY = "The AIs had not finished when you left. Start still works: the debate will choose its own paths.";
 const NARROWED_5 = "We've updated the site: it now looks into up to 5 paths. Combine or remove paths down to 5 to start.";
@@ -197,7 +207,8 @@ function keptOf(plan: PathPlan = shapedPlan(), over: Partial<V4StartKept> = {}):
 function readingOf(kept: V4StartKept): V4StartReading {
   return {
     check: kept.check, menu: kept.menu, lateLists: kept.lateLists, end: kept.end, ...(kept.noneReason === undefined ? {} : { noneReason: kept.noneReason }),
-    checkedLine: kept.readLine, readingLevel: "background", language: { code: "en", name: "English" }, seats: 4
+    checkedLine: kept.readLine, readingLevel: "background", language: { code: "en", name: "English" }, seats: 4,
+    listsAsked: kept.listsAsked !== false, listsFor: kept.listsFor ?? null
   };
 }
 
@@ -221,6 +232,7 @@ beforeEach(() => {
   server.roomReads = 0;
   server.clarifyAnswer = () => Promise.resolve(AI);
   server.clarified = [];
+  server.checks = [];
   server.lists = [];
   server.merges = [];
   server.combines = [];
@@ -313,6 +325,7 @@ const callNames = (calls: readonly NetCall[]): string[] => calls.map((call) => `
 const pickUp = (): HTMLButtonElement => buttonNamed("Pick up", host!.querySelector(".a4NotStarted")!)!;
 function noAiCall(): void {
   expect(server.clarified).toEqual([]);
+  expect(server.checks).toEqual([]);
   expect(server.lists).toEqual([]);
   expect(server.merges).toEqual([]);
   expect(server.combines).toEqual([]);
@@ -539,14 +552,36 @@ describe("what Pick up can meet (spec §3.5, §3.10)", () => {
     noAiCall();
   });
 
-  it("Back goes to step 1 with the question and 'Your paths are kept. Press Next to see them.'", async () => {
+  // Intent first (Task 7): "Your paths are kept. Press Next to see them." is retired; with a list held step 1 shows no such line.
+  it("Back goes to step 1 with the question, and with the list held no kept line", async () => {
     keep();
     await pickedUp();
     await browserBack();
     expect(onStepTwo()).toBe(false);
     expect(stepOneBox().value).toBe(Q);
-    expect(textCount(KEPT_LINE)).toBe(1);
+    expect(textCount(RETIRED_KEPT_LINE)).toBe(0);
+    expect(textCount(KEPT_SHOW_LINE)).toBe(0);
     expect(stateAsRead()).toEqual({ __NA: true, tree: [1], v4ask: { step: "ask", words: Q } });
+    noAiCall();
+  });
+
+  // Intent first (Task 7): a question kept before "Show me the paths" was pressed (lists_asked false) opens with the button and
+  // nothing posted; Back then says "Your question is kept. Press Next, then Show me the paths."
+  it("lists_asked false: the button, no row and no AI call; Back goes to step 1 with 'Your question is kept. Press Next, then Show me the paths.'", async () => {
+    const empty: PathPlan = { ...pathPlanFromMenu(NUCLEAR_MENU, 5, false), paths: [], more: [], cards: [], suggestions: [], seenPathRefs: [] };
+    keep(keptOf(empty, { menu: null, end: "LEFT_EARLY", lateLists: [], listsAsked: false, listsFor: null }));
+    expect((net.reads[PICKED] as { doc: { page: Record<string, unknown> } }).doc.page.lists_asked).toBe(false);
+    await pickedUp();
+    expect(onStepTwo()).toBe(true);
+    expect(rows()).toEqual([]);
+    expect(buttonNamed(SHOW, host!)).toBeDefined();
+    expect(startButton().disabled).toBe(true);
+    noAiCall();
+    await browserBack();
+    expect(onStepTwo()).toBe(false);
+    expect(stepOneBox().value).toBe(Q);
+    expect(textCount(KEPT_SHOW_LINE)).toBe(1);
+    expect(textCount(RETIRED_KEPT_LINE)).toBe(0);
     noAiCall();
   });
 });

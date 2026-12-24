@@ -19,6 +19,7 @@ export * from "./public-debate-upvote.js";
 export * from "./report-mail-wish.js";
 // 0250: the one check on a dig of a public debate, and its rounds.
 export * from "./dig-check.js";
+import { writeReportWithEndGame, type ReportEndGamePart } from "./end-game-parts.js";
 import type { InvestigationRead } from "./investigations.js";
 import type { PieceSettingsVersion, WebSealed } from "./web-evidence.js";
 
@@ -104,20 +105,22 @@ export class PostgresInvestigationReportRunnerRepository {
    * The report of one closing, set once; it is also recorded on the closing (0133's report_ref) in the same transaction. Task 57p: 0169's
    * writer, the report's settings version (the root's, whose run its calls were charged to) after the content. Migrations 0259 and 0260:
    * through 0260's writer, 0169's word for word with two more values, the code of a story served not checked (its mark kept in 0259's table
-   * in the same transaction) and the code of an answer served not checked (on the row).
+   * in the same transaction) and the code of an answer served not checked (on the row). `endGame`: the one its answer was told of, kept beside
+   * it in the same statement (`writeReportWithEndGame`).
    */
-  async record(record: InvestigationReportRecord & PieceSettingsVersion): Promise<InvestigationReportWriteOutcome> {
-    return (await this.pool.query<{ outcome: InvestigationReportWriteOutcome }>(
-      `SELECT identity.record_investigation_report_with_checks($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,
+  async record(record: InvestigationReportRecord & PieceSettingsVersion, endGame: ReportEndGamePart | null = null): Promise<InvestigationReportWriteOutcome> {
+    return writeReportWithEndGame<{ outcome: InvestigationReportWriteOutcome }>(this.pool, {
+      sql: `SELECT identity.record_investigation_report_with_checks($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,
         $16::jsonb,$17,$18::jsonb,$19,$20,$21,$22) AS outcome`,
-      [record.investigationId, record.reportVersion, record.reportId, record.outcome, record.storyOutcome, record.failureCode,
+      values: [record.investigationId, record.reportVersion, record.reportId, record.outcome, record.storyOutcome, record.failureCode,
         record.coveredRewrite?.rewriteId ?? null, record.coveredRewrite?.recordedAt ?? null, record.dossierFingerprint,
         record.ladderStep, record.leftOut, record.answerRounds, record.storyRounds,
         record.writerLineage === null ? null : JSON.stringify(record.writerLineage),
         record.checkerLineage === null ? null : JSON.stringify(record.checkerLineage),
         JSON.stringify(record.artifactRefs), record.spentMicros,
         record.content === null ? null : JSON.stringify(record.content.envelope), record.content?.attestation ?? null, record.settingsVersion,
-        record.storyNotChecked ?? null, record.answerNotChecked ?? null])).rows[0]!.outcome;
+        record.storyNotChecked ?? null, record.answerNotChecked ?? null]
+    }, record.reportId, endGame);
   }
 
   /** The reports of the debate's investigation, oldest version first; null when it is not live, in no investigation or, in a request, not the connection's own (0171). */
