@@ -1,5 +1,6 @@
 import { clearPhoneCompletionDraft } from "./phoneCompletionDraftClear.js";
 import { pageIsForSigningIn } from "./pageAccount.js";
+import { QUESTION_IN_ADDRESS } from "./questionInAddress.js";
 import type { ASK_HISTORY_KEY, ASK_STEP_PARAM } from "./v4/askHistory.js";
 
 /** Loads this page again for whoever is signed in now, without the "Leave site?" that would speak of the other person's words. */
@@ -16,8 +17,6 @@ const MOVE_LIMIT_MS = 500;
 /** The ask page's own names, held to its file's by their types: this file goes with every page, and that one's own code need not. */
 const ASK_ENTRY: typeof ASK_HISTORY_KEY = "v4ask";
 const ASK_STEP: typeof ASK_STEP_PARAM = "step";
-/** The home page's box hands its question to the ask page in the address under this name. */
-const QUESTION_IN_ADDRESS = "topic";
 /** Where a page goes on to (lib/returnPath.ts): that address may be the ask page's, with a question in it. */
 const WAY_ON = "next";
 

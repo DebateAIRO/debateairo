@@ -1,6 +1,7 @@
 import { ContractHttpError, type ContractClient, type Session } from "@debateai/contract";
 import { contractClient } from "./contractClient.js";
 import { pageIsForSigningIn } from "./pageAccount.js";
+import { addressWithoutQuestion, stateWithoutQuestion } from "./questionInAddress.js";
 import { safeReturnPath } from "./returnPath.js";
 import { signInHasEnded } from "./signInEnded.js";
 import type { SignInPurpose } from "./signInAgain.js";
@@ -162,13 +163,17 @@ const cameBack = (event: PageTransitionEvent): void => { if (event.persisted) si
 export function leaveOnSignInTrip(ask: SignInTripAsk, address: string, go: (address: string) => void = (to) => window.location.assign(to)): boolean {
   const parts = signInTripFor(ask) === null ? null : partsFor(ask);
   if (parts === null || away !== null) return false;
+  // The question goes along in the page's own part: the address names the page alone, here and in the tab's history, which another person may
+  // come back to.
+  const path = addressWithoutQuestion(pageHere());
   const kept = keptOnTrip().takeAlong();
   away = { kept };
-  if (!put({ v: 1, account: ask.account!, path: pageHere(), leftAtMs: Date.now(), pressedAtMs: ask.pressedAtMs, state: { v4ask: recordOf(window.history.state)?.v4ask },
+  if (!put({ v: 1, account: ask.account!, path, leftAtMs: Date.now(), pressedAtMs: ask.pressedAtMs, state: { v4ask: recordOf(window.history.state)?.v4ask },
     scroll: window.scrollY, kept, parts, request: ask.request })) {
     signInTripIsOff();
     return false;
   }
+  if (path !== pageHere()) History.prototype.replaceState.call(window.history, stateWithoutQuestion(window.history.state), "", path);
   window.addEventListener("beforeunload", unasked, { capture: true });
   window.addEventListener("pageshow", cameBack);
   watchSignInTrip();

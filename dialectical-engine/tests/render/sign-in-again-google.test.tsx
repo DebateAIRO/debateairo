@@ -593,12 +593,32 @@ describe("where the way back leads", () => {
     expect(await signInTripBack(contractClient, () => { throw new Error("opened"); })).toBe("NONE");
   });
 
-  it.each([`/public/debate/${RUN}`, `/public/debate/${RUN}/private-copy`, `/public/debate/${RUN}/report`, `/debates/${RUN}/report`, "/debates?topic=trams"])("%s may be left and come back to", async (path) => {
+  it.each([`/public/debate/${RUN}`, `/public/debate/${RUN}/private-copy`, `/public/debate/${RUN}/report`, `/debates/${RUN}/report`, "/debates?level=plain"])("%s may be left and come back to", async (path) => {
     await ends({}, "[data-go]", path);
     await press(google);
     expect(await comesBack(ANA)).toBe("BACK");
     expect(`${window.location.pathname}${window.location.search}`).toBe(path);
     expect(sent).toHaveLength(1);
+  });
+
+  it("a question in the page's address stays in no place of the tab, goes with the page, and is gone from the item half an hour later", async () => {
+    const asked = "Should my own clinic close its night ward?";
+    const holds = () => decodeURIComponent(`${window.location.href} ${JSON.stringify(window.history.state)}`.replaceAll("+", " ")).includes(asked);
+    signedIn(ANA);
+    await open(`/debates?topic=${encodeURIComponent(asked)}&level=plain`, <Page words={asked} />);
+    window.history.replaceState({ __NA: true, tree: ["", [`__PAGE__?${JSON.stringify({ topic: asked })}`]] }, "");
+    signedIn(null);
+    await press("[data-go]");
+    await press(google);
+    expect(went).toEqual([GOOGLE]);
+    expect([holds(), window.location.search]).toEqual([false, "?level=plain"]);
+    expect(window.history.state).toEqual({ __NA: true, tree: ["", ["__PAGE__"]] });
+    expect(aside()).toContain(asked);
+    expect(item()).toMatchObject({ trip: { path: "/debates?level=plain" } });
+    const at = Date.now() + 31 * 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(at);
+    await open("/help", <p>…</p>);
+    expect(decodeURIComponent(JSON.stringify(item()).replaceAll("+", " "))).not.toContain("clinic");
   });
 
   it("a page no sign-in leads back to is not left", async () => {
