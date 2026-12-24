@@ -13,8 +13,9 @@
  * leaves this function.
  */
 import { isRefusedHostedProviderHost, type ProviderDiscoveryTarget } from "./index.js";
-import { previewModelRowForEndpoint } from "./preview-models.js";
-import { companyOnRegister } from "./register-companies.js";
+import { previewModelRow, previewModelRowForEndpoint } from "./preview-models.js";
+import { PreviewModelNotServed } from "./preview-test.js";
+import { companyOnRegister, previewRowMayBeAsked } from "./register-companies.js";
 
 /** Addition D24: the reviewed connections' hosts and the company each one is (lower case, no trailing dot). */
 export const PROVIDER_COMPANY_HOSTS: Readonly<Record<string, "anthropic" | "deepinfra" | "nanogpt" | "openai">> = Object.freeze({
@@ -34,6 +35,48 @@ function companyHostOf(baseUrl: string): string {
   const hostname = new URL(baseUrl).hostname;
   const bare = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
   return bare.toLowerCase().replace(/\.$/u, "");
+}
+
+/** The reviewed company at an address, or undefined for a host nobody reviewed. */
+function reviewedCompanyAt(url: string): string | undefined {
+  const host = companyHostOf(url);
+  return Object.hasOwn(PROVIDER_COMPANY_HOSTS, host) ? PROVIDER_COMPANY_HOSTS[host] : undefined;
+}
+
+/**
+ * Whether text for this model may go to this address: the address is a company's on the Register, and that company runs the model
+ * itself. DeepInfra passes some models on to companies it does not name, so a model of its that nobody reviewed may not be asked.
+ */
+export function textMayGoTo(url: string, model: unknown): boolean {
+  const company = reviewedCompanyAt(url);
+  if (company === undefined || !companyOnRegister(company)) return false;
+  const row = previewModelRow(model);
+  return row?.provider === company ? previewRowMayBeAsked(row) : company !== "deepinfra";
+}
+
+/**
+ * A hosted site's debate addresses are of companies somebody reviewed. An address of any other company is a mistake in the server's
+ * list, and it is refused at start-up, by its ref. A reviewed company that is not on the Register is no reason to stay down: its
+ * address may stand in the list, and every call to it is refused (`createPreviewGuardedFetch`, `createRegisterOnlyFetch`).
+ */
+export function assertReviewedProviderCompanies(targets: readonly ProviderDiscoveryTarget[], mode: "hosted" | "local"): void {
+  if (mode !== "hosted") return;
+  for (const target of targets) {
+    if (reviewedCompanyAt(target.baseUrl) === undefined) throw new TypeError(`PROVIDER_COMPANY_NOT_REVIEWED:${target.providerRef}`);
+  }
+}
+
+/**
+ * The fetch of a hosted site without the budget gates, whose guard would refuse these calls: nothing is sent to a company that is not
+ * on the Register, nor a model its company passes on. The refusal is the guard's own, so the AI is left out just the same.
+ */
+export function createRegisterOnlyFetch(next: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    let model: unknown;
+    try { model = (JSON.parse(String(init?.body)) as { model?: unknown }).model; } catch { /* No model named: decided by the address alone. */ }
+    if (!textMayGoTo(input instanceof Request ? input.url : String(input), model)) throw new PreviewModelNotServed("COMPANY_NOT_ON_REGISTER");
+    return next(input, init);
+  };
 }
 
 /**

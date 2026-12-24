@@ -717,13 +717,18 @@ export class PreviewModelCooling extends PreviewVendorRefusedUnbilled {
  * app this is that one model sitting out the rest of the run, like a busy model: a REFUSED row, then the sit-out book
  * (apps/runner/src/run-sit-out.ts) drops it, but at once (R5, final review): the call policy sends no 60-second resend,
  * as the GO will not serve it again within the minute. Never a money stop. (The claim-time probe's own one resend,
- * provider-probe.ts, still reads every unbilled refusal alike.)
+ * provider-probe.ts, still reads the gate's unbilled refusals alike.)
+ *
+ * COMPANY_NOT_ON_REGISTER is the app's own refusal, made before the gate is asked anything: the public Provider Register must list a
+ * model's company, confirmed, before it is asked (register-companies.ts). The debate goes on without that model in the same way, and
+ * no gate counts anything.
  */
 export class PreviewModelNotServed extends PreviewVendorRefusedUnbilled {
-  /** The gate's own word for it, so a journal or the practice can tell it from the vendor's busy refusal. */
-  readonly gateCode: PreviewNotServedRefusal;
-  constructor(gateCode: PreviewNotServedRefusal) {
-    super("Private preview gate does not serve this model or this price");
+  /** The gate's own word for it, or the app's, so a journal or the practice can tell it from the vendor's busy refusal. */
+  readonly gateCode: PreviewNotServedRefusal | "COMPANY_NOT_ON_REGISTER";
+  constructor(gateCode: PreviewNotServedRefusal | "COMPANY_NOT_ON_REGISTER") {
+    super(gateCode === "COMPANY_NOT_ON_REGISTER" ? "The Provider Register does not list this model's company"
+      : "Private preview gate does not serve this model or this price");
     this.gateCode = gateCode;
   }
 }

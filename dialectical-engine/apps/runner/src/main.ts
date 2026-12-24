@@ -53,7 +53,7 @@ import {
 // ONE line on purpose: `tests/architecture/dev-runner-provider-set.test.ts` pins this
 // import line so `probeTarget` — the persisting probe — cannot enter this module under
 // any local name (codex r2 B1). A multi-line import hides the specifiers from that pin.
-import { personGatePortsOf, createPreviewGuardedFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
+import { personGatePortsOf, createPreviewGuardedFetch, createRegisterOnlyFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
 import {
   STORY_SHAPES_DIR_ENV_KEY,
   StoryWriter,
@@ -215,7 +215,9 @@ const modelCalls = createModelCallCounter();
 const { site: runnerSite } = await readRunnerSiteContext({ pool, environment, moneyInFlight });
 const { declaredProviderTargets, envelopeBand } = runnerSite;
 const previewPorts = previewGate === undefined ? undefined : createPreviewBudgetRpcPorts(previewGate);
-const previewFetch = previewPorts === undefined ? fetch : createPreviewGuardedFetch(previewPorts);
+// A hosted site without the gates sends to its addresses itself: that fetch holds the same rule on whom text may go to as the gates' does.
+const previewFetch = previewPorts !== undefined ? createPreviewGuardedFetch(previewPorts)
+  : environment.DEPLOYMENT_MODE === "hosted" ? createRegisterOnlyFetch(fetch) : fetch;
 const hatchet = new Hatchet({
   token: environment.HATCHET_CLIENT_TOKEN, host_port: environment.HATCHET_HOST_PORT,
   api_url: environment.HATCHET_API_URL, tenant_id: environment.HATCHET_TENANT_ID,
@@ -312,9 +314,9 @@ function targetGateway(target: (typeof providerTargets)[number]): ProviderGatewa
     throw new TypeError(`PROVIDER_TARGET_PRICE_REQUIRED:${target.providerRef}`);
   }
   // R22 decision 28: Anthropic's free token count, near the 100K line. A count that fails is logged and the byte guard stands.
-  const tokenCount = targetTokenCounter(target, previewGate === undefined ? undefined : previewFetch, storyLog);
+  const tokenCount = targetTokenCounter(target, previewFetch, storyLog);
   const gateway = createPostgresProviderGateway(pool, {
-    ...(previewGate === undefined ? {} : { fetchImplementation: previewFetch }),
+    fetchImplementation: previewFetch,
     endpoint: target.baseUrl,
     model: target.model,
     maker: target.maker,
@@ -465,7 +467,7 @@ const storyWriter = new StoryWriter({
  */
 const writerTokenCount = (() => {
   const haiku = providerTargets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL);
-  return haiku === undefined ? undefined : targetTokenCounter(haiku, previewGate === undefined ? undefined : previewFetch, storyLog);
+  return haiku === undefined ? undefined : targetTokenCounter(haiku, previewFetch, storyLog);
 })();
 /**
  * Whether a company that was missing at the Start of a one-company debate can be reached again (returning-companies.ts). The
