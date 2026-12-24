@@ -1037,7 +1037,7 @@ release guide's section "The OpenAI gate: the upload that brings it" has the ste
    again, so that they hide the OpenAI gate's folder and GO). Expect step 3a's `active` lines and its eight `1` lines; a
    `0`: stop and ask.
 2. **ALERTLIVE** (server): this release's `alert.mjs` in the live tools folder, so that the OpenAI gate's e-mails go out
-   before the swap (the running release's refuses them, and a refused one is never sent again). Expect eight lines
+   before the swap (the running release's refuses them, and a refused one is never sent again). Expect nine lines
    `<notice>: taken`, then `ALERTLIVE_DONE`. Before the OpenAI gate's watchers start.
 3. **The OpenAI gate** (server, in README-openai.md's order, its "Switch it on" steps 2 and 3): the folder, the
    addresses, the state folder, the GO with your three figures (its daily pot inside the range install step 5 prints
@@ -1147,7 +1147,7 @@ Before SB3, never later: from SB3 to the end of DR6 only the brakes may run (the
 gates and run `activate`. Have ready a quiet hour, and your yes for the gates' restarts.
 
 When A2 lists `alert.mjs` among the lifecycle files, run ALERTLIVE before anything else of this step (the release guide,
-"ALERTLIVE first, right before piece 1"; it touches no gate): expect eight lines `<notice>: taken`, then `ALERTLIVE_DONE`.
+"ALERTLIVE first, right before piece 1"; it touches no gate): expect nine lines `<notice>: taken`, then `ALERTLIVE_DONE`.
 Then run GATESTAND and write its whole answer down (the release guide, "Before any step of piece 1: which gates are on").
 Only a gate that says `state active` takes the steps below. A gate that was switched off says `state halted (last halt:
 operator_stop)`: leave it exactly as it is, because the last step, `activate`, would switch it on again. A gate stopped

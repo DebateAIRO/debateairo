@@ -438,8 +438,8 @@ class UnbilledAlertTests(unittest.TestCase):
 class BookedAlertTests(unittest.TestCase):
     """Owner ruling 2026-10-12 ("Book max cost, keep going"): a call whose vendor connection failed or
     timed out after it was sent is booked at its full reservation (settled_reserved_max) and the gate
-    stays active. The watcher emails once per new booking: whenever status's today_booked_max is above
-    the count it last announced for that Bucharest day. Never a halt notice."""
+    stays active. The watcher emails at most once an hour for each gate, the first at once, and every
+    call is in one of the emails. Never a halt notice."""
     PRIVATE = HaltWatchTests.PRIVATE
     DAY = '2026-10-12'
 
@@ -449,6 +449,7 @@ class BookedAlertTests(unittest.TestCase):
         self.state = folder / 'announced-halt.json'
         self.booked = folder / 'announced-booked.json'
         self.calls = []
+        self.clock = 1_760_000_000
 
     def runner(self, status, notice_code=0):
         def run(argv, **kwargs):
@@ -467,30 +468,103 @@ class BookedAlertTests(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.state), *flags],
-                                   run=self.runner(status, notice_code))
+                                   run=self.runner(status, notice_code), now=lambda: self.clock)
         return code, json.loads(out.getvalue())
 
     def notices(self):
         return [argv[-1] for argv in self.calls if argv[0] == gate_watch.SYSTEMCTL]
 
-    def test_one_email_per_new_booking_never_a_halt_notice(self):
+    def test_an_email_with_the_days_count_never_a_halt_notice(self):
         self.assertEqual(self.watch(self.status(0)), (0, {'status': 'ok', 'state': 'active'}))
         self.assertFalse(self.booked.exists())
         code, line = self.watch(self.status(1))
         self.assertEqual((code, line['status'], line['state'], line['booked'], line['booked_notice']),
                          (0, 'ok', 'active', 'now', 'debateai-preview-notice@gate-booked-1_2026_10_12.service'))
         self.assertEqual(oct(os.stat(self.booked).st_mode & 0o777), '0o600')
-        self.assertEqual(json.loads(self.booked.read_text()), {'today': self.DAY, 'count': 1})
+        self.assertEqual(json.loads(self.booked.read_text()), {'today': self.DAY, 'count': 1, 'seen': 1, 'mailed_at': self.clock})
         self.assertFalse(self.state.exists())  # The halt marker is untouched: nothing halted.
         self.assertEqual(self.watch(self.status(1))[1]['booked'], 'before')
-        self.watch(self.status(3))  # Two more since the last run: one email, with the day's count.
+        self.clock += 3600
+        self.watch(self.status(3))  # Two more: one email, with their number and the day's count.
         self.watch(self.status(3))
+        self.clock += 3600
         self.watch(self.status(1, today='2026-10-13'))
         self.assertEqual(self.notices(), ['debateai-preview-notice@gate-booked-1_2026_10_12.service',
-                                          'debateai-preview-notice@gate-booked-3_2026_10_12.service',
+                                          'debateai-preview-notice@gate-booked-2of3_2026_10_12.service',
                                           'debateai-preview-notice@gate-booked-1_2026_10_13.service'])
         self.assertNotIn('0.1424', json.dumps(self.calls))  # No amount ever reaches a unit name.
         self.assertFalse(any('halted' in name for name in self.notices()))
+
+    def hour_of_calls(self, first, last, **extra):
+        """One such call every five minutes, the watcher run each minute: from `first` to `last`, the day's count."""
+        for count in range(first, last + 1):
+            for _ in range(5):
+                self.watch(self.status(count, **extra))
+                self.clock += 60
+
+    def test_twelve_such_calls_in_an_hour_are_two_emails_an_hour_apart_and_none_is_left_out(self):
+        self.hour_of_calls(1, 12)
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-booked-1_2026_10_12.service'])
+        self.assertEqual(json.loads(self.booked.read_text())['seen'], 12)
+        self.watch(self.status(12))  # The hour is over; no other call came.
+        self.watch(self.status(12))
+        self.assertEqual(self.notices()[1:], ['debateai-preview-notice@gate-booked-11of12_2026_10_12.service'])
+
+    def test_twelve_calls_seen_at_once_are_one_email_and_after_a_quiet_hour_the_next_goes_at_once(self):
+        self.watch(self.status(12))
+        self.clock += 3 * 3600
+        self.assertEqual(self.watch(self.status(12))[1]['booked'], 'before')
+        self.assertEqual(self.watch(self.status(13))[1]['booked'], 'now')
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-booked-12_2026_10_12.service',
+                                          'debateai-preview-notice@gate-booked-1of13_2026_10_12.service'])
+
+    def test_never_two_within_an_hour(self):
+        self.watch(self.status(1))
+        self.clock += 3599
+        self.assertEqual(self.watch(self.status(2))[1]['booked'], 'held')
+        self.clock += 1
+        self.assertEqual(self.watch(self.status(2))[1]['booked'], 'now')
+
+    def test_another_gate_at_the_same_time_gets_its_own(self):
+        self.watch(self.status(1))
+        self.state = self.state.parent / 'other' / 'announced-halt.json'
+        self.state.parent.mkdir()
+        self.assertEqual(self.watch(self.status(1), '--notice', 'openai-halted')[1]['booked_notice'],
+                         'debateai-preview-notice@openai-booked-1_2026_10_12.service')
+
+    def test_a_stop_and_the_gate_open_again_are_emailed_at_once_in_between(self):
+        self.watch(self.status(1))
+        self.clock += 60
+        at = lambda second: gate_watch.datetime.fromtimestamp(second, gate_watch.timezone.utc).isoformat()
+        halted = self.clock
+        stopped = {'state': 'halted', 'reason': 'provider_unreachable', 'halted_at': at(halted), 'trial': {'next_at': at(halted + 120)}}
+        line = self.watch(self.status(2, **stopped))[1]
+        self.assertEqual((line['announced'], line['booked']), ('now', 'held'))
+        self.clock += 180
+        line = self.watch(self.status(2, self_reopens=[{'at': at(self.clock)}]))[1]
+        self.assertEqual((line['selfopened'], line['booked']), ('now', 'held'))
+        self.assertEqual([name.split('@')[1].split('-')[1] for name in self.notices()], ['booked', 'halted', 'selfopened'])
+
+    def test_calls_that_wait_when_the_day_ends_are_told_with_their_own_day_first(self):
+        self.watch(self.status(1))
+        self.clock += 60
+        self.watch(self.status(4))
+        self.clock += 60
+        self.assertEqual(self.watch(self.status(0, today='2026-10-13'))[1]['booked'], 'held')
+        self.assertEqual(self.watch(self.status(2, today='2026-10-13'))[1]['booked'], 'held')
+        self.clock += 3480
+        self.watch(self.status(2, today='2026-10-13'))
+        self.assertEqual(self.watch(self.status(2, today='2026-10-13'))[1]['booked'], 'held')
+        self.clock += 3600
+        self.watch(self.status(2, today='2026-10-13'))
+        self.assertEqual(self.notices(), ['debateai-preview-notice@gate-booked-1_2026_10_12.service',
+                                          'debateai-preview-notice@gate-booked-3of4_2026_10_12.service',
+                                          'debateai-preview-notice@gate-booked-2_2026_10_13.service'])
+
+    def test_a_marker_without_a_time_or_with_one_that_cannot_be_right_holds_nothing_back(self):
+        for marker in ({'today': self.DAY, 'count': 1}, {'today': self.DAY, 'count': 1, 'seen': 'x', 'mailed_at': self.clock + 60}):
+            self.booked.write_text(json.dumps(marker))
+            self.assertEqual(self.watch(self.status(2))[1]['booked_notice'], 'debateai-preview-notice@gate-booked-1of2_2026_10_12.service')
 
     def test_the_anthropic_gate_gets_its_own_kind_and_google_gets_none(self):
         self.assertEqual(self.watch(self.status(2), '--notice', 'anthropic-halted')[1]['booked_notice'],
@@ -515,7 +589,7 @@ class BookedAlertTests(unittest.TestCase):
     def test_a_failed_notice_fails_the_watcher_with_the_count_recorded_and_is_not_retried(self):
         code, line = self.watch(self.status(1), notice_code=1)
         self.assertEqual((code, line), (1, {'status': 'refused', 'error': 'NOTICE_NOT_QUEUED'}))
-        self.assertEqual(json.loads(self.booked.read_text()), {'today': self.DAY, 'count': 1})
+        self.assertEqual(json.loads(self.booked.read_text()), {'today': self.DAY, 'count': 1, 'seen': 1, 'mailed_at': self.clock})
         self.assertEqual(self.watch(self.status(1))[0], 0)
         self.assertEqual(len(self.notices()), 1)
 
@@ -668,7 +742,7 @@ class HaltReminderTests(unittest.TestCase):
 
 class UndeliveredAlertTests(unittest.TestCase):
     """An answer priced and recorded whose caller was gone does not halt the gate. The watcher emails once per rise of
-    status's today_undelivered for the gate's Bucharest day, exactly as for the booked alert."""
+    status's today_undelivered for the gate's Bucharest day."""
     PRIVATE = HaltWatchTests.PRIVATE
     DAY = '2026-12-05'
 
@@ -758,6 +832,7 @@ class UndeliveredAlertTests(unittest.TestCase):
         self.assertEqual(len(self.notices()), 3)
         self.undelivered.unlink()
         self.undelivered.symlink_to(self.booked)  # Never read through a link: that check fails, the others still run.
+        self.booked.write_text('{}')  # As if none was mailed in the last hour.
         code, line = self.watch(self.status(2, today_booked_max=2))
         self.assertEqual((code, line['error']), (1, 'STATE_UNREADABLE'))
         self.assertEqual(self.notices()[-1], 'debateai-preview-notice@gate-booked-2_2026_12_05.service')

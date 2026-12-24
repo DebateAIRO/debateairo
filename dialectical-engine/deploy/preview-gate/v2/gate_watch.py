@@ -32,18 +32,20 @@ without the count (an older gate) or with a bad count or day is skipped quietly.
 Booked-at-maximum alert (owner ruling 2026-10-12, "Book max cost, keep going"): when the vendor
 connection fails or times out after a call was sent, the gate books that call's full reservation as
 its charge (ledger state settled_reserved_max) and keeps working; it never halts for it. In the same
-run the watcher reads status's today_booked_max (that day's count of such calls). Whenever the count
-is above the one it last announced for that Bucharest day, it queues one notice,
-debateai-preview-notice@<gate>-booked-<count>_<YYYY>_<MM>_<DD>.service: one email per new booking
-(several bookings between two runs share one email, with the day's count). The day and count are
-recorded first, in announced-booked.json next to the --state file (same folder, 0600, atomic), so a
-failed notice is not retried. A status without the count (an older gate) or with a bad count or day
-is skipped quietly. The Google gate has no booked notice.
+run the watcher reads status's today_booked_max (that day's count of such calls). Such notices go out at most once
+an hour for each gate, because a company that takes calls and answers none of them can bring one every few minutes: the
+first goes at once, and the calls of the hour after it wait and share one, sent when the hour is over also when no more came.
+debateai-preview-notice@<gate>-booked-<count>_<YYYY>_<MM>_<DD>.service has the day's count; when some of those were in an
+earlier notice of that day, the code is <since>of<count>_<YYYY>_<MM>_<DD>, <since> being the calls since that notice. Calls
+that still wait when the Bucharest day ends are told first, with their own day. announced-booked.json next to the --state
+file (same folder, 0600, atomic) holds the day, the count told, the count seen and the time of the last notice, and is
+recorded first, so a failed notice is not retried. No other notice waits for this one. A status without the count (an
+older gate) or with a bad count or day is skipped quietly. The Google gate has no booked notice.
 
 Undelivered alert: an answer the gate priced and recorded, but whose caller was gone when it came
 back (for example the API or the runner restarted while the call was out), does not halt the gate.
-status's today_undelivered counts them for the gate's Bucharest day. Exactly as for the booked
-alert: whenever that count is above the one last announced for the day, one notice,
+status's today_undelivered counts them for the gate's Bucharest day. Whenever that count is
+above the one last announced for the day, one notice at once,
 debateai-preview-notice@<gate>-undelivered-<count>_<YYYY>_<MM>_<DD>.service, recorded first in
 announced-undelivered.json next to the --state file. A status without the count (an older gate)
 is skipped quietly. The Google gate has none.
@@ -127,6 +129,7 @@ BOOKED_KINDS = {'gate-halted': 'gate-booked', 'anthropic-halted': 'anthropic-boo
                 'perplexity-halted': 'perplexity-booked', 'bedrock-halted': 'bedrock-booked',
                 'nanogpt-halted': 'nanogpt-booked', 'openai-halted': 'openai-booked'}
 BOOKED_STATE_NAME = 'announced-booked.json'
+BOOKED_NOTICE_SECONDS = 3600
 # Each gate's own undelivered-answer notice, by its halt kind. Google: none.
 UNDELIVERED_KINDS = {'gate-halted': 'gate-undelivered', 'anthropic-halted': 'anthropic-undelivered',
                      'perplexity-halted': 'perplexity-undelivered', 'bedrock-halted': 'bedrock-undelivered',
@@ -297,9 +300,34 @@ def watch_rising(status, path, run, notice_kind, field, name):
     return {name: 'now', 'today': today, name + '_notice': queue_notice(code, run, notice_kind)}
 
 
-def watch_booked(status, state_path, run, kind):
-    """Calls booked at their full reservation today (today_booked_max)."""
-    return watch_rising(status, booked_state_path(state_path), run, BOOKED_KINDS.get(kind), 'today_booked_max', 'booked')
+def watch_booked(status, state_path, run, kind, now):
+    """Calls booked at their full reservation today (today_booked_max): at most one notice an hour, and no call left out of all of them."""
+    notice_kind = BOOKED_KINDS.get(kind)
+    found = unbilled_today(status, 'today_booked_max') if notice_kind else None
+    if found is None:
+        return {}
+    count, today = found
+    path = booked_state_path(state_path)
+    marker = read_announced(path) or {}
+    earlier = unbilled_today(marker, 'count')
+    told, day = earlier or (0, today)
+    seen = marker.get('seen') if type(marker.get('seen')) is int and told <= marker['seen'] <= UNBILLED_COUNT_MAX else told
+    if day != today and seen == told:  # Everything of the earlier day was told.
+        told, day, seen = 0, today, 0
+    if day == today:
+        seen = max(seen, count)
+    if seen == told:
+        return {'booked': 'before', 'today': today} if count else {}
+    last = marker_time(marker.get('mailed_at'), now)
+    if last is not None and now - last < BOOKED_NOTICE_SECONDS:
+        held = {'today': day, 'count': told, 'seen': seen, 'mailed_at': last}
+        if held != marker:
+            write_announced(path, held)
+        return {'booked': 'held', 'today': today}
+    write_announced(path, {'today': day, 'count': seen, 'seen': seen, 'mailed_at': now})  # Recorded first.
+    number = '%dof%d' % (seen - told, seen) if told else '%d' % seen
+    code = '%s_%s' % (number, day.replace('-', '_'))
+    return {'booked': 'now', 'today': today, 'booked_notice': queue_notice(code, run, notice_kind)}
 
 
 def watch_undelivered(status, state_path, run, kind):
@@ -428,7 +456,7 @@ def watch(private, state_path, run=subprocess.run, kind='gate-halted', alert_at=
     line, errors = {}, []
     for check in (lambda: watch_halt(status, state_path, run, kind, moment),
                   lambda: watch_unbilled(status, state_path, run, kind, alert_at),
-                  lambda: watch_booked(status, state_path, run, kind),
+                  lambda: watch_booked(status, state_path, run, kind, moment),
                   lambda: watch_undelivered(status, state_path, run, kind),
                   lambda: watch_reopened(status, state_path, run, kind),
                   lambda: watch_opened(status, state_path, run, kind)):

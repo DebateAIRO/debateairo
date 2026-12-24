@@ -912,6 +912,24 @@ describe('spending-gate notices', () => {
       expect(mail).not.toMatch(/\$|usd|deepinfra/i);
     });
 
+    it('says how many came after the last such email, and that there is at most one an hour for each gate', async () => {
+      const mailOf = async (notice: string) => {
+        const layout = server();
+        const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('a booked notice reads no journal'); } });
+        await alert.runAlert({ ...alert.parseAlertArgs(['--notice', notice]), layout, deps: h.deps });
+        return h.sent[0]!.replace(/\s+/g, ' ');
+      };
+      const later = await mailOf('openai-booked-11of12_2026_12_24');
+      expect(later).toContain('Subject: Preview: OpenAI gate: 12 calls booked at their maximum today (2026-12-24)');
+      expect(later).toContain('11 of them came after the last such email. You get at most one such email an hour for each gate; it counts every call since the one before.');
+      const first = await mailOf('openai-booked-12_2026_12_24');
+      expect(first).not.toContain('came after the last such email');
+      expect(first).toContain('You get at most one such email an hour for each gate');
+      for (const name of ['gate-booked-12of12_2026_12_24', 'gate-booked-13of12_2026_12_24', 'gate-booked-0of12_2026_12_24', 'gate-booked-of12_2026_12_24',
+        'gate-booked-1of2of3_2026_12_24', 'gate-booked-11of12_2026_02_31', 'gate-undelivered-1of2_2026_12_24', 'gate-unbilled-1of2_2026_12_24'])
+        expect(alert.parseAlertArgs(['--notice', name]), name).toBeNull();
+    });
+
     it('also names a request the vendor refused without a bill and a call that was out when the gate\'s process stopped', async () => {
       const layout = server();
       const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('a booked notice reads no journal'); } });

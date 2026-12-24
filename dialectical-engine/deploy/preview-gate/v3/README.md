@@ -305,9 +305,9 @@ sums for this GO:
     it never cools a model off;
   - writes one journal line with `"alert": "charge_booked_at_reservation"`, and `status` shows the
     day's number and total (`today_booked_max`, `today_booked_max_usd`);
-  - emails the owner: the halt watcher (every minute) sends one email each time `today_booked_max`
-    goes up (several in one minute share one email, with the day's count). It records the day and
-    count first, in `/var/lib/debateai-preview-gate-watch/announced-booked.json` (root-only, next to
+  - emails the owner: the halt watcher (every minute) sends an email when `today_booked_max` went
+    up, at most one an hour for each gate: the first at once, and those of the next hour together
+    when it is over, with their number and the day's count. It records the day and the counts first, in `/var/lib/debateai-preview-gate-watch/announced-booked.json` (root-only, next to
     the halt marker), so a failed email is not retried.
 
   DeepInfra's real charge for such a call can only be lower, so the pot stays safe; DeepInfra's
@@ -1358,8 +1358,8 @@ counts these calls too. `/state` says to a reader that asks (`trials`): `clears_
 `last_failed_at`, the last failure it still counts; `last_answered_at`, the company's last normal answer to any call.
 
 **A company that takes calls and never answers halts no gate**, before this change or after it. Such a call is in no
-count that halts; it is booked at the most it could cost. You hear of it by the email "booked at its maximum", at most one a
-minute, each time `today_booked_max` goes up; that email says that nothing was halted. The calls end when the day's money
+count that halts; it is booked at the most it could cost. You hear of it by the email "booked at its maximum", at most one an
+hour for each gate, with the day's count; that email says that nothing was halted. The calls end when the day's money
 or its number of calls is used up, until the next Bucharest day, and no email says that this happened.
 
 **A company that answers but refuses the site's calls without a bill** (Anthropic's 400, for example) no longer halts its
@@ -1457,7 +1457,7 @@ To keep one gate from asking its company by itself, without going back: `stop`. 
 - `today_spend_usd` and `remaining_today_usd` (the day is the Bucharest day);
 - `today_by_model`: spend and number of calls per model today;
 - `today_unbilled_releases`: today's "too many requests" answers kept at $0 (no limit; they never halt the gate; the halt watcher emails once a day when the count reaches its threshold);
-- `today_booked_max` and `today_booked_max_usd`: today's calls whose connection timed out or broke after they were sent, or that DeepInfra answered with a server error without a bill (reason `vendor_server_error`, since 2026-10-15) or without a bill count it could price (reason `charge_unreported`, owner answer M3), each charged the most it could cost (state `settled_reserved_max`; already inside `today_spend_usd`; never a halt; one email each time the number goes up);
+- `today_booked_max` and `today_booked_max_usd`: today's calls whose connection timed out or broke after they were sent, or that DeepInfra answered with a server error without a bill (reason `vendor_server_error`, since 2026-10-15) or without a bill count it could price (reason `charge_unreported`, owner answer M3), each charged the most it could cost (state `settled_reserved_max`; already inside `today_spend_usd`; never a halt; an email when the number went up, at most one an hour);
 - `cooling`: per model, the short cool-off after such answers (`refusals`, `window_seconds`, `until_utc`, `trial`, `cooling_now`). A model is listed after its first such answer; `cooling_now` is true while it waits. `activate` does not clear it: the wait runs on after a re-open, and only a normal answer from that model (or the wait running out, then a trial) ends it;
 - `today_refused_or_lost`, `undelivered_streak` and `today_undelivered` (and on the NanoGPT gate
   `vendor_cost_unreported_streak` and `today_vendor_cost_unreported`): the counts that halt only when they pile up ("One

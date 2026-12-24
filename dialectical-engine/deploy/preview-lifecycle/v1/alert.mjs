@@ -28,7 +28,8 @@
 // `status` command. Google (parked) has none.
 // Booked-at-maximum alert (owner ruling 2026-10-12, "Book max cost, keep going"):
 // "gate-booked-<count>_<YYYY>_<MM>_<DD>" (DeepInfra), "anthropic-booked-<count>_<YYYY>_<MM>_<DD>" and "perplexity-booked-...", queued
-// by the halt watcher whenever status's today_booked_max rises: a call was sent, then the vendor connection
+// by the halt watcher when status's today_booked_max rose, at most once an hour for each gate; the code
+// "<since>of<count>_<YYYY>_<MM>_<DD>" also says how many came since the notice before: a call was sent, then the vendor connection
 // failed or timed out, or the vendor answered a server error or an answer without a bill count (owner ruling
 // 2026-10-15; owner answer M3), and the gate booked the call's full reservation as its charge and kept working. The
 // email names the gate, the day's count and the day, says nothing was halted, and gives the read-only
@@ -95,15 +96,24 @@ const unbilledNotice = (vendor, folder, privateDir, lookAt, more = null) => code
     lookAt, journal: null
   };
 };
-/** The fixed wording of one gate's booked-at-maximum alert (same <count>_<YYYY>_<MM>_<DD> code as the unbilled one).
+/** A booked notice's code: the unbilled one's, or '<since>of<count>_<YYYY>_<MM>_<DD>' when some of the day's calls were in a notice before
+ * -> { count, day, since: null or the calls since that notice }; anything else null. */
+function bookedCode(code) {
+  const match = /^(?:([1-9][0-9]{0,8})of)?([1-9][0-9]{0,8}_.*)$/.exec(code);
+  const read = match === null ? null : unbilledCode(match[2]);
+  if (read === null) return null;
+  const since = match[1] === undefined ? null : Number(match[1]);
+  return since !== null && since >= read.count ? null : { ...read, since };
+}
+/** The fixed wording of one gate's booked-at-maximum alert (its code: `bookedCode`).
  * Both gates also book a server error that carried no bill and an answer that carried no bill count it could price
  * (owner ruling 2026-10-15 for DeepInfra's server errors; owner answer M3, 2026-10-15, for the rest). */
 const bookedNotice = (vendor, folder, privateDir, lookAt) => code => {
-  const { count, day } = unbilledCode(code);
+  const { count, day, since } = bookedCode(code);
   const calls = count === 1 ? '1 call booked at its maximum' : `${count} calls booked at their maximum`;
   return {
     subject: `Preview: ${vendor} gate: ${calls} today (${day})`,
-    lead: `Today (${day}, Bucharest day) ${count === 1 ? 'one model call' : `${count} model calls`} through the ${vendor} gate ${count === 1 ? 'was' : 'were'} sent, but the connection to ${vendor} then failed or timed out before an answer came back (usually a model that was too slow: the gate waits up to 20 minutes), or ${vendor} answered with a server error (HTTP 500 to 599) that carried no bill, or with an answer that carried no bill count it could price, or ${vendor} refused the request (an HTTP 400-family answer) with no bill in it, or the gate's process stopped while the call was out (for example a crash or a server restart). The real charge is unknown, so the gate booked the most such a call can cost (its full reservation) as its charge, counted it in today's budget, and kept working. Nothing was halted: this is only a warning. But the third time in one Bucharest day that a request is refused this way or the gate's process stops with a call out, the gate halts (refused_or_lost_calls_limit); the same request refused again counts once. In the gate's records these calls have the state settled_reserved_max; status counts them as today_booked_max (the read-only command below). If you want, compare with ${vendor}'s billing page: the real charge is at most what was booked. You get one email each time the count goes up.`,
+    lead: `Today (${day}, Bucharest day) ${count === 1 ? 'one model call' : `${count} model calls`} through the ${vendor} gate ${count === 1 ? 'was' : 'were'} sent, but the connection to ${vendor} then failed or timed out before an answer came back (usually a model that was too slow: the gate waits up to 20 minutes), or ${vendor} answered with a server error (HTTP 500 to 599) that carried no bill, or with an answer that carried no bill count it could price, or ${vendor} refused the request (an HTTP 400-family answer) with no bill in it, or the gate's process stopped while the call was out (for example a crash or a server restart). The real charge is unknown, so the gate booked the most such a call can cost (its full reservation) as its charge, counted it in today's budget, and kept working. Nothing was halted: this is only a warning. But the third time in one Bucharest day that a request is refused this way or the gate's process stops with a call out, the gate halts (refused_or_lost_calls_limit); the same request refused again counts once. In the gate's records these calls have the state settled_reserved_max; status counts them as today_booked_max (the read-only command below). If you want, compare with ${vendor}'s billing page: the real charge is at most what was booked.${since === null ? '' : ` ${since} of them came after the last such email.`} You get at most one such email an hour for each gate; it counts every call since the one before.`,
     commandIntro: 'To see the count (read-only, as root on the server):',
     command: `/usr/bin/python3 -I ${folder}/preview_budget_authority.py status --private ${privateDir}`,
     lookAt, journal: null
@@ -279,7 +289,8 @@ const NOTICES = Object.freeze({
 export function parseNotice(text) {
   const match = typeof text === 'string'
     ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? OPENAI_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text) ?? HEALTH_NOTICE.exec(text)) : null;
-  if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-booked') || match[1].endsWith('-undelivered') || match[1].endsWith('-reopened')) && unbilledCode(match[2]) === null) return null;
+  if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-undelivered') || match[1].endsWith('-reopened')) && unbilledCode(match[2]) === null) return null;
+  if (match && match[1].endsWith('-booked') && bookedCode(match[2]) === null) return null;
   if (match && match[1].endsWith('-selfopened') && openedAt(match[2]) === null) return null;
   if (match && match[1].endsWith('-reminder') && reminderCode(match[2]) === null) return null;
   // A release notice's code must read back as a release label, so the runner unit it names is a real instance name.

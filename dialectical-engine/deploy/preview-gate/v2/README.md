@@ -158,8 +158,7 @@ The gate's own code is not here. It is `packages/providers/ops/preview_budget_au
 - **A warning for answers that could not be handed over.** When an answer was paid for and
   recorded, but the call that asked for it was gone (for example the API or the runner
   restarted while the call was out), the gate stays on. The watcher reads `today_undelivered`
-  from `status` and sends one email each time that count goes up on the gate's Bucharest day,
-  as it does for calls booked at their set-aside amount. The day and count are recorded first in
+  from `status` and sends one email each time that count goes up on the gate's Bucharest day. The day and count are recorded first in
   `announced-undelivered.json`, next to the `--state` file. A gate whose `status` has no such
   count is skipped quietly. The Google gate has none.
 - **An email each time the website re-opens a gate.** The Owner can re-open some halts from the

@@ -5356,7 +5356,7 @@ describe('the OpenAI gate in place of NanoGPT: its upload section and the owner\
       const out = step(dir, named('ALERTLIVE'), stubs);
       expect(out.at(-1), out.join('\n')).toBe('ALERTLIVE_DONE');
       for (const notice of ['openai-halted-provider_key_refused', 'openai-unbilled-1_2026_12_16', 'openai-addresses-mismatch', 'nanogpt-halted-provider_no_credit', 'gate-halted-provider_unreachable', 'anthropic-booked-1_2026_12_16',
-        'gate-halted-provider_unreachable_retrying', 'gate-selfopened-2026_12_16_0114'])
+        'gate-halted-provider_unreachable_retrying', 'gate-selfopened-2026_12_16_0114', 'gate-booked-11of12_2026_12_16'])
         expect(out, notice).toContain(`${notice}: taken`);
       expect(readFileSync(liveAlert, 'utf8')).toBe(readFileSync(join(ROOT, 'deploy/preview-lifecycle/v1/alert.mjs'), 'utf8'));
       const kept = readdirSync(join(live, 'preview-lifecycle', 'v1')).filter(name => name.startsWith('alert.mjs.before-openai-'));

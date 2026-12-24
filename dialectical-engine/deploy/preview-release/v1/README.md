@@ -4350,16 +4350,16 @@ else
   install -o root -g root -m 0644 "$NEW" "$OP/.alert.mjs.new" && mv "$OP/.alert.mjs.new" "$OP/alert.mjs" || { echo "ALERTLIVE_NOT_DONE: the new alert.mjs did not move into place (the one before is $KEPT): ask"; exit 1; }
   echo "alert.mjs: this release's in the live tools folder (the one before: $KEPT)"
 fi
-OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin OP="$OP" "$NODE" --input-type=module -e 'const a = await import(`${process.env.OP}/alert.mjs`); await import(`${process.env.OP}/runner-after-restart.mjs`); await import(`${process.env.OP}/health-watch.mjs`); for (const n of ["openai-halted-provider_key_refused", "openai-unbilled-1_2026_12_16", "openai-addresses-mismatch", "nanogpt-halted-provider_no_credit", "gate-halted-provider_unreachable", "anthropic-booked-1_2026_12_16", "gate-halted-provider_unreachable_retrying", "gate-selfopened-2026_12_16_0114"]) console.log(`${n}: ${a.parseAlertArgs(["--notice", n]) === null ? "REFUSED" : "taken"}`);' 2>&1) || OUT="the live tools did not load: $(printf '%s' "$OUT" | head -n 3 | cut -c1-200)"
+OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin OP="$OP" "$NODE" --input-type=module -e 'const a = await import(`${process.env.OP}/alert.mjs`); await import(`${process.env.OP}/runner-after-restart.mjs`); await import(`${process.env.OP}/health-watch.mjs`); for (const n of ["openai-halted-provider_key_refused", "openai-unbilled-1_2026_12_16", "openai-addresses-mismatch", "nanogpt-halted-provider_no_credit", "gate-halted-provider_unreachable", "anthropic-booked-1_2026_12_16", "gate-halted-provider_unreachable_retrying", "gate-selfopened-2026_12_16_0114", "gate-booked-11of12_2026_12_16"]) console.log(`${n}: ${a.parseAlertArgs(["--notice", n]) === null ? "REFUSED" : "taken"}`);' 2>&1) || OUT="the live tools did not load: $(printf '%s' "$OUT" | head -n 3 | cut -c1-200)"
 printf '%s\n' "$OUT"
-if [ "$(grep -c ': taken$' <<<"$OUT" || true)" != 8 ]; then
+if [ "$(grep -c ': taken$' <<<"$OUT" || true)" != 9 ]; then
   [ -z "$KEPT" ] || cp -p "$KEPT" "$OP/alert.mjs"
   echo "ALERTLIVE_NOT_DONE: the live tools do not take this release's alert.mjs (above); the one before is back in place: ask"; exit 1
 fi
 echo ALERTLIVE_DONE
 ```
 
-What to expect: the line naming the kept copy, eight lines `<notice>: taken`, then `ALERTLIVE_DONE`. A second run says the
+What to expect: the line naming the kept copy, nine lines `<notice>: taken`, then `ALERTLIVE_DONE`. A second run says the
 live file is this release's already. On the way back before SWAP the running release keeps working with this file
 (its tools load it), and SWAP is not needed for it.
 
