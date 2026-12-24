@@ -294,7 +294,9 @@ describe("a check at a gate that does not bring its count back by itself, by the
     expect([await asked, gate.asked]).toEqual(["ANSWERED", 1]);
   });
 
-  it("the same company away for 130 minutes, a pickup every six and a person's press every seven, each a process of its own: never a fifth, the gate stays open", async () => {
+  // With presses, a gate of the new kind does stop in such an outage, by design: a press after half an hour may be the fourth lost call, the gate
+  // then holds everybody and makes its own call, and that one is the fifth. It opens again by itself. Here the gate makes none of its own.
+  it("130 minutes away, a pickup every six and a person's press every seven, at a gate that makes no call of its own: ours come to four at most, never the fifth", async () => {
     gates = realGates();
     let now = 1_800_000_000_000;
     const pause = async (ms: number) => { now += ms; };

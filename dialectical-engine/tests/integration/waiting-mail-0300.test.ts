@@ -41,6 +41,14 @@ async function waiting(who = owner, digRun = false): Promise<string> {
     ["INSERT INTO core.run_ais_wait (run_id, waits_for, evaluated_at) VALUES ($1,'BUSY',clock_timestamp())", [run]]]);
   return run;
 }
+/** One of their digs that waits, on their own debate. */
+async function waitingDig(): Promise<Readonly<{ run: string; debate: string }>> {
+  const [run, debate, tree] = [await waiting(owner, true), await waiting(), randomUUID()];
+  await seeded([["INSERT INTO identity.investigation (investigation_id,owner_ref,root_run_id,state) VALUES ($1,$2,$3,'open')", [tree, owner.ownerRef, debate]],
+    ["INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref) VALUES ($1,$2,$3)", [debate, tree, owner.ownerRef]],
+    ["INSERT INTO identity.investigation_member (run_id,investigation_id,owner_ref,parent_run_id,mode) VALUES ($1,$2,$3,$4,'quick')", [run, tree, owner.ownerRef, debate]]]);
+  return { run, debate };
+}
 /** Its newest work item, in this state with this reason. */
 const item = (run: string, state: string, reason: string | null = null) => seeded([[`INSERT INTO core.work_item (run_id,battery_row_id,node_set,command_key,state,
     terminal_reason,created_at_seq) VALUES ($1,'Q1','[]'::jsonb,$2,$3,$4,ledger.allocate_sequence())`, [run, `waiting-mail:${randomUUID()}`, state, reason]]]);
@@ -108,6 +116,18 @@ describe("0300: the tick while it waits for AIs", () => {
     expect(await tick(plain)).toBe("NOT_WAITING");
     expect(await wish(plain)).toEqual([]);
   }, 120_000);
+
+  it("a dig on the person's own debate takes it, and its email speaks of a dig; one on somebody else's public debate does not", async () => {
+    const { run, debate } = await waitingDig();
+    expect(await tick(run)).toBe("ON");
+    await item(run, "DONE");
+    expect(await sweep()).toMatchObject([{ templateId: "RUN_FINISHED", params: { debateUrl: `${APP}/debates/${debate}`, dig: "true" } }]);
+    const abroad = await waiting(owner, true);
+    await seeded([["INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref) VALUES ($1,$2,$3,$4,$4,'b1')",
+      [abroad, owner.ownerRef, randomUUID(), await waiting(other)]]]);
+    expect(await tick(abroad)).toBe("NOT_WAITING");
+    expect(await wish(abroad)).toEqual([]);
+  }, 120_000);
 });
 
 describe("0300: the one email", () => {
@@ -127,13 +147,13 @@ describe("0300: the one email", () => {
     ["PUBLIC_DIG_NOT_PUBLIC", "notPublic"], ["PUBLIC_DIG_PARENT_GONE", "digGone"], ["WORK_QUEUE", null]] as const)(
     "closed before it started with %s: the email that it could not start, with that reason alone, once", async (code, flag) => {
       for (const dig of [false, true]) {
-        const run = await waiting(owner, dig);
-        await tick(run, true, "ro");
+        const { run, debate } = dig ? await waitingDig() : await waiting().then((own) => ({ run: own, debate: own }));
+        expect(await tick(run, true, "ro")).toBe("ON");
         await item(run, "FAILED", `RUN_SETUP_FAILED:${code}`);
         const sent = await sweep();
         expect(sent).toMatchObject([{ to: ADDRESS, templateId: "RUN_NOT_STARTED", locale: "ro" }]);
         const { debateUrl, dig: aboutDig, ...flags } = sent[0]!.params as Record<string, string>;
-        expect(debateUrl).toBe(`${APP}/debates/${run}`);
+        expect(debateUrl).toBe(`${APP}/debates/${debate}`);
         expect(aboutDig).toBe(String(dig));
         expect(Object.entries(flags).filter(([, value]) => value === "true").map(([name]) => name)).toEqual(flag === null ? [] : [flag]);
         expect(await sweep()).toEqual([]);
@@ -148,6 +168,38 @@ describe("0300: the one email", () => {
     expect((await system.query("SELECT wish_id FROM identity.claim_unstarted_mails(100)")).rows).toEqual([]);
     expect(await sweep()).toEqual([]);
     expect(await wish(run)).toEqual([{ outcome: "DROPPED" }]);
+  }, 120_000);
+
+  it("closed by us and then deleted by its person before the sweep: not claimed", async () => {
+    const run = await waiting();
+    await tick(run);
+    await item(run, "FAILED", "RUN_SETUP_FAILED:PLAN_CHANGED");
+    const client = await database.pool.connect();
+    const claimed = async () => (await client.query("SELECT wish_id FROM identity.claim_unstarted_mails(100)")).rowCount;
+    const leaving = (value: boolean) => client.query(`CREATE OR REPLACE FUNCTION debate_deletion.is_leaving(p_run_id uuid) RETURNS boolean LANGUAGE sql STABLE AS 'SELECT ${String(value)}'`);
+    try {
+      await client.query("BEGIN");
+      await client.query("CREATE SCHEMA IF NOT EXISTS debate_deletion");
+      await leaving(true);
+      expect(await claimed()).toBe(0);
+      await leaving(false);
+      expect(await claimed()).toBe(1);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  }, 120_000);
+
+  it("ticked at both addresses of one admitted again: one email, about the new one, and none that the older could not start", async () => {
+    const [before, after] = [await waiting(), await waiting()];
+    await tick(before);
+    await tick(after);
+    await item(before, "FAILED", "RUN_SETUP_FAILED:RELEASE_NOT_SERVED");
+    await seeded([["INSERT INTO core.run_supersession (old_run_id,new_run_id,reason) VALUES ($1,$2,'READMITTED')", [before, after]]]);
+    expect(await sweep()).toEqual([]);
+    await item(after, "DONE");
+    expect(await sweep()).toMatchObject([{ templateId: "RUN_FINISHED", params: { debateUrl: `${APP}/debates/${after}` } }]);
+    expect(await sweep()).toEqual([]);
   }, 120_000);
 
   it("admitted again as another run: the tick goes with it, and the one email is about the new one", async () => {

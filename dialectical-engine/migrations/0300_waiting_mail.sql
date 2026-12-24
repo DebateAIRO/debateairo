@@ -22,8 +22,8 @@
 --
 -- Replay-safe in the repository's form: CREATE OR REPLACE of names no earlier migration defines.
 
--- ON (an email now waits; a tick again keeps it), OFF (none waits), NOT_WAITING (it is over, or waits for something else: nothing written),
--- NOT_OWNED (not this person's live private debate).
+-- ON (an email now waits; a tick again keeps it), OFF (none waits), NOT_WAITING (it is over, waits for something else, or is a dig on somebody
+-- else's public debate: nothing written), NOT_OWNED (not this person's live private debate).
 CREATE OR REPLACE FUNCTION identity.wish_waiting_mail(p_owner_ref uuid, p_run_id uuid, p_mail_locale text, p_on boolean) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -46,10 +46,12 @@ BEGIN
   SELECT item.state INTO v_state FROM core.work_item AS item WHERE item.run_id = v_run ORDER BY item.created_at_seq DESC LIMIT 1;
   -- One that started between the page's look and the press is on its way: it finishes too.
   IF v_state IN ('DONE', 'FAILED') OR (v_state IS NULL AND core.run_waits_for_ais(v_run) IS NULL) THEN RETURN 'NOT_WAITING'; END IF;
-  -- The debate the email's link opens. A dig on somebody else's public debate hangs under a run its person cannot open: its own address then.
+  -- The debate the email's link opens.
   SELECT found.root_run_id INTO v_root FROM ledger.ai_cost_roots(ARRAY[v_run]) AS found
   WHERE identity.page_memory_run_owned(p_owner_ref, found.root_run_id);
   v_root := COALESCE(v_root, v_run);
+  -- A dig on somebody else's public debate: the email of a dig speaks of its person's own debate, so it takes no tick.
+  IF v_root = v_run AND identity.run_is_dig(v_run) THEN RETURN 'NOT_WAITING'; END IF;
   DELETE FROM identity.finished_mail_wish AS wish WHERE wish.owner_ref = p_owner_ref AND wish.run_id = v_run AND wish.outcome IS NOT NULL;
   INSERT INTO identity.finished_mail_wish (owner_ref, run_id, debate_run_id, dig, mail_locale)
   VALUES (p_owner_ref, v_run, v_root, v_root <> v_run,
@@ -84,8 +86,8 @@ BEGIN
 END
 $$;
 
--- As 0257's claim, for the ticks of a debate or dig that was closed before it started. `code`: what stands after RUN_SETUP_FAILED:. `is_dig`: also
--- for a dig on a public debate, which 0257's row keeps as a debate of its own.
+-- As 0257's claim, for the ticks of a debate or dig that was closed before it started. `code`: what stands after RUN_SETUP_FAILED:. Not one being
+-- deleted, nor one that another took the place of: that one's own tick tells how it ended.
 CREATE OR REPLACE FUNCTION identity.claim_unstarted_mails(p_limit integer) RETURNS TABLE(wish_id uuid, claim_token uuid, attempts integer, code text, is_dig boolean)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
@@ -98,6 +100,8 @@ BEGIN
       AND (candidate.claim_expires_at IS NULL OR candidate.claim_expires_at <= pg_catalog.clock_timestamp())
       AND newest.state = 'FAILED' AND pg_catalog.starts_with(newest.terminal_reason, 'RUN_SETUP_FAILED:')
       AND newest.terminal_reason <> 'RUN_SETUP_FAILED:CANCELLED_BY_PERSON'
+      AND NOT core.run_is_leaving(candidate.run_id)
+      AND NOT EXISTS (SELECT 1 FROM core.run_supersession AS edge WHERE edge.old_run_id = candidate.run_id)
       AND identity.web_evidence_run_owner(candidate.run_id) IS NOT DISTINCT FROM candidate.owner_ref
     ORDER BY candidate.next_try_at, candidate.wish_id LIMIT p_limit FOR UPDATE OF candidate SKIP LOCKED
   ) UPDATE identity.finished_mail_wish AS wish SET claim_token = pg_catalog.gen_random_uuid(),
@@ -136,6 +140,7 @@ BEGIN
       OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run_content_attestation_secret', 'SELECT')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'core.run_last_successor(uuid)', 'EXECUTE')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'core.run_waits_for_ais(uuid)', 'EXECUTE')
+      OR NOT pg_catalog.has_function_privilege(v_owner, 'core.run_is_leaving(uuid)', 'EXECUTE')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'ledger.ai_cost_roots(uuid[])', 'EXECUTE')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.run_is_dig(uuid)', 'EXECUTE')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'identity.page_memory_run_owned(uuid,uuid)', 'EXECUTE')

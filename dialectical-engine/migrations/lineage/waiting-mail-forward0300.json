@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0300_waiting_mail.sql",
-    "sha256": "f43965f124bd51b45dc84d885d1ab88bf8eff0a7c076323ea1fc6c6e3fdb874b"
+    "sha256": "0790dad2f572cb44d508ec8a0b60071a6845d213269d4e1417541ea3a6f1161a"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",
