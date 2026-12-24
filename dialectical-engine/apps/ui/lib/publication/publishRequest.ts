@@ -115,6 +115,15 @@ export function openRequestWords(state: PublishRequestState, catalog: MessageCat
 
 const ENDED_WORDS = ["ANSWER_CHANGED", "NOT_CHECKED", "PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING",
   "ACCOUNT_LOCKED", "NOT_ALLOWED", "DELETED"] as const;
+const ACCOUNT_ENDS: readonly string[] = ["PASSKEY_REMOVED", "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED"];
+/**
+ * Whether the latest one was stopped for the account itself. Nothing is offered to publish then, not even a version agreed to before: the
+ * sentence says why it stopped, and a new Make public starts again from the debate's own text.
+ */
+export const endedForTheAccount = (state: PublishRequestState | null): boolean => state?.state === "ENDED" && ACCOUNT_ENDS.includes(state.reason);
+/** Whether the latest one, though a version waits for the person, ended for something that the version does not say: it is said beside it. */
+export const endedBesideTheVersion = (state: PublishRequestState | null): boolean =>
+  state?.state === "ENDED" && (state.reason === "NOT_CHECKED" || state.reason === "PEN_NAME_CHANGED");
 /** Why the latest one ended without publishing, in the sentences there are; null where there is none, so nothing untrue is said. */
 export function endedRequestWords(state: PublishRequestState | null, catalog: MessageCatalog, penName: string | null): string | null {
   if (state?.state !== "ENDED") return null;

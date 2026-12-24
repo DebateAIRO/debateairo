@@ -8,7 +8,9 @@ import { askSignInAgain, throughSignIn } from "@/lib/signInAgain";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { PublishFailure, PublishVisibility } from "@/lib/publication/publishDebate";
-import { endedRequestWords, isOpenRequest, openRequestWords, pressMakePublic, readRequest, useRequestLooks } from "@/lib/publication/publishRequest";
+import {
+  endedBesideTheVersion, endedForTheAccount, endedRequestWords, isOpenRequest, openRequestWords, pressMakePublic, readRequest, useRequestLooks
+} from "@/lib/publication/publishRequest";
 import { safeReturnPath } from "@/lib/returnPath";
 import { confirmationRanOut, signInHasEnded } from "@/lib/signInEnded";
 import type { ConfirmedSecurityAction } from "@/lib/securityConfirmation";
@@ -385,7 +387,7 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
   const waiting = !isOpen && wait?.state === "WAITING";
   /** While a press is open, the version is what that press is for, or an older one's. */
   const preparing = !isOpen && !waiting && cleaned?.state === "PREPARING";
-  const version = readyVersionOf(cleaned);
+  const version = endedForTheAccount(asked) ? null : readyVersionOf(cleaned);
 
   /** Shows where a kept press stands; an end that takes the debate elsewhere is handed to the page. */
   const show = (now: PublishRequestState): void => {
@@ -656,7 +658,8 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     : ended?.state === "APPROVAL_REQUIRED" || endedRequest?.reason === "TEAM_REFUSED" ? { kind: "APPROVAL" } : null;
   // The line under the mark: that the site cannot be reached, where the kept press stands, or how it ended.
   const under = lost ? t(catalog, "v4.publishRequest.lost") : checking ? null : off ? t(catalog, "v4.publishRequest.switchedOff")
-    : words !== null ? words.line : preparing ? t(catalog, "v4.cleaned.preparing") : ready !== null ? null
+    : words !== null ? words.line : preparing ? t(catalog, "v4.cleaned.preparing")
+      : ready !== null ? (endedBesideTheVersion(endedRequest) ? endedRequestWords(endedRequest, catalog, penName) : null)
       : outOfDate ? t(catalog, "v4.publishRequest.ended.ANSWER_CHANGED") : cleaned?.state === "NOT_POSSIBLE" ? t(catalog, "v4.cleaned.notPossible")
         : endedRequestWords(endedRequest, catalog, penName);
   return (
