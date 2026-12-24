@@ -8,7 +8,7 @@
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
-import type { StartListsEvent } from "@debateai/contract";
+import type { AskRequest, StartListsEvent } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, generateDek } from "../../packages/crypto/src/index.js";
 import type { MapCallOutcome, MapCallRequest } from "@debateai/map";
 import {
@@ -96,10 +96,15 @@ export const CLARIFY_OUTCOME = "What should the answer give you?";
 export async function beforeStartServer(options: Readonly<{
   /** The clarifying AI also writes the outcome question (CLARIFY_OUTCOME), asked under the real sealed instruction. */
   outcome?: boolean;
+  /** That question's first answer is the one assumed for a person who gives none. */
+  outcomeAssumed?: boolean;
   /** The clarifying calls one person may make (made up; ample when not given). */
   clarifyLimits?: Readonly<{ perHour: number; perDay: number }>;
   /** false: a server from before the kept copy was finished by itself. */
-  finishesKept?: boolean; identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
+  finishesKept?: boolean;
+  /** The server also takes a Start: the start step on for its settings version, the ask accepted (`started`), and the question check there. */
+  takesStart?: boolean;
+  identities?: readonly TestHttpIdentity[]; gates?: StandInGates;
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
   gatePause?: (ms: number) => Promise<void>;
   /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
@@ -154,10 +159,15 @@ export async function beforeStartServer(options: Readonly<{
       }
     })
   });
+  /** The texts the question check read, at Next, at "Show me the paths" and at Start, in order; every one passes. */
+  const checked: string[] = [];
+  const questionCheck = { check: async (text: string) => { checked.push(text); return { outcome: "PASS" as const }; } };
+  /** The asks a Start had accepted. */
+  const started: AskRequest[] = [];
   const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: () => undefined,
     settingsFor: async () => Object.freeze({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
       previewConfig: CONFIG, questionLanguage: Object.freeze({ decide: async () => LOCK }) }),
-    questionCheck: { check: async () => ({ outcome: "PASS" as const }) } });
+    questionCheck });
   let running = fresh();
   /** One step for the API, over whichever process answers now. */
   const step: ReturnType<typeof fresh> = { route: running.route, check: (...given) => running.check(...given), lists: (...given) => running.lists(...given), merge: (...given) => running.merge(...given),
@@ -178,7 +188,7 @@ export async function beforeStartServer(options: Readonly<{
         purpose: { text: "What do you want the answer for?", answers: ["To vote on it", "To write to the council"] },
         ...(options.outcome === true ? { outcome: { text: CLARIFY_OUTCOME, answers: ["A complete plan", "A judgement with its reasons"],
           sentences: ["What I want to get is: a complete plan.", "What I want to get is: a judgement with its reasons."],
-          briefs: ["The plan names every step, in order.", null] } } : {}) });
+          briefs: ["The plan names every step, in order.", null], ...(options.outcomeAssumed === true ? { assumed: 1 } : {}) } } : {}) });
     },
     reserve: async () => undefined, record: async () => { clarifyCharged += 1; }, clock: () => new Date(), report: () => undefined, ...(options.outcome === true ? {} : { sealed: [] }) });
   let clarifying = freshClarify();
@@ -202,9 +212,12 @@ export async function beforeStartServer(options: Readonly<{
   const service = createSavedQuestionService({ store, keys, key, report: (code: string) => { reports.push(code); } });
   const { finish: _finish, keptReading: _kept, stopped: _stopped, takeUp: _takeUp, takenUp: _takenUp, ...before } = service;
   const savedQuestions = options.finishesKept === false ? before : service;
-  const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false });
+  const view: AdmissionView = Object.freeze({ registerVersion: SAVED_ACTIVE, modelScorecardInForce: false,
+    ...(options.takesStart === true ? { debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } } : {}) });
   const api = buildApi({
-    application: { readRunAnswer: async () => null } as unknown as AskApplication,
+    application: { readRunAnswer: async () => null, ...(options.takesStart === true ? { linkPreStartTry: async () => 0,
+      submit: async (ask: AskRequest) => { started.push(ask); return { run_ref: "11111111-1111-4111-8111-111111111111", status: "QUEUED" as const }; } } : {}) } as unknown as AskApplication,
+    ...(options.takesStart === true ? { questionCheck } : {}),
     sessions: { ...testSessionApplication(identities), readSensitiveDataConsent: async () => account.consents ? "given" as const : "withdrawn" as const },
     askRoom: { readPersonPool: async () => ({ empty: !account.room, funding: null }) },
     allowedOrigin: TEST_APP_ORIGIN, startStep: step, startStepKey: key, admissionView: async () => view, savedQuestions, askClarify,
@@ -247,6 +260,7 @@ export async function beforeStartServer(options: Readonly<{
     resumeTick: (): Promise<number> => api.startResumeTick(),
     /** The count of each stand-in gate: calls that never reached its vendor, with no answer in between. */
     counts: standIns.counts,
+    checked, started,
     owners, opens, account, outOfReach, unanswered: (): number => unanswered, maria, key, store, keys, step, service, api, reports, fetchAs,
     /** The clarifying calls that were charged to a person. */
     clarifyCharged: (): number => clarifyCharged,
