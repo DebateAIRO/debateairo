@@ -655,6 +655,55 @@ describe("the box on keeping digs private, for one ticked card and for several",
     expect(flat(tray()!.querySelector(".m4DebTrayPublic"))).toBe(CATALOG["v4.publicMark.addsToPublic"]);
   });
 
+  it.each([1600, 375] as const)("at %i px after Undo the box is still ticked, and the digs pressed again are private again", async (width) => {
+    await mount(width, { privateCopyOn: true });
+    await tick(0, 1);
+    await click(keepBoxes()[0]!);
+    await click(width === 1600 ? digButton() : bar());
+    await click(buttonNamed(CATALOG["v4.dig.undo"]!, note()!));
+    await settle();
+    expect(harness.submit).not.toHaveBeenCalled();
+    expect(keepBoxes().map((box) => box.checked)).toStrictEqual([true]);
+    await click(width === 1600 ? digButton() : bar());
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents()).toStrictEqual([PRIVATE(0), PRIVATE(1)]);
+  });
+
+  it("the consent refused leaves the box ticked", async () => {
+    harness.ensureConsent = vi.fn(async () => false);
+    await mount(1600, { privateCopyOn: true });
+    await tick(0, 1);
+    await click(keepBoxes()[0]!);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(harness.submit).not.toHaveBeenCalled();
+    expect(keepBoxes().map((box) => box.checked)).toStrictEqual([true]);
+  });
+
+  it("the cards unticked while their digs still wait: after Undo the tick does not come back with the next card", async () => {
+    await mount(1600, { privateCopyOn: true });
+    await tick(0, 1);
+    await click(keepBoxes()[0]!);
+    await click(digButton());
+    await tick(0, 1);
+    await click(buttonNamed(CATALOG["v4.dig.undo"]!, note()!));
+    await settle();
+    await tick(2);
+    expect(keepBoxes().map((box) => box.checked)).toStrictEqual([false]);
+  });
+
+  it("another place dug meanwhile goes as its own box says, and leaves the cards' box ticked", async () => {
+    await mount(1600, { privateCopyOn: true });
+    await tick(0, 1);
+    await click(keepBoxes()[0]!);
+    await openAnotherPath();
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents()).toHaveLength(1);
+    expect(parents()[0]).not.toHaveProperty("keep_private");
+    expect(tray()!.querySelector<HTMLInputElement>("[data-private-copy-keep]")!.checked).toBe(true);
+  });
+
   it.each([1600, 375] as const)("at %i px every dig of the press asks to be kept private; the page leaves for the copy once, after the last has started", async (width) => {
     const { asked, goTo } = leaving();
     const waiting: ((outcome: V4AskOutcome) => void)[] = [];
@@ -717,6 +766,11 @@ describe("the box on keeping digs private, for one ticked card and for several",
     const link = note()!.querySelector<HTMLAnchorElement>("[data-private-copy-note-link]")!;
     expect([flat(link), link.getAttribute("href")]).toStrictEqual([CATALOG["v4.privateCopy.openCopy"], COPY]);
     expect(boxes().map((box) => box.checked).slice(0, 3)).toStrictEqual([false, true, false]);
+    // It is still asked to be private, so that pressing again does not send it to the public debate.
+    expect(keepBoxes().map((box) => box.checked)).toStrictEqual([true]);
+    await click(digButton());
+    await advance(DIG_UNDO_MS + 100);
+    expect(parents().at(-1)).toStrictEqual(PRIVATE(1));
   });
 
   it("held for the one-company notice and then started with it, each is still private, and the page then leaves for the copy", async () => {
