@@ -857,7 +857,8 @@ const PDF_END_GAME_LINES: Readonly<Record<string, string>> = Object.freeze(Objec
 
 /**
  * Stage 2's lines: in Romanian in the owner's words (24 Dec 2026), and in English in the 33 other languages until its Task 38 translates them. The guide's stop list names each one
- * (deploy/preview-release/v1/README.md, "Before the first upload with results", point (f)), so no upload goes out before that.
+ * (deploy/preview-release/v1/README.md, "Before the first upload with results", point (f)): a written checklist that a person keeps before an
+ * upload, for Romanian by the owner's standing rule. No test stops an upload.
  */
 const WAITING_FOR_TASK_38: readonly string[] = ["v4.endGame.changedAfterDig", "v4.endGame.shortened", "public.report.endGame.shortened"];
 

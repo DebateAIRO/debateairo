@@ -326,6 +326,12 @@ describe("a long \"Set aside, and why\"", () => {
     expect(flat(aside().lastElementChild)).toBe(L44);
   });
 
+  it("two buttons \"Show all\" on one page: each is described by the heading of its own part, so a screen reader tells them apart", async () => {
+    await ownPage("RECIPE", { set_aside: asideOf(12) });
+    const buttons = [...page().querySelectorAll("button")].filter((one) => flat(one) === "Show all");
+    expect(buttons.map((one) => flat(document.getElementById(one.getAttribute("aria-describedby") ?? "")))).toEqual([RECIPE.title, "Set aside, and why"]);
+  });
+
   it("ten are never folded; the public page prints twelve whole", async () => {
     await ownPage("RECIPE", { set_aside: asideOf(10) });
     expect([items().length, aside().querySelector("button")]).toEqual([10, null]);

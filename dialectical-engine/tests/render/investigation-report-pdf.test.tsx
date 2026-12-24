@@ -603,7 +603,7 @@ describe("the thing the person asked for prints first", () => {
     expect(modelOf({ end_game: changed })).toEqual(modelOf({ end_game: NO_DIGIT_OUTSIDE_PARTS }));
   });
 
-  it("two paths that disagree, each half between the signs that keep its direction: every printed language draws it with no empty box", async () => {
+  it("two paths that disagree, each half between the signs that keep its direction: English, Romanian and Hebrew each draw it with no empty box", async () => {
     const conflict = "\u2068The dough — Butter: 180 g\u2069 / \u2068The baking — Butter: 200 g\u2069";
     const hebrew = "\u2068הבצק — חמאה: 180 g\u2069 / \u2068האפייה — חמאה: 200 g\u2069";
     for (const [language, text] of [["en", conflict], ["ro", conflict], ["he", hebrew]] as const) {
