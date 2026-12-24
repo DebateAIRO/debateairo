@@ -1,5 +1,4 @@
-import type { PreviewGateName, PreviewGateState, PreviewGateStatePort } from "@debateai/providers";
-import { PERSON_GATE } from "./person-gates.js";
+import { PERSON_GATE, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
 
 /** The count at which a gate gets no call of the website's server any more: the next one that failed would stop it. */
 export const GATE_COUNT_LIMIT = PERSON_GATE.lastTryAt + 1;

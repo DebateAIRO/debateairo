@@ -150,7 +150,7 @@ describe("T9 production entry point wiring", () => {
     const claim = source.indexOf("const claimed = workItemId === undefined");
     const read = source.indexOf("rotationPin = await readRunRoleRotation(this.pool, run.runId);");
     const assignment = source.indexOf("const pinnedRoleAssignment = await readRunRoleAssignment(this.pool, run.runId);");
-    const firstProbe = source.indexOf("const probe = await settings.claimTimeProbe(member);");
+    const firstProbe = source.indexOf("const probe = await askedAtPickup(member.provider_ref, (stays) => settings.claimTimeProbe!(member, stays));");
     expect(claim).toBeGreaterThan(-1);
     expect(read).toBeGreaterThan(assignment);
     expect(assignment).toBeGreaterThan(claim);

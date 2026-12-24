@@ -4,7 +4,7 @@
 // here, as in the outage that leaves one company: the steps are written and checked by the company's own models, another model checking
 // where there is one, with no backup checker. On real PostgreSQL, the REAL runner composed as main.ts composes it on the preview (the
 // path rewrite and its climb switched on), the real closing over the real sources, scripted gates and vendors, one encrypted owner.
-// The points of the debate and of its dig are checked here, in turn by the writer's own company and by another one, all agreeing: no call
+// The points of the debate and of its dig are checked here, some by the writer's own company and some by another one, all agreeing: no call
 // of the report, of the rewrite or of the update is told a trust word, and none of the dig's own answer that it may sound sure.
 // A debate of several companies keeps today's writer and checker (v2-paths-report, v2-paths-dig-run).
 // Integration suites are skipped by the CI gate: run this file by hand, alone. Every name and question is made up.
@@ -21,8 +21,9 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "../../app
 import { publicReportRoles } from "../../apps/runner/src/public-contribution.js";
 import { scriptedShapeAnswers } from "../support/debate-shape-harness.js";
 import { CLOSING_RESERVES, contractOf, fittingAnswer, fittingStory, fittingUpdate, satisfiedCheck, type Script } from "../support/investigation-close-world.js";
-import { withPointsChecked } from "../support/one-company-checks.js";
+import { OTHER_COMPANY, pointChecks } from "../support/one-company-checks.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, OWNER_CALL_CONCURRENCY, PANEL_REFS, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
+import { otherCompanyCheckersOf } from "../support/other-company-gates.js";
 import { PATHS_SETTINGS, materialOf, pathsShapeOf, runPathsDebate, storedPathsOf } from "../support/paths-run-harness.js";
 import { newGradingReceipt } from "../support/newGradingSettings.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -47,28 +48,23 @@ const DS = "preview:deepseek-v4-1-flash-1017";
 const DS_OLDER = "preview:deepseek-v4-1-flash";
 const DS_OLDER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
 const WITH_OLDER_DEEPSEEK = Object.freeze({ deepinfra: [GLM, DEEPSEEK, DS_OLDER_MODEL, MIMO, QWEN], anthropic: [HAIKU] });
-/** The points' checks, all agreeing: the writer's own company's and another's, in turn. */
-const inTurn = () => {
-  let asked = 0;
-  return (writer: string): string => (asked += 1) % 2 === 1 ? writer : "another-house";
-};
 /** A trust word or the grey mark anywhere in a call's text, and the member that would carry it. */
 const SOUNDS_SURE = /\bSURE(?:_FOR_CASE)?\b|SAME_COMPANY_AGREED/u;
 const TRUST_MEMBER = /\\*"trust\\*":/u;
-/** Both kinds of check are there, on this many points. */
-async function expectCheckedInTurn(runId: string): Promise<void> {
+/** Both kinds of check are there: the writer's own company's and another's. */
+async function expectCheckedByBoth(runId: string): Promise<void> {
   const makers = await q(database.pool, `SELECT artifact.maker FROM ledger.node_review AS review
     JOIN ledger.raw_artifact AS artifact ON artifact.raw_artifact_id = review.review_raw_artifact_ref WHERE review.run_id = $1`, runId);
-  expect(new Set(makers.map((row) => String(row.maker)))).toEqual(new Set(["DeepSeek", "another-house"]));
+  expect(new Set(makers.map((row) => String(row.maker)))).toEqual(new Set(["DeepSeek", OTHER_COMPANY]));
 }
 const q = (pool: Pool, sql: string, id: string) => pool.query(sql, [id]).then((result) => result.rows);
 
 /** One company's parent path debate (two DeepSeek models), argued once for the file, its investigation open. */
 let parentMade: Promise<Readonly<{ rootId: string; investigationId: string }>> | null = null;
 const parentDebate = () => parentMade ??= (async () => {
-  const run = await withPointsChecked(database.pool, inTurn(), () => runPathsDebate(harness, database.pool, { label: "one-company-final-parent",
-    owner: owner!, oneCompany: true, question: "preview-one-company-final-parent", panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK }));
-  await expectCheckedInTurn(run.debate.runId);
+  const run = await runPathsDebate(harness, database.pool, { label: "one-company-final-parent", owner: owner!, oneCompany: true,
+    question: "preview-one-company-final-parent", panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, ...pointChecks("BOTH") });
+  await expectCheckedByBoth(run.debate.runId);
   const investigationId = (await new PostgresInvestigationRepository(database.pool).open(owner!.ownerRef, run.debate.runId))!;
   return { rootId: run.debate.runId, investigationId };
 })();
@@ -157,12 +153,14 @@ describe("a one-company dig's rewrite and the main-answer update it climbs to", 
       positionRef: "b2", picks: [pick] })).toBe("RECORDED");
     // Haiku cannot be reached (GLM is refused by the stubs): the outage that left one company.
     const scripted = scriptedShapeAnswers(dig.question);
+    const checks = pointChecks("BOTH");
     const gates = await harness.startGates({}, undefined, (request, chat) => request.model === HAIKU && request.kind !== "PROBE"
-      ? { gateRefuses: "PROVIDER_NOT_REACHED" } : scripted(request, chat), undefined, undefined, WITH_OLDER_DEEPSEEK);
+      ? { gateRefuses: "PROVIDER_NOT_REACHED" } : checks.before(request, chat) ?? scripted(request, chat), undefined, undefined, WITH_OLDER_DEEPSEEK);
     const composed = await harness.previewRunner(gates, "resend", { callConcurrency: OWNER_CALL_CONCURRENCY,
-      debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() }, pathRewrite: true });
-    await withPointsChecked(database.pool, inTurn(), () => harness.completedRun(composed, dig, gates));
-    await expectCheckedInTurn(dig.runId);
+      debateShape: { mapContractHash: mapPromptContractHash() }, engine: { engineContractHash: engineContractHash() }, pathRewrite: true,
+      oneCompanyOtherCheckers: otherCompanyCheckersOf(checks.otherCheckers) });
+    await harness.completedRun(composed, dig, gates);
+    await expectCheckedByBoth(dig.runId);
     const later = gates.requests.filter((request) => ["PATH_REWRITE_WRITER", "PATH_REWRITE_CHECKER", "REPORT_ANSWER", "REPORT_ANSWER_CHECK", "SUGGESTIONS"]
       .includes(request.kind));
     // The rewrite and the update were asked, every one of them of the company's own models, none of Haiku's or GLM's.

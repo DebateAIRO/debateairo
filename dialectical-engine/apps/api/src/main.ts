@@ -67,7 +67,7 @@ import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
 import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
-import { PERSON_GATE, createPersonGates, personGatePortsOf } from "./start-step/person-gates.js";
+import { PERSON_GATE, createPersonGates, personGatePortsOf } from "@debateai/providers";
 import { createGateCountLog } from "./start-step/gate-count-log.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.

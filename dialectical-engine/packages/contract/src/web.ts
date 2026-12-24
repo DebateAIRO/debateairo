@@ -1852,7 +1852,9 @@ export const OwnerPublicChangesSchema = z.object({
     added_by: z.string().trim().min(1).nullable(),
     // What the dig that added it gave back (./dig-result.ts): the word that stands where the card stood, what it settled and the
     // narrower point it left open. Absent: added before these were kept.
-    ...DigResultFields
+    ...DigResultFields,
+    // The dig whose result stands here ran on the AIs of one company, as on its contribution on the page. Absent: a dig of several.
+    one_company: z.literal(true).optional()
   }).strict()).max(WEB_CONTRACT_LIMITS.pathsMax),
   report_older: z.literal(true).optional(),
   // What would change the answer now on the page (./dig-result.ts `openNowOf`): the narrower points the digs left open and the cards no

@@ -6,10 +6,9 @@ import {
 } from "@debateai/map";
 import {
   OpenAICompatibleProviderGateway, previewTargetGatewayControls, promptContractFingerprintText, providerCallEndedVendorRefusedUnbilled,
-  providerTargetGatewayControls, withPreviewProviderCallPolicy, type CallBound, type PreviewBusyCoordinator, type PreviewProviderTestConfig,
-  type PromptContract, type ProviderCostEnvelopeSeam, type ProviderDiscoveryTarget
+  providerTargetGatewayControls, withPreviewProviderCallPolicy, type CallBound, type PersonGateFetch, type PersonGateGoes, type PreviewBusyCoordinator,
+  type PreviewProviderTestConfig, type PromptContract, type ProviderCostEnvelopeSeam, type ProviderDiscoveryTarget
 } from "@debateai/providers";
-import type { PersonGateFetch, PersonGateGoes } from "./person-gates.js";
 import { startModelOfSeat, type StartBusyBook } from "./seats.js";
 
 /**
