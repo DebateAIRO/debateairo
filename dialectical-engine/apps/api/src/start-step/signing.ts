@@ -307,7 +307,9 @@ export function startRefVersionOf(key: StartStepKey, ref: string): number | null
  * owner's 6 Nov answer, card "Privacy": "Random id"): one reading's try is a random id, minted once when the reading's planner starts (the
  * same words from the same person within the ten minutes share that planner, so they are the same reading and share its try), carried
  * inside the signed check, and read back from it by the merge, a combine on its menu, the fit and Start. Nothing made from the question's
- * words is ever a try, so 0165 stores no fingerprint of a question. A combine over a dig's picks is charged to the dig's parent instead.
+ * words is ever a try, so 0165 stores no fingerprint of a question. A page that names its question or its dig box by a random id of its own
+ * (the contract's before_start_id) has that id's try instead (startTryRefOfId), which its clarifying questions, its brief and Start name too;
+ * from a page that sends none, a combine over a dig's picks is charged to the dig's parent.
  * 64 lower-case hex characters (0165's shape).
  */
 const tryOf = (key: StartStepKey, part: string): string =>
@@ -316,6 +318,14 @@ const tryOf = (key: StartStepKey, part: string): string =>
 /** A new reading's try: 32 random bytes, never made from anything the person wrote. */
 export function newStartTryRef(): string {
   return randomBytes(32).toString("hex");
+}
+
+/**
+ * The try of a question or a dig box its page named by a random id: the same for every call and Start that send the id, and one person's
+ * alone, so an id somebody else saw names nothing of theirs.
+ */
+export function startTryRefOfId(key: StartStepKey, input: Readonly<{ ownerScope: string; id: string }>): string {
+  return tryOf(key, `${ownerOf(input.ownerScope)}\0id:${input.id.toLowerCase()}`);
 }
 
 /** Whether a check this key signed was judged at Next as text that will be public; false for any other check or string. Never throws. */
@@ -331,7 +341,7 @@ export function startTryRefOfCheck(key: StartStepKey, ownerScope: string, ref: s
   return (payload as CheckPayload).y ?? null;
 }
 
-/** The try a combine over a dig's picks is charged to: the person's dig of that parent debate. */
+/** The try a combine over a dig's picks is charged to when its page names no box: the person's dig of that parent debate. */
 export function startDigTryRefOf(key: StartStepKey, input: Readonly<{ ownerScope: string; parentRunId: string }>): string {
   return tryOf(key, `${ownerOf(input.ownerScope)}\0dig:${input.parentRunId}`);
 }

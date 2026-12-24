@@ -1,19 +1,21 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  PostgresModelSpendStore, linkPreStartTry, preStartChargeWriterPresent, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge,
+  PostgresModelSpendStore, preStartChargeWriterPresent, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge,
   type PreStartChargeKind
 } from "@debateai/budget";
 import { RUN_PATH_SET_REFUSALS, WORK_ITEM_RETRY, WorkItemRepository } from "@debateai/battery";
 import { createPool, migrate, type Pool } from "@debateai/db";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
+import { AS_THE_RELEASE_BEFORE, linkPreStartTry } from "../support/release-before-link.js";
 import { asRequestOf, seedLiveSession } from "../support/rls-logins.js";
 
 /**
  * 0158 on real PostgreSQL (V4 start step, plan 2026-11-03 Task 18; spec §5.2): the small AIs before Start count in the person's day, week and month,
  * in a team member's grant and in the team's one limit, and in the site's day; the row holds the person, the kind, the cost and the time; an erased
- * account takes its rows; the export gets the times and the kinds only; no request role reads the table. Data is made up.
+ * account takes its rows; the export gets the times and the kinds only; no request role reads the table. Data is made up. The step's own rule
+ * is read here as the release that shipped it reads it (AS_THE_RELEASE_BEFORE); the rule in force has its own tests.
  */
 let database: TestDatabase;
 let runner: Pool;
@@ -52,7 +54,7 @@ async function account(): Promise<Account> {
 }
 const entry = (ownerRef: string, chargeMicros: number, kind: PreStartChargeKind = "LIST", grant: typeof GRANT | null = null) => ({
   spendId: randomUUID(), ownerRef, grant, kind, providerRef: preStartSpendRef(kind, "deepinfra", "zai-org/GLM-5.3-Flash"),
-  chargedOn: today(), chargeMicros, inputTokens: 700, outputTokens: 90 });
+  chargedOn: today(), chargeMicros, inputTokens: 700, outputTokens: 90, tryRef: null });
 const total = async (pool: Pool, sql: string, values: readonly unknown[]): Promise<number> => Number((await pool.query<{ total: string }>(sql, [...values])).rows[0]!.total);
 
 beforeAll(async () => {
@@ -86,7 +88,7 @@ describe("0158: the charge reaches every reader", () => {
 
   it("RECORDED: a run-less PRE_START ledger row, in the person's windows, their ranges and the site's day, and in nobody else's", async () => {
     const [ana, dan] = [await account(), await account()];
-    const store = new PostgresModelSpendStore(runner);
+    const store = new PostgresModelSpendStore(runner, AS_THE_RELEASE_BEFORE);
     const site = new PostgresModelSpendStore(database.pool);
     const dayBefore = await site.readDaySpentMicros(today());
     const made = entry(ana.ownerRef, 3);
@@ -114,7 +116,7 @@ describe("0158: the charge reaches every reader", () => {
     // reservation (ask-clarify-charge-database.test.ts proves that), so this reader's input is the row itself.
     await database.pool.query("INSERT INTO identity.ask_clarify_charge (charge_id,owner_ref,funding_kind,internal_grant_id,internal_grant_event_id,charge_micros) VALUES ($1,$2,'INTERNAL',$3,$4,3)",
       [randomUUID(), ana.ownerRef, GRANT.grantId, GRANT.grantEventId]);
-    const store = new PostgresModelSpendStore(runner);
+    const store = new PostgresModelSpendStore(runner, AS_THE_RELEASE_BEFORE);
     expect(await store.readOwnerSpentMicros(ana.ownerRef, from, to)).toBe(0);
     expect(await store.readOwnerSpentMicros(ana.ownerRef, from, to, { kind: "INTERNAL", ...GRANT }, "PERSON_MONTH")).toBe(7);
     expect(await total(runner, "SELECT billing.read_internal_grant_spent($1,$2,$3,$4,$5,false) AS total", [ana.ownerRef, GRANT.grantId, GRANT.grantEventId, from, to])).toBe(7);
@@ -235,13 +237,13 @@ describe("0165: a failed question gives back its charges before Start", () => {
      VALUES (gen_random_uuid(),'RUN',$1,'fake-provider',(clock_timestamp() AT TIME ZONE 'UTC')::date,$2,1,1)`, [runId, micros]);
   const charged = (micros: number, kind: PreStartChargeKind, made: string, grant: typeof GRANT | null = null) =>
     recordPreStartCharge(runner, { ...entry(owner.ownerRef, micros, kind, grant), tryRef: made });
-  const quota = (runId: string, ownerRef = owner.ownerRef) => readRunQuotaUsed(runner, { ownerRef, runId });
+  const quota = (runId: string, ownerRef = owner.ownerRef) => readRunQuotaUsed(runner, { ownerRef, runId }, AS_THE_RELEASE_BEFORE);
 
   it("a try's charges count until its debate fails, then the person's windows fall by exactly them, once; the site's day keeps them", async () => {
     const [mine, another] = [tryRef(), tryRef()];
     const run = await ownRun();
     const [from, to] = window();
-    const store = new PostgresModelSpendStore(runner);
+    const store = new PostgresModelSpendStore(runner, AS_THE_RELEASE_BEFORE);
     const site = new PostgresModelSpendStore(database.pool);
     const [before, dayBefore] = [await store.readOwnerSpentMicros(owner.ownerRef, from, to), await site.readDaySpentMicros(today())];
     await charged(3, "ANGLES", mine);
@@ -269,7 +271,7 @@ describe("0165: a failed question gives back its charges before Start", () => {
     const [kept, ran, setAside] = [tryRef(), tryRef(), tryRef()];
     const [settled, failed, waived] = [await ownRun(), await ownRun(), await ownRun()];
     const [from, to] = window();
-    const store = new PostgresModelSpendStore(runner);
+    const store = new PostgresModelSpendStore(runner, AS_THE_RELEASE_BEFORE);
     const before = await store.readOwnerSpentMicros(owner.ownerRef, from, to);
     await charged(6, "MERGE", kept);
     await charged(2, "LIST", ran);
@@ -366,7 +368,7 @@ describe("0165: a failed question gives back its charges before Start", () => {
     const [kept, built, none, dig, setAside] = [tryRef(), tryRef(), tryRef(), tryRef(), tryRef()];
     const [menuRun, builtRun, noSetRun, digRun, setAsideRun] = [await ownRun(), await ownRun(), await ownRun(), await ownRun(), await ownRun()];
     const [from, to] = window();
-    const store = new PostgresModelSpendStore(runner);
+    const store = new PostgresModelSpendStore(runner, AS_THE_RELEASE_BEFORE);
     const before = await store.readOwnerSpentMicros(owner.ownerRef, from, to);
     await charged(3, "LIST", kept);
     await charged(2, "MERGE", kept);
@@ -411,7 +413,7 @@ describe("0165: a failed question gives back its charges before Start", () => {
   // can never continue, so even the paths it kept from the list give their charge back, as a debate never queued does. A stop of ours keeps it.
   it("Task 57h: a path set that can never run gives its list charge back, though its paths were kept from the list; a stop of ours keeps it", async () => {
     const [from, to] = window();
-    const store = new PostgresModelSpendStore(runner);
+    const store = new PostgresModelSpendStore(runner, AS_THE_RELEASE_BEFORE);
     const grantSpent = () => total(runner, "SELECT billing.read_internal_grant_spent($1,$2,$3,$4,$5,false) AS total",
       [owner.ownerRef, GRANT.grantId, GRANT.grantEventId, from, to]);
     const teamSpent = () => total(database.pool, "SELECT staff.read_team_internal_spent($1,$2) AS total", [from, to]);

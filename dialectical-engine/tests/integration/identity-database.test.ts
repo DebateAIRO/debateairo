@@ -65,6 +65,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "audit_event", "authentication_risk_signal",
       // 0105 backup-email verification, 0106 known-password MFA recovery, 0104 password-only reset.
       "backup_email_control", "backup_email_notice", "backup_email_notice_binding", "backup_email_proof_window", "backup_email_source_window",
+      // 0292: the calls before Start whose ended months stay as they were.
+      "before_start_frozen",
       // 0277: the debate a call before Start was given to, each time it was.
       "before_start_link",
       "channel_binding",
@@ -201,6 +203,8 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "social_enrollment", "social_flow", "social_identity", "staff_webauthn_metadata", "step_up_grant", "synthesis_check_erasure_binding",
       "totp_login_lockout", "unfinished_signup_key_cleanup", "user",
       "verification_delivery_reservation", "verification_token_credential",
+      // 0293: which kept question a waiting debate was started from, until it starts or its person takes it back.
+      "waiting_question",
       // 0132 web evidence store: a debate's searches, pages, transient page texts, readings, extracts, packs, picks, choices.
       "web_extract", "web_pack", "web_page", "web_page_text",
       // 0139 passage retention: each deletion of a debate's passages, with its codes and counts.

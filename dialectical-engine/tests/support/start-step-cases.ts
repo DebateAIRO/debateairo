@@ -89,7 +89,7 @@ function unmergedOf(menu: StartMenu, held: readonly SignedStartList[]): readonly
  * after that the menu stays and Start carries those lists). A stream with no cut (no list came) asks no merge.
  */
 export async function driveStartStep(client: DriveClient, input: Readonly<{ questionLine: string; siteLanguage: SiteLanguage;
-  readingLevel: AccountReadingLevel }>): Promise<StartStepDrive> {
+  readingLevel: AccountReadingLevel; beforeStartId?: string }>): Promise<StartStepDrive> {
   const read = Object.freeze({ questionLine: input.questionLine, siteLanguage: input.siteLanguage, readingLevel: input.readingLevel });
   const events: StartListsEvent[] = [];
   const lists: SignedStartList[] = [];
@@ -103,8 +103,9 @@ export async function driveStartStep(client: DriveClient, input: Readonly<{ ques
   // Intent first (Task 6): the check at Next, then the lists posted with its answer; the drive answers no clarifying question, so the box
   // holds the question alone and nothing is said.
   const asked = { question_line: read.questionLine, site_language: read.siteLanguage, reading_level: read.readingLevel };
+  const named = input.beforeStartId === undefined ? {} : { before_start_id: input.beforeStartId };
   const checked: { ref: string | null; events: StartListsEvent[] } = { ref: null, events: [] };
-  await client.startPathCheck(asked, (event) => {
+  await client.startPathCheck({ ...asked, ...named }, (event) => {
     checked.events.push(event);
     if (event.event === "check") checked.ref = event.data.check_ref;
   }, new AbortController().signal);

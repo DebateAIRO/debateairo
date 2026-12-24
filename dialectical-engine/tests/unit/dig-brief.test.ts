@@ -17,6 +17,7 @@ import {
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_SPEND_REF } from "../../apps/api/src/ask-clarify.js";
 import { createDigBrief, readDigBriefReply } from "../../apps/api/src/dig-brief.js";
+import { createBeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import { briefSourceOfAnswer, briefSourceOfPublic, digBriefMaterialOf, languageNameOf, withoutNodeIds, type DigBriefSource } from "../../apps/api/src/dig-brief-material.js";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import { engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
@@ -25,7 +26,7 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { signBriefCandidatePaths } from "../../apps/api/src/start-paths-at-ask.js";
-import { briefLineHash, digBriefLineHashes, newStartStepKey, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
+import { briefLineHash, digBriefLineHashes, newStartStepKey, startTryRefOfId, type StartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { digBriefLinesOf } from "../../apps/api/src/question-check/typed-texts.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { READS_REF, publicReadsDebate } from "../support/publicPageReadsFixture.js";
@@ -51,10 +52,12 @@ const MATERIAL: DigBriefMaterial = Object.freeze({
 });
 
 function gateway(...replies: readonly (string | Error)[]) {
+  const ended: string[] = [];
   const packets: PromptPacket[] = [];
   const reports: string[] = [];
   const recorded: AskClarifyChargeEntry[] = [];
   const reserved: string[] = [];
+  const reused: string[] = [];
   const left = [...replies];
   const port = createDigBrief({ limits: LIMITS,
     transportFor: (onUsage) => async ({ packet }) => {
@@ -67,10 +70,12 @@ function gateway(...replies: readonly (string | Error)[]) {
     },
     reserve: async (entry) => { reserved.push(entry.spendId); },
     record: async (entry) => { recorded.push(entry); },
+    making: (tryRef) => async () => { ended.push(`${tryRef[0]!} after ${String(recorded.length)}`); },
+    reused: (tryRef, paidBy) => { reused.push(`${tryRef[0]!} from ${paidBy[0]!}`); },
     clock: () => new Date("2026-12-02T10:00:00.000Z"),
     report: (line) => reports.push(line.code)
   });
-  return { port, packets, reports, recorded, reserved };
+  return { port, packets, reports, recorded, reserved, ended, reused };
 }
 
 describe("the sealed contract", () => {
@@ -156,35 +161,72 @@ describe("the reply", () => {
 describe("the call", () => {
   it("answers the brief, each paid call reserved for the person and charged as the clarifying call is", async () => {
     const { port, packets, recorded, reserved } = gateway(reply(BRIEF));
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "AI", brief: BRIEF });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "AI", brief: BRIEF });
     expect(packets).toHaveLength(1);
     expect(reserved).toHaveLength(1);
     expect(recorded).toMatchObject([{ spendId: reserved[0], ownerRef: OWNER, providerRef: ASK_CLARIFY_SPEND_REF, inputTokens: 1_000, outputTokens: 200, grant: null }]);
   });
   it("asks again once when the reply cannot be read, then gives up with NONE", async () => {
     const twice = gateway("nonsense", reply(BRIEF));
-    expect(await twice.port.read(OWNER, MATERIAL, null)).toEqual({ source: "AI", brief: BRIEF });
+    expect(await twice.port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "AI", brief: BRIEF });
     expect(twice.packets).toHaveLength(2);
     const never = gateway("nonsense", "still nonsense");
-    expect(await never.port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await never.port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(never.reports).toEqual(["UNREADABLE"]);
+  });
+  it("each paid call of a dig box names its try, and says so once its charge is written; the reused brief is charged to nobody", async () => {
+    const box = "b".repeat(64);
+    const twice = gateway("nonsense", reply(BRIEF));
+    await twice.port.read(OWNER, MATERIAL, null, { tryRef: box });
+    expect(twice.recorded.map((entry) => entry.tryRef)).toEqual([box, box]);
+    expect(twice.ended).toEqual(["b after 1", "b after 2"]);
+    await twice.port.read(OWNER, MATERIAL, null, { tryRef: "c".repeat(64) });
+    expect(twice.recorded).toHaveLength(2);
+    const plain = gateway(reply(BRIEF));
+    await plain.port.read(OWNER, MATERIAL, null, { tryRef: null });
+    expect(plain.recorded[0]!.tryRef).toBeNull();
+    expect(plain.ended).toEqual([]);
+  });
+  it("a brief given to another box, kept or still being written, is charged once and said to be that box's too; a box that names none says nothing", async () => {
+    const [first, reloaded, another] = ["b".repeat(64), "c".repeat(64), "d".repeat(64)];
+    const { port, recorded, reused } = gateway(reply(BRIEF));
+    const [made, joined] = await Promise.all([port.read(OWNER, MATERIAL, null, { tryRef: first }), port.read(OWNER, MATERIAL, null, { tryRef: reloaded })]);
+    expect(joined).toBe(made);
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: another })).toBe(made);
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toBe(made);
+    expect(recorded.map((entry) => entry.tryRef)).toEqual([first]);
+    expect(reused).toEqual(["c from b", "d from b"]);
+  });
+  it("the second try of a brief that could not be read goes with the dig started in between, as its first does", async () => {
+    const box = "b".repeat(64);
+    const given: string[] = [];
+    let charged = 0;
+    const give = (where: string) => async () => { given.push(`${where} after ${String(charged)}`); return 1; };
+    const links = createBeforeStartLinks({ give: give("start"), giveLate: give("late"), report: () => undefined });
+    const left = ["nonsense", reply(BRIEF)];
+    const port = createDigBrief({ limits: LIMITS, making: links.making, reused: links.reused, clock: () => new Date("2026-12-02T10:00:00.000Z"), report: () => undefined,
+      reserve: async () => { if (left.length === 1) await links.started({ ownerRef: OWNER, tryRefs: [box], runId: "r1" }); }, record: async () => { charged += 1; },
+      transportFor: (onUsage) => async () => { const next = left.shift()!; await onUsage({ inputTokens: 1_000, outputTokens: 200, projected: false }); return next; } });
+    expect((await port.read(OWNER, MATERIAL, null, { tryRef: box })).source).toBe("AI");
+    // At Start its first call; after its charge, its second, though that one began when the dig was already there.
+    expect(given).toEqual(["start after 1", "late after 2"]);
   });
   it("a failed call is NONE, never an error", async () => {
     const { port, reports } = gateway(new Error("down"));
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(reports).toEqual(["TRANSPORT"]);
   });
   it("the same person's same point within minutes is the same brief, with no second call; another person's is their own", async () => {
     const { port, packets } = gateway(reply(BRIEF), reply({ ...BRIEF, goal_question: "Another question for someone else?" }));
-    await port.read(OWNER, MATERIAL, null);
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "AI", brief: BRIEF });
+    await port.read(OWNER, MATERIAL, null, { tryRef: null });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "AI", brief: BRIEF });
     expect(packets).toHaveLength(1);
-    expect((await port.read("22222222-2222-4222-8222-222222222222", MATERIAL, null) as { brief: { goal_question: string } }).brief.goal_question)
+    expect((await port.read("22222222-2222-4222-8222-222222222222", MATERIAL, null, { tryRef: null }) as { brief: { goal_question: string } }).brief.goal_question)
       .toBe("Another question for someone else?");
   });
   it("past the person's hourly limit: NONE, and nothing is sent", async () => {
     const { port, packets, reports } = gateway(...Array.from({ length: 6 }, () => reply(BRIEF)));
-    for (let at = 0; at < 4; at += 1) await port.read(OWNER, { ...MATERIAL, question: `${MATERIAL.question} ${String(at)}` }, null);
+    for (let at = 0; at < 4; at += 1) await port.read(OWNER, { ...MATERIAL, question: `${MATERIAL.question} ${String(at)}` }, null, { tryRef: null });
     expect(packets).toHaveLength(3);
     expect(reports).toEqual(["RATE_LIMITED"]);
   });
@@ -192,12 +234,12 @@ describe("the call", () => {
     const packets: PromptPacket[] = [];
     const port = createDigBrief({ limits: LIMITS, transportFor: () => async ({ packet }) => { packets.push(packet); return reply(BRIEF); },
       reserve: async () => { throw new Error("REQUEST_OWNER_MISMATCH"); }, record: async () => undefined, clock: () => new Date(), report: () => undefined });
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
     expect(packets).toEqual([]);
   });
   it("a deployment with no paid AI answers NONE", async () => {
     const port = createDigBrief({ limits: LIMITS, transportFor: null, reserve: async () => undefined, record: async () => undefined, clock: () => new Date(), report: () => undefined });
-    expect(await port.read(OWNER, MATERIAL, null)).toEqual({ source: "NONE" });
+    expect(await port.read(OWNER, MATERIAL, null, { tryRef: null })).toEqual({ source: "NONE" });
   });
 });
 
@@ -325,6 +367,7 @@ describe("POST /v1/asks/dig-brief", () => {
   function apiOver(options: Readonly<{ answer?: Answer | null; consent?: "given" | "required"; pool?: () => Promise<Readonly<{ empty: boolean; funding: null }>>;
     cardState?: "FREE" | "DIGGING" | "DUG"; startStepKey?: StartStepKey; publicRun?: string; brief?: Omit<typeof BRIEF, "note_per_candidate"> }> = {}) {
     const seen: DigBriefMaterial[] = [];
+    const tries: unknown[] = [];
     const { answer } = answerWithPath();
     const application = {
       submit: async () => { throw new Error("not reached"); },
@@ -334,7 +377,7 @@ describe("POST /v1/asks/dig-brief", () => {
     const sessions = { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => options.consent ?? "given" };
     const debate = publicReadsDebate();
     const api = buildApi({ application, sessions, allowedOrigin: TEST_APP_ORIGIN,
-      digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial) => { seen.push(material); return { source: "AI" as const, brief: options.brief ?? BRIEF }; } },
+      digBrief: { read: async (_ownerRef: string, material: DigBriefMaterial, _funding: unknown, { tryRef }: Readonly<{ tryRef: string | null }>) => { seen.push(material); tries.push(tryRef); return { source: "AI" as const, brief: options.brief ?? BRIEF }; } },
       publicTree: {
         readPublicDebate: async () => debate,
         tree: {
@@ -346,7 +389,7 @@ describe("POST /v1/asks/dig-brief", () => {
       ...(options.pool === undefined ? {} : { askRoom: { readPersonPool: options.pool } }),
       ...(options.startStepKey === undefined ? {} : { startStepKey: options.startStepKey })
     } as never);
-    return { api, seen };
+    return { api, seen, tries };
   }
   const post = (api: ReturnType<typeof buildApi>, payload: unknown, sent: Record<string, string> = headers) =>
     api.inject({ method: "POST", url: "/v1/asks/dig-brief", headers: sent, payload: payload as Record<string, unknown> });
@@ -416,6 +459,18 @@ describe("POST /v1/asks/dig-brief", () => {
     // DigBriefResponseSchema's AI answer as origin/dev ships it: strict, with no `words_ref`.
     const OldResponseSchema = z.object({ source: z.literal("AI"), brief: DigBriefSchema, candidate_paths: z.array(DigBriefCandidatePathSchema).optional() }).strict();
     expect(OldResponseSchema.safeParse(answer).success).toBe(true);
+  });
+  it("a dig box named by its page: the brief is made for that box's own try, on the person's debate and on a public page; none named, none", async () => {
+    const key = newStartStepKey();
+    const { api, tries } = apiOver({ startStepKey: key });
+    const box = "77777777-7777-4777-8777-777777777777";
+    for (const of of [{ parent_run_id: PARENT, place: "w", before_start_id: box }, { public_ref: READS_REF, place: "w", before_start_id: box }, { parent_run_id: PARENT, place: "w" }]) {
+      expect((await post(api, of)).statusCode).toBe(200);
+    }
+    const made = startTryRefOfId(key, { ownerScope: `owner:${IDENTITY.authenticated.ownerRef}`, id: box });
+    expect(tries).toEqual([made, made, null]);
+    expect((await post(api, { parent_run_id: PARENT, place: "w", before_start_id: "w" })).statusCode).toBe(400);
+    await api.close();
   });
   it("a card on a public page: read from the page", async () => {
     const { api, seen } = apiOver();

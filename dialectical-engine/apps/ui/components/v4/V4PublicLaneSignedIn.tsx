@@ -12,6 +12,7 @@ import { signInWasDeclinedSince } from "@/lib/signInAgain";
 import { crisisWordsOf, digTargetQuestions } from "@/lib/v4/askText";
 import { effectiveDigMode } from "@/lib/v4/askConfig";
 import { publicDebateLevel, readingLevelOf } from "@/lib/v4/debateLevel";
+import { askedDigBoxId, dropDigBoxId, publicDigBoxKey } from "@/lib/v4/beforeStartId";
 import { countedBeforeDig, typedInBrief } from "@/lib/v4/digBrief";
 import { digBriefWideOf, digPathsPercentOf, type DigBriefWide } from "@/lib/v4/digBriefWide";
 import { publicDigPeriodLine } from "@/lib/v4/digQuota";
@@ -200,6 +201,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     const written = press.views.flatMap((view, at) => (view.trim().length > 0 ? [at] : []));
     let ownView = 0;
     const pickFields = (sent.parent.picks ?? []).map((pick) => (pick.kind === "OWN_VIEW" ? written[ownView++] ?? null : null));
+    const boxKey = publicDigBoxKey(publicRef, placeKeyOf(path), inCopy !== null);
     const typedHere = (): readonly DigTypedWords[] => [...typedViews(press.views), ...typedInBrief(press.brief)];
     const send = async (dig: PendingDig): Promise<DigUndoResult> => {
       // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
@@ -217,9 +219,12 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         const briefRef = press.brief?.wordsRef;
         // A dig with a counted call before it says so, for what the page says when the dig is refused.
         const counted = countedBeforeDig(press.brief, sent.startPaths);
-        const handOver = sent.startPaths === undefined && briefRef === undefined && !counted ? undefined
+        // The box's own id goes with it, so what was asked for in that box is given to this dig.
+        const boxId = askedDigBoxId(boxKey);
+        const handOver = sent.startPaths === undefined && briefRef === undefined && !counted && boxId === undefined ? undefined
           : { questionLine: sent.questionLine, ...(sent.startPaths === undefined ? {} : { startPaths: sent.startPaths }), ownWords: [],
-            ...(briefRef === undefined ? {} : { digBriefRef: briefRef }), ...(counted ? { countedBefore: true as const } : {}) };
+            ...(briefRef === undefined ? {} : { digBriefRef: briefRef }), ...(counted ? { countedBefore: true as const } : {}),
+            ...(boxId === undefined ? {} : { beforeStartId: boxId }) };
         // A dig held for the one-company notice and started anyway goes again as it was sent, with the notice's sign.
         outcome = await (dig.oneCompany !== undefined
           ? submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about, handOver, { oneCompany: dig.oneCompany })
@@ -229,6 +234,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       } catch {
         return { kind: "REFUSED", message: t(catalog, "v4.dig.failed") };
       }
+      if (outcome.kind === "STARTED") dropDigBoxId(boxKey);
       // A dig pressed from its brief whose signed paths Start found out of date: the box asks the brief again (V4PublicLane), saying whether
       // the dig was going on the person's private copy (only then may its line say the brief was out of date because of the copy's debate).
       if (outcome.kind === "REFUSED") {

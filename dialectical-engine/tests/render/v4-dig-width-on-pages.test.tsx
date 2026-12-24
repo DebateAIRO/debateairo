@@ -213,7 +213,7 @@ describe("a public page", () => {
   it("one path for each candidate: the ask goes with the signed candidates as its paths, at the narrower point's own place", async () => {
     await mountPage();
     await openStillOpenBox();
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF_FOUR_DAY, place: "open:b1" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF_FOUR_DAY, place: "open:b1", before_start_id: expect.any(String) });
     expect(q("[data-dig-brief-wide]")!.textContent).toContain("up to 10%");
     await click(q("[data-dig-brief-wide-each]"));
     await click(q("[data-dig-brief-start]"));
@@ -222,7 +222,8 @@ describe("a public page", () => {
     const [line, , origin, parent, , , handOver] = lane.submit.mock.calls[0]!;
     expect(origin).toBe("dig");
     expect(parent).toEqual({ public_ref: PUBLIC_REF_FOUR_DAY, places: ["open:b1"], mode: "quick" });
-    expect(handOver).toEqual({ questionLine: line, startPaths: pathsOf("open:b1"), ownWords: [], countedBefore: true });
+    expect(handOver).toEqual({ questionLine: line, startPaths: pathsOf("open:b1"), ownWords: [], countedBefore: true,
+      beforeStartId: (lane.digBrief.mock.calls[0]![0] as { before_start_id: string }).before_start_id });
     // The share came from a dig's room read named by the page, never a run of the person's.
     expect(lane.roomQueries.some((query) => query.dig_public_ref === PUBLIC_REF_FOUR_DAY && query.dig_parent === undefined)).toBe(true);
     // Its debaters are told what each path argues, in the brief's own words; the note that weighs them together does not go.
@@ -244,7 +245,8 @@ describe("a public page", () => {
     await openStillOpenBox();
     await click(q("[data-dig-brief-start]"));
     await undoRunsOut();
-    expect(lane.submit.mock.calls[0]![6]).toEqual({ questionLine: lane.submit.mock.calls[0]![0], ownWords: [], countedBefore: true });
+    expect(lane.submit.mock.calls[0]![6]).toEqual({ questionLine: lane.submit.mock.calls[0]![0], ownWords: [], countedBefore: true,
+      beforeStartId: (lane.digBrief.mock.calls[0]![0] as { before_start_id: string }).before_start_id });
     expect(lane.submit.mock.calls[0]![0]).toContain(BRIEF.note_for_debaters);
     expect(lane.submit.mock.calls[0]![0]).not.toContain(BRIEF.note_per_candidate);
   });
