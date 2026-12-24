@@ -6,7 +6,7 @@ import { purposeLinesMaterial } from "@debateai/contract";
 import { describe, expect, it } from "vitest";
 import { buildFramedPrompt, type PromptPacket } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
-import { PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, STORY_LINE_REFUSAL_CODES, pathRewriteReplyIssues, type PathRewriteDraft } from "@debateai/story";
+import { PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_WRITER_V3_PROMPT_CONTRACT, STORY_LINE_REFUSAL_CODES, ordinaryRefWordsOf, pathRewriteReplyIssues, type PathRewriteDraft } from "@debateai/story";
 import {
   PATH_REWRITE_BODY_MAX_BYTES, PATH_REWRITE_BODY_OTHER_MEMBERS_BYTES, PATH_REWRITE_INPUT_OVER_LIMIT, buildPathRewriteMaterial,
   pathRewriteBodyBytes, pathRewriteBodyFits, pathRewriteDigPathsOf, pathRewriteGuard, type PathRewriteDigPath,
@@ -150,6 +150,25 @@ describe("W3-5 the rewrite's material", () => {
       expect(path!.sources.map((source) => source.point)).toEqual(Array.from({ length: 12 }, (_, n) => `P${String(n + 3)}`));
     });
 
+    // Review of 28d, Important 1: the list of names an example's one entry carries is code's own writing, never the material's ordinary words.
+    it("a reply that names one of those points in its text is still refused, and the material's own \"vitamin D3\" still passes", () => {
+      const facts = (at: number) => pathOf(at, 1, () => ({ label: `S${String(at)}-1`, site: "two.example", title: null, quote: "Butter holds vitamin D3." }));
+      const refusedIn = (digPaths: readonly PathRewriteDigPath[]) => {
+        const { index } = built(buildPathRewriteMaterial(input({ digPaths }))).material;
+        const refused = (line: string) => pathRewriteReplyIssues({ line, summary: "Rest it.", fate: "HELD_UP", what_changed: [{ text: "Rest it.", rests_on: ["P4"] }], view: null,
+          dig_paths: [] } as unknown as PathRewriteDraft, index).some((issue) => issue.message === PATH_REWRITE_REPLY_ISSUES.refInProse);
+        return { ordinary: index.ordinaryRefWords, refused };
+      };
+      const nine = refusedIn([pathOf(1, 9, () => example(16_000))]);
+      expect(nine.ordinary).toEqual(new Set());
+      expect(nine.refused("As P4 and P5 show, a day in the cold works best.")).toBe(true);
+      expect(nine.refused("A day in the cold works best.")).toBe(false);
+      const three = refusedIn([pathOf(1, 9, () => example(16_000)), facts(2), facts(3)]);
+      expect(three.ordinary).toEqual(new Set(["D3"]));
+      expect(three.refused("It holds vitamin D3.")).toBe(false);
+      expect(three.refused("It holds vitamin D3, as P11 says.")).toBe(true);
+    });
+
     it("where everything fits as it is (a Quick dig of a few points), and where no source is an example: the same bytes as without the mark", () => {
       const bytesOf = (digPaths: readonly PathRewriteDigPath[]) => JSON.stringify(built(buildPathRewriteMaterial(input({ digPaths }))).material.writer);
       const unmarked = ({ example: _example, ...extract }: ReturnType<typeof example>) => extract;
@@ -225,6 +244,18 @@ describe("decision 29: the person's step-2 answers reach the rewrite's AI", () =
       const built = buildPathRewriteMaterial(input({ parent: { ...parent, line: "Does vitamin D2 help on the piers?" } }));
       if (built.kind !== "BUILT") throw new Error(built.kind);
       expect(built.material.index.ordinaryRefWords).toEqual(new Set(["D2"]));
+    });
+
+    it("every form the material writes its refs in is code's own: one name, a list in one text, and the points an item rests on", () => {
+      const words = ordinaryRefWordsOf([JSON.stringify({ points: [{ ref: "P1", on: "D1" }], sources: [{ ref: "S1-1", point: "P1" }, { ref: "S1-2", point: "P1, P2" }] }),
+        JSON.stringify({ items: [{ item: "Rest it a day", rests_on: ["P1", "P3"], disputed: false }, { item: "Vitamin D3 keeps", rests_on: [] }, { item: "Fold it", rests_on: ["P2"] }] })]);
+      expect(words).toEqual(new Set(["D3"]));
+      const three = { ...index, pointRefs: new Set(["P1", "P2", "P3"]), digPathRefs: ["D1", "D2", "D3"], ordinaryRefWords: words };
+      const lines = (line: string) => pathRewriteReplyIssues(reply({ line }), three).filter((issue) => issue.message === PATH_REWRITE_REPLY_ISSUES.refInProse).map((issue) => issue.path);
+      expect(lines("As P1 shows, rest it.")).toEqual([["line"]]);
+      expect(lines("Vitamin D3 keeps.")).toEqual([]);
+      // A page's own words that look like that writing are quoted once more inside the material: they stay the material's words.
+      expect(ordinaryRefWordsOf([JSON.stringify({ quote: 'Seat "rests_on":["P1"] here' })])).toEqual(new Set(["P1"]));
     });
   });
 });
