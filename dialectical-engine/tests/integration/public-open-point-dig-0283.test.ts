@@ -195,6 +195,11 @@ describe("0283: one dig per open point of a public page", () => {
     expect(await stateOf(debate.ref, pointOf("2"), bo)).toBe("DUG");
     await reviewed(debate, "REMOVE_DIG", takenOut.run);
     expect(await stateOf(debate.ref, pointOf("2"), bo)).toBe("FREE");
+    // Taken out before the page had its copy: the review's word alone frees the point.
+    const takenOutEarly = await landedDig(bo, debate, pointOf("5"), false);
+    expect(await stateOf(debate.ref, pointOf("5"), bo)).toBe("DUG");
+    await reviewed(debate, "REMOVE_DIG", takenOutEarly.run);
+    expect(await stateOf(debate.ref, pointOf("5"), bo)).toBe("FREE");
     const failed = await joinedDig(bo, debate, pointOf("3"));
     expect(await stateOf(debate.ref, pointOf("3"), bo)).toBe("DIGGING");
     await seeded([["UPDATE core.work_item SET state='FAILED', terminal_reason='TEST_FAILED' WHERE run_id=$1", [failed]]]);
