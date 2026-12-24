@@ -873,6 +873,161 @@ class ReopenedAlertTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
 
+class SelfTryingWatchTests(unittest.TestCase):
+    """A gate halted because its company could not be reached, and that tries by itself: its own halt email, at most one an
+    hour; its own reminder; and one email when it opened by itself."""
+    PRIVATE = '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3'
+    START = 1796240414  # 2026-12-02T19:40:14Z
+    NOTICE = 'debateai-preview-notice@%s.service'
+    RETRYING = NOTICE % 'gate-halted-provider_unreachable_retrying'
+    PLAIN = NOTICE % 'gate-halted-provider_unreachable'
+
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp(prefix='gate-trying-watch-'))
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.state = folder / 'announced-halt.json'
+        self.unreachable = folder / 'announced-unreachable.json'
+        self.calls = []
+
+    @staticmethod
+    def iso(at):
+        return gate_watch.datetime.fromtimestamp(at, gate_watch.timezone.utc).isoformat()
+
+    def halted(self, at, next_at=None, last_result='not_reached', **extra):
+        trial = {'halted_at': self.iso(at), 'step': 1, 'asked': 1, 'next_at': self.iso(next_at or at + 120),
+                 'last_at': None, 'last_result': last_result}
+        return {'state': 'halted', 'reason': 'provider_unreachable', 'halted_at': self.iso(at), 'trial': trial,
+                'halts': [{'at': self.iso(at), 'reason': 'provider_unreachable'}], 'self_reopens': [], **extra}
+
+    def opened(self, *times, **extra):
+        return {'state': 'active', 'reason': None, 'halted_at': None, 'trial': None,
+                'self_reopens': [{'at': self.iso(at), 'halted_at': self.iso(at - 120), 'step': 1, 'asked': 1} for at in times], **extra}
+
+    def watch(self, status, at, *flags, notice_code=0):
+        def run(argv, **kwargs):
+            self.calls.append(argv)
+            return Completed(0, (json.dumps(status) + '\n').encode()) if argv[0] == gate_watch.PYTHON else Completed(notice_code)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.state), *flags], run=run, now=lambda: at + 0.5)
+        return code, json.loads(out.getvalue())
+
+    def notices(self):
+        return [argv[-1] for argv in self.calls if argv[0] == gate_watch.SYSTEMCTL]
+
+    def test_the_halt_email_says_the_gate_tries_by_itself_only_while_it_does(self):
+        at = self.START
+        self.assertEqual(self.watch(self.halted(at), at + 30)[1]['notice'], self.RETRYING)
+        self.assertEqual(self.watch(self.halted(at), at + 90)[1], {'status': 'halted', 'reason': 'provider_unreachable', 'announced': 'before'})
+        self.assertEqual(json.loads(self.state.read_text())['reason'], 'provider_unreachable')
+        self.assertEqual(oct(os.stat(self.unreachable).st_mode & 0o777), '0o600')
+        # An older gate, a gate that waits for a person, a trial long overdue or of another shape, another reason: the plain one.
+        late = at + 120 + gate_watch.TRIAL_LATE_SECONDS + 1
+        plain = [({k: v for k, v in self.halted(at).items() if k != 'trial'}, at + 30), (self.halted(at, trial=None), at + 30),
+                 (self.halted(at), late), (self.halted(at, trial={'next_at': 'soon'}), at + 30), (self.halted(at, trial=[1]), at + 30)]
+        for status, moment in plain:
+            with self.subTest(trial=status.get('trial')):
+                self.calls.clear()
+                self.state.unlink(missing_ok=True)
+                self.unreachable.unlink(missing_ok=True)
+                self.assertEqual(self.watch(status, moment)[1]['notice'], self.PLAIN)
+                self.assertFalse(self.unreachable.exists())
+        self.state.unlink()
+        self.assertEqual(self.watch(self.halted(at, reason='provider_key_refused'), at + 30)[1]['notice'],
+                         self.NOTICE % 'gate-halted-provider_key_refused')
+        self.state.unlink()
+        self.assertEqual(self.watch(self.halted(at), late - 1)[1]['notice'], self.RETRYING)
+
+    def test_a_company_that_comes_and_goes_all_day_mails_at_most_once_an_hour(self):
+        # Halted for three minutes, open for five, from morning to evening.
+        sent = []
+        for minute in range(0, 10 * 60):
+            now, cycle = self.START + 60 * minute, minute % 8
+            begin = now - 60 * cycle
+            status = self.halted(begin, now + 60) if cycle < 3 else self.opened(begin + 180)
+            before = len(self.notices())
+            self.watch(status, now)
+            sent += [(now, name) for name in self.notices()[before:]]
+        halts = [now for now, name in sent if name == self.RETRYING]
+        self.assertGreaterEqual(len(halts), 8)
+        self.assertTrue(all(later - earlier >= 3600 for earlier, later in zip(halts, halts[1:])))
+        # One "opened by itself" for each halt email, never two in a row, and nothing else.
+        self.assertEqual([name == self.RETRYING for _, name in sent], [n % 2 == 0 for n in range(len(sent))])
+        self.assertTrue(all('gate-selfopened-' in name for _, name in sent[1::2]))
+
+    def test_a_halt_held_back_is_announced_when_the_hour_is_over_and_the_gate_is_still_halted(self):
+        at, second = self.START, self.START + 1200
+        self.watch(self.halted(at), at)
+        self.watch(self.opened(at + 300), at + 301)
+        self.assertEqual(self.watch(self.halted(second), second)[1], {'status': 'halted', 'reason': 'provider_unreachable', 'announced': 'held'})
+        self.assertEqual(self.watch(self.halted(second, at + 3650), at + 3599)[1]['announced'], 'held')
+        self.assertEqual(self.watch(self.halted(second, at + 3650), at + 3600)[1]['notice'], self.RETRYING)
+        # A halt inside the hour that needs a person is never held.
+        self.assertEqual(self.watch(self.halted(at + 3700, trial=None), at + 3700)[1]['notice'], self.PLAIN)
+
+    def test_a_marker_from_the_future_or_unreadable_never_holds_an_email(self):
+        for marker in (json.dumps({'mailed_at': self.START + 5000, 'opened_told': False}), 'not json', '{"mailed_at": "1"}'):
+            with self.subTest(marker=marker):
+                self.state.unlink(missing_ok=True)
+                self.unreachable.write_text(marker)
+                self.assertEqual(self.watch(self.halted(self.START), self.START)[1]['notice'], self.RETRYING)
+
+    def test_when_it_stops_trying_the_plain_email_follows_once_but_not_after_an_operators_stop(self):
+        at = self.START
+        self.watch(self.halted(at), at)
+        by_hand = self.halted(at, trial=None, halts=[{'reason': 'provider_unreachable'}, {'reason': 'operator_stop'}])
+        self.assertEqual(self.watch(by_hand, at + 60)[1]['announced'], 'before')
+        self.assertEqual(self.watch(self.halted(at, trial=None), at + 120)[1]['notice'], self.PLAIN)
+        self.assertEqual(self.watch(self.halted(at, trial=None), at + 180)[1]['announced'], 'before')
+        self.assertEqual(self.notices(), [self.RETRYING, self.PLAIN])
+
+    def test_the_reminder_says_it_still_tries_only_when_the_company_was_not_reached(self):
+        at = self.START
+        reminders = {'not_reached': 'gate-reminder-1h_provider_unreachable_retrying', 'no_room': 'gate-reminder-1h_provider_unreachable',
+                     'refused': 'gate-reminder-1h_provider_unreachable', None: 'gate-reminder-1h_provider_unreachable'}
+        for result, name in reminders.items():
+            with self.subTest(result=result):
+                self.state.unlink(missing_ok=True)
+                self.unreachable.unlink(missing_ok=True)
+                self.watch(self.halted(at), at)
+                self.assertNotIn('reminder', self.watch(self.halted(at, at + 3700, result), at + 3599)[1])
+                self.assertEqual(self.watch(self.halted(at, at + 3700, result), at + 3600)[1]['reminder_notice'], self.NOTICE % name)
+                self.assertIs(json.loads(self.state.read_text())['retrying'], True)
+
+    def test_one_email_when_it_opened_by_itself_with_the_minute_in_utc(self):
+        at = self.START
+        # Never without a halt email before it: also not for the older self re-opens a first run finds.
+        self.assertEqual(self.watch(self.opened(at - 500), at), (0, {'status': 'ok', 'state': 'active'}))
+        self.watch(self.halted(at), at)
+        self.assertEqual(self.watch(self.opened(at - 500), at + 60)[1], {'status': 'ok', 'state': 'active'})  # A person opened it.
+        code, line = self.watch(self.opened(at - 500, at + 840), at + 850, notice_code=1)
+        self.assertEqual((code, line['error']), (1, 'NOTICE_NOT_QUEUED'))
+        self.assertEqual(self.watch(self.opened(at - 500, at + 840), at + 900), (0, {'status': 'ok', 'state': 'active'}))  # Recorded first.
+        self.assertEqual(self.notices(), [self.RETRYING, self.NOTICE % 'gate-selfopened-2026_12_02_1954'])
+
+    def test_not_said_while_the_gate_is_halted_again_and_never_for_google(self):
+        at = self.START
+        self.watch(self.halted(at), at)
+        again = self.halted(at + 300, self_reopens=self.opened(at + 240)['self_reopens'])
+        self.assertNotIn('selfopened', self.watch(again, at + 310)[1])
+        self.assertEqual(self.watch(self.opened(at + 240, at + 420), at + 430)[1]['selfopened_notice'], self.NOTICE % 'gate-selfopened-2026_12_02_1947')
+        for kind in ('anthropic', 'perplexity', 'nanogpt', 'openai', 'google'):
+            with self.subTest(kind=kind):
+                self.state.unlink(missing_ok=True)
+                self.unreachable.unlink(missing_ok=True)
+                self.watch(self.halted(at), at, '--notice', kind + '-halted')
+                line = self.watch(self.opened(at + 240), at + 250, '--notice', kind + '-halted')[1]
+                self.assertEqual(line.get('selfopened_notice'),
+                                 None if kind == 'google' else self.NOTICE % (kind + '-selfopened-2026_12_02_1944'))
+
+    def test_its_marker_is_a_sibling_and_never_the_halt_marker_itself(self):
+        self.assertEqual(gate_watch.unreachable_state_path(self.state), self.unreachable)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = gate_watch.main(['--private', self.PRIVATE, '--state', str(self.unreachable)], run=None)
+        self.assertEqual((code, json.loads(out.getvalue())), (1, {'status': 'refused', 'error': 'STATE_PATH_INVALID'}))
+
+
 class UnitFileTests(unittest.TestCase):
     def test_exec_lines_are_isolated_python_and_the_address_check_reads_the_drop_in(self):
         # The gate's own command line (its v3 paths and socket) is pinned by preview_gate_v3_unit_test.py.

@@ -55,6 +55,18 @@ above the one last announced for the day, one notice,
 debateai-preview-notice@<gate>-reopened-<count>_<YYYY>_<MM>_<DD>.service, recorded first in
 announced-reopened.json next to the --state file. So a re-open the Owner did not make is seen at
 once. A status without the count (an older gate) is skipped quietly. The Google gate has none.
+
+A gate that tries by itself (halted because its company could not be reached, status's `trial`): its halt notice has the
+code provider_unreachable_retrying, so the email says that the gate opens by itself and nothing has to be done. Such
+notices go out at most once an hour for each gate, because a company that comes and goes can halt and open its gate many
+times a day: a halt inside that hour waits, and is announced when the hour is over if the gate is still halted. The time of
+the last one is in announced-unreachable.json next to the --state file. A gate counts as trying only while its next trial
+is not long overdue; when an announced one stops trying (its window ended, its GO changed, its service is down), the plain
+notice follows once, because now a person has to open it. An operator's stop sends none: that person knows. The reminder
+says that the gate still tries only when its last trial did not reach the company; otherwise it is the plain one.
+Opened by itself: once the gate is on again by its own trial after such a notice, one notice,
+debateai-preview-notice@<gate>-selfopened-<YYYY>_<MM>_<DD>_<HHMM>.service, with the time in UTC. A gate opened by a person
+sends none, nor does the Google gate.
 One JSON line on stdout; exit 0, or 1 when status or the notice could not be run (the unit then
 fails, and its OnFailure= alert emails that the watcher itself is broken).
 """
@@ -65,7 +77,7 @@ import re
 import subprocess
 import sys
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -129,6 +141,17 @@ REOPENED_STATE_NAME = 'announced-reopened.json'
 REMINDER_KINDS = {'gate-halted': 'gate-reminder', 'anthropic-halted': 'anthropic-reminder',
                   'perplexity-halted': 'perplexity-reminder', 'bedrock-halted': 'bedrock-reminder',
                   'nanogpt-halted': 'nanogpt-reminder', 'openai-halted': 'openai-reminder'}
+# Each gate's own notice that it opened by itself, by its halt kind. Google: none.
+OPENED_KINDS = {'gate-halted': 'gate-selfopened', 'anthropic-halted': 'anthropic-selfopened',
+                'perplexity-halted': 'perplexity-selfopened', 'bedrock-halted': 'bedrock-selfopened',
+                'nanogpt-halted': 'nanogpt-selfopened', 'openai-halted': 'openai-selfopened'}
+UNREACHABLE_STATE_NAME = 'announced-unreachable.json'
+UNREACHABLE = 'provider_unreachable'
+# The notice code of that halt while the gate tries by itself. The marker keeps the gate's own reason.
+RETRYING = UNREACHABLE + '_retrying'
+RETRYING_NOTICE_SECONDS = 3600
+# A trial this late is not coming: the gate moves its next trial's time before it sends one, and looks every few seconds.
+TRIAL_LATE_SECONDS = 300
 FIRST_REMINDER_SECONDS = 3600
 LATER_REMINDER_SECONDS = 24 * 3600
 # A notice code is at most 64 characters (alert.mjs takes no more); a reminder's span is at most 6 ('9999d_').
@@ -191,7 +214,7 @@ def write_announced(path, value):
 def queue_notice(code, run=subprocess.run, kind='gate-halted'):
     if kind not in NOTICE_KINDS and not any(kind in table.values() for table in (UNBILLED_KINDS, BOOKED_KINDS,
                                                                                     UNDELIVERED_KINDS, REMINDER_KINDS,
-                                                                                    REOPENED_KINDS)):
+                                                                                    REOPENED_KINDS, OPENED_KINDS)):
         raise WatchError('NOTICE_KIND_INVALID')
     unit = 'debateai-preview-notice@%s-%s.service' % (kind, code)
     try:
@@ -222,6 +245,11 @@ def undelivered_state_path(state_path):
 def reopened_state_path(state_path):
     """The website re-open marker: announced-reopened.json in the --state file's own folder."""
     return Path(state_path).with_name(REOPENED_STATE_NAME)
+
+
+def unreachable_state_path(state_path):
+    """The marker of the last halt announced as trying by itself: announced-unreachable.json in the --state file's own folder."""
+    return Path(state_path).with_name(UNREACHABLE_STATE_NAME)
 
 
 def unbilled_today(status, field='today_unbilled_releases'):
@@ -291,14 +319,34 @@ def marker_time(value, now):
     return value if type(value) is int and 0 <= value <= now else None
 
 
+def unix_second(text):
+    """A moment the gate wrote, as a whole Unix second, or None when it does not read as one with a time zone."""
+    try:
+        moment = datetime.fromisoformat(text)
+        return int(moment.timestamp()) if moment.tzinfo is not None else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def retrying(status, now):
+    """The halt's trial record while the gate still tries by itself, else None (also for a gate that knows no trials)."""
+    trial = status.get('trial')
+    if status.get('reason') != UNREACHABLE or not isinstance(trial, dict):
+        return None
+    next_at = unix_second(trial.get('next_at'))
+    return trial if next_at is not None and now - next_at <= TRIAL_LATE_SECONDS else None
+
+
+def stopped_by_hand(status):
+    """Whether the newest event of the gate's history is an operator's stop."""
+    halts = status.get('halts')
+    return isinstance(halts, list) and bool(halts) and isinstance(halts[-1], dict) and halts[-1].get('reason') == 'operator_stop'
+
+
 def halted_seconds(halted_at, first, now):
     """How long the gate has been halted: from its own halted_at when that reads as a past moment with a
     time zone, else from the first notice."""
-    try:
-        since = datetime.fromisoformat(halted_at)
-        since = int(since.timestamp()) if since.tzinfo is not None else None
-    except (TypeError, ValueError, OverflowError, OSError):
-        since = None
+    since = unix_second(halted_at)
     if since is None or not 0 <= since <= now:
         since = first
     return now - since
@@ -321,9 +369,22 @@ def watch_halt(status, state_path, run, kind, now):
     halted_at = status.get('halted_at') if isinstance(status.get('halted_at'), str) else None
     halt = {'halted_at': halted_at, 'reason': code}
     announced = read_announced(state_path)
-    if not (isinstance(announced, dict) and announced.get('reason') == code and announced.get('halted_at') == halted_at):
+    trial = retrying(status, now)
+    told = isinstance(announced, dict) and announced.get('reason') == code and announced.get('halted_at') == halted_at
+    if not told and trial is not None:
+        path = unreachable_state_path(state_path)
+        last = marker_time((read_announced(path) or {}).get('mailed_at'), now)
+        if last is not None and now - last < RETRYING_NOTICE_SECONDS:
+            return {'status': 'halted', 'reason': code, 'announced': 'held'}
+        # Recorded first, both: at most one such notice an hour, and one for this halt.
+        write_announced(path, {'mailed_at': now, 'opened_told': False})
+        write_announced(state_path, {**halt, 'first_notice_at': now, 'last_notice_at': now, 'retrying': True})
+        return {'status': 'halted', 'reason': code, 'announced': 'now', 'notice': queue_notice(RETRYING, run, kind)}
+    if not told or announced.get('retrying') is True and trial is None and not stopped_by_hand(status):
         write_announced(state_path, {**halt, 'first_notice_at': now, 'last_notice_at': now})  # Recorded first.
         return {'status': 'halted', 'reason': code, 'announced': 'now', 'notice': queue_notice(code, run, kind)}
+    if announced.get('retrying') is True:
+        halt['retrying'] = True
     line = {'status': 'halted', 'reason': code, 'announced': 'before'}
     first, last = marker_time(announced.get('first_notice_at'), now), marker_time(announced.get('last_notice_at'), now)
     if first is None or last is None or last < first:
@@ -336,13 +397,31 @@ def watch_halt(status, state_path, run, kind, now):
     if reminder_kind is None or now < due:
         return line
     write_announced(state_path, {**halt, 'first_notice_at': first, 'last_notice_at': now})  # Recorded first.
+    if trial is not None and trial.get('last_result') == 'not_reached':
+        code = RETRYING
     code = reminder_code(halted_seconds(halted_at, first, now), code)
     line.update(reminder='now', reminder_notice=queue_notice(code, run, reminder_kind))
     return line
 
 
+def watch_opened(status, state_path, run, kind):
+    """The gate is on again by its own trial, after a halt announced as trying by itself: one notice."""
+    opened_kind, reopens = OPENED_KINDS.get(kind), status.get('self_reopens')
+    if opened_kind is None or status['state'] != 'active' or not isinstance(reopens, list) or not reopens:
+        return {}
+    path = unreachable_state_path(state_path)
+    marker = read_announced(path) or {}
+    mailed, newest = marker.get('mailed_at'), reopens[-1]
+    opened = unix_second(newest.get('at')) if isinstance(newest, dict) else None
+    if marker.get('opened_told') is not False or type(mailed) is not int or opened is None or opened < mailed:
+        return {}
+    write_announced(path, {'mailed_at': mailed, 'opened_told': True})  # Recorded first.
+    code = datetime.fromtimestamp(opened, timezone.utc).strftime('%Y_%m_%d_%H%M')
+    return {'selfopened': 'now', 'selfopened_notice': queue_notice(code, run, opened_kind)}
+
+
 def watch(private, state_path, run=subprocess.run, kind='gate-halted', alert_at=UNBILLED_ALERT_DEFAULT, now=time.time):
-    """The five checks run on one status; a failure in one never skips the others. Any failure fails the run.
+    """The six checks run on one status; a failure in one never skips the others. Any failure fails the run.
     `now` gives the time in Unix seconds (tests pass their own clock)."""
     status = read_status(private, run)
     moment = int(now())
@@ -351,7 +430,8 @@ def watch(private, state_path, run=subprocess.run, kind='gate-halted', alert_at=
                   lambda: watch_unbilled(status, state_path, run, kind, alert_at),
                   lambda: watch_booked(status, state_path, run, kind),
                   lambda: watch_undelivered(status, state_path, run, kind),
-                  lambda: watch_reopened(status, state_path, run, kind)):
+                  lambda: watch_reopened(status, state_path, run, kind),
+                  lambda: watch_opened(status, state_path, run, kind)):
         try:
             line.update(check())
         except WatchError as error:
@@ -382,8 +462,9 @@ def parse_args(argv=None):
 def main(argv=None, run=subprocess.run, now=time.time):
     args = parse_args(argv)
     try:
-        if args.state.name in (UNBILLED_STATE_NAME, BOOKED_STATE_NAME, UNDELIVERED_STATE_NAME, REOPENED_STATE_NAME):
-            raise WatchError('STATE_PATH_INVALID')  # The halt marker and the other four markers are five files.
+        if args.state.name in (UNBILLED_STATE_NAME, BOOKED_STATE_NAME, UNDELIVERED_STATE_NAME, REOPENED_STATE_NAME,
+                               UNREACHABLE_STATE_NAME):
+            raise WatchError('STATE_PATH_INVALID')  # The halt marker and the other five markers are six files.
         print(json.dumps(watch(args.private, args.state, run, args.notice, args.unbilled_alert_at, now)))
         return 0
     except (WatchError, OSError) as error:

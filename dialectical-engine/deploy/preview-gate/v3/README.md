@@ -1159,7 +1159,9 @@ grep -qF "siteOrigin: 'https://dezbatere.ro'" $L/common.mjs && grep -qF 'has no 
 While a gate stays halted, its watcher sends a reminder one hour after the halt email and then once a day until the
 gate is re-opened. The halt email and each reminder say why in one plain sentence before the reason code, and link to
 the Team page's Gates tab, saying whether the page may re-open this halt with the Owner's passkey or only the command
-re-opens it.
+re-opens it. A gate that tries by itself has emails of its own ("A gate that tries by itself", in the v2 README). With an
+older `alert.mjs` its halt email still arrives, with the reason code `provider_unreachable_retrying` and no plain sentence for
+it, and the one that says it opened by itself does not.
 
 Then run each gate's halt watcher once by hand (`systemctl start` its halt-watch service, then read its journal): it must
 print `"status": "ok"`. The watcher needs no gate stop of its own. Restart the runner only after every gate is `active`

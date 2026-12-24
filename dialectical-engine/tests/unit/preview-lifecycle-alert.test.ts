@@ -1018,6 +1018,65 @@ describe('spending-gate notices', () => {
     });
   });
 
+  // A gate halted because its company could not be reached, while it still tries by itself.
+  describe('a gate that tries by itself', () => {
+    const mailOf = async (name: string) => {
+      const layout = server();
+      const h = harness(layout, { ...notMe, readJournal: async () => { throw new Error('these notices read no journal'); } });
+      const args = alert.parseAlertArgs(['--notice', name]);
+      await expect(alert.runAlert({ ...args, layout, deps: h.deps })).resolves.toEqual({ event: 'PREVIEW_LIFECYCLE_ALERT_SENT', unit: args.unit });
+      // The notice's own unit name is a line of the email; the rest is what a person reads.
+      return h.sent[0]!.replace(args.unit, '').replace(/\s+/g, ' ');
+    };
+    const gates = [['gate', 'DeepInfra', 'deepinfra-budget-v3'], ['anthropic', 'Anthropic', 'anthropic-budget-v1'], ['perplexity', 'Perplexity', 'perplexity-budget-v1'],
+      ['nanogpt', 'NanoGPT', 'nanogpt-budget-v1'], ['openai', 'OpenAI', 'openai-budget-v1']] as const;
+
+    it('the halt email says so, that nothing has to be done, and still gives the command and the gate\'s own reason', async () => {
+      for (const [kind, vendor, folder] of gates) {
+        const mail = await mailOf(`${kind}-halted-provider_unreachable_retrying`);
+        expect(mail, kind).toContain(`Five calls in a row never reached ${vendor}, the last one the gate's own trial call. Nothing was charged for them. The gate now tries again by itself, with one small call: 2, 6, 14 and 29 minutes after it stopped, then every 15 minutes. When ${vendor} answers, the gate opens by itself. You do not have to do anything. To open it sooner, use the command below.`);
+        expect(mail, kind).toContain('Reason code: provider_unreachable. ');
+        expect(mail, kind).toMatch(/Subject: Preview: [^:]* stopped: provider_unreachable /);
+        expect(mail, kind).toContain(`/${folder}/preview_budget_authority.py activate `);
+        expect(mail, kind).toContain('the page may offer a button that re-opens the gate');
+        expect(mail, kind).not.toMatch(/retrying|Then re-open it|Check the reason first|no plain sentence/);
+      }
+    });
+
+    it('a halt that waits for a person keeps its words, and never says that nothing has to be done', async () => {
+      for (const name of ['gate-halted-provider_unreachable', 'gate-reminder-1h_provider_unreachable', 'gate-halted-operator_stop']) {
+        const mail = await mailOf(name);
+        expect(mail, name).toContain('Then re-open it with the one command below.');
+        expect(mail, name).not.toMatch(/by itself|do not have to do anything/);
+      }
+    });
+
+    it('the reminder says how long, that it still tries, and that nothing has to be done', async () => {
+      const mail = await mailOf('nanogpt-reminder-25h_provider_unreachable_retrying');
+      expect(mail).toContain('Subject: Preview: reminder: NanoGPT spending gate still stopped after 25 hours: provider_unreachable');
+      expect(mail).toContain('This is a reminder: the gate below has been shut for 25 hours. It still tries by itself every 15 minutes, and NanoGPT has not answered yet.');
+      expect(mail).toContain('You do not have to do anything. To open it sooner, use the command below.');
+      expect(mail).not.toMatch(/retrying|has not been re-opened|Then re-open it|Five calls/);
+    });
+
+    it('says when the gate opened by itself, in Bucharest time, with the read-only command', async () => {
+      for (const [kind, vendor, folder] of gates) {
+        const mail = await mailOf(`${kind}-selfopened-2026_12_24_0114`);
+        expect(mail, kind).toContain(`Subject: Preview: ${vendor} gate opened by itself at 2026-12-24 03:14 (Bucharest)`);
+        expect(mail, kind).toContain(`The gate of ${vendor} opened by itself at 2026-12-24 03:14 (Bucharest): ${vendor} answers again. You do not have to do anything.`);
+        expect(mail, kind).toContain(`/${folder}/preview_budget_authority.py status `);
+        expect(mail, kind).not.toMatch(/ activate |\$|usd/i);
+      }
+    });
+
+    it('takes only a real minute, and none for Google', () => {
+      for (const name of ['gate-selfopened-2026_02_31_0114', 'gate-selfopened-2026_12_24_2414', 'gate-selfopened-2026_12_24_0160', 'gate-selfopened-2026_13_01_0114',
+        'gate-selfopened-2026_12_24', 'gate-selfopened-1_2026_12_24', 'google-selfopened-2026_12_24_0114']) {
+        expect(alert.parseAlertArgs(['--notice', name]), name).toBeNull();
+      }
+    });
+  });
+
   // The two halts that count events over several calls each get their own sentence on every gate.
   describe('halts that count events', () => {
     const mailOf = async (name: string) => {

@@ -143,6 +143,11 @@ The gate's own code is not here. It is `packages/providers/ops/preview_budget_au
   marker from an older watcher has neither: the watcher then counts its first run as the first
   email, so the first reminder comes an hour later, never several at once. The Google gate has
   no reminder.
+- **A gate that tries by itself.** While a gate that could not reach its company still tries by itself (`trial` in
+  `status`), its halt email and its reminder say so and that nothing has to be done, and one more email says when it
+  opened by itself. Such halt emails go out at most once an hour for each gate: a halt inside that hour is announced when
+  the hour is over, if the gate is still halted. When the gate stops trying (its window ended, its GO changed, its service
+  is down), the ordinary halt email follows once.
 - **One warning a day for many unbilled refusals (owner ruling 2026-10-12: alert, never halt).**
   The same watcher reads `today_unbilled_releases` from `status` (calls the vendor refused
   without billing them: busy or rejected). When it reaches `--unbilled-alert-at` (default 100,

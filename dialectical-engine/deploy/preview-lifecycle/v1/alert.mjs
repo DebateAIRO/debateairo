@@ -45,6 +45,9 @@
 // Website re-open: "<gate>-reopened-<count>_<YYYY>_<MM>_<DD>" (same gates), queued by the halt watcher whenever status's
 // today_web_reopens rises: the gate was re-opened from the Team page. It says how many times today out of three, and
 // what to do if it was not the owner. Google has none.
+// A gate that tries by itself: a halt or reminder with the reason provider_unreachable_retrying says that the gate opens by
+// itself when the vendor answers and that nothing has to be done. "<gate>-selfopened-<YYYY>_<MM>_<DD>_<HHMM>" (same gates; the
+// time in UTC) says that it did. All three queued by the halt watcher. Google has no reminder and no self-opened one.
 // Release notices (side-by-side spec §4), queued by root's release-retire.mjs: "release-retire-<code>" (the
 // backstop asked a draining release to retire), "release-forced-<code>" (its runner was still running 25 minutes
 // later and was stopped) and "release-stranded-<code>" (its runner had stopped without retiring). <code> is the
@@ -67,7 +70,7 @@ export const ALERT_WINDOW_MS = 30 * 60 * 1000;
 const UNIT = /^[A-Za-z0-9][A-Za-z0-9:_.@\\-]{0,200}\.(service|socket|timer|target|mount|path)$/;
 const ADDRESS = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,24}$/;
 
-const NOTICE = /^(gate-halted|gate-addresses|gate-unbilled|gate-booked|gate-undelivered|gate-reminder|gate-reopened|google-halted|google-addresses)-([a-z0-9_]{1,64})$/;
+const NOTICE = /^(gate-halted|gate-addresses|gate-unbilled|gate-booked|gate-undelivered|gate-reminder|gate-reopened|gate-selfopened|google-halted|google-addresses)-([a-z0-9_]{1,64})$/;
 // An unbilled notice's code: the count (no leading zero) and the gate's Bucharest day.
 const UNBILLED_CODE = /^([1-9][0-9]{0,8})_([0-9]{4})_([0-9]{2})_([0-9]{2})$/;
 /** '<count>_<YYYY>_<MM>_<DD>' -> { count, day: 'YYYY-MM-DD' } for a real calendar day; anything else null. */
@@ -156,15 +159,24 @@ const GATES_PAGE = `${LAYOUT.siteOrigin}/admin/team?tab=gates`;
 const gatesPageLine = code => (PAGE_REOPENS.has(code)
   ? `The gate's record is on the Team page. For this halt the page may offer a button that re-opens the gate with your passkey, instead of the command below. Team page: ${GATES_PAGE}`
   : `The gate's record is on the Team page. For this halt the page has no re-open button: the gate is re-opened on the server, with the command below. Team page: ${GATES_PAGE}`);
+// The code of a halt whose company could not be reached while the gate still tries by itself, as its watcher names it. The
+// email shows the gate's own reason.
+const RETRYING = 'provider_unreachable_retrying';
+const RETRYING_REASON = 'provider_unreachable';
+/** That halt email's words, and its reminder's (`shutFor`: how long the gate has been shut): nothing has to be done. */
+const retryingLead = (vendor, what, shutFor) => (shutFor === null
+  ? `${what} Five calls in a row never reached ${vendor}, the last one the gate's own trial call. Nothing was charged for them. The gate now tries again by itself, with one small call: 2, 6, 14 and 29 minutes after it stopped, then every 15 minutes. When ${vendor} answers, the gate opens by itself.`
+  : `This is a reminder: the gate below has been shut for ${shutFor}. It still tries by itself every 15 minutes, and ${vendor} has not answered yet. ${what}`)
+  + ' You do not have to do anything. To open it sooner, use the command below.';
 /**
  * One gate's halt email: what stopped, why (one plain sentence), the reason code, what it means for debates, what to do
  * first, the link to the Gates tab (`page: false` for a gate the page does not list), and the one re-open command.
- * `own` holds a gate's own why and first sentences for some reasons.
+ * `own` holds a gate's own why and first sentences for some reasons. `_notes` is every notice's second value and unused here; `shutFor` is the reminder's span.
  */
-const haltNotice = ({ subject, stopped, effect, vendor, guide, folder, privateDir, go, unit, own = {}, page = true }) => code => ({
-  subject: `${subject}: ${code}`,
-  lead: `${stopped} ${own[code]?.why ?? haltWhy(code, vendor)} Reason code: ${code}. ${effect} ${own[code]?.first ?? haltFirst(code, vendor, guide)} Then re-open it with the one command below.`,
-  ...(page ? { page: gatesPageLine(code) } : {}),
+const haltNotice = ({ subject, stopped, effect, vendor, guide, folder, privateDir, go, unit, own = {}, page = true }) => (code, _notes, shutFor = null) => ({
+  subject: `${subject}: ${code === RETRYING ? RETRYING_REASON : code}`,
+  lead: code === RETRYING ? retryingLead(vendor, `${stopped} Reason code: ${RETRYING_REASON}. ${effect}`, shutFor) : `${stopped} ${own[code]?.why ?? haltWhy(code, vendor)} Reason code: ${code}. ${effect} ${own[code]?.first ?? haltFirst(code, vendor, guide)} Then re-open it with the one command below.`,
+  ...(page ? { page: gatesPageLine(code === RETRYING ? RETRYING_REASON : code) } : {}),
   command: `/usr/bin/python3 -I ${folder}/preview_budget_authority.py activate --private ${privateDir} --go ${go}`,
   lookAt: unit, journal: null
 });
@@ -180,6 +192,28 @@ const reopenedNotice = (vendor, guide, folder, privateDir, lookAt) => code => {
     lookAt, journal: null
   };
 };
+// A self-opened notice's code: the minute in UTC.
+const OPENED_CODE = /^([0-9]{4})_([0-9]{2})_([0-9]{2})_([0-9]{2})([0-9]{2})$/;
+/** '<YYYY>_<MM>_<DD>_<HHMM>' -> that minute as a Date; anything else, or a minute no calendar has, null. */
+function openedAt(code) {
+  const match = OPENED_CODE.exec(code);
+  if (!match) return null;
+  const [year, month, day, hour, minute] = match.slice(1).map(Number);
+  const at = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  return at.toISOString().slice(0, 16) === `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}` ? at : null;
+}
+/** The fixed wording of one gate's notice that its own trial call opened it again. */
+const selfOpenedNotice = (vendor, folder, privateDir, lookAt) => code => {
+  const time = `${bucharest(openedAt(code)).slice(0, 16)} (Bucharest)`;
+  return {
+    subject: `Preview: ${vendor} gate opened by itself at ${time}`,
+    lead: `The gate of ${vendor} opened by itself at ${time}: ${vendor} answers again. You do not have to do anything.`,
+    page: `The gate's record is on the Team page: ${GATES_PAGE}`,
+    commandIntro: 'To see the gate (read-only, as root on the server):',
+    command: `/usr/bin/python3 -I ${folder}/preview_budget_authority.py status --private ${privateDir}`,
+    lookAt, journal: null
+  };
+};
 // A reminder's code: how long the gate has been halted (whole hours, or whole days), then the halt's reason code.
 const REMINDER_CODE = /^([1-9][0-9]{0,3})([hd])_([a-z0-9_]{1,62})$/;
 /** '<n>h_<reason>' or '<n>d_<reason>' -> { span: '25 hours', reason }; anything else null. */
@@ -189,14 +223,16 @@ function reminderCode(code) {
   const unit = match[2] === 'h' ? 'hour' : 'day';
   return { span: `${match[1]} ${unit}${match[1] === '1' ? '' : 's'}`, reason: match[3] };
 }
-/** A reminder repeats the gate's halt email (its reason code and re-open command), saying first that it is a reminder. */
+/** A reminder repeats the gate's halt email (its reason code and re-open command), saying first that it is a reminder; the
+ * halt email of a gate that still tries by itself says it in its own words. */
 const reminderNotice = halted => code => {
   const { span, reason } = reminderCode(code);
-  const first = halted(reason);
+  const first = halted(reason, [], span);
   return {
     ...first,
     subject: first.subject.replace(/^Preview: /, 'Preview: reminder: ').replace(' stopped: ', ` still stopped after ${span}: `),
-    lead: `This is a reminder: the gate below has been halted for ${span} and has not been re-opened. You get a reminder one hour after the first email, then once a day while it stays halted. ${first.lead}`
+    lead: reason === RETRYING ? first.lead
+      : `This is a reminder: the gate below has been halted for ${span} and has not been re-opened. You get a reminder one hour after the first email, then once a day while it stays halted. ${first.lead}`
   };
 };
 // The DeepInfra spending gate v3 (deploy/preview-gate/v3): its folder, state and GO.
@@ -217,6 +253,7 @@ const NOTICES = Object.freeze({
   'gate-unbilled': unbilledNotice('DeepInfra', GATE_FOLDER, '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', GATE_UNIT),
   'gate-booked': bookedNotice('DeepInfra', GATE_FOLDER, '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', GATE_UNIT),
   'gate-undelivered': undeliveredNotice('DeepInfra', GATE_FOLDER, '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', GATE_UNIT),
+  'gate-selfopened': selfOpenedNotice('DeepInfra', GATE_FOLDER, '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', GATE_UNIT),
   'gate-reopened': reopenedNotice('DeepInfra', 'deploy/preview-gate/v3/README.md', GATE_FOLDER, '/var/lib/debateai-v3-preview/provider-deepinfra-authority-v3', GATE_UNIT),
   'gate-addresses': code => ({
     subject: `Preview: spending gate address list needs an update (${code})`,
@@ -238,11 +275,12 @@ const NOTICES = Object.freeze({
   })
 });
 /** `<kind>-<code>` -> { kind, code, unit } for the notice kinds; anything else null (an unbilled, booked, undelivered or
- * re-opened kind needs a valid count and day, a reminder a valid span and reason). */
+ * re-opened kind needs a valid count and day, a reminder a valid span and reason, a self-opened one a valid minute). */
 export function parseNotice(text) {
   const match = typeof text === 'string'
     ? (NOTICE.exec(text) ?? ANTHROPIC_NOTICE.exec(text) ?? PERPLEXITY_NOTICE.exec(text) ?? NANOGPT_NOTICE.exec(text) ?? OPENAI_NOTICE.exec(text) ?? RELEASE_NOTICE.exec(text) ?? RUNNER_NOTICE.exec(text) ?? HEALTH_NOTICE.exec(text)) : null;
   if (match && (match[1].endsWith('-unbilled') || match[1].endsWith('-booked') || match[1].endsWith('-undelivered') || match[1].endsWith('-reopened')) && unbilledCode(match[2]) === null) return null;
+  if (match && match[1].endsWith('-selfopened') && openedAt(match[2]) === null) return null;
   if (match && match[1].endsWith('-reminder') && reminderCode(match[2]) === null) return null;
   // A release notice's code must read back as a release label, so the runner unit it names is a real instance name.
   if (match && match[1].startsWith('release-') && !RELEASE_LABEL.test(releaseOf(match[2]))) return null;
@@ -256,7 +294,7 @@ export function parseNotice(text) {
 // The Anthropic spending gate (deploy/preview-gate/v3/README-anthropic.md, PR B): its own two
 // notices, kept apart from the DeepInfra and Google ones above so each gate's email names its own
 // unit and its own re-open command.
-const ANTHROPIC_NOTICE = /^(anthropic-halted|anthropic-addresses|anthropic-unbilled|anthropic-booked|anthropic-undelivered|anthropic-reminder|anthropic-reopened)-([a-z0-9_]{1,64})$/;
+const ANTHROPIC_NOTICE = /^(anthropic-halted|anthropic-addresses|anthropic-unbilled|anthropic-booked|anthropic-undelivered|anthropic-reminder|anthropic-reopened|anthropic-selfopened)-([a-z0-9_]{1,64})$/;
 const ANTHROPIC_FOLDER = '/opt/debateai-v3-preview/operator/anthropic-budget-v1';
 const ANTHROPIC_UNIT = 'debateai-preview-anthropic-budget.service';
 const ANTHROPIC_ADDRESS_UNIT = 'debateai-preview-anthropic-addresses.service';
@@ -269,6 +307,7 @@ const ANTHROPIC_NOTICES = Object.freeze({
   'anthropic-unbilled': unbilledNotice('Anthropic', ANTHROPIC_FOLDER, '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', ANTHROPIC_UNIT),
   'anthropic-booked': bookedNotice('Anthropic', ANTHROPIC_FOLDER, '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', ANTHROPIC_UNIT),
   'anthropic-undelivered': undeliveredNotice('Anthropic', ANTHROPIC_FOLDER, '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', ANTHROPIC_UNIT),
+  'anthropic-selfopened': selfOpenedNotice('Anthropic', ANTHROPIC_FOLDER, '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', ANTHROPIC_UNIT),
   'anthropic-reopened': reopenedNotice('Anthropic', 'deploy/preview-gate/v3/README-anthropic.md', ANTHROPIC_FOLDER, '/var/lib/debateai-v3-preview/provider-anthropic-authority-v1', ANTHROPIC_UNIT),
   'anthropic-addresses': code => ({
     subject: `Preview: Anthropic gate addresses are outside its allowed range (${code})`,
@@ -281,7 +320,7 @@ const ANTHROPIC_NOTICES = Object.freeze({
 // The Perplexity web search gate (deploy/preview-gate/v3/README-perplexity.md; plan 2026-10-30, task W1-1): its own
 // notices, kept apart like the Anthropic ones. Its addresses are pinned in a drop-in like DeepInfra's, so its address
 // notice carries the update command.
-const PERPLEXITY_NOTICE = /^(perplexity-halted|perplexity-addresses|perplexity-unbilled|perplexity-booked|perplexity-undelivered|perplexity-reminder|perplexity-reopened)-([a-z0-9_]{1,64})$/;
+const PERPLEXITY_NOTICE = /^(perplexity-halted|perplexity-addresses|perplexity-unbilled|perplexity-booked|perplexity-undelivered|perplexity-reminder|perplexity-reopened|perplexity-selfopened)-([a-z0-9_]{1,64})$/;
 const PERPLEXITY_FOLDER = '/opt/debateai-v3-preview/operator/perplexity-budget-v1';
 const PERPLEXITY_PRIVATE = '/var/lib/debateai-v3-preview/provider-perplexity-authority-v1';
 const PERPLEXITY_UNIT = 'debateai-preview-perplexity-budget.service';
@@ -295,6 +334,7 @@ const PERPLEXITY_NOTICES = Object.freeze({
   'perplexity-unbilled': unbilledNotice('Perplexity', PERPLEXITY_FOLDER, PERPLEXITY_PRIVATE, PERPLEXITY_UNIT),
   'perplexity-booked': bookedNotice('Perplexity', PERPLEXITY_FOLDER, PERPLEXITY_PRIVATE, PERPLEXITY_UNIT),
   'perplexity-undelivered': undeliveredNotice('Perplexity', PERPLEXITY_FOLDER, PERPLEXITY_PRIVATE, PERPLEXITY_UNIT),
+  'perplexity-selfopened': selfOpenedNotice('Perplexity', PERPLEXITY_FOLDER, PERPLEXITY_PRIVATE, PERPLEXITY_UNIT),
   'perplexity-reopened': reopenedNotice('Perplexity', 'deploy/preview-gate/v3/README-perplexity.md', PERPLEXITY_FOLDER, PERPLEXITY_PRIVATE, PERPLEXITY_UNIT),
   'perplexity-addresses': code => ({
     subject: `Preview: Perplexity gate address list needs an update (${code})`,
@@ -308,7 +348,7 @@ const PERPLEXITY_NOTICES = Object.freeze({
 // kept apart like the other gates'. NanoGPT is paid in advance, so its halt e-mail says in plain words what to do when
 // the credit ran out (provider_no_credit) or NanoGPT refused the key (provider_key_refused). Its allow-list holds the
 // addresses DNS gave, as Perplexity's does.
-const NANOGPT_NOTICE = /^(nanogpt-halted|nanogpt-addresses|nanogpt-unbilled|nanogpt-booked|nanogpt-undelivered|nanogpt-reminder|nanogpt-reopened)-([a-z0-9_]{1,64})$/;
+const NANOGPT_NOTICE = /^(nanogpt-halted|nanogpt-addresses|nanogpt-unbilled|nanogpt-booked|nanogpt-undelivered|nanogpt-reminder|nanogpt-reopened|nanogpt-selfopened)-([a-z0-9_]{1,64})$/;
 const NANOGPT_FOLDER = '/opt/debateai-v3-preview/operator/nanogpt-budget-v1';
 const NANOGPT_PRIVATE = '/var/lib/debateai-v3-preview/provider-nanogpt-authority-v1';
 const NANOGPT_UNIT = 'debateai-preview-nanogpt-budget.service';
@@ -332,6 +372,7 @@ const NANOGPT_NOTICES = Object.freeze({
   'nanogpt-unbilled': unbilledNotice('NanoGPT', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
   'nanogpt-booked': bookedNotice('NanoGPT', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
   'nanogpt-undelivered': undeliveredNotice('NanoGPT', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
+  'nanogpt-selfopened': selfOpenedNotice('NanoGPT', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
   'nanogpt-reopened': reopenedNotice('NanoGPT', 'deploy/preview-gate/v3/README-nanogpt.md', NANOGPT_FOLDER, NANOGPT_PRIVATE, NANOGPT_UNIT),
   'nanogpt-addresses': code => ({
     subject: `Preview: NanoGPT gate address list needs an update (${code})`,
@@ -346,7 +387,7 @@ const NANOGPT_NOTICES = Object.freeze({
 // "spend limit reached" answers bill nothing and never halt (Luna rests and comes back by itself), so its daily unbilled
 // e-mail says in plain words that the month's credit may be used up, and where to look. Its allow-list holds the
 // addresses DNS gave, as NanoGPT's does.
-const OPENAI_NOTICE = /^(openai-halted|openai-addresses|openai-unbilled|openai-booked|openai-undelivered|openai-reminder|openai-reopened)-([a-z0-9_]{1,64})$/;
+const OPENAI_NOTICE = /^(openai-halted|openai-addresses|openai-unbilled|openai-booked|openai-undelivered|openai-reminder|openai-reopened|openai-selfopened)-([a-z0-9_]{1,64})$/;
 const OPENAI_FOLDER = '/opt/debateai-v3-preview/operator/openai-budget-v1';
 const OPENAI_PRIVATE = '/var/lib/debateai-v3-preview/provider-openai-authority-v1';
 const OPENAI_UNIT = 'debateai-preview-openai-budget.service';
@@ -368,6 +409,7 @@ const OPENAI_NOTICES = Object.freeze({
   'openai-unbilled': unbilledNotice('OpenAI', OPENAI_FOLDER, OPENAI_PRIVATE, OPENAI_UNIT, openAiCreditParagraph),
   'openai-booked': bookedNotice('OpenAI', OPENAI_FOLDER, OPENAI_PRIVATE, OPENAI_UNIT),
   'openai-undelivered': undeliveredNotice('OpenAI', OPENAI_FOLDER, OPENAI_PRIVATE, OPENAI_UNIT),
+  'openai-selfopened': selfOpenedNotice('OpenAI', OPENAI_FOLDER, OPENAI_PRIVATE, OPENAI_UNIT),
   'openai-reopened': reopenedNotice('OpenAI', 'deploy/preview-gate/v3/README-openai.md', OPENAI_FOLDER, OPENAI_PRIVATE, OPENAI_UNIT),
   'openai-addresses': code => ({
     subject: `Preview: OpenAI gate address list needs an update (${code})`,
