@@ -105,8 +105,6 @@
   "v4.ask.leaveUnsaved": "Vuoi lasciare questa pagina? Le tue ultime modifiche non sono ancora salvate.",
   "v4.ask.started": "Questa domanda è partita.",
   "v4.ask.openItsMap": "Apri la sua mappa",
-  "v4.ask.siteUpdated": "Abbiamo aggiornato il sito. Ricarica la pagina per avere la versione più recente: la tua domanda e i tuoi percorsi restano.",
-  "v4.ask.siteUpdatedReload": "Ricarica",
   "v4.saved.title": "Non ancora avviate",
   "v4.saved.pickUp": "Riprendi",
   "v4.saved.delete": "Elimina",
