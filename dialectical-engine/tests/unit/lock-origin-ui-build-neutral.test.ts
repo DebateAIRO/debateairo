@@ -33,8 +33,8 @@ describe('the website build is the same for both public names', () => {
     expect(route).toContain('previewAskProxyCeiling({method:request.method,path,origin:request.headers.get("origin")},process.env.NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON,process.env.PUBLIC_APP_URL)');
   });
 
-  it('reads the Turnstile site key only in the pages with a bot check, rendered per request', () => {
-    const pages = ['app/login/page.tsx', 'app/recover-authenticator/page.tsx', 'app/recover/help/page.tsx', 'app/recover/page.tsx',
+  it('reads the Turnstile site key only in the pages with a bot check and the frame that draws the sign-in dialog, rendered per request', () => {
+    const pages = ['app/layout.tsx', 'app/login/page.tsx', 'app/recover-authenticator/page.tsx', 'app/recover/help/page.tsx', 'app/recover/page.tsx',
       'app/reset-password/page.tsx', 'app/sign-up/page.tsx', 'app/social/complete/page.tsx'];
     expect(readers(/process\.env\.TURNSTILE_SITE_KEY/u)).toEqual(pages);
     for (const page of pages) {

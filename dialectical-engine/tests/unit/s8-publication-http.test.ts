@@ -5,7 +5,7 @@ import {
   SESSION_COOKIE_NAME,
   type AskApplication
 } from "@debateai/api";
-import type { Answer, PublicDebate } from "@debateai/contract";
+import { createContractClient, type Answer, type PublicDebate } from "@debateai/contract";
 import { AI_GENERATED_HEADER, AI_GENERATED_HEADER_VALUE } from "../../apps/api/src/ai-generated.js";
 import type { PublicationApplication } from "../../apps/api/src/publications.js";
 import { PostgresPublicationApplication, PublicDebateUnavailableError } from "../../apps/api/src/publications.js";
@@ -364,6 +364,35 @@ describe("S8 publication HTTP boundary", () => {
     const accepted = await request(mutationHeaders, true);
     expect(accepted.statusCode).toBe(201);
     expect(accepted.json()).toEqual({ state: "PUBLISHED", public_ref: PUBLIC_REF });
+    expect(publish).toHaveBeenCalledOnce();
+    await api.close();
+  });
+
+  it("a security code that went out of date on the way is renewed by the page's own client: two sends, one publish", async () => {
+    const RENEWED = "n".repeat(43);
+    const publish = vi.fn<PublicationApplication["publish"]>(async () => ({ state: "PUBLISHED", public_ref: PUBLIC_REF }));
+    const preflightGrant = vi.fn<PublicationApplication["preflightGrant"]>(async () => true);
+    let current = CSRF_TOKEN;
+    const api = buildApi({
+      application: application(), sessions: { ...sessions(), verifyCsrf: (_session, token) => token === current },
+      publications: publications({ publish, preflightGrant }), allowedOrigin: ORIGIN, synthesisPublishGate: { decide: async () => "PROCEED" }
+    });
+    const codes: (string | null)[] = [];
+    const client = createContractClient(ORIGIN, (async (url: URL, init: RequestInit) => {
+      const sent = new Headers(init.headers);
+      codes.push(sent.get("x-csrf-token"));
+      // Another tab's confirmation gives the session a new code while this send is on its way.
+      current = RENEWED;
+      const answered = await api.inject({
+        method: "POST", url: url.pathname, payload: String(init.body),
+        headers: { ...Object.fromEntries(sent.entries()), origin: ORIGIN, "user-agent": "s8-test-browser",
+          cookie: `${SESSION_COOKIE_NAME}=${SESSION_TOKEN}; ${CSRF_COOKIE_NAME}=${current}` }
+      });
+      return new Response(answered.body, { status: answered.statusCode });
+    }) as unknown as typeof fetch, { mode: "cookie", csrfToken: () => current });
+    await expect(client.publishRun(RUN_ID, GRANT_TOKEN)).resolves.toEqual({ state: "PUBLISHED", public_ref: PUBLIC_REF });
+    expect(codes).toEqual([CSRF_TOKEN, RENEWED]);
+    expect(preflightGrant).toHaveBeenCalledOnce();
     expect(publish).toHaveBeenCalledOnce();
     await api.close();
   });

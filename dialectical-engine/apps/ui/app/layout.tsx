@@ -7,6 +7,8 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { TopBar } from "@/components/TopBar";
 import { NewVersionNote } from "@/components/NewVersionNote";
 import { NewPasskeyNotice } from "@/components/NewPasskeyNotice";
+import { SignInAgainHost } from "@/components/SignInAgainHost";
+import { CodesCardLater } from "@/components/auth/CodesCardLater";
 import { PasskeyFirstSignIn } from "@/components/auth/PasskeyFirstSignIn";
 import { CookieConsent } from "@/components/consent/CookieConsent";
 import { LegalDocumentsProvider } from "@/components/consent/LegalDocumentsProvider";
@@ -22,6 +24,7 @@ import { t } from "@/lib/i18n/translate";
 import { inventoryCopy } from "@/lib/legal/pages";
 import { loadLegalDocument } from "@/lib/legal/server";
 import { summarizeLegalDocument } from "@/lib/legal/summary";
+import { publicTurnstileConfig } from "@/lib/turnstile";
 import { NONCE_REQUEST_HEADER } from "../content-security-policy.mjs";
 import "./design/tokens.css";
 import "./design/app.css";
@@ -101,6 +104,12 @@ async function runDockWords(locale: LocaleCode): Promise<Readonly<Record<string,
   return Object.freeze(Object.fromEntries(Object.entries(v4).filter(([key]) => DOCK_KEYS.test(key))));
 }
 
+/**
+ * The v4 words of the dialog that asks for an ended sign-in again, which any page may show: picked, so no page gets a whole catalogue for
+ * them. Those of the sign-in form in it are in the auth catalogue every page has.
+ */
+const SIGN_IN_AGAIN_KEYS = /^v4\.(?:signInAgain\.|digCheck\.signIn$|makePublic\.cancel$|dig\.close$|header\.menu\.signOut$|common\.newTab$)/u;
+
 async function requestLocale(): Promise<LocaleCode> {
   const cookieLocale = (await cookies()).get(LOCALE_COOKIE)?.value;
   return isLocale(cookieLocale) ? cookieLocale : "en";
@@ -122,6 +131,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const localeDefinition = getLocale(locale);
   // Started first, so the one-line footer's plans read (at most one a minute) runs beside the catalogue loads.
   const lineBilling = lineFooterBilling();
+  const v4Words = loadNamespace(locale, "v4");
   const dockWords = session === "IN" ? runDockWords(locale) : null;
   const [chrome, debateViews, support, home, consentNamespace, legalNamespace, privacy, terms, auth] = await Promise.all([
     loadNamespace(locale, "chrome"),
@@ -141,12 +151,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   ]);
   // "Loading…" (v4.common.loading), which the legal document dialog and the waiting cards say, is in chrome itself.
   const sharedCatalog = Object.freeze({ ...chrome, ...debateViews, ...support, ...home });
+  const signInAgainWords = Object.freeze(Object.fromEntries(Object.entries(await v4Words).filter(([key]) => SIGN_IN_AGAIN_KEYS.test(key))));
   const consent = Object.freeze({ ...consentNamespace, ...inventoryCopy(legalNamespace) });
 
   // F-08: the per-request nonce the middleware stamped on the request. Reading
   // headers() also makes every route dynamic, so no prerendered HTML can ever
   // carry a stale nonce.
   const nonce = (await headers()).get(NONCE_REQUEST_HEADER) ?? undefined;
+  // The key is public; the nonce stays out of the page's data (the dialog reads it where the browser keeps it).
+  const { siteKey: botCheckSiteKey } = publicTurnstileConfig(process.env.TURNSTILE_SITE_KEY, nonce, process.env.NODE_ENV === "production");
   return (
     <html
       lang={locale}
@@ -196,6 +209,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 {dockWords === null ? null : <V4RunDock catalog={await dockWords} locale={locale} />}
                 {/* "Log in" opens the passkey sheet first where the browser can, with no sign-in page in between. */}
                 <PasskeyFirstSignIn />
+                {/* A request that meets an ended sign-in asks for it over the page, which stays as it is (components/SignInAgainHost.tsx). */}
+                <AuthCatalogProvider catalog={auth}>
+                  <SignInAgainHost catalog={signInAgainWords} botCheckSiteKey={botCheckSiteKey} />
+                  {/* The "You have no recovery codes" card after a sign-in made there (components/auth/CodesCardLater.tsx). */}
+                  <CodesCardLater />
+                </AuthCatalogProvider>
                 <DocumentTitle brand="Dialectical Engine" />
                 {/* Keyboard audit, 12 Nov: a control switched off or removed under focus never drops focus to the page. */}
                 <FocusGuard />

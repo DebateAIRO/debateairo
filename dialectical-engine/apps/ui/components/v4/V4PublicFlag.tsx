@@ -6,6 +6,7 @@ import { useModalSurface } from "@/components/consent/modalSemantics";
 import { useHideOutside } from "@/components/dialogSurface";
 import { contractClient, validateSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { throughSignIn } from "@/lib/signInAgain";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { usePublicSignedIn } from "@/components/v4/V4PublicSession";
 import { usePrivateCopyLane } from "@/lib/v4/privateCopy";
@@ -145,7 +146,7 @@ export function V4PublicFlag({ publicRef, catalog, where: whereShown, placement 
     setSent("WAIT");
     setSending(true);
     try {
-      const answer = await send(publicRef, body.data);
+      const answer = await throughSignIn(() => send(publicRef, body.data));
       // Before the words are cleared: the page keeps them, to copy, when it takes the dialog away.
       if (answer.state === "HIDDEN") hidIt?.();
       setWhere((whereShown ?? "").slice(0, 300));
