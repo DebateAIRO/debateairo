@@ -1422,6 +1422,8 @@ function V4Debate({
   // page; the map of such a private dig says nothing, but a dig of a public debate that is no contribution to its page is one.
   const digsStayPrivate = served !== null && (served.answer.holds_private_dig === true
     || (isDigMap && publicStage?.kind === "PUBLIC" && served.answer.contribution === undefined));
+  // While the public page is hidden or not there, the server keeps every dig from here private too, and the answer names no private dig.
+  const digsKeptOffPage = digsStayPrivate || publicHidden;
   const digsStayPrivateNote = useMemo(() => (!digsStayPrivate ? undefined
     : { holdsPrivateDig: served?.answer.holds_private_dig === true,
       publicHref: publicStage?.kind === "PUBLIC" && !publicHidden ? publicPageHref(publicStage.publicRef) : null }), [digsStayPrivate, served, publicStage, publicHidden]);
@@ -1527,7 +1529,7 @@ function V4Debate({
     stage: publicStage,
     ranOnFree: map?.webNote === "FREE",
     ownDebate: served !== null && served.answer.contribution === undefined,
-    digsStayPrivate,
+    digsStayPrivate: digsKeptOffPage,
     catalog
   });
   const publicLine = publicNotes.ownView;
@@ -1749,7 +1751,7 @@ function V4Debate({
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.
-    digsGoPublic: publicStage?.kind === "PUBLIC" && !digsStayPrivate, digsStayPrivate,
+    digsGoPublic: publicStage?.kind === "PUBLIC" && !digsKeptOffPage, digsStayPrivate,
     onPageChanged: readMapAgain,
     // A dig kept private from the author's map: the author goes to their private copy of the public debate, where it shows.
     onKeptPrivate: () => { if (publicRef !== null) goTo(privateCopyHref(publicRef)); },
@@ -1814,7 +1816,7 @@ function V4Debate({
   // The dig brief: one point of this debate, named by its place; the server reads its words. Only once the answer is served.
   // A dig of this debate once it is public: the brief's signed lines are asked for (and its refusal read text by text), so the check can tell
   // the lines the person kept from the ones they wrote. A private debate's digs ask for neither, as before.
-  const digsGoPublic = publicStage?.kind === "PUBLIC" && !digsStayPrivate;
+  const digsGoPublic = publicStage?.kind === "PUBLIC" && !digsKeptOffPage;
   // The author's dig with "Keep this dig private" ticked goes on their private copy of the public debate: it asks the copy's brief (written
   // from the copy, checked as Start checks a dig kept private, signed for the copy), the only brief Start takes for a dig on the copy.
   const digBriefOf = useMemo(() => (servedRunId === null || !canDig ? undefined : (target: DigTarget): DigBriefRequest | null => {

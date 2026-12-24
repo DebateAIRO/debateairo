@@ -6,7 +6,7 @@ import { ContractHttpError, type OwnerPublicChanges } from "@debateai/contract";
 import type { ReadOwnerChanges } from "../../apps/ui/lib/v4/publicState.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
 import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
-import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, panel, resetHarness, settle, typeInto, unmountMap } from "./v4-debate-harness.js";
+import { advance, buttonNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, settle, tray, typeInto, unmountMap } from "./v4-debate-harness.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -324,4 +324,32 @@ describe("a dig on the owner's map refused because the map is out of date", () =
     expect(kept()).toEqual([]);
     expect(panel().textContent).toContain("Ferries get cheaper.");
   });
+});
+
+/*
+ * A page the team holds for a review is still "published" by the owner's own state, and the answer names no private dig on it then; the server
+ * keeps every dig from the owner's map private while it is held.
+ */
+describe("the owner's map while the public page cannot be read as public", () => {
+  it.each([["under review", "SERVER_FAILURE", 410, "DEBATE_UNDER_REVIEW"], ["no such public debate", "NOT_FOUND", 404, "DEBATE_NOT_FOUND"]] as const)(
+    "%s: no box says that a dig goes public, and the dig is sent as a private debate's", async (_name, kind, status, code) => {
+      publicState.shown = null;
+      client.page = vi.fn(async () => { throw new ContractHttpError(kind, status, `${code}: x`, code); });
+      const runId = await mountMap(1600);
+      await settle();
+      expect(client.page).toHaveBeenCalled();
+      await openPath(PATHS.renew);
+      await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
+      expect(panel().querySelector("[data-public-will-be]")).toBeNull();
+      await typeInto(panel().querySelector<HTMLTextAreaElement>(".m4SugEditor textarea")!, "Pumped hydro could carry a windless week.");
+      await click(buttonNamed(CATALOG["v4.suggest.ownViewAdd"]!, panel()));
+      await click(panel().querySelector<HTMLInputElement>(".m4Sugs input[type=checkbox]:not(:checked)")!);
+      expect(tray()).not.toBeNull();
+      for (const key of ["v4.publicMark.willBePublic", "v4.publicMark.addsToPublic", "v4.suggest.ownViewPublic"]) expect(page().textContent).not.toContain(CATALOG[key]);
+      await click(panel().querySelector<HTMLButtonElement>(".m4PanelDigBtn")!);
+      await advance(DIG_UNDO_MS + 100);
+      expect(harness.submit).toHaveBeenCalledTimes(1);
+      expect(harness.submit.mock.calls[0]![3]).toMatchObject({ parent_run_id: runId });
+      expect(harness.submit.mock.calls[0]![6]).toBeUndefined();
+    });
 });
