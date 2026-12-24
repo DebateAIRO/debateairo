@@ -1,10 +1,11 @@
-import { publicAddedPathPlaceOf, type StoryFate } from "@debateai/contract";
-import { TypedDomainError, withQuestionLanguageField, withReaderField, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
+import { publicAddedPathPlaceOf, settlesBytesOf, type NotebookEntry, type PathSettles, type StoryFate } from "@debateai/contract";
+import { PATH_RESULT_LIMITS, TypedDomainError, withQuestionLanguageField, withReaderField, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
 import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
 import {
-  PATH_REWRITE_CLIMB_WRITER_PROMPT_CONTRACT, PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT, ordinaryRefWordsOf, withoutStoryNodeIds, type PathRewriteCallMaterial,
-  type PathRewriteDraft, type PathRewritePickMark, type PathRewriteVersion, type StoryNodeEnrichment, type StoryWriteInput
+  ordinaryRefWordsOf, pathRewriteContractsOf, pathSettlesOf, pathSettlesOfDraft, withoutStoryNodeIds, type PathRewriteCallMaterial, type PathRewriteDraft,
+  type PathRewritePickMark, type PathRewriteRunCall, type PathRewriteVersion, type StoryNodeEnrichment, type StoryWriteInput
 } from "@debateai/story";
+import { earlierItemsIn, nameForm } from "./end-game-checks.js";
 
 /**
  * THE PATH REWRITE'S MATERIAL (dig-model revision 2026-10-30, task W3-5), built by code from what the runner and the store
@@ -108,7 +109,31 @@ export type PathRewriteParentPath = Readonly<{
    * dig writes there is a change. Never sent to a writer: the material reads only the text, the points and the extracts.
    */
   newPath?: true;
+  /**
+   * What the path settles now, item by item, read only for a dig that rewrites it in items: null when it never settled anything; absent when it
+   * was not asked for, or when the path holds a settled text without items, or items that cannot be read (`itemsBeforeOf`).
+   */
+  settles?: PathSettles | null;
+  /** The debate's other paths, asked for with `settles`: what a refusal may say an objection belongs to. */
+  otherPaths?: readonly OtherPath[];
 }>;
+export type OtherPath = Readonly<{ id: string; title: string; question: string }>;
+
+/**
+ * What a path settled before a dig, three cases and never one null: its items; none, because it never settled anything; or a text only, so that
+ * today's rewrite is asked and the path keeps what it has (asked for items without being shown that text, the AI would give a path without it).
+ */
+export type ItemsBefore = Readonly<{ kind: "ITEMS"; settles: PathSettles }> | Readonly<{ kind: "NONE" }> | Readonly<{ kind: "TEXT_ONLY" }>;
+export function itemsBeforeOf(parent: Pick<PathRewriteParentPath, "settles">): ItemsBefore {
+  return parent.settles === undefined ? Object.freeze({ kind: "TEXT_ONLY" }) : parent.settles === null ? Object.freeze({ kind: "NONE" })
+    : Object.freeze({ kind: "ITEMS", settles: parent.settles });
+}
+
+/** The end game's part of a rewrite's material, for a dig that carries the mark (`PathRewriteDig.endGame`); nothing for any other. */
+export function endGameOf(dig: Readonly<{ endGame?: Readonly<{ dug: NotebookEntry | null }> }>, parent: Pick<PathRewriteParentPath, "settles" | "otherPaths">):
+  Pick<PathRewriteMaterialInput, "endGame"> {
+  return dig.endGame === undefined ? {} : { endGame: Object.freeze({ before: itemsBeforeOf(parent), otherPaths: parent.otherPaths ?? [], dug: dig.endGame.dug }) };
+}
 
 export type PathRewritePick = Readonly<{ text: string; by: PathRewritePickMark }>;
 
@@ -142,7 +167,14 @@ export type PathRewriteMaterialInput = Readonly<{
   version?: PathRewriteVersion;
   /** v4: the point the dig was started from (`dugPointOf`). */
   dug?: DugPoint;
+  /**
+   * The end game, stage 2: set for a dig that carries its mark, on the dig's own rewrite and on each level above it. The path is rewritten in
+   * items (the writer, the box `items`, `other_paths`, what the reply is checked against), unless it holds a text only. `dug`: the notebook's
+   * entry the dig was started from. Absent: today's material, byte for byte.
+   */
+  endGame?: Readonly<{ before: ItemsBefore; otherPaths: readonly OtherPath[]; dug: NotebookEntry | null }>;
 }>;
+const inItems = (input: Pick<PathRewriteMaterialInput, "endGame">): boolean => input.endGame !== undefined && input.endGame.before.kind !== "TEXT_ONLY";
 
 /** The kinds of point a dig is started from, as the writer reads them: plain words, no codes. */
 export const DUG_POINT_KINDS = Object.freeze({
@@ -157,11 +189,14 @@ export type DugPointKind = keyof typeof DUG_POINT_KINDS;
 export type DugPoint = Readonly<{ kind: DugPointKind; text: string }>;
 
 /**
- * The point a dig was started from, from what the rewrite reads: a card under the main question when the path is new (made from that
+ * The point a dig was started from, from what the rewrite reads: the notebook's entry its mark names, in the entry's own words; a card under the main question when the path is new (made from that
  * card, which its reference names: what would change the answer, an objection, a path left out before Start), its words the path's
  * text before; else one point when the dig carried one pick, its words; else the whole path, its text before.
  */
-export function dugPointOf(input: Readonly<{ positionRef: string; parent: Pick<PathRewriteParentPath, "line" | "newPath">; picks: readonly PathRewritePick[] }>): DugPoint {
+export function dugPointOf(input: Readonly<{ positionRef: string; parent: Pick<PathRewriteParentPath, "line" | "newPath">; picks: readonly PathRewritePick[];
+  endGame?: PathRewriteMaterialInput["endGame"] }>): DugPoint {
+  const entry = input.endGame?.dug ?? null;
+  if (entry !== null) return Object.freeze({ kind: "POINT", text: entry.text });
   const place = input.parent.newPath === true ? publicAddedPathPlaceOf(input.positionRef) : null;
   if (place !== null) {
     const kind: DugPointKind = place === "w" ? "WOULD_CHANGE" : place.startsWith("o:") ? "OBJECTION" : "LEFT_OUT_PATH";
@@ -178,6 +213,8 @@ export type PathRewriteMaterial =
     /** P-ref → point id, D-ref → the dig path's position ref. */
     pointIds: ReadonlyMap<string, string>;
     digPathRefs: ReadonlyMap<string, string>;
+    /** What a reply in items is checked against (`PathRewriteRunCall.endGame`, without the runner's own errors); null: today's reply. */
+    endGame: Omit<NonNullable<PathRewriteRunCall["endGame"]>, "endsCopy"> | null;
     /** The ladder step used, 1 (everything whole) to 5. */
     ladderStep: number;
     /** The first round's writer body, as the guard measures it. */
@@ -249,6 +286,14 @@ function sourcesJson(extracts: readonly PathRewriteExtract[], kept: readonly Pat
   }));
 }
 
+/** The items the path holds, each with the refs of the points it rests on that the material keeps: no older point is named, and no id. */
+function itemsJson(input: PathRewriteMaterialInput, refs: Refs, kept: ReadonlySet<string>) {
+  const before = input.endGame?.before;
+  return before?.kind !== "ITEMS" ? [] : before.settles.items.map((one) => ({ item: one.item,
+    rests_on: one.rests_on.flatMap((id) => { const ref = refs.pointRef.get(id); return ref !== undefined && kept.has(ref) ? [ref] : []; }),
+    disputed: one.disputed, other: one.other }));
+}
+
 type Step = Readonly<{ fields: readonly FramedMaterialField[]; keptRefs: ReadonlySet<string> }>;
 
 function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PATH_REWRITE_LADDER)[number]): Step {
@@ -257,14 +302,6 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
   const kept = new Set(parentPoints.map((point) => refs.pointRef.get(point.id)!));
   // v4: a path the dig made from a card is new: no earlier fate (nobody weighed it), and the writer is told so.
   const isNew = input.version === "v4" && input.parent.newPath === true;
-  const path = {
-    ...(isNew ? { new: true } : {}),
-    line: input.parent.line,
-    ...(input.parent.summary === null ? {} : { summary: input.parent.summary }),
-    ...(isNew ? {} : { fate: input.parent.fate }),
-    points: pointsJson(parentPoints, refs, "path"),
-    sources: sourcesJson(input.parent.extracts, parentPoints, refs)
-  };
   const digPaths = input.digPaths.map((digPath, at) => {
     const ownRef = refs.digRef.get(digPath.positionRef)!;
     const keptHere = keptPoints(digPath.points, step.digPoints);
@@ -272,6 +309,17 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
     return { ref: ownRef, place: at + 1, statement: digPath.statement, ...(digPath.verdict === undefined ? {} : { verdict: digPath.verdict }),
       points: pointsJson(keptHere, refs, ownRef), sources: sourcesJson(digPath.extracts, keptHere, refs) };
   });
+  const items = itemsJson(input, refs, kept);
+  const otherPaths = inItems(input) ? input.endGame!.otherPaths.map(({ id, title, question: asked }) => ({ id, title, question: asked })) : [];
+  const path = {
+    ...(isNew ? { new: true } : {}),
+    line: input.parent.line,
+    ...(input.parent.summary === null ? {} : { summary: input.parent.summary }),
+    ...(isNew ? {} : { fate: input.parent.fate }),
+    ...(items.length === 0 ? {} : { items }),
+    points: pointsJson(parentPoints, refs, "path"),
+    sources: sourcesJson(input.parent.extracts, parentPoints, refs)
+  };
   return Object.freeze({ keptRefs: kept, fields: Object.freeze([
     field("question", question.line),
     ...(question.place === null ? [] : [field("place", question.place)]),
@@ -281,6 +329,7 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
     field("picks", JSON.stringify(input.picks.map((pick) => ({ text: pick.text, marked: pick.by })))),
     ...(input.digQuestion === undefined ? [] : [field("dig_question", input.digQuestion)]),
     ...(input.version !== "v4" || input.dug === undefined ? [] : [field("dug", JSON.stringify({ kind: DUG_POINT_KINDS[input.dug.kind], text: input.dug.text }))]),
+    ...(otherPaths.length === 0 ? [] : [field("other_paths", JSON.stringify(otherPaths))]),
     field("dig_paths", JSON.stringify(digPaths))
   ]) });
 }
@@ -290,9 +339,31 @@ function closing(input: PathRewriteMaterialInput, fields: readonly FramedMateria
   return Object.freeze(withQuestionLanguageField(withReaderField(fields, input.question.readingLevel), input.question.language));
 }
 
-/** The writer a material is measured for and sent to: v5 for a dig's own rewrite, the climb's writer for a climb's. */
-export function pathRewriteWriterContractOf(version: PathRewriteVersion | undefined) {
-  return version === "v4" ? PATH_REWRITE_WRITER_V5_PROMPT_CONTRACT : PATH_REWRITE_CLIMB_WRITER_PROMPT_CONTRACT;
+/** The writer a material is measured for and sent to: v5 for a dig's own rewrite, the climb's writer for a climb's; in items, the end game's of each. */
+export function pathRewriteWriterContractOf(version: PathRewriteVersion | undefined, endGame?: PathRewriteMaterialInput["endGame"]) {
+  return pathRewriteContractsOf(version ?? "v3", inItems({ ...(endGame === undefined ? {} : { endGame }) })).writer;
+}
+
+/**
+ * What a reply in items is checked against. An item may rest on every point the material kept, a refusal may name the dig's alone. `direct`:
+ * the dig's points that stand on a dig path's own opening and speak against it, read from the input before the packet is cut (a kept point
+ * whose own parent was cut also reads as standing on the path there); none on a climb, whose debates below answered them.
+ */
+function endGameIndexOf(input: PathRewriteMaterialInput, refs: Refs, kept: ReadonlySet<string>): Extract<PathRewriteMaterial, { kind: "BUILT" }>["endGame"] {
+  if (!inItems(input)) return null;
+  const { before, otherPaths } = input.endGame!;
+  const digPoints = input.digPaths.flatMap((path) => path.points);
+  const refsOfPoints = (points: readonly PathRewritePoint[]) => new Set(points.map((point) => refs.pointRef.get(point.id)!));
+  const notTaken = new Set([...refsOfPoints(digPoints)].filter((ref) => kept.has(ref)));
+  const items = before.kind === "ITEMS" ? before.settles.items : [];
+  return Object.freeze({
+    refs: new Map([...refs.pointRef].flatMap(([id, ref]) => (kept.has(ref) ? [[ref, id] as const] : []))),
+    notTaken,
+    otherPaths: new Set(otherPaths.map((path) => path.id)),
+    direct: input.version === "v4" ? refsOfPoints(digPoints.filter((point) => point.onId === null && point.side === "against")) : new Set<string>(),
+    earlier: items.length === 0 ? null : Object.freeze({ path: input.parent.positionRef, items,
+      placesIn: (draft: Parameters<typeof earlierItemsIn>[1]) => earlierItemsIn(items, draft, notTaken) })
+  });
 }
 
 /**
@@ -307,7 +378,7 @@ export function buildPathRewriteMaterial(input: PathRewriteMaterialInput, option
     if (at + 1 < (options.fromStep ?? 1)) continue;
     const { fields, keptRefs } = fieldsAt(input, refs, step);
     const writer = closing(input, fields);
-    bodyBytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: pathRewriteWriterContractOf(input.version), material: writer }).packet);
+    bodyBytes = pathRewriteBodyBytes(buildFramedPrompt({ contract: pathRewriteWriterContractOf(input.version, input.endGame), material: writer }).packet);
     if (!pathRewriteBodyFits(bodyBytes + PATH_REWRITE_ROUND_TWO_ROOM_BYTES)) continue;
     const index = Object.freeze({ pointRefs: keptRefs, digPathRefs: Object.freeze([...refs.digRef.values()]), personWords,
       ordinaryRefWords: ordinaryRefWordsOf(writer.map((one) => one.content)), questionLine: input.question.line,
@@ -321,11 +392,57 @@ export function buildPathRewriteMaterial(input: PathRewriteMaterialInput, option
       material: Object.freeze({ writer, checkerOf, index }),
       pointIds: new Map([...refs.pointRef].map(([id, name]) => [name, id] as const)),
       digPathRefs: new Map([...refs.digRef].map(([id, name]) => [name, id] as const)),
+      endGame: endGameIndexOf(input, refs, keptRefs),
       ladderStep: at + 1,
       bodyBytes
     });
   }
   return Object.freeze({ kind: "TOO_LARGE" as const, bodyBytes });
+}
+
+/* ----------------------------------------------------------------- the rewrite's items, as they are kept */
+
+type Settled = PathSettles["items"][number];
+/** An item as two versions of it are compared: its text and its other side as names are, and whether it is disputed. */
+export const settledItemForm = (one: Settled): string => JSON.stringify([nameForm(one.item), one.disputed, nameForm(one.other ?? "")]);
+
+/**
+ * What a rewrite in items leaves the path with: the reply's items and refusals by their points' ids, and what the AI was not asked to repeat.
+ *  - An item kept as it was (its text, its dispute and its other side) keeps the points it rested on that the material did not show, all of them
+ *    when the reply names none; never a point the reply itself refuses.
+ *  - The path's earlier refusals stay, before the dig's own, less every point an item now rests on or the reply refuses anew.
+ *  - That list has an end: where both together pass `settlesNotTakenMax` or `settlesMaxBytes`, the oldest go, counted in the log, never one of
+ *    the reply's. Each stands in the notebook as an entry of its own.
+ * `refs`: the reply's index. Undefined when the draft is no reply in items.
+ */
+export function settlesOfRewrite(draft: PathRewriteDraft, refs: ReadonlyMap<string, string>, before: ItemsBefore,
+  log: (event: string, detail: Record<string, unknown>) => void): PathSettles | undefined {
+  const given = pathSettlesOfDraft(draft);
+  if (given === null) return undefined;
+  const reply = pathSettlesOf(given, (ref) => refs.get(ref));
+  if (before.kind !== "ITEMS") return reply;
+  const shown = new Set(refs.values());
+  const refused = new Set(reply.not_taken.map((one) => one.point));
+  const old = [...before.settles.items];
+  const items = reply.items.map((one) => {
+    const at = old.findIndex((earlier) => settledItemForm(earlier) === settledItemForm(one));
+    if (at === -1) return one;
+    const back = old.splice(at, 1)[0]!.rests_on.filter((id) => !refused.has(id) && (one.rests_on.length === 0 || !shown.has(id)));
+    return { ...one, rests_on: [...new Set([...one.rests_on, ...back])] };
+  });
+  const fits = (settles: PathSettles): boolean => settlesBytesOf(settles) <= PATH_RESULT_LIMITS.settlesMaxBytes;
+  let kept: PathSettles = { ...reply, items };
+  if (!fits(kept)) {
+    log("PATH_REWRITE_OLD_POINTS_LEFT_OUT", { items: items.length });
+    kept = reply;
+  }
+  const rested = new Set(kept.items.flatMap((one) => one.rests_on));
+  const reasons = before.settles.not_taken.filter((one) => !rested.has(one.point) && !refused.has(one.point));
+  const withReasonsFrom = (at: number): PathSettles => ({ ...kept, not_taken: [...reasons.slice(at), ...reply.not_taken] });
+  let from = Math.max(0, reasons.length + reply.not_taken.length - PATH_RESULT_LIMITS.settlesNotTakenMax);
+  while (from < reasons.length && !fits(withReasonsFrom(from))) from += 1;
+  if (from > 0) log("PATH_REWRITE_OLD_REASONS_LEFT_OUT", { count: from });
+  return withReasonsFrom(from);
 }
 
 /* ----------------------------------------------------------------- the dig's own paths, from its settled run */

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   AnswerDigSchema, AnswerMainAnswerSchema, AnswerPathRewritesSchema, DigResultFields, DigSuggestionSchema, MainAnswerVersionSchema, PathRewriteSchema, PathRewritesSchema,
-  StoryBodySchema, WEB_CONTRACT_LIMITS, trustOfPoint, type AnswerDig, type AnswerMainAnswer, type AnswerPathRewrites, type DigSuggestion, type MainAnswerVersion,
+  PathSettlesSchema, StoryBodySchema, WEB_CONTRACT_LIMITS, trustOfPoint, type AnswerDig, type AnswerMainAnswer, type AnswerPathRewrites, type DigSuggestion, type MainAnswerVersion, type PathSettles,
   openNowOf, type DugCard, type OpenNow, type PathRewrite, type PathRewrites, type RewritePointTrust, type TrustRulePoint
 } from "@debateai/contract";
 import type { AnswerVersionKey, DigPickAuthor, DigPickKind, MainAnswerUpdateRead, PathLineEntry, PathRewriteEntry } from "@debateai/db";
@@ -57,6 +57,8 @@ export type StoredPathRewriteText = Readonly<{
   rests_on: readonly string[];
   /** What the dig gave back (a v4 rewrite): only the members that read as the contract's; none on a text sealed before them. */
   result?: StoredDigResult;
+  /** What the path settles, item by item, on a rewrite asked in items; absent on every other, and when that part does not read. */
+  settles?: PathSettles;
 }>;
 
 /** A sealed text's dig result, as the contract reads it: its word, what it settled, the narrower point it left open. */
@@ -153,8 +155,10 @@ function storedText(value: unknown): StoredPathRewriteText | null {
     && typeof path.line === "string" && typeof path.fate === "string"
     ? [{ position_ref: path.position_ref, line: path.line, fate: path.fate }] : [null]);
   if (digPaths.some((path) => path === null)) return null;
+  const settles = value.settles === undefined ? null : PathSettlesSchema.safeParse(value.settles);
   return { text: { line, summary, fate }, what_changed: value.what_changed, view_reason: value.view_reason,
-    dig_paths: digPaths as StoredPathRewriteText["dig_paths"], rests_on: restsOn, result: digResultOf(value) };
+    dig_paths: digPaths as StoredPathRewriteText["dig_paths"], rests_on: restsOn, result: digResultOf(value),
+    ...(settles?.success === true ? { settles: settles.data } : {}) };
 }
 
 /**
@@ -485,6 +489,17 @@ export function turnsOnTheLine(entries: readonly PathRewriteEntry[], line: reado
     merged.push({ entry, climbed: dug === undefined, changed: dug === undefined ? turn.changed : null });
   }
   return merged;
+}
+
+/**
+ * What each rewritten path settles now, from its newest finished turn (`turns`, each path's in its line's order), by position: null when that
+ * rewrite says nothing item by item. A path no finished rewrite wrote is not in it; a turn still writing, or one that failed, changes nothing.
+ */
+export function newestSettlesOf(turns: readonly Pick<RewriteTurn, "entry" | "opened">[]): ReadonlyMap<string, PathSettles | null> {
+  return new Map(turns.flatMap(({ entry, opened }) => {
+    const stored = storedText(opened);
+    return stored === null ? [] : [[entry.position_ref, stored.settles ?? null] as const];
+  }));
 }
 
 /* ----------------------------------------------------------------- the main answer (R22 decision 3) */

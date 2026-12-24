@@ -104,6 +104,14 @@ describe("a new path's first text is always a change", () => {
     expect(levelReallyChanged({ line: CHANGE, summary: null, fate: "SET_ASIDE" }, after)).toBe(false);
     expect(levelReallyChanged({ line: CHANGE, summary: null, fate: "HELD_UP" }, after)).toBe(true);
   });
+  it("what it settles, item by item, is compared only where both texts have it; a new path is a change either way", () => {
+    const settles = { items: [{ item: "Butter: 180 g", rests_on: [], disputed: false, other: null }], not_taken: [], nothing_settled: null };
+    const other = { ...settles, items: [{ ...settles.items[0]!, item: "Butter: 170 g" }] };
+    const before = { line: CHANGE, summary: null, fate: "SET_ASIDE" as const };
+    expect(levelReallyChanged(before, { ...after, settles })).toBe(false);
+    expect(levelReallyChanged({ ...before, settles }, { ...after, settles: other })).toBe(true);
+    expect(levelReallyChanged({ ...before, settles, newPath: true }, { ...after, settles })).toBe(true);
+  });
 });
 
 describe("the main answer's writer weighs a path added after the dig's copy was made", () => {

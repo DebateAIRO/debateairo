@@ -97,7 +97,7 @@ export async function fitRewriteToTokenLine(input: PathRewriteMaterialInput, tok
   let built = buildPathRewriteMaterial(input);
   if (tokenCount === undefined) return built;
   while (built.kind === "BUILT") {
-    const packet = countedPacket(pathRewriteWriterContractOf(input.version), built.material.writer);
+    const packet = countedPacket(pathRewriteWriterContractOf(input.version, input.endGame), built.material.writer);
     if (packet === null || !looksClose(pathRewriteBodyBytes(packet) + PATH_REWRITE_ROUND_TWO_ROOM_BYTES)) return built;
     const real = await tokenCount({ packet });
     if (real === null || real + roomTokens(PATH_REWRITE_ROUND_TWO_ROOM_BYTES) < ANTHROPIC_TOKEN_COUNT.line) return built;

@@ -13,9 +13,9 @@
 // its path shape is no longer shared: it is copied here, and its copy is pinned to the same digest.
 import { z } from "zod";
 import {
-  AnswerLengthSchema, DepthModeSchema, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportSourceSchema,
+  AnswerLengthSchema, DepthModeSchema, DigResultFields, INVESTIGATION_REPORT_LIMITS, InvestigationReportAnswerSchema, InvestigationReportSourceSchema,
   InvestigationReportStorySchema, PathIdSchema, PathTextSchema, PointOfViewVerdictSchema, ScrutinySchema, StoryFateSchema, TrustWordSchema,
-  type Answer, type AnswerStory, type StoryBody
+  type Answer, type AnswerStory, type StoryBody, type StoryFate
 } from "@debateai/contract";
 import { PATH_RESULT_LIMITS, START_PATH_AUTHORS, START_PATHS_SOURCES, START_STEP_LIMITS, pathIdOf } from "@debateai/kernel";
 import { DEBATE_SHAPE_PLAN_KEYS } from "@debateai/register";
@@ -287,3 +287,47 @@ export function publicPageWords(debate: Readonly<{ answer: Readonly<{ summary_se
 /** Its card's paragraphs of an answer written again after a dig: `Segments` in apps/ui/components/v4/V4AnswerCard.tsx. */
 export const pageParagraphs = (segments: readonly string[]): readonly string[] =>
   segments.flatMap((segment) => segment.split(/\n\s*\n/u).map((one) => one.trim()).filter((one) => one.length > 0));
+
+/* ---------------------------------------------------------------- a stored rewrite of a path, as that release reads it */
+// Not strict: it takes the members it knows by name. `storedText`, `storedRestsOn` and `digResultOf` are copied from
+// packages/serve/src/path-rewrites.ts (the page and the answer), `storedPathTextOf` from apps/runner/src/path-climb-sources.ts (the climb).
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+function digResultOf(value: unknown) {
+  if (!isRecord(value)) return {};
+  const result = DigResultFields.result.safeParse(value.result);
+  const basis = DigResultFields.basis.safeParse(value.basis);
+  const settled = DigResultFields.settled.safeParse(value.settled);
+  const stillOpen = DigResultFields.still_open.safeParse(value.still_open);
+  return Object.freeze({ ...(result.success && result.data !== undefined ? { result: result.data } : {}),
+    ...(result.success && result.data !== undefined && basis.success && basis.data !== undefined ? { basis: basis.data } : {}),
+    ...(settled.success && settled.data !== undefined ? { settled: settled.data } : {}),
+    ...(stillOpen.success && stillOpen.data !== undefined ? { still_open: stillOpen.data } : {}) });
+}
+function storedRestsOn(value: Readonly<Record<string, unknown>>): readonly string[] | null {
+  if (!("rests_on" in value) || value.rests_on === undefined) return [];
+  const restsOn = value.rests_on;
+  return Array.isArray(restsOn) && restsOn.every((id): id is string => typeof id === "string") ? restsOn : null;
+}
+export function storedText(value: unknown) {
+  if (!isRecord(value) || !isRecord(value.text) || !Array.isArray(value.what_changed) || !Array.isArray(value.dig_paths)) return null;
+  const restsOn = storedRestsOn(value);
+  if (restsOn === null) return null;
+  const { line, summary, fate } = value.text;
+  if (typeof line !== "string" || typeof summary !== "string" || typeof fate !== "string") return null;
+  if (!value.what_changed.every((sentence): sentence is string => typeof sentence === "string")) return null;
+  if (!(value.view_reason === null || typeof value.view_reason === "string")) return null;
+  const digPaths = value.dig_paths.flatMap((path: unknown) => isRecord(path) && typeof path.position_ref === "string"
+    && typeof path.line === "string" && typeof path.fate === "string"
+    ? [{ position_ref: path.position_ref, line: path.line, fate: path.fate }] : [null]);
+  if (digPaths.some((path) => path === null)) return null;
+  return { text: { line, summary, fate }, what_changed: value.what_changed, view_reason: value.view_reason,
+    dig_paths: digPaths, rests_on: restsOn, result: digResultOf(value) };
+}
+export function storedPathTextOf(value: unknown): Readonly<{ line: string; summary: string; fate: StoryFate }> | null {
+  if (!isRecord(value) || !isRecord(value.text)) return null;
+  const fate = StoryFateSchema.safeParse(value.text.fate);
+  return typeof value.text.line === "string" && typeof value.text.summary === "string" && fate.success
+    ? Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data }) : null;
+}

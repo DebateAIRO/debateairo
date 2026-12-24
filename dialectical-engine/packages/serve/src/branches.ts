@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import {
   ANSWER_BRANCH_LIMITS, PurposeLinesSchema, RUN_PATH_LIMITS, endGamePlainTexts, mainAnswerTrustWordOf, oneCompanyMainTrustWordOf, purposeLinesHarm, settledItemsOf,
   startMoreOf,
-  type Answer, type AnswerBranch, type AnswerBranches, type BranchState, type EndGame, type PathGapRound, type PathId, type PathOutcome, type PurposeLines,
+  type Answer, type AnswerBranch, type AnswerBranches, type BranchState, type EndGame, type PathGapRound, type PathId, type PathOutcome, type PathSettles, type PurposeLines,
   type RunAnswerStep, type RunPathFinding, type RunPathPointState, type RunPathProgress, type RunPathSameCompanyPoint, type SettledItem
 } from "@debateai/contract";
 import {
@@ -88,6 +88,20 @@ export function answerBranchesOf(input: Readonly<{ set: StoredStartPathSet; root
       : mainAnswerTrustWordOf(paths.map((path) => path.outcome?.trust ?? null)),
     carry_on_to_report: input.set.carryOnToReport
   };
+}
+
+/**
+ * The paths with what each settles as it stands after the digs: `newest`, a path's newest finished rewrite's items, by path id
+ * (./path-rewrites.ts `newestSettlesOf`). A path whose newest rewrite has none shows none (its new line and the first answer's items would
+ * contradict each other); a path not in it is as it was.
+ */
+export function settledItemsNow(branches: AnswerBranches, newest: ReadonlyMap<string, PathSettles | null>): AnswerBranches {
+  return { ...branches, paths: branches.paths.map((path) => {
+    const settles = newest.get(path.path_id);
+    if (settles === undefined) return path;
+    const { settled_items: _before, ...rest } = path;
+    return settles === null ? rest : { ...rest, settled_items: settledItemsOf(settles) };
+  }) };
 }
 
 /**
