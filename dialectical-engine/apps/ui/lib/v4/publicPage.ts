@@ -252,10 +252,15 @@ export function publicPathViews(debate: PublicDebate): readonly PublicPathView[]
     if (result !== null) path.result = result;
     const whatChangedEdited = contribution.what_changed.flatMap((_, at) => (edits.has(`what_changed/${String(at)}`) ? [at] : []));
     path.additions.unshift({ contributor: contribution.contributor, on: contribution.contributed_on, whatChanged: contribution.what_changed, ...(from === null ? {} : { from,
-      ...(contribution.joined_cards === undefined ? {} : { cards: contribution.joined_cards.length }) }),
+      ...joinedCount(contribution.joined_cards) }),
       ...(whatChangedEdited.length === 0 ? {} : { whatChangedEdited }), ...(contribution.update_ref === undefined ? {} : { ref: contribution.update_ref }) });
   }
   return paths;
+}
+
+/** How many cards a path was put together from. Not said by the read (as once its author's account is gone), or fewer than two: no count. */
+export function joinedCount(cards: readonly string[] | undefined): Readonly<{ cards?: number }> {
+  return cards === undefined || cards.length < 2 ? {} : { cards: cards.length };
 }
 
 /** The name a page shows: a contributor's or a report writer's pseudonym, or "a contributor" once it went. */

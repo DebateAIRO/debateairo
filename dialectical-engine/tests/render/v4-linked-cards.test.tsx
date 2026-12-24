@@ -576,6 +576,15 @@ describe("the path linked cards added", () => {
     expect(host!.textContent).not.toContain("by digging into what would change the answer");
   });
 
+  // Once an account is gone the read may no longer know which cards that person joined.
+  it.each([["not said", undefined], ["none", []], ["one", ["w"]]] as const)("its author is gone and the count is %s: the line of any path whose author is gone, with no count", async (_name, cards) => {
+    const debate = joined(null);
+    await mount({ ...debate, contributions: debate.contributions!.map(({ joined_cards: _cards, ...one }) => (cards === undefined || one.position_ref !== "added:w" ? one : { ...one, joined_cards: [...cards] })) } as PublicDebate);
+    await click(find("[data-row='path:added:w'] button") ?? find("[data-row='path:added:w']"));
+    expect(host!.textContent).toContain("A contributor added this path on 4 November, by digging into what would change the answer");
+    expect(host!.textContent).not.toMatch(/cards together|undefined|\{count\}/u);
+  });
+
   it("a later dig on that path does not say it added it from its own cards", async () => {
     const debate = withPathOf("w");
     const first = debate.contributions!.at(-1)!;

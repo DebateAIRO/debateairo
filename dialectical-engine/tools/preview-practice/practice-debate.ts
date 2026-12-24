@@ -1002,7 +1002,7 @@ export async function runPracticeDebate(input: Readonly<{
     // W5-2: the stand-in is one more gate port, beside the watched ones; the runner's settings are composed as main.ts's.
     const standIn = practiceWithSearchStandIn(settings.runner, input.budgetPorts, input.searchStandIn);
     const runner = await composePracticeRunner({ pool, environment: standIn.environment, budgetPorts: standIn.budgetPorts,
-      remaining: remainingPorts, keepAlivePool: database.extraPool(),
+      remaining: remainingPorts, sockets: input.sockets, keepAlivePool: database.extraPool(),
       ...(input.callConcurrency === undefined ? {} : { callConcurrency: input.callConcurrency }),
       // V4 start step, Task 91f: the plan its web step reads where billing (off here) pinned none: premium PLUS, free FREE; else none.
       ...(input.start === undefined ? {} : { webPlan: practiceStartWebPlan(input.start) }),
