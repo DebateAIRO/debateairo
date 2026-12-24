@@ -951,6 +951,102 @@ describe("another account answers, and the person leaves the page to it", () => 
     });
   });
 
+  describe.each([["Keep me signed in", "[data-sign-in-keep]", 0], ["Sign in and send", "[data-dig-check-send]", HOUR + 2_000]] as const)("%s, and what the server says comes late or not at all", (_name, button, after) => {
+    /** Ana's words are on the screen. */
+    const herWords = () => [...document.querySelectorAll("textarea")].some((field) => field.value === TYPED);
+    /** Who is signed in is answered this much later, from the next sign-in on. */
+    const slowFromNow = () => {
+      let slow = false;
+      net.handle = async (method, path, body) => {
+        const answer = await server(method, path, body);
+        if (path.endsWith("login/complete")) slow = true;
+        if (slow && path === "/v1/session") await new Promise((done) => { setTimeout(done, 1_500); });
+        return answer;
+      };
+    };
+
+    it("the other person's own sign-in says it: the window is there before the server is asked, and \"Cancel\" after a second one gives them no page", async () => {
+      await showDig(ENDS - HOUR);
+      await settle(after);
+      passkeyOf = "BROTHER";
+      slowFromNow();
+      await press(button);
+      expect(dialog()!.dataset.signInAgain).toBe("OTHER_ACCOUNT");
+      expect(herWords()).toBe(false);
+      await press("[data-sign-in-again-sign-out]");
+      await settle(2_000);
+      expect(dialog()!.dataset.signInAgain).toBe("SIGNED_OUT");
+      await press("[data-sign-in-again-passkey]");
+      await press("[data-sign-in-again-close]");
+      await settle(6_000);
+      expect(held!.account).toBe("BROTHER");
+      expect(herWords()).toBe(false);
+      expect(load.page).toHaveBeenCalledTimes(1);
+      expect(sent).toEqual([]);
+    });
+
+    it("the page's own person presses \"Cancel\" there: her page and her words stay, and nothing goes", async () => {
+      await showDig(ENDS - HOUR);
+      await settle(after);
+      passkeyOf = "BROTHER";
+      slowFromNow();
+      await press(button);
+      await press("[data-sign-in-again-sign-out]");
+      await settle(2_000);
+      passkeyOf = "ANA";
+      await press("[data-sign-in-again-passkey]");
+      await press("[data-sign-in-again-close]");
+      await settle(6_000);
+      expect(dialog()).toBeNull();
+      expect(herWords()).toBe(true);
+      expect(load.page).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
+    });
+
+    it("the answer, the server and the window's script are all lost: the page is left to the other person as soon as the server is back, with no press", async () => {
+      script = async () => { throw new TypeError("Failed to fetch"); };
+      await showDig(ENDS - HOUR);
+      await settle(after);
+      passkeyOf = "BROTHER";
+      answerLost = true;
+      net.handle = async (method, path, body) => {
+        try {
+          return await server(method, path, body);
+        } finally {
+          if (path.endsWith("login/complete")) reached = false;
+        }
+      };
+      await press(button);
+      await settle(20_000);
+      expect(load.page).not.toHaveBeenCalled();
+      reached = true;
+      await settle(MINUTE);
+      expect(load.page).toHaveBeenCalledTimes(1);
+      expect(sent).toEqual([]);
+    });
+
+    it("an answer that names the other person after she signed in again elsewhere is not believed: her tab is not emptied", async () => {
+      script = async () => { throw new TypeError("Failed to fetch"); };
+      await showDig(ENDS - HOUR);
+      await settle(after);
+      passkeyOf = "BROTHER";
+      net.handle = async (method, path, body) => {
+        const answer = await server(method, path, body);
+        if (path.endsWith("login/complete")) {
+          hold(begin("ANA"));
+          reached = false;
+        }
+        return answer;
+      };
+      await press(button);
+      await settle(500);
+      reached = true;
+      await settle(MINUTE);
+      expect(load.page).not.toHaveBeenCalled();
+      expect(herWords()).toBe(true);
+    });
+  });
+
   it.each(["BROTHER", "ANA"] as const)("Sign in and send, and the answer was lost (%s): every tab is told, and the words go only as their own person", async (who) => {
     await showDig(ENDS - HOUR);
     await settle(HOUR + 2_000);
