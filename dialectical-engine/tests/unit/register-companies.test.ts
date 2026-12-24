@@ -8,7 +8,7 @@ import { providerRegister, type ProviderRegisterEntry } from "../../apps/ui/lib/
 
 /** Whether a row still leaves a fact to confirm, in any of its members, whatever they are called. */
 const unconfirmed = (entry: ProviderRegisterEntry): boolean => !entry.checkedOn || !entry.contact
-  || Object.values(entry).some((value) => value === false || (typeof value === "string" && (/unconfirmed/iu.test(value) || value === "[…]")));
+  || Object.values<unknown>(entry).some((value) => value === false || (typeof value === "string" && (/unconfirmed/iu.test(value) || value === "[…]")));
 /** A company's row, by the name it is headed with: the page's, when the API answers that company alone. */
 const rowOf = (company: string): ProviderRegisterEntry =>
   providerRegister([company]).find((entry) => entry.provider?.toLowerCase().startsWith(company.replace(/^host:/u, "")) === true)!;
