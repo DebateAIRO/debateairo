@@ -397,7 +397,7 @@ $$;
 -- confirmation).
 --
 -- Everything is one transaction, so of a Delete and any of these exactly one wins:
---   a waiting debate's start   both take the person's own lock (packages/budget withSpendDecisionLock, 0283's cancel) first; the press marks
+--   a waiting debate's start   both take the person's own lock (packages/budget withSpendDecisionLock; a cancel too) first; the press marks
 --                              a waiting run before it commits, so the start that waited finds it gone from the line, and a press that
 --                              waited finds a started debate and stops it.
 --   a publish                  both lock the debate's row; after the press the publish has no key, no wait and a leaving debate.
