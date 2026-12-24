@@ -3938,6 +3938,8 @@ describe('the way back while a result debate is unfinished: WBCOUNT, before WB2'
     expect(paused.out.slice(1, 3)).toEqual(['debates that the release before may not read and are still running: 0',
       'debates that the release before may not read and are paused at their person\'s month limit: 2 (aaa,bbb)']);
     expect(paused.out.at(-1)).toMatch(/^WBCOUNT_NOT_DONE: 2 debate\(s\) .* are paused at their person's month limit: waiting does not end a pause, only that person's Continue does\. Do not go back: ask the owner\./);
+    // Pressed there, Continue makes the release before fail the debate: the line never invites it.
+    expect(paused.out.at(-1)).toMatch(/ Gone back anyway: every new question is refused until they have ended; nobody presses Continue on them while the release before serves$/);
     expect(paused.out.at(-1)).not.toMatch(/run this step again|seven hours/u);
     // With one of each, both numbers are on the screen, and the running one is waited for first.
     const mixed = run('1', undefined, '0', '1 aaa');
@@ -4361,6 +4363,7 @@ describe('the end game in the guide: the way back, what people and the team see'
       '`0 -`: go on.'].map(words => flat(step3).indexOf(words));
     expect(answers.every((place, index) => place > (index === 0 ? 0 : answers[index - 1]!)), JSON.stringify(answers)).toBe(true);
     expect(flat(step3)).toContain('waits, and is kept as long as nobody presses Continue on it while the old release serves');
+    expect(flat(step3)).toContain('wait for that person to continue while the new release still serves, or go back knowing');
     // From a later stage: only to a release that holds both repairs.
     expect(told).toContain('A way back from the second stage of this work goes only to a release that holds both');
   });
@@ -4375,13 +4378,15 @@ describe('the end game in the guide: the way back, what people and the team see'
       '"The operator goes back at once when people cannot use the site; in every other case the wait stays."', '"After the upload no page opens."', '"A debate paused for weeks is question A6."',
       '"Repair, end it only if needed".', '"The operator repairs the new version; a paused debate is ended, with its quota given back and its person told, only when no repair is possible."',
       'until the owner answers, treat the site as usable.', 'ends in `WBCOUNT_NOT_DONE` while it counts a debate: that is expected here',
-      '**A paused debate is named, whether people can use the site or not:** do not go back on your own. Ask the owner, and start to repair the new version meanwhile',
+      '**A paused debate is named by WBCOUNT, whether people can use the site or not:** do not go back on your own. Ask the owner, and start to repair the new version meanwhile',
       'No step of this guide ends a paused debate: ask.',
       '**They cannot, and no paused debate is named:** go back at once, without asking first', 'list the failed debates of point (g) and tell the team', 'a paused debate now, ask', 'End no debate.',
       '(the owner has not ruled on this case; told straight after)', 'tell the owner straight after WB2, by its id, of every such dig, and that it can be lost.',
       '**They can, and no paused debate is named:** the wait of step 3 stays.', 'ask the owner before going back when the look names a private dig.',
       'a paused debate can wait for weeks', 'a paused debate is kept as long as nobody presses Continue on it while the old release serves.',
-      'WBCOUNT prints numbers, and the ids of the paused and the failed debates,', 'WBCOUNT\'s line about paused debates ends in "nothing is lost": that is true only as long as nobody presses Continue there.',
+      'WBCOUNT prints numbers, and the ids of the paused and the failed debates,', 'Only paused debates that WBCOUNT counts matter here. If it prints 0, none does, whatever the line of MAIN-SITE.md 5.12 prints',
+      'the look for private digs of step 3, in its order', 'run WBCOUNT once more: a paused debate now, ask.',
+      'WBCOUNT\'s line about paused debates ends with the same: "nobody presses Continue on them while the release before serves".',
       'That release takes it over, cannot read its cost record, and fails it (point (g)).']) expect(first, sentence).toContain(sentence);
     expect(first.match(/without asking first/gu)).toHaveLength(1);
     expect(flat(wayBackSection)).not.toMatch(/is continued and has ended|That debate itself is not lost|A paused debate is kept;|is lost for good/u);

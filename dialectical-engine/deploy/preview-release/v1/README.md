@@ -8668,30 +8668,31 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
 If you are not sure that people cannot use the site, ask; until the owner answers, treat the site as usable.
 
 **Look before you decide.** Load this upload's names file in a root shell (`. /root/preview-archive/rNN-names.sh`) and
-run, once each: WBCOUNT; the `psqlq` line of MAIN-SITE.md 5.12 that marks open work as `paused`; the look for private
-digs of step 3. Write down what they print. All three only read. WBCOUNT prints numbers, and the ids of the paused and
-the failed debates, and ends in `WBCOUNT_NOT_DONE` while it counts a debate: that is expected here. The line of 5.12
-prints ids too; some of its paused debates may be ones that the old release can read.
+run, once each: WBCOUNT; then the look for private digs of step 3, in its order (its third line only when the first two
+send you there). Write down what they print. Both only read. WBCOUNT prints numbers, and the ids of the paused and the
+failed debates, and ends in `WBCOUNT_NOT_DONE` while it counts a debate: that is expected here. Only paused debates that
+WBCOUNT counts matter here. If it prints 0, none does, whatever the line of MAIN-SITE.md 5.12 prints: the old release
+can read the others. WBCOUNT's line for them begins "debates that the release before may not read and are paused".
 
-- **A paused debate is named, whether people can use the site or not:** do not go back on your own. Ask the owner, and
+- **A paused debate is named by WBCOUNT, whether people can use the site or not:** do not go back on your own. Ask the owner, and
   start to repair the new version meanwhile, so that the debate goes on there. No step of this guide ends a paused
   debate: ask. (The Team page's "End: cannot be continued" is for a debate that failed.)
 - **They cannot, and no paused debate is named:** go back at once, without asking first: PWON, ASKS_CLOSE, then WB2,
   without the wait of step 3 (WBCOUNT's "do not go back while one is running" is for the other case). Before WB2, list
-  the failed debates of point (g) and tell the team, and run the line of 5.12 once more: a paused debate now, ask. End
-  no debate. A private dig that the look names does not stop you (the owner has not ruled on this case; told straight
+  the failed debates of point (g) and tell the team (WBCOUNT's note names them), and run WBCOUNT once more: a paused
+  debate now, ask. End no debate. A private dig that the look names does not stop you (the owner has not ruled on this case; told straight
   after): tell the owner straight after WB2, by its id, of every such dig, and that it can be lost. Until the debates
   that WBCOUNT counts have ended, the old release refuses every new question, the team's too.
 - **They can, and no paused debate is named:** the wait of step 3 stays. Do not go back while a debate that WBCOUNT
   counts is running, and ask the owner before going back when the look names a private dig.
 
-*What a paused debate means for going back.* A debate paused at its person's month limit is counted too, and no waiting
-of ours ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer
+*What a paused debate means for going back.* A debate paused at its person's month limit is counted too, when the
+old release may not read it, and no waiting of ours ends it: a paused debate can wait for weeks, until that person presses Continue. No running debate takes longer
 than seven hours, and WBCOUNT prints the paused ones apart. If the owner decides to go back all the same: a paused debate
 is kept as long as nobody presses Continue on it while the old release serves. That release takes it over, cannot read
-its cost record, and fails it (point (g)). WBCOUNT's line about paused debates ends in "nothing is lost": that is true
-only as long as nobody presses Continue there. And while such a debate is unfinished, the old release refuses every new
-question.
+its cost record, and fails it (point (g)). WBCOUNT's line about paused debates ends with
+the same: "nobody presses Continue on them while the release before serves". And while such a debate is unfinished, the
+old release refuses every new question.
 
 **After SB13, in this order.** PWON, ASKS_CLOSE, ASKS_OPEN, PWOFF1 and PWOFF2 are steps of
 `deploy/preview-auth-dev/v1/MAIN-SITE.md` (parts 8.4, 6.3, 6.1 and 8); the others are below.
@@ -8713,11 +8714,11 @@ question.
    cannot start debates, nothing in the line starts at all. What can happen: a question in line starts by itself, whatever
    the password, and it can be one for a thing. If one that the old release cannot read starts while WB2 runs, that
    release refuses every new question until the debate ends. A debate that keeps running ends within seven hours; one that
-   stops at its person's month limit waits, and is kept as long as nobody presses Continue on it while the old release
-   serves (above). So run WBCOUNT again just before step 4: then only the minutes WB2 takes are left.
+   stops at its person's month limit ends only after that person presses Continue. It waits, and is kept as long as nobody
+   presses Continue on it while the old release serves (above). So run WBCOUNT again just before step 4: then only the minutes WB2 takes are left.
    **When WBCOUNT stops because of a paused debate, waiting does not help.** Ask the owner, who decides: put the fault
-   right on the new release instead, wait for that person to continue, or go back knowing that the site refuses every new
-   question until then. And read WBCOUNT's list of failed debates: nobody presses Continue on one of them while the old
+   right on the new release instead, wait for that person to continue while the new release still serves, or go back
+   knowing that the site refuses every new question until then. And read WBCOUNT's list of failed debates: nobody presses Continue on one of them while the old
    release serves.
    **Look for private digs too:** going back can end them for good, but only when two things are true of the old
    release: its own runner file switches private copies on, and its commit has no `0280_path_result.sql` ("What going
@@ -8899,7 +8900,7 @@ echo "debates that the release before may not read and are still running: $N"
 echo "debates that the release before may not read and are paused at their person's month limit: $P$([ "$P" = 0 ] || echo " ($PIDS)")"
 [ "$B" = 0 ] || echo "note: $B failed debate(s) that the release before may not read; nobody presses Continue on one while it serves: $BIDS"
 [ "$N" = 0 ] || { echo "WBCOUNT_NOT_DONE: $N debate(s) that the release before may not read are still running: wait and run this step again (one that keeps running ends within seven hours); do not go back while one is running. Gone back anyway: every new question is refused until they end; nothing is lost"; exit 1; }
-[ "$P" = 0 ] || { echo "WBCOUNT_NOT_DONE: $P debate(s) that the release before may not read are paused at their person's month limit: waiting does not end a pause, only that person's Continue does. Do not go back: ask the owner. Gone back anyway: every new question is refused until those debates are continued and end; nothing is lost"; exit 1; }
+[ "$P" = 0 ] || { echo "WBCOUNT_NOT_DONE: $P debate(s) that the release before may not read are paused at their person's month limit: waiting does not end a pause, only that person's Continue does. Do not go back: ask the owner. Gone back anyway: every new question is refused until they have ended; nobody presses Continue on them while the release before serves"; exit 1; }
 [ "$W" = 0 ] || echo "note: $W question(s) wait in line; one may start by itself while WB2 runs. If the old release cannot read it, every new question is refused until that debate ends; nothing is lost"
 echo WBCOUNT_DONE
 ```
@@ -8907,7 +8908,7 @@ echo WBCOUNT_DONE
 The `3600` is the release before's own story window (`PREVIEW_STORY_HOLD_WINDOW_SECONDS` in its
 `apps/api/src/preview-budget-estimate.ts`, which its estimate passes as `$2`). If WB2 already ran while such a debate was
 unfinished: nothing to undo; new questions start again by themselves once it ends (this step, run then, says how many are
-left, and which are paused: those end only after their person's Continue).
+left, and which are paused: nobody presses Continue on those while the release before serves).
 
 **WB2: after the switch.** `rollback --to <old> --from <new>` turns off the old release's stale backstop and check
 timers, stages it again, starts its runner first (in database-ahead mode, from its lock pin), then its API and its
