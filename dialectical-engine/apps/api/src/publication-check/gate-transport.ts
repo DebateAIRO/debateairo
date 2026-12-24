@@ -1,6 +1,6 @@
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  anthropicMessagesRequestBody, anthropicMessagesRequestHeaders, assertFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_GATE_SLOT_WAIT_MS,
+  PersonGateHeld, anthropicMessagesRequestBody, anthropicMessagesRequestHeaders, assertFramedPrompt, PREVIEW_ANTHROPIC_MESSAGES_URL, PREVIEW_GATE_SLOT_WAIT_MS,
   PREVIEW_PROVIDER_NAMES, PREVIEW_REQUEST_BODY_MAX_BYTES, PreviewGateUnsent, PreviewModelCooling, PreviewModelNotServed, previewModelRow,
   openAiRequiredMembers, previewModelSeatable, previewProviderOutputTokensMember, previewProviderSocket, previewSamplingMembers, PreviewUnbilledRefusal,
   PreviewVendorRefusedUnbilled, PROVIDER_CONTENT_REFUSED, PROVIDER_GATE_UNAVAILABLE, PROVIDER_REPLY_UNSUPPORTED, ProviderUnbilledRefusal,
@@ -8,7 +8,6 @@ import {
   type PromptFramePresence, type PromptPacket
 } from "@debateai/providers";
 import { letGoOnAbort } from "../question-language/transport.js";
-import { PersonGateHeld } from "../start-step/person-gates.js";
 import { isJudgeIdentifier, PublicationJudgeFailure, type JudgeFailureCause, type PublicationJudgePort } from "./check.js";
 
 /**

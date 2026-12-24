@@ -3,6 +3,7 @@ import {
   PERPLEXITY_SEARCH_MODEL,
   PERPLEXITY_SEARCH_VENDOR,
   PREVIEW_PROVIDER_SOCKET_KEYS,
+  createPreviewGateStateRpcPort,
   createPreviewRemainingRpcPort,
   previewCallTierOf,
   previewGateSocket,
@@ -15,7 +16,9 @@ import {
   type PreviewGateName,
   type PreviewGateRemaining,
   type PreviewGateSettings,
+  type PreviewGateState,
   type PreviewProviderName,
+  type ProviderCallRequest,
   type ProviderGateway,
   type StructureRepairRoute
 } from "@debateai/providers";
@@ -89,6 +92,23 @@ export function targetCallSubjects(
   }) as CallSubject] as const));
   return Object.freeze({
     subjectOf: (providerRef: string): CallSubject => subjects.get(providerRef) ?? unknownSubject(providerRef)
+  });
+}
+
+/**
+ * A gateway behind one that holds a call back INSIDE its place in the lane (own-company-checks.ts, other-company-checkers.ts): the call
+ * leaves only while its debate still runs. A debate that pauses or loses its claim ends without waiting for the calls it holds; one that
+ * left afterwards would be bought again by the copy that goes on. Refused as the lane refuses a waiting call (CALL_LANE_STOPPED). A call
+ * made outside a lane (a step after the debate) is only asked `mayCall`.
+ */
+export function leavesWhileTheDebateRuns(provider: ProviderGateway, mayCall: () => void): ProviderGateway {
+  return Object.freeze({
+    async call(request: ProviderCallRequest) {
+      mayCall();
+      const held = heldLaneSlot.getStore();
+      return held === undefined ? provider.call(request)
+        : held.lane.runWithin(held.subject, { ...held.subject, priority: callPriorityOf(request.callSiteKey) }, () => provider.call(request));
+    }
   });
 }
 
@@ -224,6 +244,19 @@ export function previewGateRemainingReaders(config: PreviewGateSettings): readon
     const port = createPreviewRemainingRpcPort({ budget_socket: previewProviderSocket(config, gate)!, scope_id: config.scope_id });
     return Object.freeze({ gate, remaining: () => port.remaining() });
   }));
+}
+
+/** Reads one gate's state (its `/state`, on the gate's own socket): refused for a gate this configuration names no socket of. */
+export function previewGateStateReader(config: PreviewGateSettings): (gate: string) => Promise<PreviewGateState> {
+  const ports = new Map<string, () => Promise<PreviewGateState>>(previewGateNames(config).map((gate) => {
+    const port = createPreviewGateStateRpcPort({ budget_socket: previewProviderSocket(config, gate)!, scope_id: config.scope_id });
+    return [gate, () => port.state()] as const;
+  }));
+  return async (gate) => {
+    const read = ports.get(gate);
+    if (read === undefined) throw new TypeError("PREVIEW_GATE_UNNAMED");
+    return read();
+  };
 }
 
 /**
