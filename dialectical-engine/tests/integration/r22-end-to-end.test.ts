@@ -742,8 +742,11 @@ describe("R22 on the real API", () => {
     const usedAfter = await monthOf();
     const booked = charges.reduce((sum, charge) => sum + Number(charge.charge_micros), 0);
     expect(booked).toBeGreaterThan(0);
-    expect(usedAfter - usedBefore).toBe(booked);
-    saw("15", `4 seats; charges ANGLES 1, LIST 4, MERGE 1, all run-less PRE_START ledger rows; no run; the month's usage moved by ${String(booked)} micros (made-up prices)`);
+    // The question check and the choice of its language, at Next, count beside them: one call each, in the clarifying call's rows.
+    const checks = (await world.database.pool.query<{ micros: string }>("SELECT charge_micros::text AS micros FROM identity.ask_clarify_charge WHERE owner_ref=$1", [gil.ownerRef])).rows;
+    expect(checks).toHaveLength(2);
+    expect(usedAfter - usedBefore).toBe(booked + checks.reduce((sum, check) => sum + Number(check.micros), 0));
+    saw("15", `4 seats; charges ANGLES 1, LIST 4, MERGE 1, all run-less PRE_START ledger rows; no run; the month's usage moved by ${String(usedAfter - usedBefore)} micros, the two checks at Next in it (made-up prices)`);
   }, 300_000);
 
   it("path 16: \"Just answer it\" on step 1: no lists before Start; the run writes its own lists and merge and argues the AIs' top paths", async () => {

@@ -9,12 +9,12 @@ import { QuestionLanguageDecider } from "../../apps/api/src/question-language/de
 import type { FastCheck, FastCheckReading } from "../../apps/api/src/question-language/fast-check.js";
 import { newQuestionLanguageReferenceKey } from "../../apps/api/src/question-language/reference.js";
 import type { FastCheckUsage } from "../../apps/api/src/question-language/transport.js";
+import { callValueOf } from "./hs-s02-judge-stub.js";
 
 /** What one answered call of each check comes to. */
 export const CHECK_MICROS = 13;
 export const LANGUAGE_MICROS = 7;
 const USAGE = Object.freeze({ inputTokens: 11, outputTokens: 2 });
-const FENCE = /DEBATEAI-FENCE-([0-9a-f]{32})/u;
 const ENGLISH = Object.freeze({ code: "en", name: "English" });
 
 export type Verdict = "PASS" | "REFUSE" | "CRISIS" | "UNREADABLE" | "NO_COUNTS";
@@ -33,7 +33,7 @@ export function checksWithCounts(options: Readonly<{ verdict?: (text: string) =>
       const text = packet.messages[1]!.content;
       const verdict = verdictOf(text);
       const subject = verdict === "REFUSE" ? refusing.id : verdict === "CRISIS" ? helping.id : "NONE";
-      return { text: verdict === "UNREADABLE" ? "no form" : JSON.stringify({ call: FENCE.exec(text)![1], subject, healthy: subject === "NONE" }),
+      return { text: verdict === "UNREADABLE" ? "no form" : JSON.stringify({ call: callValueOf(packet), subject, healthy: subject === "NONE" }),
         ...(verdict === "NO_COUNTS" ? {} : { usage: USAGE }) };
     } })
   });

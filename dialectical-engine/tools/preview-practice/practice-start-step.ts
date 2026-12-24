@@ -466,7 +466,7 @@ export function practicePathFillSpread(calls: readonly Readonly<{ callSiteKey: s
 }
 
 /**
- * The month's lines of one question, from the throwaway ledger: every call before Start (0158's run-less rows, at their charge), each
+ * The month's lines of one question, from the throwaway ledger: every call before Start (0158's run-less rows and the language check's, at their charge), each
  * model call of the debate and of each dig (its stored usage, priced as the practice prices every call), and each run's search fees
  * when they were paid (`searchFeesPaid`; the stand-in pays none).
  */
@@ -474,7 +474,7 @@ export async function readPracticeStartMonth(pool: Pool, input: Readonly<{ paren
   searchFeesPaid: boolean }>): Promise<readonly PracticeStartMonthLine[]> {
   const charges: PracticeStartMonthCharge[] = [];
   const preStart = (await pool.query<{ charge_micros: string }>(
-    "SELECT charge_micros::text FROM ledger.model_spend WHERE spend_source = 'PRE_START' AND run_id IS NULL ORDER BY charged_on, spend_id")).rows;
+    "SELECT charge_micros::text FROM ledger.model_spend WHERE spend_source IN ('PRE_START','ASK_CLARIFY') AND run_id IS NULL ORDER BY charged_on, spend_id")).rows;
   for (const row of preStart) charges.push(Object.freeze({ phase: "PRE_START", runId: null, costNanoUsd: BigInt(row.charge_micros) * 1000n, call: true }));
   const runs = [...(input.parentRunId === null ? [] : [{ runId: input.parentRunId, dig: false }]),
     ...input.digRunIds.map((runId) => ({ runId, dig: true }))];
