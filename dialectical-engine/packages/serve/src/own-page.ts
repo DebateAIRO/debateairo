@@ -29,3 +29,31 @@ export function isOnOwnPage(row: Readonly<{ publicSide: boolean; at: string | nu
   if (since === null || !row.publicSide) return true;
   return row.at !== null && Date.parse(row.at) < Date.parse(since);
 }
+
+/** A version of the debate's answer, as the author's own page decides on it; the runner decides by the same members on what it hands their private digs. */
+export type OwnPageVersion = Readonly<{
+  /** The dig that wrote it belongs to the public page: anybody's, the author's own too. */
+  publicSide: boolean;
+  /** `isPaidByAuthor` of the version's own `paid_by_owner_ref`. */
+  paidByAuthor: boolean;
+  /** The version's own `recorded_at`. */
+  writtenAt: string;
+  /** `recorded_at` of the public page's MAIN_ANSWER entry for it (0150's `read_public_debate_updates`), the time the map cuts by too; null: the page does not show it now (refused, waiting, on hold, not known). */
+  pageTookAt: string | null;
+}>;
+
+/** Whether the author paid for a version. One that names nobody is not known to be theirs. */
+export function isPaidByAuthor(paidByOwnerRef: string | null | undefined, authorOwnerRef: string): boolean {
+  return paidByOwnerRef?.toLowerCase() === authorOwnerRef.toLowerCase();
+}
+
+/**
+ * Whether a version of the answer is on the author's own page. A visitor's is there only while the page shows it, and only when the page took it
+ * before the author's page stood still: one let through later never changes that page, whenever it was written. One the author paid for is
+ * theirs, so the page's check and a hold take nothing from it on their own page; it is cut by when it was written, as their paths' texts are.
+ */
+export function isVersionOnOwnPage(version: OwnPageVersion, since: string | null): boolean {
+  if (!version.publicSide) return true;
+  if (version.paidByAuthor) return isOnOwnPage({ publicSide: true, at: version.writtenAt }, since);
+  return version.pageTookAt !== null && isOnOwnPage({ publicSide: true, at: version.pageTookAt }, since);
+}
