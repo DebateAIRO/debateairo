@@ -183,6 +183,30 @@ describe("0197: a private dig's rewrite gets another try", () => {
     expect(await new PostgresDigAttemptRunnerRepository(runner).read(dig)).toHaveLength(1);
   });
 
+  it("a dig's own path text that can no longer be read back is written again: the old writing is the site's, the checks that failed stay the person's", async () => {
+    const { parent, position } = await parentDebate();
+    const { dig, workItemId } = await settledDig(parent, position);
+    let unusable = true;
+    const team = vendors(() => unusable);
+    const rewrite = composed(team.members, "r-0197-again");
+    await runDigPathRewrite(rewrite.settings, snapshotOf(dig, workItemId, team.members));
+    const written = team.writes();
+    // Every call so far was charged to the person, and the words the draft was asked with are gone: its answer can be handed back to nobody.
+    await database.pool.query(`BEGIN; SET LOCAL session_replication_role = replica;
+      INSERT INTO ledger.model_spend (spend_id,spend_source,run_id,provider_ref,charged_on,charge_micros,input_tokens,output_tokens,attempt_id)
+        SELECT gen_random_uuid(),'PATH_REWRITE',run_id,actor_ref,current_date,100,10,20,attempt_id FROM ledger.ledger_entry
+         WHERE run_id='${dig}' AND action_kind='MODEL_CALL' AND call_site_key LIKE 'PATH_REWRITE:%';
+      DELETE FROM ledger.call_prompt AS prompt USING ledger.ledger_entry AS entry
+       WHERE entry.attempt_id = prompt.attempt_id AND entry.run_id='${dig}' AND entry.call_site_key LIKE 'PATH_REWRITE:WRITER:%'; COMMIT`);
+    unusable = false;
+    await sweepPathRewrites({ ...rewrite.sweep, rewrite: later(rewrite.sweep.rewrite, 60 * 60_000), now: () => new Date(Date.now() + 60 * 60_000) });
+    expect(await rowsOf(dig)).toEqual([{ attempt: 1, outcome: "READY", failure_code: null }]);
+    expect(team.writes()).toBe(written + 1);
+    expect((await database.pool.query<{ key: string }>(`SELECT entry.call_site_key AS key FROM ledger.model_spend_call_waiver AS waiver
+      JOIN ledger.ledger_entry AS entry ON entry.attempt_id = waiver.attempt_id AND entry.run_id = waiver.run_id AND entry.action_kind = 'MODEL_CALL'
+      WHERE waiver.run_id=$1`, [dig])).rows.map((row) => row.key)).toEqual(["PATH_REWRITE:WRITER:1"]);
+  });
+
   it("live shape 2: the dig's stored input unreadable: FAILED INPUT_UNREAD past its give-up; the Owner's attempt with a writer and checker chosen finishes it", async () => {
     const { parent, position } = await parentDebate();
     const { dig, workItemId } = await settledDig(parent, position);

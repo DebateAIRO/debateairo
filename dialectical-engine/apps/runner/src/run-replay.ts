@@ -402,9 +402,16 @@ export interface ReplayBook {
    * the earlier call's charged attempt ids, settled now (the site takes them over), or null. `spoiled`: a replay taken for this request whose
    * recorded content could not be read (that call is the one bought again). Review (wave 16): with them, every earlier copy's charged
    * attempts at the same call (any seat, any member) that never got an answer. And what the answer bought now stands in the place of, so the
-   * person pays for one: see WHAT GOES WITH A CALL BOUGHT AGAIN (`createReplayBook`).
+   * person pays for one: see WHAT GOES WITH A CALL BOUGHT AGAIN (`createReplayBook`). `failedTriesStay` (a dig's path level): answered calls
+   * alone, a call that never got an answer stays charged.
    */
-  takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string }>, spoiled: TakenReplay | null): readonly string[] | null;
+  takeRedo?(request: Readonly<{ callSiteKey: string; providerRef: string }>, spoiled: TakenReplay | null, failedTriesStay?: boolean): readonly string[] | null;
+  /**
+   * This copy finished and stored the step whose calls stand at the places `at` accepts (`placeOf`): the attempt ids of every charge still
+   * open there, answered or not, by any AI, with its structure repairs, settled now (the site takes them over), or null. What is open then was
+   * not handed back, so the stored step holds nothing of it. Never asked at a stop: the next copy may still read those answers.
+   */
+  takeOpenAt?(at: (place: string) => boolean): readonly string[] | null;
   /**
    * This copy made `request` again (answered) and an earlier copy's answer at the same call was a reader's saved reply our own passage sweep
    * took (`CallCredit.wiped`): that earlier call is settled now, as the person's one purchase (nothing of it is waived), and true is returned:
@@ -446,9 +453,11 @@ export function placeOf(callSiteKey: string, providerRef: string): string {
     .replace(/:BACKUP$/u, "");
   if (!site.startsWith("PANEL:")) return site;
   const [group, ending] = [site.replace(GRADES_PART, ""), `:${providerRef}`];
-  return group.endsWith(ending) ? group.slice(0, -ending.length) : group;
+  return `PANEL:${gradedPlaceOf((group.endsWith(ending) ? group.slice(0, -ending.length) : group).slice("PANEL:".length))}`;
 }
 const GRADES_PART = /:part\d+$/u;
+/** The first position's panel is asked at `PANEL:root`, the position itself at `JUDGE`; every other panel bears its point's own place. */
+const gradedPlaceOf = (named: string): string => named === "root" ? "JUDGE" : named;
 /** The places a point is argued at; a review is no such place. */
 const ARGUING_PLACE = /^JUDGE(?::(?!review:)|$)/u;
 /**
@@ -548,11 +557,11 @@ export function createReplayBook(input: Readonly<{
    *  - the reviews and single grades of each point so lost, by any AI;
    *  - the structure repairs of all of these and of the call itself.
    */
-  const takeWhatGoesWith = (request: Readonly<{ callSiteKey: string; providerRef: string }>, taken: CallCredit[]): void => {
+  const takeWhatGoesWith = (request: Readonly<{ callSiteKey: string; providerRef: string }>, taken: CallCredit[], failedTriesStay: boolean): void => {
     const take = (goes: (credit: CallCredit, place: string) => boolean): void => {
       for (let at = credits.length - 1; at >= 0; at -= 1) {
         const credit = credits[at]!;
-        if (!credit.wiped && goes(credit, placeOf(credit.callSiteKey, credit.actorRef))) taken.unshift(...credits.splice(at, 1));
+        if (!credit.wiped && (credit.answered || !failedTriesStay) && goes(credit, placeOf(credit.callSiteKey, credit.actorRef))) taken.unshift(...credits.splice(at, 1));
       }
     };
     const repairedOf = (credit: CallCredit): string | null => credit.callSiteKey.startsWith(STRUCTURE_REPAIR_KEY_PREFIX)
@@ -575,6 +584,13 @@ export function createReplayBook(input: Readonly<{
     if (lost.size > 0) take((_credit, place) => place === `PANEL:${here}` || lost.has(reviewedPointOf(place) ?? ""));
     const names = new Set([request, ...taken].map((call) => seatBaseCallSiteKey(call.callSiteKey)));
     take((credit) => names.has(repairedOf(credit) ?? ""));
+  };
+  /** What was given back is not received as well: the recorded answers of the charges just taken leave the book, and are asked anew if needed. */
+  const dropAnswersOf = (taken: readonly CallCredit[]): void => {
+    const rows = new Set(taken.flatMap((credit) => credit.ledgerEntryRefs));
+    for (let at = pending.length - 1; at >= 0; at -= 1) {
+      if (pending[at]!.attempts.some((attempt) => rows.has(attempt.ledgerEntryRef))) pending.splice(at, 1);
+    }
   };
   /** The calls (by seat base) this copy is making again because the sweep took their answers: every ask of them is the site's. */
   const repeatedSites = new Set<string>();
@@ -600,7 +616,7 @@ export function createReplayBook(input: Readonly<{
   /** The place a single grade was given at: `PANEL:<place>:<AI>`, the AI being the one asked; none for any other call. */
   const gradedSitesOf = (request: ReplayRequest): readonly string[] => {
     const [site, ending] = [seatBaseCallSiteKey(request.callSiteKey), `:${request.providerRef}`];
-    return site.startsWith("PANEL:") && site.endsWith(ending) ? [site.slice("PANEL:".length, -ending.length)] : [];
+    return site.startsWith("PANEL:") && site.endsWith(ending) ? [gradedPlaceOf(site.slice("PANEL:".length, -ending.length))] : [];
   };
   /** An end game's answer of another seal is passed over, for the same words too. */
   const countsFor = (call: RecordedCall, request: ReplayRequest): boolean => call.actorRef === request.providerRef
@@ -671,13 +687,13 @@ export function createReplayBook(input: Readonly<{
       const repair = replay.copy === undefined ? -1 : credits.findIndex((credit) => credit.ledgerEntryRefs.includes(replay.copy!.ledgerEntryRef));
       if (repair >= 0) credits.splice(repair, 1);
     },
-    takeRedo(request, spoiled) {
+    takeRedo(request, spoiled, failedTriesStay = false) {
       let index = spoiled === null ? -1 : creditIndexOf(spoiled);
       if (index < 0) {
         const atSite = (credit: CallCredit) => credit.callSiteKey === request.callSiteKey && credit.actorRef === request.providerRef;
         // A call that never got an answer first, then one whose answer no longer answers this request.
-        index = credits.findIndex((credit) => atSite(credit) && !credit.answered);
-        if (index < 0) index = credits.findIndex(atSite);
+        index = failedTriesStay ? -1 : credits.findIndex((credit) => atSite(credit) && !credit.answered);
+        if (index < 0) index = credits.findIndex((credit) => atSite(credit) && (credit.answered || !failedTriesStay));
       }
       const taken = index < 0 ? [] : credits.splice(index, 1);
       // Independent review (wave 16): the call is answered now, so what earlier copies were charged at it and never got answered is the
@@ -686,10 +702,21 @@ export function createReplayBook(input: Readonly<{
       const base = seatBaseCallSiteKey(request.callSiteKey);
       for (let at = credits.length - 1; at >= 0; at -= 1) {
         const credit = credits[at]!;
-        if (credit.answered || seatBaseCallSiteKey(credit.callSiteKey) !== base) continue;
+        if (credit.answered || failedTriesStay || seatBaseCallSiteKey(credit.callSiteKey) !== base) continue;
         taken.unshift(...credits.splice(at, 1));
       }
-      takeWhatGoesWith(request, taken);
+      takeWhatGoesWith(request, taken, failedTriesStay);
+      dropAnswersOf(taken);
+      const attemptIds = taken.flatMap((credit) => credit.attemptIds);
+      return attemptIds.length === 0 ? null : Object.freeze(attemptIds);
+    },
+    takeOpenAt(at) {
+      const taken: CallCredit[] = [];
+      for (let index = credits.length - 1; index >= 0; index -= 1) {
+        const credit = credits[index]!;
+        if (!credit.wiped && at(placeOf(credit.callSiteKey, credit.actorRef))) taken.unshift(...credits.splice(index, 1));
+      }
+      dropAnswersOf(taken);
       const attemptIds = taken.flatMap((credit) => credit.attemptIds);
       return attemptIds.length === 0 ? null : Object.freeze(attemptIds);
     },
@@ -828,7 +855,9 @@ export function replayingGateway(
    * because our passage sweep took the saved reply an earlier copy was answered with (`ReplayBook.takeWiped`): the person keeps paying for the
    * first answer only, and nothing of the call made again counts in their month. Absent: such a call is bought again as `waiveCalls` reads it.
    */
-  waiveMadeAgain?: (runId: string, subjectItemId: string, callSiteKey: string, heldAttemptIds: readonly string[]) => Promise<void>
+  waiveMadeAgain?: (runId: string, subjectItemId: string, callSiteKey: string, heldAttemptIds: readonly string[]) => Promise<void>,
+  /** `waiveCalls` takes answered calls alone (`takeRedo`): a dig's path level, whose failed tries stay charged to the dig (path-climb.ts). */
+  failedTriesStay = false
 ): ProviderGateway {
   /**
    * A call asked anew. When this copy sent the same prompt before and got no answer (a lost send of the same fingerprint),
@@ -874,7 +903,7 @@ export function replayingGateway(
       await waiveMade();
       throw error;
     }
-    const earlier = waiveCalls === undefined ? null : book.takeRedo?.(request, spoiled) ?? null;
+    const earlier = waiveCalls === undefined ? null : book.takeRedo?.(request, spoiled, failedTriesStay) ?? null;
     if (earlier !== null && earlier.length > 0 && request.runId !== null) {
       try {
         await waiveCalls!(request.runId, earlier);
@@ -934,6 +963,21 @@ export function replayingGateway(
       }
     }
   });
+}
+
+/**
+ * Hands the charges still open at a finished step's places to the site (`ReplayBook.takeOpenAt`). It never throws: a waiver that could not be
+ * written raises its alarm, as every other does.
+ */
+export async function waiveOpenAt(book: Pick<ReplayBook, "takeOpenAt">, call: Readonly<{ runId: string; subjectItemId: string }>, at: (place: string) => boolean,
+  waiveCalls: (runId: string, attemptIds: readonly string[]) => Promise<void>): Promise<void> {
+  const open = book.takeOpenAt?.(at) ?? null;
+  if (open === null) return;
+  try {
+    await waiveCalls(call.runId, open);
+  } catch (error) {
+    callWaiverAlarm("CALL_WAIVER_NOT_WRITTEN", call, error, open.length);
+  }
 }
 
 /**

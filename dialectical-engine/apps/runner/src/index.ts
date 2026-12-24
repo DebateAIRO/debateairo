@@ -369,7 +369,7 @@ import { resultDebateOfRun, resultLegMark } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
-  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveRedoneCalls,
+  callWaiverAlarm, EMPTY_REPLAY_BOOK, readReplayBook, replayingGateway, RUN_HANDOVER_IMPOSSIBLE, runHasRecordedAiCall, waiveCallsMadeAgain, waiveOpenAt, waiveRedoneCalls,
   waiveTurnCalls,
   type ReplayBook
 } from "./run-replay.js";
@@ -8934,6 +8934,9 @@ export class WalkingSkeletonRunner {
         if (gapStop !== null) mapSpendStop ??= gapStop;
         const written = await pathResults.recordPathGapRound({ runId: run.runId, roundCount: asked.roundCount, round: asked.round });
         if (written === "RUN_ERASED") throw new TypedDomainError("PRIVATE_CONTENT_ERASED", "Private content is no longer available");
+        // Task 21, second half: this copy's round is stored, so what an earlier one was charged for its questions and is not in it is the site's.
+        if (written === "RECORDED") await waiveOpenAt(replayBook, { runId: run.runId, subjectItemId: claimed.workItemId },
+          (place) => place.startsWith("MAP:gap-paths:"), waiveCalls);
         return written === "ALREADY" ? (await pathResults.readPathGapRound(run.runId))?.round ?? asked.round : asked.round;
       })();
       const [webSettled, gapSettled] = await Promise.allSettled([webStep, gapRound]);

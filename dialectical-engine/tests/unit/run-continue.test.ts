@@ -26,7 +26,7 @@ import {
   type RunContinueFacts, type RunReopenOutcome
 } from "../../apps/api/src/run-continue.js";
 import { PATHS_RUN_CODES } from "../../apps/runner/src/paths-run.js";
-import { callCreditsOf, createReplayBook, placeOf, recordedCalls, replayingGateway, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
+import { callCreditsOf, createReplayBook, placeOf, recordedCalls, replayingGateway, waiveOpenAt, type RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
 const RUN = "44444444-4444-4444-8444-444444444444";
@@ -774,7 +774,7 @@ describe("what an answer bought again stands in the place of is the site's too",
   const paid = (id: string, callSiteKey: string, actorRef: string, text = "old words", over: Partial<RecordedAttempt> = {}): RecordedAttempt =>
     attempt({ callSiteKey, actorRef, outcome: "OK", promptFingerprint: fp(text), attemptId: id, rawArtifactRef: `reply-${id}`, artifact: artifact("{}"), ...over });
   /** One later copy over that record; `points`: the points saved from a reply. */
-  function copyOver(record: readonly RecordedAttempt[], points: Readonly<Record<string, string>> = {}) {
+  function copyOver(record: readonly RecordedAttempt[], points: Readonly<Record<string, string>> = {}, failedTriesStay = false) {
     const book = createReplayBook({ calls: recordedCalls(record), credits: callCreditsOf(record),
       earlierNodes: Object.entries(points).map(([nodeId, provenanceRef]) => ({ nodeId, provenanceRef })) });
     const given: string[] = [];
@@ -785,7 +785,7 @@ describe("what an answer bought again stands in the place of is the site's too",
       bought.push(`${call.callSiteKey} ${call.providerRef}`);
       return { rawArtifactRef: `new-${String(bought.length)}`, ledgerEntryRef: "fresh", content: "{}", provider: "openai-compatible-http",
         model: "vendor/model-1", maker: "vendor", modelVersion: "vendor/model-1" };
-    } }, () => undefined, false, async (_runId, ids) => { given.push(...ids); });
+    } }, () => undefined, false, async (_runId, ids) => { given.push(...ids); }, undefined, failedTriesStay);
     return {
       book, given, bought,
       ask: (callSiteKey: string, providerRef: string, text = "new words") => gateway.call({ ...request(callSiteKey, text), providerRef }),
@@ -812,6 +812,15 @@ describe("what an answer bought again stands in the place of is the site's too",
     const copy = copyOver(pointAndChecks(), saved);
     await copy.ask(`${PLACE}:seat:main`, ANA_AI);
     expect(copy.left()).toEqual([]);
+  });
+
+  it("the debate's first position argued anew, by the same AI or another: its old grades, asked at PANEL:root, are the site's too", async () => {
+    for (const asker of [ANA_AI, DAN_AI]) {
+      const copy = copyOver([paid("point", "JUDGE:seat:main", ANA_AI), paid("grade-b", `PANEL:root:${BEN_AI}`, BEN_AI), paid("review", `JUDGE:review:${POINT}`, CAZ_AI),
+        paid("second-position", `PANEL:JUDGE:root:secondary:${BEN_AI}`, BEN_AI)], saved);
+      await copy.ask("JUDGE:seat:main", asker);
+      expect(copy.left()).toEqual(["second-position"]);
+    }
   });
 
   it("another AI argues it, the first one away: the first one's call, check and grades are the site's", async () => {
@@ -937,6 +946,27 @@ describe("what an answer bought again stands in the place of is the site's too",
     expect([copy.bought.length, copy.left()]).toEqual([4, ["round-2"]]);
   });
 
+  // Review of Task 15, Important 1: what was given back is not received as well.
+  it.each([["under one name", () => ""], ["under a name for each part", (part: number) => `:part${String(part)}`]])(
+    "three parts of grades %s, only the first with other points: each part the person receives is paid once, and none is given back and received too", async (_name, ending) => {
+      const GROUP = "PANEL:path:b1:r1";
+      const record = [ANA_AI, BEN_AI].flatMap((ref) => [1, 2, 3].map((part) => paid(`${ref}-${String(part)}`, `${GROUP}:${ref}${ending(part)}`, ref, `part ${String(part)}`)));
+      const copy = copyOver(record);
+      const received: string[] = [];
+      for (const ref of [ANA_AI, BEN_AI]) for (const part of [1, 2, 3]) {
+        received.push((await copy.ask(`${GROUP}:${ref}${ending(part)}`, ref, part === 1 ? "other points" : `part ${String(part)}`)).rawArtifactRef);
+      }
+      expect(copy.given.filter((id) => received.includes(`reply-${id}`))).toEqual([]);
+      expect(copy.bought.length + copy.left().length).toBe(6);
+    });
+
+  it("a lost point argued anew in the same words: its old single grade is not given back and received too", async () => {
+    const copy = copyOver([paid("point", PLACE, ANA_AI), paid("grade", `PANEL:${PLACE}:${BEN_AI}`, BEN_AI)], saved);
+    await copy.ask(PLACE, ANA_AI);
+    const grade = await copy.ask(`PANEL:${PLACE}:${BEN_AI}`, BEN_AI, "old words");
+    expect([grade.rawArtifactRef, copy.bought.length, copy.left()]).toEqual(["new-2", 2, []]);
+  });
+
   it("a path's writer is asked again and gives nothing, a backup answers: the old writing is the site's; the same for a checker", async () => {
     // A main answer's writer and a rewrite's checker, whose names are not among the four above. At a check's place one AI answers at a time.
     for (const [first, backup, stays] of [["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:INITIAL:1", ["not-asked"]],
@@ -954,6 +984,18 @@ describe("what an answer bought again stands in the place of is the site's too",
       paid("again-check", "PATH_OUTCOME:CHECKER:1:2:BACKUP", CAZ_AI), paid("path-11", "PATH_OUTCOME:CHECKER:11:1", BEN_AI)]);
     await copy.ask("PATH_OUTCOME:WRITER:1:1", DAN_AI);
     expect(copy.left()).toEqual(["path-11"]);
+  });
+
+  it("where failed tries stay (a dig's path level): an answered call bought again is the site's, a try that got no answer the person's", async () => {
+    const record = [paid("write", "PATH_CLIMB:WRITER:1", ANA_AI), attempt({ callSiteKey: "PATH_CLIMB:CHECKER:1", actorRef: BEN_AI, outcome: "INVALID", promptFingerprint: "c", attemptId: "check-cut" }),
+      attempt({ callSiteKey: "PATH_CLIMB:CHECKER:1:BACKUP", actorRef: CAZ_AI, outcome: "INVALID", promptFingerprint: "c", attemptId: "backup-cut" })];
+    for (const [stay, left] of [[true, ["check-cut", "backup-cut"]], [false, []]] as const) {
+      const copy = copyOver(record, {}, stay);
+      await copy.ask("PATH_CLIMB:WRITER:1", ANA_AI);
+      await copy.failing("PATH_CLIMB:CHECKER:1", BEN_AI);
+      await copy.ask("PATH_CLIMB:CHECKER:1:BACKUP", CAZ_AI);
+      expect(copy.left()).toEqual(left);
+    }
   });
 
   it("a deeper point whose place is not asked again stays charged; nothing is taken at the end", async () => {
@@ -1061,11 +1103,67 @@ describe("what an answer bought again stands in the place of is the site's too",
     });
   });
 
+  // Task 21, second half: once this copy stored the paths' gap round, what earlier copies were charged for its questions and is still open is the site's.
+  describe("the questions for the paths' gaps, once the round is stored", () => {
+    const [ONE, TWO] = ["MAP:gap-paths:1", "MAP:gap-paths:2"] as const;
+    const isGapPlace = (place: string): boolean => place.startsWith("MAP:gap-paths:");
+    const storedRound = async (copy: ReturnType<typeof copyOver>) => await waiveOpenAt(copy.book, { runId: RUN, subjectItemId: "item" }, isGapPlace,
+      async (_runId, ids) => { copy.given.push(...ids); });
+
+    it("the AI of a cut-off gap question is away when the debate goes on: its old charge is the site's", async () => {
+      const cut = attempt({ callSiteKey: ONE, actorRef: ANA_AI, outcome: "INVALID", promptFingerprint: fp("old words"), attemptId: "cut" });
+      const copy = copyOver([cut, paid("another-step", "JUDGE", ANA_AI)]);
+      // Nobody answers now: the round is stored without its points.
+      await copy.failing(ONE, DAN_AI);
+      expect(copy.given, "nothing before the round is stored").toEqual([]);
+      await storedRound(copy);
+      expect(copy.left()).toEqual(["another-step"]);
+      await storedRound(copy);
+      expect(copy.given).toEqual(["cut"]);
+    });
+
+    it("question 1 was answered, its AI is away when the debate goes on and another answers it: the first answer's charge is the site's", async () => {
+      const copy = copyOver([paid("first", ONE, ANA_AI), paid("in-order", `REPAIR:STRUCTURE:${ONE}`, "preview:repairer")]);
+      await copy.ask(ONE, DAN_AI);
+      await copy.ask(TWO, ANA_AI);
+      await storedRound(copy);
+      expect([copy.bought.length, copy.left()]).toEqual([2, []]);
+    });
+
+    it("answered before and nobody answers it now: that answer is in no round, so its charge is the site's", async () => {
+      const copy = copyOver([paid("first", ONE, ANA_AI)]);
+      await copy.failing(ONE, DAN_AI);
+      await storedRound(copy);
+      expect(copy.left()).toEqual([]);
+    });
+
+    it("a question handed back stays the person's, with the call that put its answer in order", async () => {
+      const copied = JSON.stringify({ points: [] });
+      const copy = copyOver([attempt({ callSiteKey: ONE, actorRef: ANA_AI, outcome: "INVALID", promptFingerprint: fp("old words"), attemptId: "broken", artifact: artifact(copied) }),
+        paid("in-order", `REPAIR:STRUCTURE:${ONE}`, "preview:repairer", "repair", { copiedReply: copied, artifact: artifact(copied) })]);
+      copy.book.settleReplay!(copy.book.take({ callSiteKey: ONE, providerRef: ANA_AI, fingerprint: fp("old words") })!);
+      await copy.ask(TWO, BEN_AI);
+      await storedRound(copy);
+      expect(copy.given).toEqual([]);
+    });
+
+    it("a give-back that cannot be written never fails the debate: a team alarm", async () => {
+      const copy = copyOver([paid("first", ONE, ANA_AI)]);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        await waiveOpenAt(copy.book, { runId: RUN, subjectItemId: "item" }, isGapPlace, async () => { throw Object.assign(new Error("db down"), { code: "57P01" }); });
+        expect(warn).toHaveBeenCalledWith(JSON.stringify({ kind: "DEBATEAI_TEAM_ALARM", alarm: "CALL_WAIVER_NOT_WRITTEN", code: "57P01", runId: RUN, subjectItemId: "item", attempts: 1 }));
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
   it("the place of a call: without its seat, its backup ending, its repair and, for grades, its part and its AI", () => {
     for (const [key, ref, place] of [
       [`${PLACE}:seat:runnerUp`, ANA_AI, PLACE], [`REPAIR:STRUCTURE:${PLACE}:seat:main`, "preview:repairer", PLACE], ["PATH_OUTCOME:CHECKER:1:2:BACKUP", ANA_AI, "PATH_OUTCOME:CHECKER:1:2"],
       [`PANEL:path:b1:r1:${ANA_AI}:part2`, ANA_AI, "PANEL:path:b1:r1"], [`PANEL:${PLACE}:${ANA_AI}:seat:main`, ANA_AI, `PANEL:${PLACE}`], [`PANEL:${PLACE}:${ANA_AI}`, BEN_AI, `PANEL:${PLACE}:${ANA_AI}`],
-      ["JUDGE", ANA_AI, "JUDGE"]
+      ["JUDGE", ANA_AI, "JUDGE"], [`PANEL:root:${ANA_AI}`, ANA_AI, "PANEL:JUDGE"]
     ] as const) expect(placeOf(key, ref)).toBe(place);
   });
 });

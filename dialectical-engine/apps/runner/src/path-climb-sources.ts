@@ -193,8 +193,9 @@ export function postgresTreeUpdatePorts(pool: Pool, log?: (event: string, detail
       `SELECT COALESCE(sum(charge_micros), 0)::text AS spent FROM ledger.model_spend WHERE run_id = $1 AND spend_source = 'ANSWER_UPDATE'`,
       [digRunId])).rows[0]?.spent ?? 0),
     replayBookOf: (runId: string, subjectItemId: string | readonly string[]) => readReplayBook(pool, runId, subjectItemId),
-    // The answer's version bought again (what it reads changed, or another release's words): the earlier paid call is the site's.
-    waiveAnswerCalls: (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(pool, runId, attemptIds).then(() => undefined),
+    // A step bought again (what it reads changed, or another release's words): the earlier paid call is the site's, so its person pays once.
+    failedLevelTriesStay: true as const,
+    waiveCalls: (runId: string, attemptIds: readonly string[]) => waiveRedoneCalls(pool, runId, attemptIds).then(() => undefined),
     // A delayed step's later tries: their own subjects, each replaying what an earlier try was answered.
     trySubjectsOf: (runId: string, base: string) => readTrySubjects(pool, runId, base)
   });

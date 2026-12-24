@@ -2079,6 +2079,31 @@ describe("a stop is never stored as a result (repairs of stage 1, Tasks 21 and 3
     expect(await gapCharges(debate.runId)).toEqual([`${ROUND_ONE} site`, `${ROUND_ONE} person`, `${ROUND_TWO} person`]);
   }, 900_000);
 
+  it("round 1 cut off after a charged try, and nobody answers it when the debate goes on: the round is stored, and the old charge is the site's", async () => {
+    const { debate, options } = await admitted("gap-cut-off-nobody");
+    let paused = false;
+    const cut = await composedPathsRunner(harness, debate, { ...options, money: money(() => paused), before: (request) => {
+      if (request.kind !== "PATH_GAP") return null;
+      paused = true;
+      return { content: "not a list of points" };
+    } });
+    expect(await ended(cut, debate)).toMatchObject({ kind: "MONTH_PAUSED" });
+    expect(await gapCharges(debate.runId)).toEqual([`${ROUND_ONE} person`]);
+    await goesOn(debate, { ...options, before: (request) => request.kind === "PATH_GAP" ? { gateRefuses: "MODEL_NOT_ALLOWED" } : null });
+    expect(await gapRows(debate.runId)).toHaveLength(1);
+    expect(await gapPoints(debate.runId)).toEqual([]);
+    expect((await gapCharges(debate.runId)).filter((charge) => charge.endsWith(" person"))).toEqual([]);
+    expect((await gapCharges(debate.runId))[0]).toBe(`${ROUND_ONE} site`);
+  }, 900_000);
+
+  it("a copy lost after its gap round is stored: the next one reads the round, and its questions stay the person's", async () => {
+    const { debate, options } = await admitted("gap-stored-then-lost");
+    await lostAt(debate, options, "JUDGE");
+    expect(await gapRows(debate.runId)).toHaveLength(1);
+    await goesOn(debate, options);
+    expect(await gapCharges(debate.runId)).toEqual([`${ROUND_ONE} person`, `${ROUND_TWO} person`]);
+  }, 900_000);
+
   it("a round no AI answered is still a round: an ordinary failure is stored and never asked again", async () => {
     const { debate, options } = await admitted("gap-ordinary-failure");
     const run = await goesOn(debate, { ...options, before: (request) => request.kind === "PATH_GAP" ? { gateRefuses: "MODEL_NOT_ALLOWED" } : null });
