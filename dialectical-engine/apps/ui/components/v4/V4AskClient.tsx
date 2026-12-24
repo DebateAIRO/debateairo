@@ -495,15 +495,16 @@ function foldFrom(target: HTMLElement, from: FoldRect | null): boolean {
  * there keeps it whole as the bold line.
  */
 function FreeNotice({ words }: Readonly<{ words: string }>) {
+  const id = useId();
   const cut = /^(.+?[.!?\u3002\uFF01\uFF1F\u06D4\u0964])(\s*)(\S.*)$/su.exec(words);
   // The space between the sentences stays in the text (a reader that joins the lines hears the words as written); between
   // two blocks it draws nothing.
   return (
-    <div className="note tell a4AskPublicNotice" role="note" tabIndex={-1}>
+    <div className="note tell a4AskPublicNotice" role="note" tabIndex={-1} aria-labelledby={cut === null ? `${id}-1` : `${id}-1 ${id}-2`}>
       <I.info />
       <div>
-        <p className="b">{cut === null ? words : cut[1]}</p>
-        {cut === null ? null : <>{cut[2]}<p className="t2">{cut[3]}</p></>}
+        <p id={`${id}-1`} className="b">{cut === null ? words : cut[1]}</p>
+        {cut === null ? null : <>{cut[2]}<p id={`${id}-2`} className="t2">{cut[3]}</p></>}
       </div>
     </div>
   );
@@ -1043,9 +1044,9 @@ function V4AskForm({
     noStartStep: ask.room !== null && startRoom === null,
     shareRoom: sharesStep,
     freePlan,
-    // Intent first (Task 8): while a Start is pressed (its Undo window, its send), a list written again waits, so the debate starts
-    // with the list the person saw.
-    holdMenu: pending !== null,
+    // Intent first (Task 8): while a Start is pressed (its plan's read, its Undo window, its send), a list written again waits, so the
+    // debate starts with the list the person saw.
+    holdMenu: pending !== null || checkingPlan !== null,
     // Task 8 review, round 2: signed in again, a write-again's signed-out line goes.
     signedIn: session === "IN",
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
@@ -1370,7 +1371,7 @@ function V4AskForm({
   }, [languageOver, step]);
 
   /** A press was stopped for the notice that the debate is public, and the keyboard has not gone to the notice yet. */
-  const noticeHeld = useRef(false);
+  const [noticeHeld, setNoticeHeld] = useState(false);
   /** Task 76b: a new press clears what the last one said (its refusal, its declined consent, its plan line, "Cancelled."). */
   function clearPressLines(): void {
     setRefusal(null);
@@ -1380,11 +1381,11 @@ function V4AskForm({
     setChangedAtCheck(null);
     setDeclinedAtStart(null);
     setUndone(false);
-    noticeHeld.current = false;
+    setNoticeHeld(false);
   }
 
   // What a press is made of, as it was at the press and as it is now (planAtPress).
-  const madeOf = [step, question, boxWords, goal, mode, carryOn] as const;
+  const madeOf = [step, question, boxWords, goal, mode, carryOn, ownBox] as const;
   // What the site itself may bring meanwhile (the questions' reply, another list of paths): a press dropped then is not the person's change.
   const brought = [clarify.reply, start.menu?.menu.menu_id] as const;
   const madeOfNow = useRef<Readonly<{ parts: readonly unknown[]; plan: PathPlan | null; brought: readonly unknown[] }>>({ parts: madeOf, plan, brought });
@@ -1393,12 +1394,14 @@ function V4AskForm({
     // The keyboard goes to the line, never out of a text box the person is typing in (the line is announced there).
     if (changedAtCheck !== null && !textFocused && !boxFocused) changedLine.current?.focus();
   }, [changedAtCheck]);
-  // A press stopped for the notice that the debate is public: the keyboard goes to the notice, once it is drawn and the button is back.
+  // A press stopped for the notice that the debate is public: the keyboard goes to the notice, once it is drawn and the button is back
+  // (never out of a text box, as above).
   useEffect(() => {
-    if (!noticeHeld.current || !ask.freePublicNotice || pendingShown || checkingPlan !== null) return;
-    noticeHeld.current = false;
+    if (!noticeHeld || !ask.freePublicNotice || pendingShown || checkingPlan !== null) return;
+    setNoticeHeld(false);
+    if (textFocused || boxFocused) return;
     (step === "ask" ? stepOne : stepTwo).current?.querySelector<HTMLElement>(".a4AskPublicNotice")?.focus();
-  }, [ask.freePublicNotice, pendingShown, checkingPlan]);
+  }, [noticeHeld, ask.freePublicNotice, pendingShown, checkingPlan]);
   /**
    * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED, or not read yet on a page loaded on step 2),
    * a press first reads the room once more, with "Checking your plan…" on what was pressed and nothing waiting. A read that
@@ -1406,9 +1409,14 @@ function V4AskForm({
    * sent (the coordinator's ruling: a wrong shape cannot be undone after the send), so null. The next press tries again. Null too,
    * with nothing sent: the person changed what the press was made of, or went back, while it read; or the read names Free and the
    * notice that the debate will be public was not on the page at the press (it stands above Start then, and the next press carries it).
+   * `noticeStood`: whether it was; for a press that waited for the lists, at that press, not when the lists came.
    */
-  async function planAtPress(press: StartPress): Promise<Readonly<{ free: boolean; room: AskRoom | null; readNow: boolean }> | null> {
-    if (ask.planState === "KNOWN") return { free: freePlan, room: ask.room, readNow: false };
+  async function planAtPress(press: StartPress, noticeStood: boolean): Promise<Readonly<{ free: boolean; room: AskRoom | null; readNow: boolean }> | null> {
+    if (ask.planState === "KNOWN") {
+      if (!ask.freePublicNotice || noticeStood) return { free: freePlan, room: ask.room, readNow: false };
+      setNoticeHeld(true);
+      return null;
+    }
     setCheckingPlan(press);
     const fresh = await ask.refreshRoom().catch(() => null);
     setCheckingPlan(null);
@@ -1421,8 +1429,8 @@ function V4AskForm({
       setPlanUnknown(true);
       return null;
     }
-    if (roomIsFree(fresh) && !ask.freePublicNotice) {
-      noticeHeld.current = true;
+    if (roomIsFree(fresh) && !noticeStood) {
+      setNoticeHeld(true);
       return null;
     }
     return { free: roomIsFree(fresh), room: fresh, readNow: true };
@@ -1567,7 +1575,7 @@ function V4AskForm({
       const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver,
         { noticeShown: sending.noticeShown });
       if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
-      noticeHeld.current = outcome.kind === "STOPPED" && outcome.noticeNeeded === true;
+      setNoticeHeld(outcome.kind === "STOPPED" && outcome.noticeNeeded === true);
     } catch {
       setRefusal(t(catalog, "v4.ask.failed"));
       setRefusalWaits(false);
@@ -1592,8 +1600,11 @@ function V4AskForm({
       const outcome = await ask.submit(held.handOver?.questionLine ?? held.sending.line, held.sending.mode, "ask", null, held.sending.purposeLines,
         undefined, held.handOver, { oneCompany: held.ask, noticeShown: held.sending.noticeShown });
       setOneCompany(null);
-      // Not started (refused again, or a screen took over): focus goes back to the button that was pressed, as after any refused Start.
-      if (!settleOutcome(outcome, held.sending, held.handOver, held.paths)) focusPressedSoon(held.sending.press);
+      // Not started (refused again, or a screen took over): focus goes back to the button that was pressed, as after any refused Start;
+      // held for the notice that the debate is public, it goes to that notice.
+      if (settleOutcome(outcome, held.sending, held.handOver, held.paths)) return;
+      if (outcome.kind === "STOPPED" && outcome.noticeNeeded === true) setNoticeHeld(true);
+      else focusPressedSoon(held.sending.press);
     } catch {
       setOneCompany(null);
       setRefusal(t(catalog, "v4.ask.failed"));
@@ -1705,7 +1716,7 @@ function V4AskForm({
       const agreed = await ask.ensureConsent().catch(() => false);
       setDeclinedAtNext(!agreed);
       if (!agreed) return;
-      const known = await planAtPress("quick");
+      const known = await planAtPress("quick", ask.freePublicNotice);
       if (known === null) return;
       beginPending({
         press: "quick", chosenBy: "AIS", mode: "quick", carryOn: false, line: quickLine, basis: plain, purposeLines: undefined,
@@ -1730,6 +1741,7 @@ function V4AskForm({
     if (continuesStopped()) return;
     setRefusal(null);
     setRefusalStart(null);
+    setChangedAtCheck(null);
     setNextPress("CONSENT");
     const agreed = await ask.ensureConsent().catch(() => false);
     if (!agreed) {
@@ -1973,8 +1985,10 @@ function V4AskForm({
    * line shows and the press waits until the paths fit (never a silent drop; Thorough simply goes as a quick look; intent first,
    * Task 4: Free answers every question, so its answers never hold the press);
    * (3) the Undo window, with the map (sendPending above takes the hand-over at the send).
+   * `noticeStood`: whether the notice that the debate is public was on the page at the person's own press ("Just answer it" may wait
+   * for the lists before it comes here); when it was not and is due now, the press stops for it.
    */
-  async function pressStart(chosenBy: "PERSON" | "AIS"): Promise<void> {
+  async function pressStart(chosenBy: "PERSON" | "AIS", noticeStood: boolean = ask.freePublicNotice): Promise<void> {
     if (busy || startFlight.current || pendingRef.current !== null) return;
     const line = sentLine;
     const inCrisis = ask.offerCrisisHelp([line, ...ownPathWords]);
@@ -1999,7 +2013,7 @@ function V4AskForm({
         return;
       }
       setDeclinedAtStart(null);
-      const known = await planAtPress(press);
+      const known = await planAtPress(press, noticeStood);
       if (known === null) return;
       const free = known.free;
       // The paths were chosen while the plan was unknown (no cap shown): over Free's, they wait for the person, never dropped.
@@ -2018,7 +2032,7 @@ function V4AskForm({
         purposeLines: startPurposeLines(),
         handsOver,
         topPaths: chosenBy === "AIS" && start.phase === "READY" && menu !== null ? pathPlanFromMenu(menu.menu, start.width, free) : null,
-        share: startPathsShareLine(start.sharePercent, free), noticeShown: ask.freePublicNotice
+        share: startPathsShareLine(start.sharePercent, free), noticeShown: noticeStood
       }, stepTwo.current?.querySelector(".a4AskCard") ?? null);
     } finally {
       startFlight.current = false;
@@ -2058,6 +2072,8 @@ function V4AskForm({
   // lists call is only ever asked by a press, once: a refusal or any end that brings the reading back to CHECKED lets the press go,
   // so nothing asks the lists again by itself.
   const [justAfterLists, setJustAfterLists] = useState<"WAITING" | "ASKED" | null>(null);
+  /** Whether the notice that the debate is public was on the page at that press. */
+  const justNoticeStood = useRef(false);
   const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
   // Task 4b: the press waits as long as the button for the paths does (15 s, the server's setting), and then goes without them.
   const justAsksLists = justWaitsOnLists && clarify.mayGoOn;
@@ -2067,6 +2083,7 @@ function V4AskForm({
       // (the keystroke-time test that greys nothing may not tell yet, while the check's patterns are still compiling).
       const inCrisis = ask.offerCrisisHelp([boxWords]);
       if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
+      justNoticeStood.current = ask.freePublicNotice;
       if (justAsksLists) askLists();
       setJustAfterLists(justAsksLists ? "ASKED" : "WAITING");
       return;
@@ -2082,7 +2099,7 @@ function V4AskForm({
     }
     if (step === "read" && barState === "READY") {
       setJustAfterLists(null);
-      void pressStart("AIS");
+      void pressStart("AIS", justNoticeStood.current);
       return;
     }
     if (justAfterLists === "WAITING" && justWaitsOnLists) {
