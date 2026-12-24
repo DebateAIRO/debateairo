@@ -5,9 +5,9 @@ import {
 } from "@debateai/contract";
 import { TypedDomainError, processTalkIssues, replyProseFieldsAt } from "@debateai/kernel";
 import {
-  ANTHROPIC_TOKEN_COUNT, buildFramedPrompt, buildFramedRepairPrompt, decodeModelJson, decodedRepairsOf, parsedWithRepairs, rememberingAcceptedReply,
-  schemaFailureLocator, type CONTENT_FOLLOW_UP_SENTENCES, type ContentClassification, type FramedMaterialField, type FramedPrompt,
-  type ModelReplyFacts, type PromptContract, type PromptPacket, type ProviderCallRequest, type RejectedProviderContent, type SentPacketCount
+  ANTHROPIC_TOKEN_COUNT, buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type CONTENT_FOLLOW_UP_SENTENCES,
+  type FramedMaterialField, type ModelReplyFacts, type PromptContract, type PromptPacket, type ProviderCallRequest, type RejectedProviderContent,
+  type SentPacketCount
 } from "@debateai/providers";
 import { ANSWER_BACKUP_POLICY } from "@debateai/register";
 import {
@@ -15,6 +15,7 @@ import {
   type StoryFirstWrite
 } from "./backup.js";
 import { marksIn, withoutEndMarks } from "./end-game-prompts.js";
+import { framedWith, orNull, readReply, type Read } from "./end-game-reply.js";
 import { REPORT_REPLY_ISSUES, type OverallAnswerCall } from "./investigation-report.js";
 import { storyFailureCause, storyFailureCode, type StoryCallRecord, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 import type { StoryRoleMaker } from "./writer.js";
@@ -74,9 +75,6 @@ const FORM_BROKEN = "SCHEMA_FAILED" as const;
  */
 const UNKNOWN_ID = "WEB_REPLY_UNKNOWN_ID" as const satisfies keyof typeof CONTENT_FOLLOW_UP_SENTENCES;
 const words = (max: number) => wholeText.max(max);
-/** A text or null; a blank text says nothing, so it reads as null. */
-export const orNull = <T extends z.ZodType<string>>(text: T) =>
-  z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? null : value), text.nullable());
 const ref = z.string().trim().min(1).max(32);
 const refOrNull = orNull(ref);
 
@@ -266,24 +264,6 @@ type Issue = Readonly<{ code: "custom"; path: readonly (string | number)[]; mess
   /** A size limit as the schema library says it, so the follow-up states it (packages/providers `issueSizeLimit`): `origin` gives the unit. */
   | Readonly<{ code: "too_big"; origin: "string"; maximum: number; inclusive: true; path: readonly string[]; message: string }>;
 const issueAt = (message: string, path: readonly (string | number)[]): Issue => Object.freeze({ code: "custom", path, message });
-/** `said`: the reply as decoded, before the schema read it; null when it was refused. */
-export type Read<T> = Readonly<{ classification: ContentClassification; value: T | null; said: unknown }>;
-
-/** One reply: its form, then code's checks (`issuesOf`), then the question's language (over `spoken`, the texts it is checked on). */
-export function readReply<T>(content: string, reply: ModelReplyFacts | undefined, schema: z.ZodType<T>, issuesOf: (value: T) => readonly unknown[],
-  language: EndGameCall["languageCheck"], spoken: (value: T) => unknown): Read<T> {
-  const decoded = decodeModelJson(content, reply, { trailingObjectAccepted: (value) => {
-    const candidate = schema.safeParse(value);
-    return candidate.success && issuesOf(candidate.data).length === 0;
-  } });
-  if (!decoded.ok) return { classification: { parseStatus: "PARSE_FAILED", parseError: decoded.error }, value: null, said: null };
-  const parsed = schema.safeParse(decoded.value);
-  if (!parsed.success) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: parsed.error.message }, value: null, said: null };
-  const own = issuesOf(parsed.data);
-  const issues = own.length === 0 ? language?.(spoken(parsed.data)) ?? [] : own;
-  if (issues.length > 0) return { classification: { parseStatus: "SCHEMA_FAILED", parseError: JSON.stringify(issues) }, value: null, said: null };
-  return { classification: parsedWithRepairs(decodedRepairsOf(decoded)), value: parsed.data, said: decoded.value };
-}
 
 /** The refs of the lines of the answer an AI was shown: L1, L2, … over all parts. */
 const lineRefsOf = (draft: EndGameDraft): ReadonlySet<string> =>
@@ -410,16 +390,6 @@ function updateOf(reply: WriterReply, call: EndGameCall, lineRefs: ReadonlySet<s
 }
 
 /* ----------------------------------------------------------------- asking */
-
-/** One fence for every call of one answer, so the shared fields are read from the cache; a material that holds it takes a fresh one. */
-export function framedWith(call: Pick<EndGameCall, "randomBytes">, contract: PromptContract, material: readonly FramedMaterialField[]): FramedPrompt {
-  try {
-    return buildFramedPrompt({ contract, material, randomBytes: call.randomBytes });
-  } catch (error) {
-    if (!(error instanceof TypedDomainError) || (error.code !== "PROMPT_FENCE_UNAVAILABLE" && error.code !== "PROMPT_CANARY_UNAVAILABLE")) throw error;
-    return buildFramedPrompt({ contract, material });
-  }
-}
 
 type Asked<T> = Readonly<{ maker: StoryRoleMaker; callSiteKey: string; role: "SYNTHESIZER" | "EVALUATOR";
   contract: PromptContract; own: readonly FramedMaterialField[]; bound: ProviderCallRequest["bound"];

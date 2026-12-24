@@ -11,16 +11,18 @@ import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api
 import { AskRoomResponseSchema, type AskRequest } from "@debateai/contract";
 import { RecentChargesExpectedEstimator, type CallCharge, type ExpectedFigure, type PersonWindow, type RunSettingsClass } from "@debateai/budget";
 import type { InternalGrant } from "@debateai/kernel";
-import { parsePreviewProviderTestConfig, type PreviewProviderTestConfig } from "@debateai/providers";
+import { PREVIEW_V2_FINAL_SEATS, parsePreviewProviderTestConfig, previewModelRow, type PreviewProviderTestConfig } from "@debateai/providers";
 import {
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, withEndGamePolicy, type DebateShapePolicy
+  BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, withEndGamePolicy,
+  type DebateShapePolicy
 } from "@debateai/register";
 import {
-  AskRoom, runSettingsClassOfAsk, wholeSharePercent, type AskRoomAnswer, type AskRoomReader, type ExpectedRoomEstimator, type RoomDecisionContext,
+  AskRoom, runSettingsClassOfAsk, sharePermille, wholeSharePercent, type AskRoomAnswer, type AskRoomReader, type ExpectedRoomEstimator, type RoomDecisionContext,
   type RoomQuestion
 } from "../../apps/api/src/ask-room.js";
 import { expectedRoomEstimatorOf } from "../../apps/api/src/expected-room.js";
 import { expectedChoicesOfAsk } from "../../apps/api/src/index.js";
+import { calibratedEstimatePricer } from "../../apps/api/src/preview-budget-estimate.js";
 import { startOfAsk, type AskStartHandOver } from "../../apps/api/src/start-paths-at-ask.js";
 import type { StartStepPort } from "../../apps/api/src/start-step/step.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -362,5 +364,71 @@ describe("GET /v1/asks/room says the start step", () => {
     expect(signedOut.status).toBe(401);
     expect(signedOut.body).not.toContain("start_step");
     expect(signedOut.questions).toEqual([]);
+  });
+});
+
+// The end game, stage 2: the money held at Start follows the figure's high member, so it holds the send-backs code may ask for: one more
+// writer call a path on a first debate, one on a dig, and nothing else (the tries on the receipt do not move: start-step-admission).
+// `stageOne` is what the same ask held before stage 2, as that code gave it. Every call at its AI's list price for the estimate's first
+// size of a call (4,000 tokens in, 1,200 out), no web reading; the limits are the register's development plans'.
+describe("what Start holds for an end game: stage 1's amount and the possible send-backs, nothing else", () => {
+  const PANEL = ["zai-org/GLM-5.3-Flash", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "claude-haiku-5-5"];
+  const callMicros = (model: string): number => Math.ceil(Number(calibratedEstimatePricer([])(previewModelRow(model)!, "DEBATE")) / 1_000);
+  const SEND_BACK = callMicros(PREVIEW_V2_FINAL_SEATS.writer);
+  const charged = (kinds: readonly string[], models: readonly string[]): CallCharge[] => kinds.flatMap((kind) => models.flatMap((model) =>
+    Array.from({ length: 3 }, () => ({ kind, model, chargeMicros: callMicros(model) }))));
+  const CHARGES: readonly CallCharge[] = [
+    ...charged(["JUDGE:root", "JUDGE:points", "PANEL", "JUDGE:review", "MAP:gap-paths", "VERDICT:judge", "VERDICT:investigate", "ENDGAME:ATTACK"], PANEL),
+    ...charged(["PATH_OUTCOME:WRITER", "COMPOSER:SYNTHESIZER", "STORY:STORYTELLER", "STORY:CHARTS", "PATH_REWRITE:WRITER", "PATH_REWRITE:SUGGEST",
+      "ANSWER_UPDATE:ANSWER"], [PREVIEW_V2_FINAL_SEATS.writer]),
+    ...charged(["PATH_OUTCOME:CHECKER", "POST_COMPOSE_R9:EVALUATOR", "STORY:CHECKER", "PATH_REWRITE:CHECKER", "ANSWER_UPDATE:ANSWER_CHECK"],
+      [PREVIEW_V2_FINAL_SEATS.checker])
+  ];
+  const planRow = (id: "FREE" | "PLUS") => BILLING_PLANS_DEPLOYMENT_REGISTER_ROW.value.plans.find((plan) => plan.plan_id === id)!;
+  const MONTH = { free: planRow("FREE").monthly_credit_micros, plus: planRow("PLUS").monthly_credit_micros };
+  const DAY = MONTH.plus * planRow("PLUS").day_bp! / 10_000;
+  const windowsOf = (plan: "free" | "plus"): readonly PersonWindow[] => plan === "free" ? [{ ...FREE_MONTH, limitMicros: MONTH.free }]
+    : [{ ...PAID_DAY, limitMicros: DAY }, { ...FREE_MONTH, limitMicros: MONTH.plus }];
+  const policy = withEndGamePolicy(POLICY_ON);
+
+  type Asked = Readonly<{ plan: "free" | "plus"; depth: number; paths: number; dig?: true }>;
+  /** The amount Start holds for the ask, and the high share the room read shows before it, in tenths of a percent of the day (Free: the month). */
+  async function startOf(asked: Asked): Promise<Readonly<{ held: number; shown: number }>> {
+    const held: number[] = [];
+    const version = expectedRoomEstimatorOf({ shapePolicy: policy, enginePolicy: engineVersionPolicyStartValues(),
+      previewConfig: { free_model_ids: PANEL, premium_model_ids: PANEL } as unknown as PreviewProviderTestConfig,
+      estimator: new RecentChargesExpectedEstimator({ samples: { readExpectedRunSamples: async () => new Map() },
+        calls: { readCallCharges: async () => CHARGES }, maximumMicros: 50_000_000 }) });
+    const room = roomWith({ windows: windowsOf(asked.plan), held, expected: version });
+    const settingsClass: RunSettingsClass = { planTier: asked.plan === "free" ? "free" : "premium", compositionBudgetTier: "low", makerCount: PANEL.length,
+      depth: asked.depth, shape: { ...SHAPE, plan: asked.plan, paths: asked.paths } };
+    const parent = { parent_run_id: DIG_PARENT, mode: "quick", places: [] };
+    const ask: RoomQuestion = { access: ACCESS, settingsClass, expected: asked.dig === true
+      ? expectedChoicesOfAsk({}, { depth_params: { depth: asked.depth }, parent } as never, asked.plan, { shape: { paths: asked.paths, pathsSource: "DIG_PICKS" } }, true, 1, true)
+      : expectedChoicesOfAsk({}, { depth_params: { depth: asked.depth } }, asked.plan, { shape: { paths: asked.paths, pathsSource: "MENU", result: true } }, false) };
+    await room.decide(ask, async (decided: RoomDecisionContext) => {
+      await room.openStart(decided.tx, { runId: "11111111-1111-4111-8111-111111111139", access: ACCESS, heldMicros: decided.estimateMicros, now: decided.now });
+    });
+    const read = await room.readRoom({ access: ACCESS, settingsClass, ...(asked.dig === true
+      ? { dig: { parentRunId: DIG_PARENT, mode: "quick" as const, picks: asked.paths, level: 1, paths: { maxPaths: asked.paths, web: null }, rootResult: true as const } }
+      : { start: { maxPaths: asked.paths, web: null, result: true as const } }) });
+    const share = (read.startTypicalShare ?? read.digTypicalShare)!;
+    return { held: held[0]!, shown: share.dayHighPermille ?? share.monthHighPermille };
+  }
+
+  it.each([
+    ["Free, 3 paths", { plan: "free", depth: 1, paths: 3 }, 177_243, 3, [537, 546]],
+    ["paid, depth 1, 3 paths", { plan: "plus", depth: 1, paths: 3 }, 274_318, 3, [378, 382]],
+    ["paid, depth 1, 5 paths", { plan: "plus", depth: 1, paths: 5 }, 433_964, 5, [598, 605]],
+    ["paid, depth 1, 7 paths", { plan: "plus", depth: 1, paths: 7 }, 593_609, 7, [818, 827]],
+    ["paid, depth 2, 3 paths", { plan: "plus", depth: 2, paths: 3 }, 449_386, 3, [619, 623]],
+    ["paid, depth 2, 5 paths", { plan: "plus", depth: 2, paths: 5 }, 725_744, 5, [1_000, 1_000]],
+    ["paid, depth 2, 7 paths", { plan: "plus", depth: 2, paths: 7 }, 1_002_101, 7, [1_000, 1_000]],
+    ["a Free dig of 2 paths", { plan: "free", depth: 1, paths: 2, dig: true }, 124_799, 1, [378, 381]],
+    ["a paid dig of 2 paths", { plan: "plus", depth: 1, paths: 2, dig: true }, 185_679, 1, [256, 257]]
+  ] as const)("%s", async (_name, asked, stageOne, sendBacks, [before, after]) => {
+    const { held, shown } = await startOf(asked);
+    expect(held).toBe(stageOne + sendBacks * SEND_BACK);
+    expect([sharePermille(stageOne, asked.plan === "free" ? MONTH.free : DAY), shown]).toEqual([before, after]);
   });
 });

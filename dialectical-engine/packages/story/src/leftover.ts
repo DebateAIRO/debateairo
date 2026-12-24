@@ -5,15 +5,17 @@ import {
   ANTHROPIC_TOKEN_COUNT, buildFramedRepairPrompt, rememberingAcceptedReply, schemaFailureLocator, type FramedMaterialField, type ModelReplyFacts,
   type PromptContract, type PromptPacket, type ProviderCallRequest, type RejectedProviderContent, type SentPacketCount
 } from "@debateai/providers";
-import { framedWith, orNull, readReply, type EndGameCall } from "./end-game.js";
+import type { EndGameCall } from "./end-game.js";
+import { framedWith, orNull, readReply } from "./end-game-reply.js";
 import { STRICT_FORM_LINE } from "./investigation-report.js";
 import { storyFailureCause } from "./loop.js";
 import type { StoryRoleMaker } from "./writer.js";
 
 /**
  * ONE THING THE DEBATE LEFT OPEN IS ARGUED (design 2026-12-22, part 5), just before the answer is written: one AI says what the answer should
- * do about it, then an AI of another company answers, whatever the first one said ("nothing needs to change" is a proposal too). Which points
- * are argued, by which AIs and what the notebook says of them afterwards is the caller's.
+ * do about it, then another AI answers (of another company; in a debate on one company's AIs, another of its models), whatever the first one
+ * said ("nothing needs to change" is a proposal too). Which points are argued, by which AIs and what the notebook says of them afterwards is
+ * the caller's.
  */
 
 /** The two calls' names; the leftover's number, from 1, follows. The dispatcher reads neither as a point's exchange: nothing here grades. */

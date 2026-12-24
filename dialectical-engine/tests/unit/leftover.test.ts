@@ -172,6 +172,18 @@ describe("a reply that may not be taken is asked again", () => {
     await argue({ REPLY: [{ ...REPLY, why: "Aluatul nu se ridică bine dacă punem prea mult unt, pentru că devine greu." }, REPLY] });
     expect(reasonAt(1)).toBe(CONTENT_FOLLOW_UP_SENTENCES.TEXT_NOT_IN_QUESTION_LANGUAGE);
   });
+
+  it("a question about an earlier report may be answered about it; the question is the box named `question`, so under another name that is lost", async () => {
+    const about = "Is the earlier report on butter in panettone right?";
+    const says = { ATTACK: [{ ...ATTACK, why: "The earlier report says 200 g." }, ATTACK], REPLY: [{ ...REPLY, why: "The earlier report is wrong." }, REPLY] };
+    const under = async (name: string) => {
+      await argue(says, { material: [field(name, about), ...MATERIAL.slice(1)] });
+      return asked.map(({ packets }) => packets.length);
+    };
+    expect(await under("question")).toEqual([1, 1]);
+    expect(await under("question_line")).toEqual([2, 2]);
+    expect([reasonAt(0), reasonAt(1)]).toEqual(Array.from({ length: 2 }, () => CONTENT_FOLLOW_UP_SENTENCES.TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE));
+  });
 });
 
 describe("a leftover that was not argued", () => {
