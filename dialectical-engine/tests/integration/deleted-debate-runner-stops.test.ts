@@ -67,9 +67,13 @@ describe("a debate deleted under the runner", () => {
     expect([seen.length, asked, code]).toEqual([1, ["PROBE"], "PRIVATE_CONTENT_ERASED"]);
   }, 900_000);
 
-  /** Asks whether the debate is still there through `stays`, and deletes it at the third question; the gates' reads are counted from then on. */
+  /**
+   * Asks whether the debate is still there through `stays`, and deletes it at the third question. Each question is asked right before one look at
+   * a gate, and the looks at one gate take turns: one that was allowed may come a moment after the Delete, so all looks are counted, and there
+   * are never more than questions answered with yes.
+   */
   function deletedAtTheThirdQuestion() {
-    const seen = { questions: 0, deleted: false, readsAfter: 0 };
+    const seen = { questions: 0, deleted: false, reads: 0 };
     return { seen, ask: async (runId: string, stays: () => Promise<boolean>): Promise<boolean> => {
       seen.questions += 1;
       if (seen.questions === 3) {
@@ -78,7 +82,7 @@ describe("a debate deleted under the runner", () => {
       }
       return seen.questions < 3 || stays();
     }, readGate: async (gate: string) => {
-      if (seen.deleted) seen.readsAfter += 1;
+      seen.reads += 1;
       return gateStateFor(gate);
     } };
   }
@@ -88,7 +92,7 @@ describe("a debate deleted under the runner", () => {
     const { seen, ask, readGate } = deletedAtTheThirdQuestion();
     const { code, asked } = await pickedUp("ordinary", { makers: 3, panelRefs: [DEEPSEEK_REF, MIMO_REF, HAIKU_REF] }, () => ({
       checksSpareGates: checksSpareGatesOf(readGate, Date.now, (runId) => ask(runId, () => mayStillBeAsked(database.pool, runId))) }));
-    expect([seen.deleted, seen.readsAfter, checksOf(asked) <= 2, code]).toEqual([true, 0, true, "PRIVATE_CONTENT_ERASED"]);
+    expect([seen.deleted, seen.reads <= 2, checksOf(asked) <= 2, code]).toEqual([true, true, true, "PRIVATE_CONTENT_ERASED"]);
   }, 900_000);
 
   it("while a one-company debate's checks leave: the same", async () => {
@@ -97,6 +101,6 @@ describe("a debate deleted under the runner", () => {
       const checks = ownCompanyChecksOf(readGate);
       return { ownChecks: { ...checks, ofDebate: (checkOf, stays) => checks.ofDebate(checkOf, () => ask(runId, stays!)) } satisfies OwnCompanyChecks };
     });
-    expect([seen.deleted, seen.readsAfter, checksOf(asked) <= 2, code]).toEqual([true, 0, true, "PRIVATE_CONTENT_ERASED"]);
+    expect([seen.deleted, seen.reads <= 2, checksOf(asked) <= 2, code]).toEqual([true, true, true, "PRIVATE_CONTENT_ERASED"]);
   }, 900_000);
 });
