@@ -15,6 +15,7 @@ import { shortEmail } from "@/lib/emailShape";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { endLateSignIn, hearSignIns, keepLateSignIn, type LateSignIn } from "@/lib/lateSignIn";
+import { sessionNamed } from "@/lib/pageAccount";
 import { dialogOfNow, leaveToSignIn, lookWhoIsSignedIn, sayStillSignedIn, signInMadeHere, type SignInAgainView } from "@/lib/signInAgain";
 import { signInHrefHere } from "@/lib/signInWayBack";
 import { documentNonce } from "@/lib/turnstile";
@@ -65,12 +66,15 @@ function told<Input extends unknown[], Answer extends object>(ask: (...input: In
         throw failure;
       });
       if (!("status" in answer) || answer.status !== "authenticated") return answer;
+      const { csrf_token: code, session } = answer as unknown as AuthenticationResponse;
       if (!dialog.closed()) {
+        // It names the account, so nobody can close the dialog over a page that is not theirs before the server is asked. Only while the browser
+        // still holds this very sign-in: somebody may have signed in in another tab since.
+        if (heldSessionCookie() === code) sessionNamed(code, session.asker_id);
         signInMadeHere();
         tellItStays();
         return answer;
       }
-      const { csrf_token: code, session } = answer as unknown as AuthenticationResponse;
       const late: LateSignIn = { code, session, remembered: ticked(input) };
       // Somebody heard while the browser held this very sign-in is this one, not a sign-in the person made elsewhere.
       if (heldSessionCookie() === code && !others.heard(code) && await others.account() === session.asker_id) {

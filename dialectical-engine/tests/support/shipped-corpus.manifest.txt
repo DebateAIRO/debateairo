@@ -911,6 +911,7 @@ apps/ui/components/v4/V4AnswerCard.tsx
 apps/ui/components/v4/V4AnswerTeasers.tsx
 apps/ui/components/v4/V4AskClient.tsx
 apps/ui/components/v4/V4AskGate.tsx
+apps/ui/components/v4/V4AskPlace.tsx
 apps/ui/components/v4/V4AskQuestions.tsx
 apps/ui/components/v4/V4BottomStack.tsx
 apps/ui/components/v4/V4Calls.tsx
@@ -1306,6 +1307,7 @@ apps/ui/lib/v4/allMaps.ts
 apps/ui/lib/v4/answerTeasers.ts
 apps/ui/lib/v4/askConfig.ts
 apps/ui/lib/v4/askHistory.ts
+apps/ui/lib/v4/askPlace.ts
 apps/ui/lib/v4/askText.ts
 apps/ui/lib/v4/callCounts.ts
 apps/ui/lib/v4/carryOn.ts

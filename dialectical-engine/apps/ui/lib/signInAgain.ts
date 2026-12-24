@@ -1,7 +1,7 @@
 import type { AuthMethodsResponse, ContractClient, Session } from "@debateai/contract";
 import { holdCodesCard, oweCodesCard } from "./codesCardLater.js";
 import { contractClient, heldSessionCookie, holdsNoSession } from "./contractClient.js";
-import { accountOfPage, pageIsForSigningIn, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
+import { accountOfPage, pageIsAnothers, pageIsForSigningIn, pageIsInDoubt, pageMustLoadAnew, pageOwnerIsOpen, pageTakenOver, sessionNamed } from "./pageAccount.js";
 import { signInHasEnded } from "./signInEnded.js";
 import { signInDialogIsOver, signInDialogOpens } from "./signInMoment.js";
 import { goesByItself, leaveOnSignInTrip, signInTripBack, signInTripFor, signInTripIsOff, type SignInTripAsk, type SignInTripRequest } from "./signInTrip.js";
@@ -94,6 +94,7 @@ let endedAtMs = Number.NEGATIVE_INFINITY;
 let signedInHere = false;
 let stopReading: () => void = () => undefined;
 let stopLooking: (() => void) | null = null;
+let stopAsking: () => void = () => undefined;
 let lookNow: () => void = () => undefined;
 const listeners = new Set<() => void>();
 /** The askings the person closed, or left with the page. */
@@ -157,13 +158,18 @@ export function signInAgainPageOpened(path: string): void {
   finish("CLOSED");
   opened += 1;
   stopReading();
+  stopAsking();
   const here = opened;
   const at = hosting;
   if (at === null) return;
   void pageMustLoadAnew(path, async () => (await at.client.readSession()).asker_id).then((must) => {
     if (opened !== here || hosting !== at) return;
-    if (must) at.loadAnew();
-    else if (accountOfPage() === null || ways?.account !== accountOfPage()) readPage();
+    if (must) {
+      at.loadAnew();
+      return;
+    }
+    askWhoseSignIn();
+    if (accountOfPage() === null || ways?.account !== accountOfPage()) readPage();
   });
 }
 
@@ -178,14 +184,24 @@ export function hostSignInAgain(using: SignInAgainHosting): () => void {
     finish("CLOSED");
     opened += 1;
     stopReading();
+    stopAsking();
     hosting = null;
     ways = null;
     endedAtMs = Number.NEGATIVE_INFINITY;
   };
 }
 
-/** The dialog could not be fetched: whoever asked says the refusal as it would have without it. */
+/**
+ * The dialog could not be fetched: whoever asked says the refusal as it would have without it. With another account signed in nothing can ask
+ * whose the page is, and it must not stay on their screen: it is left to them, loaded anew, as "Close" would.
+ */
 export function signInAgainCannotShow(): void {
+  if (view?.step === "OTHER_ACCOUNT" && hosting !== null) {
+    const { loadAnew } = hosting;
+    leaveToOtherAccount();
+    loadAnew();
+    return;
+  }
   finish("CANNOT_ASK");
 }
 
@@ -203,6 +219,7 @@ function finish(how: SignInAnswer): void {
   signedInHere = false;
   waiting.answer(how);
   signInDialogIsOver();
+  askWhoseSignIn();
 }
 
 function showStep(step: SignInAgainStep): void {
@@ -229,10 +246,12 @@ function decide(who: WhoIsSignedIn): boolean {
   return true;
 }
 
-const who = (): Promise<WhoIsSignedIn> => {
+const who = async (): Promise<WhoIsSignedIn> => {
+  // The server has said it of this very session, so there is nothing to wait for.
+  if (asked !== null && asked.account !== null && pageIsAnothers()) return "OTHER";
   const from = hosting?.client ?? contractClient;
   const held = heldSessionCookie();
-  return whoIsSignedIn(async () => {
+  const now = await whoIsSignedIn(async () => {
     const session = await from.readSession();
     if (heldSessionCookie() === held) {
       sessionNamed(held, session.asker_id);
@@ -240,7 +259,29 @@ const who = (): Promise<WhoIsSignedIn> => {
     }
     return session;
   }, asked?.account ?? null);
+  return now === "UNKNOWN" && pageIsAnothers() ? "OTHER" : now;
 };
+
+/**
+ * No dialog has the page, and the browser holds a sign-in the server has not named (its answer was lost, or the server was gone): it is asked
+ * again by itself for as long as that is so, and a page of another account's than the one signed in is left to them, loaded anew.
+ */
+function askWhoseSignIn(tries = 0): void {
+  stopAsking();
+  const here = opened;
+  const at = hosting;
+  if (at === null || asked !== null || !pageIsInDoubt()) return;
+  stopAsking = at.later(() => {
+    const held = heldSessionCookie();
+    void Promise.resolve().then(() => at.client.readSession()).then((session) => {
+      if (heldSessionCookie() === held) sessionNamed(held, session.asker_id);
+    }).catch(() => undefined).then(() => {
+      if (opened !== here || hosting !== at || asked !== null) return;
+      if (pageIsAnothers()) at.loadAnew();
+      else askWhoseSignIn(tries + 1);
+    });
+  }, tries);
+}
 
 /**
  * While the dialog asks: who is signed in is read again when a sign-in or sign-out is announced (this tab or another) and when the person
@@ -290,6 +331,7 @@ export function askSignInAgain({ pressedAtMs, purpose = "REQUEST", returnFocus, 
   if (signInWasDeclinedSince(pressedAtMs)) return Promise.resolve("CLOSED");
   let answer: (how: SignInAnswer) => void = () => undefined;
   const promise = new Promise<SignInAnswer>((resolve) => { answer = resolve; });
+  stopAsking();
   asked = { account: accountOfPage(), promise, pressedAtMs, purpose, returnFocus, request: again ?? null, answer };
   const mine = asked;
   signInDialogOpens();
@@ -327,6 +369,11 @@ export async function throughSignIn<T>(request: () => Promise<T>, ask: Omit<Sign
 
 /** Cancel, Escape, or "Close" once the person has to press again. With another account signed in the page is not this one's: see the dialog. */
 export function closeSignInAgain(): void {
+  // The page heard meanwhile that another account is signed in: it says so in place of closing over a page that is not theirs.
+  if (asked !== null && asked.account !== null && pageIsAnothers()) {
+    decide("OTHER");
+    return;
+  }
   // They read that somebody is signed in and that nothing was sent, on a page that cannot tell whose it is: what they press now is theirs.
   if (view?.step === "PRESS_AGAIN" && asked?.account === null && somebody !== null) pageTakenOver(somebody.cookie, somebody.account);
   finish(view?.step === "PRESS_AGAIN" ? "PRESS_AGAIN" : "CLOSED");

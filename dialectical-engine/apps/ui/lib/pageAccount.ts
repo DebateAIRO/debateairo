@@ -46,6 +46,17 @@ export function accountOfPage(): string | null {
   return page.account;
 }
 
+/** Whether the server said that the session held now is another account's than the page's. */
+export function pageIsAnothers(): boolean {
+  return others !== null && others === heldNow();
+}
+
+/** Whether the browser holds a session the server has not named since, on a page whose own account is known. */
+export function pageIsInDoubt(): boolean {
+  const cookie = heldNow();
+  return !anyones && page.account !== null && cookie !== null && cookie !== page.cookie && cookie !== others;
+}
+
 /** Whether this is a page where one signs in: it has the sign-in form itself. */
 export function pageIsForSigningIn(): boolean {
   return anyones;

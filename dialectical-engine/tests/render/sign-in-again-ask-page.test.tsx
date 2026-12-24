@@ -72,6 +72,7 @@ vi.mock("@/lib/api", async (original) => {
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { SignInAgainDialog } from "../../apps/ui/components/SignInAgainDialog.js";
 import { heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
+import { loadMovedPageAnew, loadPageForAnotherPerson } from "../../apps/ui/lib/loadPageAnew.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { closeSignInAgain, hostSignInAgain, readSignInAgain, signInAgainPageOpened } from "../../apps/ui/lib/signInAgain.js";
 import { ASK_CLARIFY_PAGE_WAIT_MS } from "../../apps/ui/lib/v4/clarifyWait.js";
@@ -79,7 +80,6 @@ import { pathPlanFromPicks } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf } from "../../apps/ui/lib/v4/questionBox.js";
 import { useAskClarify } from "../../apps/ui/lib/v4/useAskClarify.js";
 import { START_PAGE_WAITS, useStartPaths } from "../../apps/ui/lib/v4/useStartPaths.js";
-import { loadPageForAnotherPerson } from "../../apps/ui/lib/loadPageAnew.js";
 import { resetSignInTrip } from "../../apps/ui/lib/signInTrip.js";
 import { resetTabKept, tabIsOf } from "../../apps/ui/lib/v4/tabKept.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -243,8 +243,11 @@ async function sentOnce(...routes: Route[]): Promise<void> {
 /** The person closes the dialog and then signs in all the same: nothing that was pressed before goes. */
 async function cancels(): Promise<void> {
   await act(async () => { closeSignInAgain(); });
+  const at = Date.now();
   await settle();
   expect(readSignInAgain()).toBeNull();
+  // The next press is a later one: nobody presses twice in the same millisecond.
+  await vi.waitFor(() => { expect(Date.now()).toBeGreaterThan(at); }, { interval: 1 });
 }
 
 /** The real page's load ends all the page before it did to the browser's history: its functions, and what it no longer lets anyone hear. */
@@ -737,6 +740,28 @@ describe("another account signs in while the dialog asks", () => {
     window.history.replaceState(null, "", "/confirm-age?next=%2Fsettings");
     await loadPageForAnotherPerson(vi.fn());
     expect(new URLSearchParams(window.location.search).get("next")).toBe("/settings");
+  });
+
+  it.each(["/", "/login"])("the places gone through look like moves of the person (over %s): the tab is emptied and loaded once all the same", async (path) => {
+    window.history.replaceState({ v4ask: { step: "ask", words: Q } }, "", "/debates");
+    window.history.pushState({ v4ask: { step: "read", words: Q } }, "", "/debates?step=2");
+    lists([true]);
+    const go = vi.spyOn(window.history, "go");
+    const [load, again] = [vi.fn(), vi.fn()];
+    const over = loadPageForAnotherPerson(load);
+    const leaves = vi.spyOn(window, "addEventListener");
+    leaves.mockClear();
+    pageLoaded(heldSessionCookie, path);
+    loadMovedPageAnew();
+    await loadPageForAnotherPerson(again);
+    await over;
+    loadMovedPageAnew();
+    expect(go.mock.calls.map(([by]) => by)).toEqual([-1, 1]);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(again).not.toHaveBeenCalled();
+    expect(leaves.mock.calls.filter(([name]) => name === "beforeunload")).toEqual([]);
+    expect(window.location.search).toBe("");
+    go.mockRestore();
   });
 
   it("a browser that does not list the places, or does not move: this one is emptied, and the page is loaded all the same", async () => {

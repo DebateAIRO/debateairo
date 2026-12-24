@@ -980,6 +980,34 @@ describe("the dialog", () => {
     expect(document.body.innerHTML).not.toContain("Are buses emptier");
   });
 
+  it.each([["before the press", "OTHER"], ["while the dialog is fetched", null]] as const)(
+    "another account, signed in %s, and the dialog's script cannot be fetched: the page does not stay for them, it loads anew, once", async (_name, before) => {
+      const loadAnew = vi.fn();
+      let fail: () => void = () => undefined;
+      const { sends, answers } = await showPage({ loadAnew, load: () => new Promise((_done, no) => { fail = () => { no(new TypeError("Failed to fetch")); }; }) },
+        // The page's door refuses for any other account as well (lib/pageAccount.ts).
+        vi.fn(async () => { if (who !== "OWNER") throw http(401, "SESSION_REQUIRED"); return "done"; }));
+      signedIn(before);
+      await press("[data-go]");
+      if (before === null) await signsIn("OTHER");
+      expect(loadAnew).not.toHaveBeenCalled();
+      await act(async () => { fail(); });
+      await settle();
+      expect(loadAnew).toHaveBeenCalledTimes(1);
+      expect(document.body.innerHTML).not.toMatch(/Are buses emptier|typed words/u);
+      expect(answers).toEqual(["refused"]);
+      expect(sends).toHaveBeenCalledTimes(1);
+    });
+
+  it("nobody signed in, and the dialog's script cannot be fetched: the page stays with its words, and says the refusal itself", async () => {
+    const loadAnew = vi.fn();
+    const { answers } = await showPage({ loadAnew, load: async () => { throw new TypeError("Failed to fetch"); } });
+    await endAndPress();
+    expect(loadAnew).not.toHaveBeenCalled();
+    expect(document.body.innerHTML).toMatch(/Are buses emptier/u);
+    expect(answers).toEqual(["refused"]);
+  });
+
   it("the helper's conversation of whoever was here before is gone once somebody signs in with the dialog", async () => {
     await showPage();
     window.sessionStorage.setItem(SUPPORT_CONVERSATION_STORAGE_KEY, "what was asked before");
@@ -1060,6 +1088,24 @@ describe("the dialog", () => {
     signedIn("OTHER");
     await moves("/debates");
     expect(loadAnew).toHaveBeenCalledTimes(1);
+  });
+
+  it("the person moves while the server cannot say who is signed in: it is asked again by itself, and another account's page is then loaded anew", async () => {
+    for (const [account, times] of [["OWNER", 0], ["OTHER", 1]] as const) {
+      const loadAnew = vi.fn();
+      const { host, root } = await mount(<SignInAgainHost catalog={HOST_WORDS} loadAnew={loadAnew} />);
+      await settle();
+      signedIn(account);
+      net.session = () => new Response(null, { status: 503 });
+      nav.path = `/settings/${account}`;
+      await act(async () => { root.render(<SignInAgainHost catalog={HOST_WORDS} loadAnew={loadAnew} />); });
+      await settle();
+      expect(loadAnew, account).not.toHaveBeenCalled();
+      net.session = sessionAnswer;
+      await act(async () => { await new Promise((done) => setTimeout(done, 1_300)); });
+      expect(loadAnew, account).toHaveBeenCalledTimes(times);
+      await unmount(root, host);
+    }
   });
 
   it("the tab was hidden for an hour: nothing goes by itself, the page says to press again, and that press goes", async () => {

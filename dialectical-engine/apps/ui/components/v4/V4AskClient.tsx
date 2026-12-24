@@ -14,6 +14,7 @@ import { alreadyWaitingShown, RoomNotice } from "@/components/billing/RoomNotice
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { useQuestionRefusal } from "@/components/QuestionRefusal";
 import { V4AskGate, type V4Session } from "@/components/v4/V4AskGate";
+import { V4AskPlaceKept } from "@/components/v4/V4AskPlace";
 import { V4MoneyLines } from "@/components/v4/V4MoneyLines";
 import { V4Header } from "@/components/v4/V4Header";
 import { V4LeaveQuestion } from "@/components/v4/V4LeaveQuestion";
@@ -43,6 +44,7 @@ import { useSignInTrip } from "@/lib/useSignInTrip";
 import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
+import { openOnAskPlace } from "@/lib/v4/askPlace";
 import { askHistoryOf, loadPage, namesAskWords, stepOneAddress, stepTwoAddress, takeQuestionOffAddress, withAskHistory, withoutAskHistory } from "@/lib/v4/askHistory";
 import { onTabForgotten, tabKeptReady } from "@/lib/v4/tabKept";
 import {
@@ -559,7 +561,8 @@ export function V4AskClient({
   }), []);
   // ask-d1 D / ask-f16: the real page from the first frame, signed in or not; the session is learnt beside it (V4AskGate).
   // The accept screen reads newDebate.* keys, as on /new.
-  return (
+  return (<>
+    <V4AskPlaceKept asked={initialQuestion} />
     <V4AskGate catalog={newDebateCatalog} locale={locale}>{(session, sessionRefused) => (
       <V4AskForm
         catalog={catalog}
@@ -576,7 +579,7 @@ export function V4AskClient({
         kept={kept}
       />
     )}</V4AskGate>
-  );
+  </>);
 }
 
 function V4AskForm({
@@ -882,6 +885,7 @@ function V4AskForm({
     }
   };
   useBrowserLayoutEffect(() => {
+    openOnAskPlace();
     const wait = namesAskWords(window.history.state) ? tabKeptReady() : null;
     if (wait === null) reopenEntry.current();
     else void wait.then(() => { if (alive.current) reopenEntry.current(); });
