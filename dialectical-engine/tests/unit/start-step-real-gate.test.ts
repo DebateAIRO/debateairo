@@ -60,7 +60,7 @@ async function stopped(count: number, before: "PLAN" | "LISTS"): Promise<void> {
     const doc = { ...made, reading: { ...made.reading, end: "LEFT_EARLY" } } as SavedQuestionDoc;
     await server.service.create(who, { doc }, gate);
     expect(await server.service.finish(who, binding, { kind: "LISTS", readLine: questionLine, readingLevel: "plain", checkRef: signs.check({ tryRef, questionLine }),
-      lists: [], angles: before === "PLAN" ? [] : ANGLES, failed: [], ended: false, noneReason: null } as SavedQuestionFinished)).toBe("KEPT");
+      askedFor: { line: questionLine, answers: [] }, lists: [], angles: before === "PLAN" ? [] : ANGLES, failed: [], ended: false, noneReason: null } as SavedQuestionFinished)).toBe("KEPT");
   }
 }
 const marks = async (): Promise<number> => (await server.keys.listUnfinished()).length;

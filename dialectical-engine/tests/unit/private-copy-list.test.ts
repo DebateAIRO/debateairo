@@ -13,6 +13,7 @@ import {
 import { mergedPublicDebate, type AddedPageUpdate } from "../../apps/api/src/public-tree.js";
 import { PostgresHeldCopyRepository, type OwnHeldCopy, type OwnHeldCopyList, type OwnHeldCopyListEntry } from "../../packages/db/src/held-copy.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
+import { pageForDigOver } from "../support/page-for-dig.js";
 
 // Sealing and opening under a run's key are stand-ins: what is sealed is kept as it is.
 vi.mock("@debateai/db", async (importOriginal) => {
@@ -104,6 +105,7 @@ function apiOver(setup: Setup = {}) {
     // The page as of the copy's moment with the copy's rows on top, merged as the public read merges them.
     readPublicDebateAsOf: async (ref: string, _asOf: unknown, added: readonly AddedPageUpdate[]) =>
       mergedPublicDebate(pageOf(ref, [publicDig]), { updates: [], reports: [], open: () => null, added }),
+    readPublicPageForDig: pageForDigOver(() => ports),
     isUnderReview: async () => false
   } as unknown as PrivateCopyPorts;
   const application = { submit: async () => { throw new Error("UNUSED"); }, readRunAnswer: async () => null } as unknown as AskApplication;
@@ -256,7 +258,8 @@ describe("a copy whose parent references cannot be read is not served, and no ma
         releaseReservation: async () => { done.push("releaseReservation"); return "RELEASED"; }
       },
       readPublicDebate: async () => { done.push("readPublicDebate"); return pageOf(OPEN_REF); },
-      readPublicDebateAsOf: async () => { done.push("readPublicDebateAsOf"); return pageOf(OPEN_REF); }
+      readPublicDebateAsOf: async () => { done.push("readPublicDebateAsOf"); return pageOf(OPEN_REF); },
+      readPublicPageForDig: async () => { done.push("readPublicPageForDig"); return { debate: pageOf(OPEN_REF), endGameBase: null }; }
     } as unknown as PrivateCopyPorts;
     const logged: string[] = [];
     const joined = await joinPrivateCopyAtStart(ports, { ownerRef: OWNER, childRunId: HELD_RUN, publicationRef: OPEN_REF, reservationId: COPY_ID, picks: [], kept: [],

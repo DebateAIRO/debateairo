@@ -433,7 +433,7 @@ describe("0162 what the AIs finished once the page had gone", () => {
     return { service, keys, ana: await make(), ben: await make() };
   }
   const listsOf = (one: Readonly<{ signs: ReturnType<typeof savedSigner>; tryRef: string; doc: Readonly<{ reading: Readonly<{ read_line: string }> }> }>, tryRef = one.tryRef) => ({
-    kind: "LISTS" as const, readLine: one.doc.reading.read_line, readingLevel: "plain", checkRef: one.signs.check({ tryRef }), lists: [one.signs.late(1), one.signs.late(2)],
+    kind: "LISTS" as const, readLine: one.doc.reading.read_line, readingLevel: "plain", checkRef: one.signs.check({ tryRef }), askedFor: { line: one.doc.reading.read_line, answers: [] }, lists: [one.signs.late(1), one.signs.late(2)],
     angles: [], failed: [], ended: true, noneReason: null });
 
   it("D14 the lists land in the copy of that person and that try only: no other person's, no other reading's, and none is made for a question not kept", async () => {

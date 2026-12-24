@@ -32,7 +32,7 @@ const WAY_OUT = {
   strays: [{ run_id: "stray-1", publication_ref: "pub-ref-9", reason: "COPY_GONE", recorded_at: "2026-12-10T08:00:00.000Z" }]
 };
 
-function harness(held: unknown = HELD, wayOut: unknown = { ends: [], reopens: [], strays: [] }) {
+function harness(held: unknown = HELD, wayOut: unknown = { ends: [], reopens: [], strays: [] }, asked: string[] = []) {
   const raw = structuredClone(rawA) as Record<string, any>;
   raw.runs = [...raw.runs, run("held-1"), run("held-2"), run("stray-1")];
   // held-2 was dug from held-1 on the copy: its pick set names it.
@@ -51,7 +51,10 @@ function harness(held: unknown = HELD, wayOut: unknown = { ends: [], reopens: []
     openPublicFlag: vi.fn(async () => { throw new Error("none"); }), openUserField: vi.fn(async (_user: string, field: string) => `PLAIN:${field}`),
     openRecord: vi.fn(() => "PLAIN:record"), openSupport: vi.fn(async () => "PLAIN:support"), openRunContent: vi.fn(async (): Promise<readonly unknown[] | null> => []),
     openRunRecords: vi.fn(async (_run: string, items: readonly RunContentItem[]): Promise<readonly RunRecordOpened[] | null> =>
-      items.map((item) => ({ opened: true as const, value: { opened: `${item.carrier}|${item.primaryKey}` } }))),
+      items.map((item) => {
+        asked.push(`${item.carrier}|${item.primaryKey}`);
+        return { opened: true as const, value: { opened: `${item.carrier}|${item.primaryKey}` } };
+      })),
   };
   return collectSnapshot({ claim, workerId: "worker-1", source: { readRaw: async () => raw as unknown as RawExportRows }, ownerView: ownerView as never,
     decrypt, now: () => new Date("2026-12-12T01:00:00.000Z") });
@@ -75,6 +78,14 @@ describe("data export: a person's private copies of public debates", () => {
       rows: [], main_answer_versions: [], material_given: [] } });
     // Nothing of the copy names an internal id, and nothing of the page's own text it read is there.
     expect(JSON.stringify(group)).not.toMatch(/copy-1|"update_id"|"copy_id"|held_copy\.material/u);
+  });
+
+  it("a version of the copy's answer is exported as its texts: its structure and its notebook are sealed parts no export reads, and nothing says they are there", async () => {
+    const asked: string[] = [];
+    const { debates } = await harness(HELD, undefined, asked);
+    expect(asked).toContain("held_copy.answer|ha-1");
+    expect(asked.filter((item) => /path_result_part|endgame:|notebook:/u.test(item))).toEqual([]);
+    expect(JSON.stringify(debates)).not.toMatch(/endgame:|notebook:|path_result_part|end_game/u);
   });
 
   it("an export from before the reader existed (an empty section) lists no copy, and every other debate as before", async () => {

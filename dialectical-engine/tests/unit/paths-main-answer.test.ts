@@ -10,6 +10,7 @@
 // answer), the writer and the checker are the next versions (sealed 17 Nov, the owner's "Approve both"); otherwise v4 and v3, as before.
 // Task 50c (the same answer, "Always say it"): the main answer's later versions (the update after a dig) and the person's report say it
 // too: report.answer.later.v5 for a later version, checked by report.answer-check.v4; the seven-path byte line holds for both.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -560,7 +561,7 @@ function updateTreeOf(gateway: ProviderGateway, input: DossierInput, goalStated:
     sealMainAnswer: async (_rootRunId: string, updateId: string) => Object.freeze({ envelope: { sealed: updateId } as never, attestation: Buffer.from("made-up") }),
     openMainAnswer: async () => [CJK.repeat(3000), CJK.repeat(3000)],
     answerInputOf: async (_rootRunId, earlier) => Object.freeze({ input: { ...input, earlier }, free: false, questionLine: input.question.line,
-      ...(goalStated ? { goalStated: true } : {}) }),
+      endGame: null, ...(goalStated ? { goalStated: true } : {}) }),
     payerOf: async () => null, answerSpentMicros: async () => 0,
     addedPathOf: async (runId: string) => (runId === MORE_DIG ? Object.freeze({ rootRunId: RUN, positionRef: "more-kp07", free: false }) : null)
   };
@@ -963,6 +964,35 @@ describe("a path run's main answer whose writer gives no draft", () => {
       expect(asked).toEqual([HAIKU.providerRef]);
       expect(written.outcome.outcome).toBe("FAILED");
     }
+  });
+});
+
+/* ----------------------------------------------------------------- intent first, part 3a, Task 5: the result */
+
+/** A framed packet with its random fence and canary named in their place: the bytes the AI reads, as one hash. */
+function packetHash(packet: PromptPacket): string {
+  const frame = frameOf(packet);
+  const text = JSON.stringify(packet.messages).split(frame.fence).join("<FENCE>").split(frame.canary).join("<CANARY>");
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+describe("Task 5: no result, today's packets (decision 9, Review Focus 2)", () => {
+  // Captured on f153ba54f, before Task 5 changed anything: the writer's and the check's packets of a paid answer in two rounds
+  // (a first check that objects), and of Free's one round.
+  const TODAY_PAID = ["825c2586e6171319ad7745a42e35351d5f960b5f81ec49cff56abad54d5e10c0",
+    "b8d43faaed68714d2eae366b3b2115ecb4f5c2612acb91a4f7fbb5bc04656d18", "ba42894bf8728141c874888a5f067d8b8d4f1ac329b214de113fb87e27d281de",
+    "b8d43faaed68714d2eae366b3b2115ecb4f5c2612acb91a4f7fbb5bc04656d18"];
+  const TODAY_FREE = ["475514c139b46e27529887c356f9433daa2c53a83494dc4ee42fc5b68585532d",
+    "b8d43faaed68714d2eae366b3b2115ecb4f5c2612acb91a4f7fbb5bc04656d18"];
+
+  it("a debate with no result sends the writer's and the check's packets byte for byte as before", async () => {
+    let checked = 0;
+    const paid = team(undefined, () => { checked += 1; return checked === 1 ? OBJECTION : SATISFIED; });
+    await runPathsMainAnswer(inputOf({ gateway: paid.gateway }));
+    expect(paid.requests.map((request) => packetHash(request.packet))).toEqual(TODAY_PAID);
+    const free = team();
+    await runPathsMainAnswer(inputOf({ gateway: free.gateway, free: true, answerWords: 200 }));
+    expect(free.requests.map((request) => packetHash(request.packet))).toEqual(TODAY_FREE);
   });
 });
 

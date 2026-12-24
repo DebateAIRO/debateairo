@@ -9,17 +9,23 @@
 //  3. the companies still away when Continue is pressed: it stops again, still continuable, and the next Continue finishes it;
 //  4. a debate paused at the month wall and continued, and one without paths: the same stop, and Continue finishes it;
 //  5. the companies back by the automatic retry: it finishes by itself, nobody pressing anything;
-//  6. a long outage: two Continues that meet it use up the person's Continues, and nothing is asked or charged by any of them.
-// Integration suites are skipped by the CI gate: run this file by hand, alone. Every question and figure is made up.
+//  6. a long outage: two Continues that meet it use up the person's Continues, and nothing is asked or charged by any of them;
+//  7. a debate that asked for a thing, stopped while that thing was being checked: Continue finishes the thing itself, from the writing
+//     already paid, never an ordinary answer in its place;
+//  8. such a debate stopped that way until the person's last Continue: the stops counted as its tries, so when that thing cannot be written
+//     then, its first try, the debate ends with an ordinary answer.
+// CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every question and figure is made up.
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WORK_ITEM_RETRY, WorkItemRepository } from "@debateai/battery";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import {
   PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository,
   PostgresPathResultsRepository, PostgresStartPathsStore, createPool, migrate, type Pool, type StoredStartPathSet
 } from "@debateai/db";
+import type { PurposeLines } from "@debateai/contract";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
+import { ServeRepository } from "@debateai/serve";
 import { continuePausedRun } from "../../apps/api/src/month-pause.js";
 import { createRunInFlight } from "../../apps/runner/src/run-in-flight.js";
 import { admittedPathsRun, composedPathsRunner, runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
@@ -237,6 +243,73 @@ describe("a debate stopped because one company was left: Continue finishes it on
     await harness.completedRun(uninterrupted.composed, control, uninterrupted.gates);
     const [served] = await rows("SELECT terminal FROM serve.answer WHERE run_id=$1", control.runId);
     await finishedKeepingWork(debate, opts, null, served!.terminal as string);
+  }, 900_000);
+
+  it("a debate that asked for a thing, stopped while its answer was being checked: Continue finishes that answer, its writing never bought again", async () => {
+    const purposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A plan I can follow",
+      result: true, brief: "A one-page plan for the winter ferry, with steps and dates." }] }) as PurposeLines;
+    const opts: PathsDebateOptions = { label: "continue-end-game", owner: owner!, question: "preview-continue-end-game", money: hostedMoney(),
+      endGameAttackers: 2, purposeLines };
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    await stoppedWithOneLeft(debate, opts, "END_GAME_CHECK", ONLY_DEEPSEEK);
+    // The one company left wrote, checked and attacked nothing, and no answer of any kind stands in the thing's place.
+    const store = new PostgresPathResultsRepository(database.pool);
+    expect(await store.readEndGame(debate.runId, "first")).toBeNull();
+    expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
+    let asked: string[] = [];
+    await finishedKeepingWork(debate, opts, 3, "SERVED", async () => {
+      const { gates, composed } = await composedPathsRunner(harness, debate, opts);
+      const { kind } = await harness.completedRun(composed, debate, gates);
+      asked = gates.requests.map((request) => String(request.kind));
+      return kind;
+    });
+    // The writing and its first check were answered before the stop and are replayed; the companies disputed points the
+    // stand-in's answer does not say are open, which code finds, so it is repaired and checked once more. No ordinary main answer is asked for.
+    expect(asked.filter((kind) => /^(?:END_GAME_|REPORT_ANSWER)/u.test(kind)).sort()).toEqual(["END_GAME_ATTACK", "END_GAME_ATTACK", "END_GAME_CHECK", "END_GAME_REPAIR"]);
+    expect(await store.readEndGame(debate.runId, "first")).not.toBeNull();
+  }, 900_000);
+
+  it("a debate that asked for a thing, stopped with one company left until the last Continue: the stops were its tries, so a thing nobody can write then ends in the ordinary answer", async () => {
+    const purposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A plan I can follow",
+      result: true, brief: "A one-page plan for the winter ferry, with steps and dates." }] }) as PurposeLines;
+    const opts: PathsDebateOptions = { label: "last-try-ordinary", owner: owner!, question: "preview-last-try-ordinary", money: hostedMoney(),
+      endGameAttackers: 2, purposeLines };
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    // Stopped before any answer was written: the copy, its automatic retry, and the first Continue, which still finds one company.
+    await stoppedWithOneLeft(debate, opts, 20, ONLY_DEEPSEEK);
+    expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
+    expect((await dispatchedUntilEnded(world, debate, { ...opts, probeScripts: ONLY_DEEPSEEK })).answers).toEqual([`FAILED ${CODE}`]);
+    expect(await pressedContinue(world, personOf(debate))).toEqual({ kind: "CONTINUING" });
+    expect((await callsOf(debate.runId)).filter((call) => call.site.includes("|COMPOSER:"))).toEqual([]);
+
+    // The last Continue, every company back: the thing is asked for the first time, and the gate refuses that writing alone.
+    const told: Record<string, unknown>[] = [];
+    const warn = console.warn.bind(console);
+    const heard = vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
+      if (typeof args[0] === "string" && args[0].includes('"END_GAME_LAST_TRY"')) told.push(JSON.parse(args[0]) as Record<string, unknown>);
+      else warn(...args);
+    });
+    let asked: string[] = [];
+    let answerId = "";
+    try {
+      await finishedKeepingWork(debate, opts, 3, "SERVED", async () => {
+        const { gates, composed } = await composedPathsRunner(harness, debate, { ...opts,
+          before: (request) => request.kind === "END_GAME_WRITE" ? { gateRefuses: "MODEL_NOT_ALLOWED" } : null });
+        const done = await harness.completedRun(composed, debate, gates);
+        asked = gates.requests.map((request) => String(request.kind));
+        answerId = done.answerId;
+        return done.kind;
+      });
+    } finally { heard.mockRestore(); }
+    expect(told).toEqual([expect.objectContaining({ runId: debate.runId, reason: "LAST_TURN", turn: 3 })]);
+    expect(asked).toContain("END_GAME_WRITE");
+    expect(asked.filter((kind) => kind.startsWith("REPORT_ANSWER")).sort()).toEqual(["REPORT_ANSWER", "REPORT_ANSWER_CHECK"]);
+    // What the person gets: an ordinary answer (no advice line: this question was not marked as able to harm), and nothing that says the
+    // thing they asked for could not be written.
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(debate.runId, "first")).toBeNull();
+    const answer = (await new ServeRepository(database.pool).readAnswerProjection(answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null }))!;
+    expect(answer.composed_text.length).toBeGreaterThan(0);
+    for (const member of ["advice_line", "end_game"]) expect(Object.hasOwn(answer, member), member).toBe(false);
   }, 900_000);
 
   it("a debate paused at the month wall and continued with one company left: the same stop, and Continue finishes it", async () => {

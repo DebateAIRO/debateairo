@@ -144,6 +144,7 @@ import {
   remainingLine
 } from "./practice-samples-log.js";
 import { practiceShapeOverrideFromArgs } from "./practice-shape.js";
+import { PRACTICE_WANTS_THING_SWITCH } from "./practice-end-game.js";
 import { PRACTICE_START_FLAGS, practiceStartStepFromArgs } from "./practice-start-step.js";
 import { practiceLengthOverrideFromArgs } from "./practice-length.js";
 import { PRACTICE_ENGINE_FLAGS, practiceEngineOverrideFromArgs, practiceRegisterHasLengthRow } from "./practice-engine.js";
@@ -211,7 +212,8 @@ const VALUE_FLAGS = new Set(["--settings", "--register-export", "--gate-status-d
   ...REGISTER_NEXT_INPUT_FLAGS]);
 /** `--blind` (report mode with --side-by-side): also write the page with the run labels hidden behind letters, and its key apart. */
 const BLIND_SWITCH = "--blind" as const;
-const SWITCHES = new Set<string>(["--sequential", "--transcript", "--dry", "--register-next", "--story-length", "--control", BLIND_SWITCH]);
+const SWITCHES = new Set<string>(["--sequential", "--transcript", "--dry", "--register-next", "--story-length", "--control", BLIND_SWITCH,
+  PRACTICE_WANTS_THING_SWITCH]);
 
 /** Every gate's status flag: a real run of any mode that reads the settings takes the ones of the gates it uses. */
 const GATE_STATUS_FLAGS: readonly string[] = ["--gate-status-deepinfra", "--gate-status-anthropic", ...PRACTICE_OPTIONAL_GATE_STATUS_FLAGS];
@@ -527,7 +529,7 @@ export async function runPractice(argv: readonly string[], env: Readonly<Record<
     }
     // V4 start step, Task 91b: --start-step and --digs, debate mode only, refused in every other mode before anything is read (a
     // bad value too, naming the flag only), so a mistyped plan or count can never start a paid run.
-    const startStep = practiceStartStepFromArgs(args.mode, args.flags);
+    const startStep = practiceStartStepFromArgs(args.mode, args.flags, args.switches);
     if (startStep?.plan === "free" && PRACTICE_PIN_FLAGS.some((flag) => args.flags.has(flag))) {
       // The pins steer the rotation's counts over the premium roster (practice-pins.ts): they hold only on the premium plan.
       throw new PracticeRefusal("PRACTICE_FLAG_VALUE_INVALID", "--start-step (a free start takes no writer pin: pins hold only on premium)");
