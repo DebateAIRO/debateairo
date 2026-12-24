@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 import type { ExpectedFigure, PersonWindow, RunSettingsClass } from "@debateai/budget";
-import { debateShapePolicyStartValues, engineVersionPolicyStartValues, withEndGamePolicy } from "@debateai/register";
+import { debateShapePolicyStartValues, engineVersionPolicyStartValues, webSitesOf, withEndGamePolicy } from "@debateai/register";
 import {
   AskRoom, expectedQuestionOf, expectedShareOf, ownPathsOf, storedExpectedShareOf, type AskRoomOptions, type AskRoomSpend, type ExpectedQuestion,
   type ExpectedRoomEstimator, type RoomDecisionContext, type RoomQuestion
@@ -15,7 +15,7 @@ import {
 import type { WaitingRun } from "@debateai/db";
 import { RunQuotaExpectedSchema } from "@debateai/contract";
 import { expectedChoicesOfAsk } from "../../apps/api/src/index.js";
-import { expectedPlanOf, expectedRoomEstimatorOf } from "../../apps/api/src/expected-room.js";
+import { expectedPlanOf, expectedRoomEstimatorOf, expectedWebSitesOf } from "../../apps/api/src/expected-room.js";
 
 const NOW = new Date("2026-12-09T12:00:00.000Z");
 const OWNER = "7e1f6c1a-3b9d-4d5e-8f00-000000000243";
@@ -497,5 +497,42 @@ describe("the end game, stage 1, Task 11: a dig of a debate that has an end game
     const start: RoomQuestion = { access: ACCESS, settingsClass: PLUS_CLASS, expected: { ...choices, rootResult: true } };
     expect(expectedQuestionOf(start, 3)).not.toHaveProperty("rootResult");
     expect(planOf(start)?.some((call) => call.kind.startsWith("ANSWER_UPDATE:"))).toBe(false);
+  });
+});
+
+/**
+ * The end game, stage 2, Task 28b: the expected figure counts the web part of the debate that will run, so it asks the two facts the run's mark
+ * asks (an end game, a web part). The planned calls do not move: a pack is read inside calls that are planned already, and each call is
+ * priced by what finished debates were charged for one like it.
+ */
+describe("the end game, stage 2, Task 28b: the expected figure's web part reads a path's own examples where the run will", () => {
+  const writes = withEndGamePolicy(debateShapePolicyStartValues());
+  const off = { ...writes, endGame: false } as typeof writes;
+  const none = debateShapePolicyStartValues();
+  const start = (web: "QUICK" | "THOROUGH" | null, thing: boolean) => expectedQuestionOf({ ...READ, start: { maxPaths: 5, web, ...(thing ? { result: true as const } : {}) } }, 3)!;
+  const dig = (rootResult: boolean) => expectedQuestionOf({ ...DIG_READ, dig: { ...DIG_READ.dig!, ...(rootResult ? { rootResult: true as const } : {}) } }, 2)!;
+  const PATHS_3 = { kind: "PATHS", depth: "QUICK", paths: 3, origin: "START" } as const;
+  const DIG_2 = { kind: "PATHS", depth: "QUICK", paths: 2, origin: "DIG" } as const;
+
+  it("a debate that asks for a thing, and a dig of one that has an answer, on a version that writes end games", () => {
+    expect(expectedWebSitesOf(start("QUICK", true), writes)).toEqual(webSitesOf({ ...PATHS_3, ownExamples: true }));
+    expect(expectedWebSitesOf(dig(true), writes)).toEqual(webSitesOf({ ...DIG_2, ownExamples: true }));
+  });
+
+  it("a judgement, a dig of one, the owner's switch off and an older version: today's web part; no web, none", () => {
+    expect(expectedWebSitesOf(start("QUICK", false), writes)).toEqual(webSitesOf(PATHS_3));
+    expect(expectedWebSitesOf(dig(false), writes)).toEqual(webSitesOf(DIG_2));
+    for (const policy of [off, none, null]) {
+      expect(expectedWebSitesOf(start("QUICK", true), policy)).toEqual(webSitesOf(PATHS_3));
+      expect(expectedWebSitesOf(dig(true), policy)).toEqual(webSitesOf(DIG_2));
+    }
+    expect(expectedWebSitesOf(start(null, true), writes)).toBeNull();
+  });
+
+  it("the web's planned calls are the same with and without it", () => {
+    const plan = (question: ExpectedQuestion) => expectedPlanOf({ question, shapePolicy: writes, enginePolicy: engineVersionPolicyStartValues(),
+      panelModels: ["claude-haiku-5-5", "deepseek-ai/DeepSeek-V4.1-Flash-1017"] })!.filter((call) => call.kind.startsWith("WEB"));
+    expect(plan(start("QUICK", true)).length).toBeGreaterThan(0);
+    expect(plan(start("QUICK", true))).toEqual(plan(start("QUICK", false)));
   });
 });

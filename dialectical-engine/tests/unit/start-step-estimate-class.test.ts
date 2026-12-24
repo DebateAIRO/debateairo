@@ -108,6 +108,36 @@ describe("the share before Start reads a path debate's web part", () => {
   });
 });
 
+describe("the end game, stage 2, Task 28b: a debate that reads its own examples has a price of its own", () => {
+  const web = { kind: "PATHS" as const, depth: "QUICK" as const, paths: 5, origin: "START" as const };
+  const own = { ...web, ownExamples: true as const };
+  const TODAYS_KEY = "premium|low|4|1|plus|adaptive|standard|standard|paths:5|web:PATHS:QUICK:5:20";
+
+  it("its class key ends with ':own'; every older key is letter for letter as it was", () => {
+    expect(settingsClassKey({ ...shaped(5), web })).toBe(TODAYS_KEY);
+    expect(settingsClassKey({ ...shaped(5), web: own })).toBe(`${TODAYS_KEY}:own`);
+    expect(() => settingsClassKey({ ...shaped(5), web: { kind: "START", depth: "QUICK", paths: 5, ownExamples: true } })).toThrow("COST_ESTIMATE_SETTINGS_INVALID");
+  });
+
+  it("so one estimator never answers one with the other's stored figure, whichever is asked first", async () => {
+    const today = 50_000 + estimateWebPartMicros(PATHS_5, ROLES).totalMicros;
+    const marked = 50_000 + estimateWebPartMicros(webSitesOf(own), ROLES).totalMicros;
+    expect(marked - today).toBe(91_000);
+    for (const order of [[web, own], [own, web]]) {
+      const one = estimator(100_000_000);
+      for (const asked of order) expect(await one.estimateMicros({ ...shaped(5), web: asked })).toBe(asked === own ? marked : today);
+    }
+  });
+
+  it("the share before Start asks for it: a debate's start and a dig, each more than without", () => {
+    for (const origin of ["START", "DIG"] as const) {
+      const priced = estimator().pathsWebPartMicros({ depth: "QUICK", paths: 5, origin, ownExamples: true })!;
+      expect(priced).toBe(estimateWebPartMicros(webSitesOf({ ...own, origin }), ROLES).totalMicros);
+      expect(priced - estimator().pathsWebPartMicros({ depth: "QUICK", paths: 5, origin })!).toBe(91_000);
+    }
+  });
+});
+
 describe("the sample names the paths ($15)", () => {
   async function sampleQuery(settings: RunSettingsClass) {
     const calls: Array<{ sql: string; params: readonly unknown[] }> = [];

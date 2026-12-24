@@ -82,9 +82,10 @@ export interface CostEstimator {
   /**
    * V4 start step, Task 37: a path debate's web part at its most (every chosen path a pack of its own, at a debate's
    * start), for the share shown before Start; absent or null: not known. Task 79b: `origin` "DIG" prices a path debate's
-   * dig (its own results per search, as the ask's receipt counts it); absent: a debate's start, as before.
+   * dig (its own results per search, as the ask's receipt counts it); absent: a debate's start, as before. Task 28b (the end game, stage 2):
+   * `ownExamples` true prices a run whose paths also read their own examples; absent: today's figure.
    */
-  pathsWebPartMicros?(web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin?: "START" | "DIG" }>): number | null;
+  pathsWebPartMicros?(web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin?: "START" | "DIG"; ownExamples?: true }>): number | null;
   /** The owner's ruling (31 Oct): what follows a dig at this level, for the same share; absent or null: not known. */
   digUpdatesPartMicros?(dig: Readonly<{ level: number; free: boolean }>): number | null;
 }
@@ -150,12 +151,15 @@ function isPathCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= START_STEP_LIMITS.storedPathsMax;
 }
 
-/** W2-2: the web part's place in the class key (empty without one, so every class key minted before stays the same). */
+/**
+ * W2-2: the web part's place in the class key (empty without one, so every class key minted before stays the same). Task 28b: a web part that
+ * reads its paths' own examples ends with ":own", so it never shares a kept estimate with one that does not.
+ */
 function webClassKey(web: WebSiteInput | undefined): string {
   if (web === undefined) return "";
   let sites;
   try { sites = webSitesOf(web); } catch { throw new TypeError("COST_ESTIMATE_SETTINGS_INVALID"); }
-  return `|web:${sites.kind}:${sites.depth}:${sites.packs}:${sites.searches}`;
+  return `|web:${sites.kind}:${sites.depth}:${sites.packs}:${sites.searches}${sites.ownExamples === true ? ":own" : ""}`;
 }
 
 /**
@@ -314,12 +318,13 @@ export class RecentRunsCostEstimator implements CostEstimator {
    * V4 start step, Task 37: a path debate's web part at the most it can do (every chosen path its own planner, up to 4
    * searches on a Quick look, 8 on a Thorough one, its readers and its pick; every path's arguing reading every path's
    * pack), for the share shown before Start. Null with no web prices. Like a dig's, only the share reads it. Task 79b: a
-   * path debate's dig asks it from a dig's origin (`origin` "DIG"), the share shown before the dig.
+   * path debate's dig asks it from a dig's origin (`origin` "DIG"), the share shown before the dig. Task 28b: with `ownExamples`, each path's
+   * arguing reads that path's own examples too.
    */
-  pathsWebPartMicros(web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin?: "START" | "DIG" }>): number | null {
+  pathsWebPartMicros(web: Readonly<{ depth: "QUICK" | "THOROUGH"; paths: number; origin?: "START" | "DIG"; ownExamples?: true }>): number | null {
     if (this.#webPrices === null) return null;
-    return estimateWebPartMicros(webSitesOf({ kind: "PATHS", depth: web.depth, paths: web.paths, origin: web.origin ?? "START" }),
-      this.#webPrices).totalMicros;
+    return estimateWebPartMicros(webSitesOf({ kind: "PATHS", depth: web.depth, paths: web.paths, origin: web.origin ?? "START",
+      ...(web.ownExamples === true ? { ownExamples: true as const } : {}) }), this.#webPrices).totalMicros;
   }
 
   /** What follows a dig: its rewrite, the climb and the main answer's update. Null with no web prices. Like the web part, only the line reads it. */

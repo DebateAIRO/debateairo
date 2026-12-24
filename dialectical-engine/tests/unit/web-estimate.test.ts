@@ -493,3 +493,47 @@ describe("Task 91k · two more reader-1 calls per pack in the estimate", () => {
     expect(anthropicHold(webReceipt(webSitesOf({ kind: "START", depth: "QUICK", paths: 5 }), 3))).toMatchObject({ callsWithMargin: 59, callsNanoUsd: 891_797_400n });
   });
 });
+
+/**
+ * The end game, stage 2, Task 28b: on a paid path debate that writes a thing, each path's arguing also reads that path's own examples, whole.
+ * At most 17 arguing calls a path x 16,000 bytes (5,334 tokens at 3 bytes a token) are about 91,000 tokens a path. The pack's line is
+ * already multiplied by paths x paths, so the 91,000 a path are spread over it; no call is added, since a pack is read inside calls the debate
+ * already counts. A Quick look is counted the same (it argues less, so its figure is the careful side).
+ */
+describe("the end game, stage 2, Task 28b: the price covers a path's own examples", () => {
+  const input = (paths: number, depth: "QUICK" | "THOROUGH" = "THOROUGH", over: Readonly<{ ownExamples?: true }> = {}) => ({ kind: "PATHS", depth, paths, origin: "START", ...over }) as const;
+  const pack = (paths: number, over: Readonly<{ ownExamples?: true }> = {}) => webCallTokens(webSitesOf(input(paths, "THOROUGH", over))).pack;
+
+  it("the pack's line: 40,000 tokens and the path's 91,000 spread over the paths that read it; the calls are today's", () => {
+    for (const [paths, calls, inputTokens, together] of [[3, 9, 70_334, 633_006], [5, 25, 58_200, 1_455_000], [7, 49, 53_000, 2_597_000]] as const) {
+      const own = pack(paths, { ownExamples: true });
+      expect(own).toEqual({ calls, inputTokens, outputTokens: 0 });
+      expect(own.calls * own.inputTokens).toBe(together);
+      expect(pack(paths)).toEqual({ calls, inputTokens: 40_000, outputTokens: 0 });
+    }
+    expect(webCallTokens(webSitesOf(input(5, "QUICK", { ownExamples: true }))).pack).toEqual({ calls: 25, inputTokens: 58_200, outputTokens: 0 });
+  });
+
+  it("only the pack's line moves, by about the same amount for each path, on a Quick look and on a Thorough one", () => {
+    // At this file's prices, in micro-units: 91,000 tokens at DeepSeek's 0.20 a million are 18,200 a path (3 paths round up by 3 in all).
+    for (const [paths, more, quickToday, thoroughToday] of [[3, 54_603, 712_062, 1_127_394], [5, 91_000, 1_278_770, 1_970_990], [7, 127_400, 1_919_078, 2_888_186]] as const) {
+      for (const [depth, total] of [["QUICK", quickToday], ["THOROUGH", thoroughToday]] as const) {
+        const today = estimateWebPartMicros(webSitesOf(input(paths, depth)), ROLES);
+        const own = estimateWebPartMicros(webSitesOf(input(paths, depth, { ownExamples: true })), ROLES);
+        expect(own, `${depth} ${String(paths)}`).toEqual({ ...today, packMicros: today.packMicros + more, totalMicros: today.totalMicros + more });
+        expect(today.totalMicros, `${depth} ${String(paths)}`).toBe(total);
+      }
+    }
+  });
+
+  it("webSitesForAsk hands the mark on for a paid path debate that searches; Free, no search gate and today's other asks are as they were", () => {
+    const ask = { searchGate: true, shape: null, shapeV2: { plan: "plus", paths: 5 }, depth: 2, parent: undefined } as const;
+    expect(webSitesForAsk({ ...ask, ownExamples: true })).toEqual(webSitesOf(input(5, "THOROUGH", { ownExamples: true })));
+    expect(webSitesForAsk(ask)).toEqual(webSitesOf(input(5)));
+    expect(webSitesForAsk({ ...ask, parent: { mode: "quick" }, ownExamples: true })).toMatchObject({ origin: "DIG", depth: "QUICK", ownExamples: true });
+    expect(webSitesForAsk({ ...ask, shapeV2: { plan: "free", paths: 3 }, ownExamples: true })).toBeNull();
+    expect(webSitesForAsk({ ...ask, searchGate: false, ownExamples: true })).toBeNull();
+    const older = { ...ask, shapeV2: null, shape: { plan: "plus", answers: 3 } } as const;
+    expect(webSitesForAsk({ ...older, ownExamples: true })).toEqual(webSitesForAsk(older));
+  });
+});

@@ -59,6 +59,22 @@ export const WEB_DIG_SOURCES_BYTES = WEB_PACK_LIMITS.bytes * 3;
 export const WEB_DIG_CHOSEN_MAX_CHARS = 300 as const;
 const WEB_DIG_PICKS_MOST = 16 as const;
 export const WEB_DIG_ROOT_SOURCES_MAX_BYTES = WEB_DIG_SOURCES_BYTES + WEB_DIG_PICKS_MOST * (WEB_DIG_CHOSEN_MAX_CHARS * 4 + 64);
+/**
+ * The end game, stage 2, Task 28b: a path's own complete examples, whole, in the calls that argue that path, on a run marked for it
+ * (result-debate.ts `readsOwnExamplesOf`): the most bytes of all of them together, which the price before Start counts (packages/budget
+ * web-estimate.ts `ownExampleReadTokensPerPath`), and with each one's id, title and site around them, for a path's three at most.
+ */
+const OWN_EXAMPLES_LIMITS = Object.freeze({ bytes: 16_000, examples: 3, titleMaxChars: 300, bytesPerCharacter: 4, aroundBytes: 400 });
+export const OWN_EXAMPLES_MAX_BYTES = OWN_EXAMPLES_LIMITS.bytes;
+export const WEB_OWN_EXAMPLES_FIELD_MAX_BYTES = OWN_EXAMPLES_LIMITS.bytes
+  + OWN_EXAMPLES_LIMITS.examples * (OWN_EXAMPLES_LIMITS.titleMaxChars * OWN_EXAMPLES_LIMITS.bytesPerCharacter + OWN_EXAMPLES_LIMITS.aroundBytes);
+/**
+ * The bytes of sources a path debate's web step keeps room for in the first opening: every path's packs, and on a run that reads its own
+ * examples their field too. Every other run keeps what it was promised when it started: more room kept would stop its web step earlier.
+ */
+export function webRootSourcesRoomBytes(ownExamples: boolean): number {
+  return WEB_DIG_ROOT_SOURCES_MAX_BYTES + (ownExamples ? WEB_OWN_EXAMPLES_FIELD_MAX_BYTES : 0);
+}
 /** Each pick's bytes when `packs` picks kept a pack. */
 export function webDigPackBytes(packs: number): number {
   return Math.min(WEB_PACK_LIMITS.bytes, Math.floor(WEB_DIG_SOURCES_BYTES / Math.max(packs, 1)));

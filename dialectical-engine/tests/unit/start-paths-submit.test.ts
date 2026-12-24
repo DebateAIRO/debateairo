@@ -38,11 +38,13 @@ import { RunRepository, type DiscoveredPanelMember, type StartPathsStore, type S
 import { LivenessRepository } from "@debateai/liveness";
 import {
   END_GAME_ATTACKERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
-  lengthGuidancePolicyStartValues, resolveDebateShapeV2, type DebateShapePolicy
+  lengthGuidancePolicyStartValues, resolveDebateShapeV2, webReceiptAnySchema, webSitesOf, webSitesOfReceipt, type DebateShapePolicy
 } from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
 import type { Pool, PoolClient, QueryResult } from "pg";
-import type { AskRoomPort, RoomDecision } from "../../apps/api/src/ask-room.js";
+import { expectedQuestionOf, type AskRoomPort, type RoomDecision, type RoomQuestion } from "../../apps/api/src/ask-room.js";
+import { webSitesForAsk } from "../../apps/api/src/engine-ask.js";
+import { expectedWebSitesOf } from "../../apps/api/src/expected-room.js";
 import type { PurposeLinesPort } from "../../apps/api/src/purpose-lines.js";
 import type { QuestionLanguageLock, QuestionLanguagePort } from "../../apps/api/src/question-language/decider.js";
 import {
@@ -131,10 +133,11 @@ function stubPool(): Pool {
   return { connect: vi.fn(async () => client), query } as unknown as Pool;
 }
 
-function roomDouble(order: string[], decision: RoomDecision): AskRoomPort {
+function roomDouble(order: string[], decision: RoomDecision, questions: RoomQuestion[]): AskRoomPort {
   return {
-    precheck: async () => {
+    precheck: async (question) => {
       order.push("precheck");
+      questions.push(question);
       return Object.freeze({ admission: decision, estimateMicros: 1_234, now: NOW, personUses: [],
         waitReason: Object.freeze({ waitsFor: "SITE" as const, personRecheckAt: null }) });
     },
@@ -168,7 +171,9 @@ function storeDouble(order: string[], sets: StoredStartPathSet[], failure: Error
 
 type Arrange = Readonly<{
   policy?: DebateShapePolicy; panel?: readonly DiscoveredPanelMember[]; store?: boolean; storeFailure?: Error;
-  lines?: "RECORDED" | "NOT_SEALED" | Error | null; rotation?: boolean; decision?: RoomDecision; decider?: boolean
+  lines?: "RECORDED" | "NOT_SEALED" | Error | null; rotation?: boolean; decision?: RoomDecision; decider?: boolean;
+  /** The site has the search gate: a path debate on a paid plan has a web part on its receipt, by the ask's own rule. */
+  web?: true
 }>;
 
 function arrange(input: Arrange = {}) {
@@ -180,6 +185,7 @@ function arrange(input: Arrange = {}) {
   const sets: StoredStartPathSet[] = [];
   const recordedLines: unknown[] = [];
   const failures: unknown[] = [];
+  const questions: RoomQuestion[] = [];
   const decide = vi.fn(async () => DECIDED);
   const queries = { count: 0 };
   vi.spyOn(LivenessRepository.prototype, "recordQuery").mockImplementation(async () => {
@@ -209,6 +215,10 @@ function arrange(input: Arrange = {}) {
     }
   };
   const questionLanguage: QuestionLanguagePort = { decide };
+  const webMember = (web: ReturnType<typeof webSitesForAsk>, shapeV2: Parameters<typeof webSitesForAsk>[0]["shapeV2"], depth: number) => {
+    const found = input.web === true ? webSitesForAsk({ searchGate: true, shape: null, shapeV2, depth, parent: undefined }) : web;
+    return found === null ? {} : { web: found };
+  };
   const settings: RunCreationSettings = {
     strangerSampleRate: 0, releaseKey: TEST_RELEASE_KEY, registerVersion: 1, batteryVersion: "battery:start-paths",
     settlementWatchHandle: "watch:start-paths",
@@ -216,7 +226,7 @@ function arrange(input: Arrange = {}) {
     resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web, oneCompany }) =>
       computeStructuralCeilingBasis({ ...CEILING_TERMS, panelSize, depth: Number(depthParams.depth), backupSequencesProvisioned,
         ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }),
-        ...(engine === null ? {} : { engine }), ...(web === null ? {} : { web }), ...(oneCompany === true ? { oneCompany } : {}) }),
+        ...(engine === null ? {} : { engine }), ...webMember(web, shapeV2 ?? null, Number(depthParams.depth)), ...(oneCompany === true ? { oneCompany } : {}) }),
     resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as never, tierProvenanceRef }),
     debateShapePolicy: input.policy ?? POLICY_ON,
     lengthGuidancePolicy: lengthGuidancePolicyStartValues(),
@@ -225,13 +235,13 @@ function arrange(input: Arrange = {}) {
     ...(input.rotation === true ? { roleRotation: { readCounts: async () => ({}) } } : {}),
     ...(input.store === false ? {} : { startPaths: storeDouble(order, sets, input.storeFailure ?? null) }),
     ...(purposeLines === null ? {} : { purposeLines }),
-    ...(input.decision === undefined ? {} : { room: roomDouble(order, input.decision) })
+    ...(input.decision === undefined ? {} : { room: roomDouble(order, input.decision, questions) })
   };
   const application = new PostgresAskApplication(stubPool(), { dispatch: vi.fn(async () => { order.push("dispatch"); }) }, settings,
     { read: async () => [] }, stubPool(), { server: stubPool(), legacy: stubPool() });
   const submit = (asked: AskRequest = ask(), startHandOver?: AskStartHandOver, admitted?: Readonly<{ rootResult?: true; onPage?: true }>) =>
     admitted !== undefined ? application.submit(asked, session, principal, startHandOver, admitted) : startHandOver === undefined ? application.submit(asked, session, principal) : application.submit(asked, session, principal, startHandOver);
-  return { order, queries, started, sets, recordedLines, failures, decide, submit };
+  return { order, queries, started, sets, recordedLines, failures, decide, submit, questions };
 }
 
 afterEach(() => {
@@ -601,5 +611,68 @@ describe("a dig's run is marked in its ask contract (intent first, part 3a, revi
     expect(await askContractOf({ ...ENDS, endGame: false }, { rootResult: true })).toEqual(TODAY);
     expect(await askContractOf(POLICY_ON, { rootResult: true })).toEqual(TODAY);
     expect(await askContractOf(ENDS, { onPage: true })).toEqual(TODAY);
+  });
+});
+
+/**
+ * The end game, stage 2, Task 28b: the stored ask of a paid path debate that writes a thing, and of a dig that works for one, says that its paths
+ * read their own examples, on every way submit writes a run; and the price the room was asked for counts the same.
+ */
+describe("the end game, stage 2, Task 28b: the mark and the price of a run that reads its own examples", () => {
+  const ENDS: DebateShapePolicy = { ...POLICY_ON, endGameAttackers: END_GAME_ATTACKERS_START };
+  /** The paid plans' three local roster models (PLAN_TIER_ROSTERS.premium), three makers. */
+  const PAID_PANEL = Object.freeze([member("development:codex-cli", "OpenAI", "gpt-5.6-sol"), member("development:claude-cli", "Anthropic", "claude-opus-5"),
+    member("development:grok-cli", "xAI", "grok-4.7-build")]);
+  const THING = Object.freeze({ answers: [Object.freeze({ question: "What do you want to get?", answer: "A plan", result: true as const, brief: "Every step, in order." })] }) as PurposeLines;
+  type Run = Readonly<{ name: string; free?: true; dig?: true; thing?: true; policy?: DebateShapePolicy; web?: false; rootResult?: true }>;
+  const RUNS = {
+    paidThing: { name: "a paid path debate that wants a thing", thing: true },
+    markedDig: { name: "a paid dig marked for its debate's answer", dig: true, rootResult: true },
+    free: { name: "a Free debate that wants a thing", free: true, thing: true },
+    judgement: { name: "a judgement debate" },
+    switchOff: { name: "the owner's switch off", thing: true, policy: { ...ENDS, endGame: false } },
+    switchOffDig: { name: "a dig, the owner's switch off", dig: true, rootResult: true, policy: { ...ENDS, endGame: false } },
+    unmarkedDig: { name: "a dig of a debate without an answer of its own", dig: true },
+    withoutWeb: { name: "a paid debate without the web", thing: true, web: false },
+    stageOne: { name: "a version from before end games", thing: true, policy: POLICY_ON }
+  } as const satisfies Record<string, Run>;
+  async function started(run: Run, decision?: RoomDecision) {
+    const plan = run.free === true ? "free" as const : "premium" as const;
+    const policy = run.policy ?? ENDS;
+    const one = arrange({ policy, panel: run.free === true ? PANEL : PAID_PANEL, ...(run.web === false ? {} : { web: true as const }), ...(decision === undefined ? {} : { decision }) });
+    await one.submit(ask({ plan_tier: plan, ...(run.dig === true ? { parent: digParent } : {}), ...(run.thing === true ? { purpose_lines: THING } : {}) }),
+      handOver(run.dig === true ? VERIFIED_DIG : VERIFIED_MENU, { binding: { planKey: plan, settingsVersion: 1 } }), run.rootResult === true ? { rootResult: true } : undefined);
+    expect(one.started, run.name).toHaveLength(1);
+    const { askContract, envelopeBasis } = one.started[0]!;
+    // What the room was asked to price: the question's own choices, on a site with the search gate (this test's settings name none).
+    const question = one.questions[0];
+    const priced = question === undefined ? null : expectedWebSitesOf({ ...expectedQuestionOf(question, question.settingsClass.shape!.paths!)!,
+      web: run.free === true || run.web === false ? null : "QUICK" }, policy)?.ownExamples === true;
+    return { askContract: askContract as Readonly<Record<string, unknown>>, basis: envelopeBasis as Readonly<Record<string, unknown>>, priced };
+  }
+  const ROADS = [["starts at once, with no room", undefined], ["starts at once", START], ["waits for room", WAIT]] as const;
+
+  it.each(ROADS)("a run that %s: marked and priced alike", async (_road, decision) => {
+    for (const run of [RUNS.paidThing, RUNS.markedDig]) {
+      const { askContract, priced } = await started(run, decision);
+      expect(askContract, run.name).toMatchObject({ own_examples: true });
+      expect(priced, run.name).toBe(decision === undefined ? null : true);
+      vi.restoreAllMocks();
+    }
+    for (const run of [RUNS.free, RUNS.judgement, RUNS.switchOff, RUNS.switchOffDig, RUNS.unmarkedDig, RUNS.withoutWeb, RUNS.stageOne]) {
+      const { askContract, priced } = await started(run, decision);
+      expect(askContract, run.name).not.toHaveProperty("own_examples");
+      expect(priced, run.name).toBe(decision === undefined ? null : false);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("a marked dig keeps its other marks beside it; the receipt is today's and says nothing of it", async () => {
+    expect((await started(RUNS.markedDig)).askContract).toMatchObject({ dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: false, own_examples: true });
+    vi.restoreAllMocks();
+    const { basis } = await started(RUNS.paidThing);
+    expect(webSitesOfReceipt(webReceiptAnySchema.parse(basis.web))).toEqual(webSitesOf({ kind: "PATHS", depth: "QUICK", paths: 3, origin: "START" }));
+    expect(JSON.stringify(basis)).not.toMatch(/own_?examples/iu);
+    expect(basis).toMatchObject({ formula_version: "DR-185-shape-v2-end-game", shape: { paths: 3, end_game_attackers: 2 } });
   });
 });

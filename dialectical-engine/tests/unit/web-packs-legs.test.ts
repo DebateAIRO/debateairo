@@ -18,8 +18,11 @@ import {
   type SynthesisDigest
 } from "@debateai/serve";
 import { buildSynthesisRolePrompt } from "@debateai/runner";
+import { WEB_CALL_ALLOWANCES } from "@debateai/budget";
+import { readsOwnExamplesOf } from "../../apps/runner/src/result-debate.js";
 import {
-  WEB_PACK_LIMITS, WEB_ROOT_SOURCES_MAX_BYTES, debateWebPacks, engineSourceWithCitedExtracts, legWithWebSources, webCitedExtractsOf, webDigPackBytes, webPackOf, webPackShown,
+  OWN_EXAMPLES_MAX_BYTES, WEB_DIG_ROOT_SOURCES_MAX_BYTES, WEB_OWN_EXAMPLES_FIELD_MAX_BYTES, WEB_PACK_LIMITS, WEB_ROOT_SOURCES_MAX_BYTES, debateWebPacks,
+  engineSourceWithCitedExtracts, legWithWebSources, webCitedExtractsOf, webDigPackBytes, webPackOf, webPackShown, webRootSourcesRoomBytes,
   webSourcesText,
   webReviewInput, type WebPack
 } from "../../apps/runner/src/web-packs.js";
@@ -521,5 +524,32 @@ describe("a debate with no packs sends today's prompts, byte for byte", () => {
       .toThrowError(expect.objectContaining({ code: "JUDGE_SOURCES_UNLENGTHED" }));
     const todaysRoot: JudgeLeg = { kind: "assigned-root", assignedAnswer: "Yes.", mapPoints: "{}" };
     expect(legWithWebSources(todaysRoot, DEBATE, { own: "a1" })).toBe(todaysRoot);
+  });
+});
+
+/**
+ * The end game, stage 2, Task 28b: the most bytes one path's own examples take, together, in the calls that argue that path, and the room the web
+ * step keeps for the first opening because of them. Only a run marked in its stored ask keeps more; every other run is as it was.
+ */
+describe("the end game, stage 2, Task 28b: room for a path's own examples", () => {
+  const keepRoomBytesOf = (askContract: unknown) => webRootSourcesRoomBytes(readsOwnExamplesOf(askContract));
+
+  it("16,000 bytes of examples, 20,800 with three examples' ids, titles and sites", () => {
+    expect(OWN_EXAMPLES_MAX_BYTES).toBe(16_000);
+    expect(WEB_OWN_EXAMPLES_FIELD_MAX_BYTES).toBe(20_800);
+    expect(WEB_OWN_EXAMPLES_FIELD_MAX_BYTES).toBe(OWN_EXAMPLES_MAX_BYTES + 3 * (300 * 4 + 400));
+  });
+
+  it("a marked run keeps 77,024 bytes for the first opening; a run without the mark keeps today's 56,224", () => {
+    expect(keepRoomBytesOf({ decision_scope: "personal", own_examples: true })).toBe(77_024);
+    for (const other of [{ decision_scope: "personal" }, { own_examples: "true" }, { own_examples: false }, null]) expect(keepRoomBytesOf(other)).toBe(56_224);
+    expect(WEB_DIG_ROOT_SOURCES_MAX_BYTES).toBe(56_224);
+  });
+
+  it("the price counts at least what 17 arguing calls of a path read of them, at 3 bytes a token", () => {
+    const read = 17 * Math.ceil(OWN_EXAMPLES_MAX_BYTES / 3);
+    expect(read).toBe(90_678);
+    expect(WEB_CALL_ALLOWANCES.ownExampleReadTokensPerPath).toBe(91_000);
+    expect(WEB_CALL_ALLOWANCES.ownExampleReadTokensPerPath).toBeGreaterThanOrEqual(read);
   });
 });

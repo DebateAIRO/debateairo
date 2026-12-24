@@ -49,12 +49,18 @@ export function webSitesForAsk(input: Readonly<{
   depth: number;
   /** The dig's mode and picks; `public`: a dig named by a public page (`digParentOfAsk`). Undefined: a new question. */
   parent: (Pick<AskParent, "mode" | "picks"> & Readonly<{ public?: true }>) | undefined;
+  /**
+   * Task 28b (the end game, stage 2): the run's paths read their own examples (true only), for its price; the caller decides it. Only a path
+   * debate's web part can say so, and no receipt holds it, so the receipt's own web part is asked without it.
+   */
+  ownExamples?: true;
 }>): WebSites | null {
   if (input.shapeV2 !== null) {
     if (!input.searchGate || input.shapeV2.plan === "free") return null;
     const parent = input.parent;
     const depth = parent !== undefined ? (parent.mode === "thorough" ? "THOROUGH" : "QUICK") : input.depth >= 2 ? "THOROUGH" : "QUICK";
-    return webSitesOf({ kind: "PATHS", depth, paths: input.shapeV2.paths, origin: pathsWebOriginOfAsk(parent, input.shapeV2.pathsSource) });
+    return webSitesOf({ kind: "PATHS", depth, paths: input.shapeV2.paths, origin: pathsWebOriginOfAsk(parent, input.shapeV2.pathsSource),
+      ...(input.ownExamples === true ? { ownExamples: true as const } : {}) });
   }
   if (!input.searchGate || input.shape === null || input.shape.plan === "free") return null;
   const digPicks = input.parent?.picks?.length ?? 0;

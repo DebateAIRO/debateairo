@@ -336,7 +336,7 @@ import {
 import { pathChosenText } from "./web-planner.js";
 import {
   WEB_DIG_ROOT_SOURCES_MAX_BYTES, WEB_ROOT_SOURCES_MAX_BYTES, engineSourceWithCitedExtracts, legWithWebSources, pathsPackShares, readDebateWebPacks,
-  webCitedExtractsOf, webPanelInput, webReviewInput, type DebateWebPacks
+  webCitedExtractsOf, webPanelInput, webReviewInput, webRootSourcesRoomBytes, type DebateWebPacks
 } from "./web-packs.js";
 import { EVALUATOR_LENGTH_READER_SOURCES_PROMPT_CONTRACT, EVALUATOR_LENGTH_SOURCES_PROMPT_CONTRACT } from "./answer-checker-sources.js";
 import {
@@ -363,7 +363,7 @@ import {
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { publicDigWish } from "./public-dig-wish.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
-import { answerRoleOfRun, resultLegMark, type RunAnswerRole } from "./result-debate.js";
+import { answerRoleOfRun, readsOwnExamplesOf, resultLegMark, type RunAnswerRole } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
@@ -8585,6 +8585,8 @@ export class WalkingSkeletonRunner {
      * run. FIRST is a result debate; DIG is a dig in a debate that has an answer, never a result debate itself.
      */
     let answerRole: RunAnswerRole | null = null;
+    // The end game, stage 2, Task 28b: whether this run's paths read their own examples, from its stored ask (read below, with its role).
+    let ownExamples = false;
     let pathsSetStored: StoredStartPathSet | null = null;
     /** V4 start step, Task 54: the gap round kept (paid plans), read for the story's "also raised"; null without one. */
     let pathsGapRound: PathGapRound | null = null;
@@ -8602,7 +8604,11 @@ export class WalkingSkeletonRunner {
       // never a result debate. A dig in a debate that has an answer may wait here for its public page, its claim renewed meanwhile by the
       // keep-alive's own timer; the wait ends with the copy.
       answerRole = await answerRoleOfRun({ pathsSource: pathsShape.pathsSource,
-        readAskContract: async () => (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null, lines: pathsPurposeLines,
+        readAskContract: async () => {
+          const askContract = (await this.#runs.readStoredAsk(run.runId))?.askContract ?? null;
+          ownExamples = readsOwnExamplesOf(askContract);
+          return askContract;
+        }, lines: pathsPurposeLines,
         receiptResult: pathsShape.endGameAttackers !== undefined,
         publicAskedFor: () => publicDigWish(this.pool, run.runId, privateDigWish),
         wait: async (ms) => {
@@ -8720,7 +8726,7 @@ export class WalkingSkeletonRunner {
         // A one-company debate's web part is planned and read by its own panel's members only (web-step.ts `webStepSeatsOf`).
         oneCompanyMembers: webOneCompanyMembers,
         contractHash: engineSeal, openReplayStep: (members, contractHash) => replayBook.openStep(members, contractHash), bound: settings.judgeBound,
-        keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, WEB_DIG_ROOT_SOURCES_MAX_BYTES), abandon: keepAliveStop,
+        keepRoomMicros: rootZeroRoomMicros(true), digKeepRoomMicros: rootZeroRoomMicros(true, webRootSourcesRoomBytes(ownExamples)), abandon: keepAliveStop,
         stopsHere: (error) => expansionPhaseStop(error) !== null,
         // Task 91k: reader 1's reserve is the run's own receipt's (a debate started before the rise keeps its 7 a pack).
         readerOneCallsReserved: envelopeBasis.web?.readerOneCallsPerPack ?? null,

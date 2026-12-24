@@ -734,6 +734,19 @@ export function digAskContractMember(ask: Pick<AskRequest, "parent" | "public_pa
     ...(answer?.rootHasEndGame === true && policyWritesEndGame(answer.policy) ? { dig_end_game: Object.freeze({ version: null, ref: null }), dig_on_page: answer.onPage } : {}) });
 }
 
+/**
+ * The end game, stage 2, Task 28b: the run's ask-contract member that says its paths read their own complete examples, `{ own_examples: true }`
+ * (apps/runner/src/result-debate.ts `readsOwnExamplesOf`), on a path debate with a web part that writes a thing (its receipt holds an end
+ * game), or on a dig marked for its debate's answer (`digMarked`: its own member holds `dig_end_game`); else nothing. Free has no web part,
+ * so never one. It is written at Start because the price before Start counts that reading, by the same facts (expected-room.ts
+ * `expectedWebSitesOf`, ask-room.ts); and in the ask, not in the receipt, whose strict form an older release would refuse. A run stored
+ * without it argues and is priced as before.
+ */
+export function ownExamplesAskContractMember(envelopeBasis: Readonly<Record<string, unknown>>, digMarked: boolean): Readonly<Record<string, unknown>> {
+  const endGame = digMarked || isShapeReceiptV2(envelopeBasis) && recordOf(envelopeBasis.shape)?.end_game_attackers !== undefined;
+  return endGame && recordOf(envelopeBasis.web)?.kind === "PATHS" ? Object.freeze({ own_examples: true }) : Object.freeze({});
+}
+
 /** The run's ask-contract member for the carry-on box: `{ carry_on_to_report: true }` only on receipt v2, only when asked. */
 export function startAskContractMember(start: AskStart | null, envelopeBasis: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   return start !== null && start.carryOnToReport && isShapeReceiptV2(envelopeBasis)

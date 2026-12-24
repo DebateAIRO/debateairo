@@ -136,3 +136,40 @@ describe("Task 91k: two more reader-1 calls per pack, on a receipt of its own (v
     expect(webSitesOfReceipt(none).readerOneCallsPerPack).toBe(7);
   });
 });
+
+/**
+ * The end game, stage 2, Task 28b: a path debate whose paths read their own examples says so in what its web part is counted from
+ * (`ownExamples`), so its price can count that reading. Only a path debate has it, no count moves with it, and no receipt holds it: stage 1's
+ * receipt form is strict, so a way back would refuse the run.
+ */
+describe("the end game, stage 2, Task 28b: a path debate that reads its own examples", () => {
+  const paths5 = { kind: "PATHS", depth: "THOROUGH", paths: 5, origin: "START" } as const;
+
+  it("is handed on, beside today's counts; without the mark nothing is there", () => {
+    const today = webSitesOf(paths5);
+    expect(today).not.toHaveProperty("ownExamples");
+    expect(webSitesOf({ ...paths5, ownExamples: true })).toEqual({ ...today, ownExamples: true });
+    expect(webModelCalls(webSitesOf({ ...paths5, ownExamples: true }))).toBe(webModelCalls(today));
+    expect(webSitesOf({ kind: "PATHS", depth: "QUICK", paths: 2, origin: "DIG", ownExamples: true })).toMatchObject({ origin: "DIG", ownExamples: true });
+  });
+
+  it("is refused on a debate's start or a dig of the older kind, and with any value but true", () => {
+    for (const input of [
+      { kind: "START", depth: "QUICK", paths: 3, ownExamples: true },
+      { kind: "DIG", depth: "QUICK", digPicks: 2, ownExamples: true },
+      { ...paths5, ownExamples: false },
+      { ...paths5, ownExamples: "yes" },
+      { ...paths5, ownExamples: null }
+    ] as unknown as readonly WebSiteInput[]) {
+      expect(() => webSitesOf(input), JSON.stringify(input)).toThrow(expect.objectContaining({ code: "WEB_SITES_INVALID" }));
+    }
+  });
+
+  it("is in no receipt: the receipt is today's, byte for byte, and reads back without it", () => {
+    const today = webReceipt(webSitesOf(paths5), 3);
+    const receipt = webReceipt(webSitesOf({ ...paths5, ownExamples: true }), 3);
+    expect(JSON.stringify(receipt)).toBe(JSON.stringify(today));
+    expect(webSitesOfReceipt(receipt)).toEqual(webSitesOf(paths5));
+    expect(webReceiptAnySchema.safeParse({ ...today, own_examples: true }).success).toBe(false);
+  });
+});

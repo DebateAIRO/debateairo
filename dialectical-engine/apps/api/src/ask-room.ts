@@ -90,9 +90,10 @@ export type RoomQuestion = Readonly<{
    * V4 start step, Task 79b (owner answer Q19 of 4 Nov; spec 2026-11-03 §4.4): `paths`, on a dig's read where the start step runs
    * (the dig is argued as paths): the most paths it may look into (How wide's widest, Free 3) and the web depth each would search
    * at (null: no web part, as on Free or with no search gate). The answer then also carries the dig's share for each path count.
+   * `ownExamples` (true only; the end game, stage 2, Task 28b): the dig's paths will read their own examples, as its run will be marked.
    */
   dig?: Readonly<{ parentRunId: string; mode: DigLinkMode; picks: number | null; level?: number;
-    paths?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null }>;
+    paths?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null; ownExamples?: true }>;
     /** The end game, stage 1: the first debate the dig may change has an end game (true only), so the dig may write its answer again. */
     rootResult?: true }>;
   /**
@@ -100,7 +101,8 @@ export type RoomQuestion = Readonly<{
    * `startStepWidthsFor`): How wide's widest choice, and the web depth each chosen path would search at (null: no web
    * part, as on Free or with no search gate). The answer then carries the share of today for each path count up to it.
    * `result` (true only; the end game, stage 1): the page says the person asked for a thing (`wants_thing=1`), on a version that writes
-   * end games, so the figure plans the calls that give it, as the ask itself will.
+   * end games, so the figure plans the calls that give it, as the ask itself will. With a web depth, such a debate's paths also read their
+   * own examples (Task 28b), so its web part counts them.
    */
   start?: Readonly<{ maxPaths: number; web: "QUICK" | "THOROUGH" | null; result?: true }>;
   /**
@@ -1604,7 +1606,8 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
         continue;
       }
       const arguing = await estimator.estimateMicros(Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths }) }));
-      const web = start.web === null ? 0 : estimator.pathsWebPartMicros?.({ depth: start.web, paths }) ?? 0;
+      const web = start.web === null ? 0 : estimator.pathsWebPartMicros?.({ depth: start.web, paths,
+        ...(start.result === true ? { ownExamples: true as const } : {}) }) ?? 0;
       shares.push(wholeSharePercent(arguing + web, today.limitMicros));
     }
     return { startShareByPaths: Object.freeze(shares) };
@@ -1636,7 +1639,8 @@ export class AskRoom implements AskRoomPort, AskRoomReader, AskWaitingLinePort {
         continue;
       }
       const arguing = await estimator.estimateMicros(Object.freeze({ ...question.settingsClass, shape: Object.freeze({ ...shape, paths: count }) }));
-      const web = paths.web === null ? 0 : estimator.pathsWebPartMicros?.({ depth: paths.web, paths: count, origin: "DIG" }) ?? 0;
+      const web = paths.web === null ? 0 : estimator.pathsWebPartMicros?.({ depth: paths.web, paths: count, origin: "DIG",
+        ...(paths.ownExamples === true ? { ownExamples: true as const } : {}) }) ?? 0;
       shares.push(wholeSharePercent(arguing + web + updates, today.limitMicros));
     }
     return { digShareByPaths: Object.freeze(shares) };
