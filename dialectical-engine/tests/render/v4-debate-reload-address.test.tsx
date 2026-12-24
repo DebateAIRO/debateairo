@@ -15,6 +15,7 @@ import { CATALOG, resetHarness, seededAnswer, seededStory, stubWidth } from "./v
  * again ("Hydration failed because the server rendered HTML didn't match the client"). The page's own code runs; its reads are stand-ins.
  */
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
+vi.mock("@/components/v4/V4OwnDebateSession", async () => (await import("./v4-debate-harness.js")).ownDebateSessionMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
 vi.mock("@/lib/v4/useV4Ask", async () => (await import("./v4-debate-harness.js")).useV4AskMock);

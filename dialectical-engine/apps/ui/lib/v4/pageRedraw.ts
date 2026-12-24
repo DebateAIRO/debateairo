@@ -70,14 +70,14 @@ export const NEVER_DRAWN = Object.freeze({ kind: "NOT_DRAWN", again: false } as 
  * What a failed read says of the debate, by the code in the server's own answer: gone, or null when it says nothing of it. The status alone is
  * no word of the server: a proxy or a route that is not there answers 404 too, without the code.
  */
-function goneByRead(failure: unknown, notThere: readonly string[]): DebateGone | null {
+export function goneByRead(failure: unknown, notThere: readonly string[]): DebateGone | null {
   if (!(failure instanceof ContractHttpError)) return null;
   if (failure.serverCode === "DEBATE_UNDER_REVIEW") return "UNDER_REVIEW";
   return failure.status === 404 && failure.serverCode !== null && notThere.includes(failure.serverCode) ? "NOT_PUBLIC" : null;
 }
 /** The codes with which each page's own read says "not there for you" (apps/api/src/index.ts); the map's also when the debate is deleted. */
 const PUBLIC_READ_GONE = ["DEBATE_NOT_FOUND"] as const;
-const OWN_MAP_READ_GONE = ["DEBATE_NOT_FOUND", "RUN_NOT_FOUND"] as const;
+export const OWN_MAP_READ_GONE = ["DEBATE_NOT_FOUND", "RUN_NOT_FOUND"] as const;
 
 /**
  * For a page that reads its public debate (GET /v1/public/debates/{id}) beside its ReadPageAgain: the change to hand to that function when
@@ -89,7 +89,7 @@ export function goneChangeOf(failure: unknown): DigPageChange | null {
 }
 
 /** What a failed read answers when the debate is not said to be gone. */
-function notDrawn(failure: unknown): PageRedraw {
+export function notDrawn(failure: unknown): PageRedraw {
   return failure instanceof ContractHttpError && (failure.status === 401 || failure.serverCode === "COOKIE_SESSION_REQUIRED") ? NEVER_DRAWN : NOT_DRAWN;
 }
 
@@ -104,7 +104,7 @@ function goneBy(change: DigPageChange): DebateGone | null {
 /** What a person has open to dig: a dig box, its brief, or a list with cards ticked in it. */
 const BOXES = "[data-public-dig], [data-dig-brief], [data-several-ticked]";
 /** A dialog is something begun; the map of an own debate, which a phone opens as one, is only read. */
-const DIALOGS = '[aria-modal="true"]:not(.m4DebSheet)';
+export const DIALOGS = '[aria-modal="true"]:not(.m4DebSheet)';
 export const FIELDS = "textarea, input:not([type]), input[type=text], input[type=search], input[type=email]";
 
 /** What holds the selected text, or null when none is selected. */
@@ -126,7 +126,7 @@ export function writingOutside(own: Element | null): boolean {
 }
 
 /** Draws at once, or holds the drawing until nobody is writing. A newer version takes the place of the one held. */
-function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Element | null) => PageRedraw; letGo: () => void }> {
+export function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Element | null) => PageRedraw; letGo: () => void }> {
   const held = useRef<Readonly<{ stop: () => void; showNow: () => void }> | null>(null);
   const letGo = useCallback((): void => {
     held.current?.stop();
@@ -167,7 +167,7 @@ function useHeldDraw(): Readonly<{ drawOrHold: (draw: () => PageRedraw, own: Ele
 }
 
 /** The order of a page's reads: each takes a number when it begins, and the newest one that was used stands with its answer. */
-function useReadOrder(): Readonly<{ begin: () => number; newer: (at: number) => PageRedraw | null; stand: (at: number, answer: PageRedraw) => PageRedraw }> {
+export function useReadOrder(): Readonly<{ begin: () => number; newer: (at: number) => PageRedraw | null; stand: (at: number, answer: PageRedraw) => PageRedraw }> {
   const order = useRef<{ begun: number; stands: number; answer: PageRedraw }>({ begun: 0, stands: 0, answer: NOT_DRAWN });
   return useMemo(() => ({
     begin: () => (order.current.begun += 1),
