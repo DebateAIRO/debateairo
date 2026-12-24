@@ -6,7 +6,7 @@ import { RunNotContinuedSchema, type RunNotContinued } from "./web.js";
 import { FinishedMailRequestSchema, FinishedMailResponseSchema, type FinishedMailResponse } from "./failed-tasks.js";
 // Upvotes on public debates (spec 2026-11-26): the press's request and answer, and the own-votes read.
 import { OwnPublicDebateSchema, OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicDebate, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
-import { OwnerPublicChangesSchema, type OwnerPublicChanges } from "./web.js";
+import { OwnerPublicChangesSchema, READS_CARDS_QUERY, type OwnerPublicChanges } from "./web.js";
 // A person's private copy of a public debate: the offer, their copy's state and its debate, its one Delete and a dig's Try again.
 import { PrivateCopyDeleteAnswerSchema, PrivateCopyDeleteRequestSchema, PrivateCopyOfferSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   type PrivateCopyDeleteAnswer, type PrivateCopyOffer, type PrivateCopyPage, type PrivateCopyRetryAnswer } from "./web.js";
@@ -1080,14 +1080,14 @@ export function createContractClient(
       PublicDebateListSchema
     ),
     readPublicDebate: (publicationRef: string) => request(
-      `/v1/public/debates/${encodeURIComponent(publicationRef)}`,
+      `/v1/public/debates/${encodeURIComponent(publicationRef)}?${READS_CARDS_QUERY}=1`,
       PublicDebateSchema
     ),
     readRunVisibility: (runId: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/visibility`,
       RunVisibilitySchema
     ),
-    readOwnerPublicChanges: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/public-changes`, OwnerPublicChangesSchema),
+    readOwnerPublicChanges: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/public-changes?${READS_CARDS_QUERY}=1`, OwnerPublicChangesSchema),
     readOwnDigCheck: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/dig-check`, OwnDigCheckSchema),
     sendDigCheckVersion: (runId: string, version: DigCheckVersionRequest) => requestJson<DigCheckVersionAccepted | DigCheckVersionRefused>(
       root.href, fetchImplementation, `/v1/runs/${encodeURIComponent(runId)}/dig-check`, DigCheckVersionAcceptedSchema,

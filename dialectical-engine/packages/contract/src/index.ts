@@ -66,7 +66,7 @@ import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteR
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
   RunContinuedSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
-  OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema } from "./web.js";
+  OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema, PublicCardsFields } from "./web.js";
 export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
 import { DugCardsSchema, OpenNowSchema } from "./dig-result.js";
@@ -2312,6 +2312,8 @@ export const PublicDebateSchema = z.object({
   // each read from the debate's first run's receipt, never sealed in the snapshot, so every snapshot keeps its bytes. Absent: AIs
   // from several companies, as on every debate published so far.
   one_company: z.literal(true).optional(),
+  // Only on GET /v1/public/debates/{id}, for a page that says it reads them (./web.ts, "Cards under the main question").
+  ...PublicCardsFields,
   // The newest report was asked for before a change that reached the page since: the report no longer covers the whole debate. Worked
   // out by the API at each read from the times of the page's copies, never sealed in the snapshot. Absent: no report, or none older.
   report_older: z.literal(true).optional(),

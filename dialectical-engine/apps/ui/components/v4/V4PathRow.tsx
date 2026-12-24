@@ -67,7 +67,10 @@ function SecondControl({ act, label, name, children, plain, onPress }: Readonly<
   );
 }
 
-export type V4PathRowProps = Readonly<{
+/** What a dig's card has beside its words: what it is, above them; under the card, what can be done with it. */
+export type RowExtras = Readonly<{ above?: ReactNode; below?: ReactNode }>;
+
+export type V4PathRowProps = RowExtras & Readonly<{
   path: PlanPath;
   n: number | null;
   ticked: boolean;
@@ -84,6 +87,8 @@ export type V4PathRowProps = Readonly<{
   overlap: Readonly<{ title: string; withLinking: boolean }> | null;
   /** Why a press here did nothing, with a way on. */
   note: string | null;
+  /** Its question alone, in full: a card's title is only the start of it. */
+  whole?: boolean;
   catalog: MessageCatalog;
   acts: RowActs;
 }>;
@@ -108,7 +113,8 @@ export function V4PathRow(props: V4PathRowProps) {
     second = <SecondControl act="remove" plain label={t(catalog, "v4.start.menu.remove")} name={t(catalog, "v4.pick.a11y.remove", { title })} onPress={() => acts.remove(key)}><I.x /></SecondControl>;
   }
   // A question that only says the title again (the person's own words, a pick's) is not said twice.
-  const more = question.trim() === title.trim() ? null : question;
+  const whole = props.whole === true;
+  const more = whole || question.trim() === title.trim() ? null : question;
   const describedBy = [more === null ? null : `${id}d`, overlap === null ? null : `${id}o`].filter((one) => one !== null).join(" ");
   return (
     <li className={classes.join(" ")} data-pick-row={key}>
@@ -123,7 +129,8 @@ export function V4PathRow(props: V4PathRowProps) {
           />
           <span className="pk-box" aria-hidden="true"><I.tick /></span>
           <span className="pk-tx">
-            <span id={`${id}t`} className="pk-ti" dir="auto" data-ai-generated={aiMark(path)}>{title}</span>
+            {props.above === undefined ? null : <span className="pk-kind">{props.above}</span>}
+            <span id={`${id}t`} className={whole ? "pk-ti pk-ti--whole" : "pk-ti"} dir="auto" data-ai-generated={aiMark(path)}>{whole ? question : title}</span>
             {more === null ? null : <span id={`${id}d`} className="pk-de" dir="auto" data-ai-generated={aiMark(path)}>{more}</span>}
             {path.tag !== "ADDED_BY_YOU" ? null : <span className="pk-de">{t(catalog, "v4.start.tag.ADDED_BY_YOU")}</span>}
             {!path.isNew ? null : <span className="pk-de">{t(catalog, "v4.start.tag.new")}</span>}
@@ -132,6 +139,7 @@ export function V4PathRow(props: V4PathRowProps) {
         </label>
         {second}
       </div>
+      {props.below === undefined ? null : <div className="pk-below" inert={linking !== null}>{props.below}</div>}
       {role !== "TARGET" || linking === null ? null : (
         <LinkTarget rowKey={key} name={title} linking={linking} unticked={!ticked} overlaps={overlap?.withLinking === true} catalog={catalog} acts={acts} />
       )}

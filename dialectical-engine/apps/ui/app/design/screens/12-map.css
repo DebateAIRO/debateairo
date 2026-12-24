@@ -1005,3 +1005,21 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .m4FailedPaths ul.m4PathSettledList{list-style:disc;padding-inline-start:18px}
 /* the warning line on the dark answer card */
 .slab .m4ResultWarn{border-color:var(--slab-line);border-inline-start-color:var(--bad);color:var(--slab-ink)}
+/* A place's cards as the ticked list (10-ask.css .pk): the panel is a narrow column at every window width, so its rows stay as on a
+   phone. Above a card's words is what it is; under the card, what can be done with it; while one is being linked, what to press next. */
+.m4DigCards{isolation:isolate;--pk-gut:34px;display:flex;flex-direction:column;gap:12px}
+.m4DigCards .pk-card{grid-template-columns:minmax(0,1fr) 60px}
+.m4DigCards .pk-pick{padding-inline-start:12px;gap:0 10px}
+.m4DigCards .pk-kind{display:block;margin-bottom:2px;font-size:.8125rem;line-height:1.45;color:var(--text-2)}
+.m4DigCards .pk-ti--whole{font-weight:500}
+.m4DigCards .pk-below{grid-column:2;padding-inline-start:12px}
+.m4DigCards .pk-below:empty{display:none}
+.m4DigCards .pk-below > .mp-pUnder{margin-inline-start:0}
+.m4DigCards .pk-below > .link{min-height:44px}
+.m4DigCards .pk-gRows .pk-below{padding-bottom:6px}
+.m4DigCards .pk-askRow{margin-inline-start:var(--pk-gut)}
+.m4DigCards .pk-ask{grid-template-columns:minmax(0,1fr);padding-inline:14px;background:var(--pro-bg);color:var(--ink)}
+.m4DigCardsUndo{align-self:flex-start;min-height:44px}
+.pk-said--page{--pk-slab-join:var(--pro);--slab:var(--surface)}
+.pk-said--page .pk-saidNote{color:var(--text-2)}
+.pk-said--page .pk-saidNote:empty{display:none}
