@@ -66,8 +66,8 @@ describe("the AIs are busy when a dig starts", () => {
   it.each(["ASK_PLAN_TIER_MODEL_UNAVAILABLE", "ASK_MODEL_CANDIDATE_UNAVAILABLE"])("from its brief (%s): the dig has not started, and no word of the quota", async (code) => {
     createDebate.mockRejectedValue(BUSY(code));
     expect(await refusedDig("AI")).toBe(NOT_STARTED);
-    // The page alone knows it: the ask goes as it went, with no lane of its own.
-    expect(createDebate.mock.calls[0]![8]).toBeUndefined();
+    // The page alone knows it: the ask goes as it went, with only the box its brief was written in, no lane of its own.
+    expect(createDebate.mock.calls[0]![8]).toEqual({ beforeStartId: expect.any(String) });
   });
 
   it.each([["no brief is offered", null], ["no brief could be made", "NONE"]] as const)("%s: today's line", async (_name, brief) => {

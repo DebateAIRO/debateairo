@@ -1,5 +1,7 @@
 "use client";
 
+import { V4CancelWaiting } from "./V4CancelWaiting";
+import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import type { ReactNode } from "react";
 import type { CarryOnPart, RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -53,6 +55,8 @@ export function V4RunRoot(props: Readonly<{
   pauseFocusAfter?: () => HTMLElement | null;
   /** While the run is live: what its own work used so far beside what it was expected to take (V4LiveShare.tsx); absent: nothing. */
   usage?: ReactNode;
+  /** Told what a press of Cancel came to, on a run that waits for its turn; absent: no Cancel. */
+  onCancelOutcome?: (outcome: CancelWaitingOutcome) => void;
 }>) {
   const { map, run, catalog, locale } = props;
   // Task 61's rule (V4MapCarryOnLine): the line shows only once built, on a map whose box was ticked, with the running part.
@@ -97,7 +101,10 @@ export function V4RunRoot(props: Readonly<{
           foot={pending ? null : carryOn}
           catalog={catalog}
           locale={locale}
-        />
+        >
+          {run.state === "WAITING" && props.onCancelOutcome !== undefined
+            ? <V4CancelWaiting runId={run.run_ref} onOutcome={props.onCancelOutcome} catalog={catalog} /> : null}
+        </V4WaitCard>
       )}
       {props.usage ?? null}
       {paths.length === 0 ? null : (

@@ -529,7 +529,7 @@ describe("the step port: the check at Next, then the lists posted with it", () =
   it("the record down: none RECORD_DOWN before any call", async () => {
     const charges = createStartCharges({ record: async () => { throw Object.assign(new Error("denied"), { code: "42501" }); }, priceOf: () => PRICE,
       clock: () => new Date(), report: () => undefined });
-    const seam = charges.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: targetOf(GLM)! });
+    const seam = charges.seamFor({ ownerRef: OWNER, funding: null, kind: "LIST", target: targetOf(GLM)!, tryRef: null });
     await seam.recordCall({ providerRef: targetOf(GLM)!.providerRef, usage: USAGE, projection: PROJECTION });
     expect(charges.recordDown()).toBe(true);
     const calls: string[] = [];

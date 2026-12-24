@@ -140,17 +140,56 @@ export function shapeRootMakerBar(ownMaker: string, otherRootMakers: () => reado
   return (member) => member.maker === ownMaker || !otherRootMakers().includes(member.maker);
 }
 
+/** One AI as the ordered list of checkers reads it: the ref it is asked under, and its model. */
+export type ListedChecker = Readonly<{ providerRef: string; model: string }>;
+/** The same, with its company. */
+export type CheckerOfACompany = ListedChecker & Readonly<{ maker: string }>;
+
+/**
+ * WHO CHECKS ONE THING IN A ONE-COMPANY DEBATE (a point, or an answer), IN THE ORDER THEY ARE ASKED. The first is asked; one that
+ * cannot answer is passed over and the next is asked; when none is left the thing stays unchecked. In order:
+ *  1. who already answered this same check in an earlier copy of the debate (`answeredHere`), so its paid answer is used and nothing
+ *     is bought twice;
+ *  2. the AIs of other companies that can be asked now (`otherCompanies`), first asked first;
+ *  3. the company's AIs of another model than the writer's, the model named by `firstModel` before the rest;
+ *  4. the writer's own model, the writer's own ref first.
+ * Each AI is listed once. Everything is kept per AI (its ref), never per company: every AI of the debate may be one company's.
+ */
+export function oneCompanyCheckersOf<T extends ListedChecker>(input: Readonly<{
+  otherCompanies: readonly T[];
+  company: readonly T[];
+  writer: ListedChecker;
+  firstModel?: string;
+  answeredHere?: readonly string[];
+  passedOver?: (providerRef: string) => boolean;
+}>): readonly T[] {
+  const { writer } = input;
+  const otherModels = input.company.filter((member) => member.model !== writer.model);
+  const sameModel = input.company.filter((member) => member.model === writer.model);
+  const inOrder = [
+    ...input.otherCompanies,
+    ...otherModels.filter((member) => member.model === input.firstModel), ...otherModels.filter((member) => member.model !== input.firstModel),
+    ...sameModel.filter((member) => member.providerRef === writer.providerRef),
+    ...sameModel.filter((member) => member.providerRef !== writer.providerRef)
+  ];
+  const answered = (input.answeredHere ?? []).flatMap((ref) => inOrder.filter((member) => member.providerRef === ref));
+  const listed = new Map<string, T>();
+  for (const member of [...answered, ...inOrder]) {
+    if (!listed.has(member.providerRef) && input.passedOver?.(member.providerRef) !== true) listed.set(member.providerRef, member);
+  }
+  return Object.freeze([...listed.values()]);
+}
+
 /**
  * A one-company debate's final seats (its paths' answers so far, its main answer and its story): every member is that company's, so the
  * two-company rule above never holds. The writer is the member with the final writer's model when the members hold it, else the first;
- * the checker is another model of the company where the members hold one (the final checker's model first), else the writer itself.
- * Such a check is never called a check by a second AI. Null only when there is no member.
+ * the checker is the first of the ordered list above: another model of the company where the members hold one (the final checker's
+ * model first), else the writer itself. Such a check is never called a check by a second AI. Null only when there is no member.
  */
-export function oneCompanyFinalSeatsOf<T extends Readonly<{ model: string; maker: string }>>(members: readonly T[]):
+export function oneCompanyFinalSeatsOf<T extends CheckerOfACompany>(members: readonly T[]):
   Readonly<{ writer: T; checker: T }> | null {
   const writer = members.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.writer) ?? members[0];
   if (writer === undefined) return null;
-  const others = members.filter((member) => member.model !== writer.model);
-  const checker = others.find((member) => member.model === PREVIEW_V2_FINAL_SEATS.checker) ?? others[0] ?? writer;
+  const checker = oneCompanyCheckersOf({ otherCompanies: [], company: members, writer, firstModel: PREVIEW_V2_FINAL_SEATS.checker })[0] ?? writer;
   return Object.freeze({ writer, checker });
 }

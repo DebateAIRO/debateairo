@@ -18,7 +18,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { RUN_PATH_SET_REFUSALS, WorkItemRepository } from "@debateai/battery";
 import {
-  CostEnvelopeGuard, PostgresModelSpendStore, linkPreStartTry, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge, type PreStartChargeKind
+  CostEnvelopeGuard, PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge, type PreStartChargeKind
 } from "@debateai/budget";
 import { PostgresDigModelRepository, createPool, migrate, type Pool } from "@debateai/db";
 import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
@@ -215,14 +215,14 @@ describe("0165 (Task 57f): the pre-Start readers keep their meaning while a cont
   const entry = (ownerRef: string, chargeMicros: number, kind: PreStartChargeKind) => ({
     spendId: randomUUID(), ownerRef, grant: null, kind, providerRef: preStartSpendRef(kind, "deepinfra", "zai-org/GLM-5.3-Flash"),
     chargedOn: new Date().toISOString().slice(0, 10), chargeMicros, inputTokens: 700, outputTokens: 90 });
-  it("a debate that kept nothing its lists bought gives their charge back while FAILED; continued, it counts again; ended DONE, nothing is given back", async () => {
+  it("a debate that kept nothing its lists bought keeps their charge while it can still continue; continued and ended DONE, nothing is given back", async () => {
     const run = await ownRun();
     const tryRef = createHash("sha256").update(`try:${randomUUID()}`).digest("hex");
     await recordPreStartCharge(runner, { ...entry(owner!.ownerRef, 4, "LIST"), tryRef });
-    expect(await linkPreStartTry(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
+    expect(await linkBeforeStartCalls(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
     const item = await workItem(run, "FAILED");
     const quota = () => readRunQuotaUsed(runner, { ownerRef: owner!.ownerRef, runId: run });
-    expect(await quota()).toBe("NONE");
+    expect(await quota()).toBe("SOME");
     await expect(continueFailedRun({ ownerRef: owner!.ownerRef, runId: run, now: new Date() }, { store: storeOn(billing) })).resolves.toEqual({ kind: "CONTINUING" });
     expect(await quota()).toBe("SOME");
     await database.pool.query("UPDATE core.work_item SET state='DONE', claimed_by=NULL, claim_deadline=NULL WHERE work_item_id=$1", [item]);
@@ -246,7 +246,7 @@ describe("0165 (Task 57f): the pre-Start readers keep their meaning while a cont
     for (const run of [continuable, neverQueued]) {
       const tryRef = createHash("sha256").update(`try:${randomUUID()}`).digest("hex");
       await recordPreStartCharge(runner, { ...entry(owner!.ownerRef, 3, "MERGE"), tryRef });
-      expect(await linkPreStartTry(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
+      expect(await linkBeforeStartCalls(runner, { ownerRef: owner!.ownerRef, tryRef, runId: run })).toBe(1);
       await menuSet(run);
     }
     await workItem(continuable, "FAILED");
