@@ -29,7 +29,7 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-re
 import { configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 import { pathsGoalStated } from "./paths-main-answer.js";
 import { backfillShownQuotes } from "./passage-sweep.js";
-import { pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
+import { itemsOfRow, pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
 import { trustWordsOf } from "./trust-words.js";
 import { readReplayBook, readTrySubjects } from "./run-replay.js";
 import { settleLateSiteShare } from "./late-work-sources.js";
@@ -227,7 +227,7 @@ async function lineOf(pool: Pool, runId: string, page: OwnPageRows): Promise<Lin
     const text = isRecord(opened) && isRecord(opened.text) ? opened.text : null;
     const fate = StoryFateSchema.safeParse(entry.fate_after ?? text?.fate);
     if (text !== null && typeof text.line === "string" && fate.success) {
-      newest.set(ref, Object.freeze({ line: text.line, summary: typeof text.summary === "string" ? text.summary : null, fate: fate.data }));
+      newest.set(ref, Object.freeze({ line: text.line, summary: typeof text.summary === "string" ? text.summary : null, fate: fate.data, ...itemsOfRow(opened) }));
     }
   }
   return Object.freeze({ newest, hiddenDigs, last: lastOf });
@@ -313,7 +313,7 @@ function storedRewriteOf(value: unknown): StoredRewrite | null {
       ? [Object.freeze({ positionRef: path.position_ref, line: path.line, fate: pathFate.data })] : [];
   });
   return Object.freeze({
-    text: Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data }),
+    text: Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data, ...itemsOfRow(value) }),
     whatChanged: Object.freeze(value.what_changed.filter((sentence): sentence is string => typeof sentence === "string")),
     viewReason: typeof value.view_reason === "string" ? value.view_reason : null,
     digPaths: Object.freeze(digPaths),

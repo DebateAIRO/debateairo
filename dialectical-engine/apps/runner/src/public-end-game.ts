@@ -74,25 +74,26 @@ export function ownFindingsOf(content: unknown, digPaths: readonly PathRewriteDi
   return Object.freeze({ result: dossierDigResultOf(content), lines: Object.freeze(digPaths.length > 1 ? lines : []) });
 }
 
-/** A finished text of a path, as a lane read it from the paths' line. */
-export type PathTextRead = Readonly<{ ref: string; line: string; summary: string }>;
+/** A finished text of a path, as a lane read it from the paths' line, with the items it settles. */
+export type PathTextRead = Readonly<{ ref: string; line: string; summary: string; items?: readonly Readonly<{ item: string }>[] }>;
 
 /**
  * What the paths of each card's digs say beside the text of the path they made, by that path's name: this dig's own, and what the notebook
  * holds as settled from an earlier dig of the same card, which a later dig of it never takes away. A text the path itself said (`said`: every
- * text read for it, and the copy's) is not one of those: the path says something else now.
+ * text read for it with its items, and the copy's) is not one of those: the path says something else now. Nor is an open entry, or one with
+ * another side: only a path's own items are ever so.
  */
 export function alsoSettledOf(material: Pick<PublicMaterial, "paths" | "digs">, notebook: Notebook, said: readonly PathTextRead[],
   own: Readonly<{ positionRef: string; lines: readonly string[] }> | null): ReadonlyMap<string, readonly string[]> {
   const pathTexts = new Map<string, Set<string>>();
-  for (const { ref, line, summary } of [...said, ...material.paths.flatMap((path) => [{ ref: path.ref, line: path.line, summary: path.summary ?? "" },
-    { ref: path.ref, line: path.story_line, summary: "" }]), ...material.digs.map((dig) => ({ ref: dig.position_ref, line: dig.line, summary: dig.summary }))]) {
-    pathTexts.set(ref, new Set([...pathTexts.get(ref) ?? [], line.trim(), summary.trim()]));
+  for (const { ref, line, summary, items } of [...said, ...material.paths.flatMap((path) => [{ ref: path.ref, line: path.line, summary: path.summary ?? "" },
+    { ref: path.ref, line: path.story_line, summary: "" }]), ...material.digs.map((dig) => ({ ref: dig.position_ref, line: dig.line, summary: dig.summary }))] as readonly PathTextRead[]) {
+    pathTexts.set(ref, new Set([...pathTexts.get(ref) ?? [], line.trim(), summary.trim(), ...(items ?? []).map((one) => one.item.trim())]));
   }
   const also = new Map<string, Set<string>>();
   const add = (ref: string, text: string): void => { also.set(ref, new Set([...also.get(ref) ?? [], text])); };
   for (const entry of notebook.entries) {
-    if (entry.kind === "SETTLED" && entry.path_id !== null && isPublicAddedPathRef(entry.path_id) && pathTexts.get(entry.path_id)?.has(entry.text) !== true) add(entry.path_id, entry.text);
+    if (entry.kind === "SETTLED" && entry.status === "SETTLED" && entry.other === undefined && entry.path_id !== null && isPublicAddedPathRef(entry.path_id) && pathTexts.get(entry.path_id)?.has(entry.text) !== true) add(entry.path_id, entry.text);
   }
   if (own !== null && isPublicAddedPathRef(own.positionRef)) for (const line of own.lines) add(own.positionRef, line);
   return new Map([...also].map(([ref, texts]) => [ref, Object.freeze([...texts])] as const));

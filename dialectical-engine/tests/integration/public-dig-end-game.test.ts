@@ -349,7 +349,7 @@ function world(script: Script) {
       const reply = inTheSameWords(packet, contract === ITEMS_WRITE ? script.items : script.levelItems, { ...(contract === ITEMS_WRITE ? { view } : {}),
         ...(contract === ITEMS_WRITE || script.levelNotTaken === undefined ? {}
           : { not_taken: [{ point: digPathsOf(packet).flatMap((path) => path.points)[1]!.ref, what: script.levelNotTaken, why: "It does not hold at home.", path: null }] }),
-        ...(script.line === undefined ? {} : { line: script.line }),
+        ...(script.line === undefined ? {} : { line: script.line }), ...(script.fate === undefined ? {} : { fate: script.fate }),
         ...(contract === ITEMS_WRITE || script.levelAdds === undefined ? {}
           : { line: `${pathOf(packet).line} ${script.levelAdds}`, summary: `${pathOf(packet).summary ?? pathOf(packet).line} ${script.levelAdds}` }) });
       if (script.noButter === undefined || contract !== ITEMS_WRITE) return reply;
@@ -1072,6 +1072,25 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(JSON.stringify([next.sent, await page(debate)])).not.toContain("REFUSED-ITEM");
   }, 600_000);
 
+  it("the notebook of an answer written after a dig holds each thing the path settles, and never an older dig's again: on the page, on a card's path, in the author's own", async () => {
+    const debate = await published();
+    const book = async (run: string, ref: string) => (await results().readNotebook(debate.root, (await versionBy(debate, run)).update_id))!.entries.filter((one) => one.path_id === ref && one.kind === "SETTLED")
+      .map((one) => (one.status === "OPEN" ? `${one.text} (${one.other ?? "?"})` : one.text));
+    const { run: first } = await visitorDig(debate, world({ title: "One", items: (items, ref) => [...adds("Yeast: 7 g")(items, ref), { item: "Rise: 14 h", rests_on: [], disputed: true, other: "12 h" }] }), { marked: true });
+    expect(await book(first, debate.position)).toEqual(expect.arrayContaining([BUTTER, "Yeast: 7 g", "Rise: 14 h (12 h)"]));
+    const CHANGED = (items: readonly SentItem[], ref: string): readonly SentItem[] => items.map((one) => (one.item.startsWith("Yeast") ? { ...one, item: "Yeast: 5 g", rests_on: [ref] } : { ...one, rests_on: [] }));
+    const mine = await ownDig(debate, world({ title: "Two", items: CHANGED }), true);
+    expect(await book(mine, debate.position)).toEqual(expect.arrayContaining([BUTTER, "Yeast: 5 g"]));
+    expect(await book(mine, debate.position)).not.toContain("Yeast: 7 g");
+
+    const { run: card } = await visitorDig(debate, world({ title: "A card", items: adds("Honey: 20 g"), fate: "HELD_UP" }), { marked: true, card: "w" });
+    expect(await book(card, "added:w")).toContain("Honey: 20 g");
+    const { run: again } = await visitorDig(debate, world({ title: "The card again", items: (items, ref) => items.map((one) => ({ ...one, item: "Honey: 25 g", rests_on: [ref] })) }), { marked: true, under: { run: debate.root, position: "added:w" } });
+    const last = await book(again, "added:w");
+    expect(last).toContain("Honey: 25 g");
+    expect(last).not.toContain("Honey: 20 g");
+  }, 300_000);
+
   it("why a dig did not take something is given to its own person's next digs alone, never to another person's, a visitor's or the author's private one", async () => {
     const WHY = "ANAS-REASON: it melts in her kitchen.";
     const debate = await published();
@@ -1577,15 +1596,19 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     await sweeps(by, refusing(refusedText), over);
     // The level was written, with that text in it.
     expect(by.sent.map(contractOf)).toContain(LEVEL_ITEMS_WRITE);
-    expect(JSON.stringify(await page(debate))).not.toMatch(/170 g|LEVEL-NOT-TAKEN/u);
+    // The answer written beside it is read by the page's check of its own: refused with the item in it, else shown with what that check let through.
+    const inTheAnswer = refusedText === "170 g" ? /170 g|LEVEL-NOT-TAKEN/u : /LEVEL-NOT-TAKEN/u;
+    const shown = await page(debate);
+    expect(JSON.stringify(shown)).not.toMatch(inTheAnswer);
+    expect(JSON.stringify({ ...shown, end_game: null, main_answer_update: null })).not.toMatch(/170 g|LEVEL-NOT-TAKEN/u);
     const next = world({ title: "The next one" });
     await visitorDig(debate, next, { marked: true });
     // It goes on from the items the page still shows.
     expect(itemsGiven(next)).toEqual([[BUTTER, "Yeast: 7 g"]]);
-    expect(JSON.stringify(next.sent)).not.toMatch(/170 g|LEVEL-NOT-TAKEN/u);
+    expect(JSON.stringify(next.sent)).not.toMatch(inTheAnswer);
     const mine = world({ title: "The author's own" });
     await ownDig(debate, mine, true);
-    expect(JSON.stringify(mine.sent)).not.toMatch(/170 g|LEVEL-NOT-TAKEN/u);
+    expect(JSON.stringify(mine.sent)).not.toMatch(inTheAnswer);
   }, 600_000);
 
   it("a dig with nothing typed whose rewrite is in items goes to the one check as every dig: refused, it stays private and the page keeps its items; allowed, the page shows its own; charged as any dig's", async () => {

@@ -215,12 +215,15 @@ export const END_GAME_DIG_SETTLES_NOTHING = "END_GAME_DIG_SETTLES_NOTHING" as co
  * PRECONDITION: a dig always brings at least one settled text; one that brings none is refused with END_GAME_DIG_SETTLES_NOTHING.
  */
 export function notebookAfterDig(previous: Notebook, dig: Readonly<{ pathId: string; path: string; settled: readonly string[];
-  stillOpen: string | null; nodeIds: readonly string[] }>): Notebook {
+  items?: PathSettles["items"]; stillOpen: string | null; nodeIds: readonly string[] }>): Notebook {
   const settled = said(dig.settled);
   if (settled.length === 0) throw new TypedDomainError(END_GAME_DIG_SETTLES_NOTHING, "A dig brings what its path settles now");
   const from = { path_id: dig.pathId, path: dig.path, node_ids: [...dig.nodeIds] };
   return withPathEntries(previous, dig.pathId, [
     ...settled.map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text })),
+ * `items`: what the path settles now, item by item, when the dig rewrote it so: entries of their own after its words, as a path of the first
+ * debate has them (`itemEntriesOf`).
+ *
     ...said(dig.stillOpen === null ? [] : [dig.stillOpen]).map((text) => entryOf({ ...from, kind: "GAP", status: "OPEN", text }))
   ]);
 }
@@ -230,6 +233,7 @@ export function notebookWithFailedPath(previous: Notebook, path: Readonly<{ path
   return withPathEntries(previous, path.pathId, [entryOf({ kind: "PATH_FAILED", status: "NOT_ARGUED", path_id: path.pathId, path: path.question.trim(),
     text: path.question, node_ids: [...path.nodeIds] })]);
 }
+    ...itemEntriesOf(from, { items: dig.items ?? [], nothing_settled: null }, dig.nodeIds),
 
 /**
  * The notebook of a version just written, with what its writing says the dig left open: an open gap of the dug path, once a text, under the

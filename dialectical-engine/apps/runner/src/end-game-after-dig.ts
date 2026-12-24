@@ -184,7 +184,8 @@ export function notebookOfDig(input: Pick<EndGameAfterDigInput, "runId" | "input
     // A dig always passes at least one settled text: the path's line is never empty here. So the refs keep growing, a removed ref is never
     // given to another entry by a later dig, and a path that had no answer loses the entry that said so.
     return notebookAfterDig(notebook, { pathId: path.ref, path: named ?? (path === dug ? input.thisDig.dug?.text : undefined) ?? text.line,
-      settled: said(text.line, text.summary, ...path.added?.alsoSettled ?? []), stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds: points.map((point) => point.id) });
+      settled: said(text.line, text.summary, ...path.added?.alsoSettled ?? []),
+      ...(text.items === undefined ? {} : { items: text.items }), stillOpen: dig?.result?.stillOpen?.text ?? null, nodeIds: points.map((point) => point.id) });
   };
   const since = answeredSince(tree);
   const missing = tree.first.paths.filter((path) => path !== dug && !since.has(path.ref) && isMissing(basis.notebook, path, textNowOf(tree, path)));

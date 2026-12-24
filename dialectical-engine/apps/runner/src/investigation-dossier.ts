@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   DigResultFields, INVESTIGATION_REPORT_LIMITS, TRUST_WORDS, cutQuoteAtWordEdge, type DigResult, type DigResultBasis, type DigStillOpen, type PathId, type StoryFate,
-  type TrustMark, type TrustWord
+  type TrustMark, type TrustWord, type PathSettles
 } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField } from "@debateai/kernel";
 import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
@@ -110,7 +110,8 @@ export async function investigationReportGuard(packet: PromptPacket, count?: Sen
 
 /* ----------------------------------------------------------------- the input */
 
-export type DossierText = Readonly<{ line: string; summary: string | null; fate: StoryFate }>;
+/** `items`: what the rewrite the text is from settles, item by item, for the notebook alone (./end-game-after-dig.ts): no dossier shows them. Absent: it names none. */
+export type DossierText = Readonly<{ line: string; summary: string | null; fate: StoryFate; items?: PathSettles["items"] }>;
 
 /**
  * A checked extract a point cites; `line` is reader 1's line about its page, when stored. `code`: what the point's words call it ("S1-22"),

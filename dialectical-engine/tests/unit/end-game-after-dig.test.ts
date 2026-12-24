@@ -316,6 +316,21 @@ describe("the notebook a dig's version is written from", () => {
     expect(held({ input: treeInput(PATHS, [dig]) })!.entries.at(-1)).toMatchObject({ kind: "GAP", status: "OPEN", text: "Whether five boats fit the quay.", path_id: "b1" });
   });
 
+  it("holds each thing the path settles now as an entry of its own, a disputed one open with its other side, beside the path's words", () => {
+    const items = [{ item: "Boats: 5 an hour", rests_on: ["p-9"], disputed: false, other: null }, { item: "Last boat: 23:00", rests_on: [], disputed: true, other: "22:00" }];
+    const at = (over: Partial<DossierPath>): DossierInput => treeInput([{ ...PATHS[0]!, ...over }, { ...PATHS[1]!, current: { line: "Buses: 9 an hour now.", summary: null, fate: "HELD_UP", items: [{ ...items[0]!, item: "Buses: 9 an hour" }] } }]);
+    const after = held({ input: at({ current: { ...NOW, items } }) })!;
+    const own = PATHS[0]!.points.map((point) => point.id);
+    expect(after.entries.filter((one) => one.path_id === "b1").map((one) => [one.kind, one.status, one.text, one.other, one.node_ids])).toEqual([
+      ["SETTLED", "SETTLED", NOW.line, undefined, own], ["SETTLED", "SETTLED", NOW.summary, undefined, own],
+      ["SETTLED", "SETTLED", "Boats: 5 an hour", undefined, ["p-9"]], ["SETTLED", "OPEN", "Last boat: 23:00", "22:00", own]]);
+    expect(NotebookSchema.parse(after)).toEqual(after);
+    // A path an earlier dig changed brings its own; and a later dig's items take the place of these.
+    expect(after.entries.filter((one) => one.path_id === "b2" && one.kind === "SETTLED").map((one) => one.text)).toEqual(["Buses: 9 an hour now.", "Buses: 9 an hour"]);
+    const later = held({ input: at({ current: { ...NOW, line: "Boats: 6 an hour hold up.", items: [{ ...items[0]!, item: "Boats: 6 an hour" }] } }), basis: basisOf({ notebook: after }) })!;
+    expect(later.entries.filter((one) => one.path_id === "b1").map((one) => one.text)).toEqual(["Boats: 6 an hour hold up.", NOW.summary, "Boats: 6 an hour"]);
+  });
+
   it("also takes in a path an earlier dig changed whose own version could not be written, and leaves a path nobody dug as it is", () => {
     const moved = { ...PATHS[1]!, current: { line: "Buses: 9 an hour now.", summary: null, fate: "HELD_UP" as const } };
     const texts = held({ input: treeInput([PATHS[0]!, moved]) })!.entries.filter((one) => one.path_id === "b2" && one.kind === "SETTLED").map((one) => one.text);

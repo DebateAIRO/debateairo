@@ -23,7 +23,7 @@ import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources
 import { noOwnPages, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type StoredPathRewriteText, type VersionFound } from "./public-end-game.js";
 import {
   addedCardPathOf, dossierFromMaterial, extractsOfPath, pageAnswerOf, pointsOfPath, publicEndGameInputOf, publicLanguageOf, publicPathOf, rootPathOf, segmentsOf, textOfContent,
-  withReadingLevel, type NewerTexts
+  withReadingLevel, type NewerTexts, type RowText
 } from "./public-tree-sources.js";
 import { DIG_PAGE_WAIT_MS, digEndGameOfAskContract, wishOf, type DigWish } from "./result-debate.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
@@ -182,7 +182,7 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
     return other !== null && same(other.copy_id, (await theDig()).copy_id);
   };
   /** A finished row of the copy's line, opened under the key of the dig that wrote it. */
-  const openRow = async (entry: HeldCopyLineEntry): Promise<Readonly<{ line: string; summary: string; fate: StoryFate }> | null> => textOfContent(await contentOf(entry));
+  const openRow = async (entry: HeldCopyLineEntry): Promise<RowText | null> => textOfContent(await contentOf(entry));
   const contentOf = async (entry: HeldCopyLineEntry): Promise<unknown> => (entry.content === null ? null
     : withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, HELD_COPY_LINE_CARRIER, entry.update_id, entry.content, null)));
   /** The copy's newest finished main answer, opened under the key of the dig that wrote it; its two parts are that dig's. Null: the page's answer stands. */
@@ -194,7 +194,7 @@ export function heldCopyPortsOf(pool: Pool, digRunId: string): TreeUpdatePorts {
   };
   /** The newest finished text of each path on the copy's line under one debate (every debate when none is named), by its reference. */
   const newestOnCopy = async (parentRunId: string | null): Promise<NewerTexts> => {
-    const newest = new Map<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>();
+    const newest = new Map<string, RowText & Readonly<{ written_at: string }>>();
     for (const entry of (await copyLine()) ?? []) {
       if ((parentRunId !== null && !same(entry.parent_run_id, parentRunId)) || !finished(entry.state) || entry.recorded_at === null) continue;
       const text = await openRow(entry);

@@ -12,6 +12,7 @@ import {
 } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
 import { readStoryEnrichment } from "@debateai/story";
+import type { DossierText } from "./investigation-dossier.js";
 import { ownPageLineOf, ownerOfRun } from "./own-page-rows.js";
 import type {
   PathRewriteDigPath, PathRewriteExtract, PathRewriteParentPath, PathRewritePoint
@@ -315,6 +316,12 @@ export function settlesOnTheLine(rows: readonly unknown[], outcome: Readonly<{ s
  */
 export function asThePageShows(row: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   return isRecord(row.settles) ? Object.freeze({ ...row, settles: Object.freeze({ ...row.settles, not_taken: [] }) }) : row;
+}
+
+/** What a rewrite's opened row settles, item by item, beside its text (`DossierText.items`): the items alone, never what it did not take. No member when it names none. */
+export function itemsOfRow(row: unknown): Pick<DossierText, "items"> {
+  const read = PathSettlesSchema.safeParse(isRecord(row) ? row.settles : undefined);
+  return read.success && read.data.items.length > 0 ? { items: read.data.items } : {};
 }
 
 /** The copy sealed for this dig or this report's carrier (0147), opened under the key of the run it is kept with. Null: there is none. */

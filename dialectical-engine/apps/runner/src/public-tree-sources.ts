@@ -14,7 +14,7 @@ import type { DossierDig, DossierInput, DossierPath, DossierSource, DossierText 
 import type { MainAnswerContent, TreeUpdatePorts } from "./path-climb.js";
 import { childStatementOf, type PathRewriteDigPath, type PathRewriteExtract, type PathRewriteParentPath, type PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./path-rewrite.js";
-import { asThePageShows, openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
+import { asThePageShows, itemsOfRow, openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
 import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
 import {
   alsoSettledOf, noOwnPages, ownFindingsOf, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type EarlierAnswer, type PathTextRead,
@@ -107,7 +107,11 @@ const ownPathOf = (paths: readonly PathRewriteDigPath[], positionRef: string): P
     points: found.points.map((point) => ({ id: point.id, text: point.text, on_id: point.onId, side: point.side, disputed: point.disputed })), extracts: [] };
 };
 
-export type NewerTexts = ReadonlyMap<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>;
+/** What a path says now, as a dossier holds it. */
+const textAloneOf = ({ written_at: _at, ...text }: RowText & Readonly<{ written_at: string }>): DossierText => Object.freeze(text);
+/** A row's sealed text, with the items it settles when it names any (`itemsOfRow`). */
+export type RowText = Readonly<{ line: string; summary: string; fate: StoryFate }> & Pick<DossierText, "items">;
+export type NewerTexts = ReadonlyMap<string, RowText & Readonly<{ written_at: string }>>;
 
 /**
  * The path's newest public text, whichever is newer: the copy's, or an allowed contribution's since. A path the copy and the dig's own paths
@@ -134,12 +138,12 @@ export function publicPathBeforeOf(material: PublicMaterial, positionRef: string
   return addedCardPathOf(material, positionRef);
 }
 
-/** A row's sealed text (line, summary, fate), or null when it has none (also the private copy's rows). */
-export const textOfContent = (value: unknown): Readonly<{ line: string; summary: string; fate: StoryFate }> | null => {
+/** A row's sealed text (line, summary, fate, and its items), or null when it has none (also the private copy's rows). */
+export const textOfContent = (value: unknown): RowText | null => {
   if (!isRecord(value) || !isRecord(value.text)) return null;
   const fate = StoryFateSchema.safeParse(value.text.fate);
   return typeof value.text.line === "string" && typeof value.text.summary === "string" && fate.success
-    ? Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data }) : null;
+    ? Object.freeze({ line: value.text.line, summary: value.text.summary, fate: fate.data, ...itemsOfRow(value) }) : null;
 };
 
 /**
@@ -204,7 +208,7 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
   const { endGame } = input;
   const current = (path: PublicMaterialPath): DossierText | null => {
     const newer = input.newer?.get(path.ref.toLowerCase());
-    if (newer !== undefined && (path.written_at === null || newer.written_at > path.written_at)) return Object.freeze({ line: newer.line, summary: newer.summary, fate: newer.fate });
+    if (newer !== undefined && (path.written_at === null || newer.written_at > path.written_at)) return textAloneOf(newer);
     return path.written_at === null ? null : Object.freeze({ line: path.line, summary: path.summary, fate: path.fate });
   };
   // A path a dig added from a card under the main question after the copy was made is one of the debate's own first-level paths, at its
@@ -215,7 +219,7 @@ export function dossierFromMaterial(material: PublicMaterial, input: Readonly<{
     .map(([ref, text]) => {
       const card = addedCardPathOf(material, ref);
       return Object.freeze({ ref, storyLine: card?.story_line ?? text.line, storyFate: card?.story_fate ?? text.fate, points: Object.freeze([]), sources: Object.freeze([]),
-        current: Object.freeze({ line: text.line, summary: text.summary, fate: text.fate }) });
+        current: textAloneOf(text) });
     });
   const paths: readonly DossierPath[] = Object.freeze([...material.paths.map((path) => Object.freeze({
     ref: path.ref, storyLine: path.story_line, storyFate: path.story_fate, points: pointsOfPath(path),
@@ -341,7 +345,7 @@ export type OwnDigRead = Readonly<{ runId: string; rootPath: string | null; onRo
  * finished texts of the debate's own paths the lane may read, oldest first; `own` null when this dig's own rewrite is not there to read.
  */
 export function publicEndGameInputOf(input: Readonly<{ page: PublicMaterial; again: Readonly<{ basis: EndGameBasis; earlier: EarlierAnswer | null }>; rootRunId: string;
-  ask: Readonly<{ depthParams: Parameters<typeof readingLevelOf>[0]; planTier: string | null }>; rows: readonly (PathTextRead & Readonly<{ fate: StoryFate; written_at: string }>)[]; own: OwnDigRead | null }>): InvestigationCloseInput {
+  ask: Readonly<{ depthParams: Parameters<typeof readingLevelOf>[0]; planTier: string | null }>; rows: readonly (RowText & Readonly<{ ref: string; written_at: string }>)[]; own: OwnDigRead | null }>): InvestigationCloseInput {
   const { page, again, own } = input;
   const findings = own === null ? null : ownFindingsOf(own.content, own.digPaths);
   const dig: DossierDig | undefined = own === null ? undefined : Object.freeze({ runId: own.runId, parentRunId: page.publication_ref, positionRef: own.rootPath, level: own.level,
@@ -350,7 +354,7 @@ export function publicEndGameInputOf(input: Readonly<{ page: PublicMaterial; aga
   const alsoSettled = alsoSettledOf(page, again.basis.notebook, input.rows,
     own === null || findings === null || !own.onRoot || own.rootPath === null ? null : { positionRef: own.rootPath, lines: findings.lines });
   const tree = dossierFromMaterial(page, { ...(dig === undefined ? {} : { own: dig }), endGame: { rootRunId: input.rootRunId, alsoSettled },
-    newer: new Map(input.rows.map(({ ref, written_at, line, summary, fate }) => [ref.toLowerCase(), { written_at, line, summary, fate }] as const)),
+    newer: new Map(input.rows.map(({ ref, ...text }) => [ref.toLowerCase(), text] as const)),
     earlier: again.earlier ?? pageAnswerOf(page) });
   return Object.freeze({ input: withReadingLevel(tree, readingLevelOf(input.ask.depthParams)), free: input.ask.planTier === "free", questionLine: page.question,
     endGame: again.basis });
@@ -704,7 +708,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
             content: ownRow.content, sources: await ownDossierSources(stored.digPaths) } });
       }
       // Everything written since the copy, on the dig's own line up to the first debate.
-      const newer = new Map<string, Readonly<{ written_at: string; line: string; summary: string; fate: StoryFate }>>();
+      const newer = new Map<string, RowText & Readonly<{ written_at: string }>>();
       for (let at: string | null = contribution.parent_run_id, hops = 0; at !== null && hops < 12; hops += 1) {
         for (const [ref, text] of await textsOn(at)) newer.set(ref, text);
         at = (await publicTree.readClimbNext(at))?.parent_run_id ?? null;
