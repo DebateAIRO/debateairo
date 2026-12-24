@@ -41,22 +41,25 @@ const SAVED_RETENTION_ROW =
   "| Questions not started yet | No time limit: until you press Start, delete it on the ask page or close your account | At Start the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
 
 /**
- * The four places that say what reads a question before it starts, as the owner approved them in English and Romanian on
- * 24 December 2026. The other 33 languages show the approved English in these four places until they are translated: a
- * true English line rather than an untrue translated one. Everything around them stays in the page's language.
+ * The five places that say what reads a question before it starts, as the owner approved them in English and Romanian on
+ * 24 December 2026: four on Next and the paths, and in section 5 what the check that decides whether a debate may start
+ * is sent. The other 33 languages show the approved English in these five places until they are translated: a true
+ * English line rather than an untrue translated one. Everything around them stays in the page's language.
  */
-type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate", string>>;
+type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate" | "whatTheCheckReads", string>>;
 const APPROVED_EN: ApprovedPlaces = {
   firstTwoSentences: "When you press Next, one AI reads your question to ask what you mean. When you ask for the paths, several AIs, usually from several companies, read your question and your answers to suggest what to look into, even if you never start.",
   tenMinutes: "and our server also holds the AIs' reading in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.",
   whoReads: "You, and the AIs that read your question when you press Next and when you ask for the paths",
-  callsBeforeADebate: "(when you press Next, when you ask for the paths, and when you have a report written on a public debate)"
+  callsBeforeADebate: "(when you press Next, when you ask for the paths, and when you have a report written on a public debate)",
+  whatTheCheckReads: "we send only the question and your answers, with nothing that identifies you or your account."
 };
 const APPROVED_RO: ApprovedPlaces = {
   firstTwoSentences: "Când apăsați „Mai departe”, o IA vă citește întrebarea ca să vă întrebe la ce vă referiți. Când cereți căile, mai multe IA, de obicei de la mai multe companii, vă citesc întrebarea și răspunsurile pentru a sugera ce merită cercetat, chiar dacă nu porniți niciodată dezbaterea.",
   tenMinutes: "iar serverul nostru păstrează și citirea făcută de IA în memorie timp de 10 minute, astfel încât, dacă cereți din nou cu aceleași cuvinte și aceleași răspunsuri, nu mai este întrebată nicio IA.",
   whoReads: "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe” și când cereți căile",
-  callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile și când cereți scrierea unui raport despre o dezbatere publică)"
+  callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile și când cereți scrierea unui raport despre o dezbatere publică)",
+  whatTheCheckReads: "trimitem numai întrebarea și răspunsurile dumneavoastră, fără nimic care să vă identifice pe dumneavoastră sau contul dumneavoastră."
 };
 const approvedPlaces = (code: string): ApprovedPlaces => (code === "ro" ? APPROVED_RO : APPROVED_EN);
 
@@ -99,6 +102,45 @@ const SITE_UPDATE_CLAUSE: Readonly<Record<string, string>> = {
   zh: "网站更新后"
 };
 
+/** Each language's words for "we send only the question" in that sentence, as the page had them before 24 December 2026. */
+const QUESTION_ALONE: Readonly<Record<string, string>> = {
+  ar: "ولا نرسل سوى السؤال،",
+  bg: "изпращаме само въпроса,",
+  cs: "posíláme pouze otázku,",
+  da: "vi sender kun spørgsmålet",
+  de: "wir senden nur die Frage,",
+  el: "αποστέλλουμε μόνο την ερώτηση,",
+  en: "we send only the question,",
+  es: "enviamos únicamente la pregunta,",
+  et: "saadame ainult küsimuse,",
+  fi: "lähetämme vain kysymyksen,",
+  fr: "nous n’envoyons que la question,",
+  ga: "ní sheolaimid ach an cheist,",
+  he: "אנו שולחים רק את השאלה,",
+  hi: "हम केवल प्रश्न भेजते हैं,",
+  hr: "šaljemo samo pitanje,",
+  hu: "csak a kérdést küldjük el,",
+  id: "kami hanya mengirim pertanyaannya,",
+  it: "inviamo solo la domanda,",
+  ja: "送信するのは質問のみで、",
+  ko: "당사는 질문만 전송하며,",
+  lt: "siunčiame tik klausimą,",
+  lv: "mēs nosūtām tikai jautājumu,",
+  mt: "nibagħtu biss il-mistoqsija,",
+  nl: "wij sturen alleen de vraag,",
+  pl: "wysyłamy wyłącznie pytanie,",
+  pt: "enviamos apenas a pergunta,",
+  ro: "trimitem numai întrebarea,",
+  ru: "мы отправляем только вопрос,",
+  sk: "odosielame iba otázku,",
+  sl: "pošljemo samo vprašanje,",
+  sv: "vi skickar bara frågan,",
+  tr: "yalnızca soruyu göndeririz,",
+  uk: "ми надсилаємо лише запитання,",
+  vi: "chúng tôi chỉ gửi câu hỏi,",
+  zh: "我们只发送问题，"
+};
+
 /** The two purpose labels of the Register, as approved in English. */
 const LABELS = {
   suggestPaths: "Before a debate starts: suggesting what to look into",
@@ -126,6 +168,9 @@ const nextParagraph = (lines: readonly string[], code: string): string =>
   sectionLine(lines, 2, placeOf(code, 2, (line) => line.startsWith(NEXT_SENTENCE)));
 const allowanceRow = (lines: readonly string[], code: string): string =>
   sectionLine(lines, 2, placeOf(code, 2, (line) => line.startsWith("| **AI calls and your allowance** |")));
+/** Section 5's paragraph on what is sent, which holds the sentence on the check before a debate starts. */
+const whatIsSent = (lines: readonly string[], code: string): string =>
+  sectionLine(lines, 5, placeOf(code, 5, (line) => line.startsWith("**What is sent.**")));
 const savedRetentionRow = (lines: readonly string[], code: string): string =>
   sectionLine(lines, 7, placeOf(code, 7, (line) => line === SAVED_RETENTION_ROW));
 
@@ -173,7 +218,7 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(Object.keys(SITE_UPDATE_CLAUSE).sort()).toEqual(LOCALES.map(({ code }) => code).sort());
   });
 
-  it.each(LOCALES.map(({ code }) => [code]))("%s: one AI reads the question on Next, several when the paths are asked for: the four approved places", (code) => {
+  it.each(LOCALES.map(({ code }) => [code]))("%s: one AI reads the question on Next, several when the paths are asked for: the five approved places", (code) => {
     const approved = approvedPlaces(code);
     const lines = legalLines("PRIVACY", code);
     const paragraph = nextParagraph(lines, code);
@@ -181,16 +226,22 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
     expect(paragraph.split(`${approved.tenMinutes} `), `${code}: the 10 minutes, once`).toHaveLength(2);
     expect(cells(savedRow(lines, code))[2], `${code}: who reads a question not started yet`).toBe(approved.whoReads);
     expect(cells(allowanceRow(lines, code))[1]!.split(approved.callsBeforeADebate), `${code}: the calls before a debate exists, once`).toHaveLength(2);
+    expect(whatIsSent(lines, code).split(approved.whatTheCheckReads), `${code}: what the check before a debate starts is sent, once`).toHaveLength(2);
     // Only these places may be in English in another language: what stands around them is the page's own.
     if (code !== "en") {
       const english = legalLines("PRIVACY", "en");
       const around = (line: string, places: ApprovedPlaces): string[] =>
         Object.values(places).reduce((parts, words) => parts.flatMap((part) => part.split(words)), [line]);
-      for (const lineOf of [nextParagraph, savedRow, allowanceRow]) {
+      for (const lineOf of [nextParagraph, savedRow, allowanceRow, whatIsSent]) {
         const inEnglish = new Set(around(lineOf(english, "en"), APPROVED_EN).filter((part) => /[A-Za-z]{4,}/u.test(part)));
         for (const part of around(lineOf(lines, code), approved)) expect(inEnglish.has(part), `${code}: ${part}`).toBe(false);
       }
     }
+  });
+
+  it("no page says any more that the check before a debate starts is sent the question alone", () => {
+    expect(Object.keys(QUESTION_ALONE).sort()).toEqual(LOCALES.map(({ code }) => code).sort());
+    for (const { code } of LOCALES) expect(legalText("PRIVACY", code), code).not.toContain(QUESTION_ALONE[code]!);
   });
 
   it("leaves out of the first-translation checks only the translations brought up to date from an English text released since launch", () => {
