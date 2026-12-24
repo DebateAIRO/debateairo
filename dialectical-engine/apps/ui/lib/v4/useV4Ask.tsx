@@ -205,9 +205,11 @@ export function useV4Ask(input: Readonly<{
    * `options.oneCompany`: the ask a STOPPED outcome held for the one-company notice, which the person chose to start anyway: its first
    * send is exactly that ask with the notice's sign (`one_company_notice: true`), and any further send of the same press carries the
    * sign too. The other arguments are the ones that ask was made with. Absent: as before.
+   * `options.noticeShown`: whether the notice that a Free debate is public was on the page at the press. False: the ask never says it was,
+   * also when a room read names Free before the send; the server then holds the ask, and the notice is shown. Absent: as before.
    */
   submit(questionLine: string, mode: DigMode, origin?: V4AskOrigin, parent?: AskParent | PublicDigParent | null, purposeLines?: PurposeLines,
-    about?: React.ReactNode, handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk }>): Promise<V4AskOutcome>;
+    about?: React.ReactNode, handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk; noticeShown?: boolean }>): Promise<V4AskOutcome>;
   /**
    * Task 68: opens the question check's own screen (the one a refused send opens) for a refusal the page met elsewhere,
    * such as the lists stream's REFUSED before Start; true when it opened, false when `error` is not the check's.
@@ -438,7 +440,7 @@ export function useV4Ask(input: Readonly<{
 
   const submit = React.useCallback(async (questionLine: string, askMode: DigMode, origin: V4AskOrigin = "ask",
     parent: AskParent | PublicDigParent | null = null, purposeLines?: PurposeLines, about?: React.ReactNode,
-    handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk }>): Promise<V4AskOutcome> => {
+    handOver?: V4StartHandOver, options?: Readonly<{ oneCompany?: OneCompanyAsk; noticeShown?: boolean }>): Promise<V4AskOutcome> => {
     if (submitFlight.current) return STOPPED;
     const now = live.current;
     const question = questionLine.trim();
@@ -517,7 +519,7 @@ export function useV4Ask(input: Readonly<{
           const sentParent = parent !== null && "parent_run_id" in parent ? parent : undefined;
           // Decision 13: a public page's dig, or that this new question showed the Free notice (the notice is never about a dig).
           const shownLane = parent !== null && "public_ref" in parent ? { publicParent: parent }
-            : !dig && now.freePublicNotice ? { freePublicNotice: true as const } : undefined;
+            : !dig && now.freePublicNotice && options?.noticeShown !== false ? { freePublicNotice: true as const } : undefined;
           // The one-company notice's sign rides with every pass of a press that chose to start with one company, on purpose: the first pass
           // is the held ask itself, and a later automatic pass of the same press (the one retry after a settings change, with its new date,
           // a language answer, the consent's retry) is the same question with the same choices, which the person agreed to start that way.

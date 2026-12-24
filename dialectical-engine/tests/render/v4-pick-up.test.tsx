@@ -982,6 +982,40 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     noAiCall();
   });
 
+  it("a paid plan that ends while Start waits for Undo: nothing says that the notice was shown; it stands on the page then, and the next Start says so", async () => {
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    keep(kept);
+    await pickedUp();
+    // As the server does with a Free question that names no notice: held before anything starts.
+    server.createDebate.mockImplementation(async (...sent: unknown[]) => {
+      if (sent[7] === undefined) throw new ContractHttpError("FORBIDDEN", 403, "FREE_PUBLIC_NOTICE_REQUIRED", "FREE_PUBLIC_NOTICE_REQUIRED");
+      return { id: "run-1" };
+    });
+    expect(host!.querySelector(".a4AskPublicNotice")).toBeNull();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await click(startButton());
+    // The window gets focus while Start can still be undone, and the read names Free.
+    server.roomAnswer = () => Promise.resolve(room({ plan_id: "FREE" }));
+    const reads = server.roomReads;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(server.roomReads).toBeGreaterThan(reads);
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await wait(0);
+    vi.useRealTimers();
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![7]).toBeUndefined();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(host!.querySelector(".a4StartBar .a4AskPublicNotice")?.textContent).toBe(NEW_DEBATE["newDebate.freePublicNotice"]);
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect(server.createDebate.mock.calls[1]![7]).toEqual({ freePublicNotice: true });
+    expect((lane()?.startPaths as { paths: unknown[] } | undefined)?.paths).toEqual([...pathPlanToStartPaths(kept.plan)]);
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
   it("a question whose list never came, Start pressed before the room was read once: the saved id and the box for the report go with it", async () => {
     const reads = heldReads();
     await reloaded(keptOf(shapedPlan(), { menu: null, end: "NONE", noneReason: "DEADLINE", lateLists: [] }));

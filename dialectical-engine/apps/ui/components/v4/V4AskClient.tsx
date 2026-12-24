@@ -409,6 +409,8 @@ type PendingSend = PendingStart & Readonly<{
   topPaths: PathPlan | null;
   /** The share the note names (the bar's on step 2, step 1's own on step 1); null: none. */
   share: MoneyLine | null;
+  /** Whether the notice that a Free debate is public was on the page at the press: only then does the ask say so. */
+  noticeShown: boolean;
 }>;
 
 /**
@@ -1514,7 +1516,8 @@ function V4AskForm({
       if (start.phase !== "OFF" && start.phase !== "IDLE" && (sending.press !== "quick" || sending.basis === readLine)) {
         handOver = { ...(handOver ?? { questionLine: sending.line, ownWords: [] }), readingRan: true };
       }
-      const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver);
+      const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver,
+        { noticeShown: sending.noticeShown });
       if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
     } catch {
       setRefusal(t(catalog, "v4.ask.failed"));
@@ -1538,7 +1541,7 @@ function V4AskForm({
     setOneCompanyBusy(true);
     try {
       const outcome = await ask.submit(held.handOver?.questionLine ?? held.sending.line, held.sending.mode, "ask", null, held.sending.purposeLines,
-        undefined, held.handOver, { oneCompany: held.ask });
+        undefined, held.handOver, { oneCompany: held.ask, noticeShown: held.sending.noticeShown });
       setOneCompany(null);
       // Not started (refused again, or a screen took over): focus goes back to the button that was pressed, as after any refused Start.
       if (!settleOutcome(outcome, held.sending, held.handOver, held.paths)) focusPressedSoon(held.sending.press);
@@ -1657,7 +1660,7 @@ function V4AskForm({
       if (known === null) return;
       beginPending({
         press: "quick", chosenBy: "AIS", mode: "quick", carryOn: false, line: quickLine, basis: plain, purposeLines: undefined,
-        handsOver: false, topPaths: null, share: startPathsShareLine(stepOnePercentOf(known.room, known.free), known.free)
+        handsOver: false, topPaths: null, share: startPathsShareLine(stepOnePercentOf(known.room, known.free), known.free), noticeShown: ask.freePublicNotice
       }, stepOneQuestion.current);
     } finally {
       startFlight.current = false;
@@ -1966,7 +1969,7 @@ function V4AskForm({
         purposeLines: startPurposeLines(),
         handsOver,
         topPaths: chosenBy === "AIS" && start.phase === "READY" && menu !== null ? pathPlanFromMenu(menu.menu, start.width, free) : null,
-        share: startPathsShareLine(start.sharePercent, free)
+        share: startPathsShareLine(start.sharePercent, free), noticeShown: ask.freePublicNotice
       }, stepTwo.current?.querySelector(".a4AskCard") ?? null);
     } finally {
       startFlight.current = false;
