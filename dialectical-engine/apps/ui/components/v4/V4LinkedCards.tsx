@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { I } from "@/components/ui/kit";
 import { Fold } from "@/components/ui/live";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
@@ -19,7 +19,7 @@ import { V4PathPicker } from "./V4PathPicker";
 import type { RowExtras } from "./V4PathRow";
 import { PublicDigModes } from "./V4PublicDig";
 import { useLaneActions } from "./V4PublicLane";
-import { severalCardsOf, useHeldBy } from "./V4SeveralCards";
+import { severalCardsOf, useHeldBy, type Held } from "./V4SeveralCards";
 import { V4TickedPaths } from "./V4TickedPaths";
 
 /*
@@ -85,21 +85,25 @@ export function V4LinkedCards({ questions, list, onOpen, onDigOne, catalog, loca
   };
   const share = here ? actions.severalShare?.(count, mode) ?? null : null;
   const byPlace = new Map(cards.map((one) => [one.card.ref, one] as const));
-  const why = (place: string): ReactNode => {
+  const heldNow = (place: string): Held => {
     const one = byPlace.get(place);
-    if (list.taken.get(place) === "DUG") return <p className="sm t2" data-card-dug={place}>{t(catalog, "v4.public.card.dug")}</p>;
-    return one === undefined ? null : heldBy(one.card);
+    if (list.taken.get(place) === "DUG") return { held: true, note: <p className="sm t2" data-card-dug={place}>{t(catalog, "v4.public.card.dug")}</p> };
+    return one === undefined ? { held: false, note: null } : heldBy(one.card);
   };
   const extras = ({ key, title }: Readonly<{ key: string; title: string }>): RowExtras => {
     const question = byPlace.get(key)?.question;
-    const held = why(key);
+    const { held, note } = heldNow(key);
     return {
-      lang: storyLocale, ...(held === null ? {} : { held }),
+      lang: storyLocale, ...(held ? { held: note } : {}),
       ...(question === undefined ? {} : {
         above: openKindWords(question, catalog),
         below: (
+          <>
+          {/* A dig on it that the reader took back says so, and the card can be ticked. */}
+          {held ? null : note}
           <button type="button" className="link sm mp-pLinkBtn m4Link" aria-label={`${t(catalog, "v4.dig.seeIt")}: ${title}`} data-public-open={key}
             onClick={(event) => onOpen(key, viaKeyboard(event))}>{t(catalog, "v4.dig.seeIt")}</button>
+          </>
         )
       })
     };
