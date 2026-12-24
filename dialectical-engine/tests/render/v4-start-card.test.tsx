@@ -408,7 +408,8 @@ describe("the lines above and below the list", () => {
       ["NOT_OFFERED", "Start works: the debate will choose its paths."],
       ["TOO_SLOW", "The AIs are taking too long. Start works: the debate will choose its paths."],
       ["OFFLINE", "You're offline. Your choices are kept on this page."],
-      ["SIGNED_OUT", "Please sign in again. Your paths stay on this page."]
+      ["SIGNED_OUT", "Please sign in again. Your paths stay on this page."],
+      ["BUSY", "The AIs we need are busy right now. Your debate has not started. Please try again in a few minutes."]
     ];
     await mount({ phase: "NONE", noneLine: "PASSING" });
     for (const [line, words] of lines) {
@@ -880,7 +881,7 @@ describe("startRefusalLine, startNoneLineKey and startWiderWidth", () => {
   });
 
   it("a key per missing-list line", () => {
-    const lines: readonly StartNoneLine[] = ["PASSING", "NOT_OFFERED", "QUOTA", "OFFLINE", "SIGNED_OUT", "TOO_SLOW"];
+    const lines: readonly StartNoneLine[] = ["PASSING", "NOT_OFFERED", "QUOTA", "OFFLINE", "SIGNED_OUT", "TOO_SLOW", "BUSY"];
     for (const line of lines) expect(CATALOG[startNoneLineKey(line)], line).toBeTruthy();
   });
 

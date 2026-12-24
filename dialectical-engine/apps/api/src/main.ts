@@ -66,6 +66,8 @@ import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
 import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
+import { PERSON_GATE, createPersonGates, personGatePortsOf } from "./start-step/person-gates.js";
+import { createGateCountLog } from "./start-step/gate-count-log.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
 import { continueRoomOf, failedRunContinueStoreOf } from "./run-continue.js";
@@ -112,7 +114,7 @@ import {
 } from "@debateai/crypto";
 import type { PreparedPublicationCipher } from "@debateai/crypto";
 import type { CryptoEnvelope } from "@debateai/crypto";
-import { decryptContentForRun, PostgresAiWorkReadRepository, PostgresImproveSettingRepository, withRunContentLease } from "@debateai/db";
+import { decryptContentForRun, PostgresAiWorkReadRepository, PostgresImproveSettingRepository, privateContentStays, withRunContentLease } from "@debateai/db";
 import { PLAN_TIER_ROSTERS } from "@debateai/contract";
 import { PostgresRightNowRepository, PostgresRightNowStaffRepository, SITE_CONCURRENT_DEBATES } from "@debateai/db";
 import { previewPlanTierRosters } from "@debateai/providers";
@@ -693,8 +695,22 @@ const previewFetch = previewGateFetches?.fetch;
 // gate's 1,200 s; its ports half-close on that abort, so a check the gate already sent is delivered and dropped,
 // never a lost paid reply that halts the team's gate. The content checks (publication-check/gate-transport.ts) take
 // it for the same reason: their limits too are far inside the gate's, and one still in the gate's queue is cancelled
-// before it is sent. Probes and every other caller keep `previewFetch`.
+// before it is sent. Probes and every other caller take the first one.
 const previewLanguageCheckFetch = previewGateFetches?.halfCloseFetch;
+// Every call of this server to an AI goes through one guard, which asks the call's gate for its count first: with a vendor out of reach, no
+// press and no check made again and again may be what stops its gate for everybody. So the two fetches above are handed to the guard alone.
+// A debate's own calls are the runner's, another process. A gate's last try is the current release's: during a switch two servers run.
+const gateCountLog = createGateCountLog((line) => { console.error(JSON.stringify(line)); });
+const personGates = previewGate === undefined ? undefined : createPersonGates(gateCountLog.over(personGatePortsOf(previewGate)), undefined, undefined,
+  { mayTryLast: () => releaseWatcher.ownIsCurrent() });
+const pressFetch = personGates === undefined || previewFetch === undefined ? undefined : personGates.behind(previewFetch);
+const pressLanguageCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
+  : personGates.behind(previewLanguageCheckFetch);
+// The support chat and the Report button take the last one too: they are a person's own press as well, and with no backup AI they would
+// otherwise stay off after an outage until somebody else's call is answered.
+// The content checks': nobody pressed for each of them and they have their backups, so they leave a gate that has counted twice alone.
+const contentCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
+  : personGates.behind(previewLanguageCheckFetch, PERSON_GATE.othersUpTo);
 // Fresh-site estimate (owner rulings 2026-10-22): the estimate's trusted minimum and per-depth starting figures, sealed as
 // the optional costEstimateStartPolicy row. Hosted only (only the room estimates); absent = null = today's estimate (20
 // samples, the run's maximum while short); a malformed row refuses this boot (COST_ESTIMATE_START_POLICY_INVALID).
@@ -816,7 +832,7 @@ const admissionSite: AdmissionSiteContext = boot.runSync("admission-site", () =>
       policy,
       dayCeilingMicros,
       previewGate,
-      previewFetch: previewLanguageCheckFetch,
+      previewFetch: pressLanguageCheckFetch,
       readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
       spend: {
         // 0171: the writer is the cross-account marker's alone, so each check's record runs inside the ask's request on its site (X30),
@@ -864,7 +880,7 @@ const askClarify = await boot.run("ask-clarify", async () => createAskClarify({
     policy: ASK_CLARIFY_ROUTE_POLICY,
     dayCeilingMicros: askClarifyDayCeiling,
     previewGate,
-    previewFetch,
+    previewFetch: pressFetch,
     readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
     // The route's own recorder goes unused: each call's charge is the person's (`record`, below). The probe above stands for this one.
     spend: { writerPresent: async () => askClarifyWriter, record: async () => undefined },
@@ -892,7 +908,7 @@ const digBrief = await boot.run("dig-brief", async () => createDigBrief({
     policy: DIG_BRIEF_ROUTE_POLICY,
     dayCeilingMicros: askClarifyDayCeiling,
     previewGate,
-    previewFetch,
+    previewFetch: pressFetch,
     readCredential: () => supportAnthropicMessagesKey(supportModelTarget, readSupportCredentialOnce),
     // The route's own recorder goes unused: each call's charge is the person's (`record`, below).
     spend: { writerPresent: async () => askClarifyWriter, record: async () => undefined },
@@ -947,7 +963,7 @@ const resolveProviderPanel = createProviderDiscoveryResolver({
   probeTimeoutMs: previewGate === undefined ? environment.PROVIDER_PROBE_TIMEOUT_MS : PREVIEW_GLM_DEADLINE_MS,
   // Spec 2026-10-11 busy model §1-§3 and §3a: on the preview, one probe per model and no resend at ask
   // time; the round's busy models (an unbilled refusal) may sit out an ask (evaluateAskAdmission).
-  ...(previewGate === undefined ? {} : { probeControlsFor: previewProbeControls, fetchImplementation: previewFetch!, previewRound: true })
+  ...(previewGate === undefined ? {} : { probeControlsFor: previewProbeControls, fetchImplementation: pressFetch!, previewRound: true })
 });
 // B6b: THE ROOM, over the readiness answer above and the site version's estimator (each version's own estimator is
 // its cap: `estimatorFor`).
@@ -1972,14 +1988,15 @@ supportCredentialReads.clear();
 // of them ahead of the debates' own calls and the question check, which share the gate's slots.
 const publicationCheckPolicy = await boot.run("publication-check-policy", () => readPublicationCheckPolicy(pool, environment.REGISTER_VERSION));
 const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null
-  : { fetch: previewLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
+  : { fetch: contentCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
 const backgroundCheckDeadlineMs = contentCheckBackgroundDeadlineMs(contentCheckRoute, publicationCheckPolicy.deadlineMs);
 // The support chat on the gate (support/gate-model.ts): with the preview gate the support target stays absent, so the
 // chat answers through the same Anthropic gate as the content checks, under the gate's ref, which the support
-// configuration's support_model_ref names. Its time is the gate's slot queue plus a minute for the answer.
-if (contentCheckRoute.kind === "GATE") {
+// configuration's support_model_ref names. Its time is the gate's slot queue plus a minute for the answer. A question to it is a
+// person's own press, so it has a press's tries at the gate (pressLanguageCheckFetch), not the checks'.
+if (contentCheckRoute.kind === "GATE" && pressLanguageCheckFetch !== undefined) {
   supportModels.set(SUPPORT_GATE_MODEL_REF, createSupportGateModel({
-    send: createContentCheckGateCall({ fetch: contentCheckRoute.fetch, reportDiagnostic: (code) => reportSupportDiagnostic({ code: `SUPPORT_${code}` }) }),
+    send: createContentCheckGateCall({ fetch: pressLanguageCheckFetch, reportDiagnostic: (code) => reportSupportDiagnostic({ code: `SUPPORT_${code}` }) }),
     cutOff: (error) => error instanceof ContentCheckGateFailure && error.kind === "TRUNCATED"
   }));
 }
@@ -1993,6 +2010,11 @@ const publicationJudgeSwitch = createPublicationJudgeSwitch(contentCheckRoute.ki
     reportDiagnostic: reportSupportDiagnostic,
     deadlineMs: publicationCheckPolicy.deadlineMs
   }), { offFlagPath: publicationJudgeOffFlag });
+// The Report button's: the same AI and the same off switch. On the gate its calls have a press's tries, as the chat's do: it asks
+// this one AI only, so a check held back for long would hide nothing by itself although its vendor answers again.
+const reportButtonJudge = contentCheckRoute.kind === "GATE" && pressLanguageCheckFetch !== undefined
+  ? createPreviewPublicationJudgeTransport({ fetch: pressLanguageCheckFetch, reportDiagnostic: reportSupportDiagnostic }) : null;
+const currentReportButtonJudge = () => publicationJudgeSwitch.current() === null ? null : reportButtonJudge ?? publicationJudgeSwitch.current();
 // The AI checks' backups (publication-check/gate-transport.ts reachableCheckBackups): on the gate route only, through the other
 // gates this site's API has a socket for, over the same guarded fetch as the first AI. Without the gates each check asks its
 // one AI, as before. An order the code got wrong refuses the boot here, by name.
@@ -2000,6 +2022,8 @@ const checkBackupGates = previewGate === undefined ? [] : checkBackupGatesOf(pre
 const publicationBackupJudges = boot.runSync("publication-check-backups", () => contentCheckRoute.kind === "GATE"
   ? previewPublicationBackupJudges({ fetch: contentCheckRoute.fetch, gates: checkBackupGates, reportDiagnostic: reportSupportDiagnostic })
   : []);
+// The checks' own question before every call: a debate or dig that was deleted goes to no AI any more.
+const debateMayBeSent = (runId: string): Promise<boolean> => privateContentStays(pool, runId);
 // An owner's Publish: D.
 const publicationContentCheck = createPublicationContentCheck({
   judge: publicationJudgeSwitch.current,
@@ -2009,6 +2033,7 @@ const publicationContentCheck = createPublicationContentCheck({
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: publicationCheckPolicy.deadlineMs,
+  mayStillSend: debateMayBeSent,
   ...contentCheckCallsAtOnce(contentCheckRoute, "PUBLISH")
 });
 // The same check in the sweeps (a finished Free debate, a contribution): it runs in the background.
@@ -2020,6 +2045,7 @@ const sweepPublicationContentCheck = createPublicationContentCheck({
   clock: () => new Date(),
   report: (line) => console.error(JSON.stringify(line)),
   deadlineMs: backgroundCheckDeadlineMs,
+  mayStillSend: debateMayBeSent,
   ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")
 });
 // The same judge on a report on a public debate; its record names the report (0149). The sweep runs it.
@@ -2059,7 +2085,7 @@ const questionCheck = await boot.run("question-check", () => composeQuestionChec
   clock: () => new Date(),
   report: line => console.error(JSON.stringify(line)),
   preview: previewGate === undefined ? null
-    : { fetch: previewFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic"), backupGates: checkBackupGates }
+    : { fetch: pressFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic"), backupGates: checkBackupGates }
 }));
 // The end-of-debate check's own local off flag, apart from the judge's. With it set, no check of that kind can answer, so a
 // Free debate with no verdict stored stays private and waits (the Free sweep asks this check before it publishes), as an
@@ -2093,6 +2119,7 @@ const synthesisCheckDeps: SynthesisCheckDeps = {
     ceilingMicros: siteAdmission.costEnvelope.guardPolicy.dailyCeilingMicros,
     spentMicros: (day: string) => new PostgresModelSpendStore(pool).readDaySpentMicros(day)
   } }),
+  mayStillSend: debateMayBeSent,
   // 0171: a charge's INSERT is the cross-account marker's alone, so the check's record, inside the request that asked for it, runs on its
   // site (X33), the system login.
   recordSpend: (entry) =>
@@ -2428,8 +2455,8 @@ const startStep = createStartStep({
   key: startStepKey,
   settingsFor: (version) => admissionCache.admissionSettingsFor(version),
   questionCheck,
-  transport: startStepRoute === "PREVIEW" && previewFetch !== undefined
-    ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,
+  transport: startStepRoute === "PREVIEW" && pressFetch !== undefined
+    ? createStartTransport({ fetch: pressFetch, targets: declaredProviderTargets }) : null,
   charges: createStartCharges({
     record: (entry) => recordPreStartCharge(pool, entry),
     priceOf: (providerRef) => {
@@ -2508,7 +2535,7 @@ const api = buildApi({
   // Decision 13 (0147): digs and reports on a public debate, by anyone with credit, read from the public copy.
   ...(publications === undefined ? {} : { publicFlags: {
     limits: abuseLimits.publicFlag,
-    repository: publicFlagRepository, judge: publicationJudgeSwitch.current,
+    repository: publicFlagRepository, judge: currentReportButtonJudge,
     // Row-level security (X38, the security review's F5): the report's settlement, after the judge, on the API's system login: the cross-account
     // marker's alone since 0171, so no request login records a verdict of its own choosing or hides a debate.
     settlement: new PostgresPublicFlagRepository(crossAccountPool(pool, "X38")),
@@ -2562,7 +2589,7 @@ const api = buildApi({
   savedQuestions,
   // Read outside any request, for a kept question whose page has gone (startResumeTick below), so on the API's system login.
   activeAccountOf: (ownerRef) => readActiveAccountOf(pool, ownerRef),
-  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateStatePortsOf(previewGate)) }),
+  ...(previewGate === undefined ? {} : { startGates: createStartGates(gateCountLog.over(gateStatePortsOf(previewGate))) }),
   startPassesOneAtATime: (pass) => onePassAtATime(pool, "debateai.start-step.resume", pass),
   // V4 start step, Task 56 ("Let the AIs carry on to the report"): the carry-on marks on the same chosen paths store, and the one room
   // (the same object as `askRoom` below) for the look before each dig; the tick below drives them.
