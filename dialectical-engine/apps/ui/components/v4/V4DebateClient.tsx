@@ -116,7 +116,7 @@ import { readDeletionState } from "@/lib/v4/deleteRun";
 import { contributionDeletable, digApartOf, publicDigHref, readDigListFacts, readPublicDigPage, type DigApart, type DigListFacts }
   from "@/lib/v4/digApart";
 import { V4DigApart } from "@/components/v4/V4DigApart";
-import { CheckRemovalNotice } from "@/components/CheckRemovalNotice";
+import { CheckRemovalNotice, RemovalNoticeTake } from "@/components/CheckRemovalNotice";
 import {
   buildV4Map, buildV4PendingMap, buildV4RunMap, composedText, rewriteByDig, rewriteWaiting, uniqueOpenQuestions, v4FailedWritingPaths
 } from "@/lib/v4/mapModel";
@@ -2609,6 +2609,9 @@ function V4Debate({
               its head, below). */}
           {firstRun !== null && !runningFirst ? <V4Steps current="map" shape="line" catalog={catalog} /> : null}
           {load === null ? <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={catalog} /> : null}
+          {/* A debate that is not there may be one the end-of-debate check removed: its owner is told here, with where to find help. */}
+          {load === null && askedToDelete === "NONE"
+            ? <RemovalNoticeTake key={runId} catalog={homeCatalog} locale={locale} countryHint={crisisCountryHint} closeTo="/?tab=yours" /> : null}
           {load === null || load.kind !== "RUN" ? (
             <StatusScreen
               problem={loadProblem}

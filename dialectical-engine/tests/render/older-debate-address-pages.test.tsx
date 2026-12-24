@@ -28,7 +28,10 @@ const scene = vi.hoisted(() => ({
   stage: null as null | { kind: string; publicRef?: string },
   visibility: {} as Record<string, unknown>,
   review: {} as unknown,
-  deletion: null as string | null
+  deletion: null as string | null,
+  /** The end-of-debate check removed a debate of this person's, and they were not told yet. */
+  removed: false,
+  noticesTaken: 0
 }));
 vi.mock("@/lib/api", async (original) => {
   const real = await original<typeof import("../../apps/ui/lib/api.js")>();
@@ -42,6 +45,7 @@ vi.mock("@/lib/api", async (original) => {
       readPublishRequest: async () => ({ state: "NONE" }),
       readRunVisibility: async () => scene.visibility,
       readPublicationReview: async () => scene.review,
+      takeRemovalNotice: async () => { scene.noticesTaken += 1; return { notice: scene.removed }; },
       readDebateDeletion: async () => {
         if (scene.deletion === null) throw new ContractHttpError("NOT_FOUND", 404, "x", "NOT_FOUND");
         return { state: scene.deletion, asked_at: "2026-12-24T09:00:00.000Z" };
@@ -63,6 +67,8 @@ beforeEach(() => {
   scene.visibility = { state: "PRIVATE", public_ref: null, may_publish: true };
   scene.review = { flagged: false, state: "NONE", categories: [], asks_used: 0, may_ask: false, refusal: null };
   scene.deletion = null;
+  scene.removed = false;
+  scene.noticesTaken = 0;
 });
 afterEach(async () => {
   await unmountMap();
@@ -130,6 +136,27 @@ describe("a debate opened by its older address", () => {
     const said = await openByOldAddress();
     expect(said).toContain(CATALOG["v4.debate.notFoundTitle"]);
     expect(page().querySelector("[data-debate-under-answer], [data-debate-head]")).toBeNull();
+  });
+
+  it("one the end-of-debate check removed: its owner reads that, once, with where to find help, as on the older page", async () => {
+    gone();
+    scene.removed = true;
+    await openByOldAddress();
+    expect(document.querySelector("#removal-notice-title")).not.toBeNull();
+    expect(scene.noticesTaken).toBe(1);
+  });
+
+  it("one that is simply not there, or that the person deleted, says nothing of a removal", async () => {
+    gone();
+    await openByOldAddress();
+    expect(document.querySelector("#removal-notice-title")).toBeNull();
+    await unmountMap();
+    scene.removed = true;
+    scene.noticesTaken = 0;
+    scene.deletion = "DONE";
+    await openByOldAddress();
+    expect(document.querySelector("#removal-notice-title")).toBeNull();
+    expect(scene.noticesTaken).toBe(0);
   });
 
   it("one being deleted: how far it is", async () => {
