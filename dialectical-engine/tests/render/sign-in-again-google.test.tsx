@@ -644,6 +644,17 @@ describe("somebody else, or nobody", () => {
     expect(sent).toEqual([]);
   });
 
+  it("where the sign-in itself is made, another account's sign-in is heard too: the way back still says whose the page is, and destroys the words", async () => {
+    await ends();
+    await press(google);
+    await open("/social/complete", <p>…</p>);
+    signedIn(MARIA);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(await signInTripBack(contractClient, () => { throw new Error("opened"); })).toBe("OTHER");
+    expect(aside()).toBeNull();
+  });
+
   it("the person cancels, or signs out: nothing stays put aside", async () => {
     await ends();
     await press(google);
