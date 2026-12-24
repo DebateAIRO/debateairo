@@ -5699,15 +5699,19 @@ reference of up to 150 signs.
     leaves it: no run, no account, no text.
 - `FREE` is no proof that the page has that point: every well-formed reference on a public page that nobody dug reads `FREE`, so whoever
   starts a dig looks for the point on the public page first.
-- The function answers and holds nothing, so two people can still both dig one point, and both pay for it. All the ways, the same as on a
-  card (0202):
+- The function answers and holds nothing, so two people can both pay for a dig on one point, as on a card (0202). The ways in which both digs
+  can still reach the page:
   - both press within the seconds a start takes, and both read `FREE`;
   - a dig stopped at its person's month limit frees the point, somebody else digs it, and the first goes on later;
-  - a dig that failed, or whose check could not be made, frees the point, and is opened again for another try (0196);
+  - a dig whose debate failed frees the point, and its person continues it (0168) or the team reopens it (0257); so does a dig whose text
+    for the path, or the check on it, could not be made, which may get another try (0196);
   - a dig its check refused frees the point, and its owner then sends their own version, which is checked again (0250);
-  - staff took a dig's path off the page, which frees the point, and put it back after somebody else's dig (0150).
+  - staff took out an earlier dig, which hid this path too and freed the point, and put the path back after somebody else's dig (0150). A dig
+    that staff take out itself stays out.
 
-  Nothing is lost in any of them: the later dig is written on the earlier one's text, on the same path (`path_line_front`, 0138).
+  In the first four the later dig is written on the earlier one's text, on the same path (`path_line_front`, 0138). In the last it is not: a
+  dig made while a path was hidden did not read it. A dig that never reaches the page (kept private, taken out, or its path never copied)
+  frees the point too, though its person paid; somebody else then pays for a dig on it.
 - Why a new function. The release before runs beside the new one and calls 0202's function; the N-1 rule refuses an expand step that
   replaces an earlier function. So 0202's file and function stay as they are, and the new one answers the same for the three old kinds.
 - EXECUTE is the API's billing role's alone (`debateai_billing_runtime`), as for 0202's: `PostgresPublicTreeRepository.readCardState`

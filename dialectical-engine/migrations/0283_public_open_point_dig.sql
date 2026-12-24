@@ -12,13 +12,18 @@
 -- FREE is no proof that the page has that point: every well-formed reference on a public page that nobody dug reads FREE, so whoever starts a
 -- dig looks for the point on the public page first.
 --
--- It answers and holds nothing, so two people can still both dig one point, and both pay for it. All the ways, the same as on a card (0202):
+-- It answers and holds nothing, so two people can both pay for a dig on one point, as on a card (0202). The ways in which both digs can still
+-- reach the page:
 --   two presses        both start within the seconds a start takes, and both read FREE.
 --   a paused dig       a dig stopped at its person's month limit frees the point; somebody else digs it; the first goes on later.
---   a reopened dig     a dig that failed, or whose check could not be made, frees the point; it is opened again for another try (0196).
+--   a reopened dig     a dig whose debate failed frees the point, and its person continues it (0168) or the team reopens it (0257); so does a
+--                      dig whose text for the path, or the check on it, could not be made, which may get another try (0196).
 --   a changed dig      a dig its check refused frees the point; its owner then sends their own version, and it is checked again (0250).
---   a path put back    staff took a dig's path off the page, which frees the point, and put it back after somebody else's dig (0150).
--- Nothing is lost in any of them: the later one is written on the earlier one's text, on the same path (path_line_front, 0138).
+--   a path put back    staff took out an earlier dig, which hid this path too and freed the point, and put the path back after somebody
+--                      else's dig (0150). A dig that staff take out itself stays out.
+-- In the first four the later one is written on the earlier one's text, on the same path (path_line_front, 0138). In the last it is not: a dig
+-- made while a path was hidden did not read it. A dig that never reaches the page (kept private, taken out, or its path never copied) frees
+-- the point too, though its person paid; somebody else then pays for a dig on it.
 --
 -- The join itself (identity.join_public_tree, newest body in 0263) takes the new kind of reference as it stands.
 --
