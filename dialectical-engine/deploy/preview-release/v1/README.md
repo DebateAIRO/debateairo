@@ -3658,8 +3658,12 @@ force seats one of its AIs:
   (`SETTINGS_GATE_UNANSWERED:<gate>`);
 - the switch (forward and `--finish`): `gatesSkipped` in its result, no `GATE_<GATE>` step after the write, and the
   version it leaves in force checked live first: one that seats such a gate's AI is refused before anything is written
-  (`SETTINGS_GATE_LIVE_CHECK_FAILED`, codes `SETTINGS_GATE_UNANSWERED:<gate>`). A rollback stays strict: every gate
-  `active`. So before a rollback, run such a gate's `activate` (a gate with no key cannot spend anything).
+  (`SETTINGS_GATE_LIVE_CHECK_FAILED`, codes `SETTINGS_GATE_UNANSWERED:<gate>`);
+- the rollback (WB2, WB3): it leaves such a gate off and names it in `gatesSkipped`. Do not run the gate's `activate`
+  for a rollback. Before it touches anything it asks the release it goes back to whether the settings version it leaves
+  in force seats one of that gate's AIs. `ROLLBACK_NEEDS_GATE` (with the `gates` and the `version`) means that it does,
+  and `SETTINGS_GATES_NEEDED_UNREAD` that the answer could not be read: nothing was changed, and switching the gate on
+  again is the owner's decision, so ask. Every other gate must be `active` (`ROLLBACK_PRECONDITION_FAILED`, `gates`).
 A gate whose boot drop-in is in place is checked fully, as every other gate is.
 
 **At SB4.** SB4 runs the running release's tools. After a piece 1 the gates' folders and GOs differ from what the last
@@ -4476,7 +4480,7 @@ goes on without Luna, and Luna comes later, with a settings version of its own o
    platform.openai.com, the owner deletes the key (README-openai.md, "A new key", says where). With its drop-in out and no
    settings version seating `gpt-6-luna`, the release check, a settings activation and the switch leave the OpenAI gate
    out ("A gate with a switch of its own", in the Amazon section), and GATES4, GATEREADY and GATELIVE do too. A rollback
-   still asks every gate to be `active`: before one, run the OpenAI gate's `activate` (with no key it cannot spend).
+   leaves it out too, as long as the version it goes back to seats none of its AIs: do not run its `activate` for one.
 2. **LINEUPOPENAI with `WITHOUT_LUNA='yes'`**: `$ART/line-up.json` is the active line-up with NanoGPT's Luna taken out of
    both lists and the thinking table, and no Luna seated. The step checks it with this release's rules: each list keeps
    two makers (`previewRostersHonourMakerRule`, read by `parsePreviewLineUp`) and two models or more. SB3 and the
@@ -4595,8 +4599,8 @@ archive folder, `systemctl daemon-reload`, enable and start the two timers, then
 version in force seats its model, so the tools leave it out ("A gate with a switch of its own", in the Amazon section):
 the release check (`skipped by its own switch (boot drop-in out): nanogpt: halted; version <v> seats none of their AIs`),
 a settings activation and the next upload's switch; GATES4, GATEREADY, GATELIVE and `gatesok` (PWOFF1, OPENCHECK) too.
-A rollback still asks every gate to be `active`: before one, run the NanoGPT gate's `activate` (no version seats it, so it
-takes no call). A settings version that seats NanoGPT's Luna again is refused
+A rollback leaves it off too, as long as the version it goes back to does not seat its model: do not run its `activate`
+for one. A settings version that seats NanoGPT's Luna again is refused
 (`SETTINGS_GATE_UNANSWERED:nanogpt`, and this release's line-up rules refuse it anyway). Its address and socket stay in the
 release's files: the register still lists its reference.
 
@@ -8620,7 +8624,8 @@ unfinished: nothing to undo; new questions start again by themselves once it end
 
 **WB2: after the switch.** `rollback --to <old> --from <new>` turns off the old release's stale backstop and check
 timers, stages it again, starts its runner first (in database-ahead mode, from its lock pin), then its API and its
-website (503 with only `NOT_CURRENT`), and switches with the roles reversed. The new runner keeps finishing the debates
+website (503 with only `NOT_CURRENT`), and switches with the roles reversed. A spending gate that is switched off stays
+off ("A gate with a switch of its own"). The new runner keeps finishing the debates
 it already started (O1); it retires by itself like any old release. From the release that builds results, do
 "After SB13, in this order" first: while a debate that builds a result is unfinished, the old API cannot read its cost
 record and refuses every new question until it ends.
