@@ -658,7 +658,8 @@ describe("the words two paths are joined with", () => {
       } else {
         expect(said.source).toBe("AI");
       }
-      const run = await s.start(LINE, id);
+      // The check at Next goes with the Start, so it asks no clarifying question of its own.
+      const run = await s.start(LINE, id, check);
       const after = await used(who);
       if (late) expect([after, await rows(who)]).toEqual([before, []]);
       else {
