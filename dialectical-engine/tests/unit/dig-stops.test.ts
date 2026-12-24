@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  addDig, addDigs, addRefusedDig, debateIsHere, DIG_UNDO_MS, digsOfGoneDebate, dropAllDigs, onlyTyped, readDigUndo, resetDigUndo, startDigWithOneCompany, stopDigsAtSignOut,
+  addDig, addDigs, addRefusedDig, debateIsHere, DIG_UNDO_MS, digsOfGoneDebate, dropAllDigs, onlyTyped, readDigUndo, resetDigUndo, sendHeldDig, stopDigsAtSignOut,
   type AddDigInput, type DigUndoResult
 } from "../../apps/ui/lib/v4/digUndo.js";
 import { severalOutcome, severalPhase } from "../../apps/ui/lib/v4/severalDigs.js";
@@ -71,7 +71,7 @@ describe("a sign-out", () => {
     await vi.advanceTimersByTimeAsync(DIG_UNDO_MS + 1);
     stopDigsAtSignOut(LINES);
     expect(messages()).toEqual([LINES.one]);
-    startDigWithOneCompany(id);
+    for (const choice of ["START", "WAIT"] as const) sendHeldDig(id, choice);
     await vi.advanceTimersByTimeAsync(1);
     expect(send).toHaveBeenCalledOnce();
   });

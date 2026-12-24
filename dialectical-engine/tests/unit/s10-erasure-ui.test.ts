@@ -107,7 +107,8 @@ describe("S10 self-service erasure UI", () => {
       expect(control).toContain('visibility?.state === "PRIVATE"');
       expect(control).toMatch(/authorization=\{\{action:\s*['"]DELETE_PRIVATE_DEBATE['"],target_run_id:runId/);
       expect(control).toMatch(/target_run_id:\s*runId/);
-      expect(control).toContain("deletePrivateDebate(runId, grant.token)");
+      expect(control).toContain("deleteRun({ client,runId,token:result.step_up_grant.token");
+      expect(uiSource("lib/v4/deleteRun.ts")).toContain("client.deletePrivateDebate(runId, token)");
       expect(control).toContain('t(catalog, "public.publication.deleteExplanation")');
       expect(publicEnglish["public.publication.deleteExplanation"]).toBe(
         "Deleting destroys the private content keys and makes encrypted debate content unreadable in the live service. " +
@@ -122,8 +123,8 @@ describe("S10 self-service erasure UI", () => {
       expect(debateChromeEnglish["debateChrome.privateDebateDeletionProcessingDetail"]).toBe(
         "Private content is no longer available while durable key cleanup finishes."
       );
-      expect(control).toContain("LEGACY_CONTENT_RETAINED");
-      expect(control).toContain("DEBATE_MUST_BE_PRIVATE");
+      expect(uiSource("lib/v4/deleteRun.ts")).toContain("LEGACY_CONTENT_RETAINED");
+      expect(uiSource("lib/v4/deleteRun.ts")).toContain("DEBATE_MUST_BE_PRIVATE");
     }
   });
 });

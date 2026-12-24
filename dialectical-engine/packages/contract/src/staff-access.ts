@@ -922,8 +922,13 @@ export type GateState = z.infer<typeof GateStateSchema>;
 export const GateUnreachableSchema = z.object({ gate: GateNameSchema, reachable: z.literal(false) }).strict();
 export const GateRowSchema = z.discriminatedUnion("reachable", [GateStateSchema, GateUnreachableSchema]);
 export type GateRow = z.infer<typeof GateRowSchema>;
-/** Every gate the site has a socket for, in GATE_NAMES order. */
-export const GatesPageSchema = z.object({ gates: z.array(GateRowSchema).max(GATE_NAMES.length) }).strict();
+/**
+ * Every gate the site has a socket for, in GATE_NAMES order. `waiting_off`: the gates that answered and whose program does not bring a count of
+ * failures back by itself: while there is one, no debate or dig waits in line for busy AIs. Absent: none.
+ */
+export const GatesPageSchema = z.object({
+    gates: z.array(GateRowSchema).max(GATE_NAMES.length), waiting_off: z.array(GateNameSchema).min(1).max(GATE_NAMES.length).optional()
+}).strict();
 export type GatesPage = z.infer<typeof GatesPageSchema>;
 export const GateParamsSchema = z.object({ gate: GateNameSchema }).strict();
 /** The Owner's re-open: the halt the page showed (its time and reason, as the gate wrote them), with the key's proof. */

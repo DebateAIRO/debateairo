@@ -110,6 +110,11 @@ export class ContentCheckGateFailure extends Error {
     super(kind);
     this.name = "ContentCheckGateFailure";
   }
+
+  /** The AI replied, and the gate settled the call, but the reply is no answer: it declined, was cut off or was not usable text. */
+  get answered(): boolean {
+    return this.kind === "UNUSABLE" || this.kind === "TRUNCATED";
+  }
 }
 
 /**
@@ -480,7 +485,8 @@ export function createPreviewPublicationJudgeTransport(options: Readonly<{
           : kind === "HTTP_STATUS" ? "JUDGE_HTTP_STATUS"
           : "JUDGE_TRANSPORT_FAILED";
         const failure = error instanceof ContentCheckGateFailure ? error : null;
-        throw new PublicationJudgeFailure(cause, failure?.refused === true, failure?.noBackup === true, failure?.slotsFull === true);
+        throw new PublicationJudgeFailure(cause, failure?.refused === true, failure?.noBackup === true, failure?.slotsFull === true,
+          false, failure?.answered === true);
       }
     }
   };

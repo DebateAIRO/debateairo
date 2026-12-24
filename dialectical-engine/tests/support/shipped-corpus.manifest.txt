@@ -126,6 +126,7 @@ apps/api/src/data-export/snapshot.ts
 apps/api/src/data-export/store.ts
 apps/api/src/data-export/types.ts
 apps/api/src/data-export/zip.ts
+apps/api/src/debate-deletion.ts
 apps/api/src/debate-shape-ask.ts
 apps/api/src/dig-admission.ts
 apps/api/src/dig-check.ts
@@ -189,11 +190,14 @@ apps/api/src/publication-check/check.ts
 apps/api/src/publication-check/gate-transport.ts
 apps/api/src/publication-check/judge-transport.ts
 apps/api/src/publication-check/material.ts
+apps/api/src/publication-check/own-calls.ts
 apps/api/src/publication-check/policy.ts
 apps/api/src/publication-check/verdict.ts
 apps/api/src/publication-review/owner.ts
 apps/api/src/publication-review/staff.ts
 apps/api/src/publications.ts
+apps/api/src/publish-request-try.ts
+apps/api/src/publish-request.ts
 apps/api/src/publish-wait.ts
 apps/api/src/purpose-lines.ts
 apps/api/src/question-check/ask-gate.ts
@@ -336,8 +340,11 @@ apps/api/src/turnstile.ts
 apps/api/src/ui-api-proof.ts
 apps/api/src/unfinished-signup-expiry.ts
 apps/api/src/verification-email.ts
+apps/api/src/waiting-for-ais.ts
 apps/api/src/waiting-handover.ts
 apps/api/src/web-researched.ts
+apps/api/src/work-alarm-mail.ts
+apps/api/src/work-alarms.ts
 apps/evaluator-worker/src/index.ts
 apps/observation-agent/src/core/custody.ts
 apps/observation-agent/src/core/database.ts
@@ -451,11 +458,11 @@ apps/replay/src/database-url.ts
 apps/replay/src/index.ts
 apps/runner/src/answer-backups.ts
 apps/runner/src/answer-checker-sources.ts
+apps/runner/src/back-in-line.ts
 apps/runner/src/call-lane-gateway.ts
 apps/runner/src/call-scheduler.ts
 apps/runner/src/cheapest-first.ts
 apps/runner/src/checks-spare-gates.ts
-apps/runner/src/claim-probes.ts
 apps/runner/src/collided-quotes-cli.ts
 apps/runner/src/collided-quotes.ts
 apps/runner/src/cost-readout-cli.ts
@@ -512,6 +519,7 @@ apps/runner/src/investigation-digest.ts
 apps/runner/src/investigation-dossier.ts
 apps/runner/src/late-work-sources.ts
 apps/runner/src/late-work.ts
+apps/runner/src/leaving-stop.ts
 apps/runner/src/main.ts
 apps/runner/src/map-stage.ts
 apps/runner/src/migrate-cli.ts
@@ -547,6 +555,7 @@ apps/runner/src/path-rewrite-sweep.ts
 apps/runner/src/path-rewrite.ts
 apps/runner/src/paths-main-answer.ts
 apps/runner/src/paths-run.ts
+apps/runner/src/pickup-checks.ts
 apps/runner/src/production-database-principals-cli.ts
 apps/runner/src/production-database-principals.ts
 apps/runner/src/production-database-url.ts
@@ -938,6 +947,7 @@ apps/ui/components/v4/V4ContributionNote.tsx
 apps/ui/components/v4/V4DebateClient.tsx
 apps/ui/components/v4/V4DebateHead.tsx
 apps/ui/components/v4/V4DeletePrivate.tsx
+apps/ui/components/v4/V4DeletionState.tsx
 apps/ui/components/v4/V4DigApart.tsx
 apps/ui/components/v4/V4DigBrief.tsx
 apps/ui/components/v4/V4DigCheck.tsx
@@ -1234,6 +1244,7 @@ apps/ui/lib/publicDebatePresentation.test.mjs
 apps/ui/lib/publicDebatePresentation.ts
 apps/ui/lib/publicReviewApi.ts
 apps/ui/lib/publication/publishDebate.ts
+apps/ui/lib/publication/publishRequest.ts
 apps/ui/lib/recommendation.test.mjs
 apps/ui/lib/recommendation.ts
 apps/ui/lib/recoveryPermitsApi.ts
@@ -1325,6 +1336,7 @@ apps/ui/lib/v3/useAnswerStory.ts
 apps/ui/lib/v3/useStoryLocaleReady.ts
 apps/ui/lib/v4/accountMemory.ts
 apps/ui/lib/v4/afterReview.ts
+apps/ui/lib/v4/aisWait.ts
 apps/ui/lib/v4/allMaps.ts
 apps/ui/lib/v4/answerTeasers.ts
 apps/ui/lib/v4/askConfig.ts
@@ -1339,6 +1351,8 @@ apps/ui/lib/v4/clarifyPlace.ts
 apps/ui/lib/v4/clarifyWait.ts
 apps/ui/lib/v4/clock.ts
 apps/ui/lib/v4/debateLevel.ts
+apps/ui/lib/v4/deleteEndings.ts
+apps/ui/lib/v4/deleteRun.ts
 apps/ui/lib/v4/digApart.ts
 apps/ui/lib/v4/digBrief.ts
 apps/ui/lib/v4/digBriefPlace.ts
@@ -1635,6 +1649,7 @@ packages/db/src/consumer-recovery.ts
 packages/db/src/consumer-security-mail.ts
 packages/db/src/consumer-security.ts
 packages/db/src/data-export.ts
+packages/db/src/debate-deletion.ts
 packages/db/src/dig-attempts.ts
 packages/db/src/dig-check.ts
 packages/db/src/dig-model.ts
@@ -1812,6 +1827,10 @@ packages/db/src/migration-forward0281.ts
 packages/db/src/migration-forward0282.ts
 packages/db/src/migration-forward0292.ts
 packages/db/src/migration-forward0293.ts
+packages/db/src/migration-forward0298.ts
+packages/db/src/migration-forward0296.ts
+packages/db/src/migration-forward0294.ts
+packages/db/src/migration-forward0300.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1841,6 +1860,7 @@ packages/db/src/public-tree.ts
 packages/db/src/publication-check.ts
 packages/db/src/publication-lease.ts
 packages/db/src/publication.ts
+packages/db/src/publish-request.ts
 packages/db/src/publish-wait.ts
 packages/db/src/recovery-candidate.ts
 packages/db/src/recovery-email.ts
@@ -1851,6 +1871,7 @@ packages/db/src/release-state.ts
 packages/db/src/remembered-device.ts
 packages/db/src/ai-work-reading.ts
 packages/db/src/migration-forward0276.ts
+packages/db/src/migration-forward0295.ts
 packages/db/src/migration-forward0297.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
@@ -1875,6 +1896,7 @@ packages/db/src/tools-unlock.ts
 packages/db/src/tree-updates.ts
 packages/db/src/unfinished-signup-expiry.ts
 packages/db/src/web-evidence.ts
+packages/db/src/work-alarm-rows.ts
 packages/evaluator/src/blind-sample.ts
 packages/evaluator/src/consumer-postgres.ts
 packages/evaluator/src/consumer.ts

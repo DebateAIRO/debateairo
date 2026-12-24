@@ -1,0 +1,18 @@
+{
+  "version": "waiting-alarms-forward0298-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0297_linked_public_cards.sql",
+    "manifestSha256": "058a24719319de366480fb46bad1824fd59c758a321892b379368fcc28c9d874",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0298_waiting_alarms.sql",
+    "sha256": "97480523ac0c95af4ed7e7544a7be1a88e971f0e7a892b619d3bfc50c3573f42"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}

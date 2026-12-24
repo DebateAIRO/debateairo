@@ -215,9 +215,9 @@ export function starOf(map: V4Map): V4OpenQuestion | null {
 export const GROUNDS = ["OPEN", "LOOKING", "NEW", "SETTLED"] as const;
 export type Ground = (typeof GROUNDS)[number];
 
-/** The look of a dig's card: LOOKING while it works (a dig paused at the month wall is not working), else SETTLED. */
+/** The look of a dig's card: LOOKING while it works (a dig paused at the month wall, or waiting for its AIs, is not working), else SETTLED. */
 export function digGround(dig: DigView): Ground {
-  return digIsWorking(dig) && dig.pausedUntil === undefined ? "LOOKING" : "SETTLED";
+  return digIsWorking(dig) && dig.pausedUntil === undefined && dig.waitsForAis === undefined ? "LOOKING" : "SETTLED";
 }
 
 // ── map-f25 / map-f29 / dig-f20: titles ────────────────────────────────────────────────────────────────────────────

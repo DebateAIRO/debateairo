@@ -135,7 +135,7 @@ describe("DL4-F3 — the runner's gateway factory supplies the per-attempt hook"
   // is built for, so a BODY call and a SERVE call see their own share.
   // Parallel calls (Task 8): and the run's other calls in flight
   // (tests/unit/run-in-flight.test.ts drives the arithmetic).
-  const HOOK = "assertAttemptAllowed: () => budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight())";
+  const HOOK = "if (runCeilingBinds) await budget.assertModelAttemptAllowed(leasedRunId, costEnvelopePhase, otherAttemptsInFlight());\n            await stays();";
 
   function factoryBody(source: string): string {
     const start = source.indexOf("export function createPostgresProviderGateway");
@@ -156,6 +156,7 @@ describe("DL4-F3 — the runner's gateway factory supplies the per-attempt hook"
     // The hook itself — and closing over the LEASED run id, not a re-read of
     // `request.runId`, so it names the same run the content lease holds.
     expect(body).toContain(HOOK);
+    expect(body.replace(/\s+/gu, " ")).toContain(`assertAttemptAllowed: async () => { ${HOOK.replace(/\s+/gu, " ")} }`);
     expect(body).toContain("const leasedRunId = request.runId");
   });
 

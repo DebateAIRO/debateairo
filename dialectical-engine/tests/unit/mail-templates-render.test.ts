@@ -149,6 +149,13 @@ const SAMPLE: Readonly<Record<string, string>> = Object.freeze({
   keptUntil: "2027-01-11T08:30:00.000Z",
   debateUrl: "https://dezbatere.ro/debates/11111111-1111-4111-8111-111111111111",
   dig: "false",
+  // 0300: why a debate that waited could not start, one flag a reason.
+  planEnded: "true",
+  choiceGone: "false",
+  fundingEnded: "false",
+  underReview: "false",
+  notPublic: "false",
+  digGone: "false",
   // 0269: the notices to people who keep a private copy: the deletion day, the copy's page and how many of their digs are hidden.
   deleteOn: "2027-01-12",
   copyUrl: "https://dezbatere.ro/public/debate/11111111-1111-4111-8111-111111111111/private-copy",

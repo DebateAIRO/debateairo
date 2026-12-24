@@ -7,7 +7,7 @@ import { SupportWidget } from "@/components/support/SupportWidget";
 import type { DebateDetail } from "@/lib/types";
 import type { LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import type { DeleteEndings } from "@/components/PublicationControl";
+import type { DeleteEndings } from "@/lib/v4/deleteEndings";
 
 /**
  * UI-01 (S05): every V3 read is asker-scoped, so the debate workspace needs

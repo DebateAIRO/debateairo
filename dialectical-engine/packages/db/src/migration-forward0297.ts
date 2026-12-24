@@ -14,7 +14,7 @@ const NAME = "0297_linked_public_cards.sql";
 const VERSION = "linked-public-cards-forward0297-v1";
 const MANIFEST_PATH = "lineage/linked-public-cards-forward0297.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0293_waiting_run_cancel.sql";
+const PREVIOUS = "0296_publish_requests.sql";
 const TABLES: readonly string[] = ["identity.public_card_hold", "identity.public_dig_also_card"];
 const FUNCTIONS: readonly string[] = [
   "identity.guard_public_dig_also_card()",

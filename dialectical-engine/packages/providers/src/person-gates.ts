@@ -18,11 +18,11 @@ export type PersonGateFetch = typeof fetch & Readonly<{ goes(goes: PersonGateGoe
 /**
  * The spending gates before every call the website's server makes to an AI: those of a person's press before Start, Start's own look at
  * which AIs answer, the support chat, the Report button and the content checks. The runner's small calls at the pickup of a debate, which ask
- * each of its AIs whether it answers, go on from a person's Start and keep the same rule (apps/runner/src/claim-probes.ts). A gate counts the
- * calls that never reached its vendor. At four with no answer in between it holds everybody's calls back and makes a small one of its own; when
- * that one fails too it stops, for everybody, until a later call of its own is answered or the Owner opens it. One press asks several AIs, and
- * each of them once more a minute later, so with a vendor out of reach a press or two could bring its gate there. So each call asks its gate for
- * its own count first:
+ * each of its AIs whether it answers, go on from a person's Start and keep the same rule (apps/runner/src/pickup-checks.ts) at a gate that
+ * does not clear its own count. A gate counts the calls that never reached its vendor. At four with no answer in between it holds everybody's
+ * calls back and makes a small one of its own; when that one fails too it stops, for everybody, until a later call of its own is answered or
+ * the Owner opens it. One press asks several AIs, and each of them once more a minute later, so with a vendor out of reach a press or two
+ * could bring its gate there. So each call asks its gate for its own count first:
  *
  *  - a gate that is stopped, whose window is shut, or that does not answer gets no call;
  *  - at a count of four none either: the gate would hold it back, and its own call decides;

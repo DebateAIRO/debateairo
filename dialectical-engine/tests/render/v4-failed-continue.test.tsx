@@ -560,7 +560,7 @@ describe("a question or a dig the team ended (0261)", () => {
     expect(html).not.toContain(LINE);
   });
 
-  it("the delete the page hands in is drawn for a question it ended, never for a dig or a question that only keeps failing", async () => {
+  it("the delete the page hands in is drawn for every question that stopped, ended or not, never for a dig", async () => {
     const marker = <button type="button" data-test-delete="">delete</button>;
     const ended = failedRun("7b000000-0000-4000-8000-000000000012", { ended: true });
     const keeps = failedRun("7b000000-0000-4000-8000-000000000013", { keeps_failing: true });
@@ -568,7 +568,8 @@ describe("a question or a dig the team ended (0261)", () => {
       askHref="/debates" dig={dig} deleteDebate={marker} catalog={CATALOG} homeCatalog={HOME} />);
     expect(await screen(ended, null)).toContain("data-test-delete");
     expect(await screen(ended, { backHref: "/debates/7b000000-0000-4000-8000-000000000014" })).not.toContain("data-test-delete");
-    expect(await screen(keeps, null)).not.toContain("data-test-delete");
+    expect(await screen(keeps, null)).toContain("data-test-delete");
+    expect(await screen(keeps, { backHref: null })).not.toContain("data-test-delete");
   });
 
   it("a dig's own page: the dig's sentence, no tick, no try-again note, no quota line, no Continue", async () => {

@@ -69,6 +69,8 @@ export * from "./help-chat.js";
 export * from "./help-chat-reading.js";
 // Publishing waits for its checks (0237): the press's wait, the owner's read and stop, and the sweep's tries and publish.
 export * from "./publish-wait.js";
+// Make public as a request the site keeps (0296): the press, the owner's read and stop, the sweep's tries and publish, and the alarm's count.
+export * from "./publish-request.js";
 // Late, not lost (0242): a story or a report whose writers all failed on our side, tried again, the team told, and "Try again".
 export * from "./late-work.js";
 // Failed debates and digs on the Team page, and Reopen (0257): the list, the press, the waiting press, the tick and the support email.
@@ -82,6 +84,8 @@ export * from "./failed-task-door.js";
 // Team alarms as rows (0258): the background writer each process installs, the 90 days' retirement and the Team page's read.
 export * from "./team-alarm-rows.js";
 export * from "./right-now-rows.js";
+// Work that waits too long (0298): the look that raises the team's alarms, the one email to send, and the waiting line's own counts.
+export * from "./work-alarm-rows.js";
 export { recordRunSupersession, resolveRunRef } from "./run-supersession.js";
 export { SPEND_WAIVER_REASONS, recordSpendWaiver, type SpendWaiverReason } from "./spend-waiver.js";
 export {

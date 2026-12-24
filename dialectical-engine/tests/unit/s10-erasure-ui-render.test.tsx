@@ -79,7 +79,8 @@ describe("S10 rendered erasure boundaries",()=>{
               target_run_id:RUN_ID,expires_at:new Date(Date.now()+300000).toISOString() }
           })),
           publishRun:vi.fn(),
-          deletePrivateDebate:vi.fn(async ()=>({ status:outcome }))
+          deletePrivateDebate:vi.fn(async ()=>({ status:outcome })),
+          readDebateDeletion:vi.fn(async ()=>({ state:"MARKING" as const,asked_at:"2026-12-24T09:00:00.000Z" }))
         };
         function Page(){
           const [deleted,setDeleted]=useState<"PENDING"|"CLEANED"|null>(null);
@@ -116,7 +117,8 @@ describe("S10 rendered erasure boundaries",()=>{
             target_run_id:RUN_ID,expires_at:new Date(Date.now()+300000).toISOString() }
         })),
         publishRun:vi.fn(),
-        deletePrivateDebate:vi.fn(async ()=>{ throw new Error("DENIED"); })
+        deletePrivateDebate:vi.fn(async ()=>{ throw new ContractHttpError("HTTP_ERROR" as never,401,"x","SESSION_REQUIRED"); }),
+        readDebateDeletion:vi.fn(async ()=>{ throw new ContractHttpError("HTTP_ERROR" as never,404,"x","NOT_FOUND"); })
       };
       function Page(){
         const [deleted,setDeleted]=useState<"PENDING"|"CLEANED"|null>(null);

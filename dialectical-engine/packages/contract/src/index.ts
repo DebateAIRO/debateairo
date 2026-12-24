@@ -359,7 +359,12 @@ export const AskRequestSchema = z.object({
   reads_typed_texts: z.literal(true).optional(),
   // The question's or the dig box's own id, the same its small calls before Start were sent with, so they are given to this debate. Read
   // only by that hand-over: never stored with the run.
-  before_start_id: BeforeStartIdSchema.optional()
+  before_start_id: BeforeStartIdSchema.optional(),
+  // The page can show a debate or dig that waits for AIs (`waits_for_ais`), last: when too few companies' AIs can be reached at Start, it
+  // waits in line and starts on its own. Absent (an older page): the ask is refused, as before. Never stored with the run.
+  may_wait: z.literal(true).optional(),
+  // The answer to the one-company notice that waits for the other companies' AIs instead of starting (`one_company_notice`).
+  wait_for_others: z.literal(true).optional()
   // V4 start step, Task 57f (the owner's 7 Nov answers): Task 57e's `again_of` (a new debate on what a failed question kept) is gone; the
   // same failed debate continues instead (POST /v1/runs/{id}/continue), and changed words are a new question, charged as new.
 }).strict();
@@ -384,6 +389,18 @@ export const SpendScopeSchema = z.enum(["SITE_DAY", "PERSON_DAY", "PERSON_WEEK",
  * tests/unit/b6a-waiting-projection.test.ts reads both.
  */
 export const WaitsForSchema = z.enum(["OWN_DEBATES"]);
+/**
+ * A waiting debate or dig waits for AIs: too few companies' could be reached (BUSY), or one company's could and its person chose to wait
+ * for the others (ONE_COMPANY). No moment can be told for its start: `waits_until` is then only the next look at the line, never shown.
+ */
+export const WaitsForAisSchema = z.enum(["BUSY", "ONE_COMPANY"]);
+export type WaitsForAis = z.infer<typeof WaitsForAisSchema>;
+
+/**
+ * On a debate's own read (`?reads_ais_wait=1`): the page reads `waits_for_ais`. A page from before that member reads the answer strictly and
+ * could not show the debate at all, so without it the member is left out.
+ */
+export const READS_AIS_WAIT_QUERY = "reads_ais_wait" as const;
 const PERSON_SCOPES: ReadonlySet<string> = new Set(["PERSON_DAY", "PERSON_WEEK", "PERSON_MONTH", "PERSON_GRANT"]);
 
 /**
@@ -433,7 +450,9 @@ export const AskAcceptedSchema = z.object({
   // 0243: what the debate is expected to take of the person's month, as stored with its hold or its place in line (the shares as shown
   // before Start, RunQuotaExpectedSchema). A room read before it may have measured the kind otherwise; from Start on the page shows this
   // stored figure (and GET /v1/runs/:id `quota_expected`, the same row). Absent where none was stored or none is shown.
-  quota_expected: RunQuotaExpectedSchema.optional()
+  quota_expected: RunQuotaExpectedSchema.optional(),
+  // Only on a WAITING answer to an ask that said it can show it (`may_wait`, `wait_for_others`), last.
+  waits_for_ais: WaitsForAisSchema.optional()
 }).strict().superRefine((accepted, context) => {
   const waiting = accepted.status === "WAITING";
   if (waiting !== (accepted.waits_until !== undefined) || waiting !== (accepted.waiting_scope !== undefined)) {
@@ -444,6 +463,9 @@ export const AskAcceptedSchema = z.object({
   }
   if (accepted.waits_for !== undefined && (!waiting || !PERSON_SCOPES.has(accepted.waiting_scope ?? ""))) {
     context.addIssue({ code: "custom", message: "waits_for names a WAITING answer's person scope only" });
+  }
+  if (accepted.waits_for_ais !== undefined && (!waiting || accepted.waits_for !== undefined)) {
+    context.addIssue({ code: "custom", path: ["waits_for_ais"], message: "only a WAITING answer that waits for nothing else waits for AIs" });
   }
   // A dig is public or kept private, never both: nothing of a private one reads as a public dig.
   if ([accepted.on_private_copy !== undefined, accepted.private_copy_not_joined === true, accepted.public_dig_not_joined === true].filter(Boolean).length > 1) {
@@ -1226,7 +1248,8 @@ export const RunProjectionSchema = z.object({
   // continuable but two continues of it already failed again, so Continue is no longer offered and the page says it keeps failing. Never
   // beside `continuable`; absent for any other reason it cannot continue.
   keeps_failing: z.literal(true).optional(),
-  // Migration 0257, last: with `keeps_failing` only, true when its person ticked "Email me when it has finished" and the email waits.
+  // Migration 0257, last: with `keeps_failing`, or while it waits for AIs (0300), true when its person ticked "Email me when it has finished"
+  // and the email waits.
   finished_mail: z.literal(true).optional(),
   // Migration 0261, last: true when the team ended this FAILED debate or dig (or it ended by itself): it can never go on, and the site took
   // over its AI calls. Never beside `continuable`, `keeps_failing` or `finished_mail`.
@@ -1248,7 +1271,9 @@ export const RunProjectionSchema = z.object({
   // UX review finding 24 (design C at the foot of every page, 14 Dec 2026), while it runs, read by its owner, last: when it is usually
   // ready, a clock time: its first AI call plus the high minutes of how long five or more finished debates of its kind took (0270, 0274).
   // Measured, never guessed: absent before its first call, while too few of its kind finished, once it ended, and to anyone else.
-  ready_by: z.iso.datetime().optional()
+  ready_by: z.iso.datetime().optional(),
+  // A WAITING debate or dig that waits for AIs, last; absent for every other wait, so an older reader still parses.
+  waits_for_ais: WaitsForAisSchema.optional()
 }).strict().superRefine((run, context) => {
   if (run.answer_step !== undefined && (run.state === "SETTLED" || run.state === "FAILED"
     || run.branches === undefined || run.branches.paths.some((path) => path.state === "LOOKING"))) {
@@ -1278,8 +1303,8 @@ export const RunProjectionSchema = z.object({
   if (run.continuable !== undefined && run.state !== "FAILED") {
     context.addIssue({ code: "custom", path: ["continuable"], message: "only a failed debate continues where it stopped" });
   }
-  if (run.finished_mail !== undefined && run.keeps_failing === undefined) {
-    context.addIssue({ code: "custom", path: ["finished_mail"], message: "only a debate that keeps failing has the email tick" });
+  if (run.finished_mail !== undefined && run.keeps_failing === undefined && run.waits_for_ais === undefined) {
+    context.addIssue({ code: "custom", path: ["finished_mail"], message: "only a debate that keeps failing or waits for AIs has the email tick" });
   }
   if (run.ended !== undefined && (run.state !== "FAILED" || run.continuable !== undefined || run.keeps_failing !== undefined
     || run.finished_mail !== undefined)) {
@@ -1293,6 +1318,9 @@ export const RunProjectionSchema = z.object({
   }
   if (run.waits_for !== undefined && run.waits_for !== null && run.state !== "WAITING") {
     context.addIssue({ code: "custom", message: "only a WAITING run waits for anything" });
+  }
+  if (run.waits_for_ais !== undefined && (run.state !== "WAITING" || (run.waits_for !== undefined && run.waits_for !== null))) {
+    context.addIssue({ code: "custom", path: ["waits_for_ais"], message: "only a WAITING run that waits for nothing else waits for AIs" });
   }
   if ((run.state === "FAILED") !== (run.terminal_reason !== null)) {
     context.addIssue({
@@ -1789,6 +1817,16 @@ export const PrivateDebateErasureRequestSchema = z.object({
 export const PrivateDebateErasureStatusSchema = z.object({
   status:z.enum(["CLEANED","PENDING"])
 }).strict();
+/**
+ * GET /v1/debates/{id}/deletion: how far a debate's own deletion is, for its owner. MARKING: part of it is still in use. MARKED: nobody can
+ * read any of it, and its keys are being destroyed. DONE: it is gone. WENT_PUBLIC: it was public by the time of its turn, so nothing was
+ * deleted. A debate nobody asked to delete, or somebody else's: 404.
+ */
+export const DebateDeletionSchema = z.object({
+  state: z.enum(["MARKING", "MARKED", "DONE", "WENT_PUBLIC"]),
+  asked_at: z.iso.datetime()
+}).strict();
+export type DebateDeletion = z.infer<typeof DebateDeletionSchema>;
 export const LegacyRunClaimRequestSchema = z.object({
   legacy_token:z.string().min(1).max(1024)
 }).strict();
@@ -1832,6 +1870,43 @@ export const PublishRunResponseSchema = z.union([PublicationTransitionSchema, Pu
 /** POST /v1/runs/{id}/publish-wait/cancel: CANCELLED, or NOT_WAITING when no wait of the person's was open (it ended or published first). */
 export const PublishWaitCancelledSchema = z.object({ state: z.enum(["CANCELLED", "NOT_WAITING"]) }).strict();
 export type PublishWaitCancelled = z.infer<typeof PublishWaitCancelledSchema>;
+/**
+ * Why a Make public that the site kept ended without the debate going public: a check refused it (with the statement), the team refused it,
+ * what would go public is no longer what the person agreed to, the account's safety changed since the press (a passkey removed, a password
+ * reset or the account recovered, closing, or locked), the end-of-debate check removed the debate, the person deleted it, it is not one
+ * that may be published any more, or the AIs that check it answered again and again and never with an answer that could be used (NOT_CHECKED).
+ */
+export const PublishRequestEndReasonSchema = z.enum(["REFUSED", "TEAM_REFUSED", "ANSWER_CHANGED", "PEN_NAME_CHANGED", "PASSKEY_REMOVED",
+  "PASSWORD_RESET", "ACCOUNT_RECOVERED", "ACCOUNT_CLOSING", "ACCOUNT_LOCKED", "REMOVED", "DELETED", "NOT_ALLOWED", "NOT_CHECKED"]);
+export type PublishRequestEndReason = z.infer<typeof PublishRequestEndReasonSchema>;
+/**
+ * GET /v1/runs/{id}/publish-request, to the debate's owner alone: where their latest Make public stands. The press is kept by the site and
+ * carried to its end by itself (migration 0296), so this is all a page needs to say it truly, whenever it is opened.
+ * NONE: nothing was asked, or the person stopped it. CHECKING: the checks run or are about to. WAITING_FOR_AIS: no AI answered;
+ * `next_try_at` is the next try, null while one is running. WAITING_FOR_SITE: the site itself keeps failing; it goes on trying. NEEDS_TEAM: a check marked it, so a person on the team must read it once the
+ * owner asks (POST /v1/runs/{id}/publication-review). WITH_TEAM: they asked. PUBLIC and ENDED: it is over.
+ */
+export const PublishRequestStateSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("NONE") }).strict(),
+  z.object({ state: z.literal("CHECKING") }).strict(),
+  z.object({ state: z.literal("WAITING_FOR_AIS"), next_try_at: z.iso.datetime({ offset: true }).nullable() }).strict(),
+  z.object({ state: z.literal("WAITING_FOR_SITE") }).strict(),
+  z.object({ state: z.literal("NEEDS_TEAM") }).strict(),
+  z.object({ state: z.literal("WITH_TEAM") }).strict(),
+  z.object({ state: z.literal("PUBLIC"), public_ref: z.uuid() }).strict(),
+  z.object({ state: z.literal("ENDED"), reason: PublishRequestEndReasonSchema, statement: PublicationRefusalStatementSchema.optional(),
+    /** REFUSED at once: this very text was refused before, and it was not checked again. */
+    same_text: z.literal(true).optional() }).strict()
+]).refine((read) => read.state !== "ENDED" || (read.reason === "REFUSED") === (read.statement !== undefined),
+  { message: "a statement goes with REFUSED alone" })
+  .refine((read) => read.state !== "ENDED" || read.reason === "REFUSED" || read.same_text === undefined, { message: "same_text goes with REFUSED alone" });
+export type PublishRequestState = z.infer<typeof PublishRequestStateSchema>;
+/** Why a press of Make public was not kept, told to the debate's owner alone; anyone else reads the opaque RUN_NOT_FOUND. */
+export const PUBLISH_CONFIRMATION_EXPIRED = "CONFIRMATION_EXPIRED" as const;
+export const PUBLISH_ALREADY_PUBLIC = "ALREADY_PUBLIC" as const;
+export const PublishNotKeptSchema = z.object({
+  error: z.enum([PUBLISH_CONFIRMATION_EXPIRED, PUBLISH_ALREADY_PUBLIC]), message: z.enum([PUBLISH_CONFIRMATION_EXPIRED, PUBLISH_ALREADY_PUBLIC])
+}).strict();
 /**
  * GET /v1/runs/{id}/visibility: the publish's own two fields and, security review F2, `dig`: sent (true) only for a dig, which is never published,
  * so the page offers no Publish for it. The publish's 201 keeps the two fields alone.
@@ -2699,6 +2774,8 @@ export const contractInventory = Object.freeze({
     "PUT /v1/account/saved-questions/{id}",
     "GET /v1/account/saved-questions/{id}",
     "DELETE /v1/account/saved-questions/{id}",
+    // Undo of that Delete, while its few seconds run.
+    "POST /v1/account/saved-questions/{id}/keep",
     "GET /v1/account/legal-status",
     // 0157 (DSA Art 17; D1): the person's own statements of reasons.
     "GET /v1/account/moderation-statements",
@@ -2717,6 +2794,7 @@ export const contractInventory = Object.freeze({
     "POST /v1/account/email/change/confirm",
     "POST /v1/account/email/change/cancel",
     "DELETE /v1/debates/{id}",
+    "GET /v1/debates/{id}/deletion",
     "GET /v1/public/debates",
     "GET /v1/public/debates/{id}",
     // Addition D24: the companies the declared provider targets reach, for the "AI providers" page.
@@ -2784,6 +2862,8 @@ export const contractInventory = Object.freeze({
     "POST /v1/runs/{id}/publish",
     // Migration 0237: the person stops a Publish that waits for its checks.
     "POST /v1/runs/{id}/publish-wait/cancel",
+    // Migration 0296: where the owner's latest Make public stands.
+    "GET /v1/runs/{id}/publish-request",
     // Migration 0250: the one check on the person's own dig of a public debate, its rounds and its proposal, and their version for a re-check.
     "GET /v1/runs/{id}/dig-check",
     "POST /v1/runs/{id}/dig-check",
@@ -2848,12 +2928,12 @@ export const contractInventory = Object.freeze({
     PublishDebateRequestSchema,
     AccountErasureScheduleRequestSchema,AccountErasureStatusSchema,
     AccountErasureCancelRequestSchema,AccountErasureCancelledSchema,PrivateDebateErasureRequestSchema,
-    PrivateDebateErasureStatusSchema,LegacyRunClaimRequestSchema,LegacyRunClaimResultSchema,
+    PrivateDebateErasureStatusSchema,DebateDeletionSchema,LegacyRunClaimRequestSchema,LegacyRunClaimResultSchema,
     AccountPhoneProfileSchema,PhoneProfileRevealRequestSchema,PhoneProfileRevealSchema,PhoneProfileUpdateRequestSchema,
     RecoveryEmailSettingsSchema,RecoveryEmailRequestSchema,RecoveryEmailRemoveRequestSchema,
     AccountEmailSchema,EmailChangeRequestSchema,EmailChangePendingSchema,EmailChangeLinkRequestSchema,
     EmailChangeConfirmedSchema,EmailChangeCancelledSchema,
-    PublicationTransitionSchema, PublishWaitSchema, PublishWaitingSchema, PublishWaitCancelledSchema, RunVisibilitySchema, OwnerPublicChangesSchema, DigNotPublishableSchema, PublicDebateSummarySchema, PublicDebateSchema, PublicDebateListSchema,
+    PublicationTransitionSchema, PublishWaitSchema, PublishWaitingSchema, PublishWaitCancelledSchema, PublishRequestStateSchema, PublishNotKeptSchema, RunVisibilitySchema, OwnerPublicChangesSchema, DigNotPublishableSchema, PublicDebateSummarySchema, PublicDebateSchema, PublicDebateListSchema,
     DeploymentSchema, AnswerSummarySchema, OpenRunSummarySchema, AnswerIndexSchema,
     SynthesisFlagSchema, SynthesisCheckHoldSchema, RemovalNoticeTakeSchema,
     AnswerSchema, InspectionSchema, NodeSchema,

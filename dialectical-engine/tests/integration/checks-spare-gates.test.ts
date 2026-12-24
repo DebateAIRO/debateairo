@@ -188,7 +188,8 @@ describe("checks that cannot reach their company", () => {
       if (already > 0) await gates.alreadyAt("anthropic", HAIKU, already);
       const readGate = already > 0 ? gates.readNow : async () => { throw new Error("test: the gate gives no answer"); };
       const told = await figures(name, seen, [await debateOf(name, { before: seen.before, checksSpareGates: checksSpareGatesOf(readGate) })]);
-      expect([told.closed, told.most.anthropic! <= 3], name).toEqual([[], true]);
+      // At four the gate itself lets nobody through until its own call is answered, so its count stays where it was.
+      expect([told.closed, told.most.anthropic! <= Math.max(3, already)], name).toEqual([[], true]);
       expectWhole(told.by[0]!, name);
       gates.close();
     }
@@ -202,10 +203,10 @@ describe("checks that cannot reach their company", () => {
     expectWhole(told.by[0]!, "later-tries");
   }, 900_000);
 
-  it("without the rule the same outage closes the gate", async () => {
+  it("without the rule the same outage brings the gate to four, where it lets nobody through", async () => {
     const seen = counting(checksOf(HAIKU));
     const told = await figures("without-the-rule", seen, [await debateOf("without", { before: seen.before })]);
-    expect([told.closed, told.lost.anthropic >= 5]).toEqual([["anthropic"], true]);
+    expect([told.closed, told.most.anthropic]).toEqual([[], 4]);
   }, 900_000);
 });
 
@@ -235,15 +236,17 @@ it("nobody is left for the points of one AI, the others away or sitting out: the
   }
 }, 1_800_000);
 
-it("a company none of whose calls arrive, those that write included: the debate ends as it does without the rule", async () => {
-  const ends: unknown[] = [];
+it("a company none of whose calls arrive, those that write included: the debate ends as it does without the rule, with no point left unchecked", async () => {
+  const ends: (readonly [unchecked: number, ...rest: unknown[]])[] = [];
   for (const [name, spared] of [["whole-company-without-the-rule", false], ["whole-company", true]] as const) {
     const seen = counting((request) => request.model === HAIKU);
-    // The calls that write are not held back: they alone may close the gate (checks-spare-gates.ts).
+    // The calls that write are not held back: they alone may bring the gate to the count at which it lets nobody through (checks-spare-gates.ts).
     const { by } = await figures(name, seen, [await debateOf("whole-company", { before: seen.before,
       ...(spared ? { checksSpareGates: checksSpareGatesOf(gates.readNow) } : {}) })]);
     ends.push([by[0]!.unchecked, by[0]!.paths, by[0]!.served, by[0]!.story]);
     gates.close();
   }
-  expect(ends[1]).toEqual(ends[0]);
+  const [without, withIt] = ends as [(typeof ends)[number], (typeof ends)[number]];
+  expect(withIt.slice(1)).toEqual(without.slice(1));
+  expect(withIt[0]).toBe(0);
 }, 1_800_000);

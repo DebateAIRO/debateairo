@@ -73,6 +73,7 @@ import { selectPathPages } from "@debateai/evidence";
 import { searchCallSubject } from "./call-lane-gateway.js";
 import type { WebStepRunnerSettings } from "./web-step.js";
 import { withMonthPauseSearch, type MonthPause } from "./month-pause.js";
+import { withLeavingStopSearch } from "./leaving-stop.js";
 
 /**
  * Side-by-side spec §13 (settings changes without an upload), runner points 1, 2 and 7: the runner's ONE per-version
@@ -1118,8 +1119,8 @@ export function runnerWebSearchSettings(input: Readonly<{
     switchedOn: search !== null,
     search,
     searchSubject: searchCallSubject(input.previewGate),
-    searchSeamOf: guardOf === null ? null : (runId: string) => pause === undefined ? guardOf(runId).searchSeam({ runId })
-      : withMonthPauseSearch(guardOf(runId).searchSeam({ runId }), runId, pause, () => guardOf(runId).bodyMicrosLeft(runId)),
+    searchSeamOf: guardOf === null ? null : (runId: string) => withLeavingStopSearch(pause === undefined ? guardOf(runId).searchSeam({ runId })
+      : withMonthPauseSearch(guardOf(runId).searchSeam({ runId }), runId, pause, () => guardOf(runId).bodyMicrosLeft(runId)), runId, input.pool),
     readRunPlan: (runId: string) => readWebRunPlan(input.pool, runId)
   });
 }

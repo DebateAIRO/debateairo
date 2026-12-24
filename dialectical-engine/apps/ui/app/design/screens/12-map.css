@@ -825,6 +825,9 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
    still never covers more than three quarters of the window and always leaves 64 px of page under the pinned where-bar,
    and past that it scrolls as before */
 .mp-sStackPhone:has(.mp-sKeep){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
+/* the notice that asks whether one company's AIs may start a dig: its two buttons are the answer it waits for, so the stack may grow as
+   for that box, and they show under its words without scrolling */
+.mp-sStackPhone:has(.m4OneCompany){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
 /* what became of several digs of one press can ask for an answer (start with one company, or later): cut to that room, its buttons
    would be out of sight above a bar that offers the same press again. The stack grows by what the note needs, within the same
    three quarters of the window, and the note keeps the bar's 67 px and the 10 px above it out of its own height: past that its words
@@ -844,7 +847,7 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
    line); past that they scroll inside, so the notes add nothing to the taller stack. The tour's bar and the greyed
    button's reason line sit under the notes and still add their own height. Not while the report's strip, which sits up
    here, is open: it shows whole */
-.mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)}
+.mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom,.m4OneCompany)) > .mp-sStackTop{max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)}
 /* the same while the box shows: for those seconds the notes are not held to that budget */
 .mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending)):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:none}
 .mp-sStackPhone .mp-sNotes,.mp-sStackPhone .mp-sNotesItem,.mp-sStackPhone .toast.mp-sToast,.mp-sStackPhone .mp-sPicksCleared{width:100%;max-width:none}

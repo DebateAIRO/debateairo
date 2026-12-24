@@ -50,8 +50,11 @@ describe("the ask's question-language fields (question-language spec 2026-10-13)
       "dig_brief_ref",
       // Whether the page reads a refusal named text by text, a later optional key.
       "reads_typed_texts",
-      // Which question or dig box the calls before this Start were made for, the last optional key.
-      "before_start_id"
+      // Which question or dig box the calls before this Start were made for, a later optional key.
+      "before_start_id",
+      // The page can show an ask that waits for its AIs, and the person's choice to wait for another company's, later optional keys.
+      "may_wait",
+      "wait_for_others"
     ]);
     expect(AskRequestSchema.shape.site_language.safeParse(undefined).success).toBe(true);
     expect(AskRequestSchema.shape.question_language_choice.safeParse(undefined).success).toBe(true);

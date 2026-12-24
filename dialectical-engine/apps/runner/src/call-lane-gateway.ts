@@ -246,10 +246,10 @@ export function previewGateRemainingReaders(config: PreviewGateSettings): readon
   }));
 }
 
-/** Reads one gate's state (its `/state`, on the gate's own socket): refused for a gate this configuration names no socket of. */
+/** Reads one gate's state (its `/state`, on the gate's own socket), with what it says of its own calls: refused for a gate this configuration names no socket of. */
 export function previewGateStateReader(config: PreviewGateSettings): (gate: string) => Promise<PreviewGateState> {
   const ports = new Map<string, () => Promise<PreviewGateState>>(previewGateNames(config).map((gate) => {
-    const port = createPreviewGateStateRpcPort({ budget_socket: previewProviderSocket(config, gate)!, scope_id: config.scope_id });
+    const port = createPreviewGateStateRpcPort({ budget_socket: previewProviderSocket(config, gate)!, scope_id: config.scope_id }, {}, { details: true });
     return [gate, () => port.state()] as const;
   }));
   return async (gate) => {

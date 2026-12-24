@@ -1049,21 +1049,25 @@ describe("only AIs from one company took part (the public read's one_company)", 
       expect(host!.querySelector("[data-public-dig-card]")).not.toBeNull();
     });
 
-  it("a public page's dig held for the notice, then \"Try again later\": the note goes, the box is as it was, nothing more is sent", async () => {
+  it("a public page's dig held for the notice, then \"Wait for the others\": the same dig goes again to wait, and its card says it waits", async () => {
     vi.useFakeTimers();
-    lane.submit = vi.fn().mockResolvedValueOnce({ kind: "STOPPED", oneCompany: Object.freeze({ args: ["q", {}, "cookie"] }) });
+    const held = Object.freeze({ args: ["q", {}, "cookie"] });
+    lane.submit = vi.fn().mockResolvedValueOnce({ kind: "STOPPED", oneCompany: held })
+      .mockResolvedValueOnce({ kind: "STARTED", runId: STARTED.runId, waitsForAis: "ONE_COMPANY" });
     await mount(publicPage());
     await openPlace("path:p-fares");
     await click(digOpen());
     await click(startButton());
     await undoRunsOut();
     await arrive();
-    await click(host!.querySelector<HTMLButtonElement>("[data-one-company-notice='dig'] [data-one-company-later]")!);
+    await click(host!.querySelector<HTMLButtonElement>("[data-one-company-notice='dig'] [data-one-company-wait]")!);
+    await act(async () => { vi.advanceTimersByTime(10); });
     await arrive();
+    expect(lane.submit).toHaveBeenCalledTimes(2);
+    expect((lane.submit.mock.calls[1] as unknown[])[7]).toEqual({ oneCompany: held, waitForOthers: true });
     expect(host!.querySelector("[data-one-company-notice]")).toBeNull();
-    expect(lane.submit).toHaveBeenCalledTimes(1);
-    expect(startButton()).not.toBeNull();
-    expect(panel().querySelector(".err")).toBeNull();
+    expect(host!.querySelector(".m4Undo")!.textContent).toContain(V4["v4.wait.ais.dig.oneCompany"]);
+    expect(host!.querySelector("[data-public-dig-card]")).not.toBeNull();
   });
 
   it("the private copy draws the same head and answer from its own public read", async () => {

@@ -265,10 +265,11 @@ describe("synthesis check core", () => {
     };
     const refused = await failure(async () => { throw new TypeError("fetch failed"); });
     expect(refused).toBeInstanceOf(SynthesisCheckFailure);
-    expect(refused).toMatchObject({ code: "TRANSPORT_FAILED", responded: false });
+    expect(refused).toMatchObject({ code: "TRANSPORT_FAILED", responded: false, answered: false });
+    expect(await failure(async () => new Response("busy", { status: 529 }))).toMatchObject({ code: "HTTP_STATUS", responded: true, answered: false });
     const garbled = await failure(async () => new Response("not json", { status: 200, headers: { "content-type": "application/json" } }));
     expect(garbled).toBeInstanceOf(SynthesisCheckFailure);
-    expect(garbled).toMatchObject({ responded: true });
+    expect(garbled).toMatchObject({ responded: true, answered: true });
   });
 
   it("a day pot at or over its ceiling records UNAVAILABLE MONEY_REFUSED with no model call", async () => {

@@ -3,10 +3,10 @@ import { renderMail } from "@debateai/mail-templates";
 import { ContractHttpError, type ContractClient } from "../../packages/contract/src/client.js";
 import { createDebate } from "../../apps/ui/lib/api.js";
 import { runFailureKind } from "../../apps/ui/lib/v3/runFailure.js";
-import { addDig, DIG_UNDO_MS, readDigUndo, resetDigUndo, startDigWithOneCompany, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
+import { addDig, DIG_STARTED_SHOWN_MS, DIG_UNDO_MS, DIG_WAITS_SHOWN_MS, readDigUndo, resetDigUndo, sendHeldDig, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
 import { askAgainContinuable, ownFailureSentence, reasonSaysNothingUsed } from "../../apps/ui/lib/v4/failedRun.js";
 import {
-  ASK_ONE_COMPANY_NOTICE_REQUIRED, isOneCompanyAtPickup, isOneCompanyNoticeRequired, ONE_COMPANY_AT_PICKUP, withOneCompanyNotice, type OneCompanyAsk
+  ASK_ONE_COMPANY_NOTICE_REQUIRED, isOneCompanyAtPickup, isOneCompanyNoticeRequired, ONE_COMPANY_AT_PICKUP, withOneCompanyChoice, type OneCompanyAsk
 } from "../../apps/ui/lib/v4/oneCompany.js";
 import type { PendingDig } from "../../apps/ui/lib/v4/types.js";
 import en from "../../packages/mail-templates/messages/en/mail.json" with { type: "json" };
@@ -66,17 +66,21 @@ describe("the same ask with the notice's sign", () => {
     return { submitAsk, client: { submitAsk } as unknown as ContractClient };
   };
 
-  it("withOneCompanyNotice keeps every argument and adds the sign to the lane, Start's lane kept last", () => {
+  it("the choice made on the notice keeps every argument and adds its sign to the lane, Start's lane kept last", () => {
     const client = {} as ContractClient;
     const bare: Parameters<typeof createDebate> = ["Q?", config, "cookie"];
-    expect(withOneCompanyNotice(bare)).toEqual(["Q?", config, "cookie", undefined, undefined, undefined, undefined, { oneCompanyNotice: true }]);
+    expect(withOneCompanyChoice(bare, false)).toEqual(["Q?", config, "cookie", undefined, undefined, undefined, undefined, { oneCompanyNotice: true }]);
+    expect(withOneCompanyChoice(bare, true)).toEqual(["Q?", config, "cookie", undefined, undefined, undefined, undefined, { waitForOthers: true }]);
     const full: Parameters<typeof createDebate> = ["Q?", config, "cookie", client, { siteLanguage: "en" } as never, undefined, { answers: [] } as never,
       { freePublicNotice: true }, { startCheck: { ref: "chk" } } as never];
-    const noticed = withOneCompanyNotice(full);
+    const noticed = withOneCompanyChoice(full, false);
     expect(noticed.slice(0, 7)).toEqual(full.slice(0, 7));
     expect(noticed[3]).toBe(client);
     expect(noticed[7]).toEqual({ freePublicNotice: true, oneCompanyNotice: true });
     expect(noticed[8]).toBe(full[8]);
+    const waits = withOneCompanyChoice(full, true);
+    expect(waits[7]).toEqual({ freePublicNotice: true, waitForOthers: true });
+    expect(waits[8]).toBe(full[8]);
   });
 
   it("on the wire: the same body, with one_company_notice: true its only difference", async () => {
@@ -85,13 +89,18 @@ describe("the same ask with the notice's sign", () => {
     const noticed = wire();
     const held: OneCompanyAsk = { args: ["Should Harbour Town light the pier at night?", config, "test-token", noticed.client, undefined, undefined, undefined,
       { freePublicNotice: true }] };
-    await createDebate(...withOneCompanyNotice(held.args));
+    await createDebate(...withOneCompanyChoice(held.args, false));
     const before = plain.submitAsk.mock.calls[0]![0];
     const after = noticed.submitAsk.mock.calls[0]![0];
     expect(before).not.toHaveProperty("one_company_notice");
     expect(after.one_company_notice).toBe(true);
     const { one_company_notice: _sign, ...rest } = after;
     expect(rest).toEqual(before);
+    // "Wait for the others": the same body again, with only `wait_for_others: true`, and never the sign to start with one.
+    await createDebate(...withOneCompanyChoice(held.args, true));
+    const { wait_for_others: waits, ...same } = noticed.submitAsk.mock.calls[1]![0];
+    expect(waits).toBe(true);
+    expect(same).toEqual(before);
   });
 });
 
@@ -119,16 +128,35 @@ describe("a dig held for the notice, started anyway (lib/v4/digUndo.ts)", () => 
     expect(sent).toHaveLength(1);
     expect(sent[0]!.oneCompany).toBeUndefined();
     expect(readDigUndo()[0]).toMatchObject({ id, phase: "REFUSED", result: { kind: "REFUSED", oneCompany: HELD } });
-    startDigWithOneCompany(id);
+    sendHeldDig(id, "START");
     expect(readDigUndo()[0]!.phase).toBe("SENDING");
     await vi.advanceTimersByTimeAsync(10);
     expect(sent).toHaveLength(2);
     expect(sent[1]).toEqual({ ...sent[0], oneCompany: HELD });
     expect(readDigUndo()[0]).toMatchObject({ phase: "STARTED", result: { kind: "STARTED", childRunId: "c1" } });
     // A note that holds no such ask is never sent again from here.
-    startDigWithOneCompany(id);
+    sendHeldDig(id, "START");
     await vi.advanceTimersByTimeAsync(10);
     expect(sent).toHaveLength(2);
+  });
+
+  it("\"Wait for the others\" sends the same dig again with that choice; the note says it waits, for longer than a started one stays", async () => {
+    const sent: PendingDig[] = [];
+    const answers: DigUndoResult[] = [
+      { kind: "REFUSED", message: "Held.", oneCompany: HELD },
+      { kind: "STARTED", childRunId: "c1", startedAt: "2026-12-21T10:00:00.000Z", waitsForAis: "ONE_COMPANY" }
+    ];
+    const id = addDig({ parentRunId: "r1", runIds: [], dig: dig(), sharePercent: null, showMode: false, failedLine: "x",
+      send: async (pending) => { sent.push(pending); return answers.shift()!; } });
+    await vi.advanceTimersByTimeAsync(DIG_UNDO_MS + 10);
+    sendHeldDig(id, "WAIT");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(sent[1]).toEqual({ ...sent[0], oneCompany: HELD, waitForOthers: true });
+    expect(readDigUndo()[0]).toMatchObject({ phase: "STARTED", result: { waitsForAis: "ONE_COMPANY" } });
+    await vi.advanceTimersByTimeAsync(DIG_STARTED_SHOWN_MS + 100);
+    expect(readDigUndo()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(DIG_WAITS_SHOWN_MS);
+    expect(readDigUndo()).toHaveLength(0);
   });
 
   it("a plain refusal is not sent again", async () => {
@@ -136,7 +164,7 @@ describe("a dig held for the notice, started anyway (lib/v4/digUndo.ts)", () => 
     const id = addDig({ parentRunId: "r1", runIds: [], dig: dig(), sharePercent: null, showMode: false, failedLine: "x",
       send: async () => { sends += 1; return { kind: "REFUSED", message: "No." }; } });
     await vi.advanceTimersByTimeAsync(DIG_UNDO_MS + 10);
-    startDigWithOneCompany(id);
+    sendHeldDig(id, "START");
     await vi.advanceTimersByTimeAsync(10);
     expect(sends).toBe(1);
     expect(readDigUndo()[0]!.phase).toBe("REFUSED");

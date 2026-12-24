@@ -5304,11 +5304,18 @@ The points, each to be done first but for the exceptions above:
   - why a public debate cannot be dug: `v4.public.refusal.*`;
   - a public page that follows its debate: `v4.page.changed`, `v4.page.showNow`;
   - signing in again in the page: `v4.signInAgain.*`;
+  - deleting a debate, a dig or a kept question: `v4.deletePrivate.working`, `v4.deletePrivate.marked`,
+    `v4.deletePrivate.beingDeletedTitle`, `v4.deletePrivate.publishWaitsToo`, `v4.deletePrivate.stillWorked`,
+    `v4.deletePrivate.lost`, `v4.deletePrivate.notStartedYet`, `v4.deletePrivate.switchedOff`, `v4.deletePrivate.wentPublic`,
+    `v4.deleteDig.marked`, `v4.deleteDig.beingDeletedTitle`, `v4.makePublic.deleted`;
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - what a failed debate took of the quota: `v4.debate.failedSomeTaken`, `v4.failed.continueCounts`;
   - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
+  - Make public, when the site finishes it by itself: `v4.publishRequest.*`;
+  - a debate or a dig that waits for the AIs to be free: `v4.wait.ais.*`, `v4.rewrite.digCard.waitingForAis`,
+    `v4.askError.waitingLimit`;
   - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
@@ -8683,6 +8690,11 @@ stop and 25 minutes after that it is stopped. Which script depends on where the 
   works, also with a question left while its paths were still being written. Only "What should the answer give you?" is
   not among the questions shown there. It is there again when the new release serves again, unless the person changed the
   question on that release meanwhile.
+- **A press of Make public that still waited is not shown there:** the page says "Private" and has no Stop, and nothing is
+  published meanwhile. Once a release with this change serves again, the press goes on by itself and the debate can become
+  public, days later. So before the next upload (or WB3), look, in a root shell with `psqlq` defined:
+  `psqlq "SELECT run_id, stage, asked_at FROM identity.publish_request WHERE ended_at IS NULL"`. No line: nothing waits.
+  Any line: ask the owner first, who asks each of those people whether they still want it.
 
 The rest is back when the new release serves again: nothing stored is lost.
 

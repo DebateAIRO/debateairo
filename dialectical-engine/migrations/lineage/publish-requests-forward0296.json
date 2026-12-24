@@ -1,0 +1,18 @@
+{
+  "version": "publish-requests-forward0296-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0295_debate_deletion_request.sql",
+    "manifestSha256": "7b88a71d004a86d68ed7ac6aa3e7f986275634630296aa25e123d1459986b8cc",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0296_publish_requests.sql",
+    "sha256": "7a339dd3fd5750869a52b87b2d74476d08a4e8e0fc341839228d7698e9de9f32"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}
