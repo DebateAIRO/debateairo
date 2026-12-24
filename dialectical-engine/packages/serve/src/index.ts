@@ -2127,6 +2127,8 @@ type OwnPageOfRead = Readonly<{
   /** The run is a debate on a public page, or a dig that page shows. */
   onPublicTree: () => Promise<boolean>;
   cut: (digs: readonly DigOfRow[]) => Promise<(digRunId: string, at: string | null) => boolean>;
+  /** Of these digs, the public ones whose version of the answer the page's check did not let through, in lower case. */
+  notLetThrough: (digs: readonly DigOfRow[]) => Promise<ReadonlySet<string>>;
 }>;
 
 export class ServeRepository {
@@ -3994,9 +3996,9 @@ export class ServeRepository {
   /**
    * The author's own page for one answer read (./own-page.ts), each part read once and only when asked for. `cut`: which of these digs' rows are
    * on the page; every row is while the page follows the public one. Rows of the author's own private digs alone cost one read, and no row at all
-   * none.
+   * none. `notLetThrough`: a list that cannot be read lets nothing through, and says so in one line without content.
    * The runner's login reads an owner's answer too (the review catch-up) and may not ask what only the site's logins may (0147): for it the page
-   * never stands still. It shows nobody a page, and uses none of these rows.
+   * never stands still, and no public dig's version is known to have been let through. It shows nobody a page, and uses none of these rows.
    */
   #ownPageOf(ownerRef: string, runId: string): OwnPageOfRead {
     const reader = new PostgresOwnPageReader(this.pool);
@@ -4030,6 +4032,15 @@ export class ServeRepository {
         const onPublicSide = await publicOf(digs);
         const since = onPublicSide.size === 0 ? null : (await once())?.since ?? null;
         return (digRunId, at) => isOnOwnPage({ publicSide: onPublicSide.has(digRunId.toLowerCase()), at }, since);
+      },
+      notLetThrough: async (digs) => {
+        const onPublicSide = await publicOf(digs);
+        if (onPublicSide.size === 0) return onPublicSide;
+        const shown = await reader.letThrough([...onPublicSide]).catch((error: unknown): ReadonlySet<string> => {
+          console.error(JSON.stringify({ event: "serve.page_check_unread", run_id: runId, diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
+          return new Set();
+        });
+        return new Set([...onPublicSide].filter((id) => !shown.has(id)));
       }
     });
   }
@@ -4043,7 +4054,9 @@ export class ServeRepository {
     // Once the author's page stands still, a version a public dig wrote since, and one it is still writing, are no part of it.
     const digsOfVersions = (stored ?? []).map((row): DigOfRow => ({ run: row.trigger_run_id, paidBy: row.paid_by_owner_ref }));
     const onPage = await ownPage.cut([...(whole ?? []).map((entry): DigOfRow => ({ run: entry.run_id })), ...digsOfVersions]);
-    const versions = stored?.filter((row) => onPage(row.trigger_run_id, row.recorded_at)) ?? null;
+    // Nor is a version a public dig wrote and the page's own check did not let through, or has not yet: the one before it stands.
+    const refused = await ownPage.notLetThrough(digsOfVersions);
+    const versions = stored?.filter((row) => onPage(row.trigger_run_id, row.recorded_at) && !refused.has(row.trigger_run_id.toLowerCase())) ?? null;
     const line = whole?.filter((entry) => onPage(entry.run_id, entry.recorded_at));
     const writing = (line ?? []).some((entry) => entry.state === "WRITING");
     if ((versions === null || versions.length === 0) && sealedLines === null && !writing) return { served: {}, version: "first", text: [] };
