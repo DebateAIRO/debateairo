@@ -18,8 +18,8 @@ const check = (writer: string) => ({ callSiteKey: `check:${writer}` }) as unknow
 const answer = (writer: string) => ({ callSiteKey: `answer:${writer}` }) as unknown as ProviderCallRequest;
 const OTHER_CALL = { callSiteKey: "write" } as unknown as ProviderCallRequest;
 const checkOf = (request: ProviderCallRequest) => {
-  const [, kind, writerRef] = /^(check|answer):(.)$/u.exec(request.callSiteKey) ?? [];
-  return writerRef === undefined ? null : { writerRef, writerIsLast: kind === "answer" };
+  const [, kind, writerRef] = /^(check|answer|last):(.)$/u.exec(request.callSiteKey) ?? [];
+  return writerRef === undefined ? null : { writerRef, writerIsLast: kind === "answer", ...(kind === "last" ? { lastOffer: true as const } : {}) };
 };
 
 let gates: ReturnType<typeof realGates>;
@@ -137,12 +137,13 @@ describe("another model than the writer's", () => {
   it("nor does the answer to a check that was already under way at the loss", async () => {
     const { debate } = world(new Set(), { readGate: async () => gateStateFor("deepinfra") });
     const one = debate("AB");
-    const asked = (reply: Promise<ProviderCallResult>) => one.inTurn("B", one.guarded("B", { call: () => reply })).call(check("A")).then(() => "ANSWERED", () => "LOST");
+    let left = 0;
+    const asked = (reply: Promise<ProviderCallResult>) => one.inTurn("B", one.guarded("B", { call: () => { left += 1; return reply; } })).call(check("A")).then(() => "ANSWERED", () => "LOST");
     let answer = (): void => undefined;
     let lose = (): void => undefined;
     const ends = [asked(new Promise((resolve) => { setTimeout(resolve, 20, RESULT); })), asked(new Promise((resolve) => { answer = () => { resolve(RESULT); }; })),
       asked(new Promise((_resolve, reject) => { lose = () => { reject(unsent()); }; }))];
-    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    await expect.poll(() => left, { timeout: 10_000 }).toBe(3);
     lose();
     expect([await ends[2], one.passedOver("B", "A")]).toEqual(["LOST", true]);
     answer();
@@ -192,6 +193,28 @@ describe("the last one left", () => {
     const down = new Set(["A"]);
     const { debate, ask, sent } = world(down, { sleep: async () => { down.clear(); } });
     expect([await ask(debate("A"), "A", check("A")), sent]).toEqual(["ANSWERED", ["A", "A"]]);
+  });
+
+  it("lost while others wait to leave: they wait for its resend too, and all of them are answered", async () => {
+    const down = new Set<string>();
+    let sentWhileDown = 0;
+    const { debate, ask, sent } = world(down, { sleep: async () => { sentWhileDown = sent.length; await new Promise((resolve) => { setTimeout(resolve, 1_300); }); down.clear(); } });
+    const one = debate("A");
+    // Another debate's model behind the gate has answered nothing yet: the first check is alone, and its answer lets the others go.
+    const first = ask(one, "A", check("A"));
+    const others = Array.from({ length: 8 }, () => ask(one, "A", check("A")));
+    void first.then(() => { down.add("A"); });
+    expect(await Promise.all([first, ...others])).toEqual(Array(9).fill("ANSWERED"));
+    // One lost, sent once more; nobody else left while the company was away.
+    expect([sentWhileDown, sent.length]).toEqual([2, 10]);
+  }, 60_000);
+
+  it("offered to everybody once more, a check has nobody behind it, whatever the writer's model answered since", async () => {
+    const { debate, ask, sent } = world(new Set());
+    await gates.alreadyAt("deepinfra", MODEL.C!, 1);
+    const one = debate("AB");
+    expect(await ask(one, "A", check("B"))).toBe("NOT_SENT");
+    expect([await ask(one, "A", { callSiteKey: "last:B" } as unknown as ProviderCallRequest), sent]).toEqual(["ANSWERED", ["A"]]);
   });
 
   it("while the writer's own model cannot be reached, another model is the last one left: it is asked although the gate counts a call", async () => {
@@ -331,12 +354,16 @@ describe("how fast the checks leave", () => {
   /** `count` points, half by each model, each checked by the other. */
   const points = (count: number, how = "") => Array.from({ length: count }, (_, n) => n % 2 === 0 ? [`B${how}`, check("A")] as const : [`A${how}`, check("B")] as const);
 
-  it("a healthy company's checks end a turn after the same calls without the guard, each AI's first alone; never more at once than the lane lets", async () => {
+  it("a healthy company's checks end a turn and a few seconds after the same calls without the guard, each AI's first alone, the others a second apart; never more at once than the lane lets", async () => {
     for (const [count, takes, turns] of [[15, 8_000, 1], [15, 20_000, 1], [15, 40_000, 1], [30, 20_000, 2]] as const) {
       const unguarded = await timed({ takes }).all(points(count, " unguarded"));
       const guarded = timed({ takes });
       const ended = await guarded.all(points(count));
-      expect(ended - unguarded, `${String(count)} of ${String(takes)}`).toBeLessThanOrEqual((turns * TURN) / 1_000 + 0.1);
+      expect(ended - unguarded, `${String(count)} of ${String(takes)}`).toBeLessThanOrEqual((turns * TURN) / 1_000 + 5.1);
+      for (const ref of ["A", "B"]) {
+        const checks = guarded.left.filter((call) => call.ref === ref).map((call) => call.at);
+        expect(checks.every((at, n) => n === 0 || at - checks[n - 1]! >= 0.9), `${ref}, ${String(count)} of ${String(takes)}`).toBe(true);
+      }
       expect(guarded.most()).toBe(3);
     }
   });
@@ -349,11 +376,11 @@ describe("how fast the checks leave", () => {
     const writes = [0, 1].map(() => gateway.B!.call(OTHER_CALL));
     await vi.advanceTimersByTimeAsync(0);
     expect(left.slice(1)).toEqual([{ ref: "B", key: "write", at: 1 }, { ref: "B", key: "write", at: 1 }]);
-    // Answered, the first lets the others go together, as far as there are places.
+    // Answered, the first lets the others go, a second apart, as far as there are places.
     await vi.advanceTimersByTimeAsync(4_000);
     expect(left.filter((call) => call.key !== "write").length).toBe(2);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(left.filter((call) => call.key !== "write").length).toBe(4);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(left.filter((call) => call.key !== "write").map((call) => call.at)).toEqual([0, 5, 6, 7]);
     await vi.advanceTimersByTimeAsync(3_600_000);
     await Promise.all([...checks, ...writes]);
   });
@@ -370,7 +397,7 @@ describe("how fast the checks leave", () => {
     let away = false;
     const { gateway, left } = timed({ takes: 5_000, lost: (ref) => ref === "B" && away });
     const checks = Array.from({ length: 12 }, () => gateway.B!.call(check("A")).then(() => "ANSWERED", () => "NOT"));
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(7_000);
     expect(left).toHaveLength(4);
     away = true;
     await vi.advanceTimersByTimeAsync(3_600_000);
@@ -394,8 +421,7 @@ describe("how fast the checks leave", () => {
     await soon();
     expect(left).toBe(1);
     first.answer();
-    await soon();
-    expect(left).toBe(4);
+    await expect.poll(() => left, { timeout: 10_000 }).toBe(4);
     lost.lose();
     lostToo.lose();
     expect([await lost.ended, await lostToo.ended, one.passedOver("B", "A")]).toEqual(["LOST", "LOST", true]);

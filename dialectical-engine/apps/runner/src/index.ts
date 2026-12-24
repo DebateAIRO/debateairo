@@ -6716,11 +6716,15 @@ export class WalkingSkeletonRunner {
      * answer who really wrote it, a backup writer too. Null on every other run.
      */
     const reviewedWriters = new Map<string, string>();
+    /** The points' reviews, by call site, that everybody was passed over for and that are offered to them once more. */
+    const offeredForTheLastTime = new Set<string>();
     let finalWriterRef: string | null = null;
     let attackedWriterRef: string | null = null;
     const ownChecks = !oneCompany || settings.oneCompanyOwnChecks === undefined ? null : settings.oneCompanyOwnChecks.ofDebate((request) => {
       const pointWriter = reviewedWriters.get(seatBaseCallSiteKey(request.callSiteKey));
-      if (pointWriter !== undefined) return { writerRef: pointWriter, writerIsLast: false };
+      if (pointWriter !== undefined) {
+        return { writerRef: pointWriter, writerIsLast: false, ...(offeredForTheLastTime.has(seatBaseCallSiteKey(request.callSiteKey)) ? { lastOffer: true as const } : {}) };
+      }
       // An attack is no list's last step: its writer's model is the last one left only when no other of the company can be asked.
       if (attackedWriterRef !== null && request.callSiteKey.startsWith(END_GAME_ATTACK_PREFIX)) return { writerRef: attackedWriterRef, writerIsLast: false };
       return finalWriterRef !== null && /^(?:PATH_OUTCOME:CHECKER|POST_COMPOSE_R9:EVALUATOR|STORY:CHECKER):/u.test(request.callSiteKey)
@@ -9929,6 +9933,7 @@ export class WalkingSkeletonRunner {
       const notSent = reviewersNotSent.get(authoredNode.nodeId) ?? null;
       if (someoneLeft() || notSent === null) return someoneLeft();
       reviewersNotSent.set(authoredNode.nodeId, null);
+      offeredForTheLastTime.add(seatBaseCallSiteKey(reviewCallSiteKey));
       for (const ref of notSent) refused.delete(ref);
       return someoneLeft();
     };

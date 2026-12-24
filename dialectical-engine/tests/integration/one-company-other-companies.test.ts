@@ -9,9 +9,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { migrate } from "@debateai/db";
 import { TypedDomainError, firstCheckerKeyOfBackup } from "@debateai/kernel";
-import type { ProviderCostEnvelopeSeam } from "@debateai/providers";
+import type { ProviderCallRequest, ProviderCallResult, ProviderCostEnvelopeSeam } from "@debateai/providers";
 import { runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
-import { otherCompanyCheckersOf, ownCompanyChecksOf, realGates, type NamedForTest, type RealGate } from "../support/other-company-gates.js";
+import { gateStateFor, otherCompanyCheckersOf, ownCompanyChecksOf, realGates, type NamedForTest, type RealGate } from "../support/other-company-gates.js";
 import {
   DEEPSEEK, GLM, HAIKU, MIMO, QWEN, TARGETS, previewDebateHarness, type PreviewRunnerMoney
 } from "../support/preview-debate-harness.js";
@@ -282,6 +282,22 @@ describe("the company's own gate, which carries the debate", () => {
     // One debate may read the gate's count just before another's call is counted, so the gate can count two of these for a moment.
     expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 0 });
   }, 1_800_000);
+
+  it("the gate counts a call all along, and one model misses its checks while it goes on answering another debate: its points are checked by the other all the same", async () => {
+    gates = realGates();
+    // A point of that model is passed over by both, by the other for the gate's count, and then offered to them once more.
+    const ownChecks = ownCompanyChecksOf(async (gate) => gateStateFor(gate, { unsent: 1 }));
+    const elsewhere = ownChecks.ofDebate(() => null).guarded(DS_OLDER, { call: async () => ({ content: "{}" }) as unknown as ProviderCallResult });
+    const answering = setInterval(() => { void elsewhere.call({ callSiteKey: "write" } as unknown as ProviderCallRequest); }, 2);
+    try {
+      const run = await debateOf("own-gate-writes-only", { ...TWO, ownChecks,
+        before: counted((request) => request.model === DS_OLDER_MODEL && isCheck(request) ? NOT_REACHED : null) });
+      await expectEverythingChecked(run);
+      expect((await checkedBy(run)).points.map((point) => point.checker)).not.toContain(DS_OLDER);
+    } finally {
+      clearInterval(answering);
+    }
+  }, 900_000);
 
   it("a gate that counts an undelivered call of somebody else's all along: no model checks another's words, each point and answer is checked by its writer's model", async () => {
     gates = realGates();
