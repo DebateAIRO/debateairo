@@ -87,7 +87,7 @@ describe("the failed page (wait-f11, map-f30)", () => {
     expect(failedQuotaKey(failedRun({ quota_used: "SOME" }), true)).toBeNull();
     expect(failedQuotaKey(failedRun(), true)).toBeNull();
     expect(failedQuotaKey(failedRun({ quota_used: "NONE" }, "RUN_SET_ASIDE:BACKSTOP"), true)).toBeNull();
-    expect(CATALOG["v4.debate.failedSomeTaken"]).toBe("The part that ran used some of your quota.");
+    expect(CATALOG["v4.debate.failedSomeTaken"]).toBe("This debate used some of your quota.");
   });
 
   it("question 3 A: a dig's reason is said about the dig, one line per reason group, never the code", () => {

@@ -225,7 +225,7 @@
   "v4.debate.askAgainNote": "Su pregunta y sus selecciones se conservan. La lista de caminos se genera de nuevo, lo que usa un poco de su cuota, como cualquier pregunta nueva.",
   "v4.debate.askAgainNoteQuestion": "Su pregunta se conserva. La lista de caminos se genera de nuevo, lo que usa un poco de su cuota, como cualquier pregunta nueva.",
   "v4.debate.failedNothingTaken": "No se descontó nada por el intento fallido.",
-  "v4.debate.failedSomeTaken": "La parte que sí se ejecutó usó parte de su cuota.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Puede volver a intentar esta indagación desde el mapa.",
   "v4.failed.continue": "Continuar donde se detuvo",
   "v4.failed.continueLine": "Lo que ya se ejecutó se conserva. Al continuar, solo se descuenta lo que aún no se ha ejecutado.",

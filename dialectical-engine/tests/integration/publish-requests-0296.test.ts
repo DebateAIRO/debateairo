@@ -10,10 +10,11 @@ import { Pool as PgPool } from "pg";
 import { buildApi, CSRF_COOKIE_NAME, SESSION_COOKIE_NAME, type AskApplication } from "@debateai/api";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { RunVisibilitySchema, type Answer, type EndGame, type PublicDebate } from "@debateai/contract";
+import { setTeamAlarmSink, teamAlarm } from "@debateai/kernel";
 import { readRunTotals } from "@debateai/serve";
 import { MemoryPublicationKeyStore, PublicationCipher, hashToken, loadKek, type AuditContextHasher } from "../../packages/crypto/src/index.js";
 import {
-  configureContentEncryption, contentCipherFor, migrate, PostgresAccountErasureRepository, PostgresPathResultsRepository, PostgresPrivateRunErasureRepository, privateContentStays, PrivateRunErasureCoordinator, PostgresPublicationCheckRecordRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository,
+  configureContentEncryption, contentCipherFor, createTeamAlarmRowWriter, migrate, PostgresAccountErasureRepository, PostgresPathResultsRepository, PostgresPrivateRunErasureRepository, privateContentStays, PrivateRunErasureCoordinator, PostgresPublicationCheckRecordRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicationRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository,
   PUBLISH_REQUEST_LIVE_MARKS, type Pool, type PublishRequestPress
 } from "@debateai/db";
 import { assertAccountErasureDatabaseRole } from "../../packages/db/src/account-erasure.js";
@@ -223,7 +224,7 @@ async function sweep(steps: Readonly<Record<string, JudgeStubStep>>, input: Swee
     readAnswer: async (asked) => input.answers?.has(asked.runId) === true ? input.answers.get(asked.runId)! : runs.get(asked.runId)?.answer ?? null
   });
   const swept = createPublishRequestSweep({
-    tellTeam: (alarm, facts) => { alarms.push([alarm, facts]); },
+    tellTeam: (alarm, facts) => { alarms.push([alarm, facts]); teamAlarm(alarm, facts); },
     requests: {
       settle: (limit) => requests.settle(limit), keepChecks: (...kept) => requests.keepChecks(...kept), holdTry: (...held) => requests.holdTry(...held),
       readDue: async (limit) => (await requests.readDue(limit)).filter((runId) => input.only === undefined || runId === input.only),
@@ -696,27 +697,35 @@ describe("0296: a debate that asked for a thing: its composed answer goes public
 });
 
 describe("0296: a check that never comes to an end", () => {
-  it("an AI that replies and never usably is asked eight times and no more: it ends as not checked, the team is told once, and nothing is public", async () => {
-    const run = await askedRun("useless");
-    await press(run);
-    // Three parts pass in the first try, so it is no useless one.
-    expect(await sweep({ question: USELESS })).toEqual({ outcomes: ["WAITING_FOR_AIS"], judgeCalls: PARTS + 1 });
-    for (let tries = 1; tries <= 7; tries += 1) {
+  it("an AI that replies and never usably is asked eight times and no more: it ends as not checked, the team finds it once on its page, and nothing is public", async () => {
+    // As the API installs it at its start: each alarm also becomes a row the Team page lists.
+    const rows = createTeamAlarmRowWriter({ pool: request, source: "API" });
+    setTeamAlarmSink(rows.sink);
+    try {
+      const run = await askedRun("useless");
+      await press(run);
+      // Three parts pass in the first try, so it is no useless one.
+      expect(await sweep({ question: USELESS })).toEqual({ outcomes: ["WAITING_FOR_AIS"], judgeCalls: PARTS + 1 });
+      for (let tries = 1; tries <= 7; tries += 1) {
+        await due(run.runId);
+        expect(await sweep({ question: tries % 2 === 0 ? DECLINED : USELESS })).toEqual({ outcomes: ["NO_USABLE_ANSWER"], judgeCalls: tries % 2 === 0 ? 1 : 2 });
+        expect(await told(run)).toEqual({ state: "CHECKING" });
+        // An evening without AIs between two of them counts for nothing.
+        await due(run.runId);
+        expect((await sweep({ question: DOWN })).outcomes).toEqual(["WAITING_FOR_AIS"]);
+      }
       await due(run.runId);
-      expect(await sweep({ question: tries % 2 === 0 ? DECLINED : USELESS })).toEqual({ outcomes: ["NO_USABLE_ANSWER"], judgeCalls: tries % 2 === 0 ? 1 : 2 });
-      expect(await told(run)).toEqual({ state: "CHECKING" });
-      // An evening without AIs between two of them counts for nothing.
-      await due(run.runId);
-      expect((await sweep({ question: DOWN })).outcomes).toEqual(["WAITING_FOR_AIS"]);
-    }
-    await due(run.runId);
-    expect(await sweep({ question: USELESS })).toEqual({ outcomes: ["NO_USABLE_ANSWER"], judgeCalls: 2, alarms: [["PUBLISH_REQUEST_NOT_CHECKED", { runId: run.runId, tries: 8 }]] });
-    expect(await told(run)).toEqual({ state: "ENDED", reason: "NOT_CHECKED" });
-    expect(await marksOf([run])).toEqual(new Map([[run.runId, "NOT_PUBLISHED"]]));
-    expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
-    // A new press is a new request, with its own count.
-    expect(await press(run)).toBe("ASKED");
-    expect((await sweep(ALLOW)).outcomes).toEqual(["PUBLISHED"]);
+      expect(await sweep({ question: USELESS })).toEqual({ outcomes: ["NO_USABLE_ANSWER"], judgeCalls: 2, alarms: [["PUBLISH_REQUEST_NOT_CHECKED", { runId: run.runId, tries: 8 }]] });
+      await rows.drained();
+      expect((await database.pool.query("SELECT alarm,source,facts FROM core.team_alarm WHERE run_id=$1", [run.runId])).rows)
+        .toEqual([{ alarm: "PUBLISH_REQUEST_NOT_CHECKED", source: "API", facts: { runId: run.runId, tries: 8 } }]);
+      expect(await told(run)).toEqual({ state: "ENDED", reason: "NOT_CHECKED" });
+      expect(await marksOf([run])).toEqual(new Map([[run.runId, "NOT_PUBLISHED"]]));
+      expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+      // A new press is a new request, with its own count.
+      expect(await press(run)).toBe("ASKED");
+      expect((await sweep(ALLOW)).outcomes).toEqual(["PUBLISHED"]);
+    } finally { setTeamAlarmSink(null); await rows.close(); }
   }, 300_000);
 
   it("our own failure that lasts is told as ours and to the team, not as busy AIs, and it goes on by itself once mended", async () => {

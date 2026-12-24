@@ -5211,6 +5211,8 @@ The points, each to be done first:
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
+  - what a failed debate took of the quota: `v4.debate.failedSomeTaken`;
+  - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
   - Make public, when the site finishes it by itself: `v4.publishRequest.*`;
   - the version of a refused debate that can go public: `v4.cleaned.*`, `v4.listPublish.YOUR_ANSWER`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.

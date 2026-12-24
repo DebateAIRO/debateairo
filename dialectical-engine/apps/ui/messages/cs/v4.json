@@ -225,7 +225,7 @@
   "v4.debate.askAgainNote": "Vaše otázka i váš výběr se uchovají. Seznam cest se vytvoří znovu, což spotřebuje trochu vaší kvóty jako každá nová otázka.",
   "v4.debate.askAgainNoteQuestion": "Vaše otázka se uchová. Seznam cest se vytvoří znovu, což spotřebuje trochu vaší kvóty jako každá nová otázka.",
   "v4.debate.failedNothingTaken": "Za neúspěšný pokus se z kvóty nic nečerpalo.",
-  "v4.debate.failedSomeTaken": "Část, která proběhla, spotřebovala část vaší kvóty.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Toto hlubší zkoumání můžete zkusit znovu z mapy.",
   "v4.failed.continue": "Pokračovat tam, kde to skončilo",
   "v4.failed.continueLine": "Co už proběhlo, zůstane zachováno. Při pokračování platíte jen za to, co ještě neproběhlo.",

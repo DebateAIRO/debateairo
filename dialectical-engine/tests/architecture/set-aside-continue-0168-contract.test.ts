@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { atStep } from "../support/forward-chain-steps.js";
+import { expectEveryPersonReaderBounded } from "../support/person-spend-readers.js";
 import { loadMigrationPlan } from "../../packages/db/src/migration-lineage.js";
 import { parseN1Header } from "../../packages/db/src/migration-n1.js";
 import { auditMigrationReplaySafety, definedFunctionNames, definedRelationNames } from "../../tools/orphan-audit/src/index.js";
@@ -104,7 +105,7 @@ describe("0168: a debate an update set aside continues where it stopped; the per
     expect(stopIsSetAside("RUN_SET_ASIDE:BACKSTOP") && stopIsSetAside("RUNNER_EXECUTION_FAILED:RUN_SET_ASIDE:BACKSTOP")).toBe(true);
   });
 
-  it("C-R every person reader bounds 0123's waiver, its charges before Start included; the subscription reader too; no site-day reader is touched", () => {
+  it("C-R every person reader bounds 0123's waiver, its charges before Start included; the subscription reader too; no site-day reader is touched", async () => {
     const sql = code(read(SQL_PATH));
     const bounded = "NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver w WHERE w.run_id = s.run_id AND s.recorded_at < ledger.spend_waived_until(s.run_id))";
     for (const head of ["billing.read_internal_grant_spent", "staff.read_team_internal_spent", "identity.read_run_quota_used"]) {
@@ -120,9 +121,25 @@ describe("0168: a debate an update set aside continues where it stopped; the per
     }
     expect(bodyOf(sql, "identity.read_run_quota_used")).toContain("AND c.recorded_at < ledger.spend_waived_until(t.run_id)");
     expect(sql).not.toMatch(/readDaySpentMicros|read_site_day|daily_cost/u);
-    const store = read("packages/budget/src/model-spend.ts");
-    expect(store).toContain("AND NOT EXISTS (SELECT 1 FROM ledger.model_spend_waiver AS waiver WHERE waiver.run_id = spend.run_id\n"
-      + "           AND spend.recorded_at < ledger.spend_waived_until(spend.run_id))");
+    // The store's own readers, one by one: the same bound where a charge was made, and what it left out once at the finish.
+    await expectEveryPersonReaderBounded();
+    // 0292's readers, which the rule in force asks in place of 0168's: the same bound, and past it only a debate that finished after its
+    // Continue counts, once, at the finish (on a database: tests/integration/set-aside-finish-0292.test.ts).
+    const finish = code(read("migrations/0292_set_aside_finish.sql"));
+    expect(bodyOf(finish, "ledger.set_aside_finishes")).toContain("SELECT finish.run_id, ledger.spend_waived_until(finish.run_id), finish.finished_at");
+    expect(bodyOf(finish, "ledger.read_set_aside_finishes")).toContain("FROM ledger.set_aside_finishes(p_owner, p_from, p_to) AS finish");
+    expect(bodyOf(finish, "identity.read_before_start_given_back_v2")).toContain(
+      "JOIN ledger.model_spend AS s ON s.run_id = finish.run_id AND s.recorded_at < finish.counts_before");
+    const quota = bodyOf(finish, "identity.read_run_quota_used_v3");
+    expect(quota).toContain("AND (s.recorded_at >= ledger.spend_waived_until(s.run_id) OR ledger.counted_again_at(s.run_id) IS NOT NULL)");
+    expect(quota).toContain("ELSE core.before_start_given_back_until_v2(v_newest) END");
+    // The calls before Start, by 0277's bound, whose last word for a debate nobody deleted is 0168's.
+    expect(bodyOf(finish, "identity.before_start_calls_v2")).toContain(
+      "CASE WHEN calls.recorded_at >= COALESCE(now_given.until, '-infinity'::timestamptz) THEN calls.recorded_at ELSE now_given.again_at END AS counts_at");
+    expect(bodyOf(finish, "core.before_start_given_back_until_v2")).toContain("ELSE core.before_start_given_back_until(p_run_id, true) END");
+    expect(bodyOf(code(read("migrations/0277_before_start_link.sql")), "core.before_start_given_back_until"))
+      .toContain("WHEN deleted.at IS NULL THEN ledger.spend_waived_until(p_run_id)");
+    expect(finish).not.toMatch(/readDaySpentMicros|read_site_day|daily_cost/u);
   });
 
   it("C-O the re-open: a set-aside only with a move to another release, its Continue recorded; the waiver alone no longer refuses; the facts count failed re-opens", () => {

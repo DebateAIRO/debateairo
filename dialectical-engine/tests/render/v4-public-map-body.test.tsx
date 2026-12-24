@@ -139,7 +139,7 @@ describe("a path a dig added, signed in", () => {
     // Its own dig: its brief names the dig it hangs under; started, it goes there, by the path's place alone.
     await click(sub.querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF_HOMEWORK, dig_ref: PUBLIC_ADDED_PATH_UPDATE_REF,
-      place: "path:f4100000-0000-4000-8000-0000000000c1" });
+      place: "path:f4100000-0000-4000-8000-0000000000c1", before_start_id: expect.any(String) });
     await click(sub.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await act(async () => { vi.advanceTimersByTime(DIG_UNDO_MS); });
     await flush();
@@ -157,7 +157,7 @@ describe("a path a dig added, signed in", () => {
     const at = new URLSearchParams(window.location.search).get("at")!;
     expect(at).toMatch(/^open:p:/u);
     await click(panel().querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF_HOMEWORK, place: at.slice("open:".length) });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF_HOMEWORK, place: at.slice("open:".length), before_start_id: expect.any(String) });
     await click(panel().querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await act(async () => { vi.advanceTimersByTime(DIG_UNDO_MS); });
     await flush();

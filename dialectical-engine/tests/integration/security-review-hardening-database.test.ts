@@ -1498,7 +1498,7 @@ describe("F5: the site's day of spend is the system's to write: the writers of a
         chargedOn: utcDay(0), chargeMicros: 1, inputTokens: 1, outputTokens: 1 });
       const denied = (name: string) => ({ code: "42501", message: `permission denied for ${name}` });
       const [language, question, clarify] = [entry("language-check:anthropic:claude-haiku-5-5"), entry("question-check:anthropic:claude-haiku-5-5"),
-        { ...entry("ask-clarify:anthropic:claude-haiku-5-5"), ownerRef: ben.ownerRef, grant: null }];
+        { ...entry("ask-clarify:anthropic:claude-haiku-5-5"), ownerRef: ben.ownerRef, grant: null, tryRef: null }];
       const synthesisId = randomUUID();
       await inAccountRequest(ben.token, async () => {
         await recordLanguageCheckSpend(crossAccountPool(request, "X30"), language);
@@ -1620,7 +1620,7 @@ describe("F5: the site's day of spend is the system's to write: the writers of a
         ...refused.map(() => ({ ledger: 0, person: null }))]);
       // The X32 flow as main.ts wires it: reserved in dee's request on the request login, recorded through the site after the call.
       const reserved = { spendId: randomUUID(), providerRef: "ask-clarify:anthropic:claude-haiku-5-5", chargedOn: utcDay(0), chargeMicros: 17, inputTokens: 1,
-        outputTokens: 1, ownerRef: dee.ownerRef, grant: null };
+        outputTokens: 1, ownerRef: dee.ownerRef, grant: null, tryRef: null };
       await inAccountRequest(dee.token, async () => {
         await reserveAskClarifyCharge(request, reserved);
         await recordAskClarifyCharge(crossAccountPool(request, "X32"), reserved);
@@ -2235,9 +2235,17 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // (a subscriber's total, what to subtract from a team member's, SOME or NONE for one debate); each asks identity.request_owner_matches first.
     "identity.link_before_start_calls(uuid,text,uuid)", "identity.read_before_start_spent(uuid,timestamp with time zone,timestamp with time zone)",
     "identity.read_before_start_given_back(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v2(uuid,uuid)",
+    // 0292: the same four by the rules after it, and the person's debates that finished after a set-aside, whose calls count again; each asks
+    // identity.request_owner_matches first.
+    "identity.link_before_start_calls_v2(uuid,text,uuid)", "identity.read_before_start_spent_v2(uuid,timestamp with time zone,timestamp with time zone)",
+    "identity.read_before_start_given_back_v2(uuid,uuid,uuid,timestamp with time zone,timestamp with time zone,boolean)", "identity.read_run_quota_used_v3(uuid,uuid)",
+    "ledger.read_set_aside_finishes(uuid,timestamp with time zone,timestamp with time zone)",
     // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
     // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
     "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
+    // 0293: the person's Cancel of a run that waits, the hold of the kept question it was started from, and which of their kept questions are
+    // away; each asks identity.request_owner_matches first (NOT_FOUND, GONE or an empty list to anyone else).
+    "identity.cancel_waiting_run(uuid,uuid)", "identity.hold_waiting_question(uuid,uuid,uuid)", "identity.read_waiting_questions(uuid)",
     // 0299: the cleaned version of the person's own debate, and their answer to it; each asks identity.request_owner_matches first.
     "cleaned_version.read_own(uuid,uuid)", "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
