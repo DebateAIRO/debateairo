@@ -36,16 +36,22 @@ function emptyThisPlace(): void {
   History.prototype.replaceState.call(window.history, state === null ? null : kept, "", address);
 }
 
+/** What the page writes to the history with from then on: nothing. While it is there the tab is being emptied, or loads already. */
+const writesNothing = (): void => undefined;
+const alreadyLeaving = (): boolean => window.history.pushState === writesNothing;
+
 /**
  * ANOTHER PERSON HAS THIS TAB NOW. A load keeps the tab's history entries, and the ask page opens on what its entry holds (askHistory.ts), so
  * they are emptied first: this place, then the ones Back and Forward reach without a load. A place from before an earlier full load cannot
- * be written from here, nor any but this one in a browser that does not list them. Nothing of the page may write or draw meanwhile.
+ * be written from here, nor any but this one in a browser that does not list them. Nothing of the page may write or draw meanwhile. It is
+ * done once: the places gone through may look to the page like moves of the person, which ask for it again.
  */
 export async function loadPageForAnotherPerson(load: () => void = loadPageAnew): Promise<void> {
+  if (alreadyLeaving()) return;
   clearPhoneCompletionDraft();
   const { history } = window;
-  history.pushState = () => undefined;
-  history.replaceState = () => undefined;
+  history.pushState = writesNothing;
+  history.replaceState = writesNothing;
   let arrived = (): void => undefined;
   window.addEventListener("popstate", (event) => {
     event.stopImmediatePropagation();
@@ -80,6 +86,7 @@ export async function loadPageForAnotherPerson(load: () => void = loadPageAnew):
 
 /** The person moved to a page of the site that must not go on with what the pages before it held. */
 export function loadMovedPageAnew(): void {
+  if (alreadyLeaving()) return;
   // Where one signs in it may be the same person who goes on; anywhere else another account is signed in.
   if (pageIsForSigningIn()) loadPageAnew();
   else void loadPageForAnotherPerson();

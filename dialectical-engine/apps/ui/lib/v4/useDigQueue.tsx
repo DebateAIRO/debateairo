@@ -305,7 +305,8 @@ export function useDigQueue(input: Readonly<{
       // This map is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of.
       const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, null) ?? NOT_DRAWN : NOT_DRAWN;
       const redrawn = redrawnDigCauseKey(outcome.pageChanged, shown, askParentOf(parentRunId, dig.target, dig.mode)?.places ?? []);
-      return { ...notStarted(redrawn === null ? outcome.message : t(catalog, redrawn), typedIn(dig)),
+      const typed = typedIn(dig);
+      return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }),
         // "Its path is on the page now" is said only once the map shows what was read.
         ...(outcome.cardTaken === undefined || (outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME") ? {} : { cardTaken: outcome.cardTaken }),
         ...(shown.kind === "GONE" ? { debateGone: true as const } : {}) };

@@ -16,7 +16,7 @@ import { useSessionState } from "../../apps/ui/components/TopBar.js";
 import { announceSessionChange, onConversationReset, SESSION_CHANGE_CHANNEL } from "../../apps/ui/components/support/sessionChange.js";
 import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractClient.js";
 import { shortEmail } from "../../apps/ui/lib/emailShape.js";
-import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
+import { accountOfPage, pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { readSignInAgain, throughSignIn } from "../../apps/ui/lib/signInAgain.js";
 import type { TurnstileRenderOptions } from "../../apps/ui/lib/turnstile.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -579,14 +579,14 @@ describe("Cancel means cancel: nobody walks away signed in", () => {
   function Bar() { return <i data-bar={useSessionState("IN")} />; }
   /** What the site's top bar goes by; it has heard that somebody was signed out here. */
   const bar = () => document.querySelector("[data-bar]")!.getAttribute("data-bar");
-  const midway = async (way: keyof typeof upTo, ticked = false) => {
+  const midway = async (way: keyof typeof upTo, ticked = false, props: Parameters<typeof asked>[0] = {}) => {
     const told = vi.fn();
     const otherTab = new BroadcastChannel(SESSION_CHANGE_CHANNEL);
     const tabs: unknown[] = [];
     otherTab.onmessage = (event: MessageEvent) => { tabs.push(event.data); };
     cleanups.push(() => otherTab.close(), onConversationReset(told));
     if (way === "the passkey") site.passkey = true;
-    const page = await asked();
+    const page = await asked(props);
     const top = await mount(<Bar />);
     cleanups.push(() => unmount(top.root, top.host));
     await act(async () => { window.dispatchEvent(new CustomEvent("debateai:staff-session-ended", { detail: { ended: true } })); });
@@ -779,6 +779,127 @@ describe("Cancel means cancel: nobody walks away signed in", () => {
     await arrives();
     expect([who, dialog()!.dataset.signInAgain, answers]).toEqual([null, "SIGNED_OUT", ["refused"]]);
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  /** From now on who is signed in is asked, and the answer waits (LATE), or the server is not reached (GONE). Answers what ends that. */
+  const nobodySays = (how: "LATE" | "GONE") => {
+    const before = net.answer;
+    let ends: () => void = () => undefined;
+    const over = new Promise<void>((done) => { ends = done; });
+    net.answer = async (asking, body, code) => {
+      if (asking !== "GET /v1/session") return before(asking, body, code);
+      if (how === "GONE") throw new TypeError("Failed to fetch");
+      await over;
+      return before(asking, body, code);
+    };
+    return async () => {
+      await act(async () => { net.answer = before; ends(); });
+      await settle();
+    };
+  };
+  /** The next time the page asks by itself. */
+  const later = (ms = 1_300) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
+  const words = () => find<HTMLInputElement>("main [name=beneath]")?.value ?? null;
+
+  it.each(WAYS)("%s, made with another account: the page is theirs no longer before the server is asked who is signed in, and Cancel does not bring it back", async (way) => {
+    const loadAnew = vi.fn();
+    const { answers, arrives } = await midway(way, false, { loadAnew });
+    site.next = "MARIA";
+    const says = nobodySays("LATE");
+    await arrives();
+    expect([who, dialog()!.dataset.signInAgain, words()]).toEqual(["MARIA", "OTHER_ACCOUNT", null]);
+    expect(find("[data-sign-in-again-stage]")).toBeNull();
+    await escape();
+    expect([dialog()!.dataset.signInAgain, words(), answers]).toEqual(["OTHER_ACCOUNT", null, []]);
+    await says();
+    expect([dialog()!.dataset.signInAgain, words(), answers]).toEqual(["OTHER_ACCOUNT", null, []]);
+  });
+
+  it.each(WAYS)("%s, made with the page's own account, and Cancel while the server is asked who is signed in: the page stays as it was, and nothing is sent", async (way) => {
+    const loadAnew = vi.fn();
+    const { answers, request, arrives } = await midway(way, false, { loadAnew });
+    const says = nobodySays("LATE");
+    await arrives();
+    expect([dialog()!.dataset.signInAgain, stage()]).toEqual(["SIGNED_OUT", "made"]);
+    await press("[data-sign-in-again-close]");
+    expect([who, dialog(), words(), answers]).toEqual(["ANA", null, "typed words", ["refused"]]);
+    await says();
+    await later();
+    expect([who, dialog(), words()]).toEqual(["ANA", null, "typed words"]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(loadAnew).not.toHaveBeenCalled();
+  });
+
+  it.each(WAYS.flatMap((way) => [[way, "MARIA", 1], [way, "ANA", 0]] as const))("%s by %s, its answer lost and the server gone, and Cancel: once the server says who it is, a page of another account's is left (%i)", async (way, account, times) => {
+    const loadAnew = vi.fn();
+    const { route, arrives } = await midway(way, false, { loadAnew });
+    site.next = account;
+    site.refuse = { [route]: ["LOST_BUT_MADE"] };
+    const says = nobodySays("GONE");
+    await arrives();
+    await press("[data-sign-in-again-close]");
+    expect([who, dialog()]).toEqual([account, null]);
+    await later();
+    expect(loadAnew).not.toHaveBeenCalled();
+    await says();
+    await later(2_300);
+    expect(loadAnew).toHaveBeenCalledTimes(times);
+    // Said once, it is not asked for again: what the tab keeps has had its three reads by then (lib/v4/tabKept.ts).
+    await later();
+    const asks = net.sent.length;
+    await later(4_300);
+    expect([net.sent.length, loadAnew.mock.calls.length]).toEqual([asks, times]);
+    if (account === "ANA") expect(words()).toBe("typed words");
+  }, 20_000);
+
+  it("the answer names another account, but the person signed in again in another tab meanwhile: it is not believed, and their page and words stay", async () => {
+    const loadAnew = vi.fn();
+    const { arrives } = await midway("the passkey", false, { loadAnew });
+    site.next = "MARIA";
+    site.entered = () => { signedIn("ANA"); };
+    const says = nobodySays("GONE");
+    await arrives();
+    expect([who, dialog()!.dataset.signInAgain, words()]).toEqual(["ANA", "SIGNED_OUT", "typed words"]);
+    await press("[data-sign-in-again-close]");
+    await says();
+    await later();
+    expect([dialog(), words(), loadAnew.mock.calls.length]).toEqual([null, "typed words", 0]);
+  });
+
+  it("the same on a page nobody was signed in on: it is not given to the account of an answer that is not held any more", async () => {
+    signedIn(null);
+    pageLoaded(heldSessionCookie, "/debates/1");
+    site.passkey = true;
+    await asked();
+    site.next = "MARIA";
+    site.entered = () => { signedIn("ANA"); };
+    await press("[data-sign-in-again-passkey]");
+    expect(accountOfPage()).toBe(ACCOUNT.ANA);
+  });
+
+  it("the page heard that another account is signed in, and this dialog has not: Cancel says whose the page is in place of closing over it", async () => {
+    const { answers } = await asked();
+    const says = nobodySays("GONE");
+    signedIn("MARIA");
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await says();
+    expect(dialog()!.dataset.signInAgain).toBe("SIGNED_OUT");
+    await contractClient.readSession();
+    await press("[data-sign-in-again-close]");
+    expect([dialog()!.dataset.signInAgain, words(), answers]).toEqual(["OTHER_ACCOUNT", null, []]);
+  });
+
+  it("the dialog cannot be fetched and the server is gone: once it says that another account is signed in, the page is left to them", async () => {
+    const loadAnew = vi.fn();
+    const page = await showPage({ loadAnew, load: async () => { throw new TypeError("Failed to fetch"); } });
+    page.request.mockImplementation(async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); });
+    signedIn("MARIA");
+    const says = nobodySays("GONE");
+    await press("[data-go]");
+    expect([page.answers, loadAnew.mock.calls.length]).toEqual([["refused"], 0]);
+    await says();
+    await later();
+    expect(loadAnew).toHaveBeenCalledTimes(1);
   });
 
   it("the page left while the site checks is a Cancel too", async () => {
