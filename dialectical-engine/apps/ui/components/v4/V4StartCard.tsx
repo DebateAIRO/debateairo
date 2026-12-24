@@ -1,18 +1,16 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { StartStepRoom } from "@debateai/contract";
 import { I, Spot, Tile } from "@/components/ui/kit";
 import { focusIsLost } from "@/lib/focusGuard";
 import { t, tPlural, type MessageCatalog } from "@/lib/i18n/translate";
 import type { MoneyLine } from "@/lib/v4/money";
 import {
-  PATH_PLAN_LIMITS, pathPlanReduce, type PathPlan, type PathPlanAction, type PathPlanRefusal, type PlanPath
+  PATH_PLAN_LIMITS, pathPlanReduce, pathPlanRows, type PathPlan, type PathPlanAction, type PathPlanRefusal, type PlanPath
 } from "@/lib/v4/pathPlan";
-import type { StartCardPhase, StartNoneLine, V4StartCardState } from "@/lib/v4/useStartPaths";
-import { V4StartMore } from "./V4StartMore";
-import { V4StartList, type StartPlanProps } from "./V4StartRow";
-import { V4StartSuggest } from "./V4StartSuggest";
+import { startPathsMax, type StartCardPhase, type StartNoneLine, type V4StartCardState } from "@/lib/v4/useStartPaths";
+import { V4PathPicker, type V4PathPickerProps } from "./V4PathPicker";
 import { V4StartWays } from "./V4StartWays";
 
 /*
@@ -25,28 +23,18 @@ import { V4StartWays } from "./V4StartWays";
  *    dashed (answer Q6). At READY the band clears (the "clear" move) and the rows take the places; with fewer paths than
  *    places, the extra places go (choose-f22).
  *  - Why a list is missing, one line each (choose-f11, choose-f3); REFUSED and STALE say theirs. There is no out-of-date
- *    line and no "Read it again" anywhere (read-d2, answer Q8); after a site update, one line asks to combine or remove down
- *    to the new number, and it goes once the paths fit.
- *  - Notices, one at a time above the list (choose-f16), a newer one replacing the older: a combine written or not, a path
- *    moved to "+ N more" to make room, narrowing with its own Undo (choose-f8), and why a change was refused. One hidden
- *    live region says what changed: the list ready, late ideas, a combine with the paths and the share after it.
- *  - Undo and Ctrl/Cmd+Z on every change until Start; in a text box Ctrl/Cmd+Z is the text's own undo.
- *  - The person's own path (decision 2): crisis words open only the help screen; then the AI says where the words fit
- *    ("Add it there (no extra path) or make it its own path?"); a full list is never a dead end: add to a path, swap, or
- *    look wider with the share it costs (choose-f7; not on Free). The same words never go in twice (Task 33's rule).
+ *    line and no "Read it again" anywhere (read-d2, answer Q8).
+ *  - The paths are the ticked list (V4PathPicker): every path a row, the ones investigated ticked, "Tick the first 3 / 5 / 7",
+ *    Link, the joined words, and the person's own path. What is being linked, and a joined text Start found empty, are the
+ *    page's, because its bar says them too. Crisis words in an own path open only the help screen, and nothing is added.
+ *  - Under the list Undo, and Ctrl/Cmd+Z, for every change until Start; in a text box Ctrl/Cmd+Z is the text's own undo.
+ *  - Then "Another way to see it" (V4StartWays). "Make this my question" is sent from here with the line the check read at
+ *    Next (the server compares that line), then the page puts the card's question in the box.
  *  - The answered clarifying questions fold into one line once the person first acts on a path (read-d4 A): the card says
  *    when (`onPathsUsed`), the page folds them with V4StartAnswersFold.
- * Task 74 (choose-f18, choose-f6, choose-f7; spec §2 items 4 and 5): "Another way to see it" (V4StartWays) and the one-tap
- * suggestions (V4StartSuggest) above the paths, "+ N more to explore" (V4StartMore) under them. A new path from an idea or a
- * card on a full list gets the same choice as the person's own path (V4StartFullChoice: add to a path, swap, look wider).
- * "Make this my question" is sent from here with the line the check read at Next (the server compares that line), then the
- * page puts the card's question in the box. Every change goes through the hook's dispatch (the path plan model). Nothing here
- * fetches, stores or keeps anything in the browser.
- * Design Document v2 (16b): while the list shows, the title's line ends with a quiet hint, "5 paths · most important first ·
- * tick two to combine them" (with one path, its count alone: there is no order and nothing to combine); the Free line and
- * the reload line stay under it. The rows have tick boxes (`ticks`). The combine line sits in the page's foot, outside the
- * card, so the card hands the page its own way to send a change and to say a refusal (`planActions`): Combine and Keep apart
- * there then go the rows' way, and a refused combine is said in the card's notice.
+ *  - One hidden live region says when the list is ready and when late ideas join it, with how many paths there are now.
+ * Every change goes through the hook's dispatch (the path plan model), and none of them asks an AI but "Write the joined
+ * path". Nothing here fetches, stores or keeps anything in the browser.
  */
 
 /** A share and its change, as Task 69's startShareChange gives it. */
@@ -126,23 +114,11 @@ export function startRefusalLine(
   return t(catalog, REFUSAL_KEYS[refusal]);
 }
 
-/** The paths that left the list for "+ N more" between two plans, in their list order. */
-function movedToMore(before: PathPlan, after: PathPlan): readonly PlanPath[] {
-  const onList = new Set(after.paths.map((path) => path.key));
-  const inMore = new Set(after.more.map((path) => path.key));
-  return before.paths.filter((path) => !onList.has(path.key) && inMore.has(path.key));
-}
-
 /** The person is typing: Ctrl/Cmd+Z there is the text's own undo. */
 function typing(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   if (target.closest("input, textarea, select") !== null) return true;
   return target instanceof HTMLElement && target.isContentEditable;
-}
-
-/** The person's own words already on the list (Task 33: the same own words never reach Start twice). */
-function holdsOwn(plan: PathPlan, words: string): boolean {
-  return plan.paths.some((path) => path.viewpoints.some((viewpoint) => viewpoint.source.kind === "OWN" && viewpoint.question === words));
 }
 
 /** Where a new path goes on a full list: into a path on the list, or in the place of one (`swapWithKey`). */
@@ -331,20 +307,16 @@ export type V4StartCardProps = Readonly<{
   quotaLine: MoneyLine | null;
   /** At most 600 px wide (choose-d1, choose-f6). */
   narrow: boolean;
-  /** Look wider's share: the share at the next width up and its change (startShareChange(step, paths, wider)). */
-  /** `combine`: the share after joining the picked paths (finding 21's pile), null or absent without one. */
-  share: Readonly<{ wider: StartShare | null; combine?: StartShare | null }>;
   /** read-d4 A: the person first acted on a path, once per card (the page folds the answered questions). */
   onPathsUsed?(): void;
-  /**
-   * Design Document v2 (16b): filled by the card while the list shows (else null) with its own send and its own refusal
-   * notice, for the combine line the page draws in its foot (V4StartCombineBar).
-   */
-  planActions?: { current: StartPlanActions | null };
+  /** Every change the person makes to the paths. */
+  onChange?(): void;
+  /** The path being linked, and its change (the page's bar says what to press next). */
+  linking: V4PathPickerProps["linking"];
+  onLinking: V4PathPickerProps["onLinking"];
+  /** The joined words Start found empty. */
+  empty: NonNullable<V4PathPickerProps["empty"]> | null;
 }>;
-
-/** How the card sends a change of the plan and says a refusal: what the combine line in the page's foot goes through. */
-export type StartPlanActions = Pick<StartPlanProps, "dispatch" | "onRefusal">;
 
 /**
  * EU AI Act Art. 50(2): a sentence of the card's that names a path by its title. The sentence is the site's; the title is
@@ -368,116 +340,46 @@ function LineText({ line }: Readonly<{ line: CardLine }>) {
   return <>{line.before}<span data-ai-generated={line.ai ? "true" : undefined}>{line.title}</span>{line.after}</>;
 }
 
-/** One notice above the list; `undoAt`: its own Undo shows while the plan's Undo stack is this deep (narrowing's). */
-type Notice = Readonly<{ text: CardLine; undoAt: number | null }>;
-
 export function V4StartCard(props: V4StartCardProps) {
-  const { start, widths, freePlan, catalog, locale, narrow, share } = props;
+  const { start, widths, freePlan, catalog, locale, narrow } = props;
   const { phase, plan } = start;
   const titleId = useId();
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [spoken, setSpoken] = useState<CardLine>("");
+  /** Why the last change was refused, above the list. */
+  const [notice, setNotice] = useState<string | null>(null);
+  const [spoken, setSpoken] = useState("");
   const listShown = plan !== null && (phase === "READY" || phase === "STALE");
   const planNow = useRef(plan);
   planNow.current = plan;
-  /** The last change the card sent, with the plan it was sent on (so a change the hook made itself is never taken for it). */
-  const sent = useRef<Readonly<{ type: PathPlanAction["type"]; from: PathPlan }> | null>(null);
   const used = useRef(false);
-  const onPathsUsed = useRef(props.onPathsUsed);
-  onPathsUsed.current = props.onPathsUsed;
 
-  // Keyboard audit 2026-11-12 (V4A-10): an Undo that takes away what held focus (the notice's Undo, the last bottom Undo, a
-  // row undone by Ctrl/Cmd+Z) puts focus on the first row, as the combine line's Cancel does, not on the card as a whole.
+  // Keyboard audit 2026-11-12 (V4A-10): an Undo that takes away what held focus (the last Undo, a row undone by Ctrl/Cmd+Z)
+  // puts focus on the first row, not on the card as a whole.
   const card = useRef<HTMLElement>(null);
   const undoFocus = useRef(false);
   useEffect(() => {
     if (!undoFocus.current) return;
     undoFocus.current = false;
-    if (focusIsLost()) card.current?.querySelector<HTMLElement>(".a4StartList .a4StartRowButton")?.focus();
+    if (focusIsLost()) card.current?.querySelector<HTMLElement>("[data-pick-box]")?.focus();
   });
   const send = (action: PathPlanAction): PathPlanRefusal | null => {
     if (!used.current) {
       used.current = true;
-      onPathsUsed.current?.();
+      props.onPathsUsed?.();
     }
-    const previous = sent.current;
-    if (planNow.current !== null) sent.current = { type: action.type, from: planNow.current };
-    if (action.type === "UNDO") {
-      setNotice(null);
-      undoFocus.current = true;
-    }
-    const refusal = start.dispatch(action);
-    // A refused change changed nothing: it is never taken for the next change (one the hook makes by itself).
-    if (refusal !== null) sent.current = previous;
-    return refusal;
+    props.onChange?.();
+    setNotice(null);
+    if (action.type === "UNDO") undoFocus.current = true;
+    return start.dispatch(action);
   };
   const onRefusal = (refusal: PathPlanRefusal, action: PathPlanAction): void => {
-    const current = planNow.current;
-    if (current === null) return;
-    const text = startRefusalLine(refusal, current, widths, catalog, { action, wider: share.wider });
-    setNotice({ text, undoAt: null });
+    if (planNow.current === null) return;
+    const text = startRefusalLine(refusal, planNow.current, widths, catalog, { action });
+    setNotice(text);
     setSpoken(text);
   };
 
-  // Design Document v2 (16b): the page's combine line (in its foot) sends its changes, and says its refusals, the card's way.
-  // Set after every draw (the send and the notice read this draw's plan and words), and emptied when the card goes.
-  const planActions = props.planActions;
-  useEffect(() => {
-    if (planActions === undefined) return undefined;
-    planActions.current = listShown ? { dispatch: send, onRefusal } : null;
-    return () => { planActions.current = null; };
-  });
-
-  // What a change to the list says, one notice at a time (choose-f16).
-  const planBefore = useRef(plan);
-  useEffect(() => {
-    const before = planBefore.current;
-    planBefore.current = plan;
-    const action = sent.current !== null && sent.current.from === before ? sent.current.type : null;
-    sent.current = null;
-    if (before === null || plan === null || before === plan) return;
-    if (before.paths === plan.paths && before.more === plan.more && before.width === plan.width) return;
-    if (action === "UNDO") return;
-    if (plan.width < before.width) {
-      const moved = movedToMore(before, plan);
-      if (moved.length === 0) return;
-      const text = moved.length === 1
-        ? titledLine(catalog, "v4.start.notice.narrowed.one", moved[0]!)
-        : tPlural(catalog, "v4.start.notice.narrowed", moved.length, locale);
-      setNotice({ text, undoAt: plan.undo.length });
-      setSpoken(text);
-      return;
-    }
-    const madeRoom = action !== null && action !== "REMOVE" ? movedToMore(before, plan) : [];
-    if (madeRoom.length > 0) {
-      const text = madeRoom.length === 1
-        ? titledLine(catalog, "v4.start.notice.madeRoom.one", madeRoom[0]!)
-        : tPlural(catalog, "v4.start.notice.madeRoom", madeRoom.length, locale);
-      setNotice({ text, undoAt: null });
-      setSpoken(text);
-      return;
-    }
-    const was = new Map([...before.paths, ...before.more].map((path) => [path.key, path] as const));
-    if (plan.paths.some((path) => path.wording === "FALLBACK" && was.get(path.key)?.wording === "WRITING")) {
-      const text = t(catalog, "v4.start.notice.combineFailed");
-      setNotice({ text, undoAt: null });
-      setSpoken(text);
-      return;
-    }
-    if (plan.paths.some((path) => path.wording === "COMBINED" && (was.get(path.key)?.wording === "WRITING" || !was.has(path.key)))) {
-      setNotice({ text: t(catalog, "v4.start.notice.combined"), undoAt: null });
-      const count = plan.paths.length;
-      const percent = start.sharePercent;
-      setSpoken(percent === null
-        ? tPlural(catalog, "v4.start.combinedAnnounceNoShare", count, locale)
-        : tPlural(catalog, freePlan ? "v4.start.combinedAnnounceMonth" : "v4.start.combinedAnnounce", count, locale, { percent }));
-      return;
-    }
-    // Another change of the person's (one the card sent, or How wide): the older notice no longer says what just happened.
-    if (action !== null || plan.width !== before.width) setNotice(null);
-  }, [plan]);
-
   // The list ready, once per landing (choose-f5); a new reading starts with no notice.
+  const choices = plan === null ? 0 : pathPlanRows(plan).length;
   const sawBand = useRef(false);
   const phaseBefore = useRef<StartCardPhase | null>(null);
   useEffect(() => {
@@ -486,16 +388,16 @@ export function V4StartCard(props: V4StartCardProps) {
     if (WAITING.has(phase)) sawBand.current = true;
     if (phase !== "READY" && phase !== "STALE") setNotice(null);
     if (phase === "READY" && before !== "READY" && plan !== null) {
-      setSpoken(tPlural(catalog, "v4.start.readyAnnounce", plan.paths.length, locale));
+      setSpoken(tPlural(catalog, "v4.start.readyAnnounce", choices, locale));
     }
   }, [phase]);
 
-  // Late ideas, said once per rise (choose-f4, choose-f5).
+  // Late ideas are new rows at the list's end, marked new: said once per rise (choose-f4, choose-f5), as how many there are now.
   const lateBefore = useRef(start.lateIdeas);
   useEffect(() => {
     const before = lateBefore.current;
     lateBefore.current = start.lateIdeas;
-    if (start.lateIdeas > before) setSpoken(t(catalog, "v4.start.lateIdeasAnnounce"));
+    if (start.lateIdeas > before) setSpoken(tPlural(catalog, "v4.start.readyAnnounce", choices, locale));
   }, [start.lateIdeas]);
 
   // Intent first (Task 8): "Write the paths again" goes with its press, and the line saying they are being written takes its place;
@@ -507,7 +409,7 @@ export function V4StartCard(props: V4StartCardProps) {
     writingBefore.current = start.writingAgain;
     if (before === start.writingAgain || !focusIsLost()) return;
     if (start.writingAgain) again.current?.querySelector<HTMLElement>(".a4StartAgainWriting")?.focus();
-    else (again.current?.querySelector<HTMLElement>(".a4StartAgainBtn") ?? card.current?.querySelector<HTMLElement>(".a4StartList .a4StartRowButton"))?.focus();
+    else (again.current?.querySelector<HTMLElement>(".a4StartAgainBtn") ?? card.current?.querySelector<HTMLElement>("[data-pick-box]"))?.focus();
   }, [start.writingAgain]);
 
   // Ctrl/Cmd+Z undoes the last change while the list shows; in a text box it is the text's own undo.
@@ -532,21 +434,11 @@ export function V4StartCard(props: V4StartCardProps) {
   const waiting = WAITING.has(phase);
   const missing = missingLine(start, catalog, props.quotaLine);
   const undoCount = plan?.undo.length ?? 0;
-  // Task 74: what the rows, "Another way to see it", the suggestions and "+ N more" share; their changes go through `send`.
-  const parts: StartPlanProps | null = listShown ? { plan, catalog, locale, dispatch: send, onRefusal, share: share.combine ?? null, narrow, ticks: true } : null;
-  // Design Document v2 (16b): the title's hint. With one path there is no order to speak of and nothing to combine.
-  // The design writes the hint as one line of three parts joined by commas, never by middle dots.
-  const hint = parts === null ? null : [
-    tPlural(catalog, "v4.start.pathCount", parts.plan.paths.length, locale),
-    ...(parts.plan.paths.length > 1 ? [t(catalog, "v4.start.hint.order"), t(catalog, "v4.start.hint.press")] : [])
-  ].join(", ");
-  const fullChoice = (request: StartFullRequest): ReactNode => parts === null ? null : (
-    <V4StartFullChoice plan={parts.plan} widths={widths} catalog={catalog} wider={share.wider} send={send} request={request} />
-  );
+  const max = widths === null ? PATH_PLAN_LIMITS.pathsMax : startPathsMax(widths, freePlan);
   const checkedLine = start.checkedLine;
   // The words the check read at Next are what the server compares a question swap with (Task 33), so they are the ones kept.
   const makeMyQuestion = checkedLine === null ? null : (cardId: string): PathPlanRefusal | null => {
-    const action: PathPlanAction = { type: "MAKE_MY_QUESTION", cardId, originalQuestion: checkedLine };
+    const action: PathPlanAction = { type: "MAKE_MY_QUESTION", cardId, originalQuestion: checkedLine, max };
     const refusal = send(action);
     if (refusal === null) props.onMakeMyQuestion(cardId);
     else if (refusal !== "PATHS_FULL") onRefusal(refusal, action);
@@ -554,8 +446,8 @@ export function V4StartCard(props: V4StartCardProps) {
   };
   // The redesign (10-ask.js, AskPaths and AskPathsWaiting): the panel this step is about carries the crest and the two lights.
   // While the AIs read, it says one thing: the round mark with its ring turning, the dots of the AIs that answered, the words,
-  // and the places the paths will take. Then the head (a map tile, the title, the hint), the paths as living cards, "more to
-  // explore" and Undo, "Another way to see it", and "Add your own path". The v4Start* classes are hooks, styled by nothing.
+  // and the places the paths will take. Then the head (a map tile and the title), the ticked list with "Add your own path", Undo,
+  // and "Another way to see it". The v4Start* classes are hooks, styled by nothing.
   if (waiting) {
     return (
       <section ref={card} className="panel lit crest stack g24 a4StartCard" aria-labelledby={titleId}>
@@ -563,18 +455,16 @@ export function V4StartCard(props: V4StartCardProps) {
         {freePlan && !props.questionsShown
           ? <p className="sm mut a4StartCardLine">{tPlural(catalog, "v4.start.freeLine", PATH_PLAN_LIMITS.freePathsMax, locale)}</p>
           : null}
-        <p className="sr a4StartSpoken" role="status" aria-live="polite"><LineText line={spoken} /></p>
+        <p className="sr a4StartSpoken" role="status" aria-live="polite">{spoken}</p>
       </section>
     );
   }
-  const moreRow = parts !== null && (parts.plan.more.length > 0 || undoCount > 0);
   return (
     <section ref={card} className="panel lit crest stack g12 a4StartCard" aria-labelledby={titleId}>
       <div className="ap-head a4StartCardHead" style={{ marginBottom: 8 }}>
         <Tile icon="map" kind="pair" />
         <div>
           <h2 id={titleId} className="h-sec a4StartCardTitle">{t(catalog, "v4.start.title")}</h2>
-          {hint === null ? null : <p className="sm mut a4StartCardHint">{hint}</p>}
         </div>
       </div>
       {freePlan && !props.questionsShown
@@ -587,22 +477,25 @@ export function V4StartCard(props: V4StartCardProps) {
       {listShown && notice !== null ? (
         <div className="note tell a4StartNotice">
           <I.info />
-          <div className="row between g8">
-            <p className="t2"><LineText line={notice.text} /></p>
-            {notice.undoAt !== null && notice.undoAt === undoCount ? (
-              <button type="button" className="btn quiet sm a4StartNoticeUndo" onClick={() => { send({ type: "UNDO" }); }}>
-                {t(catalog, "v4.start.undo")}
-              </button>
-            ) : null}
-          </div>
+          <p className="t2">{notice}</p>
         </div>
       ) : null}
-      {parts !== null ? (
+      {listShown ? (
         <div className={sawBand.current ? "stack g12 a4StartRows a4StartRows--clear" : "stack g12 a4StartRows"}>
-          {/* The suggestions (§5) above the paths they name; the paths; then, after "more to explore", another way to see it. */}
-          <V4StartSuggest {...parts} />
-          <V4StartList {...parts} />
-          {listShown && start.lateIdeas > 0 ? <p className="sm b a4StartLate">{t(catalog, "v4.start.lateIdeas")}</p> : null}
+          <V4PathPicker
+            plan={plan}
+            catalog={catalog}
+            locale={locale}
+            max={max}
+            place="QUESTION"
+            {...(widths === null ? {} : { widths: widths.options })}
+            dispatch={send}
+            linking={props.linking}
+            onLinking={props.onLinking}
+            empty={props.empty}
+            asked={start.asked}
+            stopOwn={props.offerIfCrisis}
+          />
           {/* Intent first (plan 2026-12-21, Task 8; spec §6 part 2): an answer changed after the list was written. The list stays
               (and Start with it); the line offers to write the paths again, which counts again, so the quota line goes beside it. */}
           {phase === "READY" && (start.writingAgain || start.answersChanged) ? (
@@ -628,31 +521,17 @@ export function V4StartCard(props: V4StartCardProps) {
               )}
             </div>
           ) : null}
-          {moreRow ? (
+          {undoCount > 0 ? (
             <div className="row between a4StartTools">
-              <V4StartMore {...parts} angles={start.menu?.menu.angles ?? []} fullChoice={fullChoice} />
-              {undoCount > 0 ? (
-                <button type="button" className="btn quiet sm a4StartUndo" style={{ marginInlineStart: "auto" }} onClick={() => { send({ type: "UNDO" }); }}>
-                  {t(catalog, "v4.start.undo")}
-                </button>
-              ) : null}
+              <button type="button" className="btn quiet sm a4StartUndo" style={{ marginInlineStart: "auto" }} onClick={() => { send({ type: "UNDO" }); }}>
+                {t(catalog, "v4.start.undo")}
+              </button>
             </div>
           ) : null}
-          <V4StartWays {...parts} onMakeMyQuestion={makeMyQuestion} fullChoice={fullChoice} />
+          <V4StartWays plan={plan} catalog={catalog} narrow={narrow} max={max} dispatch={send} onRefusal={onRefusal} onMakeMyQuestion={makeMyQuestion} />
         </div>
       ) : null}
-      {phase === "READY" && plan !== null ? (
-        <V4StartOwnPath
-          plan={plan}
-          widths={widths}
-          catalog={catalog}
-          wider={share.wider}
-          send={send}
-          fitOwn={start.fitOwn}
-          offerIfCrisis={props.offerIfCrisis}
-        />
-      ) : null}
-      <p className="sr a4StartSpoken" role="status" aria-live="polite"><LineText line={spoken} /></p>
+      <p className="sr a4StartSpoken" role="status" aria-live="polite">{spoken}</p>
     </section>
   );
 }
@@ -724,177 +603,3 @@ function V4StartBand({ start, freePlan, narrow, catalog, titleId }: Readonly<{
 const GHOST_WIDTHS: readonly Readonly<{ top: number; under: number }>[] = [
   { top: 38, under: 62 }, { top: 46, under: 70 }, { top: 52, under: 58 }, { top: 41, under: 66 }, { top: 34, under: 54 }
 ];
-
-/** Where the own-path box is: typing, asking where it fits, offering the fit, or the full-list choice. */
-type OwnStep =
-  | Readonly<{ kind: "EDIT" }>
-  | Readonly<{ kind: "FINDING" }>
-  | Readonly<{ kind: "FITS"; key: string }>
-  | Readonly<{ kind: "FULL" }>;
-const EDITING: OwnStep = Object.freeze({ kind: "EDIT" });
-
-/** "Add your own path": the person's words, kept as written, with the AI's fit and the full-list choice (choose-f7). */
-function V4StartOwnPath(props: Readonly<{
-  plan: PathPlan;
-  widths: StartStepRoom["widths"] | null;
-  catalog: MessageCatalog;
-  wider: StartShare | null;
-  send(action: PathPlanAction): PathPlanRefusal | null;
-  fitOwn(text: string): Promise<string | null>;
-  offerIfCrisis(text: string): boolean | Promise<boolean>;
-}>) {
-  const { plan, widths, catalog } = props;
-  const [text, setText] = useState("");
-  const [step, setStep] = useState<OwnStep>(EDITING);
-  const [error, setError] = useState<string | null>(null);
-  const field = useRef<HTMLTextAreaElement>(null);
-  const planNow = useRef(plan);
-  planNow.current = plan;
-  /** Bumped by every new Add and every edit, so an older fit answer is never applied to other words. */
-  const asking = useRef(0);
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
-  const fieldId = useId();
-  const hintId = useId();
-  const messageId = useId();
-  const words = text.trim();
-
-  const line = (refusal: PathPlanRefusal, action?: PathPlanAction): string =>
-    startRefusalLine(refusal, planNow.current, widths, catalog, { ...(action === undefined ? {} : { action }), wider: props.wider });
-  /** A change sent and answered: done (the box empties), the full list's choice, or why not. */
-  const settle = (refusal: PathPlanRefusal | null, action: PathPlanAction): void => {
-    if (refusal === null) {
-      setText("");
-      setError(null);
-      setStep(EDITING);
-      field.current?.focus();
-      return;
-    }
-    if (refusal === "PATHS_FULL") {
-      setError(null);
-      setStep({ kind: "FULL" });
-      return;
-    }
-    setStep(EDITING);
-    setError(line(refusal, action));
-  };
-  const finish = (action: PathPlanAction): void => settle(props.send(action), action);
-  const asPath = (own: string): void => finish({ type: "ADD_OWN", text: own, intoPathKey: null });
-  const into = (key: string): void => finish({ type: "ADD_OWN", text: words, intoPathKey: key });
-  const swap = (key: string): void => finish({ type: "ADD_OWN", text: words, intoPathKey: null, swapWithKey: key });
-  const widerWidth = startWiderWidth(widths, plan.width, plan.freePlan);
-  const lookWider = (): void => {
-    if (widerWidth === null) return;
-    // The person's words take the place of the last idea widening brought up when that filled the list (lookWiderThen).
-    const result = lookWiderThen(planNow.current, widerWidth, props.send, { make: (target) => ({ type: "ADD_OWN", text: words, ...target }) });
-    if (result.action !== null) settle(result.refusal, result.action);
-  };
-
-  const submit = async (): Promise<void> => {
-    if (step.kind === "FINDING") return;
-    const early: PathPlanRefusal | null = words === "" ? "EMPTY" : words.length > PATH_PLAN_LIMITS.ownTextMaxChars ? "TOO_LONG" : null;
-    if (early !== null) {
-      setStep(EDITING);
-      setError(line(early));
-      return;
-    }
-    // Crisis words: the page opens only the help screen; nothing is added and no fit is asked.
-    const inCrisis = props.offerIfCrisis(words);
-    if (inCrisis === true || (inCrisis !== false && await inCrisis)) return;
-    if (holdsOwn(planNow.current, words)) {
-      setText("");
-      setError(null);
-      setStep(EDITING);
-      return;
-    }
-    setError(null);
-    setStep({ kind: "FINDING" });
-    asking.current += 1;
-    const ask = asking.current;
-    const own = words;
-    const key = await props.fitOwn(own);
-    if (!alive.current || ask !== asking.current) return;
-    if (key !== null && planNow.current.paths.some((path) => path.key === key)) setStep({ kind: "FITS", key });
-    else asPath(own);
-  };
-  const onSubmit = (event: FormEvent<HTMLFormElement>): void => {
-    event.preventDefault();
-    void submit();
-  };
-  const cancel = (): void => {
-    setStep(EDITING);
-    field.current?.focus();
-  };
-  // Keyboard audit 2026-11-12 (V4A-9): Add is off while the fit is found; once the choice lands, focus goes to its first
-  // button (Add again would ask the fit again and drop the choice).
-  const choiceBox = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if ((step.kind === "FITS" || step.kind === "FULL") && focusIsLost()) choiceBox.current?.querySelector<HTMLElement>("button")?.focus();
-  }, [step.kind]);
-
-  const fits = step.kind === "FITS" ? plan.paths.find((path) => path.key === step.key) ?? null : null;
-  let message: CardLine | null = error;
-  let choice: ReactNode = null;
-  if (step.kind === "FINDING") message = t(catalog, "v4.start.own.finding");
-  else if (step.kind === "FITS" && fits !== null) {
-    message = titledLine(catalog, "v4.start.own.fits", fits);
-    choice = (
-      <>
-        <button type="button" className="btn out sm" onClick={() => into(fits.key)}>{t(catalog, "v4.start.own.addThere")}</button>
-        <button type="button" className="btn out sm" onClick={() => asPath(words)}>{t(catalog, "v4.start.own.ownPath")}</button>
-      </>
-    );
-  } else if (step.kind === "FULL") {
-    message = line("PATHS_FULL");
-    choice = (
-      <V4StartFullButtons
-        plan={plan}
-        catalog={catalog}
-        widerWidth={widerWidth}
-        wider={props.wider}
-        onInto={into}
-        onSwap={swap}
-        onWider={lookWider}
-        onCancel={cancel}
-      />
-    );
-  }
-  // The design's own-path field (10-ask.js AskPaths): after a dashed hairline, the label, the field and its help, with Add
-  // beside the field; what the fit says and its choice under them. The field takes several lines' worth of words, as before,
-  // drawn as the design's one-line field.
-  return (
-    <>
-      <hr className="hr dash" />
-      <form className="stack g8 ap-own a4StartOwn" onSubmit={onSubmit}>
-        <div className="row g12 nowrap" style={{ alignItems: "flex-end" }}>
-          <div className="grow">
-            <div className="field">
-              <label className="label a4StartOwnLabel" htmlFor={fieldId}>{t(catalog, "v4.start.own.label")}</label>
-              <textarea
-                ref={field}
-                id={fieldId}
-                className="input ap-ownField a4StartOwnField"
-                dir="auto"
-                rows={1}
-                value={text}
-                aria-describedby={message === null ? hintId : `${hintId} ${messageId}`}
-                onChange={(event) => {
-                  asking.current += 1;
-                  setText(event.target.value);
-                  if (step.kind !== "EDIT") setStep(EDITING);
-                  setError(null);
-                }}
-              />
-              <p id={hintId} className="help a4StartOwnHint">{t(catalog, "v4.start.own.hint")}</p>
-            </div>
-          </div>
-          <div style={{ paddingBottom: 26 }}>
-            <button type="submit" className="btn out a4StartOwnAdd" disabled={step.kind === "FINDING"}>{t(catalog, "v4.start.own.add")}</button>
-          </div>
-        </div>
-        {message === null ? null : <p id={messageId} className="sm t2 a4StartOwnMessage" role="status"><LineText line={message} /></p>}
-        {choice === null ? null : <div ref={choiceBox} className="row g8 a4StartOwnChoice">{choice}</div>}
-      </form>
-    </>
-  );
-}

@@ -18,6 +18,7 @@ import type {
 import { readAnswerFloor, type AnswerFloorRead } from "./v3/floorAnswer.js";
 import { readAnswerMapView, type AnswerMapViewRead } from "./v3/mapView.js";
 import { API_BASE, contractClient, isNotFound, readBrowserCsrfCookie, requireToken } from "./contractClient.js";
+import { pageFetch } from "./pageAccount.js";
 import {
   adaptiveDepthUnavailable,
   debateDetailFromAnswer,
@@ -251,7 +252,7 @@ export interface EvaluatorDevMenuView {
 
 async function evaluatorDevMenuRequest<T>(path: string, token: string, init?: RequestInit): Promise<T> {
   const csrfToken = readBrowserCsrfCookie("__Host-debateai-csrf");
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await pageFetch(`${API_BASE}${path}`, {
     ...init,
     cache: "no-store",
     headers: {

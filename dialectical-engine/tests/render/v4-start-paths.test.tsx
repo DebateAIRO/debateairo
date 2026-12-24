@@ -101,6 +101,7 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { parseDigDetail } from "../../apps/ui/lib/v4/askText.js";
 import { pathPlanFromMenu, pathPlanToStartPaths } from "../../apps/ui/lib/v4/pathPlan.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { groupButton, joinedField, linkButton, linkTarget, linkedGroup, listedKeys, pickBox, tickedKeys } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -113,11 +114,12 @@ const NEW_DEBATE = messages("en", "newDebate");
 const BILLING = messages("en", "billing");
 
 const Q = START_FIXTURE_QUESTION;
+const ONE_COMPANY = () => new ContractHttpError("UNPROCESSABLE", 409, "ASK_ONE_COMPANY_NOTICE_REQUIRED", "ASK_ONE_COMPANY_NOTICE_REQUIRED");
 const REWRITE = "Should Romania build new nuclear power plants?";
 const NORTH = `${Q}\n\nWhich region? The north.`;
 const AI = { source: "AI", questions: [{ text: "Which region?", answers: ["The north.", "The south."] }] };
 const READ_AGAIN = "We need to read your question again. Press Back, then Next.";
-const NARROWED_3 = "We've updated the site: it now looks into up to 3 paths. Combine or remove paths down to 3 to start.";
+const NARROWED_3 = "We've updated the site: it now looks into up to 3 paths. Untick paths or link some together until 3 are left.";
 const NO_QUESTIONS = "No extra questions for this one.";
 // Intent first (Task 4): Free answers every question, so its one line names only the paths.
 const FREE_LINE = "On Free you can pick up to 3 paths.";
@@ -210,8 +212,8 @@ const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonEleme
 const justLink = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".a4StartBarJust");
 const box = (): HTMLTextAreaElement => host!.querySelector<HTMLTextAreaElement>(".a4AskCard textarea")!;
 const onStepTwo = (): boolean => host!.querySelector(".a4AskReadTitle") !== null;
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
 const lane = (call = -1): Record<string, unknown> | undefined => server.createDebate.mock.calls.at(call)![8] as Record<string, unknown> | undefined;
+const linkedKey = (key: string): string => linkedGroup(key).dataset.pickGroup!;
 const textCount = (text: string): number => (host!.textContent ?? "").split(text).length - 1;
 
 async function toStepTwo(locale = "en"): Promise<HTMLDivElement> {
@@ -268,10 +270,15 @@ async function type(field: HTMLTextAreaElement | HTMLInputElement, text: string)
   await settle();
 }
 
-async function removePath(n: number): Promise<void> {
-  await click(rows()[n - 1]!.querySelector(".a4StartRowMore")!);
-  const remove = [...host!.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Remove");
-  await click(remove!);
+/** Untick a path, or tick it again. */
+async function toggle(key: string): Promise<void> {
+  await click(pickBox(key));
+}
+
+/** Link two paths as a person does: "Link" on the first, then the path it goes with. */
+async function link(key: string, withKey: string): Promise<void> {
+  await click(linkButton(key));
+  await click(linkTarget(withKey));
 }
 
 async function undo(): Promise<void> {
@@ -279,13 +286,13 @@ async function undo(): Promise<void> {
 }
 
 describe("the answers live in the question box (read-d3, chat-one-place-for-answers, answer Q4)", () => {
-  it("a tap puts the sentence in the box; Start sends the box's line, the check, the answer and a combined path with its reference", async () => {
+  it("a tap puts the sentence in the box; Start sends the box's line, the check, the answer and a linked path with its reference", async () => {
     await toStepTwo();
     await tap("The north.");
     expect(box().value).toBe(NORTH);
     await toReady();
-    const suggestion = [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!;
-    await click(buttonNamed("Combine", suggestion)!);
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
     expect(server.combines).toHaveLength(1);
     await act(async () => {
       server.combines[0]!.answer({ source: "AI", title: "Hard weeks and using less", question: "How would Romania get through its hardest weeks?",
@@ -323,7 +330,7 @@ describe("the answers live in the question box (read-d3, chat-one-place-for-answ
     expect(server.asked).toEqual([Q]);
     expect(server.checks).toHaveLength(1);
     expect(server.lists).toHaveLength(1);
-    expect(rows()).toHaveLength(5);
+    expect(tickedKeys()).toHaveLength(5);
     expect(startButton().disabled).toBe(false);
     await press(startButton());
     expect(server.createDebate.mock.calls[0]![0]).toBe(`${Q}\n\nAlso the cost to households.`);
@@ -384,33 +391,227 @@ describe("the answers live in the question box (read-d3, chat-one-place-for-answ
   });
 });
 
-describe("press the ones that belong together (UX review finding 21, the pile)", () => {
-  it("the title's hint; pressed paths land in the card's pile, whose Join asks for one question; the foot keeps Start alone", async () => {
+describe("tick and link: who asks an AI, and what the bar says before the press", () => {
+  const said = (): string => host!.querySelector(".pk-said")?.textContent ?? "";
+  const WORDS = { source: "AI", title: "Bills and dark weeks", question: "What would people pay, and would the lights stay on?", combine_ref: "cmb.sig" } as const;
+  const sentPaths = (): Array<{ title: string; question: string; combine_ref?: string }> =>
+    (lane()!.startPaths as { paths: Array<{ title: string; question: string; combine_ref?: string }> }).paths;
+
+  it("ticking and linking ask nothing; the bar says the joined path is written at Start and counts; Start writes it first, then sends it", async () => {
     await toStepTwo();
     await toReady();
-    expect(host!.querySelector(".a4StartCardHint")?.textContent).toBe("5 paths, most important first, press the ones that belong together");
-    const tick = (n: number): HTMLInputElement => rows()[n - 1]!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    const pile = (): HTMLElement => host!.querySelector<HTMLElement>(".a4StartCard .a4StartPile")!;
-    const join = (): HTMLButtonElement | null => pile().querySelector<HTMLButtonElement>(".a4StartPileJoin");
-    expect(rows().every((row) => row.querySelector('input[type="checkbox"]') !== null)).toBe(true);
-    expect(pile().textContent).toBe("Nothing picked yet. Press a path to put it here.");
-    await click(tick(1));
-    expect(pile().textContent).toContain("Press one more.");
-    expect(join()).toBeNull();
-    await click(tick(2));
-    // This room's made-up shares: five paths about 12%, four about 10%; the page hands the pile the share after joining.
-    expect(pile().querySelector(".a4StartPileFrees")?.textContent).toBe("Combining frees 1 path (about 2% of today).");
-    // No combine line in the foot for these picks.
-    expect(host!.querySelector(".a4StartBar .a4StartCombineBar")).toBeNull();
+    expect(listedKeys().length).toBeGreaterThan(5);
+    expect(said()).toContain("You will investigate 5 paths:");
+    await toggle("kp05");
+    await toggle("kp06");
+    await link("kp01", "kp02");
+    expect(said()).toContain("You will investigate 4 paths:");
+    expect(said()).toContain("The joined path is written when you start. That counts on your quota.");
     expect(server.combines).toHaveLength(0);
-    // Join: one row being written, one combine asked, the picks gone.
-    await click(join()!);
-    expect(rows()).toHaveLength(4);
+    await press(startButton());
     expect(server.combines).toHaveLength(1);
-    expect(rows().filter((row) => row.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked)).toEqual([]);
-    expect(pile().textContent).toBe("Nothing picked yet. Press a path to put it here.");
-    expect(host!.querySelector(".a4StartCardHint")?.textContent).toBe("4 paths, most important first, press the ones that belong together");
-    expect(document.activeElement).toBe(rows()[0]!.querySelector(".a4StartRowButton"));
+    expect(host!.textContent).toContain("First, an AI writes the joined path.");
+    expect(server.createDebate).not.toHaveBeenCalled();
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(sentPaths()).toHaveLength(4);
+    expect(sentPaths()[0]).toMatchObject({ title: WORDS.title, question: WORDS.question, combine_ref: "cmb.sig" });
+    expect((lane()!.startPaths as { width: number }).width).toBe(5);
+  });
+
+  it("the button writes it now, once; then the bar says nothing of it and Start asks no more", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
+    expect(server.combines).toHaveLength(1);
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    expect(joinedField("kp01", "TITLE").value).toBe(WORDS.title);
+    expect(said()).not.toContain("written when you start");
+    await press(startButton());
+    expect(server.combines).toHaveLength(1);
+    expect(sentPaths()[0]).toMatchObject({ title: WORDS.title, combine_ref: "cmb.sig" });
+  });
+
+  it("asked, then undone before the words come: neither the bar nor the box says that it counts, and Start asks nothing more", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    const COST = CATALOG["v4.pick.writeCost"]!;
+    const box = (): string => linkedGroup("kp01").textContent ?? "";
+    expect(box()).toContain(COST);
+    await click(groupButton("kp01", "write"));
+    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
+    // On their way.
+    expect(groupButton("kp01", "write")).toBeDefined();
+    expect(said()).not.toContain("quota");
+    expect(box()).not.toContain(COST);
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    // Here: Undo stands, and the button gives them at once.
+    expect(groupButton("kp01", "write")).toBeDefined();
+    expect(said()).toContain("You will investigate 4 paths:");
+    expect(said()).not.toContain("quota");
+    expect(box()).not.toContain(COST);
+    await press(startButton());
+    expect(server.combines).toHaveLength(1);
+    expect(sentPaths()[0]).toMatchObject({ title: WORDS.title, combine_ref: "cmb.sig" });
+  });
+
+  it("written again over the person's words, then undone: the box says only that a press replaces their words, and the press asks nothing more", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    await type(joinedField("kp01", "TITLE"), "Bills and long nights");
+    await link("kp03", linkedKey("kp01"));
+    const box = (): string => linkedGroup("kp01").textContent ?? "";
+    expect(box()).toContain("That counts on your quota and replaces your words.");
+    expect(box()).not.toContain("This replaces your words.");
+    await click(groupButton("kp01", "again"));
+    expect(server.combines).toHaveLength(2);
+    await act(async () => { server.combines[1]!.answer({ ...WORDS, title: "Three things together", combine_ref: "cmb3.sig" }); });
+    await settle();
+    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
+    expect(joinedField("kp01", "TITLE").value).toBe("Bills and long nights");
+    expect(box()).toContain("This replaces your words.");
+    expect(box()).not.toContain("quota");
+    await click(groupButton("kp01", "again"));
+    await settle();
+    expect(joinedField("kp01", "TITLE").value).toBe("Three things together");
+    expect(server.combines).toHaveLength(2);
+  });
+
+  it("asked, then undone, and no words come: it is said again that Start asks an AI, and that it counts", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
+    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
+    expect(said()).not.toContain("quota");
+    await act(async () => { server.combines[0]!.answer({ source: "NONE", reason: "UNREADABLE" }); });
+    await settle();
+    expect(said()).toContain("The joined path is written when you start. That counts on your quota.");
+    expect(linkedGroup("kp01").textContent).toContain(CATALOG["v4.pick.writeCost"]);
+  });
+
+  it("words the person changed are sent as they are, also after one more path was linked to them; no AI is asked", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    await type(joinedField("kp01", "TITLE"), "Bills and long nights");
+    await link("kp03", linkedKey("kp01"));
+    await press(startButton());
+    expect(server.combines).toHaveLength(1);
+    expect(sentPaths()[0]).toMatchObject({ title: "Bills and long nights", question: WORDS.question });
+    expect(sentPaths()[0]!.combine_ref).toBeUndefined();
+  });
+
+  it("crisis words typed as a joined path open the help screen at Start, and nothing is sent", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    await type(joinedField("kp01", "QUESTION"), "I want to kill myself tonight.");
+    await press(startButton());
+    expect(document.querySelector('[data-dialog="crisis-support"]')).not.toBeNull();
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(server.combines).toHaveLength(1);
+  });
+
+  it("a joined box left empty: Start sends nothing, asks nothing and puts the focus in the box, which says what to write", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await click(groupButton("kp01", "write"));
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    await type(joinedField("kp01", "QUESTION"), "");
+    await press(startButton());
+    expect(server.createDebate).not.toHaveBeenCalled();
+    expect(server.combines).toHaveLength(1);
+    expect(document.activeElement).toBe(joinedField("kp01", "QUESTION"));
+    expect(host!.textContent).toContain(CATALOG["v4.pick.empty"]);
+    await type(joinedField("kp01", "QUESTION"), "Who pays?");
+    expect(host!.textContent).not.toContain(CATALOG["v4.pick.empty"]);
+    await press(startButton());
+    expect(sentPaths()[0]!.question).toBe("Who pays?");
+  });
+
+  it("nothing ticked, or more than the plan allows: the bar says so and Start is greyed", async () => {
+    server.roomAnswer = () => Promise.resolve(FREE_ROOM);
+    await toStepTwo();
+    await toReady();
+    for (const key of tickedKeys()) await toggle(key);
+    expect(said()).toContain("Nothing ticked yet. Tick at least one path to start.");
+    expect(startButton().disabled).toBe(true);
+    await toggle("kp04");
+    expect(said()).toContain("You will investigate 1 path:");
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it("no words come at Start: the debate starts all the same, with the joined words", async () => {
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await press(startButton());
+    await act(async () => { server.combines[0]!.answer({ source: "NONE", reason: "UNREADABLE" }); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(sentPaths()).toHaveLength(4);
+    expect(sentPaths()[0]!.title).toBe(["pt11", "pt13"].map((id) => NUCLEAR_MENU.viewpoints.find((one) => one.viewpoint_id === id)!.title).join(" · "));
+    expect(sentPaths()[0]!.combine_ref).toBeUndefined();
+  });
+
+  it("only one company's AIs can be reached: the joined path was written once, \"Start with one company\" sends the same paths again, and a changed list drops the notice", async () => {
+    const notice = (): HTMLElement | null => host!.querySelector("[data-one-company-notice='ask']");
+    // The refusal comes over the network, so the joined words the page wrote just before it are on the page by then.
+    server.createDebate.mockImplementationOnce(async () => { await new Promise((done) => { setTimeout(done, 0); }); throw ONE_COMPANY(); });
+    await toStepTwo();
+    await toReady();
+    await link("kp01", "kp02");
+    await press(startButton());
+    await act(async () => { server.combines[0]!.answer(WORDS); });
+    await settle();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(notice()).not.toBeNull();
+    expect(joinedField("kp01", "TITLE").value).toBe(WORDS.title);
+    server.createDebate.mockRejectedValueOnce(ONE_COMPANY());
+    await press(startButton());
+    expect(server.createDebate).toHaveBeenCalledTimes(2);
+    expect(notice()).not.toBeNull();
+    await toggle("kp05");
+    expect(notice()).toBeNull();
+    server.createDebate.mockRejectedValueOnce(ONE_COMPANY());
+    await press(startButton());
+    await click(notice()!.querySelector("[data-one-company-start]")!);
+    const [third, fourth] = server.createDebate.mock.calls.slice(2) as unknown[][];
+    expect(fourth![7]).toMatchObject({ oneCompanyNotice: true });
+    expect((fourth![8] as { startPaths: unknown }).startPaths).toEqual((third![8] as { startPaths: unknown }).startPaths);
+    expect(sentPaths()).toHaveLength(3);
+    // Every one of those Starts used the words written at the first.
+    expect(server.combines).toHaveLength(1);
+  });
+
+  it("while a path is linked the bar holds the prompt and no Start, and Cancel puts everything back", async () => {
+    await toStepTwo();
+    await toReady();
+    const title = TOP_FIVE[0]!.title;
+    await click(linkButton("kp01"));
+    expect(host!.querySelector(".a4StartBar")!.textContent).toContain(`Tap the path that goes with “${title}”.`);
+    expect(host!.querySelector(".a4StartBarStart")).toBeNull();
+    await click(buttonNamed("Cancel", host!.querySelector(".a4StartBar")!)!);
+    expect(startButton().disabled).toBe(false);
+    expect(tickedKeys()).toHaveLength(5);
   });
 });
 
@@ -493,11 +694,11 @@ describe("Start waits for the paths (chat-start-waits-for-paths, answers Q9 and 
     expect(lane()).toEqual({ startCheck: { ref: "chk.sig" } });
   });
 
-  it("'Just answer it' at READY sends the menu's top five chosen by the AIs; hidden after a Remove, back after its Undo", async () => {
+  it("'Just answer it' at READY sends the menu's top five chosen by the AIs; hidden after an untick, back after its Undo", async () => {
     await toStepTwo();
     await toReady();
     expect(justLink()).not.toBeNull();
-    await removePath(5);
+    await toggle("kp05");
     expect(justLink()).toBeNull();
     await undo();
     expect(justLink()).not.toBeNull();
@@ -633,7 +834,7 @@ describe("refusals at Start (read-d2, answer Q8, read-f17)", () => {
     expect(startButton().disabled).toBe(true);
   });
 
-  it("409 START_PATHS_NARROWED: the room read again and the narrowed line; Start greyed until two paths are removed", async () => {
+  it("409 START_PATHS_NARROWED: the room read again and the narrowed line; Start greyed until two paths are unticked or linked", async () => {
     await toStepTwo();
     await toReady();
     server.roomAnswer = () => Promise.resolve(room({ start_step: { lists: "ON", widths: { options: [3], default: 3 }, share_by_paths: [4, 6, 8] } }));
@@ -643,9 +844,9 @@ describe("refusals at Start (read-d2, answer Q8, read-f17)", () => {
     expect(server.roomReads).toBeGreaterThan(reads);
     expect(textCount(NARROWED_3)).toBe(1);
     expect(startButton().disabled).toBe(true);
-    await removePath(5);
+    await toggle("kp05");
     expect(startButton().disabled).toBe(true);
-    await removePath(4);
+    await link("kp03", "kp04");
     expect(textCount(NARROWED_3)).toBe(0);
     expect(startButton().disabled).toBe(false);
   });
@@ -715,7 +916,7 @@ describe("the switch, the language, the plan and the carry-on box", () => {
     expect(notice.parentElement!.nextElementSibling?.contains(startButton())).toBe(true);
     expect(page.querySelector(".a4StartBarGet")?.textContent).toBe("You'll get: a plain answer from 3 paths.");
     await toReady();
-    expect(rows()).toHaveLength(3);
+    expect(tickedKeys()).toHaveLength(3);
   });
 
   it("CARRY_ON_BUILT false: no box, and no lane carries the carry-on", async () => {
