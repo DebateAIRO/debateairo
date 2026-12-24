@@ -505,6 +505,15 @@ describe("the author's own map of their own public debate: the same box (parent.
     await h.api.close();
   });
 
+  it("ticked on the author's debate that has an answer to work for: the submit is told the dig is of a page, as for one ticked on the page itself", async () => {
+    const h = apiOver({ parentInPublicTree: true, digModel: { level: 0, endGames: [PUBLIC_ROOT] } });
+    const response = await h.post(askOf({ parent: authorParent({ keep_private: true }) }));
+    expect(response.statusCode, response.body).toBe(202);
+    expect(h.submitted[0]![4]).toMatchObject({ rootResult: true, onPage: true });
+    expect(h.named("rootAsked")).toEqual([[PUBLIC_ROOT]]);
+    await h.api.close();
+  });
+
   it("ticked on the author's debate, every refusal of a kept-private Start applies unchanged, before anything is charged", async () => {
     await expectRefused(apiOver({ parentInPublicTree: true, digModel: { level: 0 }, plan: "FREE" }), askOf({ parent: authorParent({ keep_private: true }) }), 403,
       "KEEP_PRIVATE_NEEDS_PAID_PLAN");

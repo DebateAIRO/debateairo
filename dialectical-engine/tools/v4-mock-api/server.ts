@@ -23,7 +23,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
-  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation,
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerPart, endGameFailedRunPart, endGameSceneInvestigation, openPointOfAnswer,
   SEED_NODE_IDS, STORY_CHANGE_TEXT, type StoryStatus
 } from "./seed.js";
 import {
@@ -920,9 +920,11 @@ function digPartOf(parent: DraftAskParent, level: number) {
   const pathPlace = parent.places.find((place) => place.startsWith("path:"));
   // A narrower point a dig left open ("open:<path ref>") is dug as a dig on its path, as the API admits it.
   const openUnder = parent.places.map((place) => C.openPointPathOf(place)).find((under) => under !== null) ?? null;
+  // An open point of the answer ("eg:<version>:<index>") is dug on the path it belongs to, or under the question itself.
+  const openPoint = openPointOfAnswer(parentAnswer, parent.places[0] ?? "");
   return {
     parent_run_id: parent.parent_run_id,
-    position_ref: openUnder ?? (pathPlace === undefined ? null : pathPlace.slice("path:".length).replace(/#\d+$/u, "")),
+    position_ref: openPoint?.path_id ?? openUnder ?? (pathPlace === undefined ? null : pathPlace.slice("path:".length).replace(/#\d+$/u, "")),
     places: [...parent.places],
     level,
     picks: (parent.picks ?? []).map((pick) => ({
@@ -2158,6 +2160,16 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
       ...(C.DigTooDeepSchema === undefined ? [] : [C.DigTooDeepSchema]));
     return;
   }
+  // An open point of the answer: it comes alone, and it must stand in the answer in force. Its link keeps the path beside it, as the API writes it.
+  const named = parent === null ? [] : [...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)];
+  const openPoint = parent === null || !named.some((place) => place.startsWith("eg:")) ? undefined
+    : named.length === 1 ? openPointOfAnswer(runs.get(parent.parent_run_id)?.answer, named[0]!) : "NOT_ALONE" as const;
+  if (openPoint === null || openPoint === "NOT_ALONE") {
+    const error = openPoint === null ? C.DIG_OPEN_POINT_GONE : C.DIG_PICKS_ONE_PATH;
+    log(error, null);
+    sendJson(req, res, 400, { error, message: error }, openPoint === null ? C.DigOpenPointGoneSchema : C.DigPicksOnePathSchema);
+    return;
+  }
   // The question check, once the dig is admitted as the API admits it (start-step.ts startAskPersonalRefusal): `#personal` plays its
   // refusal for an ask whose text will be public, with the wording in brackets after it when there is one.
   const personalRefusal = startAskPersonalRefusal({ ask: parsed.data, newQuestion: parent === null && publicParent === undefined, plan: planMode,
@@ -2205,7 +2217,7 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   // will once W3-2 lands. The page's after-start link (POST /v1/runs/{id}/dig-links) does the same.
   const join = (child: string) => {
     if (parent === null) openInvestigation(child);
-    else linkDig(parent.parent_run_id, { child_run_id: child, places: parent.places, mode: parent.mode }, now);
+    else linkDig(parent.parent_run_id, { child_run_id: child, places: [...parent.places, ...(openPoint?.path_id == null ? [] : [`path:${openPoint.path_id}`])], mode: parent.mode }, now);
   };
   if (mode === "WAITING") {
     const run = addRun({ runRef, question, seq, waiting: true, ...(publicDig === undefined ? {} : { publicDig }) });
@@ -2254,7 +2266,7 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   const newQuestion = parent === null && publicParent === undefined;
   const startLines = newQuestion && !sessionOut ? mockStartPurposeLines(ask) : ask.purpose_lines;
   const askedEndGame = newQuestion ? askedEndGameOf(startLines, web) : null;
-  if (askedEndGame !== null) run.answer.end_game = askedEndGame;
+  if (askedEndGame !== null) Object.assign(run.answer, { end_game_version: "first", end_game: askedEndGame });
   if (publicParent !== undefined && publicDigCheckMode === "NOTHING_NEW" && !/#refuse/iu.test(question)) run.publicNothingNew = { decidedAt: null };
   if (publicParent !== undefined) startPublicCheck(run, publicParent, question, settleAt);
   // Owner review 3 Nov (dig=PAUSE): a new dig reaches the month wall at once; Continue (once pause=CAN_CONTINUE) lets it finish.
@@ -2804,7 +2816,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const openNow: readonly any[] = ("parent_run_id" in request ? runs.get(request.parent_run_id)?.answer?.open_now : publicDebates.get(request.public_ref)?.open_now) ?? [];
       return openNow.some((item) => item.kind === "STILL_OPEN" && item.under === under);
-    });
+    }, (request) => "parent_run_id" in request && openPointOfAnswer(runs.get(request.parent_run_id)?.answer, request.place) !== null);
     if (answer.status === 200) mockAsksOnce("briefs", JSON.stringify(body));
     if (answer.delayMs > 0) await new Promise((resolveWait) => setTimeout(resolveWait, answer.delayMs));
     return sendJson(req, res, answer.status, answer.body, answer.status === 200 ? C.DigBriefResponseSchema : undefined);

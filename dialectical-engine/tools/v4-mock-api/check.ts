@@ -972,6 +972,23 @@ for (const scene of END_GAME_SCENES) {
     return `${game.lineCount} lines and headings, ${game.open.length} open, ${game.setAside.length} set aside, lang ${language}`;
   }, (value: string) => value);
 }
+await step("a dig from an open point of the answer: on its path, its brief, and refused once the answer no longer shows it", async () => {
+  const recipe = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!;
+  const digFrom = (place: string) => client.submitAsk({ ...ask, question_line: "Is 200 g of butter better in a home oven?",
+    parent: { parent_run_id: recipe.runRef, places: [place], mode: "quick" } });
+  const sent: Loose = await digFrom("eg:first:0");
+  const links: Loose = await client.readDigLinks(sent.run_ref);
+  must(JSON.stringify(links.parent.places) === JSON.stringify(["eg:first:0", "path:b1"]), `its place and its path (got ${JSON.stringify(links.parent.places)})`);
+  must((await client.digBrief({ parent_run_id: recipe.runRef, place: "eg:first:0" })).source === "AI", "its brief");
+  let refused = "";
+  try {
+    await digFrom("eg:first:99");
+  } catch (failure) {
+    refused = (failure as { serverCode?: string }).serverCode ?? String(failure);
+  }
+  must(refused === "DIG_OPEN_POINT_GONE", `a point that is gone is refused (got ${refused})`);
+  return "eg:first:0 on path b1, then DIG_OPEN_POINT_GONE";
+}, (value: string) => value);
 await step("the debate whose answer could not be written keeps its paths", async () => {
   const run: Loose = await client.readRun(END_GAME_FAILED.runRef);
   const paths: Loose = mapModel.v4FailedWritingPaths(run);

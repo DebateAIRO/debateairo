@@ -1,6 +1,6 @@
 import {
-  ACCOUNT_MEMORY_LIMITS, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, ReadingLevelSchema, openPointPathOf, type AnswerLength, type AskParent, type DepthParams, type DigPick,
-  type ReadingLevel
+  ACCOUNT_MEMORY_LIMITS, DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, ReadingLevelSchema, openPointPathOf, parseEndGamePlace, type Answer, type AnswerLength, type AskParent,
+  type DepthParams, type DigPick, type EndGame, type EndGamePlace, type PathId, type ReadingLevel
 } from "@debateai/contract";
 import { openQuestionTextsOf, type OpenQuestionHolder } from "./open-question-picks.js";
 
@@ -19,6 +19,8 @@ import { openQuestionTextsOf, type OpenQuestionHolder } from "./open-question-pi
  *     that path too; "p:<node>" is every story path whose points include the
  *     node, or the question itself when none does (or there is no story yet); an objection ("o:<n>"), "w" and anything
  *     else hang under the question itself. The places must share one anchor.
+ *     An open point of the answer ("eg:<version>:<index>") comes alone and is looked up in the answer in force: it hangs under the path it
+ *     belongs to, or under the question itself when it belongs to none. Gone from there, it is refused in words of its own.
  * At start the dig's own row is already written, by the statement that created its run (the security review's F2, a dig
  * is never published: the submit marks the run, `digRun`, and 0171's patch of 0123's core.create_encrypted_run writes
  * identity.dig_run with it); then `joinAtStart` joins the dig to its parent's investigation through
@@ -33,6 +35,39 @@ import { openQuestionTextsOf, type OpenQuestionHolder } from "./open-question-pi
 /** The parent map's paths as the dig rule reads them: each path's id (the map's) and the points it holds. */
 export type DigPathIndex = ReadonlyArray<Readonly<{ pathId: string; nodeRefs: readonly string[] }>>;
 
+/**
+ * An open point of the answer in force that a dig can start from: the version it stands in, the notebook entry behind it (null: none), the
+ * path it belongs to (null: none, it hangs under the main question) and its words. The words never go into the dig's stored ask.
+ */
+export type OpenPoint = Readonly<{ version: string; ref: string | null; pathId: PathId | null; text: string }>;
+
+/** How the place of an open point of the answer begins (the contract's `endGamePlaceOf`): no other place does. */
+const END_GAME_PLACE = "eg:";
+
+/** The one resolver: the open point at `place` in `endGame`, the answer of `version`. Null: another version, no such item, or one no dig starts from. */
+export function openPointAt(endGame: EndGame, version: string, place: EndGamePlace): OpenPoint | null {
+  const item = place.version === version ? endGame.open[place.index] : undefined;
+  // The contract holds `path_id` to the form of a path's id; only its type says string.
+  return item?.dig === undefined ? null : Object.freeze({ version, ref: item.dig.ref, pathId: item.dig.path_id as PathId | null, text: item.text });
+}
+
+/**
+ * The narrower point an earlier dig left open on a path ("open:<path>") as the answer in force lists it: the item with that very text on that
+ * path. Null when it lists none, or when the answer has no such list.
+ */
+export function openPointOnPath(answer: Pick<Answer, "end_game" | "end_game_version" | "open_now">, pathId: string): OpenPoint | null {
+  const left = answer.open_now?.find((item) => item.kind === "STILL_OPEN" && item.under === pathId);
+  if (left === undefined || answer.end_game === undefined || answer.end_game_version === undefined) return null;
+  const index = answer.end_game.open.findIndex((item) => item.text === left.text && item.dig?.path_id === pathId);
+  return openPointAt(answer.end_game, answer.end_game_version, { version: answer.end_game_version, index });
+}
+
+/** The path a dig is about when all it names, its places and its picks', is the narrower point left open there ("open:<path>"); else null. */
+export function openPointPathDug(parent: AskParent): string | null {
+  const [place, ...others] = new Set([...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)]);
+  return place === undefined || others.length > 0 ? null : openPointPathOf(place);
+}
+
 export interface DigAdmissionPorts {
   /** The parent's level (0 when it is in no investigation); null when it is not this account's. */
   readDigLevel(ownerRef: string, runId: string): Promise<number | null>;
@@ -44,15 +79,21 @@ export interface DigAdmissionPorts {
    * never said (none planned).
    */
   readDigRootHasEndGame?(parentRunId: string): Promise<boolean>;
+  /** The open point of the parent's answer in force at that place (`openPointAt`), from the store. Absent, or null: every such place is gone. */
+  readOpenPoint?(ownerRef: string, runId: string, place: EndGamePlace): Promise<OpenPoint | null>;
 }
 
 export type DigAdmission =
   /** `positionRef`: the path of the parent's map the dig's places share (`digAnchorOf`); null: the main question itself. */
-  | Readonly<{ kind: "ADMIT"; parentLevel: number; positionRef: string | null }>
+  /** `openPoint`: the open point of the answer the dig starts from; absent for every other place. */
+  | Readonly<{ kind: "ADMIT"; parentLevel: number; positionRef: string | null; openPoint?: OpenPoint }>
   | Readonly<{ kind: "NOT_FOUND" }>
   | Readonly<{ kind: "TOO_DEEP" }>
-  /** The request is not one the page sends: more picks than Free combines, or picks from more than one path. */
-  | Readonly<{ kind: "MALFORMED"; reason: "FREE_PICKS_OVER" | "PICKS_NOT_ON_ONE_PATH" }>;
+  /**
+   * The request is not one the page sends: more picks than Free combines, or picks from more than one path. Or the page is older than the answer:
+   * the open point it names is not there any more.
+   */
+  | Readonly<{ kind: "MALFORMED"; reason: "FREE_PICKS_OVER" | "PICKS_NOT_ON_ONE_PATH" | "OPEN_POINT_GONE" }>;
 
 /** What a place hangs under on the parent's map: path ids, or the question itself. */
 const QUESTION = "\u0000question";
@@ -162,6 +203,14 @@ export async function admitDig(input: Readonly<{ ownerRef: string; parent: AskPa
   const level = await ports.readDigLevel(input.ownerRef, input.parent.parent_run_id);
   if (level === null) return Object.freeze({ kind: "NOT_FOUND" as const });
   if (level >= DIG_LEVEL_MAX) return Object.freeze({ kind: "TOO_DEEP" as const });
+  const picks = input.parent.picks ?? [];
+  if ([...input.parent.places, ...picks.map((pick) => pick.place)].some((named) => named.startsWith(END_GAME_PLACE))) {
+    if (picks.length > 0 || input.parent.places.length !== 1) return Object.freeze({ kind: "MALFORMED" as const, reason: "PICKS_NOT_ON_ONE_PATH" as const });
+    const place = parseEndGamePlace(input.parent.places[0]!);
+    const openPoint = place === null ? null : await ports.readOpenPoint?.(input.ownerRef, input.parent.parent_run_id, place) ?? null;
+    return openPoint === null ? Object.freeze({ kind: "MALFORMED" as const, reason: "OPEN_POINT_GONE" as const })
+      : Object.freeze({ kind: "ADMIT" as const, parentLevel: level, positionRef: openPoint.pathId, openPoint });
+  }
   const index = ports.readPathIndex === undefined ? null : await ports.readPathIndex(input.ownerRef, input.parent.parent_run_id);
   if (!digPicksOnOnePath(input.parent, index)) {
     return Object.freeze({ kind: "MALFORMED" as const, reason: "PICKS_NOT_ON_ONE_PATH" as const });
@@ -186,11 +235,16 @@ export interface DigJoinPort {
  * /v1/runs/{id}/dig-links), which asks the same of both debates as the join. The link's places are the dig's own, or (a
  * page that names none) its picks', each once, at most the link's 16. Digging into a CLOSED investigation (after "Write
  * my report") reopens it first, then joins: a new dig always belongs to its parent's investigation, at any level.
+ *
+ * `anchor`: the path the admission found the dig on. An open point of the answer is written with that path beside it, once, here: its place
+ * names nothing any more once a newer answer is in force, and the page then still finds the dig under its path. Every other place says its
+ * path itself, and is written as it was sent.
  */
-export async function joinAtStart(input: Readonly<{ ownerRef: string; parent: AskParent; childRunId: string }>,
+export async function joinAtStart(input: Readonly<{ ownerRef: string; parent: AskParent; childRunId: string; anchor?: string | null }>,
   port: DigJoinPort, log: (line: string) => void = (line) => console.error(line)): Promise<DigJoinOutcome> {
   const named = input.parent.places.length > 0 ? input.parent.places : (input.parent.picks ?? []).map((pick) => pick.place);
-  const places = [...new Set(named)].slice(0, ACCOUNT_MEMORY_LIMITS.digPlacesMax);
+  const path = input.anchor != null && named.length === 1 && named[0]!.startsWith(END_GAME_PLACE) ? [`path:${input.anchor}`] : [];
+  const places = [...new Set([...named, ...path])].slice(0, ACCOUNT_MEMORY_LIMITS.digPlacesMax);
   const join = () => port.join({ ownerRef: input.ownerRef, parentRunId: input.parent.parent_run_id, childRunId: input.childRunId,
     places, mode: input.parent.mode });
   let joined = await join();

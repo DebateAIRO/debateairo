@@ -6,12 +6,13 @@ import type { RecoveryPermitApplication } from "./recovery-permit.js";
 import { AccountMemoryInputError, type AccountMemoryStore } from "./account-memory.js";
 import {
   digSuggestionTextFromAnswer,
-  admitDig, digDepthParamsAtParentLevel, digPathIndexOf, digPickAuthorOf, joinAtStart, recordDigPicksAtStart, type DigAdmissionPorts,
+  admitDig, digDepthParamsAtParentLevel, digPathIndexOf, digPickAuthorOf, joinAtStart, openPointAt, openPointOnPath, openPointPathDug, recordDigPicksAtStart,
+  type DigAdmission, type DigAdmissionPorts,
   type DigJoinPort, type DigPathIndex,
   type DigPicksPort, type DigSuggestionTextReader
 } from "./dig-admission.js";
 import { addToResearched, readRunReceiptOneCompany } from "./web-researched.js";
-import { readOneCompanyShown, withMainAnswerCompanies } from "./one-company-tree.js";
+import { readOneCompanyShown, withMainAnswerCompanies, withOwnChangesOnly } from "./one-company-tree.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
 import { continueFailedRun, readFailedRunMark, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
@@ -192,7 +193,9 @@ import {
   DIG_LEVEL_MAX,
   DIG_TOO_DEEP,
   DigTooDeepSchema,
+  DIG_OPEN_POINT_GONE,
   DIG_PICKS_ONE_PATH,
+  DigOpenPointGoneSchema,
   DigPicksOnePathSchema,
   DIG_FREE_PICKS_MAX,
   DigFreePicksMaxSchema,
@@ -416,7 +419,7 @@ import {
   askShapesForPanel, normaliseAskForDebateShape, roomDepthParams, startRunBuiltPaths, startStepWidthsFor, type AskStartShape
 } from "./debate-shape-ask.js";
 import {
-  digAskContractMember, sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver,
+  digAskContractMember, sealStartPathsAtSetup, startAskContractMember, startOfAsk, type AskStart, type AskStartHandOver, type DugOpenPoint,
   // V4 start step, Task 36: POST /v1/asks at Start.
   freeNoticeMissing, signBriefCandidatePaths, startHandOverOf, startQuestionCheckText, startStepOnInView, startTextsOfBody, startWidthsOfView, wholeQuestionCheckText, type StartDig,
   type StartHandOverAtAsk
@@ -1976,9 +1979,10 @@ export interface AskApplication {
    * `admitted`: what the route's admission read of a dig that the ask does not carry, its level (the expected figure's climb, as the room
    * read counts it); absent for a new question, and for a dig whose level could not be read (then counted as a dig of the first debate).
    * `onPage`, beside `rootResult` only: the dig goes on a public page or on a private copy of one, however the ask names its parent.
+   * `openPoint`, beside it too: the open point of the answer the dig was started from.
    */
   submit(ask: AskRequest, session: Session, principal: AskPrincipal, startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true }>): Promise<AskAccepted>;
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true; openPoint?: DugOpenPoint }>): Promise<AskAccepted>;
   readAnswer(answerId: string, session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null>;
   readRunAnswer(runId: string, session: Session, ownership: RunOwnershipAccess): Promise<Answer | null>;
   /** Decision 12: what the AIs found on a debate set aside; asked only after that debate's owner-gated read. */
@@ -4185,10 +4189,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   // (the level) or per owned debate (a visit, a dig), so it cannot grow past what the account owns.
   // Plan 2026-10-30 dig-model revision W3-2 (owner Q-D1): where the parent map's places hang, read from the parent's
   // story the way the map reads it; null when the parent has no story yet (every point then hangs under the question).
-  const digPathIndexFor = async (request: AskerOfRequest, parentRunId: string): Promise<DigPathIndex | null> => {
+  const digPathIndexFor = async (request: AskerOfRequest, parentRunId: string,
+    readAnswer = () => readOwnerRunAnswer(options, parentRunId, request.session, ownershipFor(request))): Promise<DigPathIndex | null> => {
     if (options.stories === undefined) return null;
     const ownership = ownershipFor(request);
-    const answer = await readOwnerRunAnswer(options, parentRunId, request.session, ownership);
+    const answer = await readAnswer();
     if (answer === null) return null;
     const story = await options.stories.readStory({ answerId: answer.answer_id, answerVersion: answer.answer_version, ownership });
     const paths = story?.body?.short.paths;
@@ -4232,32 +4237,56 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       return { parentRunId };
     }
   };
+  // W3-8: each refusal of a dig no page sends has its own code, so the page can say which one it was. An open point that is gone from the
+  // answer is one too: the page is older than the answer, and says so.
+  const malformedDig = (reason: Extract<DigAdmission, { kind: "MALFORMED" }>["reason"]): RouteAnswer => {
+    switch (reason) {
+      case "FREE_PICKS_OVER":
+        return { status: 400, body: DigFreePicksMaxSchema.parse({ error: DIG_FREE_PICKS_MAX, message: DIG_FREE_PICKS_MAX, picks_max: FREE_DIG_PICKS_MAX }) };
+      case "PICKS_NOT_ON_ONE_PATH": return { status: 400, body: DigPicksOnePathSchema.parse({ error: DIG_PICKS_ONE_PATH, message: DIG_PICKS_ONE_PATH }) };
+      case "OPEN_POINT_GONE": return { status: 400, body: DigOpenPointGoneSchema.parse({ error: DIG_OPEN_POINT_GONE, message: DIG_OPEN_POINT_GONE }) };
+      default: return exhaustive(reason);
+    }
+  };
   // W3-2: a dig's admission (./dig-admission.ts) before anything is charged; the path its places share when the ask may go
   // on (W3-7: its picks are kept on it), else the refusal to send. Another
   // account's parent is the closed 404; a parent at the deepest level 409 DIG_TOO_DEEP; picks the page never sends
-  // (more than Free combines, or from more than one path) a 400 with its own code (W3-8: DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH).
+  // (more than Free combines, or from more than one path) a 400 with its own code (W3-8: DIG_FREE_PICKS_MAX, DIG_PICKS_ONE_PATH), and so is an
+  // open point the answer in force does not show (DIG_OPEN_POINT_GONE). `openPoint`: the one the dig starts from, by its references alone.
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   const digRefusal = async (request: AskerOfRequest, parent: AskParent,
     settings: Pick<AskRequest, "plan_tier" | "composition_budget_tier" | "depth_params">
-  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ positionRef: string | null; level?: number }>> => {
+  ): Promise<Readonly<{ refused: RouteAnswer }> | Readonly<{ positionRef: string | null; level?: number; openPoint?: DugOpenPoint }>> => {
     const digModel = options.digModel;
     if (digModel === undefined) return { positionRef: null };
     const ownerRef = request.authenticatedSession?.ownerRef;
     if (ownerRef === undefined) return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
     const decided = await decideRoomSettingsAndPlan(settings, ownerRef, options.askBilling);
+    // The parent's answer in force, read at most once: for its paths, and for the open point of it the dig starts from.
+    let answerRead: Promise<Answer | null> | undefined;
+    const parentAnswer = () => answerRead ??= readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request));
     const admission = await admitDig({ ownerRef, parent, free: decided.settings.plan_tier === "free" }, {
       readDigLevel: (owner, runId) => digModel.readDigLevel(owner, runId),
-      readPathIndex: (_owner, runId) => digPathIndexFor(request, runId)
+      readPathIndex: (_owner, runId) => digPathIndexFor(request, runId, parentAnswer),
+      readOpenPoint: async (_owner, _runId, place) => {
+        const answer = await parentAnswer();
+        return answer?.end_game === undefined || answer.end_game_version === undefined ? null : openPointAt(answer.end_game, answer.end_game_version, place);
+      }
     });
     switch (admission.kind) {
-      case "ADMIT": return { positionRef: admission.positionRef, level: admission.parentLevel + 1 };
+      case "ADMIT": {
+        // The narrower point an earlier dig left open is marked too, when the answer in force lists that very point. Where that cannot be read,
+        // the dig starts as it always did, without the mark.
+        const leftOpenOn = openPointPathDug(parent);
+        const answer = leftOpenOn === null ? null : await parentAnswer().catch(() => null);
+        const openPoint = admission.openPoint ?? (leftOpenOn === null || answer === null ? null : openPointOnPath(answer, leftOpenOn));
+        return { positionRef: admission.positionRef, level: admission.parentLevel + 1,
+          ...(openPoint === null ? {} : { openPoint: Object.freeze({ version: openPoint.version, ref: openPoint.ref }) }) };
+      }
       case "NOT_FOUND": return { refused: { status: 404, body: { error: "RUN_NOT_FOUND" } } };
       case "TOO_DEEP":
         return { refused: { status: 409, body: DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }) } };
-      // W3-8: each of the two refusals the page never sends has its own code, so the page can say which one it was.
-      case "MALFORMED": return { refused: admission.reason === "FREE_PICKS_OVER"
-        ? { status: 400, body: DigFreePicksMaxSchema.parse({ error: DIG_FREE_PICKS_MAX, message: DIG_FREE_PICKS_MAX, picks_max: FREE_DIG_PICKS_MAX }) }
-        : { status: 400, body: DigPicksOnePathSchema.parse({ error: DIG_PICKS_ONE_PATH, message: DIG_PICKS_ONE_PATH }) } };
+      case "MALFORMED": return { refused: malformedDig(admission.reason) };
       default: return exhaustive(admission);
     }
   };
@@ -4355,9 +4384,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         const code = admission.state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";
         return { refused: { status: 409, body: PublicDebateRefusedSchema.parse({ error: code, message: code }) } };
       }
-      case "MALFORMED": return { refused: admission.reason === "FREE_PICKS_OVER"
-        ? { status: 400, body: DigFreePicksMaxSchema.parse({ error: DIG_FREE_PICKS_MAX, message: DIG_FREE_PICKS_MAX, picks_max: FREE_DIG_PICKS_MAX }) }
-        : { status: 400, body: DigPicksOnePathSchema.parse({ error: DIG_PICKS_ONE_PATH, message: DIG_PICKS_ONE_PATH }) } };
+      case "MALFORMED": return { refused: malformedDig(admission.reason) };
       default: return exhaustive(admission);
     }
   };
@@ -5489,9 +5516,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       const parent = ask.parent;
       const anchored = await admitDig({ ownerRef: owner.ownerRef, parent, free: false }, {
         readDigLevel: async () => heldParent.dig_level, readPathIndex: (_owner, runId) => digPathIndexFor(request, runId) });
-      if (anchored.kind === "MALFORMED") {
-        return refusedWith({ status: 400, body: DigPicksOnePathSchema.parse({ error: DIG_PICKS_ONE_PATH, message: DIG_PICKS_ONE_PATH }) });
-      }
+      if (anchored.kind === "MALFORMED") return refusedWith(malformedDig(anchored.reason));
       if (anchored.kind !== "ADMIT") return refusedWith(anchored.kind === "TOO_DEEP" ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : { status: 404, body: { error: "RUN_NOT_FOUND" } });
       if (anchored.positionRef === null) {
         return refusedWith({ status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH", message: "PUBLIC_DIG_NEEDS_A_PATH" }) });
@@ -5501,6 +5526,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     const digParent = options.digModel === undefined || publicAdmission !== null || heldParent !== null ? undefined : ask.parent;
     let digPositionRef: string | null = null;
+    let digOpenPoint: DugOpenPoint | undefined;
     let digRootResult = false;
     // The dig's level, as the room read counts it for its share: the own dig's admission reads it, a public dig's admission names it.
     let digLevel: number | undefined = publicAdmission?.level ?? heldLevel;
@@ -5510,13 +5536,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       });
       if ("refused" in admitted) return refusedWith(admitted.refused);
       digPositionRef = admitted.positionRef;
+      digOpenPoint = admitted.openPoint;
       digLevel = admitted.level;
     }
     // The end game, stage 1: a dig of a debate whose answer is a thing the person asked for plans that answer written again: on a public page
-    // and on a private copy of one by the page's first debate, else by the root of the person's own debate.
+    // and on a private copy of one by the page's first debate, else by the root of the person's own debate. A dig from an open point of the
+    // answer has just read that answer, so it needs no second word for it.
     const digPage = publicAdmission?.publicationRef ?? heldParent?.publication_ref;
     if (digPage !== undefined) digRootResult = await digRootHasEndGame({ page: digPage });
-    else if (digParent !== undefined) digRootResult = await digRootHasEndGame({ parentRunId: digParent.parent_run_id });
+    else if (digParent !== undefined) digRootResult = digOpenPoint !== undefined || await digRootHasEndGame({ parentRunId: digParent.parent_run_id });
     // V4 start step, Task 75c (owner answer Q15, 5 Nov): a dig, own or public, is written at its parent debate's reading level,
     // whatever this request names (another is ignored, never refused); a parent asked without one gives the dig none. Read from the
     // parent's stored ask once the dig is admitted; without the reader (or a parent that cannot be read) the ask stays as sent.
@@ -5764,9 +5792,9 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // no dig is submitted as before.
     const admittedTail = digLevel === undefined && heldRunId === undefined && !digRootResult ? undefined
       : Object.freeze({ ...(digLevel === undefined ? {} : { digLevel }), ...(heldRunId === undefined ? {} : { runId: heldRunId }),
-        ...(digRootResult ? { rootResult: true as const, ...(digPage === undefined ? {} : { onPage: true as const }) } : {}) });
+        ...(digRootResult ? { rootResult: true as const, ...(digPage === undefined ? {} : { onPage: true as const }), ...(digOpenPoint === undefined ? {} : { openPoint: digOpenPoint }) } : {}) });
     const tail = (admittedTail === undefined ? handOver : [handOver[0], admittedTail]) as
-      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true }>];
+      readonly [startHandOver?: AskStartHandOver, admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true; openPoint?: DugOpenPoint }>];
     const submitted = await options.application.submit(ask, request.session, principal, ...tail);
     // The run is made: the reservation is now the join's (below), never given back. A join that does not happen here (it fails, or the API
     // stops first) is finished by the runner's sweep, which finds the run by the reservation.
@@ -5809,7 +5837,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // investigation; a join that does not take leaves the run as it is (the page's own link call is the fallback).
     const digOwner = owner?.ownerRef;
     if (digParent !== undefined && digOwner !== undefined && options.investigations !== undefined) {
-      const joined = await joinAtStart({ ownerRef: digOwner, parent: digParent, childRunId: accepted.run_ref }, options.investigations);
+      const joined = await joinAtStart({ ownerRef: digOwner, parent: digParent, childRunId: accepted.run_ref, anchor: digPositionRef }, options.investigations);
       // W3-7: a dig that joined keeps what it was made of (0135), for the rewrite of the path its picks are on.
       if ((joined === "JOINED" || joined === "ALREADY") && options.digPicks !== undefined) {
         await recordDigPicksAtStart({ ownerRef: digOwner, parent: digParent, childRunId: accepted.run_ref, positionRef: digPositionRef },
@@ -5961,7 +5989,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // The place on the private dig's own map, as Start finds it for a dig under it.
       const anchored = await admitDig({ ownerRef, parent: { parent_run_id: runId, places: [target.place], mode: "quick" }, free: false }, {
         readDigLevel: async () => level, readPathIndex: (_owner, parentRunId) => digPathIndexFor(request, parentRunId) });
-      if (anchored.kind === "MALFORMED") return refused({ status: 400, body: DigPicksOnePathSchema.parse({ error: DIG_PICKS_ONE_PATH, message: DIG_PICKS_ONE_PATH }) });
+      if (anchored.kind === "MALFORMED") return refused(malformedDig(anchored.reason));
       if (anchored.kind !== "ADMIT") {
         return refused(anchored.kind === "TOO_DEEP" ? privateCopyRefusedAnswer("KEEP_PRIVATE_TOO_DEEP") : { status: 404, body: { error: "RUN_NOT_FOUND" } });
       }
@@ -9233,7 +9261,7 @@ export class PostgresAskApplication implements AskApplication {
     session: Session,
     principal: AskPrincipal,
     startHandOver?: AskStartHandOver,
-    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true }>
+    admitted?: Readonly<{ digLevel?: number; runId?: string; rootResult?: true; onPage?: true; openPoint?: DugOpenPoint }>
   ): Promise<AskAccepted> {
     // Side-by-side spec §13 (S10): the active settings version, read ONCE, first, before anything is decided; every
     // step of this ask, and everything frozen at its admission, reads `settings` (that version over the process members).
@@ -9371,7 +9399,7 @@ export class PostgresAskApplication implements AskApplication {
     if (settings.room !== undefined) {
       const accepted = await this.#submitWithRoom(
         settings, ask, plannedAsk, session, principal, ownership, settings.room, substitutedAt, shapePlan, questionLanguageLock,
-        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId, admitted?.rootResult, admitted?.onPage
+        settingsUnavailable, digRun, start, fundingBasis, admitted?.digLevel, admitted?.runId, admitted?.rootResult, admitted?.onPage, admitted?.openPoint
       );
       return Object.freeze({ ...accepted, ...appliedField });
     }
@@ -9432,7 +9460,7 @@ export class PostgresAskApplication implements AskApplication {
             ...startAskContractMember(start, envelopeBasis),
             // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
             // whether it works for its debate's answer.
-            ...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy })
+            ...digAskContractMember(ask, { rootHasEndGame: admitted?.rootResult === true, onPage: admitted?.onPage === true, policy: shapePolicy, openPoint: admitted?.openPoint })
           },
           batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
         },lease.client);
@@ -9646,7 +9674,8 @@ export class PostgresAskApplication implements AskApplication {
     digLevel?: number,
     chosenRunId?: string,
     rootResult?: true,
-    onPage?: true
+    onPage?: true,
+    openPoint?: DugOpenPoint
   ): Promise<AskAccepted> {
     if (!Object.hasOwn(PLAN_TIER_ROSTERS, ask.plan_tier as string)) {
       throw new AskRefusal(new TypedDomainError("ASK_PLAN_TIER_INVALID", "The plan tier must be free or premium"));
@@ -9757,7 +9786,7 @@ export class PostgresAskApplication implements AskApplication {
               ...startAskContractMember(start, evaluated.envelopeBasis),
               // Intent first, part 2: a dig's run says it is one, so its runner keeps today's wording (never a result debate's); and, stage 2,
               // whether it works for its debate's answer.
-              ...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null })
+              ...digAskContractMember(runAsk, { rootHasEndGame: rootResult === true, onPage: onPage === true, policy: settings.debateShapePolicy ?? null, openPoint })
             },
             batteryRows: createInitialBatteryRows({ settlementWatchHandle: settings.settlementWatchHandle })
           }, lease.client);
@@ -10414,8 +10443,9 @@ export class PostgresAskApplication implements AskApplication {
     await this.#recordRunSetupFailure(runId, PREVIEW_TEAM_ONLY);
   }
 
-  readAnswer(answerId: string, _session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null> {
-    return this.#serve.readAnswerProjection(answerId, ownership, version);
+  async readAnswer(answerId: string, _session: Session, version: number | undefined, ownership: RunOwnershipAccess): Promise<Answer | null> {
+    const answer = await this.#serve.readAnswerProjection(answerId, ownership, version);
+    return answer === null ? null : withOwnChangesOnly(answer);
   }
 
   readRunFound(runId: string): Promise<readonly RunFoundPage[]> {
