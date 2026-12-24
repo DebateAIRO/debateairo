@@ -791,6 +791,8 @@ describe("the author's next private dig and their report build on their own page
       const run = await ownDig(debate, by);
       expect(await rewriteOf(run)).toEqual([{ outcome: "READY", failure_code: null }]);
       expect(rewriteCalls(by)).toBe(2);
+      // What the person paid for reaches the answer at once.
+      expect(await versionBy(debate, run)).toMatchObject({ outcome: "READY", failure_code: null });
       expect(by.written().get("earlier_answer")).toBe(endGameText(GAME));
       expect(sentBy(by)).not.toMatch(gone);
       // Shown again, the page still holds nothing of it, and the next private dig goes on from the author's own.
