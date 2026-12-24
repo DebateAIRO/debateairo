@@ -9,23 +9,29 @@
 // only for a debate whose receipt holds an end game. Data is made up.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { PostgresAskApplication, type Dispatcher, type RunCreationSettings } from "@debateai/api";
+import { PostgresAskApplication, buildApi, type ApiOptions, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import {
-  AnswerSchema, EndGameSchema, NotebookSchema, RunProjectionSchema, endGamePlainTexts, type Answer, type EndGame, type PathId, type PurposeLines, type RunProjection,
+  AnswerSchema, EndGameSchema, NotebookSchema, PLAN_TIER_ROSTERS, RunProjectionSchema, endGamePlainTexts, type Answer, type EndGame, type PathId, type PurposeLines, type RunProjection,
   type Session
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRepository, PostgresTreeUpdateRunnerRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_RESULT_CARRIERS, PostgresDigModelRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresStartPathsStore, PostgresTreeUpdateRepository, PostgresTreeUpdateRunnerRepository,
   RUN_PURPOSE_LINES_CARRIER, RunRepository, configureContentEncryption, contentCipherFor, createPool, encryptAttestedContentForRun, endGamePartOf, migrate,
   notebookPartOf,
   withRunContentLease, type Pool, type StoredStartPath
 } from "@debateai/db";
 import { LedgerRepository } from "@debateai/ledger";
-import { debateShapePolicyStartValues, debateShapeReceiptV2, debateShapeSiteCountsV2, debateShapeV2FormulaOf, resolveDebateShapeV2 } from "@debateai/register";
+import {
+  END_GAME_ATTACKERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeReceiptV2, debateShapeSiteCountsV2, debateShapeStartStepStartValues,
+  debateShapeV2FormulaOf, engineVersionPolicyStartValues, lengthGuidancePolicyStartValues, resolveDebateShapeV2
+} from "@debateai/register";
 import { ServeRepository } from "@debateai/serve";
+import { accountMemoryStoreFrom } from "../../apps/api/src/account-memory.js";
 import { OwnerViewAdapter } from "../../apps/api/src/data-export/owner-view-adapter.js";
+import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { outcomeFixture } from "../support/branchesFixture.js";
 import { fixtureDiscoveredPanel, fixtureStructuralCeiling } from "../support/discoveredPanel.js";
+import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
 import { provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import { persistTerminalRun } from "../support/settledRun.js";
@@ -352,6 +358,85 @@ describe("the answer serves the end game of the version whose text it serves", (
     expect(JSON.stringify(exported)).not.toMatch(/notebook|rests_on":\[\{/u);
     expect(JSON.stringify(exported)).not.toContain(NOTEBOOK_WORDS);
   });
+});
+
+// Stage 2, Task 31a: from POST /v1/asks through the real submit to the stored ask, on the API's own logins, with no runner. The page sends the
+// point's place alone.
+describe("a dig started on the site from an open point of the answer", () => {
+  const POINT = "Flour: 500 g (450 g). One path found it lighter.";
+  const withOpen = (title: string): EndGame => EndGameSchema.parse({ ...endGameOf(title), open: [
+    { text: POINT, mark: "STILL_OPEN", would_change: null, dig: { ref: "N1", path_id: "b1" } }] });
+
+  async function site() {
+    const pools = logins!.apiPools();
+    const request = pools.runtime;
+    for (const pool of [request, pools.contentProvision]) configureContentEncryption(pool, contentCipherFor(database.pool)!);
+    const settings: RunCreationSettings = {
+      strangerSampleRate: 0, registerVersion: 1, releaseKey: TEST_RELEASE_KEY, batteryVersion: "s2t31a:ask", settlementWatchHandle: "s2t31a:ask",
+      resolveDiscoveredPanel: async () => PLAN_TIER_ROSTERS.free.map((model_id, at) => ({ provider_ref: `provider:s2t31a:${String(at)}`, maker: `Maker ${String(at)}`, model_id,
+        probe_evidence_ref: randomUUID(), probed_at: "2026-12-24T00:00:00.000Z" })),
+      resolveEnvelopeBasis: async ({ depthParams, panelSize, backupSequencesProvisioned, shape, shapeV2, length, engine, web }) => computeStructuralCeilingBasis({
+        judgeMaxAttempts: 3, organMaxAttempts: 3, maxRecompose: 1, maxCooldownHoldsPerRun: 1, finalRetryAttempts: 1, branchingFactor: 2, compositionSegmentCap: 4,
+        fixedOrgansPerComposition: 6, reviewerCallsPerNode: 1, synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, maxDepth: 5, panelSize, depth: Number(depthParams.depth),
+        backupSequencesProvisioned, ...(shape === null ? {} : { shape }), ...(shapeV2 == null ? {} : { shapeV2 }), ...(length === null ? {} : { length }), engine,
+        ...(web === null ? {} : { web }) }),
+      resolveRisk: (effectiveRiskTier, tierSource, tierProvenanceRef) => ({ effectiveRiskTier, tierSource: tierSource as "ASKER" | "MACHINE_DEFAULT" | "DEPLOYMENT_POLICY", tierProvenanceRef }),
+      debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues(), endGameAttackers: END_GAME_ATTACKERS_START },
+      lengthGuidancePolicy: lengthGuidancePolicyStartValues(), engineVersionPolicy: engineVersionPolicyStartValues(),
+      startPaths: new PostgresStartPathsStore(request), purposeLines: postgresPurposeLines(request)
+    };
+    const base = testHttpIdentity("s2t31a");
+    const identity = { ...base, authenticated: { ...base.authenticated, userId: owner.userId, ownerRef: owner.ownerRef,
+      session: { ...base.authenticated.session, asker_id: `owner:${owner.ownerRef}` } } };
+    // The database knows the person by this session's own row.
+    await persistLiveSession(database.pool, identity);
+    const http = buildApi({
+      application: new PostgresAskApplication(request, { dispatch: async () => undefined }, settings, undefined, pools.contentProvision,
+        { server: pools.serverAskAdmission, legacy: pools.legacyAskAdmission }),
+      sessions: { ...testSessionApplication([identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
+      questionCheck: { check: async () => ({ outcome: "PASS" as const }) } as never, purposeLines: postgresPurposeLines(request),
+      digModel: new PostgresDigModelRepository(request), digPicks: new PostgresDigPicksRepository(request), investigations: new PostgresInvestigationRepository(request),
+      accountMemory: accountMemoryStoreFrom((text, values) => request.query(text, values))
+    } as ApiOptions);
+    const headers = testSessionHeaders(identity, true);
+    return { http,
+      digFrom: (parent: string, place: string) => http.inject({ method: "POST", url: "/v1/asks", headers, payload: { question_line: "Is 450 g of flour lighter?", risk_tier: "casual",
+        tier_source: "ASKER", tier_provenance_ref: "asker-declaration:s2t31a", composition_budget_tier: "low", plan_tier: "free",
+        depth_params: { depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" }, decision_scope: "test-layer scope", as_of: "2026-12-24T00:00:00.000Z",
+        steering_presets: [], steering_annotations: [], parent: { parent_run_id: parent, places: [place], mode: "quick" } } }),
+      placesOf: async (run: string) => (await http.inject({ method: "GET", url: `/v1/runs/${run}/dig-links`, headers })).json<{ parent: { places: string[] } }>().parent.places };
+  }
+
+  it("its stored ask names the version and the notebook's entry, never the words; its link keeps the path beside the place, also under a newer answer", async () => {
+    const root = await settled({ endGame: withOpen("Panettone at home"), lines: linesOf(false) });
+    // The request's own login reads a stored text only where the reply it came from is stored too (0130's rls_account), as every run stores it.
+    const artifactId = randomUUID();
+    await new LedgerRepository(database.pool).appendRawArtifact({ artifactId, attemptId: randomUUID(), runId: root, providerRef: "provider:house-a", provider: "test-layer",
+      model: "model:house-a", maker: "house-a", modelVersion: "model:house-a", rawText: "{}", metadata: {}, parseStatus: "PARSED", inputHash: "a".repeat(64),
+      contractHash: "b".repeat(64), contentHash: "c".repeat(64) });
+    await seeded([["UPDATE serve.composed_text SET raw_artifact_ref = $1 WHERE composed_text_id = (SELECT composed_text_id FROM serve.answer WHERE run_id = $2)", [artifactId, root]]]);
+    const { http, digFrom, placesOf } = await site();
+    try {
+      const sent = await digFrom(root, "eg:first:0");
+      expect(sent.statusCode, sent.body).toBe(202);
+      const dig = sent.json<{ run_ref: string }>().run_ref;
+      const storedAsk = async (run: string) => (await new RunRepository(runner).readStoredAsk(run))!.askContract as Readonly<Record<string, unknown>>;
+      const stored = await storedAsk(dig);
+      expect(stored).toMatchObject({ dig_run: true, dig_end_game: { version: "first", ref: "N1" }, dig_on_page: false });
+      expect(JSON.stringify(stored)).not.toContain("450 g).");
+      expect(await placesOf(dig)).toEqual(["eg:first:0", "path:b1"]);
+
+      const update = await newerVersion(root, null, withOpen("Panettone, a longer rise"));
+      expect(await placesOf(dig)).toEqual(["eg:first:0", "path:b1"]);
+      const gone = await digFrom(root, "eg:first:0");
+      expect([gone.statusCode, gone.json()]).toEqual([400, { error: "DIG_OPEN_POINT_GONE", message: "DIG_OPEN_POINT_GONE" }]);
+      const again = await digFrom(root, `eg:${update}:0`);
+      expect(again.statusCode, again.body).toBe(202);
+      expect(await storedAsk(again.json<{ run_ref: string }>().run_ref)).toMatchObject({ dig_end_game: { version: update, ref: "N1" }, dig_on_page: false });
+    } finally {
+      await http.close();
+    }
+  }, 120_000);
 });
 
 describe("the run read says whether the answer is being written or checked", () => {

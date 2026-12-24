@@ -97,8 +97,26 @@ const RECEIPTS_ONE_COMPANY_SQL = `SELECT lower(run.run_id::text) AS run_id FROM 
  * A read that fails marks every version it could not read, the cautious way, and writes one log line: each then reads as written by
  * one company, so no page shows "Clear answer" or "Sure" over it, rather than claiming a check by several companies it may not have
  * had. Read after the caller's own check that the run is the reader's.
+ *
+ * And with the lines its newest version changed marked so only when the reader's own dig wrote that version (`dug_by`): after a visitor's, or
+ * where nothing tells whose it was, the mark is left out.
  */
 export async function withMainAnswerCompanies(pool: Pick<Pool, "query">, runId: string,
+  ownership: Readonly<{ ownerRef: string | null; legacyAskerId: string | null }>, answer: Answer | null): Promise<Answer | null> {
+  const read = await withDigsOfVersions(pool, runId, ownership, answer);
+  return read === null ? null : withOwnChangesOnly(read);
+}
+
+/** The answer with that mark kept only after the reader's own dig; the same object when no line is marked, or when the marks stay. */
+export function withOwnChangesOnly(answer: Answer): Answer {
+  const endGame = answer.end_game;
+  if (endGame === undefined || answer.main_answer?.current?.dug_by === "OWNER"
+    || !endGame.parts.some((part) => part.lines.some((line) => line.changed === true))) return answer;
+  return { ...answer, end_game: { ...endGame, parts: endGame.parts.map((part) => ({ ...part,
+    lines: part.lines.map(({ changed: _changed, ...line }) => line) })) } };
+}
+
+async function withDigsOfVersions(pool: Pick<Pool, "query">, runId: string,
   ownership: Readonly<{ ownerRef: string | null; legacyAskerId: string | null }>, answer: Answer | null): Promise<Answer | null> {
   const main = answer?.main_answer;
   if (answer === null || main === undefined || main.history.length === 0) return answer;

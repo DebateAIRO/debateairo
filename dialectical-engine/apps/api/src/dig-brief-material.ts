@@ -1,5 +1,5 @@
 import { publicMaterialOf } from "./public-tree.js";
-import { openPointPathOf, trustOfPoint, type Answer, type OpenNow, type PublicDebate, type StoryBody, type TrustRulePoint } from "@debateai/contract";
+import { openPointPathOf, parseEndGamePlace, trustOfPoint, type Answer, type EndGame, type OpenNow, type PublicDebate, type StoryBody, type TrustRulePoint } from "@debateai/contract";
 import type { DigBriefBesideItem, DigBriefBesidePath, DigBriefMaterial } from "@debateai/judgement";
 
 /**
@@ -32,7 +32,11 @@ export type DigBriefSource = Readonly<{
   loosePoints: readonly BriefPoint[];
   /** The narrower point a dig left open on a path (the read's own `open_now`, the newest result of each path deciding), by the path's id. */
   openPoints: readonly Readonly<{ under: string; text: string; wouldSettle: string }>[];
+  /** The open points a dig can start from in the end game in force, by its version and their place in its list; absent when the debate has none. */
+  endGameOpen?: Readonly<{ version: string; points: readonly EndGamePoint[] }>;
 }>;
+/** `line`: the answer's own line the item says is open, with its other side; null when the item is no such line. */
+type EndGamePoint = Readonly<{ index: number; text: string; pathId: string | null; line: Readonly<{ text: string; other: string }> | null }>;
 
 const oneLine = (text: string): string => text.replace(/\s+/gu, " ").trim();
 /** At most `max` characters (whole code points), with "…" when cut. */
@@ -143,6 +147,26 @@ function openPointsOf(openNow: OpenNow | undefined): DigBriefSource["openPoints"
   });
 }
 
+/** The end game's open points a dig can start from: an item without `dig` (the debate settled it) is none, and keeps its number. */
+function endGameOpenOf(endGame: EndGame, version: string): NonNullable<DigBriefSource["endGameOpen"]> {
+  const open = endGame.parts.flatMap((part) => part.lines).flatMap((line) => (line.state === "STILL_OPEN" && line.other !== null ? [{ text: line.text, other: line.other }] : []));
+  return { version, points: endGame.open.flatMap((item, index) => (item.dig === undefined ? []
+    : [{ index, text: item.text, pathId: item.dig.path_id, line: open.find((line) => item.text.startsWith(sidesOf(line))) ?? null }])) };
+}
+/** A line still open as the answer's list writes it: its words, and its other side in brackets (its reason follows). */
+const sidesOf = (line: Readonly<{ text: string; other: string }>): string => `${line.text} (${line.other})`;
+/**
+ * An open item in at most a line's room. Its reason stands last, so it is cut first; a line whose two sides alone do not fit is two lines, its
+ * other side on its own, so that the brief always holds both.
+ */
+function openItemText(point: EndGamePoint): string {
+  const length = (text: string): number => Array.from(oneLine(text)).length;
+  if (length(point.text) <= CAP.lineChars || point.line === null) return cut(point.text, CAP.lineChars);
+  const sides = length(sidesOf(point.line));
+  if (sides > CAP.lineChars) return `${cut(point.line.text, CAP.lineChars)}\n${cut(`(${point.line.other})`, CAP.lineChars)}`;
+  return sides === CAP.lineChars ? oneLine(sidesOf(point.line)) : cut(point.text, CAP.lineChars);
+}
+
 /** The still-argued points of the debate no path holds. */
 function looseOf(nodes: readonly NodeLike[], paths: readonly BriefPath[], oneCompany = false): readonly BriefPoint[] {
   const held = new Set(paths.flatMap((path) => path.points.map((point) => point.id)));
@@ -188,7 +212,8 @@ export function briefSourceOfAnswer(answer: Answer, body: StoryBody | null, oneC
     paths,
     leftOut: (answer.branches?.more ?? []).map((item) => ({ id: item.more_id, question: oneLine(item.question) })),
     loosePoints: looseOf(nodes, paths, oneCompany),
-    openPoints: openPointsOf(answer.open_now)
+    openPoints: openPointsOf(answer.open_now),
+    ...(answer.end_game === undefined || answer.end_game_version === undefined ? {} : { endGameOpen: endGameOpenOf(answer.end_game, answer.end_game_version) })
   });
 }
 
@@ -260,11 +285,34 @@ function besidePath(path: BriefPath): DigBriefBesidePath {
  * words and the dig goes on without a brief). `language`: the debate's language by its English name.
  */
 export function digBriefMaterialOf(source: DigBriefSource, place: string, language: string): DigBriefMaterial | null {
-  const underMain = (point: DigBriefMaterial["point"], skipPath: string | null): DigBriefMaterial => ({
+  const underMain = (point: DigBriefMaterial["point"], skipPath: string | null, others = openUnderMain(source, place)): DigBriefMaterial => ({
     question: source.question, language, point,
     beside: { under: "MAIN_QUESTION", main_answer: source.mainAnswer === null ? null : cut(source.mainAnswer, CAP.mainAnswerChars),
-      paths: source.paths.filter((path) => path.id !== skipPath).slice(0, CAP.paths).map(besidePath), other_points: openUnderMain(source, place) }
+      paths: source.paths.filter((path) => path.id !== skipPath).slice(0, CAP.paths).map(besidePath), other_points: others }
   });
+  const underPath = (path: BriefPath, point: Pick<DigBriefMaterial["point"], "text" | "would_settle">, others: readonly DigBriefBesideItem[]): DigBriefMaterial => ({
+    question: source.question, language,
+    // A path the person wrote is their own view wherever its words go: the line the point hangs under, and the path's finding.
+    point: { kind: "STILL_ARGUED", ...point, under: cut(path.line, CAP.lineChars), ...(path.ownView ? { under_own_view: true as const } : {}) },
+    beside: { under: "PATH", path_finding: cut(path.line, CAP.lineChars), ...(path.ownView ? { path_own_view: true as const } : {}),
+      path_changed: path.changed.slice(0, CAP.changedLines).map((line) => cut(line, CAP.lineChars)),
+      points_held: path.points.filter((other) => !other.stillArgued).slice(0, CAP.pointsHeld).map((other) => cut(other.text, CAP.lineChars)),
+      other_points: others }
+  });
+  const stillArguedOn = (path: BriefPath, dug: string | null): readonly DigBriefBesideItem[] => path.points.filter((other) => other.stillArgued && other.id !== dug)
+    .slice(0, CAP.otherPoints).map((other) => ({ kind: "STILL_ARGUED" as const, text: cut(other.text, CAP.lineChars) }));
+  // An open point of the answer in force: under the path it belongs to, or under the main question, beside the same version's other open points there.
+  const openPlace = parseEndGamePlace(place);
+  if (openPlace !== null) {
+    const list = source.endGameOpen?.version === openPlace.version ? source.endGameOpen.points : [];
+    const dug = list.find((point) => point.index === openPlace.index);
+    if (dug === undefined) return null;
+    const kind = dug.pathId === null ? "OPEN_POINT" as const : "STILL_ARGUED" as const;
+    const others = list.filter((point) => point !== dug && point.pathId === dug.pathId).slice(0, CAP.otherPoints).map((point) => ({ kind, text: openItemText(point) }));
+    if (dug.pathId === null) return underMain({ kind, text: openItemText(dug), under: null }, null, others);
+    const path = source.paths.find((candidate) => candidate.id === dug.pathId);
+    return path === undefined ? null : underPath(path, { text: openItemText(dug) }, others);
+  }
   if (place === "w") return source.change === null ? null : underMain({ kind: "WOULD_CHANGE", text: cut(source.change, CAP.lineChars), under: null }, null);
   const objection = /^o:(0|[1-9][0-9]*)$/u.exec(place);
   if (objection !== null) {
@@ -284,17 +332,8 @@ export function digBriefMaterialOf(source: DigBriefSource, place: string, langua
   if (openUnder !== null) {
     const open = source.openPoints.find((candidate) => candidate.under === openUnder);
     const path = source.paths.find((candidate) => candidate.id === openUnder);
-    if (open === undefined || path === undefined) return null;
-    return {
-      question: source.question, language,
-      point: { kind: "STILL_ARGUED", text: cut(open.text, CAP.lineChars), under: cut(path.line, CAP.lineChars), would_settle: cut(open.wouldSettle, CAP.lineChars),
-        ...(path.ownView ? { under_own_view: true as const } : {}) },
-      beside: { under: "PATH", path_finding: cut(path.line, CAP.lineChars), ...(path.ownView ? { path_own_view: true as const } : {}),
-        path_changed: path.changed.slice(0, CAP.changedLines).map((line) => cut(line, CAP.lineChars)),
-        points_held: path.points.filter((other) => !other.stillArgued).slice(0, CAP.pointsHeld).map((other) => cut(other.text, CAP.lineChars)),
-        other_points: path.points.filter((other) => other.stillArgued).slice(0, CAP.otherPoints)
-          .map((other) => ({ kind: "STILL_ARGUED" as const, text: cut(other.text, CAP.lineChars) })) }
-    };
+    return open === undefined || path === undefined ? null
+      : underPath(path, { text: cut(open.text, CAP.lineChars), would_settle: cut(open.wouldSettle, CAP.lineChars) }, stillArguedOn(path, null));
   }
   if (place.startsWith("p:")) {
     const id = place.slice("p:".length);
@@ -304,15 +343,7 @@ export function digBriefMaterialOf(source: DigBriefSource, place: string, langua
       return loose === undefined ? null : underMain({ kind: "STILL_ARGUED", text: cut(loose.text, CAP.lineChars), under: null }, null);
     }
     const point = path.points.find((candidate) => candidate.id === id)!;
-    return {
-      question: source.question, language,
-      // A path the person wrote is their own view wherever its words go: the line the point hangs under, and the path's finding.
-      point: { kind: "STILL_ARGUED", text: cut(point.text, CAP.lineChars), under: cut(path.line, CAP.lineChars), ...(path.ownView ? { under_own_view: true as const } : {}) },
-      beside: { under: "PATH", path_finding: cut(path.line, CAP.lineChars), ...(path.ownView ? { path_own_view: true as const } : {}), path_changed: path.changed.slice(0, CAP.changedLines).map((line) => cut(line, CAP.lineChars)),
-        points_held: path.points.filter((other) => !other.stillArgued).slice(0, CAP.pointsHeld).map((other) => cut(other.text, CAP.lineChars)),
-        other_points: path.points.filter((other) => other.stillArgued && other.id !== id).slice(0, CAP.otherPoints)
-          .map((other) => ({ kind: "STILL_ARGUED" as const, text: cut(other.text, CAP.lineChars) })) }
-    };
+    return underPath(path, { text: cut(point.text, CAP.lineChars) }, stillArguedOn(path, id));
   }
   return null;
 }

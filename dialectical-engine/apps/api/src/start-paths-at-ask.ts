@@ -715,6 +715,9 @@ export async function sealStartPathsAtSetup(input: Readonly<{ runId: string; own
   if (lines !== null) await recordPurposeLinesAtAsk({ ownerRef, runId, lines }, input.purposeLines);
 }
 
+/** The open point of the answer a dig was started from, by its version and its notebook entry alone: never its words. */
+export type DugOpenPoint = Readonly<{ version: string; ref: string | null }>;
+
 /**
  * Intent first, part 2 (review of Task 5): the run's ask-contract member that marks a dig, `{ dig_run: true }`, on every ask with a
  * parent or a public parent (as `digParentOfAsk` names a dig), else nothing. The runner reads it from the run's own stored ask
@@ -723,15 +726,17 @@ export async function sealStartPathsAtSetup(input: Readonly<{ runId: string; own
  *
  * The end game, stage 2, Task 20: beside it `dig_end_game` (`digEndGameOfAskContract`), when the dig's first debate has an end game
  * (`rootHasEndGame`, the route's read; a read that failed is no) and the settings version the dig is asked under writes end games: the owner's
- * switch wins (Ruling 81). `version` and `ref`, the open point it was started from, are null: no page sends one yet.
+ * switch wins (Ruling 81). `version` and `ref`: the open point of the answer it was started from, as the route found it (its words never go
+ * here); null for a dig from any other place, `ref` also for a point no notebook entry stands behind.
  * And beside it `dig_on_page` (`digOnPageOfAskContract`), yes or no: whether the dig goes on a public page or on a private copy of one (`onPage`,
  * the route's, which also finds the page of the author's own map). The runner then takes what is wanted from the page, never from the dig's lines.
  */
 export function digAskContractMember(ask: Pick<AskRequest, "parent" | "public_parent">,
-  answer?: Readonly<{ rootHasEndGame: boolean; onPage: boolean; policy: DebateShapePolicy | null }>): Readonly<Record<string, unknown>> {
+  answer?: Readonly<{ rootHasEndGame: boolean; onPage: boolean; policy: DebateShapePolicy | null; openPoint?: DugOpenPoint | undefined }>): Readonly<Record<string, unknown>> {
   if (ask.parent === undefined && ask.public_parent === undefined) return Object.freeze({});
   return Object.freeze({ dig_run: true,
-    ...(answer?.rootHasEndGame === true && policyWritesEndGame(answer.policy) ? { dig_end_game: Object.freeze({ version: null, ref: null }), dig_on_page: answer.onPage } : {}) });
+    ...(answer?.rootHasEndGame === true && policyWritesEndGame(answer.policy)
+      ? { dig_end_game: Object.freeze({ version: answer.openPoint?.version ?? null, ref: answer.openPoint?.ref ?? null }), dig_on_page: answer.onPage } : {}) });
 }
 
 /** The run's ask-contract member for the carry-on box: `{ carry_on_to_report: true }` only on receipt v2, only when asked. */

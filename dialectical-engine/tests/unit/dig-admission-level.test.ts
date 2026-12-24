@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApi, type AskApplication } from "@debateai/api";
 import {
   DIG_FREE_PICKS_MAX, DIG_LEVEL_MAX, DIG_PICKS_ONE_PATH, DigFreePicksMaxSchema, DigPicksOnePathSchema, DigTooDeepSchema,
-  FREE_DIG_PICKS_MAX, type AskParent, type AskRequest, type DigLinkRecordRequest
+  FREE_DIG_PICKS_MAX, openQuestionPickOf, type AskParent, type AskRequest, type DigLinkRecordRequest
 } from "@debateai/contract";
 import {
   admitDig, digPathIndexOf, digPicksOnOnePath, joinAtStart, type DigJoinOutcome, type DigJoinPort
@@ -90,6 +90,9 @@ function apiWith(level: number | null, askRoom?: AskRoomReader, joinOutcome: Dig
   return { api, submitted, checked, joins, links, calls, tails, resultReads };
 }
 
+/** A question the page itself shows as still open under its path. */
+const OPEN_QUESTION = "Whether rents fall by spring.";
+
 const PUBLIC_REF = "44444444-4444-4444-8444-444444444444";
 const PUBLIC_ROOT = "55555555-5555-4555-8555-555555555555";
 /** A dig the page shows, by its page reference, and its own run. */
@@ -138,6 +141,7 @@ function publicApiWith(joined: string | Error, page?: PageRoot) {
       readPublicPageForDig: async () => ({ debate: {} as never, endGameBase: null }),
       readPublicDebate: async (publicationRef: string) => publicationRef === PUBLIC_REF
         ? { story_short: { paths: [{ position_ref: "pos-a", node_refs: [] }] },
+            open_now: [{ kind: "STILL_OPEN", text: OPEN_QUESTION, would_settle: "Spring figures.", under: "pos-a", place: "open:pos-a" }],
             contributions: [{ update_ref: PAGE_DIG, dig_paths: [{ position_ref: "pos-a", points: [] }] }] } as never : null
     },
     ...(page === undefined ? {} : {
@@ -365,6 +369,21 @@ describe("the dig level at the asks route", () => {
     expect(read.asked.at(-1)!.dig).toMatchObject({ parentRunId: PAGE_DIG_RUN, rootResult: true });
     expect(read.rootsAsked).toEqual([PUBLIC_ROOT]);
     await read.api.close();
+  });
+
+  // Lost here, the word would be stored as no: the run would then work for the author's own lines at once, also for a sentence staff took off the page.
+  it("the published debate itself as the parent, a path's own words or an open question picked: the submit is told the dig goes on its page", async () => {
+    const place: AskParent = { parent_run_id: PUBLIC_ROOT, places: ["path:pos-a"], mode: "quick" };
+    const openQuestion = openQuestionPickOf({ place: "open:pos-a", text: OPEN_QUESTION })!;
+    const picked: AskParent = { ...place, places: [openQuestion.place], picks: [openQuestion] };
+    for (const [name, parent] of [["the whole path", place], ["an open question picked", picked]] as const) {
+      const ask = publicApiWith("JOINED", { has: [PUBLIC_ROOT] });
+      const sent = await ask.api.inject({ method: "POST", url: "/v1/asks", headers: HEADERS, payload: askOf(parent) });
+      expect(sent.statusCode, `${name} ${sent.body}`).toBe(202);
+      expect(ask.tails[0]![1], name).toEqual({ digLevel: 1, rootResult: true, onPage: true });
+      expect(ask.calls, name).toContain("publicJoin");
+      await ask.api.close();
+    }
   });
 
   it("a page whose first debate cannot be read just now never fails the dig, and says so once with no words of the failure", async () => {
