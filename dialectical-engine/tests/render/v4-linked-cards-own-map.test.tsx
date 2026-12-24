@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, type Answer, type AnswerBranch, type AskParent, type OwnerPublicChanges } from "@debateai/contract";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
-import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { DIG_UNDO_MS, dropAllDigs, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, panel, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -391,6 +391,21 @@ describe("cards under the main question of the person's own public debate, where
     await undoRunsOut();
     expect(harness.submit).toHaveBeenCalledTimes(1);
     expect(readDigUndo()[0]!.result).toMatchObject({ kind: "REFUSED", ...(message === null ? {} : { message }), typed: [{ of: "QUESTION", text: "Ask the builders first." }] });
+  });
+
+  it("somebody else is on the page while an AI writes the words a pressed dig waits for: it is not sent", async () => {
+    let answer: (words: unknown) => void = () => undefined;
+    combine.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    await mount();
+    await tick(M1);
+    await link(M1, M2);
+    await click(digButton());
+    await undoRunsOut();
+    expect(combine).toHaveBeenCalledTimes(1);
+    dropAllDigs();
+    answer({ source: "AI", title: AI_TITLE, question: AI_QUESTION, combine_ref: REF });
+    await settle();
+    expect(harness.submit).not.toHaveBeenCalled();
   });
 
   it("refused for a plain reason while the map is there: the list has the words, and the note does not repeat them", async () => {
