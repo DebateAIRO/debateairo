@@ -4,7 +4,7 @@ import { TypedDomainError, backupCheckerCallSiteKey, replyLanguageCheckFor } fro
 import type { FramedMaterialField, ProviderCallRequest, ProviderCallResult, TokenCounter } from "@debateai/providers";
 import { INVESTIGATION_REPORT_POLICY } from "@debateai/register";
 import {
-  END_GAME_PROSE, END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID, END_GAME_WRITE_AFTER_DIG_CONTRACT_ID, answerUpdateCallSiteKey, answerUpdateDraftOf, endGameContractsOf,
+  END_GAME_PROSE, answerUpdateCallSiteKey, answerUpdateDraftOf, endGameContractsOf,
   endGameText, writeEndGame, type AnswerUpdateFields, type EndGameDraft, type EndGameStep, type EndGameWritten, type ReportIndex,
   type StoryCheckerBackups, type StoryRoleMaker
 } from "@debateai/story";
@@ -19,7 +19,7 @@ import {
   type DossierText, type ThisDig
 } from "./investigation-dossier.js";
 import { examplePageIdsOf, notebookAfterDig, notebookWithFailedPath, notebookWithLeftOpen, type PageLinks } from "./notebook.js";
-import { replayHolds, type ReplayBook } from "./run-replay.js";
+import { END_GAME_CONTRACT, replayHolds, type ReplayBook } from "./run-replay.js";
 import type { DebateWebPacks } from "./web-packs.js";
 
 /**
@@ -93,11 +93,13 @@ export function endGameAfterDigCallSiteKey(step: EndGameStep, backup: boolean): 
 
 const WRITING_KEYS: ReadonlySet<string> = new Set((["WRITE", "REPAIR"] as const).flatMap((step) =>
   [endGameAfterDigCallSiteKey(step, false), endGameAfterDigCallSiteKey(step, true)]));
-const AFTER_DIG_CONTRACTS: ReadonlySet<string> = new Set([END_GAME_WRITE_AFTER_DIG_CONTRACT_ID, END_GAME_REPAIR_AFTER_DIG_CONTRACT_ID]);
 
-/** Whether an earlier copy got the ordinary update's writing answered: that one is finished, never written a second time as an end game. */
+/**
+ * Whether an earlier copy got the ordinary update's writing answered: that one is finished, never written a second time as an end game. Ordinary
+ * is a writing whose instruction is known and is no end game's, of this release or of any other (`END_GAME_CONTRACT`).
+ */
 function ordinaryUpdateOnRecord(book: EndGameAfterDigInput["book"]): boolean {
-  return (book?.answeredBy((key, contractId) => WRITING_KEYS.has(key) && contractId !== null && !AFTER_DIG_CONTRACTS.has(contractId)) ?? []).length > 0;
+  return (book?.answeredBy((key, contractId) => WRITING_KEYS.has(key) && contractId !== null && !END_GAME_CONTRACT.test(contractId)) ?? []).length > 0;
 }
 
 /* ----------------------------------------------------------------- the notebook after the dig */

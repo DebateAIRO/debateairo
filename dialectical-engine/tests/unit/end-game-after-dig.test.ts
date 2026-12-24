@@ -12,7 +12,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import { ProviderCallFailedError, readPromptFrame, type ProviderCallRequest, type ProviderCallResult } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import { answerUpdateCallSiteKey, answerUpdateCallSiteRole, endGameText } from "@debateai/story";
-import { notebookOfDig, endGameAfterDigCallSiteKey } from "../../apps/runner/src/end-game-after-dig.js";
+import { END_GAME_AFTER_DIG_ORDINARY, notebookOfDig, endGameAfterDigCallSiteKey } from "../../apps/runner/src/end-game-after-dig.js";
 import type { EndGameBasis } from "../../apps/runner/src/investigation-close.js";
 import type { DossierDig, DossierInput, DossierPath } from "../../apps/runner/src/investigation-dossier.js";
 import {
@@ -139,12 +139,12 @@ function treeOf(input: Readonly<{ script?: Says; basis?: EndGameBasis | null; fr
   const callOf = (key: string): ProviderCallRequest => sent.find((call) => call.request.callSiteKey === key)!.request;
   return { settings, recorded, sealed, parts, logged, sent, callOf, keys: () => sent.map((call) => call.request.callSiteKey), run: () => advanceTree(settings, DIG) };
 }
-/** What an earlier copy got answered, as the ledger keeps it. */
-const bookOf = (sent: readonly Sent[]) => createReplayBook({ earlierNodes: [], calls: recordedCalls(sent.map(({ request, content }, at): RecordedAttempt => ({
+/** What an earlier copy got answered, as the ledger keeps it. `over`: what of it was otherwise (the seal, or the instruction, of another release). */
+const bookOf = (sent: readonly Sent[], over: Partial<RecordedAttempt> = {}) => createReplayBook({ earlierNodes: [], calls: recordedCalls(sent.map(({ request, content }, at): RecordedAttempt => ({
   callSiteKey: request.callSiteKey, actorRef: request.providerRef, outcome: "OK", ledgerEntryRef: `ledger-${String(at)}`, rawArtifactRef: `raw:${request.callSiteKey}`, thinkingLevel: null,
-  promptFingerprint: canonicalPromptFingerprint(request.packet.messages), contractId: contractIdOf(JSON.stringify(request.packet.messages)),
+  promptFingerprint: canonicalPromptFingerprint(request.packet.messages), contractHash: request.contractHash, contractId: contractIdOf(JSON.stringify(request.packet.messages)),
   artifact: { rawText: JSON.stringify({ id: "x", model: "m", usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-    choices: [{ message: { content }, finish_reason: "stop" }] }), provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 } }))) });
+    choices: [{ message: { content }, finish_reason: "stop" }] }), provider: "openai-compatible-http", modelId: "m", maker: "x", modelVersion: "1", thinkingTokens: null, attempt: 1 }, ...over }))) });
 
 const [WRITE, CHECK, REPAIR, CHECK_AGAIN] = ["ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_CHECK:1", "ANSWER_UPDATE:ANSWER:2", "ANSWER_UPDATE:ANSWER_CHECK:2"] as const;
 
@@ -655,6 +655,29 @@ describe("a second copy of a dig", () => {
     expect(await again.run()).toBe("ANSWER_UPDATED");
     expect(again.keys().filter((key) => key === WRITE)).toEqual([]);
     expect([again.parts, again.recorded.map((record) => record.outcome)]).toEqual([[], ["READY"]]);
+  });
+
+  // Repairs of stage 1, Task 16: the dig stopped, and another release goes on with it.
+  it("a dig's version begun under another seal is written and checked anew, whole", async () => {
+    const whole = treeOf({ script: checking([GAP]) });
+    await whole.run();
+    for (let answered = 1; answered <= 4; answered += 1) {
+      const again = treeOf({ script: checking([GAP]), book: bookOf(whole.sent.slice(0, answered), { contractHash: "contract:another-release" }) });
+      expect(await again.run()).toBe("ANSWER_UPDATED");
+      expect(again.keys()).toEqual([WRITE, CHECK, REPAIR, CHECK_AGAIN]);
+      expect(again.parts).toEqual(whole.parts);
+    }
+  });
+
+  it("a writing on record under an end game's instruction this release does not know is never an ordinary update: the version is written anew as an end game, with its parts", async () => {
+    const first = treeOf();
+    await first.run();
+    const again = treeOf({ book: bookOf(first.sent.slice(0, 1), { contractHash: "contract:another-release", contractId: "end-game.write.after-dig.v2" }) });
+    expect(await again.run()).toBe("ANSWER_UPDATED");
+    expect(again.keys()).toEqual([WRITE, CHECK]);
+    expect(again.parts).toEqual(first.parts);
+    expect(again.parts).toHaveLength(1);
+    expect(again.logged.filter((entry) => entry.includes(END_GAME_AFTER_DIG_ORDINARY))).toEqual([]);
   });
 
   it("a version already stored is not written again", async () => {
