@@ -117,7 +117,9 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
     ...outcome.refused.map((group) => `${outcome.named ? `${plainCards(group.entries)} ` : ""}${group.message}`),
     ...(held.length === 0 ? [] : [`${t(catalog, "v4.oneCompany.ask.title")}. ${t(catalog, held.length > 1 ? "v4.oneCompany.digs.body" : "v4.oneCompany.dig.body")}${outcome.named ? ` ${plainCards(held)}` : ""}`])
   ].join(" ");
-  const label = digNoteLabel(first, catalog, locale, { more: entries.reduce((sum, entry) => sum + digTargetQuestions(entry.dig.target).length, 0) - 1, percent: severalPercent(entries) });
+  // Read out as it is seen: the cards beside the first, a link's other cards too.
+  const more = entries.reduce((sum, entry) => sum + digTargetQuestions(entry.dig.target).length, 0) - 1;
+  const label = digNoteLabel(first, catalog, locale, { more, percent: severalPercent(entries) });
   return (
     <V4MapUndoNote
       {...(phase === "DONE" ? { className: "mp-sPress" } : {})}
@@ -127,7 +129,7 @@ export function V4DigsNote({ entries, folded, returnFocus, catalog, locale }: Re
       onUndo={() => void undoDig(first.id)}
       undoLabel={t(catalog, "v4.dig.undo")}
       stillLine={t(catalog, "v4.undo.still")}
-      announce={`${t(catalog, "v4.dig.digging", { question: shortDigWords(first.dig.target) })} ${tPlural(catalog, "v4.dig.andMore", entries.length - 1, locale)}. ${t(catalog, "v4.undo.still")}`}
+      announce={`${t(catalog, "v4.dig.digging", { question: shortDigWords(first.dig.target) })} ${tPlural(catalog, "v4.dig.andMore", more, locale)}. ${t(catalog, "v4.undo.still")}`}
       sendingLine={t(catalog, "v4.ask.starting")}
       confirmedLine={t(catalog, "v4.makePublic.cancelled")}
       doneLine={lines}

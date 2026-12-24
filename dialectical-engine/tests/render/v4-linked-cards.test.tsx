@@ -312,6 +312,7 @@ describe("linked cards", () => {
     expect(find("[data-several-writes]")!.textContent).toBe(V4["v4.start.ticked.written.one"]);
     await click(startButton());
     expect(notes()[0]!.textContent).toContain("and 2 more");
+    expect(notes()[0]!.textContent).not.toContain("and 1 more");
     expect(order).toEqual([]);
     await undoRunsOut();
     expect(order).toEqual(["combine", "o:0+o:2", "o:3"]);
