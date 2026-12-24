@@ -51,7 +51,7 @@ export async function loadPageForAnotherPerson(load: () => void = loadPageAnew):
   if (places !== undefined && here !== undefined) {
     const listed = places.entries();
     for (const way of [-1, 1]) {
-      let at = here;
+      let at: number = here;
       while (listed[at + way]?.sameDocument === true && await moveBy(way)) {
         at += way;
         emptyThisPlace();
