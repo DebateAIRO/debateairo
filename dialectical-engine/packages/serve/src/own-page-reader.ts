@@ -51,6 +51,28 @@ const LET_THROUGH_SQL = `WITH asked AS (
       JOIN shown AS answer ON answer.ref = path.ref AND answer.kind = 'MAIN_ANSWER' AND answer.contributed_at = path.contributed_at
    GROUP BY asked.run_id`;
 
+/**
+ * Of these digs, the texts that climbed from them onto a path further up which the page shows, by the path, and when the page took each. A dig's
+ * first entry is its own rewrite. The page names a path, not the debate it is on: when a dig's changes climbed onto two paths of one name, the page
+ * showing either stands for both here.
+ */
+const CLIMBED_SHOWN_SQL = `WITH asked AS (
+    SELECT lower(dig.run_id::text) AS run_id, dig.tree->>'publication_ref' AS ref, dig.tree->>'dig_update_id' AS entry
+      FROM (SELECT given.run_id, identity.read_public_tree_of_run(given.run_id) AS tree FROM unnest($1::uuid[]) AS given(run_id)) AS dig
+     WHERE dig.tree->>'dig_update_id' IS NOT NULL),
+  shown AS (
+    SELECT page.ref, entry->>'update_id' AS entry, lower(entry->>'position_ref') AS position_ref, entry->>'contributed_at' AS contributed_at, entry->>'recorded_at' AS recorded_at
+      FROM (SELECT DISTINCT asked.ref FROM asked) AS page
+        CROSS JOIN LATERAL jsonb_array_elements(identity.read_public_debate_updates(page.ref::uuid)) AS entry
+     WHERE entry->>'kind' = 'PATH')
+  SELECT asked.run_id, climbed.position_ref, to_jsonb(max(climbed.recorded_at::timestamptz)) AS took_at
+    FROM asked JOIN shown AS own ON own.ref = asked.ref AND own.entry = asked.entry
+      JOIN shown AS climbed ON climbed.ref = own.ref AND climbed.contributed_at = own.contributed_at AND climbed.entry <> own.entry
+   GROUP BY asked.run_id, climbed.position_ref`;
+
+/** One climbed text's name in `climbedShown`. */
+export const climbedTextKey = (digRunId: string, positionRef: string): string => `${lower(digRunId)} ${lower(positionRef)}`;
+
 export class PostgresOwnPageReader {
   constructor(private readonly pool: Pool) {}
 
@@ -90,6 +112,13 @@ export class PostgresOwnPageReader {
   async letThrough(digRunIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
     if (digRunIds.length === 0) return new Map();
     return new Map((await this.pool.query<{ run_id: string; took_at: string }>(LET_THROUGH_SQL, [digRunIds])).rows.map((row) => [row.run_id, row.took_at]));
+  }
+
+  /** The same for the texts that climbed from these digs, by `climbedTextKey`. Rejects when it cannot be read. */
+  async climbedShown(digRunIds: readonly string[]): Promise<ReadonlyMap<string, string>> {
+    if (digRunIds.length === 0) return new Map();
+    return new Map((await this.pool.query<{ run_id: string; position_ref: string; took_at: string }>(CLIMBED_SHOWN_SQL, [digRunIds])).rows
+      .map((row) => [climbedTextKey(row.run_id, row.position_ref), row.took_at]));
   }
 
   /** Of these runs, the person's own, in lower case. */
