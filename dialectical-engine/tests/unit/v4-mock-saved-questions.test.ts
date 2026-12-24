@@ -357,13 +357,26 @@ describe("V4 mock API: server.ts serves the saved questions (Task 80b)", () => {
     expect(between('if (parts[1] === "set"', 'if (parts[1] === "sign-in"')).toContain('url.searchParams.get("saved")');
   });
 
-  it("POST /v1/asks removes the copy named by saved_question_id once the ask is accepted, never on a refusal", () => {
+  it("POST /v1/asks takes the copy named by saved_question_id once the ask is accepted, never on a refusal: removed, or put away while the debate waits", () => {
     const ask = between("async function postAsk(", "function sendProgress(");
-    const removal = ask.indexOf("if (ask.saved_question_id !== undefined) removeSavedQuestionAtStart(ask.saved_question_id);");
-    expect(removal).toBeGreaterThan(-1);
+    const removal = ask.indexOf("else removeSavedQuestionAtStart(ask.saved_question_id);");
+    const held = ask.indexOf('if (mode === "WAITING") holdSavedQuestion(ask.saved_question_id, runRef);');
+    expect(held).toBeGreaterThan(-1);
+    expect(removal).toBeGreaterThan(held);
     // After the last refusal (one waiting already), before every 202.
-    expect(removal).toBeGreaterThan(ask.indexOf('if (mode === "ALREADY_WAITING") {'));
-    expect(removal).toBeLessThan(ask.indexOf("const runRef = randomUUID();"));
+    expect(held).toBeGreaterThan(ask.indexOf('if (mode === "ALREADY_WAITING") {'));
+    expect(removal).toBeLessThan(ask.indexOf("sendJson(req, res, 202, askAccepted("));
+  });
+
+  it("a copy put away while its debate waits is out of the list, and back once the debate is taken back", async () => {
+    const line = "Should our town plant more trees by the river?";
+    const written = SavedQuestionWrittenSchema.parse(jsonOf(await call("POST", ROOT, { doc: docOf("PLUS", line) })));
+    const listed = async () => (jsonOf(await call("GET", ROOT)) as { questions: Array<{ id: string }> }).questions.some((question) => question.id === written.id);
+    expect(await listed()).toBe(true);
+    saved.holdSavedQuestion(written.id, "run-1");
+    expect(await listed()).toBe(false);
+    expect([saved.returnSavedQuestion("run-2"), await listed()]).toEqual([false, false]);
+    expect([saved.returnSavedQuestion("run-1"), await listed()]).toEqual([true, true]);
   });
 });
 

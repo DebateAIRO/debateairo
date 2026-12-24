@@ -2,13 +2,14 @@
  * What the AIs give goes into the copy the account keeps of that question (SavedQuestionService.finish):
  * the right person's, the right reading's, the reading's half only; never a new copy. Every question and path is made up.
  */
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { personHalfOf, savedClarifyOf, savedQuestionFromStore, type AskClarifyResponse, type SavedQuestionDoc } from "@debateai/contract";
 import { MemorySavedQuestionKeyStore, decrypt, encrypt, generateDek } from "../../packages/crypto/src/index.js";
 import { STOPPED_READING, SavedQuestionUnwritableError, createSavedQuestionService, savedQuestionAad, savedQuestionOpener, type SavedQuestionBinding, type SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
-import { newStartTryRef, signStartList, signStartMenu, startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
+import { newStartTryRef, signStartCheck, signStartList, signStartMenu, startBoxHashOf } from "../../apps/api/src/start-step/signing.js";
 import {
-  FakeSavedQuestionStore, MemoryUserDekStore, SAVED_ACTIVE, SAVED_OTHER_Q, SAVED_Q, newSavedPerson, newStartStepKey, savedDocOf, savedScopeOf, savedSigner,
+  FakeSavedQuestionStore, MemoryUserDekStore, SAVED_ACTIVE, SAVED_LOCK, SAVED_OTHER_Q, SAVED_Q, newSavedPerson, newStartStepKey, savedDocOf, savedScopeOf, savedSigner,
   type SavedPerson
 } from "../support/saved-questions.js";
 import {
@@ -203,6 +204,17 @@ describe("a reading that stopped before its end", () => {
   const half = (one: Awaited<ReturnType<Awaited<ReturnType<typeof world>>["person"]>>, nos: readonly number[] = [1]) =>
     ({ ...one.lists(nos), angles: ANGLES, ended: false }) as SavedQuestionFinished;
   const dueOf = async (w: Awaited<ReturnType<typeof world>>, now: Date) => (await w.service.stopped(now, true)).due.map((one) => one.id);
+
+  it("the rewritten question the person took: their choice is read from where the page keeps it, so its paths can still be finished", async () => {
+    const w = await world();
+    const ana = await w.person();
+    const original = "how much nuclear do we need??";
+    const made = savedDocOf(ana.signs, { check: { tryRef: TRY }, menu: null, late: [], page: { try: { id: randomUUID(), at: Date.now(), choice: { check_ref: "offer.sig", choice: "USE_REWRITE" } } } });
+    const ref = signStartCheck(KEY, { ownerScope: ana.binding.ownerScope, questionLine: SAVED_Q, planKey: "premium", settingsVersion: SAVED_ACTIVE, lock: SAVED_LOCK, originalQuestionLine: original, tryRef: TRY });
+    const { id } = await w.service.create(ana.who, { doc: { ...made, reading: { ...made.reading, end: "LEFT_EARLY", check: { ref, original_question_line: original } } } }, ana.gate);
+    await w.service.finish(ana.who, ana.binding, { ...half(ana), checkRef: ref } as SavedQuestionFinished, id);
+    expect((await w.service.takeUp(ana.who, ana.binding, id, later(QUIET)))?.choice).toEqual({ check_ref: "offer.sig", choice: "USE_REWRITE", original_question_line: original });
+  });
 
   it("is told by its mark alone, with no copy opened; it is taken up by one server at a time and never for another person", async () => {
     const w = await world();

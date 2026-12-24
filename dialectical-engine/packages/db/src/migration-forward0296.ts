@@ -15,7 +15,7 @@ const NAME = "0296_publish_requests.sql";
 const VERSION = "publish-requests-forward0296-v1";
 const MANIFEST_PATH = "lineage/publish-requests-forward0296.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0282_right_now_counts.sql";
+const PREVIOUS = "0293_waiting_run_cancel.sql";
 /** The functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)",

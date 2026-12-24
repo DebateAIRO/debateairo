@@ -387,7 +387,8 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // Intent first (plan 2026-12-21, Task 5): the check at Next as its own call, POST /v1/asks/paths/check.
     // The line an open page keeps: GET /v1/public/debates/{id}/live, GET /v1/live.
     // What is going on right now (0282): GET /v1/admin/right-now.
+    // The person takes back a debate or a dig that waits (0293): POST /v1/runs/{id}/cancel.
     // Make public as a request the site keeps (0296): where it stands, GET /v1/runs/{id}/publish-request.
-    expect(contractInventory.routes).toHaveLength(283);
+    expect(contractInventory.routes).toHaveLength(284);
   });
 });

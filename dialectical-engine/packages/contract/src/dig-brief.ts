@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { START_STEP_LIMITS } from "@debateai/kernel";
 import { DigLinkPlaceSchema } from "./account-memory.js";
+import { BeforeStartIdSchema } from "./before-start.js";
 import { StartRefSchema } from "./start-paths.js";
 import { ClarifyQuestionSchema } from "./web.js";
 
@@ -41,9 +42,12 @@ export const DIG_BRIEF_LIMITS = Object.freeze({
 /** The page reads the brief's signed lines (`words_ref`): a page that does not say so gets the brief's older shape, without them. */
 const ReadsWordsRef = z.literal(true).optional();
 export const DigBriefRequestSchema = z.union([
-  z.object({ parent_run_id: z.uuid(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef }).strict(),
-  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef }).strict(),
-  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema, keep_private: z.literal(true), reads_words_ref: ReadsWordsRef }).strict()
+  z.object({ parent_run_id: z.uuid(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef,
+    before_start_id: BeforeStartIdSchema.optional() }).strict(),
+  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema, reads_words_ref: ReadsWordsRef,
+    before_start_id: BeforeStartIdSchema.optional() }).strict(),
+  z.object({ public_ref: z.uuid(), dig_ref: z.uuid().optional(), place: DigLinkPlaceSchema, keep_private: z.literal(true), reads_words_ref: ReadsWordsRef,
+    before_start_id: BeforeStartIdSchema.optional() }).strict()
 ]);
 export type DigBriefRequest = z.infer<typeof DigBriefRequestSchema>;
 

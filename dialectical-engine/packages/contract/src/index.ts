@@ -41,6 +41,8 @@ import {
   SavedQuestionCreateSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionSaveSchema, SavedQuestionWrittenSchema
 } from "./saved-questions.js";
 // The dig brief: what a dig will try to settle, written before it starts.
+export * from "./before-start.js";
+import { BeforeStartIdSchema } from "./before-start.js";
 export * from "./dig-brief.js";
 export * from "./live-line.js";
 import { LiveLineFrameSchema, LiveLineLookSchema } from "./live-line.js";
@@ -65,7 +67,7 @@ import { PrivateCopyStartRefusedSchema, OwnPrivateCopySchema, PrivateCopyDeleteR
   ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, RoomReserveSchema, WebOtherPageSchema, WebPathSchema, WebSourceSchema,
   WEB_CONTRACT_LIMITS, AnswerDigSchema, AnswerPathRewritesSchema, DigTooDeepSchema, DigPicksOnePathSchema, DigFreePicksMaxSchema, MonthPauseSchema, PathRewriteSchema,
   PathRewritesSchema, PointOfViewVerdictSchema, RoomNewStartsSchema, RunContinueRefusedSchema, RunContinueRequestSchema,
-  RunContinuedSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
+  RunCancelRequestSchema, RunCancelledSchema, RunContinuedSchema, RunNotCancelledSchema, RunNotContinuedSchema, UsageBorrowSchema, UsageBorrowsSchema,
   OwnPublicVotesSchema, OwnPublicDebateSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, PublicTrustCountsSchema, OwnerPublicChangesSchema } from "./web.js";
 export * from "./web.js";
 // What a dig gave back: its result word (decided by code), what it settled and what it left open, and what would change the answer now.
@@ -353,7 +355,10 @@ export const AskRequestSchema = z.object({
   dig_brief_ref: StartRefSchema.optional(),
   // The page reads a refusal named text by text (QuestionNotStarted `typed_texts`). Absent (an older page): the refusal keeps its older
   // shape. Read only by the refusal's shape: never stored with the run.
-  reads_typed_texts: z.literal(true).optional()
+  reads_typed_texts: z.literal(true).optional(),
+  // The question's or the dig box's own id, the same its small calls before Start were sent with, so they are given to this debate. Read
+  // only by that hand-over: never stored with the run.
+  before_start_id: BeforeStartIdSchema.optional()
   // V4 start step, Task 57f (the owner's 7 Nov answers): Task 57e's `again_of` (a new debate on what a failed question kept) is gone; the
   // same failed debate continues instead (POST /v1/runs/{id}/continue), and changed words are a new question, charged as new.
 }).strict();
@@ -2816,6 +2821,8 @@ export const contractInventory = Object.freeze({
     "GET /v1/runs/{id}/calls",
     // R22 W3-8 (the money rule): Continue on a debate paused at the month wall, once the month has reset.
     "POST /v1/runs/{id}/continue",
+    // Migration 0293: the person takes back a debate or a dig that waits.
+    "POST /v1/runs/{id}/cancel",
     // Migration 0257: the person's "Email me when it has finished" on a debate or dig that no longer offers Continue.
     "POST /v1/runs/{id}/finished-mail",
     // R22 W5-1: the final report over an investigation: its versions, "Write my report" and "Keep digging".
@@ -2888,6 +2895,7 @@ export const contractInventory = Object.freeze({
     // W3-8: the two dig refusals with their own codes (./web.ts).
     DigPicksOnePathSchema, DigFreePicksMaxSchema,
     MonthPauseSchema, UsageBorrowSchema, RunContinueRequestSchema, RunContinuedSchema, RunContinueRefusedSchema,
+    RunCancelRequestSchema, RunCancelledSchema, RunNotCancelledSchema,
     FinishedMailRequestSchema, FinishedMailResponseSchema,
     // W5-1: the final report over an investigation (./investigation-report.ts).
     InvestigationReportsSchema, InvestigationReportAcceptedSchema, InvestigationReopenRequestSchema, InvestigationReopenedSchema,
