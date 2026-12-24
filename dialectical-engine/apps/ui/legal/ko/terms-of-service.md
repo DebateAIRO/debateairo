@@ -134,7 +134,7 @@ dezbatere.ro/privacy의 당사 **개인정보 처리방침**은 당사가 개인
 
 **DeepInfra를 통한 토론 모델.** 제공업체 등록부에 기재된 **DeepInfra**(Deep Infra Inc., 미국)는 토론을 작성하고 판정하는 AI 모델의 대부분을 제공합니다. DeepInfra는 이러한 모델을 미국에 있는 자체 서버에서 실행하며, 자사 약관에 따라 텍스트를 저장하지 않고 그 텍스트로 모델을 학습하지도 않습니다. DeepInfra는 귀하의 이메일 주소, 계정 식별자, 세션 기록 또는 결제 정보를 절대 받지 않습니다.
 
-**OpenAI를 통한 토론 모델.** 유럽의 고객을 위해 OpenAI Ireland Limited가 운영하는 OpenAI는 토론을 작성하고 판정하는 AI 모델 중 하나를 제공합니다. 웹을 검색하는 토론에서는 이 모델이 검색으로 찾은 페이지를 읽을 수도 있으며, 이 경우 귀하의 질문, 검토 중인 답변 및 해당 페이지의 텍스트를 수령합니다. 또한 이 모델은 위에서 설명한 검사 중 하나를 평소 실행하는 AI가 응답하지 않을 때 그 검사를 실행할 수도 있습니다. OpenAI는 자사 약관에 따라 그 텍스트로 모델을 학습하지 않습니다. OpenAI는 악용을 탐지하기 위해 텍스트를 최대 30일간 보관하며, 법률이 요구하는 경우에만 그보다 오래 보관합니다. 모든 AI 제공업체와 마찬가지로 OpenAI는 귀하의 이메일 주소, 계정 또는 세션 식별자, IP 주소 또는 결제 정보를 절대 받지 않습니다.
+**OpenAI를 통한 토론 모델.** 유럽의 고객을 위해 OpenAI Ireland Limited가 운영하는 OpenAI는 토론을 작성하고 판정하는 AI 모델 중 하나를 제공합니다. In debates that search the web it can also read the pages a search found: it then receives your question, the answer being examined, the text of those pages and, if the debate was asked for a particular thing, a line saying what that is. 또한 이 모델은 위에서 설명한 검사 중 하나를 평소 실행하는 AI가 응답하지 않을 때 그 검사를 실행할 수도 있습니다. OpenAI는 자사 약관에 따라 그 텍스트로 모델을 학습하지 않습니다. OpenAI는 악용을 탐지하기 위해 텍스트를 최대 30일간 보관하며, 법률이 요구하는 경우에만 그보다 오래 보관합니다. 모든 AI 제공업체와 마찬가지로 OpenAI는 귀하의 이메일 주소, 계정 또는 세션 식별자, IP 주소 또는 결제 정보를 절대 받지 않습니다.
 
 **Perplexity를 통한 웹 검색.** 토론에 필요한 증거를 찾기 위해 모델은 제공업체 등록부에 기재된 **Perplexity**(Perplexity AI, Inc., 미국)를 통해 웹을 검색할 수 있습니다. Perplexity가 받는 것은 모델이 토론을 바탕으로 작성하는 짧은 검색 문구로, 귀하가 검색 엔진에 입력하는 몇 단어와 비슷하며, 여기에는 귀하의 질문에 나오는 단어가 포함될 수 있습니다. Perplexity는 귀하의 이메일 주소, 계정 식별자, 세션 기록 또는 결제 정보를 절대 받지 않습니다. Perplexity의 약관에 따라 Perplexity는 이러한 검색 문구와 그 결과를 보관하고, 검색 개선과 같은 자체 사업에 이용할 수 있습니다.
 

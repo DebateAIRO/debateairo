@@ -116,7 +116,7 @@ jumps:
 
 **通过 DeepInfra 使用辩论模型。** DeepInfra 由位于美国的 Deep Infra Inc. 运营，提供撰写和评判辩论的大部分 AI 模型。DeepInfra 在其位于美国的自有服务器上运行这些模型，并依其条款不保存这些文本，也不会用其训练模型。与所有 AI 提供商一样，DeepInfra 绝不会收到您的电子邮箱地址、账户或会话标识符、IP 地址或付款详情。DeepInfra 已列入《名录》，下文的传输规则适用于它。
 
-**通过 OpenAI 使用的一个辩论模型。** OpenAI 面向欧洲客户由 OpenAI Ireland Limited 运营，提供撰写和评判辩论的 AI 模型之一。在搜索网络的辩论中，该模型还可以阅读搜索所找到的网页：此时它会接收您的问题、正在审查的答案以及这些网页的文本。当通常运行上文所述某项检测的 AI 未作答复时，该模型还可以运行该项检测。依其条款，OpenAI 不会用这些文本训练模型。它会为检测滥用而将这些文本保留最长 30 天，仅在法律要求时才会保留更久。与所有 AI 提供商一样，OpenAI 绝不会收到您的电子邮箱地址、账户或会话标识符、IP 地址或付款详情。
+**通过 OpenAI 使用的一个辩论模型。** OpenAI 面向欧洲客户由 OpenAI Ireland Limited 运营，提供撰写和评判辩论的 AI 模型之一。 In debates that search the web it can also read the pages a search found: it then receives your question, the answer being examined, the text of those pages and, if the debate was asked for a particular thing, a line saying what that is. 当通常运行上文所述某项检测的 AI 未作答复时，该模型还可以运行该项检测。依其条款，OpenAI 不会用这些文本训练模型。它会为检测滥用而将这些文本保留最长 30 天，仅在法律要求时才会保留更久。与所有 AI 提供商一样，OpenAI 绝不会收到您的电子邮箱地址、账户或会话标识符、IP 地址或付款详情。
 
 **通过 Perplexity 进行网络搜索。** 为给辩论寻找证据，模型可能会通过 Perplexity 搜索网络；Perplexity 由位于美国的 Perplexity AI, Inc. 运营。Perplexity 会收到模型根据辩论撰写的简短搜索词，类似于您在搜索引擎中输入的几个词；其中可能包含您问题中的词语。与所有 AI 提供商一样，Perplexity 绝不会收到您的电子邮箱地址、账户或会话标识符、IP 地址或付款详情。Perplexity 的条款允许其保留这些搜索词及搜索结果，并将其用于自身业务，例如改进其搜索。Perplexity 已列入《名录》，下文的传输规则适用于它。
 
