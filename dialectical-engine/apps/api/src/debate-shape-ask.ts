@@ -44,8 +44,11 @@ export function debateShapeForPanel(
 /**
  * V4 start step, Task 34 (spec 2026-11-03 §4.2, §5): what shape receipt v2 needs from an admitted ask's paths: how many
  * there are and where they came from (the person's menu, a dig's picks, or the run's own list when the ask carried none).
+ * `result` (true only, never written false) when the ask's final purpose lines ask for a thing and it is no dig (`startOfAsk`,
+ * readmission's `planReadmission`): receipt v2 then carries the end game's attackers. `keptAttackers` (beside it, readmission only): the
+ * count of attackers of the waiting debate's own receipt, which the new one keeps, whatever the version and its plan's count now say.
  */
-export type AskStartShape = Readonly<{ paths: number; pathsSource: StartPathsSource }>;
+export type AskStartShape = Readonly<{ paths: number; pathsSource: StartPathsSource; result?: true; keptAttackers?: number }>;
 
 /**
  * V4 start step, Task 34: what decides whether the start step runs for one ask: the version's shape row in force (null:
@@ -122,7 +125,7 @@ export function askStartShapeOf(widths: DebateShapeWidths | null, plan: DebateSh
  * (`resolveDebateShapeV2`) and never today's shape; otherwise today's (`debateShapeForPanel`) and no v2. A start on a
  * one-maker panel is dropped: that debate is today's single position, as it is without the row. With `oneCompany` (the person was
  * told before Start that only one company's AIs can be reached, and the panel is that one company), a start is receipt v2 for one
- * company: no grader and no close-call extra (`resolveDebateShapeV2`'s own one-company rule).
+ * company: no grader and no close-call extra, its end game with the plan's attackers (`resolveDebateShapeV2`'s own one-company rule).
  */
 export function askShapesForPanel(
   policy: DebateShapePolicy | null | undefined, depthParams: DepthParams, plan: DebateShapePlanKey, makers: number, start: AskStartShape | null,
@@ -131,7 +134,8 @@ export function askShapesForPanel(
   const row = policy ?? undefined;
   if (start !== null && row !== undefined && (makers >= 2 || oneCompany)) {
     const shapeV2 = resolveDebateShapeV2(row, plan,
-      { ...debateShapeSettingsOf(depthParams), paths: start.paths, pathsSource: start.pathsSource }, makers, oneCompany);
+      { ...debateShapeSettingsOf(depthParams), paths: start.paths, pathsSource: start.pathsSource, result: start.result === true,
+        ...(start.keptAttackers === undefined ? {} : { keptAttackers: start.keptAttackers }) }, makers, oneCompany);
     return Object.freeze({ shape: null, shapeV2 });
   }
   return Object.freeze({ shape: debateShapeForPanel(row, depthParams, plan, makers), shapeV2: null });

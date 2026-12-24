@@ -6,6 +6,8 @@ import { makeMailReportPdf } from "../../apps/ui/lib/report/mailReportPdf.js";
 import type { ReportNamespace } from "../../apps/ui/lib/report/reportLanguage.js";
 import { reportFilename } from "../../apps/ui/lib/report/reportFilename.js";
 import { reportContentDisposition } from "../../apps/ui/lib/report/reportRoute.js";
+import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { ADVICE } from "../support/end-game-corrected.js";
 
 /*
  * The report by email, the PDF (apps/ui/lib/report/mailReportPdf.ts): the file the API's mail sweep attaches is made by the
@@ -101,6 +103,20 @@ describe("the report by email: the PDF", () => {
     expect(buildInvestigationReportPdfModel(plain!)).not.toHaveProperty("oneCompany");
     expect(fact!.oneCompany).toBe(true);
     expect(buildInvestigationReportPdfModel(fact!).oneCompany).toBe("Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.");
+  }, 120_000);
+
+  it("the thing the person asked for reaches the drawing, whole; with the advice line alone, the warning does and no such thing", async () => {
+    drawn.inputs.length = 0;
+    const recipe = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
+    for (const holds of [{ end_game: recipe }, { advice_line: true as const }]) {
+      expect((await makeMailReportPdf({ question: QUESTION, version: InvestigationReportVersionSchema.parse({ ...VERSION, ...holds }), free: false, questionTag: "en",
+        interfaceLocale: "en", now: NOW })).kind).toBe("PDF");
+    }
+    const [thing, warned] = drawn.inputs.map((one) => buildInvestigationReportPdfModel(one));
+    expect(thing!.endGame).toMatchObject({ title: recipe.title });
+    expect(thing!.endGame!.rows).toHaveLength(31);
+    expect(thing!.adviceLine).toBeNull();
+    expect(warned).toMatchObject({ endGame: null, adviceLine: ADVICE });
   }, 120_000);
 
   it("never makes a version that is not finished", async () => {

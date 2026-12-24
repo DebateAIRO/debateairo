@@ -30,6 +30,8 @@ import { V4RewriteCardNote } from "./V4PathRewrite";
 import { DigResultWord } from "./V4DigGaveBack";
 import { SAME_COMPANY_MEANING_KEY } from "@/lib/v4/oneCompany";
 import { digViewResult } from "@/lib/v4/digResult";
+import { textLangOf } from "@/components/debateTextLang";
+import { V4PathDecides, V4PathSettledList } from "./V4EndGame";
 import { V4TrustBar } from "./V4TrustBar";
 import { PathLineFoldHost, usePathLineFold } from "./V4PathLineFold";
 import { CardGo, I, State, Tile, cx } from "@/components/ui/kit";
@@ -289,10 +291,7 @@ export type MapPiecesProps = Readonly<{
   textLang?: string;
 }>;
 
-/** The language marks for a debate's own text on the map (`MapPiecesProps.textLang`); none when the page gives none. */
-export function textLangOf(lang: string | undefined): Readonly<{ lang?: string; dir?: "auto" }> {
-  return lang === undefined ? {} : { lang, dir: "auto" };
-}
+export { textLangOf };
 
 /** One path a dig found under a path, as a card under it: its id (`sub:<id>`), its line (AI text) and who dug it ("From …'s dig"). */
 export type V4SubPath = Readonly<{ id: string; line: string; from: string }>;
@@ -673,6 +672,8 @@ export function V4PathCard(props: Readonly<{
   expanded?: boolean;
   /** map-d3: a folded path's "Open ground" mark (the tree on a laptop). */
   groundLeft?: boolean;
+  /** The language of the path's words, where it is not the page's own (a public page). */
+  textLang?: string | undefined;
 }>) {
   const { path, catalog, compact } = props;
   const branch = path.branch ?? null;
@@ -685,13 +686,16 @@ export function V4PathCard(props: Readonly<{
   const id: V4Selection = `path:${path.id}`;
   const digs = props.phase === "ANSWER" ? props.digs ?? null : null;
   const marks = digs === null ? { tag: null, seal: false } : pathMarks(path, digs, props.changed);
-  const title = pathTitle(path, catalog);
-  const line = path.line.replace(/\s+/gu, " ").trim();
+  // A public page's path has no branch of its own: its title and line are worked out as the page's other cards' are.
+  const words = branch === null ? pathCardWords(path, catalog) : null;
+  const title = words?.title ?? pathTitle(path, catalog);
+  const line = words === null ? path.line.replace(/\s+/gu, " ").trim() : words.body ?? "";
   const dots = progress === null ? null : <V4PathDots pathId={path.id} dots={progress.dots} running={props.running} catalog={catalog}
     {...(path.oneCompany === true ? { oneCompany: true } : {})} />;
   // V 2026-12-07: the line under the title stops after four lines; "Read it all" opens the rest (V4PathLineFold).
   const showLine = !looking && state !== "FAILED" && !compact && line.length > 0 && line !== branch?.title;
-  const fold = usePathLineFold({ text: line, pathId: path.id, catalog, className: "sm t2 m4PathCardLine", extra: { "data-ai-generated": "true" } });
+  const fold = usePathLineFold({ text: line, pathId: path.id, catalog, className: "sm t2 m4PathCardLine",
+    extra: { "data-ai-generated": "true", ...textLangOf(props.textLang) } });
   // The redesign (12-map.js pathCard / runCard, and the phone's .mp-phList card): one living card, the same element from the
   // wait to the answer, whose one button holds all its words; the path's dots are laid over its state line.
   const box = cx(
@@ -705,6 +709,9 @@ export function V4PathCard(props: Readonly<{
     props.reveal === true && "m4Reveal",
     dots !== null && "mp-runCard"
   );
+  // The end game: what the path decides and what it settled. A compact row keeps to its title and its word; its panel says both.
+  const own = compact ? null : branch?.decides ?? path.decides ?? null;
+  const decides = own === null || props.textLang === undefined ? own : { ...own, lang: props.textLang };
   const top = compact ? null : (
     <span className="mp-cTop">
       {marks.tag !== null ? <ResultTag result={marks.tag} catalog={catalog} /> : null}
@@ -726,7 +733,8 @@ export function V4PathCard(props: Readonly<{
         onClick={(event) => props.onSelect(viaKeyboard(event))}
       >
         {top}
-        <TitleText className={compact ? "q m4OutTitle" : "q m4MapPathTitle"} title={title} catalog={catalog} />
+        <TitleText className={compact ? "q m4OutTitle" : "q m4MapPathTitle"} title={title} catalog={catalog} lang={props.textLang} />
+        {decides === null ? null : <V4PathDecides decides={decides} theirs={branch === null ? path.decides?.theirs === true : branchIsTheirs(branch)} catalog={catalog} />}
         {looking ? (
           <>
             <span className="row g12 nowrap mp-stateRow m4MapNote">
@@ -765,6 +773,13 @@ export function V4PathCard(props: Readonly<{
         {compact && props.changed && marks.tag === null ? <NewDot catalog={catalog} /> : null}
         <LevelWords level={2} catalog={catalog} />
       </button>
+      {/* A list cannot stand inside a button: what the path settled is the card's second part. */}
+      {decides === null || decides.settled.length === 0 ? null : (
+        <div className="sm m4PathSettled">
+          <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
+          <V4PathSettledList decides={decides} />
+        </div>
+      )}
       {showLine ? fold.toggle : null}
       {dots}
     </div>
@@ -1430,8 +1445,9 @@ export function V4MapTree(props: MapPiecesProps) {
                     const news = props.changed.has(id);
                     const marks = pathMarks(path, digs, news);
                     const groundLeft = plan.folded && plan.hidden > 0;
-                    if (path.branch !== undefined) {
-                      // Task 61: a chosen path's one card, the same during the wait and once the answer is served.
+                    if (path.branch !== undefined || path.decides !== undefined) {
+                      // Task 61: a chosen path's one card, the same during the wait and once the answer is served; and a public page's path
+                      // that says what it decides.
                       return (
                         <li key={path.id} className={`mp-br m4MapBranch${plan.folded ? " m4MapBranchFolded" : ""}`}>
                           <V4PathCard
@@ -1449,6 +1465,7 @@ export function V4MapTree(props: MapPiecesProps) {
                             reveal={props.reveal?.has(id) === true}
                             {...(fold ? { expanded: !plan.folded } : {})}
                             groundLeft={groundLeft}
+                            {...(path.branch === undefined ? { textLang: props.textLang } : {})}
                           />
                           <Leaves plan={plan} pieces={props} selectedId={selectedId} level={3} onToggle={() => toggle(path.id)} {...reasonOf(plan.key)}
                             subs={props.subPaths?.(path.id) ?? []} />

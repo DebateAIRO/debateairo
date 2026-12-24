@@ -52,9 +52,10 @@ describe("R22 on the real API with the start-step switch absent", () => {
   it("path 1's question: the lists answer none OFF, then the debate runs as R22 (receipt not v2, MAP:angles and no START:, no branches, the classic map view)", async () => {
     world.setScript(webScript);
     ana = await world.account("ana", "PLUS");
-    // Next: the lists before Start answer none OFF (and end NONE); nothing is asked or charged.
+    // Next: the check before Start answers none OFF (and end NONE); nothing is asked or charged (intent first, Task 6: the check at Next
+    // is its own call; the lists come only with its answer).
     const events: StartListsEvent[] = [];
-    await ana.client.startPathLists({ question_line: QUESTION, reading_level: "plain" }, (event) => { events.push(event); }, new AbortController().signal);
+    await ana.client.startPathCheck({ question_line: QUESTION, reading_level: "plain" }, (event) => { events.push(event); }, new AbortController().signal);
     expect(events).toEqual([{ event: "none", data: { reason: "OFF" } }, { event: "end", data: { reason: "NONE" } }]);
     expect((await world.database.pool.query("SELECT 1 FROM identity.pre_start_charge WHERE owner_ref=$1", [ana.ownerRef])).rows).toEqual([]);
     // Why: the switch is absent from the active version's shape row, while the step is wired as on the test site (a preview gate and

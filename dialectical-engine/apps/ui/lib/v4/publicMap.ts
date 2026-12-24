@@ -122,6 +122,9 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   const byId = debate.answer.tree_included === true
     ? pointsOfNodes(debate.answer.nodes ?? [], { free: PUBLIC_RAN_ON_FREE, fell, ...(debate.one_company === true ? { oneCompany: true } : {}) })
     : new Map<string, V4Point>();
+  // Where the answer is the thing the person asked for, each path says what it decides and what it settled for it. One the team corrected is
+  // its plain lines alone: what the paths settled belongs to the thing as it was written.
+  const asksForAThing = debate.end_game !== undefined && !("corrected" in debate.end_game);
   const seen = new Map<string, number>();
   const views = new Map<string, PublicPathView>();
   const paths: V4Path[] = (story?.paths ?? []).map((storyPath, at) => {
@@ -140,8 +143,9 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
     // What the newest dig that rewrote it gave back: its word stands in place of a fate word, never of "Didn't hold" (the trust word says
     // what became of the path, the result word what the dig did; a path that fell shows both).
     const result = view?.result;
+    const branch = debate.branches?.paths.find((one) => one.path_id === storyPath.position_ref);
     const snapshotTrust = rewritten ? null
-      : debate.branches?.paths.find((branch) => branch.path_id === storyPath.position_ref)?.outcome?.trust ?? byId.get(storyPath.position_ref)?.trust ?? null;
+      : branch?.outcome?.trust ?? byId.get(storyPath.position_ref)?.trust ?? null;
     return {
       id,
       fate,
@@ -155,6 +159,10 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
       trust: fate === "FELL" ? "DIDNT_HOLD" : snapshotTrust,
       // Task 63: a path debate's path is named by its title, the person's own never marked as AI text.
       ...(view?.title === null || view?.title === undefined ? {} : { title: { text: view.title, theirs: view.ownWords.includes(view.title) } }),
+      ...(asksForAThing && branch !== undefined ? { decides: {
+        question: branch.question, theirs: branch.author === "PERSON_EDITED" || branch.author === "PERSON_OWN_VIEW",
+        settled: rewritten ? [] : (branch.settled ?? "").split("\n").map((item) => item.trim()).filter((item) => item.length > 0)
+      } } : {}),
       ...(result === undefined ? {} : { result })
     };
   });
