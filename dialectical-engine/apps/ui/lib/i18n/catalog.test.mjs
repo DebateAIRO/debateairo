@@ -98,7 +98,13 @@ const SAME_AS_ENGLISH = {
   // An answer served not checked (its checker could never be asked): English in every language but Romanian until the release's translation.
   "public.answer.notChecked": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
   // The PDF's line that only AIs from one company took part: English in every language but Romanian until the release's translation.
-  "public.report.investigation.oneCompany": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"]
+  "public.report.investigation.oneCompany": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
+  // The PDFs' lines on a point, and a story, checked by the writers' own company: the same.
+  "public.report.storyIntroSameCompany": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
+  "public.report.point.checkAgreedSameCompany": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
+  "public.report.point.checkDisagreedSameCompany": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
+  "public.report.point.checkUnsureSameCompany": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"],
+  "public.report.trust.sameCompany": ["ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "ga", "he", "hi", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "mt", "nl", "pl", "pt", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh"]
 };
 
 test("no home or public value is left in English outside the measured allow-list (review N8)", () => {

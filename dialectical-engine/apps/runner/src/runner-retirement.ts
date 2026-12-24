@@ -193,6 +193,22 @@ export type RunnerRetirementStore = Readonly<{
   setAsideOpenWork(releaseKey: string, reason: "BACKSTOP"): Promise<number>;
 }>;
 
+/** `store`, remembering whether the last read of the release's facts found it DRAINING; before the first one it is taken not to be. */
+export function createReleaseDrainReading(): Readonly<{ reading(store: RunnerRetirementStore): RunnerRetirementStore; known(): boolean }> {
+  let draining = false;
+  return Object.freeze({
+    known: () => draining,
+    reading: (store: RunnerRetirementStore) => Object.freeze({
+      setAsideOpenWork: (releaseKey: string, reason: "BACKSTOP") => store.setAsideOpenWork(releaseKey, reason),
+      readFacts: async (releaseKey: string) => {
+        const facts = await store.readFacts(releaseKey);
+        draining = facts.state === "DRAINING";
+        return facts;
+      }
+    })
+  });
+}
+
 /** Items per set-aside transaction: the store pages while a full page comes back. */
 const SET_ASIDE_PAGE_SIZE = 100;
 

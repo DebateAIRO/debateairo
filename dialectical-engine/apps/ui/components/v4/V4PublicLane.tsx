@@ -18,6 +18,7 @@ import {
   DIG_RETURN_PARAM, DIG_RETURN_UNDER_PARAM, publicDigReturnPath, signInHrefs, usePublicSessionTurn, usePublicSignedIn
 } from "@/components/v4/V4PublicSession";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
+import { publicDigBoxKey } from "@/lib/v4/beforeStartId";
 import { dismissDig, undoDig, useDigUndo, type DigTypedWords } from "@/lib/v4/digUndo";
 import { useWordsInBox } from "@/lib/v4/wordsInBoxes";
 import { cardLabel } from "@/lib/v4/mapLooks";
@@ -703,7 +704,7 @@ function DigBox({ path, catalog, locale, openAtFirst = false }: DigBoxProps) {
           </p>
         ) : null}
         {/* public-d3 A / journey-f8: the share, with its period named once, beside the brief's Start where the room read says one. */}
-        <V4DigBrief request={briefRequest} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
+        <V4DigBrief request={briefRequest} box={publicDigBoxKey(publicRef, placeKeyOf(path), copy !== null)} fallback={path.line} searchesWeb={actions.planTier !== "free"} catalog={catalog} between={extras}
           {...(actions.digBriefWide === undefined ? {} : { wide: actions.digBriefWide(picked, mode) })}
           blocked={locked || checking} disabled={actions.busy && !locked} refusalWords="PUBLIC"
           {...(questionOffer === null ? {} : { questionOffer })}

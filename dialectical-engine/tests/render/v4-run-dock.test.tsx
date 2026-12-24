@@ -144,6 +144,21 @@ describe("the bar at the foot of every page", () => {
     expect(dock()).toBeNull();
   });
 
+  it("taken back by its person while it waited: the bar leaves and says nothing of an ending; any other failure is said", async () => {
+    server.run = { ...running(), state: "WAITING", branches: null, path_progress: [], ready_by: null } as unknown as RunProjection;
+    await mount("/debates");
+    expect(dock()).not.toBeNull();
+    server.run = { ...running("FAILED"), terminal_reason: "RUN_SETUP_FAILED:CANCELLED_BY_PERSON" } as RunProjection;
+    await flush(10_000);
+    expect(dock()).toBeNull();
+    await act(async () => root.unmount());
+    server.run = running();
+    await mount("/debates");
+    server.run = { ...running("FAILED"), terminal_reason: "RUN_SETUP_FAILED:PLAN_CHANGED" } as RunProjection;
+    await flush(10_000);
+    expect(dock()?.querySelector("[data-run-dock-ended=FAILED]")).not.toBeNull();
+  });
+
   it("on the debate's own page: solid, without its question or a way to itself, and the page says the ending", async () => {
     await mount(`/debates/${RUN}`);
     const group = dock()!.querySelector(".rdRun")!;

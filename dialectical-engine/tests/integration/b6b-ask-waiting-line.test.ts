@@ -4,9 +4,11 @@ import { AskAlreadyWaitingRefusal, PostgresAskApplication, type Dispatcher, type
 import { WorkItemRepository } from "@debateai/battery";
 import { PostgresModelSpendStore, NO_PERSON_ALLOWANCE, costEnvelopeDay } from "@debateai/budget";
 import { PLAN_TIER_ROSTERS, type AskRequest, type Session } from "@debateai/contract";
+import { TypedDomainError } from "@debateai/kernel";
 import { RunWaitRepository, migrate } from "@debateai/db";
 import { ServeRepository } from "@debateai/serve";
-import { AskRoom } from "../../apps/api/src/ask-room.js";
+import { AskAlreadyWaitingError, AskRoom } from "../../apps/api/src/ask-room.js";
+import { runOfFailedStart } from "../../apps/api/src/start-step/before-start.js";
 import { fixtureStructuralCeiling } from "../support/discoveredPanel.js";
 import { createTestAskAdmissionPoolFacades, startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 import { TEST_RELEASE_KEY } from "../support/releaseKey.js";
@@ -100,8 +102,14 @@ function sessionOf(askerId: string): Session {
   } as unknown as Session;
 }
 
+/** What the last `submit`'s error said of its run (start-step/before-start.ts): the route gives that run the calls made before Start. */
+let markedRun: string | null = null;
 function submitAs(application: PostgresAskApplication, askerId: string) {
-  return application.submit(ask, sessionOf(askerId), { kind: "legacy", legacyAskerId: askerId });
+  markedRun = null;
+  return application.submit(ask, sessionOf(askerId), { kind: "legacy", legacyAskerId: askerId }).catch((error: unknown) => {
+    markedRun = runOfFailedStart(error);
+    throw error;
+  });
 }
 
 async function fillDay(day: string, micros: number): Promise<void> {
@@ -169,6 +177,8 @@ describe("B6b a hosted ask through the room", () => {
     expect(refusal).toMatchObject({ runRef: first.run_ref, waitsUntil: new Date("2031-08-04T00:00:00.000Z") });
     const runs = await database.pool.query("SELECT run_id FROM core.run WHERE core.run_is_owned_by(run_id,NULL,$1)", [askerId]);
     expect(runs.rows).toHaveLength(1);
+    // Refused before a run was made: there is none its calls could be given to.
+    expect(markedRun).toBeNull();
   });
 
   it("records a START whose dispatch fails FAILED, and its hold stops counting", async () => {
@@ -182,6 +192,7 @@ describe("B6b a hosted ask through the room", () => {
       "SELECT run_id FROM core.run WHERE core.run_is_owned_by(run_id,NULL,$1)", [askerId]
     )).rows[0]!.run_id;
     expect(await jobsOf(runId)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:DISPATCH" }]);
+    expect(markedRun).toBe(runId);
     // The hold exists (budget spec §2.6: holds are never released); it only stops counting.
     expect(await holdOf(runId)).toBe(1_234);
     expect(await new PostgresModelSpendStore(database.pool).readSiteCountedHoldsMicros(costEnvelopeDay(now))).toBe(0);
@@ -209,9 +220,22 @@ describe("B6b a hosted ask through the room", () => {
     )).rows[0]!.run_id;
     // The READY job rolled back with the hold; the only job is the FAILED one the setup failure wrote.
     expect(await jobsOf(runId)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:WORK_QUEUE" }]);
+    expect(markedRun).toBe(runId);
     expect(await holdOf(runId)).toBeNull();
     expect((await new WorkItemRepository(database.pool).listDispatchable(1_000)).map((item) => item.runId)).not.toContain(runId);
     expect(apart).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a question of theirs already waits", new AskAlreadyWaitingError(randomUUID(), new Date("2031-08-06T00:00:00.000Z"), null), "AskAlreadyWaitingRefusal"],
+    ["their history cannot be read whole", new TypedDomainError("OWNER_PRIVATE_HISTORY_SCAN_SATURATED", "OWNER_PRIVATE_HISTORY_SCAN_SATURATED"), "AskRefusal"]
+  ] as const)("a refusal met once the run is made (%s) is marked with the run, as any other failure is", async (_what, failure, name) => {
+    const application = applicationWith(roomAt(new Date("2031-08-05T11:00:00.000Z"), 10_000_000), { dispatch: async () => undefined });
+    vi.spyOn(WorkItemRepository.prototype, "enqueueOn").mockImplementation(async () => { throw failure; });
+    const askerId = `b6b:refused:${randomUUID()}`;
+    await expect(submitAs(application, askerId)).rejects.toMatchObject({ name });
+    const runs = await database.pool.query<{ run_id: string }>("SELECT run_id FROM core.run WHERE core.run_is_owned_by(run_id,NULL,$1)", [askerId]);
+    expect(runs.rows).toEqual([{ run_id: markedRun }]);
   });
 
   it("records a START whose hold is refused FAILED as ROOM_HOLD, with no job queued at all", async () => {
@@ -224,6 +248,7 @@ describe("B6b a hosted ask through the room", () => {
       "SELECT run_id FROM core.run WHERE core.run_is_owned_by(run_id,NULL,$1)", [askerId]
     )).rows[0]!.run_id;
     expect(await jobsOf(runId)).toEqual([{ state: "FAILED", terminal_reason: "RUN_SETUP_FAILED:ROOM_HOLD" }]);
+    expect(markedRun).toBe(runId);
     expect(await holdOf(runId)).toBeNull();
   });
 

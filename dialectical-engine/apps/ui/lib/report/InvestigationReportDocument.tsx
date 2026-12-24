@@ -204,6 +204,8 @@ function Point({ look, point, inward }: { look: Look; point: InvestigationReport
     <View style={[styles.pointRow, look.row, inward]} minPresenceAhead={18}>
       <View style={{ width: TRUST_COLUMN }}>
         {point.trustWords === null ? null : <Words look={look} style={[styles.pointWord, look.tracked, look.fate]} text={capitals(look, point.trustWords)} />}
+        {/* The grey mark is a sentence, not a word: set plain, so it breaks into short lines in the column. */}
+        {point.markWords === undefined ? null : <Words look={look} style={[styles.pointSide, look.fate]} text={point.markWords} />}
         {point.sideWords === null ? null : <Words look={look} style={[styles.pointSide, look.fate]} text={point.sideWords} />}
       </View>
       <Words look={look} style={styles.pointText} text={words} />

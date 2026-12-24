@@ -102,6 +102,12 @@ export interface DebateCallLane {
   guardStarts(guard: CallStartGuard | null): void;
   /** Resolves when no call of this lane is running. */
   drained(): Promise<void>;
+  /**
+   * Resolves when no call is running that an earlier lane of the same debate left behind. A copy of a debate that had to end at
+   * once (its time limit, its claim lost) leaves the calls it had already sent; the copy that goes on waits for their answers
+   * before it reads what is on record, or it would buy them a second time.
+   */
+  earlierDrained(): Promise<void>;
   /** stop() + forget the lane's queues and counters (call once, at the end of the run). */
   close(): void;
   stats(): LaneStats;
@@ -240,6 +246,8 @@ export function createCallScheduler(input: Readonly<{ policy: CallConcurrencyPol
   const now = input.now ?? (() => performance.now());
 
   const lanes: Lane[] = [];
+  /** Every lane that may still have a call running, closed ones included, in the order they opened. */
+  const lanesWithCalls = new Set<Lane>();
   let serveTick = 0;
 
   const runnerRunningByModel = new Map<string, number>();
@@ -336,7 +344,10 @@ export function createCallScheduler(input: Readonly<{ policy: CallConcurrencyPol
       }
       if (takes.gate && gate !== null) drop(gateRunning, gate);
       if (finalWriterGate !== null) drop(gateFinalWriterRunning, finalWriterGate);
-      if (takes.debate && lane.running === 0) for (const resolve of lane.drainWaiters.splice(0)) resolve();
+      if (takes.debate && lane.running === 0) {
+        if (!lanes.includes(lane)) lanesWithCalls.delete(lane);
+        for (const resolve of lane.drainWaiters.splice(0)) resolve();
+      }
       pump();
     };
     entry!.launch(release);
@@ -409,7 +420,12 @@ export function createCallScheduler(input: Readonly<{ policy: CallConcurrencyPol
       calls: 0,
       lastServedOn: new Map()
     };
+    const earlier = [...lanesWithCalls].filter((other) => other.debateId === debateId);
     lanes.push(lane);
+    lanesWithCalls.add(lane);
+
+    const drainedOf = (one: Lane): Promise<void> =>
+      one.running === 0 ? Promise.resolve() : new Promise<void>((resolve) => { one.drainWaiters.push(resolve); });
 
     const stop = (): void => {
       if (lane.stopped) return;
@@ -467,14 +483,15 @@ export function createCallScheduler(input: Readonly<{ policy: CallConcurrencyPol
         lane.guard = guard;
         pump();
       },
-      drained(): Promise<void> {
-        if (lane.running === 0) return Promise.resolve();
-        return new Promise<void>((resolve) => { lane.drainWaiters.push(resolve); });
+      drained: () => drainedOf(lane),
+      async earlierDrained(): Promise<void> {
+        await Promise.all(earlier.map(drainedOf));
       },
       close(): void {
         stop();
         const index = lanes.indexOf(lane);
         if (index >= 0) lanes.splice(index, 1);
+        if (lane.running === 0) lanesWithCalls.delete(lane);
       },
       stats(): LaneStats {
         return Object.freeze({
