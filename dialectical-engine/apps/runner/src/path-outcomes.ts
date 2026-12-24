@@ -1,6 +1,6 @@
 import { randomBytes as cryptoRandomBytes } from "node:crypto";
 import {
-  PathOutcomeSchema, TrustWordSchema, cutQuoteAtWordEdge, oneCompanyTrustWord, pathTrustWordOf, type PathOutcome, type TrustWord
+  PathOutcomeSchema, TrustWordSchema, cutQuoteAtWordEdge, oneCompanyTrustWord, pathTrustWordOf, settledTextOf, type PathOutcome, type TrustWord
 } from "@debateai/contract";
 import type { PathResultsStore } from "@debateai/db";
 import {
@@ -13,10 +13,11 @@ import {
 } from "@debateai/providers";
 import { PATH_REWRITE_POLICY, pathRunInvestigations, type EngineSettings } from "@debateai/register";
 import {
-  PATH_OUTCOME_CHECKER_PROSE, PATH_OUTCOME_PROSE, pathOutcomeContractsFor, pathOutcomeOrdinaryRefWordsOf, writePathOutcome, type PathOutcomeDraft,
-  type PathOutcomeIndex, type StoryCheckerBackups
+  PATH_OUTCOME_CHECKER_PROSE, PATH_OUTCOME_PROSE, pathOutcomeContractsFor, pathOutcomeOrdinaryRefWordsOf, pathSettlesOf, pathSettlesOfDraft, writePathOutcome,
+  type PathOutcomeDraft, type PathOutcomeIndex, type StoryCheckerBackups
 } from "@debateai/story";
 import { engineContractHash } from "./engine-contracts.js";
+import { endsThisCopy } from "./engine-judging.js";
 import { closingRandomBytes } from "./investigation-close.js";
 import type { DossierSource } from "./investigation-dossier.js";
 import {
@@ -39,7 +40,8 @@ import { fitPathOutcomeToTokenLine } from "./token-line.js";
  *
  * THE MATERIAL, the same bytes every time for the same input, shared fields first (the writer and the checker send them byte for
  * byte, so every round reads them from the cache): question (with the step-2 place, time and purpose in their own fields, as the
- * rewrite's), path {title, question, statement}, viewpoints, own_words (only when the path has some), points [{ref P<n>, text, on,
+ * rewrite's), path {title, question, statement}, viewpoints, own_words (only when the path has some), other_paths [{id, title, question}]
+ * (only in a result debate with another path: what a point it does not take may belong to), points [{ref P<n>, text, on,
  * side, disputed}], sources (only the kept points' pages, each quote as people see it); then the checker's candidate; then the
  * reader (only when the run has a level) and question_language last. THE LADDER (whole points only, never a cut inside a text):
  * all points, then 40, 20, 10 and none, disputed points first, each written in its own order, at the first step whose largest
@@ -78,7 +80,7 @@ export type PathOutcomesJob = Readonly<{
   readingLevel: ReadingLevel | null;
   language: Readonly<{ name: string; tag: string }>;
   paths: readonly PathOutcomesPath[];
-  /** Every path of the debate, this job's own among them (a job leaves out its own where it names the others). No call reads it yet. */
+  /** Every path of the debate, this job's own among them: a result debate's material names the others (`other_paths`). */
   otherPaths?: readonly Readonly<{ pathId: PathId; title: string; question: string }>[];
   seats: Readonly<{ writer: PathOutcomesSeat; checker: PathOutcomesSeat }>;
   gateway: ProviderGateway;
@@ -102,9 +104,9 @@ export type PathOutcomesJob = Readonly<{
    */
   backupWroteEarlier?: string;
   /**
-   * Intent first, part 2, Task 4 (spec 2026-12-21 §7 wording H): a result debate, one where the person asked to be given a thing. Every
-   * path's answer so far is asked with the result contracts (packages/story path-outcome-result.ts) and also says what the path settles
-   * for the result, stored as the outcome's `settled`, line breaks kept. Absent or false: today's contracts and today's stored shape.
+   * A result debate, one where the person asked to be given a thing. Every path's answer so far is asked with the end game's contracts
+   * (packages/story path-outcome-result.ts) and also says what the path settles item by item, on which points, and why it did not take the rest:
+   * stored as the outcome's `settles`, its text beside it (`settled`). Absent or false: today's contracts and today's stored shape.
    */
   result?: boolean;
   /**
@@ -142,8 +144,10 @@ export type PathOutcomeMaterialInput = Readonly<{
   path: PathOutcomesPath;
   readingLevel: ReadingLevel | null;
   language: Readonly<{ name: string; tag: string }>;
-  /** A result debate's material (`PathOutcomesJob.result`): the same fields, the result contracts. Absent or false: today's. */
+  /** A result debate's material (`PathOutcomesJob.result`): the end game's contracts and the other paths. Absent or false: today's. */
   result?: boolean;
+  /** The debate's paths (`PathOutcomesJob.otherPaths`); this path's own is left out here. Read only in a result debate. */
+  otherPaths?: PathOutcomesJob["otherPaths"];
 }>;
 
 export type PathOutcomeMaterial = Readonly<{
@@ -194,8 +198,8 @@ function assertPath(path: PathOutcomesPath): ReadonlyMap<string, string> {
 
 const EMPTY_CANDIDATE: PathOutcomeDraft = Object.freeze({ line: "-", summary: "-", fate: "SET_ASIDE", what_changed: [{ text: "-", rests_on: [] }],
   view: null });
-/** A result debate's empty candidate: today's with what the path settles. */
-const EMPTY_RESULT_CANDIDATE: PathOutcomeDraft = Object.freeze({ ...EMPTY_CANDIDATE, settled: "-" });
+/** A result debate's empty candidate: today's with nothing settled. */
+const EMPTY_RESULT_CANDIDATE: PathOutcomeDraft = Object.freeze({ ...EMPTY_CANDIDATE, items: [], not_taken: [], nothing_settled: "-" });
 
 function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, string>, step: number,
   contracts: PathOutcomeMaterial["contracts"], lock: QuestionLanguage | null): PathOutcomeMaterial {
@@ -214,6 +218,7 @@ function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, strin
     ref: `W${String(at + 1)}`, point: refOf.get(source.pointId)!, site: source.site,
     ...(source.title === null ? {} : { title: source.title }), quote: cutQuoteAtWordEdge(source.quote)
   }] : []));
+  const others = input.result === true ? (input.otherPaths ?? []).filter((other) => other.pathId !== path.pathId) : [];
   const shared: readonly FramedMaterialField[] = Object.freeze([
     field("question", question.line),
     ...(question.place === null ? [] : [field("place", question.place)]),
@@ -222,6 +227,7 @@ function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, strin
     field("path", JSON.stringify({ title: path.title, question: path.question, statement: path.statement })),
     field("viewpoints", JSON.stringify([...path.viewpoints])),
     ...(path.ownWords.length === 0 ? [] : [field("own_words", JSON.stringify([...path.ownWords]))]),
+    ...(others.length === 0 ? [] : [field("other_paths", JSON.stringify(others.map((other) => ({ id: other.pathId, title: other.title, question: other.question }))))]),
     field("points", JSON.stringify(points)),
     field("sources", JSON.stringify(sources))
   ]);
@@ -242,8 +248,11 @@ function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, strin
     // meets names a ref (as the dig rewrite's).
     index: Object.freeze({ refs: new Set(points.map((point) => point.ref)), hasOwnWords: path.ownWords.length > 0,
       sourceRefs: new Set(sources.map((source) => source.ref)), ordinaryRefWords: pathOutcomeOrdinaryRefWordsOf(shared.map((entry) => entry.content)),
-      // A result debate's reply must say what the path settles, and its checker may name that part.
-      ...(input.result === true ? { result: true } : {}) }),
+      // A result debate's reply must say what the path settles, and name every point kept that stands on the path itself against its answer:
+      // read from the path as given, since a kept point whose own parent was cut also reads "path" above.
+      ...(input.result === true ? { settles: Object.freeze({ refs: new Map(kept.map((point) => [refOf.get(point.id)!, point.id] as const)),
+        otherPaths: new Set<string>(others.map((other) => other.pathId)),
+        direct: new Set(kept.flatMap((point) => (point.onId === null && point.side === "against" ? [refOf.get(point.id)!] : []))) }) } : {}) }),
     pointsKept: kept.length,
     ladderStep: step,
     bodyBytes,
@@ -290,6 +299,8 @@ function outcomeOf(state: "READY" | "READY_WITH_RESERVATION", draft: PathOutcome
   const trust = draft.fate === "FELL" ? "DIDNT_HOLD" as const
     // The limit is on the path's own word: its points keep theirs (one another company checked may be "Sure").
     : oneCompanyTrustWord(pathTrustWordOf(evidence.map((id) => wordOf.get(id) ?? null)), oneCompany);
+  const drafted = pathSettlesOfDraft(draft);
+  const settles = drafted === null ? null : pathSettlesOf(drafted, (name) => refs.get(name));
   return PathOutcomeSchema.parse({
     state,
     text: { line: draft.line, summary: draft.summary, fate: draft.fate },
@@ -297,9 +308,8 @@ function outcomeOf(state: "READY" | "READY_WITH_RESERVATION", draft: PathOutcome
     view: draft.view === null ? null : { ...draft.view, own_words: [...path.ownWords] },
     trust,
     rests_on: restsOn,
-    // A result debate's draft only (outside one today's strict reply refuses a settled member, packages/story path-outcome.ts): as
-    // written, line breaks kept.
-    ...(draft.settled === undefined ? {} : { settled: draft.settled })
+    // A result debate's draft only: its items by node ids, and their text, which code writes.
+    ...(settles === null ? {} : { settled: settledTextOf(settles), settles })
   });
 }
 
@@ -309,7 +319,7 @@ async function writtenOutcome(job: PathOutcomesJob, path: PathOutcomesPath, log:
     return FAILED;
   }
   const material = await fitPathOutcomeToTokenLine({ question: job.question, path, readingLevel: job.readingLevel, language: job.language,
-    result: job.result === true }, job.tokenCount, log);
+    result: job.result === true, ...(job.otherPaths === undefined ? {} : { otherPaths: job.otherPaths }) }, job.tokenCount, log);
   if (!material.fits) {
     log("PATH_OUTCOME_MATERIAL_TOO_LARGE", { bodyBytes: material.bodyBytes });
     return FAILED;
@@ -333,6 +343,7 @@ async function writtenOutcome(job: PathOutcomesJob, path: PathOutcomesPath, log:
     ...(job.checkerBackups === undefined ? {} : { checkerBackups: job.checkerBackups }),
     ...(job.writerBackups === undefined ? {} : { writerBackups: job.writerBackups }),
     ...(job.backupWroteEarlier === undefined ? {} : { backupWroteEarlier: job.backupWroteEarlier }),
+    endsCopy: endsThisCopy,
     log
   });
   if (written.outcome === "FAILED") {

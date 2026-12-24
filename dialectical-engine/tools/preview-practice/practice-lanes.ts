@@ -74,7 +74,7 @@ import {
 // V4 start step (Task 52): the path steps after Start: the gap round's form (a map step) and each path's answer so far (a family of its own).
 import { pathGapReplySchema } from "@debateai/map";
 import {
-  PATH_OUTCOME_CALL_SITE_PREFIX, PathOutcomeCheckerReplySchema, PathOutcomeReplySchema, PathOutcomeResultCheckerReplySchema, PathOutcomeResultReplySchema
+  PATH_OUTCOME_CALL_SITE_PREFIX, PathOutcomeCheckerReplySchema, PathOutcomeEndGameCheckerReplySchema, PathOutcomeEndGameReplySchema, PathOutcomeReplySchema
 } from "@debateai/story";
 // Intent first, part 3a: the result's build, testers and repairs (a family of their own).
 import {
@@ -637,10 +637,10 @@ function practiceLaterReplySchema(key: string): z.ZodType | null {
   if (rewrite !== null) return rewrite[1] === "WRITER" ? z.union([PathRewriteReplySchema, PathRewriteReplyV4Schema])
     : z.union([PathRewriteCheckerReplySchema, PathRewriteCheckerReplyV4Schema]);
   // V4 start step (Task 52): each path's answer so far, its writer's form and its checker's (the refs and the person's words are the call's).
-  // Intent first, part 2: a result debate's writer also says what the path settles, and its checker may name that part; either form is the step's.
+  // The end game, stage 2: a result debate's writer also says what the path settles, and its checker may name those members; either form is the step's.
   const outcome = /^PATH_OUTCOME:(WRITER|CHECKER):/u.exec(site);
-  if (outcome !== null) return outcome[1] === "WRITER" ? z.union([PathOutcomeReplySchema, PathOutcomeResultReplySchema])
-    : z.union([PathOutcomeCheckerReplySchema, PathOutcomeResultCheckerReplySchema]);
+  if (outcome !== null) return outcome[1] === "WRITER" ? z.union([PathOutcomeReplySchema, PathOutcomeEndGameReplySchema])
+    : z.union([PathOutcomeCheckerReplySchema, PathOutcomeEndGameCheckerReplySchema]);
   // The end game's attackers (the answer's own writer and checker calls: `endGameAnswerIssues`).
   if (site.startsWith(END_GAME_ATTACK_PREFIX)) return EndGameAttackReplySchema;
   const report = /^(?:INVESTIGATION_REPORT|ANSWER_UPDATE|PUBLIC_REPORT):(ANSWER|ANSWER_ASKED|ANSWER_CHECK|STORY|STORY_CHECK):/u.exec(site);

@@ -53,7 +53,7 @@ import { postgresWebStepRunReaders } from "../../apps/runner/src/web-step.js";
 import { signBriefCandidatePaths, storedSetOf, verifyStartPathsAtAsk } from "../../apps/api/src/start-paths-at-ask.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { CANDIDATES, digRunHarness, digSet, type LeftOutPick } from "../support/dig-run-harness.js";
-import { laterStepContent } from "../support/gate-later-steps.js";
+import { WIDEST_ITEMS, laterStepContent, settlesOfLines } from "../support/gate-later-steps.js";
 import { contractOf, team } from "../support/investigation-close-world.js";
 import { previewDebateHarness } from "../support/preview-debate-harness.js";
 import { materialOf, pathQuestionOf, pathsMenuOf, storedPathsOf } from "../support/paths-run-harness.js";
@@ -468,11 +468,10 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
   }, 3_600_000);
 
   it("a debate that fell back on the ordinary answer: its dig is an ordinary dig, end to end", async () => {
-    // Every path settles hundreds of short lines: no notebook of it fits, while the ordinary answer's material does.
+    // Six paths that each settle the most a path may: no notebook of it fits, while the ordinary answer's material does.
     const tooWide = (request: GateRequest, chat: string): GateOverride | null => request.kind !== "PATH_OUTCOME_WRITER" ? null
-      : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object,
-        settled: Array.from({ length: 300 }, (_, at) => `Item ${String(at)}: ${String(at + 1)} g`).join("\n") }) };
-    const parentId = (await parentOf("v2-dig-again-ordinary-parent", { before: tooWide })).debate.runId;
+      : { content: JSON.stringify({ ...JSON.parse(laterStepContent("PATH_OUTCOME_WRITER", chat, "en")) as object, ...settlesOfLines(WIDEST_ITEMS) }) };
+    const parentId = (await parentOf("v2-dig-again-ordinary-parent", { count: 6, set: (runId) => storedPathsOf(runId, 6), before: tooWide })).debate.runId;
     expect(await partsOf(parentId)).toEqual([]);
     const dig = await cardDigOf(parentId, "v2-dig-again-ordinary", () => null);
     expect(await keysOf(dig.debate.runId)).toEqual(UPDATE_KEYS);

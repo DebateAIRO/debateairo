@@ -25,7 +25,7 @@ import { PATH_GAP_LIMITS, pathGapCallSiteKey, pathGapSpec } from "@debateai/map"
 import { replyLanguageCheckFor, type PathId, type QuestionLanguage } from "@debateai/kernel";
 import {
   PATH_OUTCOME_CHECKER_PROSE, PATH_OUTCOME_PROSE, STORY_BODY_PROSE, STORY_CHECKER_PROSE, classifyPathOutcomeCheckerContent, classifyPathOutcomeContent,
-  classifyStoryContent, classifyStoryPathsCheckContent, pathOutcomeCallSiteKey, storyPathsMaterial, storyPathsStoryIndex, type StoryPathsMaterialInput
+  classifyStoryContent, classifyStoryPathsCheckContent, objectionsLeftOut, parsePathOutcomeDraft, pathOutcomeCallSiteKey, pathSettlesOfDraft, storyPathsMaterial, storyPathsStoryIndex, type StoryPathsMaterialInput
 } from "@debateai/story";
 import { pathOutcomeMaterial } from "../../apps/runner/src/path-outcomes.js";
 import { readAskClarifyReply } from "../../apps/api/src/ask-clarify.js";
@@ -154,6 +154,21 @@ const OUTCOME_MATERIAL = pathOutcomeMaterial({
     points: [{ id: "n1", text: "Winter ridership falls by half.", onId: null, side: "for", trust: "SURE", disputed: false }], sources: [] },
   readingLevel: null, language: { name: "English", tag: "en" }
 });
+/** The end game, stage 2, Task 24: a result debate's, beside another path, one of its points an objection that stands on the path itself. */
+const END_GAME_OUTCOME_MATERIAL = pathOutcomeMaterial({
+  question: { line: START_QUESTIONS.en, place: null, time: null, purpose: null, readingLevel: null, language: null },
+  path: { pathId: "b1", pathNo: 1, title: "Winter use", question: "Would the pier be used in winter?",
+    statement: "The pier would stand half empty in winter.", viewpoints: ["Winter: who rides in January?"], ownWords: [], rootNodeId: "root-1",
+    points: [{ id: "n1", text: "Winter ridership falls by half.", onId: null, side: "for", trust: "SURE", disputed: false },
+      { id: "n2", text: "The count behind that figure is ten years old.", onId: null, side: "against", trust: "SURE", disputed: false }], sources: [] },
+  readingLevel: null, language: { name: "English", tag: "en" }, result: true, otherPaths: PATH_GAP_PATHS
+});
+/** Read by the step's own reader, and naming every objection that stands on the path, or the step would send it back. */
+const endGameOutcomeIssues = (content: string, language: StubLanguage): readonly string[] => {
+  const index = END_GAME_OUTCOME_MATERIAL.index;
+  const refused = issuesOf(classifyPathOutcomeContent(content, index, undefined, replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), PATH_OUTCOME_PROSE)));
+  return refused.length > 0 ? refused : objectionsLeftOut(pathSettlesOfDraft(parsePathOutcomeDraft(content, index))!, index.settles!.direct).map((ref) => `LEFT OUT ${ref}`);
+};
 const STORY_PATHS_INPUT: StoryPathsMaterialInput = {
   paths: [
     { pathId: "b1", title: "Winter use", question: "Would the pier be used in winter?", author: "AI_SUGGESTION", ownWords: [],
@@ -272,6 +287,10 @@ const ROWS: readonly Row[] = [
   { kind: "PATH_OUTCOME_WRITER", id: "path.outcome.v1", material: builtFields(OUTCOME_MATERIAL.fields),
     accept: (content, language) => issuesOf(classifyPathOutcomeContent(content, OUTCOME_MATERIAL.index, undefined,
       replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), PATH_OUTCOME_PROSE))) },
+  { kind: "PATH_OUTCOME_WRITER", id: "path.outcome.end-game.v1", material: builtFields(END_GAME_OUTCOME_MATERIAL.fields), accept: endGameOutcomeIssues },
+  { kind: "PATH_OUTCOME_CHECKER", id: "path.outcome-check.end-game.v1", material: [],
+    accept: (content, language) => issuesOf(classifyPathOutcomeCheckerContent(content, undefined,
+      replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), PATH_OUTCOME_CHECKER_PROSE), true)) },
   { kind: "PATH_OUTCOME_CHECKER", id: "path.outcome-check.v1", material: [],
     accept: (content, language) => issuesOf(classifyPathOutcomeCheckerContent(content, undefined,
       replyLanguageCheckFor(START_QUESTIONS[language], PATH_LOCK(language), PATH_OUTCOME_CHECKER_PROSE))) },

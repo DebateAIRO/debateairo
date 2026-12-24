@@ -2052,6 +2052,7 @@ packages/story/src/path-final.ts
 packages/story/src/path-outcome-result.ts
 packages/story/src/path-outcome.ts
 packages/story/src/path-rewrite.ts
+packages/story/src/path-settles.ts
 packages/story/src/plain-words.ts
 packages/story/src/public.ts
 packages/story/src/report-graphics.ts

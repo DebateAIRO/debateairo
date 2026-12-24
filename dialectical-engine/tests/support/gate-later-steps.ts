@@ -93,10 +93,11 @@ export const LATER_CONTRACT_KINDS: Readonly<Record<string, LaterGateKind>> = Obj
   "path.outcome.v2": "PATH_OUTCOME_WRITER", "path-rewrite.writer.v5": "PATH_REWRITE_WRITER", "path-rewrite.climb-writer.v1": "PATH_REWRITE_WRITER",
   "report.graphic.v1": "REPORT_GRAPHIC",
   // Intent first, part 2: a result debate's list writers, dig planner for a path and page readers ask today's forms, so today's defaults
-  // answer them; its answer so far also says what the path settles (the writer's reply carries settled), and its check is today's.
+  // answer them; its answer so far also says what the path settles, item by item since the end game's stage 2, and its check is today's.
   "start.list.result.v1": "START_LIST",
   "web.plan-dig.result.v1": "WEB_DIG_PLAN", "web.read-all.result.v1": "WEB_READ_ALL", "web.read-top.result.v1": "WEB_READ_TOP",
   "path.outcome.result.v1": "PATH_OUTCOME_WRITER", "path.outcome-check.result.v1": "PATH_OUTCOME_CHECKER",
+  "path.outcome.end-game.v1": "PATH_OUTCOME_WRITER", "path.outcome-check.end-game.v1": "PATH_OUTCOME_CHECKER",
   // The end game, stage 1: the writing's four calls, each its own kind (after a dig the writer and the repair also say what moved, which
   // the kind's default reads from the contract id); the story, the report's answers and its check keep today's forms.
   "end-game.write.v1": "END_GAME_WRITE", "end-game.write.after-dig.v1": "END_GAME_WRITE", "end-game.check.v1": "END_GAME_CHECK",
@@ -135,6 +136,8 @@ const LATER_PROSE = Object.freeze({
     outcomeView: "The person's words were weighed against the points argued on this path.",
     // Intent first, part 2: what a result debate's path settles, one item to a line.
     outcomeSettled: "The second pier: built for the rush hour.\nThe winter timetable: kept as it is.",
+    outcomeNotTaken: "Waiting for a new count",
+    outcomeNotTakenWhy: "Nothing argued on this path says a new count is needed first.",
     storyHeadline: "The paths were argued, and the answer held up.",
     storySummary: "You asked a question; each path was argued on its own, and the answer weighs them all.",
     storyConfidence: "Fairly sure, until a sourced objection turns up.",
@@ -169,6 +172,8 @@ const LATER_PROSE = Object.freeze({
     outcomeChanged: "Argumentele au adăugat un motiv pentru această cale.",
     outcomeView: "Cuvintele persoanei au fost cântărite față de argumentele de pe această cale.",
     outcomeSettled: "Al doilea debarcader: construit pentru orele de vârf.\nOrarul de iarnă: păstrat așa cum este.",
+    outcomeNotTaken: "Așteptarea unei noi numărători",
+    outcomeNotTakenWhy: "Nimic din ce s-a argumentat pe această cale nu spune că este nevoie mai întâi de o nouă numărătoare.",
     storyHeadline: "Căile au fost argumentate, iar răspunsul a rezistat.",
     storySummary: "Ați pus o întrebare; fiecare cale a fost argumentată separat, iar răspunsul le cântărește pe toate.",
     storyConfidence: "Destul de sigur, până când apare o obiecție cu sursă.",
@@ -178,6 +183,12 @@ const LATER_PROSE = Object.freeze({
     storyParagraph: "Fiecare cale a fost argumentată în termenii ei."
   })
 });
+
+/** What a path settles, as its writer's reply gives it: one item to a line, none disputed, each standing as the path's own answer gave it. */
+export const settlesOfLines = (lines: readonly string[]) => ({
+  items: lines.map((item) => ({ item, rests_on: [] as string[], disputed: false, other: null })), nothing_settled: null });
+/** The most one path may settle: sixty items that fill the form's 6,000 characters, line ends included, most of them a sign of three bytes. */
+export const WIDEST_ITEMS: readonly string[] = Object.freeze(Array.from({ length: 60 }, (_, at) => `Item ${String(at)}: ${String(at + 1)} g `.padEnd(99, "—")));
 
 /**
  * The default reply to a later step's request: valid by its contract, and spending nothing further. The web planner plans no
@@ -271,8 +282,11 @@ export function laterStepContent(kind: LaterGateKind, chat: string, language: St
       return JSON.stringify({ line: prose.outcomeLine, summary: prose.outcomeSummary, fate: "HELD_UP",
         what_changed: [{ text: prose.outcomeChanged, rests_on: ref === undefined ? [] : [ref] }],
         view: list<string>("own_words").length > 0 ? { outcome: "NOT_SETTLED", scope: "PATH", reason: prose.outcomeView } : null,
-        // A result debate's writer (path.outcome.result.v1) also says what the path settles; today's strict form has no such member.
-        ...(contractId === "path.outcome.result.v1" ? { settled: prose.outcomeSettled } : {}) });
+        // A result debate's writer (path.outcome.end-game.v1) also says what the path settles, and why it took none of the objections that stand
+        // directly on the path; today's strict form has no such members.
+        ...(contractId === "path.outcome.end-game.v1" ? { ...settlesOfLines(prose.outcomeSettled.split("\n")),
+          not_taken: list<{ ref: string; on: string; side?: string }>("points").filter((point) => point.on === "path" && point.side === "against")
+            .map((point) => ({ point: point.ref, what: prose.outcomeNotTaken, why: prose.outcomeNotTakenWhy, path: null })) } : {}) });
     }
     case "PATH_OUTCOME_CHECKER": return JSON.stringify(satisfied);
     case "STORY_PATHS": {
