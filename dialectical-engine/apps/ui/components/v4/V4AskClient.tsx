@@ -44,7 +44,8 @@ import { useSignInTrip } from "@/lib/useSignInTrip";
 import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
-import { askHistoryOf, loadPage, namesAskWords, openOnAskPlace, stepOneAddress, stepTwoAddress, takeQuestionOffAddress, withAskHistory, withoutAskHistory } from "@/lib/v4/askHistory";
+import { openOnAskPlace } from "@/lib/v4/askPlace";
+import { askHistoryOf, loadPage, namesAskWords, stepOneAddress, stepTwoAddress, takeQuestionOffAddress, withAskHistory, withoutAskHistory } from "@/lib/v4/askHistory";
 import { onTabForgotten, tabKeptReady } from "@/lib/v4/tabKept";
 import {
   answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, GOAL_ANSWERS_MAX,

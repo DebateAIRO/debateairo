@@ -88,47 +88,6 @@ export function takeQuestionOffAddress(words: string): void {
   window.history.replaceState({ [ASK_HISTORY_KEY]: kept[ASK_HISTORY_KEY] }, "", address);
 }
 
-/*
- * THE ROUTER WRITES AN ENTRY ANEW whenever it had to ask the server for the page at it: without the page's own part, and at the address it
- * asked for. It asks when it has no page under the entry's address: after `takeQuestionOffAddress` (the page is on screen), and when the
- * browser moves to an entry after a reload elsewhere (the page is only drawn once the entry was written). The words would then be in the tab's
- * item with nothing that names them, and a reload would lose them. So the page's part is noted before, and put back after.
- */
-export type AskPlace = Readonly<{ own: unknown; address: string }>;
-
-const addressHere = (): string => `${window.location.pathname}${window.location.search}${window.location.hash}`;
-
-/** What the page has in an entry, whatever step it names, and the address on screen; null when it has nothing there. */
-export function askPlaceHere(state: unknown = window.history.state): AskPlace | null {
-  const own = recordOf(state)?.[ASK_HISTORY_KEY];
-  return own === undefined ? null : { own, address: addressHere() };
-}
-
-/** Puts back what an entry had; the router hears of the address. An entry that has the page's part is newer, and stays. */
-export function putAskPlaceBack(was: AskPlace): void {
-  if (askPlaceHere() === null) window.history.replaceState({ [ASK_HISTORY_KEY]: was.own }, "", was.address);
-}
-
-/** What the entry the browser last moved to had, until the ask page has opened on it or another page is on screen. */
-let movedTo: AskPlace | null = null;
-
-/** The browser moved to an entry (popstate); heard on every page, as the ask page is not there yet. */
-export function noteAskPlace(state: unknown): void {
-  movedTo = askPlaceHere(state);
-}
-
-/** `pathname` is on screen: a place on another page is not the one the ask page may open on next. */
-export function dropAskPlaceElsewhere(pathname: string): void {
-  if (movedTo !== null && movedTo.address.split(/[?#]/u, 1)[0] !== pathname) movedTo = null;
-}
-
-/** The ask page opens: on the entry the browser moved to, as it was before the router wrote it. */
-export function openOnAskPlace(): void {
-  const was = movedTo;
-  movedTo = null;
-  if (was !== null && was.address === addressHere()) putAskPlaceBack(was);
-}
-
 /** Step 2's address (relative to the page): `?step=2`, and the reading level when the address names one. Nothing else. */
 export function stepTwoAddress(search: string): string {
   const level = new URLSearchParams(search).get(LEVEL_PARAM);
