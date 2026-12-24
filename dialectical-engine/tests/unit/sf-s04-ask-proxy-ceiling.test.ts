@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { questionCheckPolicyFromValue } from "../../packages/register/src/question-check-policy.js";
 import { parseQuestionLanguagePolicy, questionLanguagePolicyStartValues } from "../../packages/register/src/question-language-policy.js";
+import { ASK_CLARIFY_START_WAIT_MS } from "../../apps/api/src/ask-clarify.js";
 import * as route from "../../apps/ui/app/api/[...path]/route.js";
 
 const original = {
@@ -16,7 +17,7 @@ afterEach(() => {
 });
 
 describe("ordinary ask proxy ceiling", () => {
-  it("exceeds both lawful check maxima by at least 20 seconds", () => {
+  it("exceeds both lawful check maxima and the Start's wait for its clarifying call by at least 20 seconds", () => {
     expect(questionCheckPolicyFromValue({ kind: "QUESTION_CHECK_POLICY", deadline_ms: 15_000 }, "test").deadlineMs).toBe(15_000);
     expect(() => questionCheckPolicyFromValue({ kind: "QUESTION_CHECK_POLICY", deadline_ms: 15_001 }, "test")).toThrow();
     const start = questionLanguagePolicyStartValues();
@@ -26,16 +27,16 @@ describe("ordinary ask proxy ceiling", () => {
     const source = readFileSync(join(process.cwd(), "apps/ui/app/api/[...path]/route.ts"), "utf8");
     const constant = source.match(/const ASK_UPSTREAM_TIMEOUT_MS = ([\d_]+);/u);
     expect(constant, "a separate ask ceiling is declared").not.toBeNull();
-    expect(Number(constant![1]!.replaceAll("_", ""))).toBeGreaterThanOrEqual(15_000 + 15_000 + 20_000);
+    expect(Number(constant![1]!.replaceAll("_", ""))).toBeGreaterThanOrEqual(15_000 + 15_000 + ASK_CLARIFY_START_WAIT_MS + 20_000);
   });
 
-  it("uses 55 seconds for ordinary asks without changing other timeout classes", async () => {
+  it("uses 70 seconds for ordinary asks without changing other timeout classes", async () => {
     process.env.DIALECTICAL_API_BASE = "http://acceptance.local:8790";
     process.env.NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON = '["zai-org/GLM-5.3-Flash"]';
     const timeout = vi.spyOn(AbortSignal, "timeout");
     vi.stubGlobal("fetch", async () => new Response("{}", { headers: { "content-type": "application/json" } }));
     for (const { method, path, origin, want } of [
-      { method: "POST", path: ["v1", "asks"], origin: "https://other.test", want: 55_000 },
+      { method: "POST", path: ["v1", "asks"], origin: "https://other.test", want: 70_000 },
       { method: "POST", path: ["v1", "asks"], origin: "https://v3-preview.dezbatere.ro", want: 1_260_000 },
       { method: "POST", path: ["v1", "runs", "synthetic", "publish"], origin: "https://other.test", want: 145_000 },
       { method: "POST", path: ["v1", "answers"], origin: "https://other.test", want: 30_000 }

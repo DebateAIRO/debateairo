@@ -47,10 +47,10 @@ describe('the ask ceiling under the configured public name', () => {
 
   it.each([
     { configured: MAIN, origin: MAIN, want: 1_260_000 },
-    { configured: MAIN, origin: PREVIEW, want: 55_000 },
-    { configured: undefined, origin: MAIN, want: 55_000 },
+    { configured: MAIN, origin: PREVIEW, want: 70_000 },
+    { configured: undefined, origin: MAIN, want: 70_000 },
     { configured: undefined, origin: PREVIEW, want: 1_260_000 },
-    { configured: 'https://evil.test', origin: 'https://evil.test', want: 55_000 }
+    { configured: 'https://evil.test', origin: 'https://evil.test', want: 70_000 }
   ])('the route reads PUBLIC_APP_URL when it serves an ask: %j', async ({ configured, origin, want }) => {
     process.env.DIALECTICAL_API_BASE = 'http://acceptance.local:8790';
     process.env.NEXT_PUBLIC_PREVIEW_FREE_MODEL_IDS_JSON = models;

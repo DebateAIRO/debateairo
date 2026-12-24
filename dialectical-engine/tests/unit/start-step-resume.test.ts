@@ -46,7 +46,7 @@ function world(over: Partial<StartResumeDeps> = {}, due: readonly StoppedReading
     } },
     gates: createStartGates({ anthropic: port("anthropic"), deepinfra: port("deepinfra") }, async () => undefined),
     oneAtATime: async (pass) => pass(() => true),
-    keeping: { finish: async () => undefined, keeperFor: (...given) => { keepers.push(given.at(-1)); return {} as never; } },
+    keeping: { finish: async () => "NOTHING" as const, keeperFor: (...given) => { keepers.push(given.at(-1)); return {} as never; } },
     clock: () => new Date(state.now), report: (line) => { reported.push(line); }, ...over
   };
   return { pass: createStartResume(deps), state, counts, keepers, asked, looks, resumed, askedWith, ended, reported };

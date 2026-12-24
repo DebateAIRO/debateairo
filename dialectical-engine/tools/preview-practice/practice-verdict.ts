@@ -395,16 +395,16 @@ export function clarifySummary(lines: readonly PracticeClarifyTime[]): PracticeC
   return Object.freeze({ p50Ms: wait.p50!, p90Ms: wait.p90!, maxMs: wait.max!, none: lines.filter((line) => line.source === "NONE").length });
 }
 
-/** Today's server bound on the clarifying step (ASK_CLARIFY_DEADLINE_MS, apps/api/src/ask-clarify.ts): the proposal never goes below it. */
-const PRACTICE_CLARIFY_BOUND_FLOOR_MS = 8_000;
+/** Today's server bound on the clarifying step (the start value of askClarifyPolicy, packages/register/src/ask-clarify-policy.ts): the proposal never goes below it. */
+const PRACTICE_CLARIFY_BOUND_FLOOR_MS = 120_000;
 
 const roundedUpTo = (ms: number, step: number): number => Math.ceil(ms / step) * step;
 
 /**
  * The three values the owner applies together:
  *  - usualTopMs: p90 rounded up to the next 500 ms (ASK_CLARIFY_USUAL_TOP_MS: past it, the page's longer line shows);
- *  - serverBoundMs: the largest of the slowest reading, the usual top plus 5 s and today's 8 s, rounded up to the next 5 s (the API's
- *    ASK_CLARIFY_DEADLINE_MS, which is also ASK_CLARIFY_MODEL_SETTINGS.timeoutMs), so the longer line has time to show before it;
+ *  - serverBoundMs: the largest of the slowest reading, the usual top plus 5 s and today's 120 s, rounded up to the next 5 s (the server's
+ *    askClarifyPolicy, call_limit_ms; its start value is also ASK_CLARIFY_MODEL_SETTINGS.timeoutMs), so the longer line has time to show before it;
  *  - pageWaitMs: the server's bound plus 2 s (ASK_CLARIFY_PAGE_WAIT_MS: the page waits a little past the server, as today).
  */
 export function clarifyWaitProposal(summary: Readonly<{ p90Ms: number; maxMs: number }>): Readonly<{ usualTopMs: number; serverBoundMs: number;
