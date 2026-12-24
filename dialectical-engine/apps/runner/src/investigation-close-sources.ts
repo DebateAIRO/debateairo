@@ -403,6 +403,24 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
     return versions;
   };
 
+  /**
+   * Whether every end game the debate has came with a visitor's dig on its public page, whatever that dig's check said and whether or not staff
+   * closed its version since: the debate's own answer never was one. False when no version is named (the debate is erased, or its list says
+   * nothing): that is no proof. The names are read before the rows, so a version stored in between is never one without its row.
+   */
+  const endGamesAreVisitorsAlone = async (root: string): Promise<boolean> => {
+    const versions = await pathResults.readEndGameVersions(root);
+    if (versions.size === 0) return false;
+    const contributions = new PostgresPublicDebateRunnerRepository(pool);
+    const writtenBy = new Map(((await new PostgresTreeUpdateRunnerRepository(pool).readMainAnswers(root)) ?? [])
+      .map((row) => [row.update_id.toLowerCase(), row.trigger_run_id] as const));
+    for (const version of versions) {
+      const digRunId = writtenBy.get(version);
+      if (digRunId === undefined || await contributions.readContribution(digRunId) === null) return false;
+    }
+    return true;
+  };
+
   /** Opened under the root's key; null when it does not open. Any other failure is thrown. */
   const openedOrNull = (root: string, open: () => Promise<unknown>): Promise<unknown> => withRunContentLease(pool, [root], open).catch((error: unknown) => {
     if (error instanceof CryptoAuthenticationError) return null;
@@ -453,8 +471,9 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
    * The answer an owner's dig writes again: the version in force and its end game, and the notebook of the newest version that no visitor of
    * the debate's public page wrote, with what each later allowed visitor's version settled and left open (`EndGameBasis`). A version whose
    * content is gone, or a visitor's that was not allowed, is none. A version that was written as an ordinary answer has no notebook, so the
-   * one before it is taken, and the material brings what its dig changed. Null when no version of the debate has an end game. Ids and codes
-   * alone are logged. Throws END_GAME_NOTEBOOK_UNREAD when the debate has an end game and none of its owner's notebooks reads.
+   * one before it is taken, and the material brings what its dig changed. Null when no version of the debate has an end game, or none but
+   * those visitors' digs wrote: the debate's own answer is an ordinary one, and its owner's dig writes the ordinary update. Ids and codes alone
+   * are logged. Throws END_GAME_NOTEBOOK_UNREAD when the debate has an end game of its owner's and none of its owner's notebooks reads.
    */
   const endGameBasisOf = async (root: string): Promise<EndGameBasis | null> => {
     if (!await pathResults.readHasEndGame(root)) return null;
@@ -471,7 +490,10 @@ export function postgresInvestigationCloseSources(pool: Pool, log?: (event: stri
       notebook = await pathResults.readNotebook(root, ownersVersion);
       if (notebook === null) passedOver(ownersVersion);
     }
-    if (notebook === null) throw new TypedDomainError(END_GAME_NOTEBOOK_UNREAD, "The debate has an end game and no notebook of its owner's reads");
+    if (notebook === null) {
+      if (await endGamesAreVisitorsAlone(root)) return null;
+      throw new TypedDomainError(END_GAME_NOTEBOOK_UNREAD, "The debate has an end game and no notebook of its owner's reads");
+    }
     for (const { row, byVisitor } of versions.slice(next + 1)) {
       if (!byVisitor) continue;
       const visitors = await pathResults.readNotebook(root, row.update_id);

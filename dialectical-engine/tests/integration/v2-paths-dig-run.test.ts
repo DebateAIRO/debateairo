@@ -31,6 +31,7 @@ import { CANDIDATES, digRunHarness, digSet, type LeftOutPick } from "../support/
 import { laterStepContent } from "../support/gate-later-steps.js";
 import { contractOf, team } from "../support/investigation-close-world.js";
 import { previewDebateHarness } from "../support/preview-debate-harness.js";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { materialOf, pathQuestionOf, pathsMenuOf, storedPathsOf } from "../support/paths-run-harness.js";
 import type { GateOverride, GateRecord, GateRequest } from "../support/preview-gate-stubs.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
@@ -477,7 +478,7 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     const updateId = randomUUID();
     const sealed = (carrier: typeof MAIN_ANSWER_UPDATE_CARRIER | typeof PATH_RESULT_CARRIERS.part, id: string, value: unknown) =>
       withRunContentLease(database.pool, [parentId], () => encryptAttestedContentForRun(database.pool, parentId, carrier, id, value)).then((kept) => kept!);
-    expect(await updates().recordMainAnswer({ updateId, rootRunId: parentId, basedOnUpdateId: (await versionsOf(parentId)).at(-1)?.update_id ?? null, triggerKind: "PATH_UPDATE",
+    expect(await updates().recordMainAnswer({ updateId, rootRunId: parentId, basedOnUpdateId: (await versionsOf(parentId)).filter((row) => row.outcome !== "FAILED").at(-1)?.update_id ?? null, triggerKind: "PATH_UPDATE",
       triggerId: randomUUID(), triggerRunId: digRunId, paidByOwnerRef: own().ownerRef, outcome: "READY", failureCode: null, writerLineage: lineage, checkerLineage: lineage,
       rounds: 1, artifactRefs: [], spentMicros: 1, settingsVersion: 1,
       content: await sealed(MAIN_ANSWER_UPDATE_CARRIER, updateId, { v: 1, segments: endGamePlainTexts(endGame), position_ref: positionRef, trigger: "PATH_REWRITE" }),
@@ -728,5 +729,70 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     expect(fieldOf(write!, "pages")).toContain("in step 7 the crew marks 16 metres of the quay");
     expect(again.parts[0]!.lines.find((line) => line.text === "Malt: 77 g")).toMatchObject({ unargued_amount: false });      // argued in the owner's version alone
     expect(again.asked_for).toBe(first.asked_for);
+  }, 2_400_000);
+
+  /** A visitor's dig as the page's own tables hold it, `outcome` what its check said; `removed`: staff took it off the page. */
+  const visitorsDig = async (parentId: string, digRunId: string, outcome = "ALLOWED", removed = false): Promise<void> => {
+    const page = randomUUID();
+    await seeded([[`INSERT INTO identity.public_contribution (dig_run_id,owner_ref,publication_ref,root_run_id,parent_run_id,position_ref,outcome,check_ref,checked_at)
+      VALUES ($1,$2,$3,$4,$4,'b1',$5,$6,clock_timestamp())`, [digRunId, randomUUID(), page, parentId, outcome, randomUUID()]],
+    ...(removed ? [[`INSERT INTO identity.public_review_event (publication_ref,revision,action,piece_kind,piece_id,actor_staff_id,operation_id,request_sha256)
+      VALUES ($1,1,'REMOVE_DIG','DIG',$2,$3,$4,$5)`, [page, digRunId, randomUUID(), randomUUID(), createHash("sha256").update("made up").digest("hex")]] as const] : [])]);
+  };
+  const THEIR_LINE = "Quay: 40 metres, said a visitor";
+  const THEIRS = publicEndGame({ title: "The visitor's plan", parts: [{ heading: null,
+    lines: [{ text: THEIR_LINE, state: "SETTLED", other: null, why: null, unargued_amount: false }] }] });
+  const THEIR_BOOK: Notebook = NotebookSchema.parse({ v: 1, entries: [{ ref: "N1", kind: "SETTLED", status: "SETTLED", path_id: "b1", path: "A path", text: THEIR_LINE,
+    attack: null, page: null, reason: null, node_ids: [] }], rests_on: [], written: null });
+
+  // Stage 1's repairs, Task 2: an end game that only visitors gave the debate is not its owner's.
+  it.each([["still on the page", false, "answer-update.later.v1"], ["taken off the page by staff", true, "answer-update.v1"]] as const)(
+    "a debate whose own answer came out ordinary and which a visitor's dig gave an end game (%s): the owner's next dig still writes a new answer", async (step, removed, contract) => {
+      const label = `v2-dig-again-visitors-only-${removed ? "removed" : "kept"}`;
+      const parentId = (await runOnFive(`${label}-parent`, { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3) })).debate.runId;
+      const visitors = randomUUID();
+      await visitorsDig(parentId, visitors, "ALLOWED", removed);
+      await store(parentId, visitors, THEIRS, THEIR_BOOK, "b1");
+      const logged: string[] = [];
+      const dig = await cardDigOf(parentId, label, () => null, { treeLog: (event, detail) => { logged.push(JSON.stringify({ event, ...detail })); } });
+      expect(logged.filter((line) => line.includes("END_GAME_NOTEBOOK_UNREAD"))).toEqual([]);
+      expect((await versionOf(parentId, dig.debate.runId)).map((row) => [row.outcome, row.failure_code])).toEqual([["READY", null]]);
+      expect(contractsOf(dig).slice(-2)).toEqual([contract, "answer-update-check.v1"]);
+      // Paid once, by its own dig: one writing and one check.
+      expect(await keysOf(dig.debate.runId)).toEqual(UPDATE_KEYS);
+      // What the page shows is the answer before it; what staff took off is in nothing the dig reads.
+      expect(dig.gates.requests.some((request) => JSON.stringify(request.body).includes(THEIR_LINE)), step).toBe(!removed);
+      const [version] = await versionOf(parentId, dig.debate.runId);
+      const served = await servedAnswer(parentId);
+      expect(served).not.toHaveProperty("end_game");
+      expect(served.main_answer?.current?.segments.map((segment) => segment.text)).toEqual((await openedVersion(parentId, version!)).segments);
+    }, 2_400_000);
+
+  it("Review Focus 2: the owner's own notebook lost still raises END_GAME_NOTEBOOK_UNREAD, also with a visitor's version beside it, and so does an erased debate", async () => {
+    const parentId = (await parentOf("v2-dig-again-lost-parent")).debate.runId;
+    // A dig without an answer writes no version, and makes the debate one its owner digs in.
+    await cardDigOf(parentId, "v2-dig-again-lost", noAnswerSoFar());
+    expect(await partsOf(parentId)).toEqual(["endgame:first", "notebook:first"]);
+    const basis = async () => (await postgresInvestigationCloseSources(database.pool).investigationInputOf(parentId, null))!.endGame;
+    const gone = (part: string) => seeded([[`DELETE FROM core.path_result_part WHERE run_id=$1 AND part=$2`, [parentId, part]]]);
+    await gone("notebook:first");
+    await expect(basis()).rejects.toMatchObject({ code: "END_GAME_NOTEBOOK_UNREAD" });
+    const [allowed, refused] = [randomUUID(), randomUUID()];
+    await visitorsDig(parentId, allowed);
+    await visitorsDig(parentId, refused, "REFUSED");
+    for (const run of [allowed, refused]) await store(parentId, run, THEIRS, THEIR_BOOK, "b1");
+    await expect(basis()).rejects.toMatchObject({ code: "END_GAME_NOTEBOOK_UNREAD" });
+    // Only once the debate holds none of its owner's is it a debate without one, whatever the visitors' checks said.
+    await gone("endgame:first");
+    expect(await basis()).toBeNull();
+    // A list that says nothing, as an erased debate's does, is never taken for that.
+    vi.spyOn(PostgresPathResultsRepository.prototype, "readEndGameVersions").mockResolvedValue(new Set());
+    await expect(basis()).rejects.toMatchObject({ code: "END_GAME_NOTEBOOK_UNREAD" });
+    vi.restoreAllMocks();
+    // A version of the owner's own whose notebook is lost, beside the visitors'.
+    const owners = randomUUID();
+    await store(parentId, owners, THEIRS, THEIR_BOOK, "b2");
+    await gone(`notebook:${(await versionsOf(parentId)).at(-1)!.update_id}`);
+    await expect(basis()).rejects.toMatchObject({ code: "END_GAME_NOTEBOOK_UNREAD" });
   }, 2_400_000);
 });
