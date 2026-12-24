@@ -10904,10 +10904,11 @@ export function contributionStateOf(contribution: PublicContributionRead, own?: 
   }
   // UNAVAILABLE: no check could run, for good (a refusal is REFUSED): ours, never "did not pass the check". 0196: while another attempt may
   // still come (an attempt left, in the 14 days the release sweep looks back, a failure a later attempt can get past) it is DELAYED.
+  // DIG_ROUND_UNWRITTEN (0250: a version settled before anything was written from it) is one the sweep never tries again; only the team can.
   if (contribution.outcome === "UNAVAILABLE" && own !== undefined) {
     const checkedAt = contribution.checked_at === null ? Number.NaN : Date.parse(contribution.checked_at);
     const another = own.state !== "NONE" && (own.attempts ?? DIG_ATTEMPTS_MOST) < DIG_ATTEMPTS_MOST && Number.isFinite(checkedAt) && now.getTime() - checkedAt < DIG_ATTEMPTS_LOOK_BACK_MS
-      && !/(?:_ENVELOPE_EXHAUSTED|_MATERIAL_TOO_LARGE|_DOSSIER_TOO_LARGE|_INPUT_EMPTY)$/u.test(own.failureCode ?? "");
+      && !/(?:_ENVELOPE_EXHAUSTED|_MATERIAL_TOO_LARGE|_DOSSIER_TOO_LARGE|_INPUT_EMPTY|^DIG_ROUND_UNWRITTEN)$/u.test(own.failureCode ?? "");
     return another ? "DELAYED" : "NOT_FINISHED";
   }
   if (contribution.outcome !== "ALLOWED") return "KEPT_PRIVATE";
