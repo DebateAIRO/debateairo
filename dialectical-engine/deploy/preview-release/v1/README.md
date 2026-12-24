@@ -5191,13 +5191,18 @@ with results off too, and until the last of them ends the release before refuses
 ### Before the first upload with results
 
 **The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner's
-written yes for that upload, given after every point below is done.** An upload of anything else from the shared branch
-carries this work too. So until that yes, no upload is made from a commit that holds it. A commit holds it when its
-`migrations` folder has `0280_path_result.sql`.
+written yes for that upload, given after every point below is done, with no exception but those named here.** An upload of
+anything else from the shared branch carries this work too. So until that yes, no upload is made from a commit that holds
+it. A commit holds it when its `migrations` folder has `0280_path_result.sql`.
 
-**On an upload with results on (`ENDGAME='on'`), no point of the list may stay open:** (b) and the pages of the new answer in
-(c) are due before it, as every other point is. The owner's yes for that upload says in words that results come on with it.
-What the operator types and reads there, beside the ordinary steps:
+**On an upload with results on (`ENDGAME='on'`), every point of the list is done first,** the pages of the new answer in (c)
+included. There are two exceptions, only while nobody but the team uses the site:
+- (b) may follow the upload. It is then the first thing done after it, before anybody outside the team is let in.
+- (d) may be a rehearsal with made-up debates, on both releases, in place of a copy of the site's database. One debate
+  paused at a person's month limit and one failed debate are still part of it.
+
+Once the site is open to others, (b) and (d) are both due in full before an upload with results on. The owner's yes for the
+upload says in words that results come on with it. What the operator types and reads there, beside the ordinary steps:
 1. **SB3** with `ENDGAME='on'`. It prints `watched row debateShapePolicy (changed): members added [endGameAttackers],
    removed [], changed []` (SB3's text says which other members may stand among the added ones).
 2. **ENDGAMEPOLICY**, after SB3 and before SB4. It prints `results: on under the upload's version from the switch (SB13 or
@@ -5220,7 +5225,7 @@ company's AIs, a private copy), (d), (e), (f), (g) and (h). The lines in (f) cam
 results off too. Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with
 results off as well.
 
-The points, each to be done first:
+The points, each to be done first but for the exceptions above:
 
 - **(a) Change the privacy page's words, and have the owner approve them.** Its present sentence about when a question is
   sent ("When you press Next, several AIs, …") becomes untrue with this upload: at Next one AI reads the question, and

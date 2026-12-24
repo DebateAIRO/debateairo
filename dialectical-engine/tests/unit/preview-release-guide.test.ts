@@ -4132,7 +4132,7 @@ describe('the end game in the guide: the way back, what people and the team see'
 
   it('stops every upload that holds the end game until the owner\'s written yes, wherever an upload begins', () => {
     const told = flat(stopList);
-    for (const sentence of ['**The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner\'s written yes for that upload, given after every point below is done.**',
+    for (const sentence of ['**The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner\'s written yes for that upload, given after every point below is done, with no exception but those named here.**',
       'An upload of anything else from the shared branch carries this work too.', 'So until that yes, no upload is made from a commit that holds it.',
       'A commit holds it when its `migrations` folder has `0280_path_result.sql`.']) expect(told, sentence).toContain(sentence);
     // The steps by their numbers: a step that takes another number at a merge takes it here too.
@@ -4177,8 +4177,12 @@ describe('the end game in the guide: the way back, what people and the team see'
     for (const sentence of ['Only two things in the list are about results alone: point (b), and in point (c) the pages of the new answer itself.',
       'Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g) and (h).',
       'Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with results off as well.']) expect(told, sentence).toContain(sentence);
-    // An upload with results on leaves nothing open, and the check it adds is the one that asks the gates' daily pots before the switch.
-    for (const sentence of ['**On an upload with results on (`ENDGAME=\'on\'`), no point of the list may stay open:** (b) and the pages of the new answer in (c) are due before it, as every other point is.',
+    // An upload with results on leaves two points open at most, and only on a site nobody but the team uses; the check it adds is the one that asks the gates' daily pots before the switch.
+    for (const sentence of ['**On an upload with results on (`ENDGAME=\'on\'`), every point of the list is done first,** the pages of the new answer in (c) included.',
+      'There are two exceptions, only while nobody but the team uses the site:',
+      '(b) may follow the upload. It is then the first thing done after it, before anybody outside the team is let in.',
+      '(d) may be a rehearsal with made-up debates, on both releases, in place of a copy of the site\'s database.',
+      'Once the site is open to others, (b) and (d) are both due in full before an upload with results on.',
       'The owner may leave these two open for such an upload, and only for such an upload, by name, in the same yes.',
       'It must say `verdict PASS`.']) expect(told, sentence).toContain(sentence);
     expect(guide).toContain("# T+1, and an upload with ENDGAME='on': after SB10, before SB11:");
