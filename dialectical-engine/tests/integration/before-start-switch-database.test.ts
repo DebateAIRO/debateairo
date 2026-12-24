@@ -7,7 +7,7 @@
 // month that has ended. Then the two forms of the one setting (packages/budget/src/before-start-rule.ts), and the release before running beside this one. Data is made up.
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   PostgresModelSpendStore, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordAskClarifyCharge, recordPreStartCharge, reserveAskClarifyCharge,
   type AskClarifyChargeEntry, type BeforeStartRule, type PreStartChargeEntry
@@ -73,7 +73,8 @@ const record = (entry: AskClarifyChargeEntry | PreStartChargeEntry): Promise<voi
   ? recordPreStartCharge(pools.runtime, entry) : recordAskClarifyCharge(crossAccountPool(pools.runtime, "X32"), entry);
 
 /** The site for one person, and what the next Start's setup does. */
-async function site(who: Person, checks?: ReturnType<typeof checksWithCounts>, refusesStart?: () => Error | null) {
+async function site(who: Person, checks?: ReturnType<typeof checksWithCounts>, refusesStart?: () => Error | null,
+  timing?: NonNullable<Parameters<typeof beforeStartServer>[0]>["timing"]) {
   let inForce = links();
   /** The debates the next Starts make, their rows written before the press: no fixture writes inside a request. */
   const coming: Readonly<{ run: string; fails: boolean }>[] = [];
@@ -91,7 +92,7 @@ async function site(who: Person, checks?: ReturnType<typeof checksWithCounts>, r
   };
   const beforeStart: BeforeStartLinks = { started: (input) => inForce.started(input), making: (tryRef) => inForce.making(tryRef),
     reused: (tryRef, paidBy) => { inForce.reused(tryRef, paidBy); } };
-  const here = await beforeStartServer({ identities: [who.identity],
+  const here = await beforeStartServer({ identities: [who.identity], ...(timing === undefined ? {} : { timing }),
     ...(checks === undefined ? {} : { takesStart: true, checks: { ...checks, charges: createCheckCharges({ record, making: beforeStart.making, clock: () => new Date(), report: (line) => { giving.push(line.event); } }) } }),
     money: {
     record, reserve: (entry) => reserveAskClarifyCharge(pools.runtime, entry),
@@ -632,6 +633,44 @@ describe("the check of the question and the choice of its language", () => {
     await s.start(LINE, randomUUID());
     expect(await used(who)).toEqual(NOTHING);
     expect(checks.sites).toHaveLength(2);
+  }, 300_000);
+});
+
+describe("the words two paths are joined with", () => {
+  const LINE = "Should Harbour Town build a second pier?";
+  it("count when the AI answered in time; answered after the person was told that no AI wrote them, they count for nobody, not even once the debate is made", async () => {
+    for (const late of [false, true]) {
+      const who = await person();
+      const s = await site(who, undefined, undefined, late ? { combineDeadlineMs: 300 } : undefined);
+      const id = randomUUID();
+      const check = await s.next(LINE, id);
+      const before = await used(who);
+      if (late) s.here.hold("COMBINE");
+      const answer = await s.post("/v1/asks/paths/combine", { context: { kind: "MENU", question_line: LINE, check_ref: check, menu_id: "AAAAAAAAAAAAAAAAAAAAAA" },
+        reading_level: "plain", members: [{ viewpoint_id: "pt11", pick_no: null, title: "Queues", question: "Would shorter queues at the old pier make a second one needless?" },
+          { viewpoint_id: "pt12", pick_no: null, title: "Winters", question: "Would a second pier stand empty through the quiet winter months?" }] });
+      expect(answer.status).toBe(200);
+      const said = await answer.json() as Record<string, unknown>;
+      if (late) {
+        expect(said).toEqual({ source: "NONE", reason: "DEADLINE" });
+        s.here.letGo("COMBINE");
+        await vi.waitFor(() => { expect(s.here.reported).toContain("api.start_step.late_call_not_counted"); }, 10_000);
+      } else {
+        expect(said.source).toBe("AI");
+      }
+      const run = await s.start(LINE, id);
+      const after = await used(who);
+      if (late) expect([after, await rows(who)]).toEqual([before, []]);
+      else {
+        expect(after.thisMonth).toBeGreaterThan(before.thisMonth);
+        expect(await rows(who)).toMatchObject([{ lists: true, micros: after.thisMonth }]);
+        // It is the debate's: stopped by us, it comes back.
+        await stoppedForGood(run);
+        expect(await used(who)).toEqual(NOTHING);
+      }
+      await s.here.close();
+      server = null;
+    }
   }, 300_000);
 });
 

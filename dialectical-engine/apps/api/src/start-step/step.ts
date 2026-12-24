@@ -20,7 +20,7 @@ import type { QuestionCheckOutcome } from "../question-check/contract.js";
 import {
   QuestionLanguageChoiceNeeded, ownerScopeOf, type QuestionLanguageAsk, type QuestionLanguageLock, type QuestionLanguagePort
 } from "../question-language/decider.js";
-import type { StartCharges } from "./charge.js";
+import { chargesOfOneAnswer, type AnswerCharges, type StartCharges } from "./charge.js";
 import type { StartPassGates } from "./gates.js";
 import type { PersonGateGoes } from "./person-gates.js";
 import { createStartBusyBook, startModelOfSeat, startSeatsFor, type StartBusyBook } from "./seats.js";
@@ -372,15 +372,16 @@ export function createStartStep(deps: Readonly<{
    * Each call charged to this person (the first asker of a kept answer), through its kind's seam; a call's end is one code line. Task 57c:
    * each charge names the try it was made for (signing.ts), so Start gives it to its debate and a failed debate gives it back (0165).
    */
-  const callerOf = (transport: StartTransport, config: PreviewProviderTestConfig, who: StartStepContext, tryRef: string | null, calls?: Calls, through?: Through): MapCaller => {
+  const callerOf = (transport: StartTransport, config: PreviewProviderTestConfig, who: StartStepContext, tryRef: string | null, calls?: Calls, through?: Through,
+    answer?: AnswerCharges): MapCaller => {
     const { ownerRef, funding } = who;
     const callerWith = (onPaid: () => void, goes?: PersonGateGoes): MapCaller => transport.callerFor({ config, busy, onCallEnd: callEnded,
       ...(through === undefined ? {} : { once: true }), ...(goes === undefined ? {} : { goes }),
       seamFor: (kind, target) => {
         const seam = deps.charges.seamFor({ ownerRef, funding, kind, target, tryRef });
-        return calls === undefined ? seam : Object.freeze({ ...seam, recordCall: (observed: Parameters<typeof seam.recordCall>[0]) => {
+        return calls === undefined && answer === undefined ? seam : Object.freeze({ ...seam, recordCall: (observed: Parameters<typeof seam.recordCall>[0]) => {
           onPaid();
-          return seam.recordCall(observed);
+          return answer === undefined ? seam.recordCall(observed) : answer.take(async () => { await seam.recordCall(observed); });
         } });
       } });
     if (calls === undefined) return callerWith(() => undefined);
@@ -527,13 +528,19 @@ export function createStartStep(deps: Readonly<{
     timed("LATE_MERGED", startedAt);
     return signed(late.data, made.source);
   };
-  /** One combined question, raced with `combineDeadlineMs`; signed as the contract reads it, so the page's echo at Start verifies. */
+  /**
+   * One combined question, raced with `combineDeadlineMs`; signed as the contract reads it, so the page's echo at Start verifies. A call its
+   * vendor answers after that time, when the person was told that no AI wrote the words, does not count on them (chargesOfOneAnswer).
+   */
   const combineOnce = async (input: StartCombineInput, main: Readonly<{ questionLine: string; language: NamedLanguage }>, context: StartCombineContext,
-    membersHash: string, caller: MapCaller, seat: MapSeat | null): Promise<StartCombineResponse> => {
+    membersHash: string, callerFor: (charges: AnswerCharges) => MapCaller, seat: MapSeat | null): Promise<StartCombineResponse> => {
     if (seat === null) return noneOf("TRANSPORT");
+    const charges = chargesOfOneAnswer(() => { tell({ event: "api.start_step.late_call_not_counted", kind: "COMBINE" }); });
+    let timeRanOut = false;
     const written = await within(timing.combineDeadlineMs, mapCombineStart({ mainQuestion: main.questionLine, languageName: main.language.name,
       languageTag: main.language.code, readingLevel: input.reading_level,
-      members: input.members.map((member) => ({ title: member.title, question: member.question })), seat, caller }));
+      members: input.members.map((member) => ({ title: member.title, question: member.question })), seat, caller: callerFor(charges) }))
+      .then((came) => { timeRanOut = came === "DEADLINE"; return came; }).finally(() => charges.given(timeRanOut));
     if (written === "DEADLINE") return noneOf("DEADLINE");
     const words = written === null ? null : COMBINED_WORDS.safeParse(written);
     if (words === null || !words.success) return noneOf("UNREADABLE");
@@ -553,10 +560,11 @@ export function createStartStep(deps: Readonly<{
     if (input.publicDig === undefined) return noneOf("NOT_ASKED");
     const calls: Calls = new Map();
     let over = false;
-    const caller = callerOf(transport, config, input, tryRef, calls, { gates: input.publicDig.gates, queue: true, keepsOthersMs: timing.combineDeadlineMs,
-      saysWhenItLeft: true, wanted: () => !over });
+    const { gates } = input.publicDig;
+    const callerFor = (charges: AnswerCharges): MapCaller => callerOf(transport, config, input, tryRef, calls, { gates, queue: true, keepsOthersMs: timing.combineDeadlineMs,
+      saysWhenItLeft: true, wanted: () => !over }, charges);
     try {
-      const answer = await combineOnce(input, main, context, membersHash, caller, haikuOf(transport));
+      const answer = await combineOnce(input, main, context, membersHash, callerFor, haikuOf(transport));
       return answer.source === "NONE" && answer.reason === "UNREADABLE" && anyCall(calls, "HELD", "UNREACHED") ? noneOf("TRANSPORT") : answer;
     } catch {
       return noneOf("TRANSPORT");
@@ -1270,7 +1278,8 @@ export function createStartStep(deps: Readonly<{
         : asked.before_start_id !== undefined ? startTryRefOfId(deps.key, { ownerScope: input.ownerScope, id: asked.before_start_id })
         : startDigTryRefOf(deps.key, { ownerScope: input.ownerScope, parentRunId: digRunId! });
       if (asked.kind === "PUBLIC_DIG") return keep(combines, key, combineThroughGate(input, main, context, membersHash, transport, ready.config, tryRef));
-      return keep(combines, key, combineOnce(input, main, context, membersHash, callerOf(transport, ready.config, input, tryRef), haikuOf(transport))
+      return keep(combines, key, combineOnce(input, main, context, membersHash,
+        (charges) => callerOf(transport, ready.config, input, tryRef, undefined, undefined, charges), haikuOf(transport))
         .catch(() => noneOf("TRANSPORT")));
     },
 

@@ -118,6 +118,8 @@ export async function beforeStartServer(options: Readonly<{
   checksAsk?: boolean;
   /** The two checks as the site runs them (checks-with-counts.ts), and where they are counted. Not given: stand-ins that cost nothing. */
   checks?: Readonly<{ questionCheck: AskQuestionCheck; questionLanguage: QuestionLanguagePort; charges: CheckCharges }>;
+  /** The start step's own deadlines, where a test cannot wait for the site's. */
+  timing?: Parameters<typeof createStartStep>[0]["timing"];
   /** The wait until a gate's reading counts a call (stand-in gates count it at once). */
   gatePause?: (ms: number) => Promise<void>;
   /** Which of several servers makes the pass (the database's lock); none given: this is the only one. */
@@ -222,7 +224,10 @@ export async function beforeStartServer(options: Readonly<{
     if (options.checksAsk === true) await checkCall("anthropic", HAIKU).catch(() => undefined);
     return LOCK;
   };
-  const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: () => undefined,
+  /** The start step's lines, by their event. */
+  const reported: string[] = [];
+  const fresh = () => createStartStep({ route: "PREVIEW", key, transport, charges, report: (line) => { reported.push(String(line.event)); },
+    ...(options.timing === undefined ? {} : { timing: options.timing }),
     settingsFor: async () => Object.freeze({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() },
       previewConfig: CONFIG, questionLanguage: options.checks?.questionLanguage ?? Object.freeze({ decide: languageCheck }) }),
     questionCheck: options.checks?.questionCheck ?? questionCheck as never, ...(options.checks === undefined ? {} : { checkCharges: options.checks.charges }) });
@@ -336,6 +341,7 @@ export async function beforeStartServer(options: Readonly<{
       clarifying = freshClarify();
       for (const kind of held.keys()) held.set(kind, []);
     },
+    reported,
     hold: (kind: AiKind): void => { if (!held.has(kind)) held.set(kind, []); },
     /** Every answer held of this kind, or only the first `count` of them (the others stay held). */
     letGo: (kind: AiKind, count?: number): void => {
