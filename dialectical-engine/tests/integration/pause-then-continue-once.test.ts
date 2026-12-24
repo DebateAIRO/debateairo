@@ -244,7 +244,9 @@ it("an answer that lands after Continue is used, and until it lands nobody else 
 }, 900_000);
 
 it("a debate that another runner takes up after Continue: it finds every answer on record, and buys none again", async () => {
-  const slow = (request: GateRequest) => request.kind === "PROBE" ? 0 : 3_000;
+  // Answers of unlike lengths, so that some calls are still unanswered when the pause comes.
+  const lengths = spread();
+  const slow = (request: GateRequest) => lengths(request) * 4;
   const options = optionsOf("pause-elsewhere", { extra: ONE_COMPANY }, { money: hostedMoney(wallAt(7)), delayMs: slow });
   const { debate } = await admittedPathsRun(harness, database.pool, options);
   const first = await composedPathsRunner(harness, debate, options);
@@ -258,7 +260,6 @@ it("a debate that another runner takes up after Continue: it finds every answer 
     if (Date.now() > until) throw new Error("test: never paused");
     await sleep(5);
   }
-  await sleep(500);
   task.abort();
   expect(first.gates.arrivals.filter((arrival) => arrival.kind !== "PROBE" && arrival.answeredAt === null).length).toBeGreaterThan(0);
   expect(await continuePausedRun({ ownerRef: owner!.ownerRef, runId: debate.runId, now: new Date() }, new PostgresDigModelRepository(database.pool),
