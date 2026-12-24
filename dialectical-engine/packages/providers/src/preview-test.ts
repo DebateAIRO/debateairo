@@ -24,8 +24,7 @@ import {
   type PreviewPromptCacheForm, type PreviewProviderName
 } from "./preview-models.js";
 import { PROMPT_CACHE_KEY_HEX_CHARS, promptCacheMembersRemoved } from "./prompt-cache.js";
-import { textMayGoTo } from "./provider-companies.js";
-import { companyOnRegister, previewRowMayBeAsked } from "./register-companies.js";
+import { companyOnRegister, previewRowMayBeAsked, textMayGoTo } from "./register-companies.js";
 import { previewFinalWriterAsk, previewFinalWriterRoleOf, type PreviewFinalWriterPlan } from "./preview-final-writer.js";
 import {
   parsePreviewThinkingLevels, previewThinkingLevelBelow, previewThinkingLevelFor, previewThinkingLevelOnRequest,

@@ -13,45 +13,10 @@
  * leaves this function.
  */
 import { isRefusedHostedProviderHost, type ProviderDiscoveryTarget } from "./index.js";
-import { previewModelRow } from "./preview-models.js";
-import { companyOnRegister, previewRowMayBeAsked } from "./register-companies.js";
-
-/** Addition D24: the reviewed connections' hosts and the company each one is (lower case, no trailing dot). */
-export const PROVIDER_COMPANY_HOSTS: Readonly<Record<string, "anthropic" | "deepinfra" | "nanogpt" | "openai">> = Object.freeze({
-  "api.anthropic.com": "anthropic",
-  "api.deepinfra.com": "deepinfra",
-  // NanoGPT receives the text and passes it to a company that runs the model; its Register row says what is known of that.
-  "api.nano-gpt.com": "nanogpt",
-  // OpenAI runs its own model: the text goes to OpenAI and to no company in between.
-  "api.openai.com": "openai"
-});
+import { companyHostOf, reviewedCompanyAt, textMayGoTo } from "./register-companies.js";
 
 /** The prefix of a company the table does not know, followed by its host name (ruling R20). */
 const PROVIDER_COMPANY_HOST_PREFIX = "host:" as const;
-
-/** Case, one trailing dot and an IPv6 literal's brackets, normalised away (the hosted host rule's own spelling). */
-function companyHostOf(baseUrl: string): string {
-  const hostname = new URL(baseUrl).hostname;
-  const bare = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
-  return bare.toLowerCase().replace(/\.$/u, "");
-}
-
-/** The reviewed company at an address, or undefined for a host nobody reviewed. */
-function reviewedCompanyAt(url: string): string | undefined {
-  const host = companyHostOf(url);
-  return Object.hasOwn(PROVIDER_COMPANY_HOSTS, host) ? PROVIDER_COMPANY_HOSTS[host] : undefined;
-}
-
-/**
- * Whether text for this model may go to this address: the address is a company's on the Register, and that company runs the model
- * itself. DeepInfra passes some models on to companies it does not name, so one of its models that nobody reviewed may not be asked either.
- */
-export function textMayGoTo(url: string, model: unknown): boolean {
-  const company = reviewedCompanyAt(url);
-  if (company === undefined || !companyOnRegister(company)) return false;
-  const row = previewModelRow(model);
-  return row?.provider === company ? previewRowMayBeAsked(row) : company !== "deepinfra";
-}
 
 /**
  * A hosted site's debate addresses are of companies somebody reviewed. An address of any other company is a mistake in the server's
