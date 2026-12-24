@@ -1,0 +1,18 @@
+{
+  "version": "right-now-counts-forward0282-v1",
+  "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
+  "previous": {
+    "name": "0281_public_debate_result.sql",
+    "manifestSha256": "9f62989ca2420fd2270a954f181e5dd0b3373717329ac14f9deb38564e917d7b",
+    "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "migration": {
+    "name": "0282_right_now_counts.sql",
+    "sha256": "45ab7c1e8a3a61d4aaa5329e77ba5e913ff8ed68334d5e48b6cb76dbdc1e3278"
+  },
+  "verifier": {
+    "path": "lineage/verify-effective-capabilities-130.sql",
+    "sha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
+  },
+  "amendsPostconditionsOf": []
+}
