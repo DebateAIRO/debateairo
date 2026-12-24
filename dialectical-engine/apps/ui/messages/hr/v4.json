@@ -226,7 +226,7 @@
   "v4.debate.askAgainNote": "Vaše pitanje i vaši odabiri su sačuvani. Popis pravaca izrađuje se ponovno, što troši malo vaše kvote, kao i svako novo pitanje.",
   "v4.debate.askAgainNoteQuestion": "Vaše pitanje je sačuvano. Popis pravaca izrađuje se ponovno, što troši malo vaše kvote, kao i svako novo pitanje.",
   "v4.debate.failedNothingTaken": "Za neuspjeli pokušaj ništa nije oduzeto od vaše kvote.",
-  "v4.debate.failedSomeTaken": "Dio koji je izvršen potrošio je nešto vaše kvote.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Ovo produbljivanje možete ponovno pokrenuti s karte.",
   "v4.failed.continue": "Nastavite ondje gdje je stala",
   "v4.failed.continueLine": "Ono što je već izvršeno ostaje. Nastavak troši kvotu samo za ono što se još nije izvršilo.",

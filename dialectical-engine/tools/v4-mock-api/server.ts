@@ -63,7 +63,7 @@ import {
   startStepRoomPart, startStepSelfCheck, startStepUsedPercent, START_ROOM_SCENES
 } from "./start-step.js";
 import {
-  MOCK_SAVED_SWITCH, removeSavedQuestionAtStart, routeSavedQuestions, savedQuestionCounters, savedQuestionSamples, savedQuestionsKept,
+  MOCK_SAVED_SWITCH, holdSavedQuestion, removeSavedQuestionAtStart, returnSavedQuestion, routeSavedQuestions, savedQuestionCounters, savedQuestionSamples, savedQuestionsKept,
   savedQuestionsScene, setSavedQuestionsLogging, setSavedQuestionsScene
 } from "./saved-questions.js";
 import { routeStaff, setRightNowScene } from "./staff-seed.js";
@@ -774,6 +774,9 @@ for (const [at, seeded] of SEEDED_CONTRIBUTION_DIGS.entries()) {
 
 type RunState = "QUEUED" | "WAITING" | "CLAIMED" | "RUNNING" | "HOLDING" | "SETTLED" | "FAILED";
 
+/** The reason of a debate or a dig its person took back while it waited. */
+const TAKEN_BACK = "RUN_SETUP_FAILED:CANCELLED_BY_PERSON";
+
 function stateOf(run: MockRun, now = Date.now()): RunState {
   if (run.failedReason !== undefined && (run.failsAt === undefined || now >= run.failsAt)) return "FAILED";
   if (run.waiting === true) return "WAITING";
@@ -1119,7 +1122,7 @@ function copyDigPart(runRef: string): Readonly<{ private_copy_of?: string }> {
 function answerIndex(limit: number, offset: number, now = Date.now()) {
   const all = [...runs.values()].filter((run) => !deletions.deleted(run.runRef)).sort((left, right) => right.seq - left.seq);
   const served = all.filter((run) => stateOf(run, now) === "SETTLED" && run.answer !== undefined);
-  const open = all.filter((run) => stateOf(run, now) !== "SETTLED");
+  const open = all.filter((run) => stateOf(run, now) !== "SETTLED" && run.failedReason !== TAKEN_BACK);
   return {
     items: served.slice(offset, offset + limit).map((run) => ({
       answer_id: run.answerId!,
@@ -2197,9 +2200,13 @@ async function postAsk(req: IncomingMessage, res: ServerResponse): Promise<void>
   }
   // V4 start step, Task 80b (saved-questions.ts): the ask is accepted (every way on from here answers 202), so the question kept as
   // not started yet leaves the list, as the API removes it right after the ask is accepted; a refused ask keeps it.
-  if (ask.saved_question_id !== undefined) removeSavedQuestionAtStart(ask.saved_question_id);
+  // A debate that waits has not started: its question is kept away from the list until it does, or until its person takes the debate back.
   const now = Date.now();
   const runRef = randomUUID();
+  if (ask.saved_question_id !== undefined) {
+    if (mode === "WAITING") holdSavedQuestion(ask.saved_question_id, runRef);
+    else removeSavedQuestionAtStart(ask.saved_question_id);
+  }
   if (askedLevel !== undefined) askedLevels.set(runRef, askedLevel);
   // The person saw the one-company notice and started anyway: this run's reads say so (`ask=ONE_COMPANY`).
   if (ask.one_company_notice === true) oneCompanyRuns.add(runRef);
@@ -2943,6 +2950,20 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       const seenAt = iso(Date.now());
       lastVisits.set(run.runRef, { seen_at: seenAt, items: { ...parsed.data.items } });
       return sendJson(req, res, 200, { seen_at: seenAt }, C.LastVisitRecordedSchema);
+    }
+    // The person takes back a debate or a dig that waits (the API's cancel, migration 0293): it never starts. Its question, when the
+    // ask named a kept one, is in the list again.
+    if (parts[3] === "cancel") {
+      if (!C.RunCancelRequestSchema.safeParse(body ?? {}).success) return sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+      if (run.waiting === true) {
+        run.waiting = false;
+        run.failedReason = TAKEN_BACK;
+        run.quotaUsed = "NONE";
+      }
+      if (run.failedReason !== TAKEN_BACK) {
+        return sendJson(req, res, 409, { error: "RUN_NOT_WAITING", message: "RUN_NOT_WAITING", state: "STARTED" }, C.RunNotCancelledSchema);
+      }
+      return sendJson(req, res, 200, { state: "CANCELLED", question_kept: returnSavedQuestion(run.runRef) }, C.RunCancelledSchema);
     }
     if (parts[3] === "continue") {
       // V4 start step, Task 57g (the owner's 7 Nov answers; failed-seed.ts mockContinueStep): first the person's own FAILED question, as the

@@ -5215,6 +5215,8 @@ The points, each to be done first:
   - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
+  - what a failed debate took of the quota: `v4.debate.failedSomeTaken`;
+  - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).

@@ -188,6 +188,7 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/runs/{id}/dig-links", auth: "user", resource: "run-owner", action: "record-dig-link" },
   { route: "GET /v1/runs/{id}/calls", auth: "user", resource: "run-owner", action: "read-calls" },
   { route: "POST /v1/runs/{id}/continue", auth: "user", resource: "run-owner", action: "continue-run" },
+  { route: "POST /v1/runs/{id}/cancel", auth: "user", resource: "run-owner", action: "cancel-waiting-run" },
   { route: "POST /v1/runs/{id}/finished-mail", auth: "user", resource: "run-owner", action: "finished-mail" },
   { route: "GET /v1/runs/{id}/investigation", auth: "user", resource: "run-owner", action: "read-investigation" },
   { route: "POST /v1/runs/{id}/report", auth: "user", resource: "run-owner", action: "write-report" },
@@ -540,8 +541,9 @@ describe("S7 deny-by-default authorization", () => {
     // Intent first (plan 2026-12-21, Task 5): the check at Next as its own call (POST /v1/asks/paths/check): 279.
     // The line an open page keeps (GET /v1/public/debates/{id}/live, GET /v1/live): 281.
     // What is going on right now (0282): the counts of each minute, for the team (GET /v1/admin/right-now): 282.
-    // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 284.
-    expect(contractInventory.routes).toHaveLength(284);
+    // The person takes back a debate or a dig that waits (0293, POST /v1/runs/{id}/cancel).
+    // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 285.
+    expect(contractInventory.routes).toHaveLength(285);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

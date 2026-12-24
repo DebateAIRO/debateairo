@@ -1165,6 +1165,20 @@ describe("the report's digs (review F6, F7)", () => {
     expect(digs.querySelector("[data-report-dig] a.cardLink")!.getAttribute("href")).toBe(`/debates/${child}`);
   });
 
+  it("a dig its person took back while it waited is no dig of the report; one that failed still is", async () => {
+    const runId = crypto.randomUUID();
+    const back = crypto.randomUUID();
+    const failed = crypto.randomUUID();
+    harness.records = { parent: null, children: [link(runId, back, "n-mix", 0), link(runId, failed, "n-renew", 1)] };
+    reports.digView = async (dig) => ({ link: dig, state: "FAILED", headline: null, counts: null,
+      terminalReason: dig.childRunId === back ? "RUN_SETUP_FAILED:CANCELLED_BY_PERSON" : "RUN_SETUP_FAILED:DISPATCH" });
+    reports.load = vi.fn(async () => noInvestigation(runId));
+    const node = await mountReport(runId);
+    const cards = [...node.querySelectorAll("[data-report-digs] [data-report-dig]")];
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.textContent).toContain(CATALOG["v4.report.digState.FAILED"]);
+  });
+
   it("F7: while the report waits, each dig is read again with the versions, so the line names the dig really still going", async () => {
     const runId = crypto.randomUUID();
     const first = crypto.randomUUID();

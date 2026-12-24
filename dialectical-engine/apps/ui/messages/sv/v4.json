@@ -226,7 +226,7 @@
   "v4.debate.askAgainNote": "Din fråga och dina val finns kvar. Listan med spår tas fram på nytt, vilket använder lite av din kvot, precis som varje ny fråga.",
   "v4.debate.askAgainNoteQuestion": "Din fråga finns kvar. Listan med spår tas fram på nytt, vilket använder lite av din kvot, precis som varje ny fråga.",
   "v4.debate.failedNothingTaken": "Ingenting drogs för det misslyckade försöket.",
-  "v4.debate.failedSomeTaken": "Den del som kördes använde lite av din kvot.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.digFailedBackNote": "Du kan prova den här fördjupningen igen från kartan.",
   "v4.failed.continue": "Fortsätt där det stannade",
   "v4.failed.continueLine": "Det som redan har körts finns kvar. När du fortsätter betalar du bara för det som inte har körts ännu.",

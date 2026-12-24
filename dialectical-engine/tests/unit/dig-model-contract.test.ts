@@ -387,7 +387,8 @@ describe("W2-7 old answers read unchanged; the inventory and the no-number rule"
     // Intent first (plan 2026-12-21, Task 5): the check at Next as its own call, POST /v1/asks/paths/check.
     // The line an open page keeps: GET /v1/public/debates/{id}/live, GET /v1/live.
     // What is going on right now (0282): GET /v1/admin/right-now.
-    // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 284.
-    expect(contractInventory.routes).toHaveLength(284);
+    // The person takes back a debate or a dig that waits (0293): POST /v1/runs/{id}/cancel.
+    // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 285.
+    expect(contractInventory.routes).toHaveLength(285);
   });
 });
