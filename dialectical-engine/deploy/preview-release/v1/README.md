@@ -7214,6 +7214,14 @@ seats). Do not `activate` the gate to make the check pass.
 - `BAD GATES_ACTIVE, asked with the plan of this upload: …`: the line says why, and SB4 stops on `GATES_ACTIVE`: no yes; ask.
   `the plan changes which AIs can be seated` comes on an upload with a new line-up or new seats: SB4 cannot say more
   before the pin then, and going on is the owner's decision.
+  `SETTINGS_GATES_NEEDED_UNREAD` means that the answer could not be read, for example because the database did not answer
+  for a moment: run SB4 once more; the same reason again: ask.
+
+Asking leaves one small file on the server for each run,
+`/opt/debateai-v3-preview/artifacts/lifecycle-current-<old label>/settings-rollback-<UTC>-seatable-env.json`: the gates'
+socket addresses, the scope's name and the names of the running release's AI models. It holds no key: the site itself does
+not start with anything else in that setting. It is root's, and the database account's group may read it (0640), because
+the question runs as that account.
 
 Neither line opens the way by itself: the switch asks once more, about the version it leaves in force, before it writes
 anything (SB13, DR6: `gatesSkipped` in its result).
