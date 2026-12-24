@@ -632,7 +632,8 @@ describe("whether this release is on its way out, for a gate's last try", () => 
   it("is what its last read said, a failed read changes nothing, and a release put in front again is not", async () => {
     const drains = createReleaseDrainReading();
     let facts: () => Promise<ReleaseRetirementFacts> = async () => drained({ state: "CURRENT" });
-    const store = drains.reading({ readFacts: () => facts(), setAsideOpenWork: async () => 7 });
+    const handedOn: unknown[][] = [];
+    const store = drains.reading({ readFacts: (...asked) => { handedOn.push(asked); return facts(); }, setAsideOpenWork: async (...asked) => { handedOn.push(asked); return 7; } });
     const known = [drains.known()];
     for (const next of [async () => drained({ state: "CURRENT" }), async () => drained(), async () => { throw new Error("no database"); }, async () => drained({ state: "CURRENT" })]) {
       facts = next;
@@ -640,7 +641,13 @@ describe("whether this release is on its way out, for a gate's last try", () => 
       known.push(drains.known());
     }
     expect(known).toEqual([false, false, true, true, false]);
+    // The store itself is untouched: the same release, the same reason and the same answers.
+    const said = drained();
+    facts = async () => said;
+    handedOn.length = 0;
+    expect(await store.readFacts(KEY)).toBe(said);
     expect(await store.setAsideOpenWork(KEY, "BACKSTOP")).toBe(7);
+    expect(handedOn).toEqual([[KEY], [KEY, "BACKSTOP"]]);
   });
 });
 
