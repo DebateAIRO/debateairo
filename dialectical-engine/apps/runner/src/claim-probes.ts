@@ -8,7 +8,8 @@
  * included: each by itself would use up a try.
  *
  * The rule reads each gate's count through the gate book (gate-book.ts), which knows what this process lost before the gate's own answer
- * shows it, and when; and a question tells the book what it met and that it left, so the runner's checks wait for its news.
+ * shows it, and when. A question waits out the moment after a check left for the same gate, as the checks wait for it, and
+ * it tells the book what it met.
  */
 import { createPersonGates, providerCallGateUnsent, type PersonGatePort, type PreviewGateName, type PreviewGateState } from "@debateai/providers";
 import type { GateBook } from "./gate-book.js";
@@ -34,10 +35,10 @@ export function createClaimProbes(input: Readonly<{
 }>): ClaimProbes {
   const { book } = input;
   const underWay = new Map<string, Promise<unknown>>();
-  /** The gate's answer, once it counts all that was lost here. */
+  /** The gate's answer, once it counts all that was lost here and nothing left for it within the last moment: that may be lost beside this one. */
   const stateOf = async (gate: PreviewGateName): Promise<PreviewGateState> => {
     for (;;) {
-      const seen = await book.look(gate, ({ state, unsettled, changed }) => ({ state, after: unsettled ? changed : null }));
+      const seen = await book.look(gate, ({ state, unsettled, young, changed }) => ({ state, after: unsettled || young > 0 ? changed : null }));
       if (seen.state === null) throw new TypeError("GATE_STATE_UNREAD");
       if (seen.after === null) return seen.state;
       await seen.after;

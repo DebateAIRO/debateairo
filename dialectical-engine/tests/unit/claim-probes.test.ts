@@ -78,6 +78,16 @@ describe("the small calls of a pickup", () => {
     expect(await ask("in front again")).toBe("ANSWERED");
   }, 60_000);
 
+  it("waits out the moment after a check left for the same gate", async () => {
+    const { book, sent, ask } = world(0);
+    const over = book.take(GATE, 60_000);
+    const asked = ask("beside a check");
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(sent).toEqual([]);
+    over();
+    expect([await asked, sent]).toEqual(["ANSWERED", ["beside a check"]]);
+  });
+
   it("what a check of this process just lost is counted before the gate's own answer shows it", async () => {
     const { gate, book, sent, ask } = world(1);
     // The check's loss is the gate's second; its answer shows it a second later.
