@@ -3435,11 +3435,11 @@ In the order the upload meets them:
 | after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every installed gate on this release's gate code (on the upload that brings the OpenAI gate, before SB2: "The OpenAI gate: the upload that brings it") | GATESBEFORE first, then GATES4 |
 | SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate) |
-| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section) |
+| right before the owner's yes (SB6; on the drained path, the yes before DR2) | everything the switch and the new services will ask of the gates, and no sealed version that seats Amazon's Luna | GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section, and LINELOOK, at the end) |
 | once the old release is retired (right after DR6 on the drained path; SB14's receipt side by side), on the owner's yes, once | the Amazon gate taken off the server ("Taking the Amazon gate off the server") | AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS |
 
 From the upload that removes the retired steps' settings on, two more steps sit among these: RETIRED_ENV right after
-BEDROCK_ENV, and REMOVALSCHECK right after AMAZONROWS, last before the yes ("The retired steps' settings and the older
+BEDROCK_ENV, and REMOVALSCHECK right after AMAZONROWS, then LINELOOK, before the yes ("The retired steps' settings and the older
 grading", after this section). On the upload that brings the OpenAI gate, OPENAI_ENV comes right after RETIRED_ENV ("The
 OpenAI gate: the upload that brings it").
 
@@ -3797,7 +3797,7 @@ runs, so what you may do depends on the name:
   with the code's own refusal in brackets): no yes; stop and ask.
 
 Then GATELIVE and AMAZONROWS (below), then REMOVALSCHECK ("The retired steps' settings and the older grading", after
-this section). Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.
+this section) and LINELOOK ("What Caddy writes about readers", at the end). Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`.
 
 **What GATEREADY checks, and what only DR5 and DR6 can show.** Before DR5 every `lc` command runs the running release's
 tools. So GATEREADY asks the same questions as this release's tools, with plain commands and with this release's own
@@ -3860,7 +3860,7 @@ whose `activate` went wrong in piece 1 answers `window open false`, or no answer
 redeploy, restart or `activate` a gate now.
 
 **AMAZONROWS: no sealed version seats or plans Amazon's Luna** (read-only, before the yes, after GATEREADY and
-GATELIVE, and before REMOVALSCHECK). The new code no longer knows Amazon's Luna (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`). It accepts
+GATELIVE, and before REMOVALSCHECK and LINELOOK). The new code no longer knows Amazon's Luna (`preview:gpt-6-luna`, model `us.openai.gpt-6-luna`). It accepts
 a sealed register version that lists it only in `configuredProviderSet` and `providerFamilyMap` (it seats nothing there).
 A sealed version that names it in any other row (its line-up policy, a role, a seat or a thinking-table entry) would
 not load in the new code: the site's settings version and the base are refused at SB3 already, but a debate or a retry
@@ -3918,7 +3918,7 @@ On the owner's yes, once, after the upload that carries this change, and in this
 2. **During the upload:** LUNAROW before the practice (SB2), BEDROCK_ENV right after SB5 (on the drained path, after
    DR1 and the steps that add lines), then GATEREADY, GATELIVE and AMAZONROWS before the yes, as above (and, from the
    upload that removes the retired steps' settings on, RETIRED_ENV right after BEDROCK_ENV and REMOVALSCHECK right after
-   AMAZONROWS, last before the yes, and on the upload that brings the OpenAI gate, OPENAI_ENV right after RETIRED_ENV).
+   AMAZONROWS, then LINELOOK, before the yes, and on the upload that brings the OpenAI gate, OPENAI_ENV right after RETIRED_ENV).
    The new release
    starts without the Amazon gate; the Amazon gate stays installed and running, unused.
 3. **Wait until the old release is retired.** On the drained path (the one MAIN-SITE.md part 2 prescribes for this
@@ -4061,7 +4061,7 @@ In the order the upload meets them:
 | When | What | Its check |
 |---|---|---|
 | right after BEDROCK_ENV (SB5; on the drained path, after DR1 and the steps that add lines) | the six retired lines out of the new release's runner file | RETIRED_ENV |
-| right after AMAZONROWS, last before the owner's yes (SB6; on the drained path, the yes before DR2) | the new runner file's key names against the new runner's own key list; the engine row and the length row of the settings version new debates use; no debate of the older grading waiting or running | REMOVALSCHECK |
+| right after AMAZONROWS, before LINELOOK and the owner's yes (SB6; on the drained path, the yes before DR2) | the new runner file's key names against the new runner's own key list; the engine row and the length row of the settings version new debates use; no debate of the older grading waiting or running | REMOVALSCHECK |
 
 **RETIRED_ENV, right after BEDROCK_ENV.** Same form as BEDROCK_ENV. First it checks, changing nothing: the names file
 names a new release that is not the old one; the new runner file is there, and the new runner is not running; the old
@@ -4123,7 +4123,7 @@ run prints `no retired line in it, nothing to take out (nothing changed)`, then 
 left …` and `RETIRED_ENV_DONE`. After `RETIRED_ENV_NOT_DONE`: ask. Never put a kept copy back by hand: a copy taken
 before a later step's line would take that line out again.
 
-**REMOVALSCHECK, right after AMAZONROWS, last before the yes** (read-only). It has two parts and one `_DONE` line.
+**REMOVALSCHECK, right after AMAZONROWS, before LINELOOK and the yes** (read-only). It has two parts and one `_DONE` line.
 - **The runner file's keys.** It gives the key names of the new `runner-<LABEL>.env`, never a value, to the new
   runner's own key list (`RUNNER_ENVIRONMENT_KEYS` in the staged runner folder `$CRUN`): the list its launcher refuses
   by at DR6 (SB11 side by side). It prints the keys that release does not know, the keys it requires that are missing,
@@ -4141,7 +4141,7 @@ before a later step's line would take that line out again.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# REMOVALSCHECK: read-only, right after AMAZONROWS, last before the owner's yes. The new runner-<LABEL>.env's key names held to the new runner's own key list (its launcher's rule); the settings version new debates use has its engine row in force and its length row; no debate of the older grading waits or runs. Prints key names, a version number and counts; never a value.
+# REMOVALSCHECK: read-only, right after AMAZONROWS, before LINELOOK and the owner's yes. The new runner-<LABEL>.env's key names held to the new runner's own key list (its launcher's rule); the settings version new debates use has its engine row in force and its length row; no debate of the older grading waits or runs. Prints key names, a version number and counts; never a value.
 [ -n "${LABEL:-}" ] && [ -n "${OLABEL:-}" ] && [ -n "${E:-}" ] && [ -n "${CRUN:-}" ] || { echo "REMOVALSCHECK_NOT_DONE: the names file did not set LABEL, OLABEL, E and CRUN: ask"; exit 1; }
 RF=$E/runner-$LABEL.env; RD=$CRUN/dialectical-engine
 BAD=''; bad() { echo "BAD ($1): $2"; case " $BAD " in *" $1 "*) ;; *) BAD="$BAD $1";; esac; }
@@ -4262,7 +4262,7 @@ In the order the upload meets them:
 | SB3 | `LINEUP="$ART/line-up.json"` | SB3; the owner reads the delta |
 | SB4 | the gate files reviewed (`GRR`) and the changed lifecycle files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1), after BEDROCK_ENV and RETIRED_ENV | OPENAI_ENV: `openai_budget_socket` and Luna's OpenAI address in the new release's api and runner files | OPENAI_ENV |
-| right before the owner's yes (SB6; on the drained path, the yes before DR2) | PRECHECK, then GATEREADY (it reads the OpenAI gate and its two lines in the files), GATELIVE (it asks the OpenAI gate as the new API will), AMAZONROWS and REMOVALSCHECK, each to its `_DONE` line | PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK |
+| right before the owner's yes (SB6; on the drained path, the yes before DR2) | PRECHECK, then GATEREADY (it reads the OpenAI gate and its two lines in the files), GATELIVE (it asks the OpenAI gate as the new API will), AMAZONROWS, REMOVALSCHECK and LINELOOK, each to its `_DONE` line | PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK |
 | right after the switch and the owner's test debate | NanoGPT out of use, by the owner | NANOGPT_OFF; later the key at NanoGPT |
 
 None of it runs from SB3 to the switch except OPENAI_ENV, which changes only the new release's own files. Piece 1 and the
@@ -6507,6 +6507,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB5c | only the first upload with NV-03 (or after going back to a release without it): the UI-to-API proof in the new release's api and ui files | up | nothing to undo (unused files; the ones before are in `$S`) |
 | SB5d | only when NETOPIA's logo id is first set or changes (or after going back to a release without it): the line in the new release's ui file | up | nothing to undo (an unused file; the one before is in `$S`) |
 | SB5e | only at an upload that names `teamFunding` in SB3's `NEWNUM` (team funding on, other limits, off): team funding's eight lines in the new release's api file, or none | up | nothing to undo (an unused file; the one before is in `$S`) |
+| LINELOOK | read-only: Caddy writes nothing down about readers (see "What Caddy writes about readers") | up | nothing changes |
 | SB6 | the owner's fresh yes | up | – |
 | MT1, PM2, MT2 | only the first upload that lists the marks: Caddy's rule (see "Payment marks: the files and Caddy's rule") | up (one Caddy restart, about a second) | PM2 puts the old Caddyfile back itself |
 | SB7 | the online backup | up | nothing to undo |
@@ -6516,6 +6517,7 @@ release's prestart verifies with `--database-ahead` and its proof names the file
 | SB11 | the new runner | up | WB1 |
 | SB12 | the new API and website, not ready | up | WB1 |
 | SB13 | the switch | up | WB2 |
+| LINELOOK, once more | read-only, after a closed tab: Caddy still writes nothing down about readers | up | – |
 | SB13b | the team member's test debate runs on the new release (read-only) | up | WB2 |
 | LOGOCHECK | only in an upload whose SB5d ran: NETOPIA's logo on the new release (read-only) | up | – |
 | SB13c | on the Mac: the PR that makes `tests/n1-baseline.json` name the new release | up | – (the next upload needs it) |
@@ -7604,6 +7606,9 @@ Right before SB7, fresh in the live chat; SB7 to SB13 run on it. It names:
   yes);
 - the Caddy payment-marks rule (PM2), when this upload adds it.
 
+It comes after `LINELOOK_DONE` ("What Caddy writes about readers"), and says so, with what LINELOOK printed about old
+lines.
+
 For example: "Yes, upload r21 to the test site side by side: take the online backup, apply migrations 0126 and 0127,
 publish register 19 with delta 3c4d…, start `<commit>` as `r19-<12 hex>` in slot B and switch to it."
 
@@ -7917,6 +7922,7 @@ grep -qxF "Wants=debateai-preview-api@$LABEL.service debateai-preview-ui@$LABEL.
 echo SB13_DONE
 ```
 
+LINELOOK runs once more now, after a closed tab ("What Caddy writes about readers").
 Then a team member starts one short test debate on the site, and SB13b checks that it runs on the new release.
 
 ### SB13b. The team member's test debate runs on the new release
@@ -8736,7 +8742,7 @@ UI-to-API proof on this path, run SB5c right after DR1. To set or change NETOPIA
 right after DR1. To turn team funding on or off, or change its limits, on this path, run SB5e right after DR1. The first time the marks are listed, MT1, PM2 and MT2 ("Payment marks: the files and Caddy's rule")
 go after DR1 and SB5b, before DR2. Run BEDROCK_ENV (piece 3) right after DR1 too, and GATEREADY right before the yes
 before DR2 ("The Amazon Bedrock gate: removed, and the steps every upload keeps", which also says what runs between SB2
-and SB3, and at SB4). Run RETIRED_ENV right after BEDROCK_ENV, and REMOVALSCHECK last before the yes ("The retired
+and SB3, and at SB4). Run RETIRED_ENV right after BEDROCK_ENV, then REMOVALSCHECK and LINELOOK last before the yes ("The retired
 steps' settings and the older grading"); "The order before the yes", below, gives the whole order. On the upload
 that brings the OpenAI gate, its section says what runs before SB2 (piece 1 with README-openai.md's install step 3a,
 ALERTLIVE, the OpenAI gate's install, key and probe, LINEUPOPENAI, and OPENAIROW in the practice), and adds two steps:
@@ -8749,10 +8755,10 @@ upload that carries them, right after DR1 and in this order: FENCEDIR (H11 step 
 SB5c (the proof copies and lines), H11 step 2 (the fence line); then BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV (on the upload that brings the OpenAI gate), SB5d (when NETOPIA's logo id is first set or changes), SB5e (when SB3's `NEWNUM` names `teamFunding`) and
 MAIN-SITE.md's UNFINISHED. BEDROCK_ENV, RETIRED_ENV and OPENAI_ENV each compare
 their file with the copy they take when they run, so they come after the three that add lines. Last, in this order and
-right before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS and
-REMOVALSCHECK ("The Amazon Bedrock gate: removed, and the steps every upload keeps", and "The retired steps' settings
-and the older grading"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
-H11 step 3's `INITIALISED` line.
+right before the yes, so that what they read is fresh: PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK
+and LINELOOK ("The Amazon Bedrock gate: removed, and the steps every upload keeps", "The retired steps' settings
+and the older grading", and "What Caddy writes about readers"). Each one must end with its `_DONE` line before the next. After the switch, AFTERDR6 reads
+H11 step 3's `INITIALISED` line, and LINELOOK runs once more.
 
 **How the downtime steps run.** DR2 to DR6, SWAP, the repair blocks below (DBBACK, DR4AGAIN, DR5RESUME, LATELINES,
 DR6AGAIN, DR6TAIL), rbD-A and rbD-B run as MAIN-SITE.md's detached run ("How to run a server step"): the step goes on
@@ -8763,15 +8769,15 @@ is "stop and ask".
 
 **The owner's yes, fresh in the live chat right before DR2.** It names the downtime, the cold copy, the migrations by
 number (and which one is not expand-only), the publish with its delta hash, and the new commit with its release key.
-It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`, and
-says so. On the upload that switches the step before Start on, it also names the debate shape row in the delta (the
+It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`, and
+says so. When LINELOOK printed `OLD LINES`, the owner has its numbers and days before this yes. On the upload that switches the step before Start on, it also names the debate shape row in the delta (the
 start step added, nothing else), the Anthropic gate's four calls at once, and MAIN-SITE.md's count of unfinished
 sign-ups. On the upload that brings the OpenAI gate, it also names whether Luna comes through OpenAI (its probe passed)
 or the upload goes on without Luna ("If OpenAI's probe fails"), and the notice to OpenAI as a new recipient as that
 section says.
 When this upload adds the Caddy payment-marks rule, the yes before DR2 names PM2 too, and comes before MT1.
 When this upload adds a new AI company, the yes before DR2 also names the Privacy Policy §14 notice and the dated
-Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same five lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`. When
+Register row (§5), as in SB6. When it only lists a company that no line-up seats yet, the yes before DR2 says instead that no notice is owed, and why, and comes after the same six lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`. When
 someone outside the team already has an account then, ask before that yes ("The providers page").
 When SB3's `NEWNUM` is not empty, the yes before DR2 names the inputs it names; and, with plans in `LIMITS`, those
 plans, and for each one whose limit goes lower or is said to have changed either that nobody holds it or the date the
@@ -8784,6 +8790,7 @@ once more) is for before that yes, and never after DR4 or DR5.
 | FENCEDIR, SB5c, H11 step 2 | only the first upload that carries them: the fence folder and drop-in, the proof copies, the proof and fence lines | up | nothing to undo (unused files; the ones before are in `$S`) | – |
 | MT1, PM2, MT2 | only the first upload that lists the marks: Caddy's rule (see "Payment marks: the files and Caddy's rule") | up (one Caddy restart, about a second) | PM2 puts the old Caddyfile back itself | – |
 | PRECHECK | read-only: what the new release, the migrations and the way back need | up | nothing changes | – |
+| LINELOOK | read-only: Caddy writes nothing down about readers (see "What Caddy writes about readers") | up | nothing changes | – |
 | DR2 | wait for nothing open or waiting; stop the old website and API, then the old runner (nothing open) and the backup timer | **down** | rbD-A | – |
 | DR3 | cold copy | down | rbD-A | DBBACK |
 | DR4 | migrations | down | **only the cold copy: rbD-B** | DR4AGAIN (only the cases DR4 names) |
@@ -8791,6 +8798,7 @@ once more) is for before that yes, and never after DR4 or DR5.
 | DR5 | publish, verify plan, first proof, launch plans, pins, drop-ins, stage | down | rbD-B | DR5RESUME |
 | DR6 | the new runner, API and website; the switch with the old pair stopped; the old release marked retired (the downtime ends) | up | rbD-B | DR6AGAIN first, then LATELINES, FENCEDIR, or RETIRED_ENV and REMOVALSCHECK, as MAIN-SITE.md's stage table names them, then DR6; after the switch wrote: WB4 with `drained`, then DR6TAIL |
 | AFTERDR6 | read-only: the state after the switch | up | – | – |
+| LINELOOK, once more | read-only, after a closed tab: Caddy still writes nothing down about readers | up | – | – |
 | AGAINSAME | only for a second attempt with the same names file, after rbD-A or rbD-B | up | nothing to undo (files move into `$S`) | – |
 
 **Once real payments are on** (`PREVIEW_LIVE_PAYMENTS` in the API file: `deploy/preview-auth-dev/v1/MAIN-SITE.md` part
@@ -8839,12 +8847,12 @@ echo DR1_DONE
 
 The first release that carries NV-07 also needs H11 step 2 after this step and before DR5. On the first upload that
 carries the proof and the fence, the order after DR1 is FENCEDIR (H11 step 1), SB5c, H11 step 2, then BEDROCK_ENV,
-RETIRED_ENV, OPENAI_ENV on the upload that brings the OpenAI gate, and SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK ("The
+RETIRED_ENV, OPENAI_ENV on the upload that brings the OpenAI gate, and SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK ("The
 order before the yes", above).
 
 #### PRECHECK. Everything that can be read with the site up, right before the yes
 
-It only reads, and it runs right before GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK, after every step that writes the new release's env
+It only reads, and it runs right before GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK, after every step that writes the new release's env
 files. It asks, with the site still up, what DR2 to DR6 and the way back will need: the three new env files (root's
 `0640`, no key twice) and the old release's files as SB1 copied them; the UI-to-API proof lines and copies (SB5c); the
 fence line, folder and drop-in (FENCEDIR, H11 step 2), read for the upload it is: on the first upload with the fence
@@ -8873,7 +8881,7 @@ counts, `same`, `DIFFERENT` and states, never a value or a path of a key.
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# PRECHECK: read-only, right before GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
+# PRECHECK: read-only, right before GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK and the yes before DR2. What the new release, the migrations and the way back need, read with the site up. Prints names, counts and states; no value.
 A=$E/api-$LABEL.env; U=$E/ui-$LABEL.env; PRF=/etc/debateai-v3-preview/ui-api-proof; FENCE=/var/lib/debateai-v3-preview/api/restore-fence/fence; PGP=/var/lib/postgresql/18
 for SVC in api ui runner; do [ -f "$E/$SVC-$LABEL.env" ] || { echo "PRECHECK_NOT_DONE: $SVC-$LABEL.env does not exist (DR1 first)"; exit 1; }; done
 BAD=''; bad() { echo "BAD ($1): $2"; case " $BAD " in *" $1 "*) ;; *) BAD="$BAD $1";; esac; }
@@ -9437,7 +9445,8 @@ echo DR6_DONE
 ```
 
 Right after `DR6_DONE`: on the upload that switches the step before Start on, STEPCHECK ("The step before Start,
-switched on in the upload"); then AFTERDR6 (below). Then a team member signs in to the site (the site password is on and
+switched on in the upload"); then AFTERDR6 (below); then LINELOOK once more, after a closed tab ("What Caddy writes about
+readers"). Then a team member signs in to the site (the site password is on and
 the asks are closed) and starts one short test debate; on the upload that switches the step on, it goes through the
 step: Next, the card "What we'll look into" with its paths, "Start investigating", and the 5-second Undo left to pass.
 The team member gives the debate's id (the last part of its page's address). Then SB13b (the team member's test debate),
@@ -9802,13 +9811,13 @@ fi
 put "$ART/native-plan-plan.json" || { echo "AGAINSAME_NOT_DONE: put of SB3's plan failed (the first attempt's files are in $D): ask"; exit 1; }
 cmp -s "$ART/native-plan-plan.json" "$NP" || { echo "AGAINSAME_NOT_DONE: this release's native-plan file is not SB3's plan: ask"; exit 1; }
 echo "the first attempt's files: $D; SB3's plan is in place; env files $([ "$ENVAGAIN" = yes ] && echo "moved too: DR1 next" || echo kept)"
-echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2"
+echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK, a new yes, DR2"
 echo AGAINSAME_DONE
 ```
 
 What to expect: the line naming the folder, the line naming what comes next, then `AGAINSAME_DONE`. The yes before
-DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and
-`REMOVALSCHECK_DONE`. SWAP of the second attempt
+DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE`
+and `LINELOOK_DONE`. SWAP of the second attempt
 says `OPERATOR_FOLDER_ALREADY_THIS_RELEASE` when rbD-B left this release's tools in place: never skip SWAP by hand.
 
 **A second attempt with a new number** (a new SB1, for example with a fixed commit) needs no AGAINSAME: it has its own
@@ -9995,3 +10004,79 @@ the mark shows (one PM1 copied in). If it does not show, stop here, before SB7 (
 `https://v3-preview.dezbatere.ro/payment-marks/amex.svg` answers 404 from the website: any other path under
 `/payment-marks/` goes on to the website as before. The footer shows the marks only from the switch to a release whose
 ui file names them (SB5b).
+
+### What Caddy writes about readers
+
+**In plain words.** An open debate page keeps a line to the site, so that it learns at once when something changed. The
+line ends when the reader closes the tab, and Caddy, left to its own habits, writes a line at that moment: the reader's
+IP address, the line's address with the debate's id in it, and the browser. The same happens when any page is cut while
+it loads, and when no website answers. The site keeps no list of who read which debate, so none of that may be written.
+
+This server's Caddyfile, as recorded, has `log { output discard }` in its global options: that throws away every line
+Caddy would write, its own errors too. No site in the file has a `log` of its own. `caddy-slots.mjs` and every step that
+changes the Caddyfile leave those lines as they are. LINELOOK reads that this is so on the server. It changes nothing
+and restarts nothing. It prints counts and days, never a line of the journal and never the file it read (which holds the
+site password's hash).
+
+**When.** At every upload, twice:
+1. Last before the owner's yes (SB6, or the yes before DR2), right after REMOVALSCHECK.
+2. Once more after the switch (after SB13, or after AFTERDR6): open a public debate in a browser, close the tab, wait ten
+   seconds, run it. This is the only run that follows a real closed tab.
+
+On `LINELOOK_NOT_DONE` before the yes: no yes; ask. After the switch: ask at once; the site stays up.
+
+```sh
+set -euo pipefail
+. /root/preview-archive/rNN-names.sh
+# LINELOOK: read-only. Caddy runs on the live Caddyfile, throws away every line it would write, and has written no reader's address since it started. Prints counts and days; never a line of the journal, never what Caddy read out of its file.
+AD=$(cad adapt --config "$C" --adapter caddyfile 2>/dev/null) || { echo "LINELOOK_NOT_DONE: Caddy could not read the live Caddyfile: ask"; exit 1; }
+LG=$(jq -er '[(.logging.logs // {}) | to_entries[] | "\(.key) \(.value.writer.output // "journal")"] | join(", ")' <<<"$AD" 2>/dev/null) && AL=$(jq -er '[.apps.http.servers[] | select(has("logs"))] | length' <<<"$AD" 2>/dev/null) || { echo "LINELOOK_NOT_DONE: what Caddy read out of its file is not a web server's settings: ask"; exit 1; }
+echo "Caddy's lines go to: ${LG:-journal}; servers with an access log: $AL"
+[ "$LG" = "default discard" ] && [ "$AL" = 0 ] || { echo "LINELOOK_NOT_DONE: the live Caddyfile does not throw Caddy's lines away, so it would write who read which debate: ask"; exit 1; }
+# Whether Caddy runs and has started since the live Caddyfile was last written (the same line as in MAIN-SITE.md's HEALTH1).
+cnew() { local v s; [ "$(systemctl is-active caddy || true)" = active ] || return 1; v=$(systemctl show -p ActiveEnterTimestamp --value caddy 2>/dev/null || true); [ -n "$v" ] && [ "$v" != n/a ] || return 1; s=$(date -d "$v" +%s 2>/dev/null) || return 1; [ "$s" -ge "$(stat -c %Y "$C")" ]; }
+cnew || { echo "LINELOOK_NOT_DONE: Caddy does not run, or has not started since the live Caddyfile was written, so it may run an older file: ask"; exit 1; }
+# The file the running Caddy was started with, from its own command line.
+MP=$(systemctl show -p MainPID --value caddy); PA=$(ps -ww -o args= -p "$MP" 2>/dev/null) || PA=''
+[[ "$PA " == *"$C "* ]] || { echo "LINELOOK_NOT_DONE: the running Caddy was not started with $C: ask"; exit 1; }
+# One line of counts from the journal, read for two minutes at most: lines; the first day; lines with a reader's address; of those, with a debate's or another record's id; lines that hold the edge secret; then the days of all lines so counted, each with its number.
+readers() {
+  timeout 120 journalctl "$@" --no-pager -o short-iso 2>/dev/null | awk '
+    /^-- / { next }
+    { t++; day = substr($1, 1, 10); if (first == "") first = day; hit = 0 }
+    /"(remote_ip|client_ip)"/ { n++; hit = 1; if ($0 ~ /[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]-[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]-/) d++ }
+    /"X-Debateai-Edge-Secret"/ { s++; hit = 1 }
+    hit { if (!(day in on)) order[++k] = day; on[day]++ }
+    END { printf "%d %s %d %d %d", t, (first == "" ? "-" : first), n, d, s; for (i = 1; i <= k; i++) printf "%s%s (%d)", (i == 1 ? " " : ", "), order[i], on[order[i]]; print "" }'
+}
+IV=$(systemctl show -p InvocationID --value caddy); [ -n "$IV" ] || { echo "LINELOOK_NOT_DONE: Caddy's current start has no id: ask"; exit 1; }
+NOW=$(readers "_SYSTEMD_INVOCATION_ID=$IV") && ALL=$(readers -u caddy) || { echo "LINELOOK_NOT_DONE: the journal could not be read within two minutes: ask"; exit 1; }
+read -r _ _ N0 _ S0 _ <<<"$NOW"; read -r T1 F1 N1 D1 S1 DAYS <<<"$ALL"
+[ "$T1" -gt 0 ] || { echo "LINELOOK_NOT_DONE: the journal holds no line of Caddy at all, not even its start, so nothing was looked at: ask"; exit 1; }
+echo "since Caddy's last start: lines with a reader's address $N0, with the edge secret $S0"
+echo "in all the journal keeps of Caddy ($T1 lines, from $F1 on): with a reader's address $N1; of those with a debate's or another record's id $D1; with the edge secret $S1"
+[ "$N0" = 0 ] && [ "$S0" = 0 ] || { echo "LINELOOK_NOT_DONE: Caddy wrote readers' addresses or the edge secret since its last start: ask"; exit 1; }
+if [ "$N1" = 0 ] && [ "$S1" = 0 ]; then echo "old lines: none"; else echo "OLD LINES, the owner decides (below LINELOOK in the guide): from $DAYS"; fi
+echo LINELOOK_DONE
+```
+
+**Old lines.** `OLD LINES` means Caddy wrote readers' addresses, or the edge secret, before its last start. Today's
+settings did not write them, so LINELOOK does not stop on them, but nobody may pass over them: give the owner the three
+numbers and the days, in the live chat, before his yes. How long this server's journal keeps lines is not recorded
+anywhere in these guides (the 90 days in `deploy/vps/README.md` §8 belong to that kit), so do not say that they go by
+themselves. No step here removes them. What he can choose:
+- **Leave them.** They stay until the journal drops them, at a day we cannot name. Until then the server holds a record
+  of who opened which debate, which the Privacy Policy does not describe, and the breach runbook's table (addresses only
+  as one-way digests) is not the whole truth.
+- **Give the journal a time limit**, so that the last of them goes on a day we can name. It then holds for every
+  service's lines: what is older than the limit is gone for looking into a fault or a breach too.
+- **Have them removed now.** The journal gives up whole files by age, never single lines, so the other services' lines of
+  those days, and of every day before them, go with them. It cannot be undone.
+- **When the edge secret is among them:** whoever can read the journal and reach the website's port on the server could
+  pass for any address. A new secret ends that, whatever he chooses about the lines.
+
+Each choice but the first is a change on the server: ask for its own reviewed step.
+
+What the team can still see without Caddy's lines: the API's journal counts the open lines (`api.live_lines.open`:
+visitors and signed in, no names), the refused ones by reason (`api.live_line.refused`) and the looks that failed
+(`api.live_lines.look_failed`); whether the site answers is the health watch's and the release check's.

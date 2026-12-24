@@ -76,6 +76,8 @@ const STEPS = Object.freeze([
   'SB1', 'SB1B', 'SB3', 'SB3B', 'SB3C', 'SB4', 'SB5', 'SB5B', 'SB5C', 'SB5D', 'SB5E', 'SB7', 'SB8', 'SB9', 'SB10', 'SB11', 'SB12', 'SB13', 'SB13B', 'LOGOCHECK', 'SB14', 'SB14B', 'SB15', 'CLEARLOOK', 'CLEAR1',
   'WB1', 'WBCOUNT', 'WB2', 'WB3', 'WB4', 'DR1', 'PRECHECK', 'DR2', 'DR3', 'DBBACK', 'DR4', 'DR4AGAIN', 'SWAP', 'DR5', 'DR5RESUME', 'DR6', 'DR6TAIL',
   'AFTERDR6', 'LATELINES', 'DR6AGAIN', 'RBD_A', 'RBD_B', 'AGAINSAME', 'MT1', 'MT2', 'PM1', 'PM2'
+  // Run twice at every upload: before the owner's yes, and once more after the switch.
+  , 'LINELOOK'
 ]);
 /** The scripts that make the names file (they cannot read it yet). */
 const MAKES_NAMES = Object.freeze(['TA0', 'TA1', 'SB1']);
@@ -1297,7 +1299,7 @@ describe('settings activation: the guide (side-by-side spec §13)', async () => 
     expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('No Privacy Policy section 14 notice is owed for the Amazon gate\'s removal: Amazon never received anything from the site');
     expect(providers.indexOf('A company listed before it receives anything')).toBeLessThan(providers.indexOf('A company leaves the targets one release later.'));
     expect(sb6).toContain('- only when this upload lists a company that no line-up seats yet: that no §14 notice is owed now, and why,');
-    expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('the yes before DR2 says instead that no notice is owed, and why, and comes after the same five lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.');
+    expect(sectionOf(guide, DRAINED).replace(/\s+/g, ' ')).toContain('the yes before DR2 says instead that no notice is owed, and why, and comes after the same six lines, `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`.');
     // The page's old promise and the step that said no notice goes out stay gone.
     for (const gone of ['Advance notice first', 'We tell you before a new provider receives any data', 'No notice goes out first'])
       expect(guide.replace(/\s+/g, ' '), gone).not.toContain(gone);
@@ -2097,7 +2099,7 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       'once the old release is retired (right after DR6 on the drained path; SB14\'s receipt side by side), on the owner\'s yes, once'
     ]);
     expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate)',
-      'GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section)', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
+      'GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section, and LINELOOK, at the end)', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
     expect(named('GATES4').join('\n')).not.toContain('InaccessiblePaths');
     for (const text of ['**Removed.** From the release that carries this change on, the app has no route to Amazon Bedrock',
       'the new API and runner refuse to start while their files name the socket or the address',
@@ -2121,7 +2123,7 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       'no yes and no downtime. Do not redeploy, restart or `activate` a gate now: stop and ask.',
       '`MISSING (piece 1): the NanoGPT gate\'s service is not running` after a reboot (`systemctl show -p Result,NRestarts debateai-preview-nanogpt-budget` shows `success` and `0`): run `systemctl start debateai-preview-nanogpt-budget`, then GATEREADY again; any other case, stop and ask.'])
       expect(flat, text).toContain(text);
-    expect(flat).toContain('Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.');
+    expect(flat).toContain('Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`.');
     expect(drained.replace(/\s+/g, ' ')).toContain('Run BEDROCK_ENV (piece 3) right after DR1 too, and GATEREADY right before the yes before DR2');
     // Neither guide sends the owner to the removed gate's guide, installs its units, puts its key in or switches it on.
     const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md');
@@ -2778,7 +2780,7 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
     const rows = section.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When'));
     expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['RETIRED_ENV', 'REMOVALSCHECK']);
     expect(rows.map(row => row.split('|')[1]!.trim())).toEqual(['right after BEDROCK_ENV (SB5; on the drained path, after DR1 and the steps that add lines)',
-      'right after AMAZONROWS, last before the owner\'s yes (SB6; on the drained path, the yes before DR2)']);
+      'right after AMAZONROWS, before LINELOOK and the owner\'s yes (SB6; on the drained path, the yes before DR2)']);
     const flat = section.replace(/\s+/g, ' ');
     for (const text of ['The old release\'s `runner-<OLD>.env` keeps them. Its runner requires all six, and every way back starts it from that file.',
       'It refuses with `PREVIEW_ENVIRONMENT_REFUSED`, which its journal shows as a bare `PREVIEW_RUNNER_STARTUP_REFUSED`',
@@ -3043,22 +3045,22 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
 
   it('every place in both guides that lists the steps after DR1 or what the yes needs names RETIRED_ENV and REMOVALSCHECK', () => {
     const flatGuide = guide.replace(/\s+/g, ' '), flatSite = site.replace(/\s+/g, ' ');
-    for (const text of ['Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.',
+    for (const text of ['Give the yes only after `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`.',
       'then BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV (on the upload that brings the OpenAI gate), SB5d (when NETOPIA\'s logo id is first set or changes)',
-      'PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK',
-      'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`, and says so.',
-      'then BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV on the upload that brings the OpenAI gate, and SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK',
-      'It only reads, and it runs right before GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK',
+      'PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK',
+      'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`, and says so.',
+      'then BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV on the upload that brings the OpenAI gate, and SB5d when this upload needs it, then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK',
+      'It only reads, and it runs right before GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK',
       'again: DR1, then FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV and SB5d as this upload needs them.',
-      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.'])
+      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`.'])
       expect(flatGuide, text).toContain(text);
-    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2"');
+    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK, a new yes, DR2"');
     expect(drained).toContain('ENVAGAIN=\'\'                                               # yes: the three new env files are made again too (DR1, FENCEDIR, SB5c, H11 step 2, BEDROCK_ENV, RETIRED_ENV, OPENAI_ENV, SB5d); else empty');
-    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`.',
-      '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`;',
-      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2 |',
-      'and PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK, which read the new files',
-      'BEDROCK_ENV after DR1 and the proof and fence steps, then RETIRED_ENV, and GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK before your yes)'])
+    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`.',
+      '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`;',
+      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK, a new yes, DR2 |',
+      'and PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK, which read the new files',
+      'BEDROCK_ENV after DR1 and the proof and fence steps, then RETIRED_ENV, and GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK before your yes)'])
       expect(flatSite, text).toContain(text);
     // Every order of the steps after DR1 that names BEDROCK_ENV with FENCEDIR or SB5d names RETIRED_ENV too.
     let orders = 0;
@@ -3082,7 +3084,7 @@ describe('the retired steps\' settings and the older grading: RETIRED_ENV and RE
       }
     }
     // The owner's steps, in order: 11 BEDROCK_ENV, 11a RETIRED_ENV, 12 SB5d; 16 GATELIVE, 16a AMAZONROWS, 16b REMOVALSCHECK, 17 the yes.
-    const order = ['**11. BEDROCK_ENV**', '**11a. RETIRED_ENV**', '**11b. OPENAI_ENV**', '**12. SB5d', '**16. GATELIVE**', '**16a. AMAZONROWS**', '**16b. REMOVALSCHECK**', '**17. Your yes before DR2.**'].map(mark => site.indexOf(mark));
+    const order = ['**11. BEDROCK_ENV**', '**11a. RETIRED_ENV**', '**11b. OPENAI_ENV**', '**12. SB5d', '**16. GATELIVE**', '**16a. AMAZONROWS**', '**16b. REMOVALSCHECK**', '**16c. LINELOOK**', '**17. Your yes before DR2.**'].map(mark => site.indexOf(mark));
     expect(order.every(at => at > 0), String(order)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // The repair of a skipped RETIRED_ENV, in the owner's stage table, the repair map and the named codes, and in the release guide.
@@ -3159,13 +3161,13 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
   it('the order before the yes, and how the downtime steps run, are written down', () => {
     const flat = drained.replace(/\s+/g, ' ');
     for (const text of ['FENCEDIR (H11 step 1: the fence folder and its drop-in), SB5c (the proof copies and lines), H11 step 2 (the fence line)',
-      'PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK', 'run as MAIN-SITE.md\'s detached run ("How to run a server step")',
-      'Never paste a downtime step a second time without reading its log first.', 'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`',
-      'then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS and REMOVALSCHECK ("The order before the yes", above)',
-      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`'])
+      'PRECHECK (below), GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK', 'run as MAIN-SITE.md\'s detached run ("How to run a server step")',
+      'Never paste a downtime step a second time without reading its log first.', 'It comes after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`',
+      'then PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK and LINELOOK ("The order before the yes", above)',
+      'DR2 is given again, fresh, after `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`'])
       expect(flat, text).toContain(text);
-    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2"');
-    // Every place in either guide that lists the checks before the yes names AMAZONROWS and REMOVALSCHECK too, whether
+    expect(drained).toContain('echo "then: PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK, a new yes, DR2"');
+    // Every place in either guide that lists the checks before the yes names AMAZONROWS, REMOVALSCHECK and LINELOOK too, whether
     // it writes them as `_DONE` lines or as bare names: a sentence (up to a full stop or a semicolon) that names two of
     // PRECHECK, GATEREADY, GATELIVE and AMAZONROWS, or AMAZONROWS_DONE, is such a list. The few sentences that only
     // compare two checks, or tell what one of them reads, are named here one by one.
@@ -3187,21 +3189,23 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
       for (const part of text.replace(/\s+/g, ' ').split(/[.;](?=\s|$)/u)) {
         const named = CHECKS.filter(check => new RegExp(`\\b${check}(_DONE)?\\b`, 'u').test(part));
         if (part.includes('`AMAZONROWS_DONE`') && /\byes\b|`GATELIVE_DONE`/u.test(part)) expect(part, `${name}: ${part}`).toContain('`REMOVALSCHECK_DONE`');
-        // A yes given "after" one check's _DONE line, even one named alone, names the last two the yes needs.
+        // A yes given "after" one check's _DONE line, even one named alone, names the last three the yes needs.
         if (/\byes\b/u.test(part) && /\bafter\b/u.test(part) && /\b(PRECHECK|GATEREADY|GATELIVE|AMAZONROWS|REMOVALSCHECK)_DONE\b/u.test(part) && !/_NOT_DONE/u.test(part)) {
           expect(part, `${name}: ${part}`).toMatch(/\bAMAZONROWS_DONE\b/u);
           expect(part, `${name}: ${part}`).toMatch(/\bREMOVALSCHECK_DONE\b/u);
+          expect(part, `${name}: ${part}`).toMatch(/\bLINELOOK_DONE\b/u);
         }
         if (named.length < 2 || /_NOT_DONE/u.test(part) || NOT_LISTS.some(text => part.includes(text))) continue;
         lists += 1;
         expect(part, `${name}: ${part}`).toMatch(/AMAZONROWS/u);
         expect(part, `${name}: ${part}`).toMatch(/REMOVALSCHECK/u);
+        expect(part, `${name}: ${part}`).toMatch(/LINELOOK/u);
       }
     }
     expect(lists).toBeGreaterThanOrEqual(15);
     const site = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ');
-    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`', '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE` and `REMOVALSCHECK_DONE`;',
-      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, a new yes, DR2 |'])
+    for (const text of ['right before DR2, and only after `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`', '- `PRECHECK_DONE`, `GATEREADY_DONE`, `GATELIVE_DONE`, `AMAZONROWS_DONE`, `REMOVALSCHECK_DONE` and `LINELOOK_DONE`;',
+      '| PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK, a new yes, DR2 |'])
       expect(site, text).toContain(text);
     // The order table names the repair of each downtime step.
     const rows = drained.split('\n').filter(line => /^\| (DR[2-6]|SWAP) \|/.test(line)).map(line => line.split('|')[5]!.trim());
@@ -5033,7 +5037,7 @@ describe('the OpenAI gate in place of NanoGPT: its upload section and the owner\
     expect(section).toContain('### Taking the NanoGPT gate out of use');
     const rows = section.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When'));
     expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['each gate\'s `activate`; step 3a\'s lines', 'ALERTLIVE', 'the probe\'s fields; GATES4: five `this release` lines', 'LINEUPOPENAI',
-      'OPENAIROW; the practice\'s verdict', 'SB3; the owner reads the delta', 'SB4', 'OPENAI_ENV', 'PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK', 'NANOGPT_OFF; later the key at NanoGPT']);
+      'OPENAIROW; the practice\'s verdict', 'SB3; the owner reads the delta', 'SB4', 'OPENAI_ENV', 'PRECHECK, GATEREADY, GATELIVE, AMAZONROWS, REMOVALSCHECK, LINELOOK', 'NANOGPT_OFF; later the key at NanoGPT']);
     for (const text of ['Everything OpenAI needs is done inside the upload, before SB3 and the switch',
       'When OpenAI\'s probe cannot pass on the upload day, the upload goes on without Luna ("If OpenAI\'s probe fails", below).',
       'Skip OPENAIROW and OPENAI_ENV', 'each list keeps two makers (`previewRostersHonourMakerRule`, read by `parsePreviewLineUp`) and two models or more',
