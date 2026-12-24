@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Lorsque nous modifions la présente politique, nous publions la nouvelle version avec un résumé des modifications et une nouvelle date d'entrée en vigueur, et conservons les versions antérieures à l'adresse dezbatere.ro/privacy/versions. Si une modification ajoute une nouvelle finalité, nous vous en informons par e-mail et dans le produit avant le début du nouveau traitement, et vous laissons le temps de vous y opposer. Un changement de fournisseurs d’IA est différent : nous pouvons ajouter, remplacer ou retirer un fournisseur d’IA pour une finalité que la présente politique décrit déjà (section 5) sans vous en informer à l’avance. Un tel changement prend effet le jour où le Registre des fournisseurs d’IA, à l’adresse dezbatere.ro/providers, l’affiche, et le Registre conserve la date de chaque changement. Un nouveau type de destinataire que la présente politique ne décrit pas est annoncé comme une nouvelle finalité. Lorsqu'une nouvelle finalité dépend de votre consentement — par exemple, si nous souhaitions un jour utiliser du contenu pour améliorer des modèles — nous sollicitons ce consentement séparément et spécifiquement ; nous ne considérons jamais l'acceptation de Conditions mises à jour comme un consentement à un nouveau traitement. Pour les clarifications qui ne modifient en rien nos pratiques, nous publions simplement la nouvelle version." },
-      { kind: "p", text: "La présente politique a été mise à jour pour la dernière fois le 24 décembre 2026." }
+      { kind: "p", text: "La présente politique a été mise à jour pour la dernière fois le 25 décembre 2026." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "3ba4c0f3cac9d7baeb869bae836b77bc8b9693cd75aa2cd5899250820c021519",
-  eyebrow: "POLITIQUE DE CONFIDENTIALITÉ · v1.0 · EN VIGUEUR LE 24 DÉCEMBRE 2026",
+  sha256: "a179ca9cf50d27b6a40bbf56e374f705b49ebda1970493169d2a7b3e565f34e6",
+  eyebrow: "POLITIQUE DE CONFIDENTIALITÉ · v1.0 · EN VIGUEUR LE 25 DÉCEMBRE 2026",
   title: "Ce que nous conservons, et pourquoi",
   lede: "Vos droits et nos obligations au titre du GDPR (EU) 2016/679, en termes clairs. Quatorze sections et l'annexe B — faites défiler jusqu'à la fin.",
   endMarker: "FIN DE LA POLITIQUE · GDPR (EU) 2016/679 · v1.0",

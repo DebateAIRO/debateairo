@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Nuair a athraímid an beartas seo, cuirimid an leagan nua ar fáil mar aon le hachoimre ar an méid a d'athraigh agus dáta nua teachta i bhfeidhm, agus coinnímid na leaganacha roimhe seo ag dezbatere.ro/privacy/versions. I gcás athraithe lena gcuirtear cuspóir nua leis, insímid duit sula dtosaíonn an phróiseáil nua, trí ríomhphost agus sa táirge, agus tugaimid am duit agóid a dhéanamh. Is rud difriúil é athrú ar sholáthraithe IS: féadfaimid soláthraí IS a chur leis, a athsholáthar nó a bhaint le haghaidh cuspóra a thuairiscíonn an beartas seo cheana (rannán 5) gan insint duit roimh ré. Tagann athrú den sórt sin i bhfeidhm ar an lá a thaispeánann an Clár Soláthraithe IS ag dezbatere.ro/providers é, agus coinníonn an Clár dáta gach athraithe. Fógraítear cineál nua faighteora nach dtuairiscíonn an beartas seo ar an mbealach céanna le cuspóir nua. Sa chás ina mbraitheann cuspóir nua ar do thoiliú — mar shampla, dá mba mhian linn riamh ábhar a úsáid chun samhlacha a fheabhsú — iarraimid an toiliú sin ar leithligh agus go sonrach; ní chaithimid riamh le glacadh le Téarmaí nuashonraithe mar thoiliú le próiseáil nua. I gcás soiléirithe nach n-athraíonn aon ní faoin méid a dhéanaimid, ní dhéanaimid ach an leagan nua a fhoilsiú." },
-      { kind: "p", text: "Nuashonraíodh an beartas seo an uair dheireanach ar 24 Nollaig 2026." }
+      { kind: "p", text: "Nuashonraíodh an beartas seo an uair dheireanach ar 25 Nollaig 2026." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "a2a2811766329969f9c19732157f463186e12fafe97680df56b40d8f199e4670",
-  eyebrow: "BEARTAS PRÍOBHÁIDEACHAIS · v1.0 · I bhFEIDHM 24 NOLLAIG 2026",
+  sha256: "78fbe210c058e127f9a006ac53e92128880a2bb9a0446d382ce9dd3f817a3e67",
+  eyebrow: "BEARTAS PRÍOBHÁIDEACHAIS · v1.0 · I bhFEIDHM 25 NOLLAIG 2026",
   title: "An méid a stórálaimid, agus an fáth",
   lede: "Do chearta agus ár n-oibleagáidí faoin GDPR (EU) 2016/679, i bhfriotal soiléir. Ceithre rannán déag agus Iarscríbhinn B — scrollaigh go dtí an deireadh.",
   endMarker: "DEIREADH AN BHEARTAIS · GDPR (EU) 2016/679 · v1.0",

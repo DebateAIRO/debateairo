@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Bu politikayı değiştirdiğimizde yeni sürümü, değişikliklerin özeti ve yeni bir yürürlük tarihiyle birlikte yayımlar ve önceki sürümleri dezbatere.ro/privacy/versions adresinde tutarız. Yeni bir amaç ekleyen değişikliklerde, yeni işleme başlamadan önce size e-postayla ve ürün içinde bilgi verir ve itiraz etmeniz için süre tanırız. Yapay zekâ sağlayıcılarındaki bir değişiklik farklıdır: bu politikanın zaten açıkladığı bir amaç için (bölüm 5) size önceden bildirmeden bir yapay zekâ sağlayıcısı ekleyebilir, değiştirebilir veya kaldırabiliriz. Böyle bir değişiklik, dezbatere.ro/providers adresindeki Yapay Zekâ Sağlayıcı Sicili onu gösterdiği gün yürürlüğe girer ve Sicil her değişikliğin tarihini saklar. Bu politikanın açıklamadığı yeni bir alıcı türü, yeni bir amaç gibi duyurulur. Yeni bir amaç rızanıza bağlıysa — örneğin bir gün içeriği modelleri geliştirmek için kullanmak istersek — bu rızayı ayrıca ve özel olarak isteriz; güncellenmiş Koşulların kabulünü hiçbir zaman yeni işleme için rıza saymayız. Yaptıklarımızı değiştirmeyen açıklamalar bakımından yeni sürümü yayımlamakla yetiniriz." },
-      { kind: "p", text: "Bu politika en son 24 Aralık 2026 tarihinde güncellenmiştir." }
+      { kind: "p", text: "Bu politika en son 25 Aralık 2026 tarihinde güncellenmiştir." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "7810e5c8bcb9e31e7ebd557cb1783a6520e63cd7a10c6a32820e99d31b9373a2",
-  eyebrow: "GİZLİLİK POLİTİKASI · v1.0 · YÜRÜRLÜK TARİHİ 24 ARALIK 2026",
+  sha256: "fe80245f2d4977709967ce1da9c5dbd434edb81849501c01d8c29ac2deaa3c1e",
+  eyebrow: "GİZLİLİK POLİTİKASI · v1.0 · YÜRÜRLÜK TARİHİ 25 ARALIK 2026",
   title: "Neleri neden saklıyoruz?",
   lede: "GDPR (EU) 2016/679 kapsamındaki haklarınız ve yükümlülüklerimiz sade bir dille açıklanmıştır. On dört bölüm ve Ek B — sonuna kadar kaydırın.",
   endMarker: "POLİTİKANIN SONU · GDPR (EU) 2016/679 · v1.0",

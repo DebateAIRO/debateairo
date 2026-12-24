@@ -383,8 +383,8 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const TERMS_OF_SERVICE: LegalDocument = {
   key: "terms",
   version: "1.0",
-  sha256: "e6f693e34d8eca4a5ad5a6cbab4d249dc6ae4a17de33ea41415fcd05b41ef604",
-  eyebrow: "TERMS OF SERVICE · v1.0 · EFFECTIVE 24 DECEMBER 2026",
+  sha256: "391ed1e7f5c9b8b7a095dc771241fbaabdeff6562449a3b4bdfa9040f59c8ff1",
+  eyebrow: "TERMS OF SERVICE · v1.0 · EFFECTIVE 25 DECEMBER 2026",
   title: "What you agree to",
   lede: "The contract between you and DMS Merchandise Shop S.R.L., in plain language. Nineteen sections and Annex A — scroll to the end.",
   endMarker: "END OF TERMS · v1.0",

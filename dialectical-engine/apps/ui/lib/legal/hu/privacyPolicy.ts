@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Amikor módosítjuk ezt a szabályzatot, közzétesszük az új változatot a változások összefoglalásával és új hatálybalépési dátummal, a korábbi változatokat pedig a dezbatere.ro/privacy/versions címen őrizzük meg. Új célt bevezető változásról az új adatkezelés megkezdése előtt e-mailben és a termékben tájékoztatjuk Önt, és időt biztosítunk a tiltakozásra. Az MI-szolgáltatók változása más: az e szabályzatban már leírt célra (5. szakasz) MI-szolgáltatót vehetünk fel, cserélhetünk le vagy távolíthatunk el anélkül, hogy erről előzetesen tájékoztatnánk Önt. Az ilyen változás azon a napon lép hatályba, amelyen a dezbatere.ro/providers címen elérhető MI-szolgáltatói Nyilvántartás megjeleníti, és a Nyilvántartás minden változás dátumát megőrzi. Az e szabályzatban nem leírt új címzettfajtát ugyanúgy jelentjük be, mint egy új célt. Ha egy új cél az Ön hozzájárulásától függ — például ha valaha tartalmat kívánnánk használni modellek fejlesztésére —, ezt a hozzájárulást külön és kifejezetten kérjük; a frissített Feltételek elfogadását soha nem tekintjük új adatkezeléshez való hozzájárulásnak. Az olyan pontosítások esetében, amelyek semmit nem változtatnak tevékenységünkön, egyszerűen közzétesszük az új változatot." },
-      { kind: "p", text: "A szabályzat legutóbbi frissítésének napja: 2026. december 24." }
+      { kind: "p", text: "A szabályzat legutóbbi frissítésének napja: 2026. december 25." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "b280b50b5c319e6b07633a65970130bb3da3476377c66aab37d676e6b4c124cd",
-  eyebrow: "ADATVÉDELMI SZABÁLYZAT · v1.0 · HATÁLYOS 2026. DECEMBER 24.",
+  sha256: "0d1f8ed709630672f6fd75bf32d9b0e76709e2931e6748dc293779b4ca662625",
+  eyebrow: "ADATVÉDELMI SZABÁLYZAT · v1.0 · HATÁLYOS 2026. DECEMBER 25.",
   title: "Mit tárolunk és miért",
   lede: "Az Ön jogai és a GDPR (EU) 2016/679 szerinti kötelezettségeink közérthetően. Tizennégy szakasz és a B. melléklet — görgessen a végéig.",
   endMarker: "A SZABÁLYZAT VÉGE · GDPR (EU) 2016/679 · v1.0",

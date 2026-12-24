@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Mainot šo politiku, mēs publicējam jauno versiju kopā ar izmaiņu kopsavilkumu un jaunu spēkā stāšanās datumu un saglabājam iepriekšējās versijas vietnē dezbatere.ro/privacy/versions. Par izmaiņām, ar kurām tiek pievienots jauns nolūks, mēs jūs informējam pa e-pastu un produktā pirms jaunās apstrādes sākšanas un dodam laiku iebilst. MI pakalpojumu sniedzēju maiņa ir citāda: mēs varam pievienot, aizstāt vai noņemt MI pakalpojumu sniedzēju nolūkam, ko šī politika jau apraksta (5. sadaļa), iepriekš jūs neinformējot. Šādas izmaiņas stājas spēkā dienā, kad MI pakalpojumu sniedzēju reģistrs vietnē dezbatere.ro/providers tās parāda, un Reģistrs saglabā katras izmaiņas datumu. Par jauna veida saņēmēju, ko šī politika neapraksta, tiek paziņots tāpat kā par jaunu nolūku. Ja jauns nolūks ir atkarīgs no jūsu piekrišanas — piemēram, ja mēs kādreiz vēlētos izmantot saturu modeļu uzlabošanai —, mēs šādu piekrišanu lūdzam atsevišķi un konkrēti; atjaunināto Noteikumu akceptēšanu mēs nekad neuzskatām par piekrišanu jaunai apstrādei. Ja precizējumi neko nemaina mūsu darbībās, mēs vienkārši publicējam jauno versiju." },
-      { kind: "p", text: "Šīs politikas pēdējās atjaunināšanas datums: 2026. gada 24. decembris." }
+      { kind: "p", text: "Šīs politikas pēdējās atjaunināšanas datums: 2026. gada 25. decembris." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "0813cbc8acb2503d88e0c7ad61b40bf8e8943bcbfbe7d5511cd2a3357e2a136f",
-  eyebrow: "PRIVĀTUMA POLITIKA · v1.0 · SPĒKĀ NO 2026. GADA 24. DECEMBRA",
+  sha256: "7cd88fc66cd75c9b4da6e8de4a304163602f137ae64ff5bab2c04bb4a059b46b",
+  eyebrow: "PRIVĀTUMA POLITIKA · v1.0 · SPĒKĀ NO 2026. GADA 25. DECEMBRA",
   title: "Ko mēs glabājam un kāpēc",
   lede: "Jūsu tiesības un mūsu pienākumi saskaņā ar GDPR (EU) 2016/679, izklāstīti vienkāršā valodā. Četrpadsmit sadaļas un B pielikums — ritiniet līdz beigām.",
   endMarker: "POLITIKAS BEIGAS · GDPR (EU) 2016/679 · v1.0",

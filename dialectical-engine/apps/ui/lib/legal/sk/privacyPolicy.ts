@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Keď tieto zásady zmeníme, zverejníme novú verziu so zhrnutím zmien a novým dátumom účinnosti a predchádzajúce verzie ponecháme na dezbatere.ro/privacy/versions. O zmene, ktorá pridáva nový účel, vás informujeme e-mailom aj v produkte pred začatím nového spracúvania a poskytneme vám čas na vznesenie námietky. Zmena poskytovateľov umelej inteligencie je iná: poskytovateľa umelej inteligencie môžeme pridať, nahradiť alebo odstrániť na účel, ktorý tieto zásady už opisujú (časť 5), bez toho, aby sme vás o tom vopred informovali. Takáto zmena nadobúda účinnosť dňom, keď ju zobrazí Register poskytovateľov umelej inteligencie na dezbatere.ro/providers, a register uchováva dátum každej zmeny. Nový druh príjemcu, ktorého tieto zásady neopisujú, oznamujeme rovnako ako nový účel. Ak nový účel závisí od vášho súhlasu — napríklad ak by sme niekedy chceli obsah používať na zlepšovanie modelov — požiadame vás o tento súhlas samostatne a konkrétne; prijatie aktualizovaných Podmienok nikdy nepovažujeme za súhlas s novým spracúvaním. Pri spresneniach, ktoré nemenia naše postupy, jednoducho zverejníme novú verziu." },
-      { kind: "p", text: "Tieto zásady boli naposledy aktualizované 24. decembra 2026." }
+      { kind: "p", text: "Tieto zásady boli naposledy aktualizované 25. decembra 2026." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "5daecc3da416ffd80b228ff2a928424c0fcc88c2dd355b06e772570609e9db6c",
-  eyebrow: "ZÁSADY OCHRANY OSOBNÝCH ÚDAJOV · v1.0 · ÚČINNÉ OD 24. DECEMBRA 2026",
+  sha256: "3ca1b47cd1f542e6e67787db79772a2cc01c50a3f898db2723702241abb7e14c",
+  eyebrow: "ZÁSADY OCHRANY OSOBNÝCH ÚDAJOV · v1.0 · ÚČINNÉ OD 25. DECEMBRA 2026",
   title: "Čo uchovávame a prečo",
   lede: "Vaše práva a naše povinnosti podľa GDPR (EU) 2016/679 zrozumiteľne. Štrnásť častí a príloha B — prejdite až na koniec.",
   endMarker: "KONIEC ZÁSAD · GDPR (EU) 2016/679 · v1.0",

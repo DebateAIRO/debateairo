@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Kui muudame seda poliitikat, avaldame uue versiooni koos muudatuste kokkuvõtte ja uue jõustumiskuupäevaga ning säilitame varasemad versioonid aadressil dezbatere.ro/privacy/versions. Uue eesmärgi lisamisel teavitame teid enne uue töötlemise algust e-posti teel ja tootes ning anname teile aega vastuväite esitamiseks. Tehisintellekti pakkujate muutmine on teistsugune: võime lisada, asendada või eemaldada tehisintellekti pakkuja eesmärgil, mida see poliitika juba kirjeldab (jaotis 5), ilma teid ette teavitamata. Selline muudatus jõustub päeval, mil tehisintellekti pakkujate register aadressil dezbatere.ro/providers seda näitab, ja register säilitab iga muudatuse kuupäeva. Uut liiki vastuvõtjast, keda see poliitika ei kirjelda, teatatakse samamoodi nagu uuest eesmärgist. Kui uus eesmärk sõltub teie nõusolekust — näiteks kui sooviksime kunagi kasutada sisu mudelite täiustamiseks — küsime selleks eraldi ja konkreetset nõusolekut; me ei käsita uuendatud Tingimustega nõustumist kunagi nõusolekuna uueks töötlemiseks. Selgituste korral, mis ei muuda meie tegevust, avaldame lihtsalt uue versiooni." },
-      { kind: "p", text: "Selle poliitika viimase ajakohastamise kuupäev: 24. detsember 2026." }
+      { kind: "p", text: "Selle poliitika viimase ajakohastamise kuupäev: 25. detsember 2026." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "140f1fe52630a7f3fd4442e83c536ae8be0415127a6f5176e2a22302d20ebcd8",
-  eyebrow: "PRIVAATSUSPOLIITIKA · v1.0 · KEHTIB ALATES 24. DETSEMBRIST 2026",
+  sha256: "bf1262d774c3ad7bfbfd25ad45ea8aea2f0c4958f3df4e527ae67abef6223f21",
+  eyebrow: "PRIVAATSUSPOLIITIKA · v1.0 · KEHTIB ALATES 25. DETSEMBRIST 2026",
   title: "Mida ja miks me talletame",
   lede: "Teie õigused ja meie kohustused GDPR (EU) 2016/679 alusel lihtsas keeles. Neliteist jaotist ja lisa B — kerige lõpuni.",
   endMarker: "POLIITIKA LÕPP · GDPR (EU) 2016/679 · v1.0",

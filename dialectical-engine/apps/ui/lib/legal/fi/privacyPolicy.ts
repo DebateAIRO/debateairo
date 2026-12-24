@@ -496,7 +496,7 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
     accent: "--reasoning",
     blocks: [
       { kind: "p", text: "Kun muutamme tätä käytäntöä, julkaisemme uuden version, yhteenvedon muutoksista ja uuden voimaantulopäivän sekä säilytämme aiemmat versiot osoitteessa dezbatere.ro/privacy/versions. Jos muutos lisää uuden tarkoituksen, ilmoitamme sinulle sähköpostitse ja tuotteessa ennen uuden käsittelyn aloittamista ja annamme aikaa vastustaa sitä. Tekoälypalveluntarjoajien muutos on eri asia: voimme lisätä, vaihtaa tai poistaa tekoälypalveluntarjoajan tarkoitukseen, jonka tämä käytäntö jo kuvaa (osio 5), ilmoittamatta sinulle etukäteen. Tällainen muutos tulee voimaan päivänä, jona tekoälypalveluntarjoajien rekisteri osoitteessa dezbatere.ro/providers näyttää sen, ja Rekisteri säilyttää jokaisen muutoksen päivämäärän. Uudesta vastaanottajatyypistä, jota tämä käytäntö ei kuvaa, ilmoitetaan samoin kuin uudesta tarkoituksesta. Jos uusi tarkoitus perustuu suostumukseesi — esimerkiksi jos joskus haluaisimme käyttää sisältöä mallien parantamiseen — pyydämme suostumuksen erikseen ja yksilöidysti; emme koskaan pidä päivitettyjen Ehtojen hyväksymistä suostumuksena uuteen käsittelyyn. Jos selvennykset eivät muuta toimintaamme, julkaisemme vain uuden version." },
-      { kind: "p", text: "Tämä käytäntö päivitettiin viimeksi 24. joulukuuta 2026." }
+      { kind: "p", text: "Tämä käytäntö päivitettiin viimeksi 25. joulukuuta 2026." }
     ]
   },
   {
@@ -561,8 +561,8 @@ export const POLICY_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_POLICY: LegalDocument = {
   key: "privacy",
   version: "1.0",
-  sha256: "da9dc8ad52906aa0459bffeb6d4dbe47f94bf6a5c4a430e222b54d8fd7f40db0",
-  eyebrow: "TIETOSUOJAKÄYTÄNTÖ · v1.0 · VOIMASSA 24. JOULUKUUTA 2026 ALKAEN",
+  sha256: "46575cbddaf8e29cc867978caff15d18e90882d8bf7062260c50f4c60fbab055",
+  eyebrow: "TIETOSUOJAKÄYTÄNTÖ · v1.0 · VOIMASSA 25. JOULUKUUTA 2026 ALKAEN",
   title: "Mitä säilytämme ja miksi",
   lede: "Oikeutesi ja velvollisuutemme GDPR (EU) 2016/679 -asetuksen nojalla selkeällä kielellä. Neljätoista osiota ja liite B — vieritä loppuun asti.",
   endMarker: "TIETOSUOJAKÄYTÄNNÖN LOPPU · GDPR (EU) 2016/679 · v1.0",
