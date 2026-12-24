@@ -22,7 +22,7 @@ import {
   createReplayBook,
   recordedCalls,
   replayOf,
-  replayingGateway,
+  replayHolds, replayingGateway,
   type RecordedAttempt
 } from "../../apps/runner/src/run-replay.js";
 import {
@@ -268,6 +268,18 @@ describe("the replay book and the replaying gateway", () => {
     expect((await gateway.call(request(backupKey, "question", "preview:backup"))).content).toBe(answer);
     expect(sent).toHaveLength(2);
     expect(book.pending).toBe(0);
+  });
+
+  it("says whether it holds the answer to exactly this request, and hands nothing out by saying so", async () => {
+    const book = createReplayBook({ calls: recordedCalls([
+      attempt({ callSiteKey: "JUDGE", outcome: "OK", promptFingerprint: fp("question"), artifact: artifact(answer) })
+    ]), earlierNodes: [] });
+    expect([request("JUDGE", "question", "preview:other"), request("JUDGE:root:secondary", "question"), request("JUDGE", "a different question")]
+      .map((call) => replayHolds(book, call))).toEqual([false, false, false]);
+    expect([replayHolds(book, request("JUDGE", "question")), replayHolds(book, request("JUDGE", "question")), book.pending]).toEqual([true, true, 1]);
+    const { sent, inner } = vendor();
+    expect((await replayingGateway(book, inner).call(request("JUDGE", "question"))).content).toBe(answer);
+    expect([sent, replayHolds(book, request("JUDGE", "question"))]).toEqual([[], false]);
   });
 
   it("a recorded answer the step would refuse is asked again", async () => {

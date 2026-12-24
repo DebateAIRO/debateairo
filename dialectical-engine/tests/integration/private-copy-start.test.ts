@@ -157,11 +157,12 @@ function site(who: Person, input: Readonly<{ offered?: boolean; runs: string[]; 
     sessions: { ...testSessionApplication([who.identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
     askBilling: billing, questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, publications: reads as never,
     publicTree: { pool: request, tree: new PostgresPublicTreeRepository(request), contributions: new PostgresPublicDebateRepository(request),
-      readPublicDebate: (ref) => reads.readPublicDebate(ref) },
+      readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicPageForDig: (ref) => reads.readPublicPageForDig(ref) },
     // The author's own map reads whose a parent run is through the dig model's own reader, as main.ts composes it.
     ...(input.digModel === true ? { digModel: new PostgresDigModelRepository(request) as never } : {}),
     privateCopy: privateCopyPortsOf({ offered: input.offered ?? true, pool: request, systemTarget: crossAccountPool(request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),
+      readPublicPageForDig: (ref, view) => reads.readPublicPageForDig(ref, view),
       isUnderReview: (ref) => reads.isUnderReview(ref) })
   });
   const ask = (parent: Pick<AskRequest, "public_parent" | "parent">) => http.inject({ method: "POST", url: "/v1/asks", headers: testSessionHeaders(who.identity, true),
@@ -244,6 +245,8 @@ describe("Start keeps a dig on the person's private copy of a public debate", ()
     const material = await copyMaterial(run);
     expect(material).toMatchObject({ publication_ref: debate.ref });
     expect(JSON.stringify(material)).toContain(PUBLIC_LINE);
+    // The page's debate had no end game: the copy holds no new member.
+    expect(material).not.toHaveProperty("end_game_base");
     // Its own view is the person's: kept as typed, sealed under the dig's own key.
     expect((await database.pool.query("SELECT nothing_typed, position_ref, parent_run_id FROM identity.dig_pick_set WHERE run_id=$1", [run])).rows)
       .toEqual([{ nothing_typed: false, position_ref: null, parent_run_id: debate.root }]);
@@ -278,6 +281,7 @@ describe("Start keeps a dig on the person's private copy of a public debate", ()
     expect(answer.json()).toEqual({ run_ref: run, status: "QUEUED" });
     expect(await count("identity.public_contribution", "dig_run_id=$1", [run])).toBe(1);
     expect(JSON.stringify(await publicMaterial(run))).toContain(PUBLIC_LINE);
+    expect(await publicMaterial(run)).not.toHaveProperty("end_game_base");
     expect(await store().readDig(run)).toBeNull();
     expect(await count("held_copy.copy", "owner_ref=$1", [bo.owner.ownerRef])).toBe(0);
     await http.close();
@@ -449,6 +453,7 @@ describe("\"nothing typed\" is kept only for a copy's first dig", () => {
     const reads = publications();
     const ports = privateCopyPortsOf({ offered: true, pool: request, systemTarget: crossAccountPool(request, "X43"),
       readPublicDebate: (ref) => reads.readPublicDebate(ref), readPublicDebateAsOf: (ref, asOf, added) => reads.readPublicDebateAsOf(ref, asOf, added),
+      readPublicPageForDig: (ref, view) => reads.readPublicPageForDig(ref, view),
       isUnderReview: (ref) => reads.isUnderReview(ref) });
     // As Start does: the place reserved before the run is made, then the join by that reservation.
     const join = (run: string, position: string) => inAccountRequest(bo.token, async () => {

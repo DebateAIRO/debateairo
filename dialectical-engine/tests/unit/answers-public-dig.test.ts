@@ -108,7 +108,7 @@ function apiOver(input: Readonly<{ publicTree?: boolean; faults?: Faults; picks?
           return ownerRef !== PERSON.authenticated.ownerRef ? [] : contributions.filter((entry) =>
             entry.dig_run_id === runId || entry.parent_run_id === runId || entry.root_run_id === runId);
         } } as never,
-        readPublicDebate: async () => null
+        readPublicDebate: async () => null, readPublicPageForDig: async () => null
       },
       // 0135's reader: the dig's first pick, opened under its own run key.
       publicDigPick: async (digRunId: string) => {

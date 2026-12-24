@@ -122,9 +122,12 @@ export async function requestsOver(limitMs: number): Promise<void> {
   while (onTheWay.size > 0 && performance.now() < until) await new Promise((next) => { setTimeout(next, 50); });
 }
 
-/** Until the whole answer has come; false for an event stream, which has no end to wait for. */
-async function wholeAnswer(response: Response): Promise<boolean> {
-  if ((response.headers?.get("content-type") ?? "").includes("text/event-stream")) return false;
+/**
+ * Until the whole answer has come; false for an event stream that was only read: the live connection has no end to wait for. One that a
+ * change asked for (the AIs writing, piece by piece) has an end, and is somebody's work until then.
+ */
+async function wholeAnswer(response: Response, changes: boolean): Promise<boolean> {
+  if (!changes && (response.headers?.get("content-type") ?? "").includes("text/event-stream")) return false;
   if (!(response.body instanceof ReadableStream) || response.bodyUsed) return true;
   // A copy is read to its end, so the caller's own answer stays as it was.
   const copy = response.clone().body!.getReader();
@@ -152,7 +155,7 @@ function counted(send: typeof fetch): typeof fetch {
     try {
       const response = await send(input, init);
       if (changes && response.ok) wordsSent(init?.body);
-      void wholeAnswer(response).then((ended) => { if (ended) over(); else onTheWay.delete(request); });
+      void wholeAnswer(response, changes).then((ended) => { if (ended) over(); else onTheWay.delete(request); });
       return response;
     } catch (failure) {
       over();

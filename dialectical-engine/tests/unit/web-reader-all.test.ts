@@ -8,10 +8,12 @@ import { describe, expect, it } from "vitest";
 import { WEB_CALL_ALLOWANCES } from "@debateai/budget";
 import { webPageTextRef } from "@debateai/db";
 import {
-  WEB_PICK_V2_CONTRACT_ID, WEB_READ_ALL_V3_CONTRACT_ID, WEB_READ_ALL_V3_INSTRUCTION, WEB_TOP_COUNT_BY_MODE, type WebTopCount
+  WEB_PICK_V2_CONTRACT_ID, WEB_READ_ALL_RESULT_CONTRACT_ID, WEB_READ_ALL_RESULT_PROMPT_CONTRACT, WEB_READ_ALL_V3_CONTRACT_ID,
+  WEB_READ_ALL_V3_INSTRUCTION, WEB_READ_ALL_V3_PROMPT_CONTRACT, WEB_TOP_COUNT_BY_MODE, type WebTopCount
 } from "@debateai/judgement";
 import {
-  PREVIEW_CODE_STEP_LEVELS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, assertFramedPrompt, estimateWindowTokens, previewModelRow, type PromptPacket
+  PREVIEW_CODE_STEP_LEVELS, PREVIEW_GLM_GENERATION_TOKEN_FLOOR, assertFramedPrompt, estimateWindowTokens, previewModelRow, readPromptFrame,
+  type PromptPacket
 } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import {
@@ -535,5 +537,45 @@ describe("reader 1's output room", () => {
       }
     }
     expect(readerOneRoundRoom({ calls: 4, roomLeft: null, callsAfter: 3 })).toBe(MOST);
+  });
+});
+
+describe("intent first, part 2, Task 3: a result debate's reader 1 (wording G)", () => {
+  /** readEverything, answering the result contract as reader 1. */
+  const readAsResult: Script = (request, vendor) => request.contractId === WEB_READ_ALL_RESULT_CONTRACT_ID
+    ? readEverything()({ ...request, contractId: WEB_READ_ALL_V3_CONTRACT_ID }, vendor) : pick(request);
+
+  it("given the result contract, every reading call asks web.read-all.result.v1 with today's material; the pick is today's", async () => {
+    const pages = [1, 2, 3, 4, 5].map((n) => page(n));
+    const today = read(pages, readEverything());
+    const result = read(pages, readAsResult, { contract: WEB_READ_ALL_RESULT_PROMPT_CONTRACT });
+    const [todayDone, resultDone] = await Promise.all([today.result, result.result]);
+    const readsOf = (seen: typeof today.seen, id: string) => seen.filter((entry) => entry.request.contractId === id);
+    const resultReads = readsOf(result.seen, WEB_READ_ALL_RESULT_CONTRACT_ID);
+    expect(resultReads.length).toBeGreaterThan(0);
+    expect(readsOf(result.seen, WEB_READ_ALL_V3_CONTRACT_ID)).toEqual([]);
+    for (const { request, vendor } of resultReads) {
+      expect(readPromptFrame(request.packet).contractId).toBe(WEB_READ_ALL_RESULT_CONTRACT_ID);
+      expect(readPromptFrame(vendor).contractId).toBe(WEB_READ_ALL_RESULT_CONTRACT_ID);
+      expect(JSON.stringify(vendor)).toContain(JSON.stringify(WEB_READ_ALL_RESULT_PROMPT_CONTRACT.instruction).slice(1, -1));
+    }
+    const todayReads = readsOf(today.seen, WEB_READ_ALL_V3_CONTRACT_ID);
+    expect(resultReads.map((entry) => [entry.request.callSiteKey, readPromptFrame(entry.request.packet).fields]))
+      .toEqual(todayReads.map((entry) => [entry.request.callSiteKey, readPromptFrame(entry.request.packet).fields]));
+    const printOf = (packet: PromptPacket) => canonicalPromptFingerprint(packet.messages);
+    expect(readsOf(result.seen, WEB_PICK_V2_CONTRACT_ID).map((entry) => printOf(entry.request.packet)))
+      .toEqual(readsOf(today.seen, WEB_PICK_V2_CONTRACT_ID).map((entry) => printOf(entry.request.packet)));
+    expect(resultDone.top).toEqual(todayDone.top);
+  });
+
+  it("absent: today's web.read-all.v3, byte for byte the packets of naming it (fence and canary masked: each framing draws fresh ones)", async () => {
+    const pages = [page(1), page(2)];
+    const absent = read(pages, readEverything());
+    const named = read(pages, readEverything(), { contract: WEB_READ_ALL_V3_PROMPT_CONTRACT });
+    await Promise.all([absent.result, named.result]);
+    expect(absent.seen.map((entry) => entry.request.contractId)).toContain(WEB_READ_ALL_V3_CONTRACT_ID);
+    const printsOf = (seen: typeof absent.seen) => seen.map((entry) => [entry.request.callSiteKey, entry.request.contractId,
+      canonicalPromptFingerprint(entry.request.packet.messages), canonicalPromptFingerprint(entry.vendor.messages)]);
+    expect(printsOf(absent.seen)).toEqual(printsOf(named.seen));
   });
 });

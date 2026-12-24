@@ -119,7 +119,7 @@ describe("one path per candidate: signed by the brief, read back at Start as the
     const verified = verify(asPaths(list));
     expect(askStartShapeOf(WIDTHS, "premium", verified, true)).toEqual({ paths: 3, pathsSource: "DIG_PICKS" });
     const start = startOfAsk({ widths: WIDTHS, plan: "premium", registerVersion: 31, ask: ask(asPaths(list)),
-      handOver: { binding: { planKey: "premium", settingsVersion: 31 }, verified, lock: null } });
+      handOver: { binding: { planKey: "premium", settingsVersion: 31 }, verified, lock: null }, policy: null });
     expect(start?.shape).toEqual({ paths: 3, pathsSource: "DIG_PICKS" });
     // One path, the candidates argued against each other, sends no paths: one path of the dig's own.
     expect(askStartShapeOf(WIDTHS, "premium", null, true)).toMatchObject({ paths: 1, pathsSource: "RUN_BUILT" });

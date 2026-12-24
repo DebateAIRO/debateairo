@@ -206,6 +206,45 @@ describe("a read was refused", () => {
     expect(web.loads()).toBe(1);
   });
 
+  it("a stream that a change asked for (the AIs writing, piece by piece) holds it until its end, with the page usable meanwhile", async () => {
+    const told = requestsTold();
+    await open(<p>x</p>);
+    const answer = window.fetch("/api/v1/asks/paths/lists", { method: "POST", body: "{}" });
+    let pieces!: ReadableStreamDefaultController<Uint8Array>;
+    await act(async () => {
+      told[0]!.answer(new Response(new ReadableStream<Uint8Array>({ start: (stream) => { pieces = stream; } }), { headers: { "content-type": "text/event-stream" } }));
+    });
+    const reader = (await answer).body!.getReader();
+    const piece = new TextEncoder().encode("event: list");
+    pieces.enqueue(piece);
+    // The page has the first piece at once: seeing the end of the stream takes nothing from it and delays nothing.
+    expect((await reader.read()).value).toEqual(piece);
+    await refuse();
+    await wait(60_000);
+    expect(web.loads()).toBe(0);
+    await act(async () => { pieces.close(); });
+    await wait(load.WAITING_LOOK_MS * 3);
+    expect(web.loads()).toBe(1);
+  });
+
+  it("a stream the page called off is over", async () => {
+    const heads = globalThis.fetch;
+    const off = new AbortController();
+    vi.stubGlobal("fetch", vi.fn(async (address: string, init?: RequestInit) => init?.method === "HEAD" ? heads(address, init)
+      : new Response(new ReadableStream({ start: (stream) => { init!.signal!.addEventListener("abort", () => { stream.error(new DOMException("off", "AbortError")); }); } }),
+        { headers: { "content-type": "text/event-stream" } })));
+    await open(<p>x</p>);
+    const answer = await window.fetch("/api/v1/asks/paths/check", { method: "POST", body: "{}", signal: off.signal });
+    const read = answer.body!.getReader().read().catch(() => "OFF");
+    await refuse();
+    await wait(10_000);
+    expect(web.loads()).toBe(0);
+    await act(async () => { off.abort(); });
+    expect(await read).toBe("OFF");
+    await wait(load.WAITING_LOOK_MS * 3);
+    expect(web.loads()).toBe(1);
+  });
+
   it("words whose field went from the page hold it, until they are sent, or the person goes to another page", async () => {
     const told = requestsTold();
     function Box() {

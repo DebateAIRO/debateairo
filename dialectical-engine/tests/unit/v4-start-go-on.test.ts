@@ -4,9 +4,11 @@ import { START_JOIN_WITHIN_MS, closedWords, sameWords, startGoOnOf, type V4Start
 import { newSavedPerson, newStartStepKey, savedSigner } from "../support/saved-questions.js";
 
 const NOW = 1_797_000_000_000;
+/** What "Show me the paths" asked the lists for. */
+const ASKED = { line: "Should we build it?", answers: [] };
 const signs = savedSigner(newStartStepKey(), newSavedPerson());
 const keptOf = (over: Partial<V4StartKept>): V4StartKept => ({ check: { ref: "c.r" }, menu: null, lists: [], lateLists: [], end: "LEFT_EARLY",
-  tried: { id: "t", at: NOW - 60_000 }, ...over } as V4StartKept);
+  tried: { id: "t", at: NOW - 60_000 }, listsAsked: true, listsFor: ASKED, ...over } as V4StartKept);
 const LONG_AGO = { id: "t", at: NOW - START_JOIN_WITHIN_MS };
 const goOn = (over: Partial<V4StartKept>, input: Partial<Parameters<typeof startGoOnOf>[1]> = {}) =>
   startGoOnOf(keptOf(over), { pressed: false, readable: true, now: NOW, ...input });
@@ -38,6 +40,20 @@ describe("how a kept reading goes on", () => {
   it("a copy kept before questions had a try is never taken for one the server still remembers", () => {
     const { tried: _none, ...before } = keptOf({ lateLists: lists(1) });
     expect(startGoOnOf(before as V4StartKept, { pressed: false, readable: true, now: NOW })).toBeNull();
+  });
+
+  it("a step 2 left before \"Show me the paths\" opens at that button, whoever opens it: nothing is asked, and nothing is listened to", () => {
+    for (const pressed of [false, true]) expect(goOn({ listsAsked: false, listsFor: null }, { pressed })).toBeNull();
+    expect(goOn({ listsAsked: false, listsFor: null }, { pressed: true, readable: false })).toBe("AGAIN");
+  });
+
+  it("a copy that does not say which words and answers its lists were asked for (the release before kept it) is read anew by Next, and only then", () => {
+    for (const listsFor of [null, undefined]) {
+      expect(goOn({ listsFor, lateLists: lists(2) } as Partial<V4StartKept>)).toBeNull();
+      expect(goOn({ listsFor, lateLists: lists(2) } as Partial<V4StartKept>, { pressed: true })).toBe("AGAIN");
+      // Its paths, though, are there.
+      expect(goOn({ listsFor, menu: {} as never } as Partial<V4StartKept>)).toBe("LAND");
+    }
   });
 
   it("the same words are the same question whatever their spaces and capitals; other words are not", () => {

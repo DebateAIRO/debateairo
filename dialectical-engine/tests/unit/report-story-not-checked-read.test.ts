@@ -32,7 +32,7 @@ function ports(input: Readonly<{ stories: readonly (typeof STORY | null)[]; mark
     },
     investigations: {} as never,
     owns: async () => true,
-    openRootContent: async () => input.stories.map(content)
+    openRootContent: async () => input.stories.map(content), readReportEndGames: async () => new Map(), readAdviceLine: async () => null
   };
 }
 

@@ -6,7 +6,7 @@ import { Tile } from "@/components/ui/kit";
 import { V4StartAnswersFold } from "@/components/v4/V4StartCard";
 import { focusIsLost } from "@/lib/focusGuard";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { answerCounts, FREE_GOAL_CHOICES_MAX, GOAL_ANSWERS_MAX, goalChoiceCount } from "@/lib/v4/askText";
+import { answerCounts, GOAL_ANSWERS_MAX, goalChoiceCount } from "@/lib/v4/askText";
 import {
   ASK_CLARIFY_STILL_MS, ASK_CLARIFY_USUAL_TOP_MS, CLARIFY_HELD_ROWS, clarifyArrivalDelays, clarifyWaitLineAt, type ClarifyWaitLine
 } from "@/lib/v4/clarifyWait";
@@ -25,17 +25,22 @@ import type { V4Goal, V4GoalAnswer } from "@/lib/v4/types";
  * - Two pale held rows (read-f23) keep the questions' place; the first questions take them top first, each later one slides
  *   up into place (two extra moves beside the six, each on its own token, under 0.5 s); an unused row folds shut. With less
  *   motion everything changes at once and the block takes the 1-second highlight. A reply not waited for draws at once.
- * - "Other…" puts the cursor in its line (read-f15). Free's cap (read-f8) counts only real answers, says so in one still line
- *   under the title, and keeps every button reachable: muted, described by that line, a press changing nothing.
+ * - "Other…" puts the cursor in its line (read-f15). The most answers an ask carries (GOAL_ANSWERS_MAX) counts only real answers
+ *   and keeps every button reachable: muted, a press changing nothing.
  * V4 start step, Task 76g (read-f1): after a new reading, an answer kept under its own question's words (typed, or put back) is
  * one more block after the new questions (the page passes it among `questions`); an answer the reading set aside is one line where
- * its question was, "Set aside: To 2035 · Put it back", whose button counts in Free's cap and waits, muted, like any answer. A
+ * its question was, "Set aside: To 2035 · Put it back", whose button counts in that room and waits, muted, like any answer. A
  * reading that brought nothing back keeps the earlier questions on screen as they were (`quiet`): no arrival, and the status line
  * says nothing new.
  * Design Document v2 (16b): when the reading says the question back in one sentence, the answer the AI assumed for a question is
  * drawn with a dashed edge and ends with "(our assumption)" while that question has no real answer; it is never pressed, and
  * choosing any answer of the question takes the dashed look away. The question's group then has an id, which the sentence's link
  * leads to. Without such a reading nothing here changes.
+ * Intent first (plan 2026-12-21, Task 4; spec §5): the outcome question ("What should the answer give you?", in the AI's words) is
+ * the first block, drawn like any other clarifying question. On every plan the person may answer every question shown: Free's cap of
+ * 3 answers and its cap line are gone, and Free's one line names only the paths ("On Free you can pick up to 3 paths."). The room
+ * of the wire (GOAL_ANSWERS_MAX, the same on every plan) is reached only when kept blocks put more questions on screen than one
+ * reading asks; what would be one more answer then waits, muted, with no line of its own.
  * Nothing here is kept in the browser.
  */
 
@@ -113,17 +118,16 @@ function HeldRow({ folding, onFolded }: Readonly<{ folding: boolean; onFolded():
 
 /**
  * Decision 29: one clarifying question, in the look the fixed buttons had: its label, its answers as chips, then "Other" with
- * a line to type on. Task 76h: "Other…" puts the cursor in its line (never on a restore), and Free's cap mutes what would be
- * a fourth answer without taking it out of the keyboard's order.
+ * a line to type on. Task 76h: "Other…" puts the cursor in its line (never on a restore), and the most answers an ask carries mutes
+ * what would be one more answer without taking it out of the keyboard's order.
  */
-function QuestionBlock({ question, given, assumed, full, capId, move, onChange, inputId, otherLabel, otherInputLabel }: Readonly<{
+function QuestionBlock({ question, given, assumed, full, move, onChange, inputId, otherLabel, otherInputLabel }: Readonly<{
   question: ClarifyQuestion;
   given: V4GoalAnswer | undefined;
   /** Design Document v2 (16b): the answer the reading assumed for this question; undefined: none. */
   assumed: AssumedAnswer | undefined;
-  /** Free's cap (or, on any plan, the most answers an ask carries) is reached: only a question already answered (with words) can still change. */
+  /** The most answers an ask carries is reached: only a question already answered (with words) can still change. */
   full: boolean;
-  capId: string;
   /** Its arrival, while it plays; null: none. */
   move: Move | null;
   /** Task 76: `from`, the answer's own button when it was tapped (the fly-in starts there). */
@@ -134,7 +138,7 @@ function QuestionBlock({ question, given, assumed, full, capId, move, onChange, 
 }>) {
   const labelId = `${inputId}-label`;
   const open = given?.other === true;
-  // read-f8: an "Other…" with no words counts nothing, so its question's answers would be a fourth.
+  // read-f8: an "Other…" with no words counts nothing, so its question's answers would be one more.
   const capped = full && (given === undefined || !answerCounts(given));
   const otherField = useRef<HTMLInputElement>(null);
   const focusOther = useRef(false);
@@ -143,16 +147,14 @@ function QuestionBlock({ question, given, assumed, full, capId, move, onChange, 
     focusOther.current = false;
     otherField.current?.focus();
   }, [open]);
-  // The design's answer pills (10-ask.js): pressed reads "on", the AI's assumption a dashed edge ("as"); muted at Free's cap.
+  // The design's answer pills (10-ask.js): pressed reads "on", the AI's assumption a dashed edge ("as"); muted at the room's end.
   const muted = (isMuted: boolean, guessed = false, pressed = false) => {
     const look = `ap-pill${pressed ? " on" : ""}${guessed ? " as a4ChipAssumed" : ""}`;
-    return isMuted
-      ? { "aria-disabled": true as const, "aria-describedby": capId, className: `${look} a4ChipMuted` }
-      : { className: look };
+    return isMuted ? { "aria-disabled": true as const, className: `${look} a4ChipMuted` } : { className: look };
   };
   // Design Document v2 (16b): the assumption shows until the question has a real answer (an "Other…" with no words says nothing).
   const assumedShown = assumed !== undefined && (given === undefined || !answerCounts(given));
-  // read-f8 (ruling): an open "Other…" line with no words takes no typing while the cap is reached, as the muted buttons take no press.
+  // read-f8 (ruling): an open "Other…" line with no words takes no typing while the room is full, as the muted buttons take no press.
   const locked = given !== undefined && given.other && full && !answerCounts(given);
   return (
     <div
@@ -209,7 +211,6 @@ function QuestionBlock({ question, given, assumed, full, capId, move, onChange, 
             value={given.answer}
             maxLength={OTHER_MAX}
             readOnly={locked}
-            {...(locked ? { "aria-describedby": capId } : {})}
             onChange={(event) => {
               if (locked) return;
               onChange({ question: question.text, answer: event.target.value, other: true });
@@ -233,7 +234,7 @@ export function V4AskQuestions({
   clarify: Readonly<{ reply: AskClarifyResponse | null; waiting: boolean; startedAt: number | null; retry(): void }>;
   questions: readonly ClarifyQuestion[];
   goal: V4Goal;
-  /** read-f3: only a plan the server named Free is capped. */
+  /** read-f3: only a plan the server named Free shows Free's line. */
   planIsFree: boolean;
   /** A reply not waited for (Task 76e's and 76f's restore): drawn at once, with no held rows, no wait words and no move. */
   seeded: boolean;
@@ -243,7 +244,7 @@ export function V4AskQuestions({
   fold?: Readonly<{ folded: boolean; onShow(): void }>;
   /** Task 76g (read-f1): the answers the last new reading set aside, each drawn where its question was (clamped to the end). */
   setAside?: readonly SetAsideAnswer[];
-  /** Task 76g: "Put it back" (never while Free's cap is reached: it waits, muted). */
+  /** Task 76g: "Put it back" (never while the most answers an ask carries is reached: it waits, muted). */
   onPutBack?(answer: SetAsideAnswer): void;
   /** Task 76g: the new reading brought nothing back and the earlier questions stay as they were: drawn at once, nothing new said. */
   quiet?: boolean;
@@ -262,7 +263,6 @@ export function V4AskQuestions({
   locale: string;
 }>) {
   const ids = useId();
-  const capId = `${ids}-cap`;
   const less = lessMotion();
   const waiting = clarify.waiting && !seeded;
   const shown = !waiting && clarify.reply !== null && questions.length > 0;
@@ -314,14 +314,10 @@ export function V4AskQuestions({
   const says = waiting ? WAIT_KEYS[waitLine] : quiet && shown ? null : shown ? "v4.read.optionalTitle" : none ? "v4.read.noQuestions" : null;
   const lineClass = waiting ? (waitInHead ? "sr" : "sm mut") : none ? "sm mut a4AskNoQuestions" : "sr";
 
-  // read-f8: Free's cap counts only real answers. Review of Task 76g: on every plan the answers stop at the most an ask carries
-  // (GOAL_ANSWERS_MAX); kept blocks and "Put it back" can put more questions on screen than that. On a paid plan the cap line
-  // shows only while something waits on it (a question with no real answer, or a set-aside line), so five questions all
-  // answered say nothing.
-  const cap = planIsFree ? FREE_GOAL_CHOICES_MAX : GOAL_ANSWERS_MAX;
-  const full = goalChoiceCount(goal) >= cap;
-  const capWaits = full && (planIsFree || setAside.length > 0
-    || questions.some((shownQuestion) => !goal.answers.some((given) => given.question === shownQuestion.text && answerCounts(given))));
+  // Review of Task 76g: on every plan the answers stop at the most an ask carries (GOAL_ANSWERS_MAX), counting only real answers
+  // (read-f8); kept blocks and "Put it back" can put more questions on screen than that. Intent first (Task 4): Free's own cap
+  // and the cap line are gone.
+  const full = goalChoiceCount(goal) >= GOAL_ANSWERS_MAX;
   const answeredNow = questions.filter((shownQuestion) => goal.answers.some((given) => given.question === shownQuestion.text));
   // Keyboard audit 2026-11-12 (V4A-5): the fold holds the questions answered when it closed. One still open that is answered
   // after that stays where it is, open, so the pressed answer keeps its place, stays in sight and keeps the focus.
@@ -344,7 +340,6 @@ export function V4AskQuestions({
         given={goal.answers.find((given) => given.question === question.text)}
         assumed={assumed === undefined ? undefined : { ...assumed, words: t(catalog, "v4.read.assumedAnswer", { answer: assumed.answer }) }}
         full={full}
-        capId={capId}
         move={moves?.[at] ?? null}
         onChange={(next, from) => onAnswer(question, next, from)}
         inputId={`${ids}-other-${at}`}
@@ -368,14 +363,14 @@ export function V4AskQuestions({
     if (focusIsLost()) (back.querySelector<HTMLElement>(".a4AskInput") ?? back.querySelector<HTMLElement>('[aria-pressed="true"]'))?.focus();
   });
   // Task 76g (read-f1): one line per answer set aside, "Set aside: To 2035 · Put it back". Putting it back is one more answer, so
-  // while Free's cap is reached the button waits, muted, described by the cap line, and a press changes nothing.
+  // while the most answers an ask carries is reached the button waits, muted, and a press changes nothing.
   const asideLine = (aside: SetAsideAnswer) => (
     <p key={`aside:${setAside.indexOf(aside)}`} className="row g16 sm a4AskSetAside">
       <span className="t2" dir="auto">{t(catalog, "v4.read.setAside", { answer: aside.given.answer })}</span>
       <button
         type="button"
         className="link ak-linkBtn a4AskPutBack"
-        {...(full ? { "aria-disabled": true as const, "aria-describedby": capId } : {})}
+        {...(full ? { "aria-disabled": true as const } : {})}
         onClick={() => {
           if (full) return;
           putBackFocus.current = aside.question.text;
@@ -396,7 +391,7 @@ export function V4AskQuestions({
   ];
 
   // The redesign (10-ask.js, AskPaths): a hairline under the reading, then the questions' head (an orange tile: you are asked;
-  // the title with its quiet "optional"; the note), the questions as groups of answer pills, and Free's joined line.
+  // the title with its quiet "optional"; the note), the questions as groups of answer pills, and Free's line.
   const optional = t(catalog, "v4.read.optionalNote").replace(/^\s*\u00B7\s*/u, "");
   const anything = waiting || shown || none || held.length > 0;
   return (
@@ -420,8 +415,6 @@ export function V4AskQuestions({
               <p className="sm t2 a4AskHonest">{t(catalog, "v4.read.honestNote")}</p>
             </div>
           </div>
-          {/* read-f8: one still line under the title once Free's cap is reached; no dots, no counter. */}
-          {capWaits ? <p id={capId} className="sm b a4AskCapLine">{t(catalog, "v4.read.capReached", { count: cap })}</p> : null}
           <div className="ap-qs">
             <V4StartAnswersFold folded={folded} onShow={() => fold?.onShow()} catalog={catalog}>
               {folded ? answered.map(block) : withAsides(questions)}
@@ -439,11 +432,9 @@ export function V4AskQuestions({
           ))}
         </div>
       )}
-      {/* choose-f15 / read-f8: Free's one joined line, only once the questions are on screen. */}
+      {/* choose-f15 / read-f8: Free's one line, only once the questions are on screen. Intent first (Task 4): it names only the paths. */}
       {planIsFree && shown ? (
-        <p className="sm mut a4AskFreeJoined">
-          {t(catalog, "v4.read.freeJoined", { count: FREE_GOAL_CHOICES_MAX, paths: PATH_PLAN_LIMITS.freePathsMax })}
-        </p>
+        <p className="sm mut a4AskFreeJoined">{t(catalog, "v4.read.freePaths", { paths: PATH_PLAN_LIMITS.freePathsMax })}</p>
       ) : null}
     </>
   );

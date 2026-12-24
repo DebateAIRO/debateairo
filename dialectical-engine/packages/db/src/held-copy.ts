@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 import type { AuditContextHasher, CryptoEnvelope } from "@debateai/crypto";
 import { PostgresPrivateRunErasureRepository, type PrivateRunErasureOutcome } from "./account-erasure.js";
+import { writeAnswerVersion, type EndGameParts } from "./end-game-parts.js";
 
 /**
  * A person's private copy of a public debate (migration 0256), through 0256's definers only. One copy per person and public debate holds
@@ -306,7 +307,10 @@ export type HeldCopyAnswerRecord = Readonly<{
   updateId: string; runId: string; basedOnUpdateId: string | null; triggerId: string; outcome: "READY" | "READY_WITH_RESERVATION" | "FAILED";
   failureCode: string | null; writerLineage: Record<string, unknown> | null; checkerLineage: Record<string, unknown> | null; rounds: number;
   artifactRefs: readonly unknown[]; spentMicros: number; content: Sealed | null;
+  /** The version's end game and notebook, sealed under the dig's key as its text is: kept with the version in one statement, or not at all. */
+  endGameParts?: EndGameParts;
 }>;
+type HeldCopyAnswerOutcome = "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" | "NO_CAUSE" | "BASE_MOVED" | "HIDDEN" | "REVIEWED";
 /** 0262: a dig's current round: 0 its first, 1 to 6 after each re-open (0265); `open` while it has not ended. */
 export type HeldCopyRound = Readonly<{ round: number; open: boolean; reopened_at: string | null; first_failed_at: string | null;
   outcome: "WRITTEN" | "PARTLY" | "UNWRITTEN" | null; failure_code: string | null;
@@ -391,13 +395,14 @@ export class PostgresHeldCopyRunnerRepository {
   }
 
   /** HIDDEN (0265): the debate is under review, nothing written. */
-  async recordAnswer(record: HeldCopyAnswerRecord): Promise<Readonly<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" | "NO_CAUSE" | "BASE_MOVED" | "HIDDEN" | "REVIEWED"; answerSeq: number | null }>> {
-    const row = (await this.pool.query<{ outcome: "RECORDED" | "ALREADY" | "NOT_LIVE" | "NOT_A_DIG" | "DELETED" | "TAKEN_DOWN" | "NO_CAUSE" | "BASE_MOVED" | "HIDDEN" | "REVIEWED"; answer_seq: number | null }>(
-      "SELECT * FROM held_copy.record_answer($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10::jsonb,$11,$12::jsonb,$13)",
-      [record.updateId, record.runId, record.basedOnUpdateId, record.triggerId, record.outcome, record.failureCode,
+  async recordAnswer(record: HeldCopyAnswerRecord): Promise<Readonly<{ outcome: HeldCopyAnswerOutcome; answerSeq: number | null }>> {
+    const row = await writeAnswerVersion<{ outcome: HeldCopyAnswerOutcome; answer_seq: number | null }>(this.pool, {
+      sql: "SELECT * FROM held_copy.record_answer($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10::jsonb,$11,$12::jsonb,$13)",
+      values: [record.updateId, record.runId, record.basedOnUpdateId, record.triggerId, record.outcome, record.failureCode,
         record.writerLineage === null ? null : JSON.stringify(record.writerLineage), record.checkerLineage === null ? null : JSON.stringify(record.checkerLineage),
         record.rounds, JSON.stringify(record.artifactRefs), record.spentMicros, record.content === null ? null : JSON.stringify(record.content.envelope),
-        record.content?.attestation ?? null])).rows[0]!;
+        record.content?.attestation ?? null]
+    }, record.endGameParts === undefined ? null : { runId: record.runId, version: record.updateId, ...record.endGameParts });
     return { outcome: row.outcome, answerSeq: row.answer_seq };
   }
 
