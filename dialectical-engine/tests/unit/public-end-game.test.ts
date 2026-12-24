@@ -203,7 +203,7 @@ describe("the public notebook: only what the page itself holds", () => {
 
   it("what was asked, what each public path settled line by line, the page's own points, then the open list, each item by its mark", async () => {
     const page = await body();
-    const notebook = publicNotebookOf(page, GAME, PUBLIC_SETTLED);
+    const notebook = publicNotebookOf(page, GAME, PUBLIC_SETTLED, {});
     expect(NotebookSchema.parse(notebook)).toEqual(notebook);
     expect(notebook.written).toBeNull();
     expect(notebook.rests_on).toEqual([]);
@@ -221,24 +221,24 @@ describe("the public notebook: only what the page itself holds", () => {
 
   it("a point against a path's own answer is an attack with how it ended; a point outside the page's tree is never named", async () => {
     const page = await body();
-    const attack = publicNotebookOf(page, GAME, {}).entries.find((one) => one.kind === "ATTACK");
+    const attack = publicNotebookOf(page, GAME, {}, {}).entries.find((one) => one.kind === "ATTACK");
     // The fixture's defeater is disputed by its reviewer.
     expect(attack).toMatchObject({ status: "OPEN", attack: "DISPUTED", path_id: "b1", path: "Path 1", text: "The defeater claim attacking the position.", node_ids: [ATTACK] });
     const cut = { ...page, answer: { ...page.answer, nodes: page.answer.nodes!.filter((node) => node.node_id !== POINT) } };
-    expect(publicNotebookOf(cut, GAME, {}).entries.filter((one) => one.kind === "ATTACK")).toEqual([]);
+    expect(publicNotebookOf(cut, GAME, {}, {}).entries.filter((one) => one.kind === "ATTACK")).toEqual([]);
   });
 
   it("a settled line left out of the answer is not listed twice, and is an entry of its own when no public path holds it", async () => {
     const page = await body();
     const game = publicEndGame({ open: [{ text: "The flour is strong.", mark: "SETTLED_LEFT_OUT", would_change: null }] });
-    expect(publicNotebookOf(page, game, PUBLIC_SETTLED).entries.filter((one) => one.text === "The flour is strong.")).toHaveLength(1);
-    expect(publicNotebookOf(page, game, {}).entries.at(-1)).toMatchObject({ kind: "SETTLED", status: "SETTLED", path_id: null, text: "The flour is strong." });
+    expect(publicNotebookOf(page, game, PUBLIC_SETTLED, {}).entries.filter((one) => one.text === "The flour is strong.")).toHaveLength(1);
+    expect(publicNotebookOf(page, game, {}, {}).entries.at(-1)).toMatchObject({ kind: "SETTLED", status: "SETTLED", path_id: null, text: "The flour is strong." });
   });
 
   it("from a corrected end game: the page's own question alone, no list, no settled line and not what was asked for, which staff do not see", async () => {
     const corrected = CorrectedEndGameSchema.parse({ harm: true, corrected: { answer: ["Corrected"], details: ["Words"] } });
     const page = await body();
-    const entries = publicNotebookOf(page, corrected, PUBLIC_SETTLED).entries;
+    const entries = publicNotebookOf(page, corrected, PUBLIC_SETTLED, {}).entries;
     expect(entries.filter((one) => one.kind === "SETTLED" || one.kind === "GAP")).toEqual([]);
     expect(entries[0]).toMatchObject({ kind: "BRIEF", text: page.question });
     expect(JSON.stringify(entries)).not.toContain(GAME.asked_for);

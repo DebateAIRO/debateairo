@@ -355,7 +355,7 @@ function textsOfRefs(input: EndGameRunInput, notebook: Notebook, exampleText: (e
   for (const entry of notebook.entries) {
     // An attack's entry is the attack and its fix: the points that answer it hold the fix.
     const answers = entry.kind === "ATTACK" ? entry.node_ids.map((id) => pointText.get(id.toLowerCase())) : [];
-    texts.set(entry.ref, said(entry.text, ...answers, exampleText(entry)));
+    texts.set(entry.ref, said(entry.text, entry.other, ...answers, exampleText(entry)));
   }
   return texts;
 }

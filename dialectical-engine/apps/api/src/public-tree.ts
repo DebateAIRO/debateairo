@@ -375,8 +375,10 @@ function plainEndGameBaseOf(debate: PublicDebate, harm: boolean): PublicEndGameB
   const [answer = "", ...details] = (debate.main_answer_update?.segments ?? debate.answer.summary_segments).map((segment) => segment.text);
   const endGame: CorrectedEndGame = { harm, corrected: { answer: [...plainLinesOf(answer)], details: details.flatMap((text) => plainLinesOf(text)) } };
   const served = debate.end_game;
-  const settled = Object.fromEntries((debate.branches?.paths ?? []).flatMap((path) => (path.settled === undefined ? [] : [[path.path_id, path.settled]])));
-  const base = PublicEndGameBaseSchema.safeParse({ end_game: endGame, notebook: publicNotebookOf(debate, served === undefined || "corrected" in served ? endGame : served, settled) });
+  const paths = debate.branches?.paths ?? [];
+  const settled = Object.fromEntries(paths.flatMap((path) => (path.settled === undefined ? [] : [[path.path_id, path.settled]])));
+  const items = Object.fromEntries(paths.flatMap((path) => (path.settled_items === undefined ? [] : [[path.path_id, path.settled_items]])));
+  const base = PublicEndGameBaseSchema.safeParse({ end_game: endGame, notebook: publicNotebookOf(debate, served === undefined || "corrected" in served ? endGame : served, settled, items) });
   return base.success ? base.data : null;
 }
 

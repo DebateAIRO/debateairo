@@ -1,4 +1,4 @@
-import { EndGameSourceSchema, type Notebook, type NotebookEntry, type PathGapRound } from "@debateai/contract";
+import { END_GAME_LIMITS, EndGameSourceSchema, type Notebook, type NotebookEntry, type PathGapRound, type PathSettles } from "@debateai/contract";
 import { TypedDomainError } from "@debateai/kernel";
 import type { PathRewritePoint } from "./path-rewrite-material.js";
 import type { PathsDossierPath } from "./paths-main-answer.js";
@@ -10,12 +10,16 @@ import type { DebateWebPacks, WebPack, WebPackPage } from "./web-packs.js";
  * debate found, as numbered entries with a status, from which one AI writes the thing the person asked for. Its shape is the contract's
  * (packages/contract/src/notebook.ts). No entry is cut, shortened or silently left out.
  *
- * THE ORDER: what the person asked for (the brief); then each path in the person's order, first what it settled, one entry a line (or its
+ * THE ORDER: what the person asked for (the brief); then each path in the person's order, first what it settled, one entry an item (or its
  * question, when it has no answer), then each attack on the path's own answer; then the examples found on pages; then the gap round's points.
  *
- * THE POINTS BEHIND AN ENTRY (`node_ids`): what a path settled, the points its outcome rests on; an attack, its own point, then the points
- * that answer it; a path without an answer, its root, when it has one; the brief, an example and a gap point, none. After a dig, every new
- * entry holds the dig's points.
+ * AN ITEM THE ARGUING LEFT DISPUTED is never told as settled: its entry is open, with the other side's version in `other`, when it gave one.
+ * AN OBJECTION THE PATH DID NOT TAKE has the path's own reason in `reason`. The reasons stay in this notebook, which is the debate's own: none
+ * is in a public page's (packages/contract `publicNotebookOf`).
+ *
+ * THE POINTS BEHIND AN ENTRY (`node_ids`): what a path settled, the points the item rests on, or, when it names none, those the path's outcome
+ * rests on; an attack, its own point, then the points that answer it; a path without an answer, its root, when it has one; the brief, an
+ * example and a gap point, none. After a dig, every new entry holds the dig's points.
  */
 
 type NewEntry = Omit<NotebookEntry, "ref">;
@@ -38,9 +42,29 @@ function attackEndOf(attack: PathRewritePoint, answers: readonly PathRewritePoin
   return answers.length > 0 ? { attack: "ANSWERED", status: "ARGUED" } : { attack: "UNANSWERED", status: "NOT_ARGUED" };
 }
 
+type PathOf = Readonly<{ path_id: string; path: string }>;
+/**
+ * What a path settled, item by item; `nodeIds`: the points behind an item that names none. A path that settled nothing says so in one entry of
+ * what is missing: that sentence is no settled thing.
+ */
+const itemEntriesOf = (from: PathOf, settles: Pick<PathSettles, "items" | "nothing_settled">, nodeIds: readonly string[]): NewEntry[] => [
+  ...settles.items.map((one) => entryOf({ ...from, kind: "SETTLED", status: one.disputed ? "OPEN" : "SETTLED", text: one.item,
+    node_ids: [...(one.rests_on.length === 0 ? nodeIds : one.rests_on)], ...(one.other === null ? {} : { other: one.other }) })),
+  ...said(settles.nothing_settled === null ? [] : [settles.nothing_settled]).map((text) => entryOf({ ...from, kind: "GAP", status: "NOT_ARGUED", text }))
+];
+/** The entry `itemEntriesOf` makes of a path that settled nothing: no other open point of a path is one nobody argued. */
+const saysNothingSettled = (entry: NotebookEntry): boolean => entry.kind === "GAP" && entry.status === "NOT_ARGUED" && entry.path_id !== null;
+
+/** The path's own reasons for not taking a point, with the point in a few words; no members when it gave none. */
+function refusalOf(settles: PathSettles | undefined, pointId: string): Pick<NewEntry, "reason" | "what"> | null {
+  const refusals = (settles?.not_taken ?? []).filter((one) => one.point.toLowerCase() === pointId.toLowerCase());
+  return refusals.length === 0 ? null : { what: refusals[0]!.what, reason: refusals.map((one) => one.why).join(" ").slice(0, END_GAME_LIMITS.entryTextMaxChars) };
+}
+
 /**
  * One path's entries. A path whose stored answer says nothing on what it settled (`settled` absent) has neither a settled entry nor one
- * without an answer: it has an answer, and what it settled is not known. Its attacks are listed as any other path's.
+ * without an answer: it has an answer, and what it settled is not known. Its attacks are listed as any other path's; a point it refused with
+ * a reason is one too, wherever it stands in the arguing.
  */
 function pathEntriesOf(path: PathsDossierPath): NewEntry[] {
   const from = { path_id: path.pathId, path: path.title };
@@ -48,12 +72,15 @@ function pathEntriesOf(path: PathsDossierPath): NewEntry[] {
   const answer = outcome === null || outcome.state === "FAILED"
     ? [entryOf({ ...from, kind: "PATH_FAILED", status: "NOT_ARGUED", text: path.question,
       node_ids: path.rootNodeId === null ? [] : [path.rootNodeId] })]
+    : outcome.settles !== undefined ? itemEntriesOf(from, outcome.settles, outcome.rests_on)
     : said((outcome.settled ?? "").split(LINE_BREAKS))
       .map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text, node_ids: [...outcome.rests_on] }));
-  const attacks = path.points.filter((point) => point.onId === null && point.side === "against").map((attack) => {
+  const attacks = path.points.flatMap((attack) => {
+    const refusal = refusalOf(outcome?.settles, attack.id);
+    if (refusal === null && (attack.onId !== null || attack.side !== "against")) return [];
     const answers = path.points.filter((point) => point.onId?.toLowerCase() === attack.id.toLowerCase());
-    return entryOf({ ...from, kind: "ATTACK", text: attack.text, node_ids: [attack.id, ...answers.map((point) => point.id)],
-      ...attackEndOf(attack, answers) });
+    return [entryOf({ ...from, kind: "ATTACK", text: attack.text, node_ids: [attack.id, ...answers.map((point) => point.id)],
+      ...attackEndOf(attack, answers), ...refusal })];
   });
   return [...answer, ...attacks];
 }
@@ -164,10 +191,10 @@ export function withExamplesNotRead(notebook: Notebook, refs: readonly string[])
 
 /** The highest number among the refs, the entries about to go counted, so a new ref never names two things. */
 const highestRefOf = (notebook: Notebook): number => Math.max(0, ...notebook.entries.map((entry) => Number(entry.ref.slice(1))));
-/** The notebook with a path's newer entries: with a settled one among them, what the path settled before and its missing answer go. */
+/** The notebook with a path's newer entries: with a settled one among them, what the path settled before, or that it settled nothing, and its missing answer go. */
 function withPathEntries(previous: Notebook, pathId: string, added: readonly NewEntry[]): Notebook {
   const settles = added.some((entry) => entry.kind === "SETTLED");
-  const gone = (entry: NotebookEntry): boolean => settles && entry.path_id === pathId && (entry.kind === "SETTLED" || entry.kind === "PATH_FAILED");
+  const gone = (entry: NotebookEntry): boolean => settles && entry.path_id === pathId && (entry.kind === "SETTLED" || entry.kind === "PATH_FAILED" || saysNothingSettled(entry));
   return {
     v: 1,
     entries: [...previous.entries.filter((entry) => !gone(entry)), ...numberedAfter(highestRefOf(previous), added)],

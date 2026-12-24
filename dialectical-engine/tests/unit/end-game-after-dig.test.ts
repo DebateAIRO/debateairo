@@ -572,6 +572,14 @@ describe("the version a dig stores", () => {
     expect(await amountsOf("The last boat leaves at 23", basisOf({ endGame: other, ownersEndGame: other }))).toBe(true);
   });
 
+  it("both amounts of an item a path left disputed count as argued on a line that shows it open", async () => {
+    const notebook = { ...BOOK, entries: BOOK.entries.map((one) => (one.ref === "N3" ? { ...one, status: "OPEN" as const, other: "9 an hour" } : one)) };
+    const open = { text: "Buses: 6 an hour", state: "still_open", other: "9 an hour", why: "Nobody settled it.", rests_on: ["N3"] };
+    const tree = treeOf({ basis: basisOf({ notebook }), script: says((key) => (!key.includes("CHECK") ? written({ parts: [{ heading: null, lines: [open] }] }) : undefined)) });
+    await tree.run();
+    expect(tree.parts[0]!.endGame.parts[0]!.lines[0]).toMatchObject({ state: "STILL_OPEN", other: "9 an hour", unargued_amount: false });
+  });
+
   it("a finding that still stands is said in the answer, and the version carries a reservation", async () => {
     const tree = treeOf({ script: says((key) => (key.includes("CHECK") ? { gaps: [GAP] } : undefined)) });
     await tree.run();

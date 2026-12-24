@@ -2,7 +2,7 @@ import { z } from "zod";
 import { EndGameSchema, type CorrectedEndGame, type EndGame } from "./end-game.js";
 import type { PublicDebate } from "./index.js";
 import { NotebookSchema, type Notebook, type NotebookEntry } from "./notebook.js";
-import { PATH_RESULT_LIMITS, SettledItemsSchema } from "./path-outcome.js";
+import { PATH_RESULT_LIMITS, SettledItemsSchema, type SettledItem } from "./path-outcome.js";
 import { PathIdSchema, type PathId } from "./start-paths.js";
 
 /**
@@ -37,22 +37,32 @@ export const publicAdvicePieceOf = (harm: boolean): PublicAdvicePiece => ({ v: 1
  *
  * THE ORDER, as the debate's own notebook has it: what the person asked for; the lines each path settled; the points against a path's own
  * answer; then the end game's open list, each item the entry its mark came from. No point the page does not list, no page of its own, and
- * nothing of how the answer was written (`written` is null on every public copy). `settled` names what each path settled, by its path id.
+ * nothing of how the answer was written (`written` is null on every public copy). `settled` names what each path settled, by its path id;
+ * `items`: the same item by item, for every path the page has it of. An item left disputed is an open entry with its other side, never a
+ * settled one, and a path that settled no item says so as something missing. Why a path refused an objection is on no page, so in no entry.
  *
  * From an end game staff corrected nothing is taken: the page's own question stands for what the person asked for, and there is no settled
  * line and no open list. Staff's page does not show those texts, so they may repeat what staff took out.
  */
-export function publicNotebookOf(body: PublicDebate, endGame: EndGame | CorrectedEndGame, settled: Readonly<Partial<Record<PathId, string>>>): Notebook {
+export function publicNotebookOf(body: PublicDebate, endGame: EndGame | CorrectedEndGame, settled: Readonly<Partial<Record<PathId, string>>>,
+  items: Readonly<Partial<Record<PathId, readonly SettledItem[]>>>): Notebook {
   const paths = body.branches?.paths ?? [];
   const corrected = "corrected" in endGame;
-  const settledLines = corrected ? [] : paths.flatMap((path) => (settled[path.path_id as PathId] ?? "").split(LINE_BREAKS)
-    .map((line) => line.trim()).filter((line) => line !== "")
-    .map((text) => entryOf({ kind: "SETTLED", status: "SETTLED", path_id: path.path_id, path: path.title, text })));
-  const known = new Set(settledLines.map((entry) => entry.text));
+  const settledLines = corrected ? [] : paths.flatMap((path) => {
+    const from = { path_id: path.path_id, path: path.title };
+    const lines = (settled[path.path_id as PathId] ?? "").split(LINE_BREAKS).map((line) => line.trim()).filter((line) => line !== "");
+    const ofPath = items[path.path_id as PathId];
+    if (ofPath === undefined) return lines.map((text) => entryOf({ ...from, kind: "SETTLED", status: "SETTLED", text }));
+    return ofPath.length === 0 ? lines.map((text) => entryOf({ ...from, kind: "GAP", status: "NOT_ARGUED", text }))
+      : ofPath.map((one) => entryOf({ ...from, kind: "SETTLED", status: one.open ? "OPEN" : "SETTLED", text: one.text, ...(one.other === null ? {} : { other: one.other }) }));
+  });
+  // The open list names a disputed item with its other side after it: it is that item's entry, not one more.
+  const known = new Set(settledLines.map((entry) => (entry.other === undefined ? entry.text : `${entry.text} (${entry.other})`)));
+  const settledTexts = new Set(settledLines.filter((entry) => entry.kind === "SETTLED" && entry.status === "SETTLED").map((entry) => entry.text));
   const open = corrected ? [] : endGame.open.flatMap((item): NewEntry[] => {
     const text = item.text.trim();
-    if (item.mark !== "SETTLED_LEFT_OUT") return [entryOf({ kind: "GAP", status: GAP_STATUS[item.mark], text })];
-    return known.has(text) ? [] : [entryOf({ kind: "SETTLED", status: "SETTLED", text })];
+    if (known.has(text) && (item.mark === "SETTLED_LEFT_OUT" || !settledTexts.has(text))) return [];
+    return [item.mark === "SETTLED_LEFT_OUT" ? entryOf({ kind: "SETTLED", status: "SETTLED", text }) : entryOf({ kind: "GAP", status: GAP_STATUS[item.mark], text })];
   });
   return {
     v: 1,

@@ -457,6 +457,13 @@ describe("endGameMaterialOf", () => {
     expect([...built.material.refs].filter((ref) => !built.textsOfRef.has(ref))).toEqual([]);
   });
 
+  it("holds the other side of an item its path left disputed, as argued as the item itself", async () => {
+    const disputed = settling("Butter: 180 g (200 g)", { settles: { items: [{ item: "Butter: 180 g", rests_on: ["p-1"], disputed: true, other: "200 g" }], not_taken: [], nothing_settled: null } });
+    const built = (await materialOf({ paths: [{ ...PATHS[0]!, outcome: disputed }, PATHS[1]!] }))!;
+    expect(built.notebook.entries.find((entry) => entry.ref === "N2")).toMatchObject({ status: "OPEN", text: "Butter: 180 g", other: "200 g" });
+    expect(built.textsOfRef.get("N2")).toEqual(["Butter: 180 g", "200 g"]);
+  });
+
   it("cuts, over the size line, the points to six a path, then all of them, then page texts, then examples nobody cites; never an entry", async () => {
     const built = await materialOf(LARGE);
     expect(built!.cuts).toEqual(["POINTS_SIX", "NO_POINTS", "PAGE_TEXTS", "UNUSED_EXAMPLES"]);

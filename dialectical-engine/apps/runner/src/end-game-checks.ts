@@ -417,25 +417,35 @@ const LEFT_OUT_MARK = Object.freeze({
 } as const satisfies Record<NotebookEntry["status"], OpenItem["mark"]>);
 
 const openItem = (text: string, mark: OpenItem["mark"]): OpenItem => ({ text, mark, would_change: null });
+/** A text with the other side's version after it, as a settled text writes one (packages/contract `settledTextOf`). */
+const withOther = (text: string, other: string | null | undefined): string => (other === null || other === undefined ? text : `${text} (${other})`);
 const withReason = (text: string, why: string | null): string => (why === null ? text : `${text} — ${why}`);
 
-/** What the answer set aside: the writer's reasons, and the examples that were not read in full, whatever the writer says of those. */
-const setAsideOf = (draft: EndGameDraft, notebook: Notebook): EndGame["set_aside"] => notebook.entries.flatMap((entry): EndGame["set_aside"] => {
-  if (entry.kind === "BRIEF") return [];
-  if (isUnreadExample(entry)) return [{ what: entry.text, why: null, reason: "NOT_READ_IN_FULL" }];
-  const why = setAsideWhy(draft, entry.ref);
-  return why === null ? [] : [{ what: entry.text, why, reason: null }];
-});
+/**
+ * What the answer set aside: the writer's reasons, the examples that were not read in full, whatever the writer says of those, and what the
+ * answer says nothing of but its own path gave a reason for (`leftToThePath`), with that reason.
+ */
+const setAsideOf = (draft: EndGameDraft, notebook: Notebook, leftToThePath: ReadonlySet<string>): EndGame["set_aside"] =>
+  notebook.entries.flatMap((entry): EndGame["set_aside"] => {
+    if (entry.kind === "BRIEF") return [];
+    if (isUnreadExample(entry)) return [{ what: entry.text, why: null, reason: "NOT_READ_IN_FULL" }];
+    const why = setAsideWhy(draft, entry.ref);
+    if (why !== null) return [{ what: entry.text, why, reason: null }];
+    return leftToThePath.has(entry.ref) ? [{ what: entry.what ?? entry.text, why: entry.reason, reason: null }] : [];
+  });
+/** An objection its own path refused with a reason, and did not leave disputed: an answer that says nothing of it says that reason. */
+const refusedByItsPath = (entry: NotebookEntry): boolean => entry.kind === "ATTACK" && entry.reason !== null && entry.status !== "OPEN";
 
 /**
  * The end game as stored, and the notebook with what each line rests on. It never throws and never drops an entry: one the draft does not
- * cover is listed in `open`.
+ * cover is listed in `open`, or, when its own path refused it with a reason, in `set_aside`.
  *  - A line with an amount nothing holds is marked, and is not argued when the writer called it settled.
  *  - A line the writer called settled that rests on nothing is not argued either, also when its amounts are the person's own: a number the
  *    person typed shows where the amount is from (so it is not marked), not that the debate argued the line.
  *  - A standing finding opens its line and is its reason; when the line has one already, or there is no such line, it is an item of `open`.
  *  - `open`: the open lines, then those findings, then the entries left out. A line's own reason is in neither plain text, so its item
- *    carries it for a person on the previous release.
+ *    carries it for a person on the previous release. An entry its path left disputed is told with its other side.
+ *  - `set_aside`: what the writer gave a reason for, and what it says nothing of but the entry's own path refused with one.
  * No sentence written for an AI goes in: `standing` holds the checker's and the attackers' findings, never code's gaps.
  */
 export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: Notebook; standing: readonly EndGameStanding[]; askedFor: string;
@@ -467,8 +477,9 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
     return { text: line.text, state, other: shownOpen ? said(line.other) : null, why: shownOpen ? whyOf.get(ref) ?? null : null,
       unargued_amount: notFound || (line.state === "NOT_ARGUED" && amountsOfLine(one, shownOpen).length > 0) };
   }) }));
+  const uncovered = uncoveredEntries(draft, notebook, items);
   const openLines = parts.flatMap((part) => part.lines).filter((line) => line.state === "STILL_OPEN")
-    .map((line) => openItem(withReason(line.other === null ? line.text : `${line.text} (${line.other})`, line.why), "STILL_OPEN"));
+    .map((line) => openItem(withReason(withOther(line.text, line.other), line.why), "STILL_OPEN"));
 
   return {
     endGame: {
@@ -478,8 +489,8 @@ export function finishEndGame(input: Readonly<{ draft: EndGameDraft; notebook: N
       choices: draft.choices.map(({ choice, why }) => ({ choice, why })),
       reasons: { why_this_version: draft.why_this_version, stands_against: draft.stands_against, what_next: draft.what_next },
       open: [...openLines, ...findingItems,
-        ...uncoveredEntries(draft, notebook, items).map((entry) => openItem(entry.text, LEFT_OUT_MARK[entry.status]))],
-      set_aside: setAsideOf(draft, notebook),
+        ...uncovered.filter((entry) => !refusedByItsPath(entry)).map((entry) => openItem(withOther(entry.text, entry.other), LEFT_OUT_MARK[entry.status]))],
+      set_aside: setAsideOf(draft, notebook, new Set(uncovered.filter(refusedByItsPath).map((entry) => entry.ref))),
       checking_changed: draft.checking_changed,
       builds_on: input.buildsOn,
       harm: input.harm

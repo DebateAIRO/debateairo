@@ -606,7 +606,7 @@ function sealedPiecesOf(cipher: Readonly<{ encrypt(value: unknown): CryptoEnvelo
     const settled = Object.fromEntries((debate.branches?.paths ?? []).flatMap((path) => path.settled === undefined ? [] : [[path.path_id, path.settled]]));
     const items = (debate.branches?.paths ?? []).flatMap((path) => path.settled_items === undefined ? [] : [[path.path_id, path.settled_items]]);
     return { first: cipher.encrypt(PublicEndGamePieceSchema.parse({ v: 1, end_game: debate.end_game, settled,
-      ...(items.length === 0 ? {} : { settled_items: Object.fromEntries(items) }), notebook: publicNotebookOf(debate, debate.end_game, settled) })), advice };
+      ...(items.length === 0 ? {} : { settled_items: Object.fromEntries(items) }), notebook: publicNotebookOf(debate, debate.end_game, settled, Object.fromEntries(items)) })), advice };
   } catch (error) {
     console.error(JSON.stringify({ event: "api.publication.result_not_recorded", id: staged.publicationRef, diagnostic: storyReadDiagnostic(error) }));
     return { first: null, advice };

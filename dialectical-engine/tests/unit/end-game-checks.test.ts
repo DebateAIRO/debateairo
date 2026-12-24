@@ -506,3 +506,34 @@ describe("finishEndGame over 200 generated drafts", () => {
     expect(left).toContain(0);
   });
 });
+
+describe("what a path left disputed, or refused with a reason, in the finished answer (stage 2)", () => {
+  const items: readonly NotebookEntry[] = [entry(1, "BRIEF", "FOUND", "A full recipe."), entry(2, "SETTLED", "OPEN", "Butter: 180 g", { other: "200 g" }),
+    entry(3, "SETTLED", "OPEN", "Yeast: 7 g"), entry(4, "ATTACK", "NOT_ARGUED", "The tin is too small.", { attack: "UNANSWERED", what: "Use a larger tin", reason: "It holds one loaf." }),
+    entry(5, "ATTACK", "OPEN", "The oven is too hot.", { attack: "DISPUTED", what: "Bake it colder", reason: "It dries out." }),
+    entry(6, "ATTACK", "ARGUED", "Rest it longer.", { attack: "ANSWERED", what: "A longer rest", reason: "The dough is ready." })];
+  const caseOf = (lines: readonly DraftLine[], named: readonly DraftEntry[] = []): Finish => {
+    const base = caseWith("Butter: 180 g", "Butter: 180 g");
+    return { ...base, draft: { ...base.draft, parts: [{ heading: null, lines }], entries: named }, notebook: { ...base.notebook, entries: [...items] },
+      textsOfRef: new Map(items.map((item) => [item.ref, [item.text, ...(item.other === undefined ? [] : [item.other])]])) };
+  };
+
+  it("an answer that says a disputed item as settled is told so, and the item is listed as open with its other side", () => {
+    const sample = caseOf([line("Butter: 180 g", { rests_on: ["N2"] }), line("Yeast: 7 g", { rests_on: ["N3"] })]);
+    expect(endGameGaps(sample).map((gap) => `${gap.kind} ${gap.entry ?? ""}`)).toEqual(["OPEN_NOT_SHOWN N2", "OPEN_NOT_SHOWN N3", "OPEN_NOT_SHOWN N5", "ENTRY_NOT_ACCOUNTED N6"]);
+    expect(finish(sample).endGame.open.map((one) => [one.text, one.mark])).toEqual([["Butter: 180 g (200 g)", "STILL_OPEN"], ["Yeast: 7 g", "STILL_OPEN"], ["The oven is too hot.", "STILL_OPEN"]]);
+  });
+
+  it("shown as open it is in its place, both amounts argued", () => {
+    const sample = caseOf([line("Butter: 180 g", { state: "STILL_OPEN", other: "200 g", rests_on: ["N2"] })]);
+    expect(finish(sample).endGame.parts[0]!.lines[0]).toMatchObject({ state: "STILL_OPEN", other: "200 g", unargued_amount: false });
+  });
+
+  it("what the path refused with a reason, and the answer says nothing of, is set aside with that reason; the writer's own reason stands before it", () => {
+    const asideOf = (sample: Finish) => finish(sample).endGame.set_aside;
+    expect(asideOf(caseOf([]))).toEqual([{ what: "Use a larger tin", why: "It holds one loaf.", reason: null }, { what: "A longer rest", why: "The dough is ready.", reason: null }]);
+    expect(asideOf(caseOf([], [aside("N4", "The tin of the question is larger.")]))[0]).toEqual({ what: "The tin is too small.", why: "The tin of the question is larger.", reason: null });
+    expect(finish(caseOf([])).endGame.open.map((one) => one.text)).not.toContain("The tin is too small.");
+    expect(EndGameSchema.safeParse(finish(caseOf([line("Bake it.")])).endGame).success).toBe(true);
+  });
+});

@@ -107,7 +107,7 @@ describe("what the API puts in a dig's copy of a page that shows an end game", (
     for (const first of [undefined, { v: 1 }, pieceOf(LATER)]) {
       const { end_game_base: base } = materialOf({ pieces: { ...(first === undefined ? {} : { first }), advice: publicAdvicePieceOf(false) } });
       expect(base!.end_game).toEqual({ harm: false, corrected: { answer: expect.arrayContaining(["Two-day panettone"]) as unknown, details: expect.any(Array) as unknown } });
-      expect(base!.notebook).toEqual(publicNotebookOf(pageForDig({ pieces: {} }).debate, base!.end_game, {}));
+      expect(base!.notebook).toEqual(publicNotebookOf(pageForDig({ pieces: {} }).debate, base!.end_game, {}, {}));
     }
     expect(materialOf({ pieces: { advice: publicAdvicePieceOf(true) } }).end_game_base!.end_game.harm).toBe(true);
     expect(materialOf({ pieces: {} }).end_game_base!.end_game.harm).toBe(true);

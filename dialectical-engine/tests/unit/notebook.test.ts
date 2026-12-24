@@ -4,7 +4,8 @@
 // (Ruling 9); an example not read in full; and the notebook after a dig: the dug path's settled entries replaced, every other ref kept, no
 // ref used again. Data made up.
 import { describe, expect, it } from "vitest";
-import { NotebookSchema, type Notebook, type PathOutcome } from "@debateai/contract";
+import { NotebookSchema, settledTextOf, type Notebook, type PathOutcome, type PathSettles } from "@debateai/contract";
+import { notebookForAi } from "@debateai/story";
 import type { PathId } from "@debateai/kernel";
 import { examplePageIdsOf, exampleSourcesOf, isExampleExtract, notebookAfterDig, notebookOf, notebookWithPublicDig, withExamplesNotRead } from "../../apps/runner/src/notebook.js";
 import type { PathRewritePoint } from "../../apps/runner/src/path-rewrite-material.js";
@@ -114,6 +115,49 @@ describe("notebookOf", () => {
     const entries = notebookOf({ ...BASE, gap: { points: [{ text: "Which tin?", path_id: "b2" }, { text: "How to store it?", path_id: null }] } }).entries;
     expect(entries.filter((e) => e.kind === "GAP").map((e) => [e.text, e.status, e.path_id, e.path])).toEqual([
       ["Which tin?", "FOUND", "b2", "Path 2"], ["How to store it?", "NOT_ARGUED", null, null]]);
+  });
+});
+
+describe("notebookOf: a path that says item by item what it settled (stage 2)", () => {
+  const inItems = (settles: PathSettles): PathOutcome => ({ ...settling(settledTextOf(settles), ["p-1", "a-2"]), settles });
+  const SETTLES: PathSettles = { nothing_settled: null,
+    items: [{ item: "Flour: 500 g", rests_on: ["p-1"], disputed: false, other: null }, { item: "Butter: 180 g", rests_on: ["a-2"], disputed: true, other: "200 g" },
+      { item: "Yeast: 7 g", rests_on: [], disputed: true, other: null }],
+    not_taken: [{ point: "A-3", what: "Use a larger tin", why: "The tin holds one loaf of this size.", path_id: null }] };
+  const PATH = path(1, { outcome: inItems(SETTLES), points: PATHS[0]!.points });
+  const own = (settles: PathSettles, points = PATHS[0]!.points) => notebookOf({ ...BASE, packs: null, gap: null, paths: [path(1, { outcome: inItems(settles), points })] });
+  const settledOf = (notebook: Notebook) => notebook.entries.filter((e) => e.kind === "SETTLED").map((e) => [e.text, e.status, e.other ?? null, e.node_ids]);
+
+  it("a disputed item is an open entry with its other side apart, or with none; it rests on its own points, else on the path's", () => {
+    const notebook = notebookOf({ ...BASE, paths: [PATH] });
+    expect(settledOf(notebook)).toEqual([["Flour: 500 g", "SETTLED", null, ["p-1"]], ["Butter: 180 g", "OPEN", "200 g", ["a-2"]], ["Yeast: 7 g", "OPEN", null, ["p-1", "a-2"]]]);
+    expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+    const told = JSON.parse(notebookForAi(notebook)) as readonly Readonly<Record<string, unknown>>[];
+    expect(told.find((one) => one.text === "Butter: 180 g")).toMatchObject({ status: "still open", other: "200 g" });
+    expect(told.find((one) => one.text === "Yeast: 7 g")).toMatchObject({ status: "still open" });
+    expect(JSON.stringify(told)).not.toContain("(200 g)");
+  });
+
+  it("an objection the path did not take has its reason beside it, and keeps how it ended", () => {
+    const refused = own(SETTLES).entries.find((e) => e.text === "The tin is too small.")!;
+    expect(refused).toMatchObject({ kind: "ATTACK", status: "NOT_ARGUED", attack: "UNANSWERED", what: "Use a larger tin", reason: "The tin holds one loaf of this size.", node_ids: ["a-3"] });
+    expect(own(SETTLES).entries.filter((e) => e.reason !== null)).toHaveLength(1);
+    expect(notebookForAi(own(SETTLES))).toContain("The tin holds one loaf of this size.");
+  });
+
+  it("a refused point that does not stand on the path's own answer is an entry too, so its reason is not lost", () => {
+    const entries = own({ ...SETTLES, not_taken: [{ point: "r-2", what: "Keep 180 g", why: "Two bakes say otherwise.", path_id: null }] },
+      PATHS[0]!.points.map((one) => (one.id === "r-2" ? { ...one, side: "against" as const } : one))).entries;
+    expect(entries.filter((e) => e.kind === "ATTACK").map((e) => [e.text, e.reason])).toEqual([["The rise is too short; make it 12 hours.", null], ["Use 200 g of butter.", null],
+      ["180 g is enough.", "Two bakes say otherwise."], ["The tin is too small.", null]]);
+  });
+
+  it("a path that settled nothing says so as something missing, never as a settled line; a dig that settles something takes it away", () => {
+    const notebook = own({ items: [], not_taken: [], nothing_settled: "Nothing the answer can use." });
+    expect(settledOf(notebook)).toEqual([]);
+    expect(notebook.entries.find((e) => e.text === "Nothing the answer can use.")).toMatchObject({ kind: "GAP", status: "NOT_ARGUED", path_id: "b1", path: "Path 1" });
+    const after = notebookAfterDig(notebook, { pathId: "b1", path: "Path 1", settled: ["Butter: 200 g holds up."], stillOpen: null, nodeIds: [] });
+    expect(after.entries.some((e) => e.text === "Nothing the answer can use.")).toBe(false);
   });
 });
 

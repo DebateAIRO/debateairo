@@ -200,7 +200,7 @@ describe("a dig on a card under a public debate's main question", () => {
   it("what the answer is written again from goes last into the dig's own copy, beside the card; without it the copy's bytes are as before", () => {
     const now = new Date("2026-12-02T00:00:00.000Z");
     const card = { place: "o:2", text: "Buses fill up at rush hour." };
-    const base = { end_game: publicEndGame(), notebook: publicNotebookOf(PAGE, publicEndGame(), {}) };
+    const base = { end_game: publicEndGame(), notebook: publicNotebookOf(PAGE, publicEndGame(), {}, {}) };
     const copy = publicMaterialOf(PAGE, { now, card, endGameBase: base });
     expect(copy.end_game_base).toEqual(base);
     expect(Object.keys(copy).slice(-2)).toEqual(["card", "end_game_base"]);

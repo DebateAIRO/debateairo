@@ -4,7 +4,7 @@
 // left of them once the digger's version took a text out or changed it. On real PostgreSQL: tests/integration/public-dig-end-game.test.ts and
 // tests/integration/path-rewrite-database.test.ts. Every debate, item and point here is made up.
 import { describe, expect, it } from "vitest";
-import { NotebookSchema, PUBLIC_DIG_TEXT_POINTER, PathSettlesSchema, settledTextOf, type Notebook, type PathSettles, type PublicMaterial } from "@debateai/contract";
+import { NotebookSchema, PUBLIC_DIG_TEXT_POINTER, PathSettlesSchema, publicNotebookOf, settledItemsOf, settledTextOf, type Notebook, type PathSettles, type PublicDebate, type PublicMaterial } from "@debateai/contract";
 import { DIG_TEXT_POINTER, applyDigVersion, digCheckCallsOf, digPublicTextsOf, digTextMaxChars, isRemovablePointer, offerCheckCallsOf, type DigVersion } from "@debateai/judgement";
 import { itemsOfAVersion } from "../../apps/runner/src/end-game-checks.js";
 import { resultOfRewrite } from "../../apps/runner/src/path-change.js";
@@ -45,6 +45,25 @@ describe("what a path of a public page settles before a dig", () => {
     const stored = settledTextOf(settles([item("Butter: 180 g", { disputed: true })]));
     const read = publicItemsBeforeOf(pageWith({ entries: [entry("N1", { text: "Butter: 180 g", other: "200 g", status: "OPEN" }), entry("N2", { text: stored }), entry("N3", { text: "Salt: 8 g", status: "OPEN" })] }), "b1", [], true);
     expect(read).toEqual({ kind: "ITEMS", settles: settles([item("Butter: 180 g", { disputed: true, other: "200 g" }), item("Butter: 180 g", { disputed: true }), item("Salt: 8 g", { disputed: true })]) });
+  });
+
+  it("what a debate's path left disputed, from its stored outcome to the start of the first dig on its page: open, with its other side, on every step; what it refused, and why, on none", () => {
+    const stored = settles([item("Flour: 500 g"), item("Butter: 180 g", { disputed: true, other: "200 g" }), item("Yeast: 7 g", { disputed: true })],
+      { not_taken: [{ point: "p9", what: "Use margarine", why: "It melts, Ana says.", path_id: null }] });
+    const nothing = settles([]);
+    const page = { question: "Which panettone?", answer: {}, branches: { paths: [{ path_id: "b1", title: "The dough" }, { path_id: "b2", title: "The oven" }] } } as unknown as PublicDebate;
+    const texts = { b1: settledTextOf(stored), b2: settledTextOf(nothing) };
+    const game = publicEndGame({ open: [{ text: "Butter: 180 g (200 g)", mark: "STILL_OPEN", would_change: null }, { text: "Nothing the answer can use.", mark: "NOT_CHECKED", would_change: null }] });
+    const notebook = publicNotebookOf(page, game, texts, { b1: settledItemsOf(stored), b2: settledItemsOf(nothing) });
+    expect(NotebookSchema.parse(notebook)).toEqual(notebook);
+    expect(notebook.entries.slice(1).map((one) => [one.kind, one.status, one.path_id, one.text, one.other ?? null])).toEqual([["SETTLED", "SETTLED", "b1", "Flour: 500 g", null],
+      ["SETTLED", "OPEN", "b1", "Butter: 180 g", "200 g"], ["SETTLED", "OPEN", "b1", "Yeast: 7 g", null], ["GAP", "NOT_ARGUED", "b2", "Nothing the answer can use.", null]]);
+    expect(JSON.stringify(notebook)).not.toMatch(/margarine|melts/u);
+    const start = pageWith({ entries: notebook.entries });
+    expect(publicItemsBeforeOf(start, "b1", [], true)).toEqual({ kind: "ITEMS", settles: { ...stored, not_taken: [] } });
+    expect(publicItemsBeforeOf(start, "b2", [], true)).toEqual({ kind: "NONE" });
+    // A page whose paths say what they settled in one text only: a line each, as before.
+    expect(publicNotebookOf(page, game, { b1: "Flour: 500 g" }, {}).entries[1]).toMatchObject({ status: "SETTLED", text: "Flour: 500 g" });
   });
 
   it("the page's newest rewrite in items; one without items is passed over; one the page does not show yet is read by nobody and leaves a text only", () => {
