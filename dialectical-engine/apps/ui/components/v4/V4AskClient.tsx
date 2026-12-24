@@ -38,7 +38,7 @@ import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
-import { signInTripNotSent } from "@/lib/signInTrip";
+import { signInTripNotSent, type Carry } from "@/lib/signInTrip";
 import { useSignInTrip } from "@/lib/useSignInTrip";
 import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
@@ -418,8 +418,13 @@ type HeldOneCompany = Readonly<{
   ask: OneCompanyAsk; sending: PendingSend; handOver: V4StartHandOver | undefined; paths: ReturnType<typeof pendingPathsOf>;
 }>;
 
-/** What a Start on its way needs to be pressed again after a sign-in took the tab away: the step's own document, as the account keeps it. */
-type StartAside = Readonly<{ press: StartPress; words: string; level: ReadingLevel; savedId: string | null; doc: SavedQuestionDoc | null }>;
+/** A press before Start that waits for the server: Next, Pick up, the paths (for "Just answer it" too: `justPaths`), or the paths once more. */
+type ReadPress = "next" | "pickUp" | "paths" | "justPaths" | "pathsAgain";
+/**
+ * What a press on its way needs to be made again after a sign-in took the tab away: the step's own document, as the account keeps it, where
+ * there is one. `savedId`: the kept question it belongs to, or for Pick up the one to pick up.
+ */
+type StartAside = Readonly<{ press: StartPress | ReadPress; words: string; level: ReadingLevel; savedId: string | null; doc: SavedQuestionDoc | null }>;
 /** How long the page back from that sign-in may take until the button can be pressed. */
 const PRESSED_AGAIN_WITHIN_MS = 20_000;
 
@@ -1694,11 +1699,12 @@ function V4AskForm({
     if (!heldAlready || unfinished) {
       // The first request of this press: with a sign-in that has ended it asks for one over the page, and looks once more after it.
       const pressedAtMs = Date.now();
-      const found = await throughSignIn(() => keptQuestionOf(plain, unfinished)).catch(() =>
+      let looks = 0;
+      const found = await throughSignIn(() => { looks += 1; return keptQuestionOf(plain, unfinished); }).catch(() =>
         signInWasDeclinedSince(pressedAtMs) ? "DECLINED" as const : null);
       if (!alive.current) return;
       // Not signed in again: nothing is read, and step 1 stays as it was. Signed in, the account can say whether it has agreed.
-      if (found === "DECLINED" || !await ask.ensureConsent().catch(() => false)) {
+      if (found === "DECLINED" || (looks > 1 && !await ask.ensureConsent().catch(() => false))) {
         setNextPress("IDLE");
         setDeclinedAtNext(found !== "DECLINED");
         return;
@@ -1961,14 +1967,16 @@ function V4AskForm({
 
   // The page was left for a sign-in with Google while a Start was on its way, and is back: the step opens as it was (the paths, the box and the
   // answers, also a change the account had not kept yet), and the same button is pressed again.
-  const [pressAgainAs, setPressAgainAs] = useState<StartPress | null>(null);
+  const [pressAgainAs, setPressAgainAs] = useState<StartAside["press"] | null>(null);
+  const pickUpAgain = useRef<string | null>(null);
   async function backToStart(left: StartAside, goes: boolean): Promise<void> {
     const readAt = READING_LEVELS.find((one) => one === left.level);
     if (readAt !== undefined) setLevel(readAt);
-    if (left.press === "quick") {
+    if (left.press === "quick" || left.press === "next" || left.press === "pickUp") {
       setStartedRun(null);
       setQuestion(left.words);
-      if (goes) setPressAgainAs("quick");
+      pickUpAgain.current = left.press === "pickUp" ? left.savedId : null;
+      if (goes) setPressAgainAs(left.press);
       return;
     }
     const checked = SavedQuestionDocSchema.safeParse(left.doc);
@@ -1991,13 +1999,31 @@ function V4AskForm({
     setClarifyGoOn(null);
     window.history.replaceState(withAskHistory(window.history.state, { step: "read", words, ...(copy === null ? {} : { savedId: copy.id }), tried: keptTry }), "",
       stepTwoAddress(window.location.search));
-    restoreStepTwo(held);
+    // The paths were not written: the step opens as before the press for them, and asked again the server gives what it has of them already.
+    restoreStepTwo(left.press === "paths" || left.press === "justPaths" ? { ...held, listsAsked: false, listsFor: null } : held);
     if (goes) setPressAgainAs(left.press);
+  }
+  /**
+   * The press before Start that is on its way now. The words of joined paths, and where a path of the person's own fits, belong to the card as
+   * it stands: they cannot be asked for again from the kept step, so the page is not left for them.
+   */
+  function readPressAside(): ReturnType<Carry> {
+    const aside = (press: ReadPress, savedId: string | null, doc: SavedQuestionDoc | null): ReturnType<Carry> => {
+      const left: StartAside = { press, words: question, level, savedId, doc };
+      return { for: "REQUEST", data: left };
+    };
+    if (pickingUp.current !== null) return aside("pickUp", pickingUp.current, null);
+    if (nextPressRef.current !== "IDLE" || (step === "read" && start.phase === "CHECKING")) return aside("next", null, null);
+    if (step !== "read") return null;
+    const paths = start.phase === "READING" || start.phase === "MERGING";
+    if (writingKeys.length > 0 || ((paths || start.writingAgain) && savedDoc === null)) return "STAYS";
+    if (paths) return aside(justAfterLists === null ? "paths" : "justPaths", savedIdRef.current, savedDoc);
+    return start.writingAgain ? aside("pathsAgain", savedIdRef.current, savedDoc) : null;
   }
   useSignInTrip("start", {
     carry: () => {
       const sending = pendingRef.current ?? (oneCompanyBusy ? oneCompany?.sending ?? null : null);
-      if (sending === null) return null;
+      if (sending === null) return readPressAside();
       if (sending.press !== "quick" && savedDoc === null) return "STAYS";
       const left: StartAside = { press: sending.press, words: question, level, savedId: savedIdRef.current, doc: sending.press === "quick" ? null : savedDoc };
       return { for: "START", data: left };
@@ -2010,10 +2036,19 @@ function V4AskForm({
   });
   useEffect(() => {
     if (pressAgainAs === null) return;
-    if (pressAgainAs === "quick" ? step !== "ask" || justGreyed : step !== "read" || barState !== "READY" || busy) return;
+    const again: Readonly<Record<StartAside["press"], Readonly<{ ready: boolean; press: () => unknown }>>> = {
+      quick: { ready: step === "ask" && !justGreyed, press: () => justAnswer() },
+      next: { ready: step === "ask" && !nextGreyed, press: () => goOn() },
+      pickUp: { ready: onStepOne && listOffered && pickUpAgain.current !== null, press: () => pickUp(pickUpAgain.current!) },
+      paths: { ready: justWaitsOnLists, press: () => showPaths() },
+      justPaths: { ready: justWaitsOnLists, press: () => pressJustAnswer() },
+      pathsAgain: { ready: step === "read" && start.answersChanged && !start.writingAgain, press: () => { start.writeAgain(); } },
+      start: { ready: step === "read" && barState === "READY" && !busy, press: () => pressStart("PERSON") },
+      just: { ready: step === "read" && barState === "READY" && !busy, press: () => pressStart("AIS") }
+    };
+    if (!again[pressAgainAs].ready) return;
     setPressAgainAs(null);
-    if (pressAgainAs === "quick") void justAnswer();
-    else void pressStart(pressAgainAs === "start" ? "PERSON" : "AIS");
+    void again[pressAgainAs].press();
   });
   useEffect(() => {
     if (pressAgainAs === null) return undefined;
@@ -2301,10 +2336,10 @@ function V4AskForm({
    * the saved question, and step 2 opens as it was left, with no AI call (the room is read fresh). Gone: the list is read again.
    * Unreadable: step 1 with its title in the box.
    */
-  const pickingUp = useRef(false);
+  const pickingUp = useRef<string | null>(null);
   async function pickUp(id: string): Promise<void> {
-    if (pickingUp.current || pendingRef.current !== null) return;
-    pickingUp.current = true;
+    if (pickingUp.current !== null || pendingRef.current !== null) return;
+    pickingUp.current = id;
     try {
       await save.flush();
       let read: SavedQuestionRead;
@@ -2323,7 +2358,7 @@ function V4AskForm({
         if (title !== undefined) setQuestion(title);
       }
     } finally {
-      pickingUp.current = false;
+      pickingUp.current = null;
     }
   }
 
