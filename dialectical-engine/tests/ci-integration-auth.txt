@@ -451,3 +451,16 @@ tests/integration/reclaim-resume.test.ts
 # Never paid twice, a waiting debate started under a newer release: one new run in the old one's place, with one hold, its paths and its
 # lines; a start that failed halfway closed and tried again. No AI is asked anything (no network, no keys). About 25 s alone on the Mac.
 tests/integration/side-by-side-readmission.test.ts
+# 0282: the counts of each minute behind the team's "right now" page: a scripted afternoon through the real writer (a company at its
+# limit, a second too slow, a line that grows), the page's read and the team's emails number for number, two writers at once, a pause,
+# the early email once a company a day, who may read, no column for a person or a debate, the thirty days' removal. Under a minute alone.
+tests/integration/right-now-counts-0282.test.ts
+# 0282 beside 0279: a debate and a dig in line meet an upload and start in the new release on the same runs. Every minute's counts and the
+# alarm email read them as the waits they were, with their own beginning. No AI is asked anything (no network, no keys). Under a minute.
+tests/integration/right-now-waiting-handover-0282.test.ts
+# A debate deleted while Make public waits in its check: no further call leaves with its text, and nothing is recorded, kept waiting or
+# published. Real routes, logins, checks and deletion; the AIs are stand-ins that count. About one minute alone on the Mac.
+tests/integration/deleted-debate-stops-its-checks.test.ts
+# A Start sent by hand with an answer that is not in the question's line, as a person on Free and on Plus: the question check reads it once,
+# and one it refuses makes no debate; over the real API. No AI is asked anything (no network, no keys). About four minutes alone on the Mac.
+tests/integration/start-checks-a-sent-answer.test.ts

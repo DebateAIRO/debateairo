@@ -17,6 +17,7 @@ export const MAIL_TEMPLATE_IDS = Object.freeze([
   "DATA_EXPORT", "TEAM_LIMIT_CHANGED", "TEAM_LIMIT_PARTNER_CHANGED", "TEAM_ALLOWANCE_CHANGED", "TEAM_ALLOWANCE_YOURS", "PUBLIC_REVIEW_CHANGED", "PUBLIC_FLAG_HIDDEN", "PUBLIC_FLAG_WAITING",
   "MODERATION_MAIL_FAILED",
   "LATE_WORK_STUCK",
+  "AI_LINE_NOTICE",
   "MODERATION_DEBATE_HIDDEN", "MODERATION_CONTRIBUTION_REMOVED", "MODERATION_REPORT_REMOVED",
   "MODERATION_STATEMENT_DEBATE_HIDDEN", "MODERATION_STATEMENT_DEBATE_DECIDED", "MODERATION_STATEMENT_CONTRIBUTION_REMOVED", "MODERATION_STATEMENT_REPORT_REMOVED",
   "MODERATION_STATEMENT_CORRECTED", "MODERATION_STATEMENT_CONTRIBUTION_AFFECTED", "MODERATION_STATEMENT_REPORT_AFFECTED",
@@ -41,9 +42,10 @@ export type MailTemplateId = (typeof MAIL_TEMPLATE_IDS)[number];
  * datetime: the same date plus 24-hour time, in UTC; or, when the email names a zone (`params.timeZone`, an IANA zone),
  * in that zone with its offset in brackets, "20 November 2026, 00:30 (GMT+2)". url: https
  * only, rendered as a link. count: a small whole number. text: one short line. block: the owner summary's
- * preformatted lines. flag: "true" or "false"; it only chooses a sentence and is never printed.
+ * preformatted lines. flag: "true" or "false"; it only chooses a sentence and is never printed. notice: the blocks of a mail
+ * made from the counts of the moment, one line of JSON (notice.ts).
  */
-export type MailParamKind = "plan" | "amount" | "date" | "datetime" | "url" | "count" | "text" | "block" | "flag";
+export type MailParamKind = "plan" | "amount" | "date" | "datetime" | "url" | "count" | "text" | "block" | "flag" | "notice";
 
 /**
  * What a param-dependent paragraph tests. present: an optional param was given. true: a flag is "true".
@@ -101,13 +103,14 @@ export type MailSentence =
  * `block` the owner summary's preformatted lines (a block param); `button` the mail's one action, on a url param,
  * with its label's key; `link` a quieter second action; `code` a code the person types (a text param), shown large;
  * `small` small print; `sign` the closing line; `aside` the grey "wasn't you?" box, its title's key and its body;
- * `facts` rows of a label's key and a value. A button or link on an optional url param that was left out is not shown.
+ * `facts` rows of a label's key and a value; `notice` the blocks a notice param holds. A button or link on an optional url param that was left out is not shown.
  * A button also prints its full link in small type below it, for a mail program where buttons fail; `bare` leaves that
  * line out, for a mail whose sentence above the button already prints the link.
  */
 export type MailParagraph =
   | MailSentence
   | Readonly<{ block: string }>
+  | Readonly<{ notice: string }>
   | Readonly<{ button: string; label: string | MailParamCondition; bare?: true }>
   | Readonly<{ link: string; label: string }>
   | Readonly<{ code: string }>
@@ -705,6 +708,14 @@ export const MAIL_TEMPLATES: Readonly<Record<MailTemplateId, MailTemplateDefinit
       when("story", "owner.lateWork.press"), when("report", "owner.lateWork.report"), "owner.lateWork.ids", "owner.lateWork.open"],
     params: { step: "text", itemId: "text", runId: "text", round: "count", tries: "count", failureCode: "text", failureStep: "text", teamUrl: "url" },
     optional: { story: "flag", report: "flag", dayOver: "flag", sameTwice: "flag", moneyStop: "flag" }
+  }),
+  // The alarm emails about debates that wait for AIs, and the early one about a company's daily limit, to the team's support address.
+  // Their blocks are composed from the counts of the minute (apps/api/src/right-now-mail.ts): company names, counts and times, never a
+  // question or a person.
+  AI_LINE_NOTICE: define({
+    catalogue: "owner", subject: "owner.aiLine.subject", headline: "owner.aiLine.headline",
+    paragraphs: [{ notice: "body" }, { small: "owner.aiLine.sentBy" }],
+    params: { subject: "text", headline: "text", body: "notice" }
   }),
   // 0257: one failure of a debate's or dig's work on our side, to the team's support address, once per failure row: the first one
   // (parked for its automatic retry) says it is being tried again; a FAILED one whether its person can still press Continue, and until

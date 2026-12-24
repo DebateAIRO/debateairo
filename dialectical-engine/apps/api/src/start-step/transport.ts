@@ -9,6 +9,7 @@ import {
   providerTargetGatewayControls, withPreviewProviderCallPolicy, type CallBound, type PreviewBusyCoordinator, type PreviewProviderTestConfig,
   type PromptContract, type ProviderCostEnvelopeSeam, type ProviderDiscoveryTarget
 } from "@debateai/providers";
+import type { PersonGateFetch, PersonGateGoes } from "./person-gates.js";
 import { startModelOfSeat, type StartBusyBook } from "./seats.js";
 
 /**
@@ -71,6 +72,8 @@ export type StartTransport = Readonly<{
     onCallEnd(end: StartCallEnd): void;
     /** Never sent a second time after an unbilled refusal: a call the server makes by itself (gates.ts), where a vendor out of reach counts once. */
     once?: boolean;
+    /** Each time it would be sent: whether it still may be, and told when it is. Without a guard before the gates (person-gates.ts) it goes at once. */
+    goes?: PersonGateGoes;
   }>): MapCaller;
 }>;
 
@@ -92,12 +95,14 @@ const START_STEP_STOP_CODES: ReadonlySet<string> = new Set(["START_STEP_RECORD_D
 const contractHashOf = (contract: PromptContract): string =>
   createHash("sha256").update(promptContractFingerprintText(contract), "utf8").digest("hex");
 
-export function createStartTransport(deps: Readonly<{ fetch: typeof fetch; targets: readonly ProviderDiscoveryTarget[]; now?: () => number }>): StartTransport {
+export function createStartTransport(deps: Readonly<{ fetch: typeof fetch & Partial<Pick<PersonGateFetch, "goes">>; targets: readonly ProviderDiscoveryTarget[]; now?: () => number }>): StartTransport {
   const now = deps.now ?? Date.now;
   const targetOf = (model: string): ProviderDiscoveryTarget | null => deps.targets.find((target) => target.model === model) ?? null;
-  const gatewayFor = (config: PreviewProviderTestConfig, target: ProviderDiscoveryTarget, once: boolean) => withPreviewProviderCallPolicy(
+  const fetchFor = (goes: PersonGateGoes | undefined): typeof fetch => goes === undefined ? deps.fetch
+    : deps.fetch.goes?.(goes) ?? ((...asked) => { goes.left(); return deps.fetch(...asked); });
+  const gatewayFor = (config: PreviewProviderTestConfig, target: ProviderDiscoveryTarget, once: boolean, goes?: PersonGateGoes) => withPreviewProviderCallPolicy(
     new OpenAICompatibleProviderGateway({
-      fetchImplementation: deps.fetch, endpoint: target.baseUrl, model: target.model, maker: target.maker,
+      fetchImplementation: fetchFor(goes), endpoint: target.baseUrl, model: target.model, maker: target.maker,
       ...providerTargetGatewayControls(target), ...previewTargetGatewayControls(config, target),
       assertNoOpenWriteTransaction: () => undefined,
       // Nothing persisted: no run exists, and the person's charge is the only record (the money seam).
@@ -129,7 +134,7 @@ export function createStartTransport(deps: Readonly<{ fetch: typeof fetch; targe
         let outcome: MapCallOutcome<T>;
         try {
           const pieces = mapProviderPieces(request.spec);
-          const response = await gatewayFor(input.config, target, input.once === true).call({
+          const response = await gatewayFor(input.config, target, input.once === true, input.goes).call({
             runId: null, subjectItemId: randomUUID(), callSiteKey: request.callSiteKey, role: "JUDGE", lane: "served",
             bound: START_STEP_CALL_BOUNDS[kind], contractHash: contractHashOf(request.spec.contract), providerRef: target.providerRef,
             packet: pieces.framed.packet, classifyContent: pieces.classifyContent, buildRepairPacket: pieces.buildRepairPacket,

@@ -127,9 +127,22 @@ describe("the hand-over's lines (draft wording, answer Q8)", () => {
   it("the plan-change line and the narrowed lines, word for word", () => {
     expect(catalog["v4.start.readAgainNeeded"]).toBe("We need to read your question again. Press Back, then Next.");
     expect(catalog["v4.start.narrowed.one"])
-      .toBe("We've updated the site: it now looks into up to {count} path. Combine or remove paths down to {count} to start.");
+      .toBe("We've updated the site: it now looks into up to {count} path. Untick paths or link some together until {count} are left.");
     expect(catalog["v4.start.narrowed.other"])
-      .toBe("We've updated the site: it now looks into up to {count} paths. Combine or remove paths down to {count} to start.");
+      .toBe("We've updated the site: it now looks into up to {count} paths. Untick paths or link some together until {count} are left.");
+  });
+  it("the lines for a full or a too long list say what the list offers, tick and link, in both languages of the page's words", () => {
+    const ro = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../apps/ui/messages/ro/v4.json"), "utf8")) as Record<string, string>;
+    expect(catalog["v4.start.ways.noRoom"]).toBe("Your earlier question needs a place on the list. Untick a path or link two together first.");
+    for (const words of [catalog, ro]) {
+      const lines = Object.entries(words).filter(([key]) => key === "v4.start.ways.noRoom" || key.startsWith("v4.start.narrowed."));
+      expect(lines.length).toBeGreaterThanOrEqual(3);
+      for (const [key, line] of lines) {
+        expect(line, key).toMatch(words === ro ? /Debifați .*legați/u : /Untick .*link/u);
+        expect(line, key).not.toMatch(/combin/iu);
+      }
+    }
+    expect(ro["v4.start.narrowed.other"]).toContain("{count} de căi");
   });
   it("no 'allowance', no out-of-date key and no 'Read it again' (suggestions never go out of date by time)", () => {
     const start = Object.entries(catalog).filter(([key]) => key.startsWith("v4.start."));

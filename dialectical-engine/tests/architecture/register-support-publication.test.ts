@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto";
 import {migrate, SUPPORT_CONTROL_PLANE_POOL} from "@debateai/db";
 import {startTestDatabase, type TestDatabase} from "../support/testDatabase.js";
-import {wholeChainLimit} from "../support/whole-chain-limit.js";
+import {stopAfterATimeout, wholeChainLimit} from "../support/whole-chain-limit.js";
 import { execFile } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { extname, posix } from "node:path";
@@ -424,6 +424,7 @@ async function repositoryCensus(): Promise<Readonly<{
   });
 }
 
+stopAfterATimeout();
 describe("REGISTER-SUPPORT-PUBLICATION schema source contract", () => {
   // Two tests read the catalog of a database taken through every migration. They share one, made by whichever asks first.
   // Each takes back the rights it hands out on the functions and tables it reads, and checks that they are as before.

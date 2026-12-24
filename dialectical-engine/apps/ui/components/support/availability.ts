@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { pageFetch } from "../../lib/pageAccount.js";
 
 export const SUPPORT_OFFERED_STORAGE_KEY = "debateai.support.offered.v1";
 export type SupportOfferedState = "unknown" | "offered" | "not-offered" | "failed";
@@ -60,7 +61,7 @@ function load(): void {
   const thisGeneration = generation;
   pending = (async () => {
     try {
-      const response = await fetch("/api/v1/geo/availability", {
+      const response = await pageFetch("/api/v1/geo/availability", {
         method: "GET",
         cache: "no-store",
         credentials: "same-origin"
