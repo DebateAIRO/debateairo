@@ -25,6 +25,7 @@ apps/api/src/ask-billing.ts
 apps/api/src/ask-clarify.ts
 apps/api/src/ask-model-picker.ts
 apps/api/src/ask-room.ts
+apps/api/src/authority-fault.ts
 apps/api/src/billing/account-country.ts
 apps/api/src/billing/account-email.ts
 apps/api/src/billing/audit.ts
@@ -232,6 +233,9 @@ apps/api/src/report-mail.ts
 apps/api/src/report-pdf.ts
 apps/api/src/restore-fence.ts
 apps/api/src/retention-purge.ts
+apps/api/src/right-now-mail.ts
+apps/api/src/right-now-writer.ts
+apps/api/src/right-now.ts
 apps/api/src/risk-signal-identity.ts
 apps/api/src/run-continue.ts
 apps/api/src/run-event-streams.ts
@@ -266,6 +270,7 @@ apps/api/src/staff/public-review.ts
 apps/api/src/staff/recovery-permits.ts
 apps/api/src/staff/ai-work-read.ts
 apps/api/src/staff/help-chat-read.ts
+apps/api/src/staff/right-now.ts
 apps/api/src/staff/routes.ts
 apps/api/src/staff/runtime.ts
 apps/api/src/staff/team-alarms.ts
@@ -862,6 +867,8 @@ apps/ui/components/staff/HelpChatReadersPanel.tsx
 apps/ui/components/staff/HelpChatsPanel.tsx
 apps/ui/components/staff/LateWorkPanel.tsx
 apps/ui/components/staff/ReadReplyPanel.tsx
+apps/ui/components/staff/RightNowCharts.tsx
+apps/ui/components/staff/RightNowPanel.tsx
 apps/ui/components/staff/StaffParts.tsx
 apps/ui/components/staff/StepName.tsx
 apps/ui/components/staff/TeamAlarmsPanel.tsx
@@ -871,6 +878,7 @@ apps/ui/components/staff/aiCostWords.ts
 apps/ui/components/staff/aiProblemsWords.ts
 apps/ui/components/staff/failedStepWords.ts
 apps/ui/components/staff/gateWords.ts
+apps/ui/components/staff/rightNowWords.ts
 apps/ui/components/staff/staffWords.ts
 apps/ui/components/support/Assistant.tsx
 apps/ui/components/support/HelpSupport.tsx
@@ -1175,6 +1183,7 @@ apps/ui/lib/modelStrength.ts
 apps/ui/lib/models.ts
 apps/ui/lib/navigationPending.ts
 apps/ui/lib/observability/suspiciousScoring.ts
+apps/ui/lib/onScreenRefresh.ts
 apps/ui/lib/passkeyFirstSignIn.ts
 apps/ui/lib/passkeyNames.ts
 apps/ui/lib/phoneCompletionDraft.ts
@@ -1220,6 +1229,8 @@ apps/ui/lib/report/reportRenderWorker.ts
 apps/ui/lib/report/reportRoute.ts
 apps/ui/lib/report/reportTables.ts
 apps/ui/lib/returnPath.ts
+apps/ui/lib/rightNow.ts
+apps/ui/lib/rightNowApi.ts
 apps/ui/lib/scoring/scoringResponseSpecification.ts
 apps/ui/lib/scoring/scoringResponseSpecification.test.mjs
 apps/ui/lib/scoringFormat.ts
@@ -1502,6 +1513,7 @@ packages/contract/src/disclosure.ts
 packages/contract/src/end-game.ts
 packages/contract/src/failed-task-door.ts
 packages/contract/src/failed-tasks.ts
+packages/contract/src/gate-names.ts
 packages/contract/src/generate.ts
 packages/contract/src/harm-helpline.ts
 packages/contract/src/http-error.ts
@@ -1524,6 +1536,7 @@ packages/contract/src/publication-review.ts
 packages/contract/src/question-check.ts
 packages/contract/src/question-language.ts
 packages/contract/src/refusal-reason.ts
+packages/contract/src/right-now.ts
 packages/contract/src/romania-address.ts
 packages/contract/src/run-calls.ts
 packages/contract/src/run-paths.ts
@@ -1732,6 +1745,7 @@ packages/db/src/migration-forward0278.ts
 packages/db/src/migration-forward0279.ts
 packages/db/src/migration-forward0280.ts
 packages/db/src/migration-forward0281.ts
+packages/db/src/migration-forward0282.ts
 packages/db/src/migration-forward108.ts
 packages/db/src/migration-forward110.ts
 packages/db/src/migration-forward111.ts
@@ -1773,6 +1787,7 @@ packages/db/src/ai-work-reading.ts
 packages/db/src/migration-forward0276.ts
 packages/db/src/report-mail-wish.ts
 packages/db/src/restore-fence.ts
+packages/db/src/right-now-rows.ts
 packages/db/src/run-cost-substitution.ts
 packages/db/src/run-failures.ts
 packages/db/src/run-supersession.ts
@@ -1875,6 +1890,7 @@ packages/liveness/src/index.ts
 packages/mail-templates/src/frame.ts
 packages/mail-templates/src/index.ts
 packages/mail-templates/src/locales.ts
+packages/mail-templates/src/notice.ts
 packages/mail-templates/src/order-text.ts
 packages/mail-templates/src/render.ts
 packages/mail-templates/src/templates.ts
