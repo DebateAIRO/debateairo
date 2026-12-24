@@ -258,7 +258,7 @@ import { gateStatePortsOf } from "./staff/gates.js";
 import { createToolsUnlockSocketPoke } from "./staff/tools-unlock.js";
 import { openedReplyOf } from "./staff/ai-work-read.js";
 import type { FailedTaskSealedValue } from "./staff/failed-task-door.js";
-import { PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, postgresEndGameReadPorts, readAdviceLine, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
+import { PostgresOwnPageReader, PublicationReviewRefusal, PublicationReviewRepository, SynthesisCheckRepository, originVersionOf, postgresEndGameReadPorts, readAdviceLine, readSynthesisTexts, synthesisCheckWindowMs, synthesisTextOf, verdictOfRecord } from "@debateai/serve";
 import { ownerSession, readOwnerAnswer } from "./owner-read.js";
 import { SynthesisCheckWorker } from "./synthesis-check/worker.js";
 import type { SynthesisCheckDeps } from "./synthesis-check/check.js";
@@ -2574,6 +2574,8 @@ const api = buildApi({
     erase: privateCopyEraseOf({ erasurePool, auditContext: auditContextHasher, runKeys: runKeyStore, publications: publicationCipher }) }) }),
   ...(publications === undefined ? {} : { publicTree: {
     pool, tree: new PostgresPublicTreeRepository(pool), contributions: new PostgresPublicDebateRepository(pool),
+    // Whether the author's own page holds a private dig of theirs, and so stands still and starts no public dig.
+    ownPage: new PostgresOwnPageReader(pool),
     readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicDebate(publicationRef, read),
     readPublicPageForDig: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => publications.readPublicPageForDig(publicationRef, undefined, read),
     readPageMark: (publicationRef: string) => publicReviewRepository.readPageMark(publicationRef),

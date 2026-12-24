@@ -16,7 +16,7 @@ import {
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
-import { locatorSourcesOf } from "@debateai/serve";
+import { isOnOwnPage, locatorSourcesOf } from "@debateai/serve";
 import type { PoolClient } from "pg";
 import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
 import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
@@ -527,9 +527,16 @@ const resultOf = (contribution: PublicContribution) => ({ ...(contribution.resul
   ...(contribution.basis === undefined ? {} : { basis: contribution.basis }),
   ...(contribution.settled === undefined ? {} : { settled: contribution.settled }), ...(contribution.still_open === undefined ? {} : { still_open: contribution.still_open }) });
 
-export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
+/**
+ * `stands`: the author's own page stands still (packages/serve own-page.ts). It then takes only what the page showed before that moment, each
+ * path at its text of then (`recordedAt`: when the page took each contribution, by its `update_ref`), and neither the page's open points
+ * nor its older report, which speak of the page as it is now.
+ */
+export function ownerPublicChangesOf(debate: PublicDebate, stands?: Readonly<{ since: string; recordedAt: ReadonlyMap<string, string> }>): OwnerPublicChanges {
   const added = new Map<string, OwnerPublicChanges["added_paths"][number]>();
-  for (const contribution of debate.contributions ?? []) {
+  const shown = (debate.contributions ?? []).filter((contribution) => stands === undefined
+    || isOnOwnPage({ publicSide: true, at: stands.recordedAt.get(contribution.update_ref ?? "") ?? null }, stands.since));
+  for (const contribution of shown) {
     const known = added.get(contribution.position_ref);
     if (known === undefined) {
       if (contribution.added_path !== true || !isPublicAddedPathRef(contribution.position_ref)) continue;
@@ -545,8 +552,8 @@ export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
   const paths = [...added.values()].slice(0, WEB_CONTRACT_LIMITS.pathsMax)
     .map((path) => Object.fromEntries(Object.entries(path).filter(([, value]) => value !== undefined)) as typeof path);
   return OwnerPublicChangesSchema.parse({ public_ref: debate.public_ref, added_paths: paths,
-    ...(debate.report_older === true ? { report_older: true } : {}),
-    ...(debate.open_now === undefined ? {} : { open_now: debate.open_now }) });
+    ...(stands !== undefined || debate.report_older !== true ? {} : { report_older: true }),
+    ...(stands !== undefined || debate.open_now === undefined ? {} : { open_now: debate.open_now }) });
 }
 
 /* ----------------------------------------------------------------- the copy the runner reads */

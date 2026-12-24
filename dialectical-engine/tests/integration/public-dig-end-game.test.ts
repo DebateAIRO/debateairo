@@ -25,7 +25,9 @@ import {
 import type { PromptPacket } from "@debateai/providers";
 import { readPromptFrame } from "@debateai/providers";
 import { createPostgresProviderGateway } from "@debateai/runner";
+import { PostgresOwnPageReader, ServeRepository } from "@debateai/serve";
 import { StoryRepository, endGameText, type StoryWriteInput } from "@debateai/story";
+import { WorkItemRepository } from "@debateai/battery";
 import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { readPageCounts } from "../../apps/api/src/public-page-counts.js";
 import { joinPrivateCopyAtStart, privateCopyDebateOf, privateCopyPortsOf } from "../../apps/api/src/private-copy.js";
@@ -631,6 +633,91 @@ describe("whose finding goes where", () => {
     const after = (await results().readNotebook(second.run, await goneOf(second.run)))!;
     expect(after.entries).toEqual(expect.arrayContaining(book.entries.filter((held) => held.path_id !== debate.position)));
     expect((await page(debate)).end_game).toMatchObject({ title: "The next loaf" });
+  }, 300_000);
+});
+
+/* ----------------------------------------------------------------- the author's own page (repair OWN-PAGE) */
+
+describe("the author's own page once it holds a private dig of theirs", () => {
+  /** The author's answer as their page reads it: on the API's request login, inside a request of theirs. */
+  const ownPage = async (debate: Omit<Debate, "ref">, run = debate.root) =>
+    (await asOwner(debate.author, () => new ServeRepository(request).readRunAnswerProjection(run, { ownerRef: debate.author.ownerRef, legacyAskerId: null })))!;
+  /** What of it a dig could change: the answer that stands with its earlier versions, its structure, its paths' texts and what is open. */
+  const changeable = ({ main_answer, end_game, path_rewrites, open_now, dug_cards }: Awaited<ReturnType<typeof ownPage>>) => ({ main_answer, end_game, path_rewrites, open_now, dug_cards });
+  const holds = (debate: Omit<Debate, "ref">, run = debate.root) => asOwner(debate.author, () => new PostgresOwnPageReader(request).holdsPrivateDig(debate.author.ownerRef, run));
+  const dugPrivately = async (): Promise<Readonly<{ debate: Debate; mine: string }>> => {
+    let mine = "";
+    const debate = await published({ whilePrivate: async (own) => { mine = await ownDig(own, world({ title: "Only for me", line: PRIVATE_FIND })); } });
+    return { debate, mine };
+  };
+
+  it("the owner dug privately, published, a visitor digs: the owner's page keeps its answer, its structure and its path texts, the public page has the new ones", async () => {
+    const { debate, mine } = await dugPrivately();
+    const before = await ownPage(debate);
+    expect(before.end_game?.title).toBe("Only for me");
+    expect(before.path_rewrites!.paths.map((path) => path.current!.line)).toEqual([PRIVATE_FIND]);
+    await visitorDig(debate, world({ title: "The visitor's loaf", line: "The visitor's crumb." }));
+    await visitorDig(debate, world({ title: "The visitor's card" }), { card: "w" });
+    // The debate holds the visitors' versions beside hers; her page does not take them, not even among its earlier ones.
+    expect((await versionsOf(debate)).map((row) => row.outcome)).toEqual(["READY", "READY", "READY"]);
+    const after = await ownPage(debate);
+    expect(changeable(after)).toEqual(changeable(before));
+    expect([before.holds_private_dig, after.holds_private_dig]).toEqual([true, true]);
+    expect(JSON.stringify(after)).not.toMatch(/visitor's (?:loaf|crumb|card)/iu);
+    expect((await page(debate)).end_game).toMatchObject({ title: "The visitor's card" });
+    expect(JSON.stringify((await page(debate)).contributions)).toContain("The visitor's crumb.");
+    // The runner's review catch-up reads the same answer on its own login, which may not ask what the site's logins may: it still reads it.
+    expect(await new ServeRepository(runner).readRunAnswerProjection(debate.root, { ownerRef: debate.author.ownerRef, legacyAskerId: null })).toMatchObject({ run_ref: before.run_ref });
+    // Any run of the debate may be named; a stranger's debate is not hers.
+    expect([await holds(debate), await holds(debate, mine)]).toEqual([true, true]);
+    const stranger = await account();
+    expect(await asOwner(stranger, () => new PostgresOwnPageReader(request).standsSince(stranger.ownerRef, debate.root))).toBeNull();
+  }, 300_000);
+
+  it("the owner's own public dig does not replace their private page either", async () => {
+    const { debate } = await dugPrivately();
+    const before = await ownPage(debate);
+    const { run } = await visitorDig(debate, world({ title: "Mine, in public", line: "My public crumb." }), {}, debate.author);
+    expect((await versionBy(debate, run)).outcome).toBe("READY");
+    expect(changeable(await ownPage(debate))).toEqual(changeable(before));
+    expect((await page(debate)).end_game).toMatchObject({ title: "Mine, in public" });
+    // Their public dig's own page is of the same debate, so it says the same.
+    expect(await holds(debate, run)).toBe(true);
+    expect((await ownPage(debate, run)).holds_private_dig).toBe(true);
+  }, 300_000);
+
+  it("without a private dig the owner's page follows the public one, as today", async () => {
+    const debate = await published();
+    expect(await ownPage(debate)).not.toHaveProperty("holds_private_dig");
+    await visitorDig(debate, world({ title: "The visitor's loaf" }));
+    await visitorDig(debate, world({ title: "Mine, in public", line: "My public crumb." }), {}, debate.author);
+    const after = await ownPage(debate);
+    expect(after.end_game?.title).toBe("Mine, in public");
+    expect(after.main_answer!.history).toHaveLength(2);
+    expect(after).not.toHaveProperty("holds_private_dig");
+    expect(await holds(debate)).toBe(false);
+  }, 300_000);
+
+  it("a private dig that found nothing, and one that failed: the page stands still in the first case only", async () => {
+    /** A private dig that joined and wrote nothing on the debate. */
+    const joined = async (debate: Omit<Debate, "ref">): Promise<string> => {
+      const run = await createEncryptedStoryRun(database.pool, debate.author, "Does malt keep it soft?", undefined, { digRun: true, planTier: "premium" });
+      expect((await new PostgresInvestigationRepository(api).join({ ownerRef: debate.author.ownerRef, parentRunId: debate.root, childRunId: run, places: [`path:${debate.position}`], mode: "quick" })).outcome).toBe("JOINED");
+      return run;
+    };
+    const [nothing, failed] = [await published(), await published()];
+    const before = changeable(await ownPage(nothing));
+    await persistTerminalRun({ pool: database.pool, runId: await joined(nothing), fixtureKey: randomUUID(), factBundle: FACTS });
+    const lost = await joined(failed);
+    const item = await new WorkItemRepository(database.pool).enqueue({ runId: lost, batteryRowId: "Q1", nodeSet: [], commandKey: `own-page:${lost}` });
+    // While it runs it counts; once it failed without an answer the page follows the public one again.
+    expect(await holds(failed)).toBe(true);
+    await seeded([["UPDATE core.work_item SET state='FAILED', claimed_by=NULL, claim_deadline=NULL, terminal_reason='RUNNER_EXECUTION_FAILED', failed_at=clock_timestamp() WHERE work_item_id=$1", [item]]]);
+    expect([await holds(nothing), await holds(failed)]).toEqual([true, false]);
+    for (const debate of [nothing, failed]) await visitorDig(debate, world({ title: "The visitor's loaf" }));
+    const [still, follows] = [await ownPage(nothing), await ownPage(failed)];
+    expect([changeable(still), still.holds_private_dig]).toEqual([before, true]);
+    expect([follows.end_game?.title, follows.holds_private_dig]).toEqual(["The visitor's loaf", undefined]);
   }, 300_000);
 });
 

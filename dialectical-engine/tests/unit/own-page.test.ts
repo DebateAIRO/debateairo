@@ -1,6 +1,7 @@
 // tests/unit/own-page.test.ts
 // The owner's rule of 24 December 2026 (repair OWN-PAGE): once the author's debate holds a private dig of theirs, what public digs wrote after it is
 // no part of their own page. The pure rule, shared by the page's reads and by the runner. Data is made up.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isOnOwnPage, ownPageStandsSince, type OwnPageDig } from "../../packages/serve/src/own-page.js";
 
@@ -53,5 +54,11 @@ describe("whether a row is on the author's own page", () => {
     expect(isOnOwnPage({ publicSide: true, at: "2026-12-24T12:05:00.000400+02:00" }, "2026-12-24T12:05:00.000900+02:00")).toBe(false);
     expect(isOnOwnPage({ publicSide: true, at: at(5, 1) }, at(5))).toBe(false);
     expect(isOnOwnPage({ publicSide: true, at: null }, at(5))).toBe(false);
+  });
+});
+
+describe("the live site", () => {
+  it("gives the API the reader, so no composition starts a public dig from a page that stands still (source pin)", () => {
+    expect(readFileSync("apps/api/src/main.ts", "utf8")).toContain("ownPage: new PostgresOwnPageReader(pool),");
   });
 });

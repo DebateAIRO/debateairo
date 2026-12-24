@@ -342,7 +342,12 @@ export const AskParentSchema = z.object({
    * of it, as a public page's `keep_private` does. Only for a parent the server itself finds is the author's own run on a public debate;
    * anywhere else it is refused as a malformed request (never ignored, never made public instead). Absent or false: today's dig.
    */
-  keep_private: z.boolean().optional()
+  keep_private: z.boolean().optional(),
+  /**
+   * The page told the person that this dig stays private, because their own page holds a private dig of theirs (`Answer.holds_private_dig`).
+   * The server decides that itself, whatever is sent; with this it never starts the dig on the public page instead: it refuses, and nothing starts.
+   */
+  stays_private: z.literal(true).optional()
 }).strict();
 export type AskParent = z.infer<typeof AskParentSchema>;
 

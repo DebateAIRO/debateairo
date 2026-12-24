@@ -262,7 +262,7 @@ import {
 // V4 start step, Task 56b: Task 53a's counts of a public debate's report versions, for the person's own closings of it.
 import type { OwnClosingsStore } from "@debateai/db";
 // V4 start step, Task 79c: a dig's first pick (0135), for its card on "Your maps" when it was made on someone else's public page.
-import { PostgresDigPicksRunnerRepository } from "@debateai/db";
+import { PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, type PublicTreeOfRun } from "@debateai/db";
 import { WEB_CONTRACT_LIMITS, type DigPick, type QuestionCheckTypedText } from "@debateai/contract";
 import type { CarryOnPart } from "@debateai/contract";
 import type { RunQuotaExpected } from "@debateai/contract";
@@ -272,7 +272,7 @@ import {
   carryOnDigOf, carryOnTick, type AskAsker, type AskAsOwnerOutcome, type CarryOnAsker, type CarryOnPorts, type CarryOnTick,
   type WriteReportAsOwnerOutcome
 } from "./carry-on.js";
-import { ServeRepository, SynthesisCheckRepository, readSynthesisTexts, verdictOfRecord, type MemoryQuestionRegistration, type OwnRunListFacts, type PublicationReviewRepository, type VerdictOfRecord } from "@debateai/serve";
+import { ServeRepository, SynthesisCheckRepository, type PostgresOwnPageReader, readSynthesisTexts, verdictOfRecord, type MemoryQuestionRegistration, type OwnRunListFacts, type PublicationReviewRepository, type VerdictOfRecord } from "@debateai/serve";
 import type { SynthesisVerdict, SynthesisCheckCategory } from "@debateai/contract";
 import { applyCriticUnavailableCap, assertMakerAdmission } from "@debateai/critique";
 export {
@@ -2097,6 +2097,8 @@ export type PublicTreeOptions = Readonly<{
   pool: Pool;
   tree: PostgresPublicTreeRepository;
   contributions: PostgresPublicDebateRepository;
+  /** Whether the author's own page stands still, holding a private dig of theirs. Absent: no own page does (a composition without it). */
+  ownPage?: Pick<PostgresOwnPageReader, "standsSince" | "holdsPrivateDig">;
   /** With `sayUnavailable`, a debate that cannot be read for the moment throws instead of answering null. */
   readPublicDebate: (publicationRef: string, read?: Readonly<{ sayUnavailable?: true }>) => Promise<PublicDebate | null>;
   /** The same page as a dig's material is built from it, with what the dig writes the whole answer again from (./publications.ts). */
@@ -4216,6 +4218,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
   };
   /**
+   * The public page a dig from the person's own map joins: their published debate's, or the page that shows their dig; null when the run is on
+   * none, and when the debate is theirs and holds a private dig of theirs: every dig from there then stays private, as any dig of a private
+   * debate. Rejects when either cannot be read.
+   */
+  const publicTreeOfOwnMap = async (ownerRef: string | undefined, parentRunId: string): Promise<PublicTreeOfRun | null> => {
+    const tree = await options.publicTree?.tree.readTreeOfRun(parentRunId) ?? null;
+    return tree === null || (ownerRef !== undefined && await options.publicTree?.ownPage?.holdsPrivateDig(ownerRef, parentRunId) === true) ? null : tree;
+  };
+  /**
    * Whose first debate the room read of a dig from the person's own map asks, as the ask of the same dig does: the page's when the parent is on a
    * public page (`publicParentOf`) or is a dig on the person's private copy of one, else the parent's own. Where the parent stands could not
    * be read: its own, as before, told by the same event.
@@ -4223,7 +4234,7 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   const digRootAskedOf = async (ownerRef: string, parentRunId: string): Promise<DigRootAsked> => {
     if (options.digModel?.readDigRootHasEndGame === undefined) return { parentRunId };
     try {
-      const tree = await options.publicTree?.tree.readTreeOfRun(parentRunId) ?? null;
+      const tree = await publicTreeOfOwnMap(ownerRef, parentRunId);
       if (tree !== null) return { page: tree.publication_ref };
       const held = options.privateCopy?.offered === true ? await privateCopyParentOf(options.privateCopy, ownerRef, parentRunId) : null;
       return held?.kind === "MINE" ? { page: held.dig.publication_ref } : { parentRunId };
@@ -4309,12 +4320,13 @@ export function buildApi(options: ApiOptions): FastifyInstance {
   /** The settings a dig's admission reads its plan from before Start: the quick look on the person's own plan (roomOfPerson). */
   const digLookSettings = () => Object.freeze({ plan_tier: "premium" as const, composition_budget_tier: "low" as const,
     depth_params: roomDepthParams(AskRoomQuerySchema.parse({ plan_tier: "premium", composition_budget_tier: "low", depth: "1" })) });
-  // Decision 13: the page a dig names. `public_parent` is a stranger's (the page is all they know); a `parent` the person owns goes public-side once that debate is public, or is an allowed contribution.
-  const publicParentOf = async (ask: AskRequest): Promise<PublicDigParent | null> => {
+  // Decision 13: the page a dig names. `public_parent` is a stranger's (the page is all they know); a `parent` the person owns goes public-side once that debate is public, or is an allowed contribution,
+  // unless that debate holds a private dig of theirs (`publicTreeOfOwnMap`). `public_parent` is never touched by that: it is how the author digs publicly.
+  const publicParentOf = async (ask: AskRequest, ownerRef: string | undefined): Promise<PublicDigParent | null> => {
     if (options.publicTree === undefined) return null;
     if (ask.public_parent !== undefined) return ask.public_parent;
     if (ask.parent === undefined) return null;
-    const tree = await options.publicTree.tree.readTreeOfRun(ask.parent.parent_run_id);
+    const tree = await publicTreeOfOwnMap(ownerRef, ask.parent.parent_run_id);
     if (tree === null) return null;
     return { public_ref: tree.publication_ref, ...(tree.dig_update_id === null ? {} : { dig_ref: tree.dig_update_id }), places: ask.parent.places, mode: ask.parent.mode,
       ...(ask.parent.picks === undefined ? {} : { picks: ask.parent.picks }) };
@@ -5405,7 +5417,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // before the room, so a refused dig is charged nothing. Without the dig model the parent is not read (as before).
     // Decision 13: a dig on a public debate: named by the page it was started from, or by the author's own map once the debate is public. Every dig on a public debate is a contribution, whoever
     // digs, and joins the public tree on the person's own credit; a debate that is not public is the closed 404, whatever was guessed.
-    const publicParentRef = await publicParentOf(ask);
+    // Whether the person's own page stands still could not be read: nothing starts, so nothing goes public that the page may have called private.
+    let publicParentRef: PublicDigParent | null;
+    try {
+      publicParentRef = await publicParentOf(ask, owner?.ownerRef);
+    } catch (error) {
+      if (ask.parent === undefined || options.publicTree?.ownPage === undefined) throw error;
+      return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+    }
+    // The page said this dig stays private, and the server finds no private dig (it failed meanwhile): nothing starts, and never on the public page.
+    if (ask.parent?.stays_private === true && publicParentRef !== null) return refusedWith(privateCopyRefusedAnswer("KEEP_PRIVATE_PLACE_INVALID"));
     // A dig kept on the person's private copy of the public debate (./private-copy.ts): asked so on a public page's place (`keep_private`),
     // or dug under a place one of their own private digs found, which is always private whatever the page sends (the server's own rows say
     // the parent is a dig on their copy). Each refusal comes before anything is charged, and none makes the dig public instead.
@@ -6075,7 +6096,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A dig on the person's private copy: named so by the page, or (as Start decides it) a dig of their own dig of a copy.
     let copyTarget: Readonly<{ publicationRef: string; digRef: string | null; ownRunId: string | null }> | null = "keep_private" in asked
       ? Object.freeze({ publicationRef: asked.public_ref, digRef: asked.dig_ref ?? null, ownRunId: null }) : null;
-    const tree = "parent_run_id" in asked && options.publicTree !== undefined ? await options.publicTree.tree.readTreeOfRun(asked.parent_run_id) : null;
+    // As Start: the dig joins no public page from an own page that holds a private dig, so it is then prepared from the person's own answer.
+    const tree = "parent_run_id" in asked ? await publicTreeOfOwnMap(asker.ownerRef, asked.parent_run_id) : null;
     if ("parent_run_id" in asked && tree === null && copyOffered !== null) {
       // As Start: a parent the public tree does not hold may be a dig on the person's copy, which digs as a dig of the copy. Unsure: nothing.
       let found: Awaited<ReturnType<typeof privateCopyParentOf>>;
@@ -7213,7 +7235,16 @@ export function buildApi(options: ApiOptions): FastifyInstance {
         : await readPublicDebateNow(options.publications, visibility.public_ref);
       if (debate === "UNAVAILABLE") return publicDebateUnavailable(reply);
       if (debate === null) return reply.status(404).send({ error: "DEBATE_NOT_FOUND" });
-      return reply.header("Cache-Control", "no-store").send(OwnerPublicChangesSchema.parse(ownerPublicChangesOf(debate)));
+      // The author's own page stands still once it holds a private dig: it takes only what the public page showed before.
+      let stands: Parameters<typeof ownerPublicChangesOf>[1];
+      try {
+        const since = await options.publicTree?.ownPage?.standsSince(authenticated.ownerRef, runId) ?? null;
+        stands = since === null ? undefined : { since, recordedAt: new Map((await new PostgresPublicDebateRunnerRepository(options.publicTree!.pool)
+          .readPageUpdates(debate.public_ref)).map((update) => [update.update_id, update.recorded_at])) };
+      } catch {
+        return publicDebateUnavailable(reply);
+      }
+      return reply.header("Cache-Control", "no-store").send(OwnerPublicChangesSchema.parse(ownerPublicChangesOf(debate, stands)));
     }
   );
   api.get<{ Params: { id: string } }>("/v1/runs/:id/answer", routePolicy("GET /v1/runs/{id}/answer"), async (request, reply) => {
