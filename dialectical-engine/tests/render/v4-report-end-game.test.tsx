@@ -2,6 +2,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InvestigationReportsSchema, type CorrectedEndGame, type EndGame, type InvestigationReports } from "../../packages/contract/src/index.js";
 import { reportVersionBody } from "../../tools/v4-mock-api/rewrite-seed.js";
@@ -261,6 +262,32 @@ describe("a report whose answer no AI could check", () => {
       expect(first.querySelector("[data-answer-unchecked]") !== null).toBe(unchecked);
       expect(first.querySelector("[data-report-confidence]") !== null).toBe(!unchecked);
     }
+  });
+});
+
+describe("a report of a debate one company wrote", () => {
+  const LINE = "Only the same company's AI checked this whole answer.";
+  it("says over the thing that only that company checked it, and calls a point it leaves out agreed; neither once another company's AI checked anything", async () => {
+    const { ReportVersion } = await import("../../apps/ui/components/v4/V4ReportClient.js");
+    type Version = Parameters<typeof ReportVersion>[0];
+    const { paths: _paths, ...held } = investigation(crypto.randomUUID(), { end_game: RECIPE }).versions[0]!;
+    const drawn = (extra: Partial<Version>): string => {
+      const body = document.createElement("div");
+      body.innerHTML = renderToStaticMarkup(<ReportVersion version={held as Version["version"]} isCurrent webNote={null} question="Q?" mapHref="/" locale="en"
+        language={null} catalog={CATALOG} actions={null} after={null} {...extra} />);
+      const marks = [...body.querySelectorAll("[data-end-game-mark]")].map(flat);
+      const agreed = marks.includes("Agreed in the debate, not in the answer");
+      expect(marks.includes("Settled in the debate, not in the answer")).toBe(!agreed);
+      const lines = [...body.querySelectorAll("[data-same-company-answer]")].map(flat);
+      expect(lines).toEqual(agreed ? [LINE] : []);
+      return agreed ? "ONLY" : "NOT ONLY";
+    };
+    expect(drawn({ oneCompany: true })).toBe("ONLY");
+    for (const otherChecked of ["SOME", "ANSWER"] as const) expect(drawn({ oneCompany: true, otherChecked }), otherChecked).toBe("NOT ONLY");
+    // A debate of several companies whose main answer a dig of one company wrote again: that version's own check decides.
+    expect(drawn({ answerOneCompany: true })).toBe("ONLY");
+    expect(drawn({ answerOneCompany: true, answerOtherChecked: true })).toBe("NOT ONLY");
+    expect(drawn({})).toBe("NOT ONLY");
   });
 });
 

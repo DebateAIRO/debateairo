@@ -442,6 +442,8 @@ describe("a debate taken up again in the middle of its reviews", () => {
       await expect.poll(() => waiting, { timeout: 300_000, interval: 100 }).toBeGreaterThan(0);
       // A check that was already being sent when the debate paused still reaches the gate.
       await new Promise((resolve) => { setTimeout(resolve, 2_000); });
+      // One that waits out the second after the call before it reads its gate only then.
+      for (let tenth = 0; waiting === 0 && tenth < 40; tenth += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
       const left = reviews;
       answerGates();
       expect(await paused, name).toMatchObject({ kind: "MONTH_PAUSED" });
@@ -546,6 +548,27 @@ describe("another company's AI at the head of the list", () => {
     // The main answer's step starts after the paths' answers: its checker is picked then.
     expect(new Set(ok.filter((call) => call.key.startsWith("POST_COMPOSE_R9:")).map((call) => call.actor))).toEqual(new Set([MIMO_REF]));
   }, 900_000);
+
+  it("named while checks wait for their place: those are offered to it, not sent to the company's own; one gone again at that moment leaves no point unchecked", async () => {
+    for (const [name, isNamed] of [["stays", () => true], ["comes-and-goes", (read: number) => read % 2 === 1]] as const) {
+      let sent = 0;
+      let read = 0;
+      const run = await runPathsDebate(harness, database.pool, options(`other-queued-${name}`, { ...TWO, callConcurrency: null, money: hostedMoney(),
+        // One call at a time: when the third check leaves, the others of the debate wait for their place, each with an AI of the company.
+        otherCheckers: () => sent >= 3 && isNamed(read += 1) ? [MIMO_AI] : [],
+        before: (request, chat) => { if (request.kind === "REVIEW") sent += 1; return agreeing(request, chat); } }));
+      const points = await pointsOf(run.debate.runId);
+      expect(points.map((point) => point.reviews), name).toEqual(points.map(() => 1));
+      const own = points.filter((point) => point.checker !== MIMO_REF);
+      expect(own.map((point) => point.checker), name).toEqual(own.map((point) => otherOf(point.writer)));
+      if (name === "stays") expect(own).toHaveLength(3);
+      // Each check was sent to one AI, once.
+      const calls = reviewCalls(await callsOf(run.debate.runId));
+      expect(new Set(calls.map((call) => call.key)).size, name).toBe(calls.length);
+      expect(calls, name).toHaveLength(points.length);
+      await expectBoughtOnce(run.debate.runId);
+    }
+  }, 1_800_000);
 
   it("that cannot answer: the company's other model checks, as without it", async () => {
     const run = await runPathsDebate(harness, database.pool, options("other-fails", { ...TWO, otherCheckers: () => [MIMO_AI],

@@ -158,8 +158,9 @@ export async function handlePublicReportRequest(input: PublicReportRequestInput)
     question: debate.question, version: asFinishedReport(report), catalogs,
     // "Not checked on the web." when the debate rests on no page looked up (the copy says it, or the page's own counts do).
     free: !publicReportWebChecked(debate, report), totals,
-    // Only AIs from one company took part (the public read's `one_company`): its line.
-    ...(debate.one_company === true ? { oneCompany: true } : {}),
+    // Only AIs from one company took part (the public read's `one_company`), or wrote it while another's joined in to check it
+    // (`other_company_checked`): each with its line.
+    ...(debate.one_company === true ? { oneCompany: true, otherChecked: debate.other_company_checked } : {}),
     // No AI could check the page's answer, which the report opens with: its line, also where the thing asked for may not be served.
     ...(debate.answer_unchecked === true ? { answerUnchecked: true } : {})
   };

@@ -106,6 +106,9 @@ import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates
 import { createClaimProbes } from "../../apps/runner/src/claim-probes.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createOwnCompanyChecks } from "../../apps/runner/src/own-company-checks.js";
+import { createOtherCompanyCheckers } from "../../apps/runner/src/other-company-checkers.js";
+import { withOneMoreTry } from "../../apps/runner/src/other-company-once-more.js";
+import { composeReturningCompanies } from "../../apps/runner/src/returning-companies.js";
 import { composePathRewrite, PATH_REWRITE_WRITER_MODEL } from "../../apps/runner/src/path-rewrite-composition.js";
 import { composeInvestigationClose } from "../../apps/runner/src/investigation-close-sources.js";
 import { runSeatedModelsOf } from "../../apps/runner/src/final-step-backups.js";
@@ -399,9 +402,17 @@ export async function composePracticeRunner(input: Readonly<{
     const haiku = providerTargets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL);
     return haiku === undefined ? undefined : targetTokenCounter(haiku, previewFetch, storyLog);
   })();
+  // As main.ts: whether a company missing at the Start of a one-company debate can be reached again (the practice never retires).
+  const returningCompanies = composeReturningCompanies({
+    pool, targets: providerTargets, previewGate, seatedModelsOf: runSeatedModels, scheduler: runnerCallScheduler, fetch: previewFetch
+  });
+  // As main.ts: one book of how a returned company's AIs are asked, for the debates and for the steps done after them.
+  const oneCompanyOtherCheckers = withOneMoreTry(createOtherCompanyCheckers({ back: returningCompanies, subjects: previewCallSubjects(previewGate),
+    readGate: previewGateStateReader(previewGate) }), { back: returningCompanies, stays: (runId) => privateContentStays(pool, runId) });
+  const returnedForLater = { returned: Object.freeze({ companies: returningCompanies, checkers: oneCompanyOtherCheckers }) };
   const pathRewrite = composePathRewrite({ pool, targets: providerTargets, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
-    settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog, releaseKey: environment.RELEASE_KEY,
+    settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, ...returnedForLater, log: storyLog, releaseKey: environment.RELEASE_KEY,
     privateCopyOffered: environment.PRIVATE_COPY_OFFERED === "true" });
   // W5-1: the closing, composed as main.ts composes it (the practice writes a report only when its script presses it).
   const closingPrices = buildProviderPriceMap(providerTargets, environment.DEPLOYMENT_MODE);
@@ -409,7 +420,7 @@ export async function composePracticeRunner(input: Readonly<{
     reserveMicros: closingReservesOf(await readBillingPlans(pool, environment.REGISTER_VERSION)) ?? { paid: 0, free: 0 }, ...(writerTokenCount === undefined ? {} : { tokenCount: writerTokenCount }),
     members: [providerTopology.primary, ...(providerTopology.critique === undefined ? [] : [providerTopology.critique]), ...providerTopology.additionalMakers],
     priceOf: (providerRef) => closingPrices.get(providerRef) ?? null,
-    settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, log: storyLog });
+    settingsVersionOf: pieceSettingsVersionOf, seatedModelsOf: runSeatedModels, ...returnedForLater, log: storyLog });
   function observeClaimTarget(target: (typeof providerTargets)[number], stays: () => Promise<boolean>) {
     const gate = previewModelRowForRef(target.providerRef)?.provider ?? null;
     return claimProbes.shared(target.providerRef, stays, (wanted) => observeClaimTimeTarget({
@@ -495,6 +506,9 @@ export async function composePracticeRunner(input: Readonly<{
     // As main.ts: a one-company debate's checks by its own AIs never close the gate it stands on.
     checksSpareTheirGates: true as const,
     oneCompanyOwnChecks: createOwnCompanyChecks({ subjects: previewCallSubjects(previewGate), book: gateBook }),
+    // As main.ts: the AIs of a company that can be reached again take over a one-company debate's checks still to come.
+    returningCompanies,
+    oneCompanyOtherCheckers,
     // As main.ts: the targets whose calls have the vendor's own count, for a path story's checker the 100K line kept from its draft.
     countedProviderRefs: Object.freeze(providerTargets.filter(targetCountsTokens).map((target) => target.providerRef)),
     // Perplexity plan W3-1, as main.ts: the web step where the practice's gate names the search socket; a debate whose

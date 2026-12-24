@@ -173,6 +173,7 @@
   "public.report.investigation.shortened": "Η διερεύνηση ήταν πολύ μεγάλη, οπότε η αναφορά γράφτηκε από μια συντομευμένη εκδοχή της.",
   "public.report.investigation.notOnWeb": "Δεν ελέγχθηκε στο διαδίκτυο.",
   "public.report.investigation.oneCompany": "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.",
+  "public.report.investigation.otherCompanyChecked": "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.",
   "public.report.investigation.oneCompanyUnchecked": "Only AIs from one company took part in this debate.",
   "public.report.investigation.oneCompanyAnswer": "Only the same company's AI checked this whole answer.",
   "public.report.investigation.oneCompanyLeftOut": "Agreed in the debate, not in the answer",

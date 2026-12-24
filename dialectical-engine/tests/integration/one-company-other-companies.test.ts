@@ -385,13 +385,13 @@ describe("an answer whose checkers fail", () => {
 
 describe("money, limits and errors of ours", () => {
   /** The 6th call or later of the debate's body by an AI `whom` names is refused with `error`; its answers and story have money. */
-  const stopAt = (error: () => Error, whom: (ref: string) => boolean): PreviewRunnerMoney => {
+  const stopAt = (error: () => Error, whom: (ref: string) => boolean, from = 6): PreviewRunnerMoney => {
     let calls = 0;
     const open: ProviderCostEnvelopeSeam = { assertCallAllowed: () => undefined, recordCall: () => undefined, assertUsageReported: () => undefined };
     return { buildCostEnvelopeSeam: (ref) => (_run, phase) => ({ ...open, assertCallAllowed: () => {
       if (phase !== "BODY") return;
       calls += 1;
-      if (calls >= 6 && whom(ref)) throw error();
+      if (calls >= from && whom(ref)) throw error();
     } }), buildStoryCostEnvelopeSeam: () => () => open, buildDigStepsCostEnvelopeSeam: () => () => open,
     providerPrices: new Map(TARGETS.map((target) => [target.providerRef, { inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 }])) };
   };
@@ -403,7 +403,9 @@ describe("money, limits and errors of ours", () => {
     const whole = (await checkedBy(await debateOf("stop-none", { ...TWO, otherCheckers: () => [HAIKU_AI], before: agreeing }))).points.length;
     for (const [label, code, whom] of [["person-at-the-head", "PERSON_ALLOWANCE_REACHED", (ref: string) => ref === HEAD], ["person", "PERSON_ALLOWANCE_REACHED", () => true],
       ["debate", "RUN_COST_ENVELOPE_MONEY_REACHED", () => true], ["day", "DAILY_COST_ENVELOPE_REACHED", () => true]] as const) {
-      expect((await checkedBy(await stopped(label, code, whom))).points.length, label).toBeLessThan(whole);
+      // At the other company's AI its very first check meets the limit: a later one leaves a second after it, when these AIs have written everything.
+      const from = label === "person-at-the-head" ? 1 : 6;
+      expect((await checkedBy(await stopped(label, code, whom, { money: stopAt(() => new TypedDomainError(code, "made up"), whom, from) }))).points.length, label).toBeLessThan(whole);
     }
     // Its own gate or price without money is no stop of the debate.
     for (const code of ["RUN_COST_ENVELOPE_MONEY_REACHED", "DAILY_COST_ENVELOPE_REACHED"]) {

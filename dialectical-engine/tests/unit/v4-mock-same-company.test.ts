@@ -25,6 +25,9 @@ describe("the mock's same-company scenes", () => {
     const mixed = scene("MIXED").flatMap(checkersOf);
     expect(mixed.some(([writer, checker]) => writer === checker)).toBe(true);
     expect(mixed.some(([writer, checker]) => writer !== checker)).toBe(true);
+    // Only there the page also says that another company's AIs checked something in it.
+    expect(new Set(scene("MIXED").map((page) => page.other_company_checked))).toEqual(new Set(["SOME"]));
+    expect(new Set([...scene("ONE_MODEL"), ...scene("TWO_MODELS")].map((page) => page.other_company_checked))).toEqual(new Set([undefined]));
     // Every read of one point says the same of it.
     expect(sameCompanyBody("MIXED", pages, lookNothingUp)).toEqual(sameCompanyBody("MIXED", pages, lookNothingUp));
   });
