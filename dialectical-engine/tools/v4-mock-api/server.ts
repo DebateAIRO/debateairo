@@ -55,6 +55,7 @@ import { controlLiveLine, LIVE_LINE_TOKEN_HEADER, LiveLineStandIn, sendLiveLine 
 import { climbAt, CLIMB_MODES, CLIMB_STEP_MS, type ClimbParts } from "./climb-seed.js";
 import { FAILED_DIGS, FAILED_DIGS_PARENT, mockContinueStep, RUN_FAILED_KEEPS_FAILING, RUN_FAILED_SET_ASIDE, RUN_FAILED_SOME } from "./failed-seed.js";
 import { windowsForPlan } from "./plan-windows.js";
+import { SAME_COMPANY_MODES, sameCompanyBody, type SameCompanyMode } from "./same-company.js";
 import { mockRunCalls, mockRunTotals } from "./calls-seed.js";
 import { CARD_DIG, CARD_DIG_ANSWER, cardDigParentPart } from "./card-dig-seed.js";
 import {
@@ -301,6 +302,10 @@ const PUBLIC_DIG_CHECK_MODES = ["CHECKED", "NOTHING_NEW"] as const;
  */
 const ONE_COMPANY_MODES = ["OFF", "ALL"] as const;
 let oneCompanyMode: (typeof ONE_COMPANY_MODES)[number] = choice("MOCK_ONE_COMPANY", process.env.MOCK_ONE_COMPANY, ONE_COMPANY_MODES, "OFF");
+/** `samecompany=` (same-company.ts): every debate is one company's, and an AI of that company checked its points. */
+let sameCompanyMode: SameCompanyMode = choice("MOCK_SAME_COMPANY", process.env.MOCK_SAME_COMPANY, SAME_COMPANY_MODES, "OFF");
+/** Whether every read says one company: `onecompany=ALL`, or a `samecompany=` scene. */
+const everyDebateOneCompany = (): boolean => oneCompanyMode === "ALL" || sameCompanyMode !== "OFF";
 /** The runs started with the person's sign that they saw the one-company notice: their reads say `one_company: true`. */
 const oneCompanyRuns = new Set<string>();
 /**
@@ -319,7 +324,7 @@ let mixedMode: (typeof MIXED_MODES)[number] = choice("MOCK_MIXED", process.env.M
 
 /** Whether a run's read says only AIs from one company took part, now (`onecompany=`, the notice's sign, `mixed=`). */
 function runOneCompanyNow(run: MockRun, now: number): boolean {
-  if (oneCompanyMode === "ALL" || oneCompanyRuns.has(run.runRef)) return true;
+  if (everyDebateOneCompany() || oneCompanyRuns.has(run.runRef)) return true;
   if (mixedMode === "DROPPED" && run.runRef === RUN_SETTLED) return run.mainAnswerReadyAt === undefined || now < run.mainAnswerReadyAt;
   return mixedMode === "REVERSE" && run.runRef === DIG_RUNS.ownView;
 }
@@ -972,10 +977,10 @@ function runProjection(run: MockRun, now = Date.now()) {
     ...(run.monthPaused === true && state === "RUNNING" ? { month_pause: monthPause(nextUtcMonth(now), pauseMode === "CAN_CONTINUE") } : {}),
     // V4 start step, Task 81 (branches.ts): a path debate's paths, each one's step line, dots or findings (each fills in the moment it is
     // argued, while the others still work), and the carry-on part; [] while the AIs still choose the paths.
-    // A one-company run (as its `one_company` below) shows no checking step on any path, as the runner writes none for it.
+    // A one-company run (as its `one_company` below) shows no checking step on any path, unless its own company checks its points.
     ...(run.paths === undefined ? {} : mockRunPathsPart({ run: run.paths, positionNodeIds: POSITION_NODE_IDS, state,
       elapsedMs: now - (run.startedAt ?? now), sinceAnswerMs: now - (run.settleAt ?? now),
-      ...(runOneCompanyNow(run, now) ? { oneCompany: true } : {}) })),
+      ...(runOneCompanyNow(run, now) && sameCompanyMode === "OFF" ? { oneCompany: true } : {}) })),
     // The end game: "Writing what you asked for", then "Other AIs are checking it"; and the paths of the debate whose writing failed.
     ...answerStepOf(run, state, now),
     ...(state === "FAILED" && run.runRef === END_GAME_FAILED.runRef ? endGameFailedRunPart() : {}),
@@ -1765,9 +1770,9 @@ function logRequest(method: string, path: string, status: number, note = ""): vo
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sendJson(req: IncomingMessage, res: ServerResponse, status: number, body: unknown, schema?: any, extraHeaders: Record<string, string | string[]> = {}): void {
   let finalStatus = status;
-  let finalBody = body;
+  let finalBody = sameCompanyBody(sameCompanyMode, body, (ref) => publicDebates.get(ref));
   if (schema !== undefined) {
-    const result = schema.safeParse(body);
+    const result = schema.safeParse(finalBody);
     if (!result.success) {
       // Never send a body the website would refuse: say so loudly instead.
       process.stderr.write(`[mock] RESPONSE FAILED ITS SCHEMA for ${req.method} ${req.url}: ${JSON.stringify(result.error.issues)}\n`);
@@ -2312,6 +2317,7 @@ function mockState() {
     room: roomMode,
     ask: askMode,
     onecompany: oneCompanyMode,
+    samecompany: sameCompanyMode,
     mixed: mixedMode,
     plan: planMode,
     brief: digBriefScene,
@@ -2508,6 +2514,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (publicPageSetting !== null) publicPage = choice("publicpage", publicPageSetting, PUBLIC_PAGES, publicPage);
         const oneCompanySetting = url.searchParams.get("onecompany");
         if (oneCompanySetting !== null) oneCompanyMode = choice("onecompany", oneCompanySetting, ONE_COMPANY_MODES, oneCompanyMode);
+        const sameCompanySetting = url.searchParams.get("samecompany");
+        if (sameCompanySetting !== null) sameCompanyMode = choice("samecompany", sameCompanySetting, SAME_COMPANY_MODES, sameCompanyMode);
         const mixedSetting = url.searchParams.get("mixed");
         if (mixedSetting !== null) mixedMode = choice("mixed", mixedSetting, MIXED_MODES, mixedMode);
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
@@ -2542,7 +2550,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       } catch (failure) {
         // The detail goes to the mock's log, never into the reply (CodeQL js/stack-trace-exposure, PR #224).
         process.stderr.write(`[mock] setting refused: ${failure instanceof Error ? failure.message : String(failure)}\n`);
-        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow or codes; see the mock's log." });
+        return sendJson(req, res, 400, { error: "MOCK_SETTING_INVALID", message: "Unknown value for room, ask, brief, beforestart, plan, usage, buyer, pause, expected, report, dig, live, climb, public, publicstate, publicpage, publicdigcheck, publicdigshare, digstale, digstaleat, onecompany, samecompany, mixed, publish, publishdelay, refusal, keptoff, reservation, keptoffreport, digcheck, digchecksend, privatecopy, privatecopystart, privatecopylist, edited, roomscene, saved, failed, session, newpasskey, emailcodes, rightnow or codes; see the mock's log." });
       }
       return sendJson(req, res, 200, mockState());
     }
@@ -2553,7 +2561,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (parts[1] === "sign-out" && isGet) {
       return sendJson(req, res, 200, { signed_in: false }, undefined, { "set-cookie": clearedSessionCookies() });
     }
-    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
+    return notFound(req, res, "MOCK_CONTROL_NOT_FOUND", "Known: /__mock/state, /__mock/set?room=&ask=&brief=&beforestart=&plan=&usage=&buyer=&pause=&expected=&report=&dig=&public=&publicstate=&publicpage=&publicdigcheck=&publicdigshare=&digstale=&digstaleat=&onecompany=&samecompany=&mixed=&publish=&publishdelay=&refusal=&keptoff=&reservation=&keptoffreport=&digcheck=&digchecksend=&privatecopy=&privatecopystart=&privatecopylist=&edited=&live=&climb=&roomscene=&saved=&session=&newpasskey=&emailcodes=&rightnow=&codes=&failed=RESET&subscription=RESET, /__mock/draft/v1/..., /__mock/live-line?mode=&spread=&change=&ref=&drop=ALL, /__mock/sign-in, /__mock/sign-out");
   }
 
   // ---- the website edge's readiness probe (server.mjs /readyz forwards to <API>/readyz) ----
@@ -2643,9 +2651,9 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const answer = privateCopyMock.route(method, parts.slice(2), body, (token, target) => takeGrant(token, "DELETE_PRIVATE_DEBATE", target));
     // `onecompany=ALL`: the copy's debate read says one company too, as the public read does.
     const copyDebate = answer !== null && answer.status === 200 && parts[2] === "private-copies" && parts[4] === "debate"
-      && (oneCompanyMode === "ALL" || mixedMode === "REVERSE")
+      && (everyDebateOneCompany() || mixedMode === "REVERSE")
       ? { ...(answer.body as { debate: object }), debate: { ...(answer.body as { debate: object }).debate,
-        ...(oneCompanyMode === "ALL" ? { one_company: true } : {}), ...mixedPagePart((answer.body as { debate: object }).debate) } } : null;
+        ...(everyDebateOneCompany() ? { one_company: true } : {}), ...mixedPagePart((answer.body as { debate: object }).debate) } } : null;
     if (answer !== null) return sendJson(req, res, answer.status, copyDebate ?? answer.body, answer.schema === undefined ? undefined : C[answer.schema]);
   }
   // Whether a public page is the mock's person's own: with `/__mock/set?publicstate=PUBLISHED` (and `publicpage` FIRST, the default) the first
@@ -2748,7 +2756,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // The page's upvote count (owner, 30 Nov 2026), added at each read as the API's read route adds it; never in the seeded page itself.
     const reviewed = mockReviewed(debate);
     // Migration 0206: with `reservation=ON` every report the page shows says its last check left a reservation, as the API reads it from the report's row.
-    const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(oneCompanyMode === "ALL" ? { one_company: true } : {}),
+    const page = { ...reviewed, vote_count: voteCountOf(parts[3]!), ...(everyDebateOneCompany() ? { one_company: true } : {}),
       ...(reservationMode === "ON" && Array.isArray(reviewed.reports) ? { reports: reviewed.reports.map((report: object) => ({ ...report, state: "READY_WITH_RESERVATION" })) } : {}),
       ...mockEditedPart(reviewed) };
     const liveToken = liveLine.publicToken(parts[3]!);
@@ -3162,6 +3170,7 @@ server.listen(PORT, HOST, () => {
     room: roomMode,
     ask: askMode,
     onecompany: oneCompanyMode,
+    samecompany: sameCompanyMode,
     mixed: mixedMode,
     plan: planMode,
     plans_tax: QUADERNO === null ? "TABLE" : "QUADERNO",
