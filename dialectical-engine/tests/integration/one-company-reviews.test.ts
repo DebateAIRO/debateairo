@@ -361,7 +361,8 @@ describe("a debate taken up again in the middle of its reviews", () => {
     const before = await triesOf();
     const spentKeys = [...new Set([...before.keys()].map((site) => site.split("|")[0]!))]
       .filter((key) => [DS, DS_OLDER].every((actor) => (before.get(`${key}|${actor}`) ?? 0) >= 3));
-    expect(spentKeys.length).toBeGreaterThan(3);
+    // How many is the pace of the run they were lost in; one is enough for what follows to say something.
+    expect(spentKeys.length).toBeGreaterThan(0);
     await finished(debate, options("spent", TWO));
     const after = await triesOf();
     for (const key of spentKeys) for (const actor of [DS, DS_OLDER]) expect(after.get(`${key}|${actor}`), key).toBe(before.get(`${key}|${actor}`));

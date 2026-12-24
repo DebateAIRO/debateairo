@@ -7,6 +7,7 @@
  *    minute after a refusal that was not billed, reads the count again. What is left of a count belongs to a person's press.
  *  - Once a check never arrived, the other AIs of its gate are asked last: after the minute one of them, once, and the rest only when that one
  *    was not lost too. So one pickup loses two calls at a gate at most.
+ *  - Pickups that want the same AI at the same moment, as many do after a restart, share one question.
  *  - An AI that is not asked says nothing about its company: it is out of this debate, and no failed check is recorded for it.
  * An AI behind no gate is checked as it always was.
  */
@@ -65,7 +66,7 @@ export function createPickupChecks(input: Readonly<{
   };
 
   /** One sending; null: the gate's count does not allow it. */
-  const send = async (gate: string | null, providerRef: string): Promise<Sent | null> => {
+  const sendOne = async (gate: string | null, providerRef: string): Promise<Sent | null> => {
     const place = gate === null ? () => undefined : await placeAt(gate);
     if (place === null) return null;
     let lost = false;
@@ -86,6 +87,15 @@ export function createPickupChecks(input: Readonly<{
     } finally {
       place();
     }
+  };
+  const underWay = new Map<string, Promise<Sent | null>>();
+  /** The same, joined by whoever wants the same AI while it is under way or waits for its place. */
+  const send = (gate: string | null, providerRef: string): Promise<Sent | null> => {
+    const known = underWay.get(providerRef);
+    if (known !== undefined) return known;
+    const mine = sendOne(gate, providerRef).finally(() => { underWay.delete(providerRef); });
+    underWay.set(providerRef, mine);
+    return mine;
   };
   const gateOf = (providerRef: string): string | null => input.subjects.subjectOf(providerRef).gate;
 

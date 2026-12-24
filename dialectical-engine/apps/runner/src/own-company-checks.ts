@@ -14,10 +14,11 @@
  *    the undelivered calls it cannot show yet and the checks under way at that gate, of every debate here, are counted with it. While they
  *    make too many, the check waits until they are settled and looks again. When the gate cannot be read, what was lost here is the count.
  *  - BY A MODEL THAT HAS NOT YET ANSWERED one goes first, alone; the debate's others of that model and kind wait, holding no place among
- *    the debate's calls. Once it answered, or has been under way for a turn's seconds (`callTurns`) without news, they leave as every
- *    other call does, under the call lane's limits alone, as long as the gate counts nothing. The gate counts calls that were under way
- *    together as one failure, so what is lost together when a company goes away adds one. After it the next goes alone again.
- *    One that does not leave together with others leaves one by one with the debate's other models too (`callTurns`).
+ *    the debate's calls. Once it answered, or has been under way for a turn's seconds (`callTurns`) without news, they need not wait for
+ *    one another's end, as long as the gate counts nothing: they leave a second apart, of all debates, or as soon as the one before
+ *    ended. The gate counts calls that were under way together as one failure, but a call refused within a millisecond is counted before
+ *    the gate takes the next one in: leaving at once, each would count. After a loss the next goes alone again.
+ *    One that has to go alone leaves one by one with the debate's other models too (`callTurns`).
  * Nothing changes for the debate's other calls: they only tell the book which model answered, and which could not be reached.
  * A check that is not sent ends as this AI's failure (`CHECK_NOT_SENT`): the next on the list is asked.
  */
@@ -50,6 +51,8 @@ export interface OwnCheck {
   readonly writerRef: string;
   /** The writer's own model is asked last and nobody after it, whoever was not sent before it: the answers and the story. */
   readonly writerIsLast: boolean;
+  /** Everybody was passed over for it and it is offered to them once more: nobody stands behind the one asked now, whoever that is. */
+  readonly lastOffer?: true;
 }
 
 /** One debate's checks by its own company. */
@@ -143,7 +146,7 @@ export function createOwnCompanyChecks(input: Readonly<{
     const guarded = (providerRef: string, provider: ProviderGateway): ProviderGateway => {
       const { model, gate } = subjectOf(providerRef);
       models.add(model);
-      const send = async (request: ProviderCallRequest, check: OwnCheck | null): Promise<ProviderCallResult> => {
+      const send = async (request: ProviderCallRequest, check: OwnCheck | null, lostNow: () => void = () => undefined): Promise<ProviderCallResult> => {
         const leftAt = book.tick();
         const mine = check === null ? undefined : firsts.get(firstsKey(model, check));
         const noNews = mine === undefined || mine.together ? undefined : setTimeout(() => { leaveTogether(mine); }, turns.turnMs);
@@ -160,25 +163,25 @@ export function createOwnCompanyChecks(input: Readonly<{
           return result;
         } catch (error) {
           if (error instanceof ProviderContentUnacceptedError) answered();
-          if (providerCallGateUnsent(error)) { unreachedAt.set(model, now()); book.lost(gate, error); goAloneAgain(model); }
+          if (providerCallGateUnsent(error)) { unreachedAt.set(model, now()); lostNow(); book.lost(gate, error); goAloneAgain(model); }
           throw error;
         } finally {
           clearTimeout(noNews);
         }
       };
       /** Sends a check that has a place at the gate, and gives the place back when it ended. */
-      const sendIn = async (place: () => void, request: ProviderCallRequest, check: OwnCheck): Promise<ProviderCallResult> => {
+      const sendIn = async (place: () => void, request: ProviderCallRequest, check: OwnCheck, lostNow?: () => void): Promise<ProviderCallResult> => {
         try {
-          return await send(request, check);
+          return await send(request, check, lostNow);
         } finally {
           place();
         }
       };
-      const withSomebodyBehind = async (request: ProviderCallRequest, check: OwnCheck, ownWords: boolean, together: boolean): Promise<ProviderCallResult> => {
+      const withSomebodyBehind = async (request: ProviderCallRequest, check: OwnCheck, ownWords: boolean, goAlone: (() => Promise<void>) | null): Promise<ProviderCallResult> => {
         const askable = (): boolean =>
           !out(model) && (ownWords || now() - book.lostAt(gate!) >= GATE_COUNT.settlesMs);
         if (!askable()) throw checkNotSent(providerRef);
-        const place = await book.placeAt(gate!, together, turns.turnMs, ownWords);
+        const place = await book.placeAt(gate!, goAlone, turns.turnMs, ownWords);
         if (place === null) throw checkNotSent(providerRef);
         if (!askable()) { place(); throw checkNotSent(providerRef); }
         const leftAt = book.tick();
@@ -189,26 +192,36 @@ export function createOwnCompanyChecks(input: Readonly<{
           throw error;
         }
       };
-      const byTheLastLeft = async (request: ProviderCallRequest, check: OwnCheck, together: boolean): Promise<ProviderCallResult> => {
-        await resends.get(model);
-        const place = await book.placeAt(gate!, together, turns.turnMs);
-        if (place === null) throw checkNotSent(providerRef);
-        if (unreached(model)) { place(); throw checkNotSent(providerRef); }
-        return sendIn(place, request, check).catch(async (error: unknown) => {
+      /** The place of a check nobody stands behind. The minute of a resend under way is waited for, also when that loss came while this one waited. */
+      const placeOfTheLast = async (goAlone: (() => Promise<void>) | null): Promise<() => void> => {
+        for (;;) {
+          await resends.get(model);
+          const place = await book.placeAt(gate!, goAlone, turns.turnMs);
+          if (place === null) throw checkNotSent(providerRef);
+          if (!unreached(model)) return place;
+          place();
+          if (!resends.has(model)) throw checkNotSent(providerRef);
+        }
+      };
+      const byTheLastLeft = async (request: ProviderCallRequest, check: OwnCheck, goAlone: (() => Promise<void>) | null): Promise<ProviderCallResult> => {
+        const place = await placeOfTheLast(goAlone);
+        /** This check's loss is the one that is sent again; from that moment on every other waits for it. */
+        let ended: (() => void) | null = null;
+        const lostNow = (): void => {
+          if (!resends.has(model)) resends.set(model, new Promise<void>((resolve) => { ended = resolve; }));
+        };
+        return sendIn(place, request, check, lostNow).catch(async (error: unknown) => {
           if (!providerCallGateUnsent(error)) throw error;
           const sendAgain = async (): Promise<ProviderCallResult> => {
-            const again = await book.placeAt(gate!, false, turns.turnMs);
+            const again = await book.placeAt(gate!, null, turns.turnMs);
             if (again === null) throw error;
             return sendIn(again, request, check);
           };
-          const underWay = resends.get(model);
-          if (underWay !== undefined) {
-            await underWay;
+          if (ended === null) {
+            await resends.get(model);
             if (unreached(model)) throw error;
             return sendAgain();
           }
-          let ended = (): void => undefined;
-          resends.set(model, new Promise<void>((resolve) => { ended = resolve; }));
           try {
             await sleep(RESEND_AFTER_MS);
             return await sendAgain();
@@ -224,13 +237,15 @@ export function createOwnCompanyChecks(input: Readonly<{
         const mine = firsts.get(firstsKey(model, check));
         const nothingCounted = mine?.together === true && (await book.stateOf(gate))?.counts.unsent_streak === 0;
         const together = nothingCounted && mine?.together === true;
-        const over = together ? (): void => undefined : await turns.take(gate);
+        let over = (): void => undefined;
+        const goAlone = async (): Promise<void> => { over = await turns.take(gate); };
+        if (!together) await goAlone();
         const once = Object.freeze({ ...request, undeliveredOnce: true as const });
         try {
           const writersModel = subjectOf(check.writerRef).model;
           const ownWords = model === writersModel;
-          const last = ownWords ? check.writerIsLast || ![...models].some((other) => other !== model && !out(other)) : out(writersModel);
-          return await (last ? byTheLastLeft(once, check, together) : withSomebodyBehind(once, check, ownWords, together));
+          const last = check.lastOffer === true || (ownWords ? check.writerIsLast || ![...models].some((other) => other !== model && !out(other)) : out(writersModel));
+          return await (last ? byTheLastLeft(once, check, together ? goAlone : null) : withSomebodyBehind(once, check, ownWords, together ? goAlone : null));
         } finally {
           over();
         }

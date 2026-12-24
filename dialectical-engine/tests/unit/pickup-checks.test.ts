@@ -119,6 +119,20 @@ describe("a debate that is picked up", () => {
     expect(asked).toEqual([DEEPSEEK, DEEPSEEK, MIMO]);
   });
 
+  it("pickups that want the same AI at the same moment share one question, a lost one too; the next pickup asks again", async () => {
+    const { checks, asked, away, count, said } = world();
+    const three = () => Promise.all([checks.panel([DEEPSEEK]), checks.panel([DEEPSEEK]), checks.one(DEEPSEEK)]);
+    expect((await three()).slice(0, 2).map((all) => said(all as ReadonlyMap<string, PickupCheck>))).toEqual([{ [DEEPSEEK]: "ANSWERED" }, { [DEEPSEEK]: "ANSWERED" }]);
+    expect(asked).toEqual([DEEPSEEK]);
+    await checks.one(DEEPSEEK);
+    expect(asked).toEqual([DEEPSEEK, DEEPSEEK]);
+    away.add(DEEPSEEK);
+    await three();
+    // One question and one second sending for all three, not three of each.
+    expect(asked).toHaveLength(4);
+    expect(await count("deepinfra")).toBe(2);
+  });
+
   it("eight debates picked up at one moment without a network, in two runners: the gate stays open", async () => {
     const { runner, away, count } = world();
     for (const ref of [DEEPSEEK, MIMO, GLM]) away.add(ref);
