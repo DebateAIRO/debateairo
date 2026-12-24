@@ -10,7 +10,7 @@ import { Note } from "@/components/ui/kit";
 import type { ConsumerWebAuthnBrowser } from "@/lib/consumerWebAuthn";
 import { contractClient } from "@/lib/contractClient";
 import { endSession } from "@/lib/endSession";
-import { loadPageAnew } from "@/lib/loadPageAnew";
+import { loadPageForAnotherPerson } from "@/lib/loadPageAnew";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { closeSignInAgain, leaveToOtherAccount, type SignInAgainStep, type SignInAgainView } from "@/lib/signInAgain";
 
@@ -43,11 +43,11 @@ function useInertPage(scrim: RefObject<HTMLElement | null>): void {
  * signs in right here (SignInAgainWays.tsx); the browser's passkey window never opens by itself.
  *
  * With another account signed in nothing of the page is drawn. "Sign out" signs that account out and asks again; closing leaves the page to
- * it, loaded anew.
+ * it, loaded anew and with nothing of the first person left in this tab's history.
  */
-export function SignInAgainDialog({ view, catalog, client = contractClient, browser, canUsePasskeys = passkeysHere, load = loadPageAnew, botCheckSiteKey = "" }: Readonly<{
+export function SignInAgainDialog({ view, catalog, client = contractClient, browser, canUsePasskeys = passkeysHere, load = loadPageForAnotherPerson, botCheckSiteKey = "" }: Readonly<{
   view: SignInAgainView; catalog: MessageCatalog; client?: SignInAgainDialogClient; browser?: ConsumerWebAuthnBrowser;
-  canUsePasskeys?: () => boolean; load?: () => void; botCheckSiteKey?: string;
+  canUsePasskeys?: () => boolean; load?: () => unknown; botCheckSiteKey?: string;
 }>) {
   const { step } = view;
   const titleId = useId();
@@ -68,6 +68,8 @@ export function SignInAgainDialog({ view, catalog, client = contractClient, brow
   const close = (): void => {
     if (leaving.current) return;
     if (step !== "OTHER_ACCOUNT") {
+      // The text box that has the focus is let go of first: the page would otherwise hold on to it, and to the password in it, after it is gone.
+      title.current?.focus();
       closeSignInAgain();
       return;
     }

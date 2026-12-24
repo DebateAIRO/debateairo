@@ -2,13 +2,13 @@ import { readOneCompanyReceipts } from "@debateai/serve";
 import {
   DIG_LEVEL_MAX, OwnPrivateCopySchema, publicAddedPathPlaceOf, PrivateCopyDeleteAnswerSchema, PrivateCopyListSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   PrivateCopyStartRefusedSchema, type DigPick, type OwnPrivateCopy, type PrivateCopyDeleteAnswer, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer,
-  type PrivateCopyStartRefused, type PublicDebate, WEB_CONTRACT_LIMITS
+  type PrivateCopyStartRefused, type PublicDebate, type PublicEndGamePiece, type PublicMaterial, WEB_CONTRACT_LIMITS
 } from "@debateai/contract";
 import { createHash, randomUUID } from "node:crypto";
 import { hashToken, type AuditContextHasher, type CryptoEnvelope, type PublicationCipher, type RunContentKeyStore } from "@debateai/crypto";
 import {
-  API_DATABASE_POOLS, DIG_PICK_CARRIER, PrivateRunErasureCoordinator, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
-  type PrivateRunErasureOutcome
+  API_DATABASE_POOLS, DIG_PICK_CARRIER, PostgresPathResultsRepository, PrivateRunErasureCoordinator, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease, type Pool,
+  type PrivateRunErasureOutcome, type WebSealed
 } from "@debateai/db";
 import {
   HELD_COPY_ANSWER_CARRIER, HELD_COPY_FRESH_MATERIAL_CARRIER, HELD_COPY_LINE_CARRIER, HELD_COPY_MATERIAL_CARRIER, PostgresHeldCopyErasureRepository, PostgresHeldCopyRepository,
@@ -16,8 +16,8 @@ import {
   type OwnHeldCopy, type OwnHeldPage
 } from "../../../packages/db/src/held-copy.js";
 import type { DigPickAuthor } from "./dig-admission.js";
-import { cardTextOf, pathCopyOf, publicAnswerCopyOf, publicMaterialOf, type AddedPageUpdate, type PublicCard } from "./public-tree.js";
-import type { PublicPageAsOf } from "./publications.js";
+import { cardTextOf, pathCopyOf, publicAnswerCopyOf, sealedDigMaterial, type AddedPageUpdate, type PublicCard, type PublicPageForDig } from "./public-tree.js";
+import type { PublicPageAsOf, PublicPageView } from "./publications.js";
 
 /**
  * A DIG KEPT ON THE PERSON'S PRIVATE COPY OF A PUBLIC DEBATE (migration 0256), the API's half at Start.
@@ -81,6 +81,11 @@ export type PrivateCopyPorts = Readonly<{
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
   /** The public page as it was at a moment with rows on top; null when any part of it cannot be read. */
   readPublicDebateAsOf: (publicationRef: string, asOf: PublicPageAsOf, added: readonly AddedPageUpdate[]) => Promise<PublicDebate | null>;
+  /**
+   * The page a dig's material is built from: as it is now, or as it was at a moment with rows on top (`view`), with what the dig writes the
+   * whole answer again from (./publications.ts `readPublicPageForDig`); null as the two reads above.
+   */
+  readPublicPageForDig: (publicationRef: string, view?: PublicPageView) => Promise<PublicPageForDig | null>;
   /** Whether the public debate is hidden for a review now. */
   isUnderReview: (publicationRef: string) => Promise<boolean>;
   /** The copy's one Delete on the erasure login (`privateCopyEraseOf`); absent: the Delete answers that it could not be confirmed. */
@@ -122,6 +127,7 @@ function withinLimit<T>(promise: Promise<T>, ms: number): Promise<T> {
 /** The ports main.ts composes: the person's doors on the request pool, the run's reader on the pool's system target (X43). */
 export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Pool; systemTarget: Pool;
   readPublicDebate: PrivateCopyPorts["readPublicDebate"]; readPublicDebateAsOf: PrivateCopyPorts["readPublicDebateAsOf"];
+  readPublicPageForDig: PrivateCopyPorts["readPublicPageForDig"];
   isUnderReview: PrivateCopyPorts["isUnderReview"]; erase?: PrivateCopyErase }>): PrivateCopyPorts {
   const copies = new PostgresHeldCopyRepository(input.pool);
   const runs = new PostgresHeldCopyRunnerRepository(input.systemTarget);
@@ -139,7 +145,7 @@ export function privateCopyPortsOf(input: Readonly<{ offered: boolean; pool: Poo
       readOwnTextRevision: copies.readOwnTextRevision.bind(copies), readOwnCopy: copies.readOwnCopy.bind(copies), readOwnPage: copies.readOwnPage.bind(copies),
       reopenDig: copies.reopenDig.bind(copies), listOwnCopies: copies.listOwnCopies.bind(copies),
       readOwnCopyDigs: copies.readOwnCopyDigs.bind(copies) }),
-    readPublicDebate: input.readPublicDebate, readPublicDebateAsOf: input.readPublicDebateAsOf, isUnderReview: input.isUnderReview,
+    readPublicDebate: input.readPublicDebate, readPublicDebateAsOf: input.readPublicDebateAsOf, readPublicPageForDig: input.readPublicPageForDig, isUnderReview: input.isUnderReview,
     ...(input.erase === undefined ? {} : { erase: input.erase })
   });
 }
@@ -362,12 +368,29 @@ export async function privateCopyRowsOf(pool: Pool, copy: OwnHeldCopy): Promise<
       const copied = publicAnswerCopyOf(await openUnder(pool, answer.run_id, HELD_COPY_ANSWER_CARRIER, answer.update_id, answer.content!), at);
       const value = copied !== null && ofOne(answer.run_id) ? { ...copied, one_company: true as const } : copied;
       if (value !== null) {
-        added.push(Object.freeze({ update: Object.freeze({ update_seq: seq + 1, update_id: answer.update_id, kind: "MAIN_ANSWER" as const, position_ref: null,
+        const piece = await versionPieceOf(pool, answer.run_id, answer.update_id);
+        added.push(Object.freeze({ ...(piece === null ? {} : { piece }), update: Object.freeze({ update_seq: seq + 1, update_id: answer.update_id, kind: "MAIN_ANSWER" as const, position_ref: null,
           recorded_at: at, contributed_at: null, contributor: null }), value }));
       }
     } catch { /* A version that does not open is left out: the page's own answer of the moment stands. */ }
   }
   return Object.freeze(added);
+}
+
+/**
+ * The end game and the notebook of a version of the copy's answer, kept with the dig that wrote it, as the piece a page's own version has. Null:
+ * there is none, or it cannot be read now; the version is then served as its two texts, with the advice line of the page.
+ */
+async function versionPieceOf(pool: Pool, runId: string, version: string): Promise<PublicEndGamePiece | null> {
+  try {
+    const parts = new PostgresPathResultsRepository(pool);
+    const endGame = await parts.readEndGame(runId, version);
+    const notebook = endGame === null ? null : await parts.readNotebook(runId, version);
+    return endGame === null || notebook === null ? null : { v: 1, end_game: endGame, settled: {}, notebook: { ...notebook, written: null } };
+  } catch (error) {
+    console.error(JSON.stringify({ event: "api.private_copy.end_game_unread", diagnostic: error instanceof Error ? error.name : "UNKNOWN" }));
+    return null;
+  }
 }
 
 /** One pick as the copy keeps it: its author and words, and its suggestion id. */
@@ -411,21 +434,20 @@ export async function joinPrivateCopyAtStart(ports: PrivateCopyPorts, input: Rea
     const revision = await ports.copies.readOwnTextRevision(input.ownerRef, input.childRunId);
     if (revision === null) throw new Error("PRIVATE_COPY_UNREAD");
     // The copy's first dig reads the page as it is now; a later one the page as of the copy's moment with the copy's rows on top.
-    const page = joined.digOrder === 1 ? await ports.readPublicDebate(input.publicationRef)
-      : await ports.readPublicDebateAsOf(input.publicationRef, asOfOf(copy), await privateCopyRowsOf(ports.pool, copy));
+    const page = joined.digOrder === 1 ? await ports.readPublicPageForDig(input.publicationRef)
+      : await ports.readPublicPageForDig(input.publicationRef, { asOf: asOfOf(copy), added: await privateCopyRowsOf(ports.pool, copy) });
     if (page === null) say("PRIVATE_COPY_PAGE_UNREAD");
     else {
       // The runner opens it as `PublicMaterialSchema` under the id the database gives back for the row (a uuid, in lower case).
       const materialId = input.childRunId.toLowerCase();
       // The card's text from the same read as the rest of the material (the admission read the page a moment before). A card that page no
       // longer shows (a whole review ran meanwhile) is left out, so the dig ends with its final reason before any AI call on the copy.
-      const card = input.card === undefined ? undefined : await cardNowOf(page, input.card) ?? undefined;
-      const material = publicMaterialOf(page, { now: input.now, ...(card === undefined ? {} : { card }) });
-      const sealed = await withRunContentLease(ports.pool, [input.childRunId], () =>
-        encryptAttestedContentForRun(ports.pool, input.childRunId, HELD_COPY_MATERIAL_CARRIER, materialId, material));
+      const card = input.card === undefined ? undefined : await cardNowOf(page.debate, input.card) ?? undefined;
+      const sealed = await sealedDigMaterial({ page, now: input.now, ...(card === undefined ? {} : { card }), log,
+        seal: materialSealer(ports.pool, input.childRunId, HELD_COPY_MATERIAL_CARRIER, materialId) });
       if (sealed === null) say("PRIVATE_COPY_NOT_SEALED");
       else {
-        const recorded = await ports.copies.recordMaterial(input.ownerRef, materialId, input.childRunId, sealed, revision);
+        const recorded = await ports.copies.recordMaterial(input.ownerRef, materialId, input.childRunId, sealed.sealed, revision);
         if (recorded !== "RECORDED" && recorded !== "ALREADY") say(`PRIVATE_COPY_MATERIAL_${recorded}`);
       }
     }
@@ -737,14 +759,18 @@ function materialWordsOf(material: unknown): string {
 }
 
 /** The page as it reads now, as Start reads it for a dig's material: as of the copy's moment, with the rows of the digs made on the copy before it. */
-async function pageNowOf(ports: PrivateCopyPorts, copy: OwnHeldCopy, publicationRef: string, runId: string): Promise<PublicDebate | null> {
+async function pageNowOf(ports: PrivateCopyPorts, copy: OwnHeldCopy, publicationRef: string, runId: string): Promise<PublicPageForDig | null> {
   const dig = copy.digs.find((one) => one.dig_run_id.toLowerCase() === runId.toLowerCase());
   if (dig === undefined) return null;
   const before = new Set(copy.digs.filter((one) => one.dig_order < dig.dig_order).map((one) => one.dig_run_id.toLowerCase()));
   const earlier: OwnHeldCopy = { ...copy, line: copy.line.filter((entry) => before.has(entry.run_id.toLowerCase())),
     answers: copy.answers.filter((answer) => before.has(answer.run_id.toLowerCase())) };
-  return ports.readPublicDebateAsOf(publicationRef, asOfOf(copy), dig.dig_order === 1 ? [] : await privateCopyRowsOf(ports.pool, earlier));
+  return ports.readPublicPageForDig(publicationRef, { asOf: asOfOf(copy), added: dig.dig_order === 1 ? [] : await privateCopyRowsOf(ports.pool, earlier) });
 }
+
+/** A dig's material, sealed under its own key and bound to the id of the row that keeps it. */
+const materialSealer = (pool: Pool, runId: string, carrier: typeof HELD_COPY_MATERIAL_CARRIER | typeof HELD_COPY_FRESH_MATERIAL_CARRIER, materialId: string) =>
+  (material: PublicMaterial): Promise<WebSealed | null> => withRunContentLease(pool, [runId], () => encryptAttestedContentForRun(pool, runId, carrier, materialId, material));
 
 /** The card a dig's material carries (a dig on a card under the main question), read from that material; undefined for any other dig. */
 function cardOfMaterial(material: unknown): PublicCard | undefined {
@@ -774,8 +800,8 @@ async function cardNowOf(page: PublicDebate, card: PublicCard): Promise<PublicCa
  * written with the page's text revision the page was read at, so a review step landing meanwhile makes the door refuse (READ_AGAIN). KEPT
  * when nothing was needed or it is done; FAILED when it could not be done (nothing re-opened then, so no retry is used up).
  */
-async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date }>):
-  Promise<"KEPT" | "FAILED" | "NONE"> {
+async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date;
+  log?: (line: string) => void }>): Promise<"KEPT" | "FAILED" | "NONE"> {
   const { readOwnNewestMaterial: readNewest, confirmMaterial: confirm, recordFreshMaterial: recordFresh } = ports.copies;
   if (readNewest === undefined || confirm === undefined || recordFresh === undefined) return "KEPT";
   try {
@@ -788,17 +814,17 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
     const kept = await withRunContentLease(ports.pool, [input.runId], () => decryptContentForRun<unknown>(ports.pool, input.runId,
       newest.fresh ? HELD_COPY_FRESH_MATERIAL_CARRIER : HELD_COPY_MATERIAL_CARRIER, newest.material_id, newest.content, null));
     const keptCard = cardOfMaterial(kept);
-    const card = keptCard === undefined ? null : await cardNowOf(page, keptCard);
-    const material = publicMaterialOf(page, { now: input.now, ...(card === null ? {} : { card }) });
-    if (materialWordsOf(kept) === materialWordsOf(material)) {
+    const card = keptCard === undefined ? null : await cardNowOf(page.debate, keptCard);
+    // Sealed before it is compared: only a sealed copy tells whether it fits, and what is compared is what would be kept.
+    const materialId = randomUUID();
+    const fresh = await sealedDigMaterial({ page, now: input.now, ...(card === null ? {} : { card }), ...(input.log === undefined ? {} : { log: input.log }),
+      seal: materialSealer(ports.pool, input.runId, HELD_COPY_FRESH_MATERIAL_CARRIER, materialId) });
+    if (fresh === null) return "FAILED";
+    if (materialWordsOf(kept) === materialWordsOf(fresh.material)) {
       const confirmed = await confirm(input.ownerRef, input.runId, newest.material_id, newest.text_revision);
       return confirmed === "CONFIRMED" || confirmed === "NOT_REVIEWED" ? "KEPT" : "FAILED";
     }
-    const materialId = randomUUID();
-    const sealed = await withRunContentLease(ports.pool, [input.runId], () =>
-      encryptAttestedContentForRun(ports.pool, input.runId, HELD_COPY_FRESH_MATERIAL_CARRIER, materialId, material));
-    if (sealed === null) return "FAILED";
-    const recorded = await recordFresh(input.ownerRef, materialId, input.runId, sealed, newest.text_revision);
+    const recorded = await recordFresh(input.ownerRef, materialId, input.runId, fresh.sealed, newest.text_revision);
     return recorded === "RECORDED" || recorded === "NOT_REVIEWED" ? "KEPT" : "FAILED";
   } catch {
     return "FAILED";
@@ -813,7 +839,7 @@ async function materialAfterReview(ports: PrivateCopyPorts, copy: OwnHeldCopy, i
  * page or the owner's list no longer has it) is left out of the material, so the dig ends with its final reason, the card unread.
  */
 async function firstMaterial(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string;
-  now: Date; leftOutText?: (rootRunId: string, place: string) => Promise<string | null> }>): Promise<"KEPT" | "FAILED"> {
+  now: Date; leftOutText?: (rootRunId: string, place: string) => Promise<string | null>; log?: (line: string) => void }>): Promise<"KEPT" | "FAILED"> {
   try {
     const revision = await ports.copies.readOwnTextRevision(input.ownerRef, input.runId);
     if (revision === null) return "KEPT";
@@ -823,17 +849,16 @@ async function firstMaterial(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: 
     const place = dig === undefined ? null : publicAddedPathPlaceOf(dig.position_ref);
     let card: PublicCard | null = null;
     if (place !== null) {
-      const text = place === "w" || place.startsWith("o:") ? await cardTextOf(page, place, undefined)
+      const text = place === "w" || place.startsWith("o:") ? await cardTextOf(page.debate, place, undefined)
         : (await input.leftOutText?.(copy.root_run_id, place))?.trim() ?? "";
       card = text.length === 0 ? null : Object.freeze({ place, text });
     }
-    const material = publicMaterialOf(page, { now: input.now, ...(card === null ? {} : { card }) });
     // The first material is bound to the dig's own id, as Start binds it.
     const materialId = input.runId.toLowerCase();
-    const sealed = await withRunContentLease(ports.pool, [input.runId], () =>
-      encryptAttestedContentForRun(ports.pool, input.runId, HELD_COPY_MATERIAL_CARRIER, materialId, material));
-    if (sealed === null) return "FAILED";
-    const recorded = await ports.copies.recordMaterial(input.ownerRef, materialId, input.runId, sealed, revision);
+    const first = await sealedDigMaterial({ page, now: input.now, ...(card === null ? {} : { card }), ...(input.log === undefined ? {} : { log: input.log }),
+      seal: materialSealer(ports.pool, input.runId, HELD_COPY_MATERIAL_CARRIER, materialId) });
+    if (first === null) return "FAILED";
+    const recorded = await ports.copies.recordMaterial(input.ownerRef, materialId, input.runId, first.sealed, revision);
     return recorded === "NOT_LIVE" ? "FAILED" : "KEPT";
   } catch {
     return "FAILED";
@@ -848,7 +873,7 @@ async function firstMaterial(ports: PrivateCopyPorts, copy: OwnHeldCopy, input: 
  * public read that keeps failing keeps that answer. `leftOutText`: the reader of the debate's owner's own list, as Start's.
  */
 export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<{ ownerRef: string; publicationRef: string; runId: string; now: Date;
-  leftOutText?: (rootRunId: string, place: string) => Promise<string | null> }>): Promise<PrivateCopyRetryAnswer | "NOT_FOUND" | "UNAVAILABLE"> {
+  leftOutText?: (rootRunId: string, place: string) => Promise<string | null>; log?: (line: string) => void }>): Promise<PrivateCopyRetryAnswer | "NOT_FOUND" | "UNAVAILABLE"> {
   const page = await ports.copies.readOwnPage(input.ownerRef, input.publicationRef);
   const end = page?.ends.find((one) => one.run_id.toLowerCase() === input.runId.toLowerCase());
   const copy = page?.copy ?? null;
@@ -860,7 +885,7 @@ export async function privateCopyRetry(ports: PrivateCopyPorts, input: Readonly<
     // No material is left (never kept, or its page text was deleted after a review): it is kept now, as Start keeps it.
     const ready = reviewed === "NONE" ? await firstMaterial(ports, copy, input) : reviewed;
     if (ready === "FAILED") {
-      console.error(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }));
+      (input.log ?? ((line: string) => console.error(line)))(JSON.stringify({ kind: "DEBATEAI_PRIVATE_COPY_DIG", code: "PRIVATE_COPY_MATERIAL_FAILED" }));
       return "UNAVAILABLE";
     }
   }

@@ -12,7 +12,9 @@
  * The homework page has a path a dig added from "would change the answer" (its reference names that card), with the dig's own path under it,
  * the main answer that took it in, and a report written before it, so the page says its report is older than the debate.
  */
+import { endGamePlainTexts, type EndGame, type EndGameLineState } from "../../packages/contract/src/index.js";
 import { mockDigCalls, mockRunCalls, mockRunTotals } from "./calls-seed.js";
+import { reportHoldsOf, type MockReportHolds } from "./rewrite-seed.js";
 export const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
 export const PUBLIC_REF_AUTHOR_GONE = "f1000000-0000-4000-8000-000000000002";
 export const PUBLIC_UPDATE_REF = "f2000000-0000-4000-8000-000000000001";
@@ -163,6 +165,41 @@ export function seedLanguagePages(): readonly Record<string, unknown>[] {
   ];
 }
 
+/** The thing the person asked for on the page of a later school start (a plan), made up in plain English; it passes EndGameSchema. */
+const planLine = (text: string, state: EndGameLineState = "SETTLED", other: string | null = null): EndGame["parts"][number]["lines"][number] =>
+  ({ text, state, other, why: null, unargued_amount: false });
+export const PUBLIC_END_GAME: EndGame = Object.freeze<EndGame>({
+  asked_for: "a plan our school can follow", title: "A later start, step by step",
+  parts: [{ heading: "The school year", lines: [
+    planLine("Spring: ask families and staff, and plan the buses again"),
+    planLine("Autumn term: older pupils start at 9:30", "STILL_OPEN", "at 9:00"),
+    planLine("Keep a room with an adult open from 8:00 for those who come early", "NOT_ARGUED")
+  ] }],
+  choices: [{ choice: "The older pupils first", why: "They gain the most sleep." }],
+  reasons: { why_this_version: "It changes the most for those who gain the most.", stands_against: "The buses may cost more.", what_next: "Ask the families this spring." },
+  open: [{ text: "Whether younger children should start later too", mark: "STILL_OPEN", would_change: null },
+    { text: "What the new bus times cost", mark: "NOT_CHECKED", would_change: null }],
+  set_aside: [{ what: "Moving every class at once", why: "The buses cannot do it in one year.", reason: null }],
+  checking_changed: null,
+  builds_on: [{ title: "Later school start times", site: "sleepstudy.example", link: null }],
+  harm: false
+});
+
+/**
+ * The API's rule: once staff corrected a page's text, the page serves the two plain texts line by line, with the warning, and nothing of the
+ * structure, so a correction is never undone by a mark or a list. On the mock every correction is a pointer into the first copy, so the
+ * lines are the thing's own, as they were written. Its reports show the same, also one written before the correction. A page without one is
+ * served as it is.
+ */
+export function publicPageAfterCorrection<T extends Record<string, unknown>>(page: T, firstCopyCorrected: boolean): T {
+  const game = page.end_game as EndGame | undefined;
+  if (!firstCopyCorrected || game === undefined) return page;
+  const [answer = [], details = []] = endGamePlainTexts(game).map((text) => text.split("\n").map((line) => line.trim()).filter((line) => line !== ""));
+  const end_game = { harm: game.harm, corrected: { answer, details } };
+  const reports = page.reports as readonly Readonly<Record<string, unknown>>[] | undefined;
+  return { ...page, end_game, ...(reports === undefined ? {} : { reports: reports.map((report) => (report.end_game === undefined ? report : { ...report, end_game })) }) };
+}
+
 export function seedPublicDebates(): readonly Record<string, unknown>[] {
   return [
     {
@@ -193,7 +230,9 @@ export function seedPublicDebates(): readonly Record<string, unknown>[] {
       published_at: "2026-10-22T08:00:00.000Z", language: "en", answer: { ...answer, as_of: "2026-10-22T08:00:00.000Z" },
       story_short: { ...storyShort, headline: "Our answer: a later start helps teenagers most.", summary: "You asked whether schools should start an hour later. Teenagers sleep longer and do a little better; younger children gain less.", paths: [
         { position_ref: "p-teens", fate: "HELD_UP", line: "Teenagers gain the most: held up.", node_refs: ["n-teens"] }
-      ], change: { text: "Long studies that find no gain in sleep.", node_refs: ["n-teens"] } }
+      ], change: { text: "Long studies that find no gain in sleep.", node_refs: ["n-teens"] } },
+      // The thing the person asked for (a plan), as the API merges it in from its row beside the page's first copy: the page's answer.
+      end_game: PUBLIC_END_GAME
     },
     // Mostly sure: three points on checked pages, two argued and agreed, one still argued, and the position of a path that fell. A dig on
     // that path confirmed it fell: its result says what the dig did (Settled), its trust word what became of the path (Didn't hold).
@@ -407,9 +446,11 @@ export const PUBLIC_MODES = ["OPEN", "ONGOING", "REPORT_WRITING", "TOO_DEEP", "R
 export type PublicMode = (typeof PUBLIC_MODES)[number];
 
 /** A new report the mock "writes" a few seconds after the press. */
-export function writtenReport(version: number, writtenAt: string): Record<string, unknown> {
+export function writtenReport(version: number, writtenAt: string, page: MockReportHolds = {}): Record<string, unknown> {
   return { ...REPORT, report_version: version, written_at: writtenAt, writer: "Mock Tester", story: { ...REPORT.story, how_it_went: [] },
-    answer: { segments: [`Version ${String(version)}: service first, and free fares for those who need them.`] } };
+    answer: { segments: [`Version ${String(version)}: service first, and free fares for those who need them.`] },
+    // What the page held when the report was written, a copy: its end game, or else its advice line. None on a page without either.
+    ...reportHoldsOf(page) };
 }
 
 /**

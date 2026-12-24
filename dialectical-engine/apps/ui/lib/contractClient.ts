@@ -349,7 +349,7 @@ export function createBrowserContractClient(
 ): ContractClient {
   const contractOrigin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
   const sameOriginFetch = createSameOriginFetch(apiBase, shareInFlightGets(fetchImplementation));
-  // Side-by-side spec §7 (plan C13): an answer this page cannot read, or one a newer release made, also shows the note.
+  // Side-by-side spec §7 (plan C13): an answer this page cannot read, or one a newer release made, also tells the watch.
   const make = (part: ClientPart): ContractClient =>
     withNewerVersionWatch(part.createContractClient(contractOrigin, sameOriginFetch, { mode: "cookie" }));
   const part = clientPartNow();
