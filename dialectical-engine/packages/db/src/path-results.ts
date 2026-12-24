@@ -262,6 +262,17 @@ export class PostgresPathResultsRepository implements PathResultsStore {
   }
 
   /**
+   * The versions of the debate's answer that have an end game: "first", or the id of the update that wrote it, in lower case. Names alone are
+   * read, so nothing is opened, and a part that would not open is named too. Empty when there is none, and when the debate is erased.
+   */
+  async readEndGameVersions(runId: string): Promise<ReadonlySet<AnswerVersionKey>> {
+    const prefix = endGamePartOf("");
+    const { rows } = await this.pool.query<{ part: string }>(
+      "SELECT part.value->>'part' AS part FROM jsonb_array_elements(core.read_path_result_parts($1,'endgame')) AS part", [runId]);
+    return new Set(rows.flatMap(({ part }) => (part.startsWith(prefix) ? [part.slice(prefix.length)] : [])));
+  }
+
+  /**
    * The end games the debate's reports were told of, by report id (lower-case), opened under the debate's key and parsed; one that does not
    * open or parse (the result an earlier release kept there) is left out. Empty when there is none or the debate is erased.
    */
