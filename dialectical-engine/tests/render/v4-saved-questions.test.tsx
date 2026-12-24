@@ -413,7 +413,7 @@ describe("the tab goes to Google for the sign-in and comes back while a Start is
   /** The copy the account keeps, as the last save left it. */
   const accountKeeps = () => {
     const doc = writes("PUT").at(-1)!.body!.doc!;
-    net.answer = (call) => (call.method === "GET" && call.path === `${SAVED}/${ID}` ? net.json(200, { id: ID, revision: 3, saved_at: "2026-11-20T09:00:00.000Z", doc }) : undefined);
+    net.answer = (call) => (call.method === "GET" && call.path === `${SAVED}/${ID}` ? net.json(200, { id: ID, revision: 3, saved_at: "2026-11-20T09:00:00.000Z", state: "READY", doc }) : undefined);
   };
 
   it("step 2 is as it was, a change the account had not kept yet too, and the same Start goes once by itself", async () => {
@@ -435,6 +435,20 @@ describe("the tab goes to Google for the sign-in and comes back while a Start is
     expect(JSON.stringify(again[8])).toBe(JSON.stringify(first[8]));
     // The paths are those the person had: no AI was asked again.
     expect(server.lists).toHaveLength(lists);
+    // The account keeps one copy, the one it had: what the page brings back is a change to it, and is saved there.
+    expect(writes("POST")).toHaveLength(1);
+  });
+
+  it("the account no longer has that copy: step 2 is as it was all the same, and is saved as a new one", async () => {
+    await toSaved();
+    net.answer = (call) => (call.method === "GET" && call.path === `${SAVED}/${ID}` ? net.json(404, { error: "NOT_FOUND" }) : undefined);
+    server.createDebate.mockImplementation(held);
+    await type(stepTwoBox(), `${Q} Until 2040.`);
+    await press(startButton());
+    await back();
+    expect(server.createDebate).toHaveBeenCalledTimes(1);
+    expect(server.createDebate.mock.calls[0]![0]).toContain("Until 2040.");
+    expect(writes("POST")).toHaveLength(2);
   });
 
   it("too long after the press: step 2 is back with every word and nothing is started", async () => {
