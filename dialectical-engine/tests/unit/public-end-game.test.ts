@@ -13,7 +13,7 @@ import type { PostgresPublicationRepository, PublicPageUpdateRead, PublicReportC
 import { MemoryPublicationKeyStore, PublicationCipher, loadKek } from "../../packages/crypto/src/index.js";
 import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
 import { CHECKED_TEXT_PATHS, extractCheckedText, packJudgeCalls } from "../../apps/api/src/publication-check/material.js";
-import { correctedPiece, mergedPublicDebate, publicAnswerCopyOf, publicDebateOfStoredCopy, storedPublicCopyOf, textPiecesOf, type PublicReviewOverlay } from "../../apps/api/src/public-tree.js";
+import { correctedPiece, mergedPublicDebate, publicAnswerCopyOf, publicDebateOfStoredCopy, publicPageCorrected, storedPublicCopyOf, textPiecesOf, type PublicReviewOverlay } from "../../apps/api/src/public-tree.js";
 import {
   buildPublicDebate, buildPublicDebateBody, publicCopyDigestOf, PostgresPublicationApplication, PublicDebateUnavailableError, type PublicEndGameReader, type PublicPageReader
 } from "../../apps/api/src/publications.js";
@@ -296,6 +296,14 @@ describe("after any correction by staff a visitor reads no text of the end game 
     for (const shown of [page, ...(page.reports ?? [])]) expect(Object.keys(shown.end_game ?? {}).filter((key) => key !== "harm" && key !== "corrected"), what).toEqual([]);
   };
   const ADA = "Ada Lovelace";
+
+  it("one question decides it: anything corrected, on whichever version; or the page changed without a correction, once a later version is shown", () => {
+    const one = [{ pointer: FIRST_TEXT }];
+    for (const [corrections, changed, shown, corrected] of [[[], false, "first", false], [[], false, UPDATE_ID, false], [[], true, "first", false], [[], true, UPDATE_ID, true],
+      [one, true, "first", true], [one, true, UPDATE_ID, true], [one, false, "first", true]] as const) {
+      expect(publicPageCorrected({ corrections, changed, shown }), JSON.stringify([corrections.length, changed, shown])).toBe(corrected);
+    }
+  });
 
   it("the hidden texts are what the two plain texts do not hold: what was asked, a line's reason, the pages it builds on", () => {
     expect(HIDDEN).toEqual(expect.arrayContaining([GAME.asked_for, "Two paths weigh the crumb differently.", "https://bakery.example/panettone"]));

@@ -268,6 +268,14 @@ const stringsIn = (value: unknown): readonly string[] => typeof value === "strin
   : typeof value === "object" && value !== null ? Object.values(value).flatMap(stringsIn) : [];
 
 /**
+ * Whether staff changed the page so that its plain texts alone may be served (`servedEndGameOf` says why): something was corrected, or the page
+ * was changed (`changed`: also a dig taken off, a report hidden) and it shows a version after the first. `shown`: "first", or an update's id.
+ */
+export function publicPageCorrected(page: Readonly<{ corrections: readonly unknown[]; changed: boolean; shown: string }>): boolean {
+  return page.corrections.length > 0 || (page.changed && page.shown !== "first");
+}
+
+/**
  * The structure of the answer the page shows, as the page may serve it. A version's structure is served only under its own text: its two
  * plain texts are the texts that were written, else it is none.
  *
@@ -421,7 +429,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
   const pieceOfVersion = (version: string): unknown => input.added?.find((added) => added.update.update_id === version)?.piece ?? input.pieces?.get(version);
   // The end game of the version shown, never another version's; where none is served, the advice line of a debate that had one (Ruling 37).
-  const plainOnly = opened.length > 0 || (input.overlay?.changed === true && shownAnswer.piece !== "first");
+  const plainOnly = publicPageCorrected({ corrections: opened, changed: input.overlay?.changed === true, shown: shownAnswer.piece });
   const endGame = servedEndGameOf(pieceOfVersion(shownAnswer.piece), shownAnswer, plainOnly);
   const advice = PublicAdvicePieceSchema.safeParse(input.pieces?.get("advice"));
   const answerMembers = endGame !== null ? { end_game: endGame }
