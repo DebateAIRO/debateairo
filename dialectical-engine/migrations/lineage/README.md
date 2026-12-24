@@ -5820,7 +5820,8 @@ which holds back nobody and which the release before knows how to pick up, and t
   - `identity.hold_run_question(owner, question, run)`, new: 0293's row for a run that started at once as well, which may go back in line.
   - `identity.run_question_state(run)`, new, nobody's: WAITING, STARTING (it asked no AI yet), SERVED or RETURNED, read of the run that took its
     place (`core.run_last_successor(run)`, new, nobody's). `identity.read_away_questions(owner)` and `identity.read_served_questions(limit)`, new,
-    are 0293's two reads by it: a question has served only when its run can go back in line no more.
+    are 0293's two reads by it: a question has served only when its run can go back in line no more. Taken back or closed
+    while it waited is asked first, so that question stays its person's when they delete the debate afterwards.
 - `core.run_is_leaving(run)`, new, nobody's: whether its person is deleting the run. It asks `debate_deletion.is_leaving(run)` by name when a step
   has brought that function, and says no until then, so this step stands alone and needs no change when that one comes. A run that is being
   deleted is not started from the line, its Cancel says NOT_FOUND, and its question has served.
@@ -5848,8 +5849,7 @@ From this step the press is kept first, in one transaction with the person's con
 - `0295_debate_deletion_request.sql`, `debate-deletion-request-forward0295.json`, `packages/db/src/migration-forward0295.ts`
   (`loadForward0295`, appended last to `STEPS`, `MIGRATION_FORWARD0295_` refusals): a schema of its own, `debate_deletion`, as 0247's
   `erasure_digs`: the release before counts what the erasure login may run in the schemas it knows when it starts. Three tables with ids,
-  codes and times only, no login's to touch, and twenty-four functions, `SECURITY DEFINER`, kept by the migration's owner. Taken back or closed is asked
-    first, so the question of a debate its person took back stays theirs when they delete that debate afterwards.
+  codes and times only, no login's to touch, and twenty-four functions, `SECURITY DEFINER`, kept by the migration's owner.
   - `debate_deletion.request`, `debate_deletion.member`, `debate_deletion.question_request`: a debate its person asked to delete; the runs
     that go with it, its own and its digs; a kept question whose Delete was pressed.
   - `debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)`: uses the confirmation once, closes the work of every run, ends an open wait to
