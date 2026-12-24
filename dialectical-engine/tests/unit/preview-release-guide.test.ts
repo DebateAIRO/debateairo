@@ -3727,6 +3727,14 @@ describe('the drained path: PRECHECK before the yes, a repair block for each sto
     expect(tool).toContain('const left = `skipped by its own switch (boot drop-in out): ${skipped.join(\', \')}`;');
     expect(tool).toContain('; pin ${label} first, so the check can read');
     expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ')).toContain('the second must be `OK GATES_ACTIVE, asked with the plan of this upload: …`');
+    // An answer that could not be read is asked for once more; and the guide says what the question leaves on the server, and who can read it.
+    const text = sectionOf(guide, guide.split('\n').find(line => line.startsWith('### SB4. '))!).replace(/\s+/g, ' ');
+    expect(text).toContain('`SETTINGS_GATES_NEEDED_UNREAD` means that the answer could not be read, for example because the database did not answer for a moment: run SB4 once more; the same reason again: ask.');
+    expect(text).toContain('`/opt/debateai-v3-preview/artifacts/lifecycle-current-<old label>/settings-rollback-<UTC>-seatable-env.json`');
+    expect(text).toContain("It holds no key: the site itself does not start with anything else in that setting. It is root's, and the database account's group may read it (0640)");
+    const settings = read('deploy/preview-lifecycle/v1/settings-version.mjs');
+    expect(settings).toContain('const path = `${folder}/settings-rollback-${utcStamp(io.now())}-seatable-env.json`;');
+    expect(settings).toContain('export const HANDOVER_MODE = 0o640;');
   });
 
   it('DR5 says what SB4 run again does after RELEASE_LOCK_INVALID: with the lock full it changes nothing; past the room check it is a stop', () => {

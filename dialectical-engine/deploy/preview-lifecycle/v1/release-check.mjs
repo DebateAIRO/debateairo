@@ -330,8 +330,10 @@ const miss = detail => ({ ok: false, detail });
  * unchanged. Else `refusal` says in words which of these it is not.
  */
 async function plannedOn(proposal, { newerManifest, older, current, io }) {
-  const { sourceRevision, baseRegisterVersion: version, rowKeys, delta } = proposal ?? {};
-  if (!Number.isSafeInteger(version) || version < 1 || !Array.isArray(rowKeys) || !Array.isArray(delta) || !delta.every(row => typeof row?.rowKey === 'string')) refuse('PROPOSAL_REFUSED');
+  const { sourceRevision, baseRegisterVersion, rowKeys, delta } = proposal ?? {};
+  // The proposal holds its version as text ("50", as the register writes one); the version in force is read as a number.
+  const version = typeof baseRegisterVersion === 'string' && SETTINGS_VERSION.test(baseRegisterVersion) ? Number(baseRegisterVersion) : null;
+  if (!Number.isSafeInteger(version) || !Array.isArray(rowKeys) || !Array.isArray(delta) || !delta.every(row => typeof row?.rowKey === 'string')) refuse('PROPOSAL_REFUSED');
   if (typeof sourceRevision !== 'string' || sourceRevision !== newerManifest.sourceRevision) return { refusal: 'the proposal is not this release\'s' };
   const inForce = (await io.readSettingsStatus({ label: older }))?.pointer ?? siteVersionOfKey(current.releaseKey);
   if (version !== inForce) return { refusal: `the proposal is made from version ${version}, not from version ${inForce}, which is in force` };
