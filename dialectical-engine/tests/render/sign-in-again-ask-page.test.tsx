@@ -79,6 +79,7 @@ import { pathPlanFromPicks } from "../../apps/ui/lib/v4/pathPlan.js";
 import { boxOf } from "../../apps/ui/lib/v4/questionBox.js";
 import { useAskClarify } from "../../apps/ui/lib/v4/useAskClarify.js";
 import { START_PAGE_WAITS, useStartPaths } from "../../apps/ui/lib/v4/useStartPaths.js";
+import { loadPageForAnotherPerson } from "../../apps/ui/lib/loadPageAnew.js";
 import { resetSignInTrip } from "../../apps/ui/lib/signInTrip.js";
 import { resetTabKept, tabIsOf } from "../../apps/ui/lib/v4/tabKept.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -244,6 +245,15 @@ async function cancels(): Promise<void> {
   await act(async () => { closeSignInAgain(); });
   await settle();
   expect(readSignInAgain()).toBeNull();
+}
+
+/** The real page's load ends all the page before it did to the browser's history: its functions, and what it no longer lets anyone hear. */
+let deaf: EventListenerOrEventListenerObject[] = [];
+function releaseHistory(): void {
+  for (const listener of deaf) window.removeEventListener("popstate", listener, { capture: true });
+  deaf = [];
+  Reflect.deleteProperty(window.history, "pushState");
+  Reflect.deleteProperty(window.history, "replaceState");
 }
 
 describe("Next", () => {
@@ -596,6 +606,22 @@ describe("another account signs in while the dialog asks", () => {
     await act(async () => { const moved = new Promise((done) => window.addEventListener("popstate", done, { once: true })); window.history.go(by); await moved; });
     await settle();
   };
+  /** The browser's list of this tab's places: those of this page, from the first one its Back reaches without a load. */
+  const lists = (before: readonly boolean[], after: readonly boolean[] = []): void => {
+    vi.stubGlobal("navigation", { currentEntry: { index: before.length }, entries: () => [...before, true, ...after].map((sameDocument) => ({ sameDocument })) });
+  };
+  beforeEach(() => {
+    const add = window.addEventListener.bind(window) as typeof window.addEventListener;
+    vi.spyOn(window, "addEventListener").mockImplementation((...[name, listener, how]: Parameters<typeof window.addEventListener>) => {
+      if (name === "popstate" && typeof how === "object" && how.capture === true) deaf.push(listener);
+      add(name, listener, how);
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    releaseHistory();
+  });
+
   it("\"Close\": nothing is sent as them, and the page they get has none of the first person's words, by Back too", async () => {
     await toChecked();
     expect(window.sessionStorage.getItem("debateai.v4.kept")).toContain(Q);
@@ -607,9 +633,12 @@ describe("another account signs in while the dialog asks", () => {
     const dialogAt = document.body.appendChild(document.createElement("div"));
     const dialog = createRoot(dialogAt);
     const load = vi.fn();
-    await act(async () => dialog.render(<SignInAgainDialog view={readSignInAgain()!} catalog={{ ...messages("auth"), ...CATALOG }} load={load} />));
+    await act(async () => dialog.render(<SignInAgainDialog view={readSignInAgain()!} catalog={{ ...messages("auth"), ...CATALOG }} load={() => loadPageForAnotherPerson(load)} />));
     await click(document.querySelector("[data-sign-in-again-close]")!);
-    expect(load).toHaveBeenCalledTimes(1);
+    // An answer that still comes to the first person's page writes nothing into the tab.
+    window.history.pushState({ v4ask: { step: "ask", words: Q } }, "");
+    await act(async () => { await vi.waitFor(() => { expect(load).toHaveBeenCalledTimes(1); }); });
+    expect(window.location.search).toBe("");
     expect(server.calls).toHaveLength(before);
 
     // The load: the page opens anew on the same place, for the person who is there.
@@ -621,6 +650,7 @@ describe("another account signs in while the dialog asks", () => {
     await mount("");
     expect(box()).toBe("");
     expect(onStepTwo()).toBe(false);
+    releaseHistory();
     await back();
     expect(box()).toBe("");
     expect(JSON.stringify([window.history.state, { ...window.sessionStorage }])).not.toContain(Q);
@@ -640,6 +670,90 @@ describe("another account signs in while the dialog asks", () => {
     await sentOnce("lists");
     expect(onStepTwo()).toBe(true);
     expect(window.sessionStorage.getItem("debateai.v4.kept")).toContain(Q);
+  });
+
+  it("only places of this same page are walked, both ways, and the page is loaded where it was", async () => {
+    const at = (n: number) => { window.history.pushState({ n, v4ask: { step: "ask", words: `${Q} ${n}` } }, "", `/debates?n=${n}`); };
+    window.history.replaceState({ n: 0, v4ask: { step: "ask", words: `${Q} 0` } }, "", "/debates?n=0");
+    for (const n of [1, 2, 3, 4]) at(n);
+    await back(-1);
+    // Place 0 is from before an earlier full load: Back to it would load, so it is not gone to.
+    lists([false, true, true], [true]);
+    const go = vi.spyOn(window.history, "go");
+    const load = vi.fn();
+    await loadPageForAnotherPerson(load);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(go.mock.calls.map(([by]) => by)).toEqual([-1, -1, 2, 1, -1]);
+    go.mockRestore();
+    releaseHistory();
+    expect(window.history.state).toEqual({ n: 3 });
+    expect(window.location.search).toBe("?n=3");
+    const states: unknown[] = [];
+    for (const by of [1, -2, -1, -1]) { await back(by); states.push(window.history.state); }
+    expect(states).toEqual([{ n: 4 }, { n: 2 }, { n: 1 }, { n: 0, v4ask: { step: "ask", words: `${Q} 0` } }]);
+  });
+
+  /** The router's own part of an entry, as it writes it: its tree names the page by its address. */
+  const routersPart = (query: object) => ({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ["", { children: [`__PAGE__?${JSON.stringify(query)}`, {}] }] });
+  const askedInAddress = `/debates?topic=${encodeURIComponent(Q)}`;
+  const holdsQuestion = (): boolean => `${decodeURIComponent(window.location.href.replaceAll("+", " "))} ${JSON.stringify(window.history.state)}`.includes(Q);
+
+  it("a question that came in the address, at Next: the address and the entry have none of it, and the reading level stays", async () => {
+    // The page was only just opened: its place has no entry of the ask page yet.
+    window.history.replaceState(routersPart({ topic: Q, level: "plain" }), "", `${askedInAddress}&level=plain`);
+    const load = vi.fn(() => { expect(holdsQuestion()).toBe(false); });
+    await loadPageForAnotherPerson(load);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe("?level=plain");
+    expect(window.history.state).toEqual({});
+    releaseHistory();
+    // A place the router has not written yet has no state, and gets none.
+    window.history.replaceState(null, "", askedInAddress);
+    await loadPageForAnotherPerson(load);
+    expect(window.location.search).toBe("");
+    expect(window.history.state).toBeNull();
+  });
+
+  it("a question that came in the address, from step 2: no place that Back or Forward reaches has it", async () => {
+    window.history.replaceState(routersPart({ topic: Q }), "", askedInAddress);
+    window.history.pushState({ ...routersPart({ topic: Q }), v4ask: { step: "read", words: Q } }, "", "/debates?step=2");
+    window.history.pushState(routersPart({ topic: Q }), "", askedInAddress);
+    await back();
+    lists([true], [true]);
+    const load = vi.fn();
+    await loadPageForAnotherPerson(load);
+    expect(load).toHaveBeenCalledTimes(1);
+    releaseHistory();
+    const places: unknown[] = [];
+    for (const by of [-1, 1, 1]) { await back(by); places.push([window.location.search, window.history.state, holdsQuestion()]); }
+    expect(places).toEqual([["", {}, false], ["", {}, false], ["", {}, false]]);
+  });
+
+  it("a page that goes on to the ask page with a question in its address forgets that way on, and keeps any other", async () => {
+    window.history.replaceState(null, "", `/confirm-age?next=${encodeURIComponent(askedInAddress)}`);
+    await loadPageForAnotherPerson(vi.fn());
+    expect(window.location.search).toBe("");
+    releaseHistory();
+    window.history.replaceState(null, "", "/confirm-age?next=%2Fsettings");
+    await loadPageForAnotherPerson(vi.fn());
+    expect(new URLSearchParams(window.location.search).get("next")).toBe("/settings");
+  });
+
+  it("a browser that does not list the places, or does not move: this one is emptied, and the page is loaded all the same", async () => {
+    window.history.replaceState({ v4ask: { step: "started", runId: RUN } }, "", "/debates");
+    const go = vi.spyOn(window.history, "go").mockImplementation(() => undefined);
+    const load = vi.fn();
+    await loadPageForAnotherPerson(load);
+    expect(go).not.toHaveBeenCalled();
+    expect(window.history.state).toEqual({});
+    releaseHistory();
+    lists([true]);
+    vi.useFakeTimers();
+    const over = loadPageForAnotherPerson(load);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await over;
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -225,6 +225,7 @@ describe("the tab goes to Google for the sign-in and comes back", () => {
     expect([trip.left, trip.after]).toEqual([true, null]);
     // The person's own page: the trip keeps the path's name, not the whole map.
     expect(trip.aside).toContain("n-smr");
+    expect(trip.aside).toContain('"path":null');
     expect(trip.aside.length).toBeLessThan(2_000);
     expect(notes()).toHaveLength(1);
     expect(noteUndos()).toHaveLength(1);
@@ -271,6 +272,10 @@ describe("the tab goes to Google for the sign-in and comes back", () => {
     await advance(DIG_UNDO_MS + 100);
     await unmountMap();
     await mountMap(1600, "44444444-4444-4444-8444-444444444444");
+    // One pressed here as well could go along, but not the other.
+    await openPath(PATHS.smr);
+    await press(buttonNamed(CATALOG["v4.panel.dig"]!, panel()));
+    await advance(DIG_UNDO_MS + 100);
     expect((await back("44444444-4444-4444-8444-444444444444")).left).toBe(false);
   });
 });

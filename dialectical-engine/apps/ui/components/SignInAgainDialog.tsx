@@ -10,7 +10,7 @@ import { Note } from "@/components/ui/kit";
 import type { ConsumerWebAuthnBrowser } from "@/lib/consumerWebAuthn";
 import { contractClient } from "@/lib/contractClient";
 import { endSession } from "@/lib/endSession";
-import { loadPageAnew } from "@/lib/loadPageAnew";
+import { loadPageForAnotherPerson } from "@/lib/loadPageAnew";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { DEFAULT_RETURN_PATH } from "@/lib/returnPath";
 import { closeSignInAgain, leaveToOtherAccount, type SignInAgainStep, type SignInAgainView } from "@/lib/signInAgain";
@@ -47,9 +47,9 @@ function useInertPage(scrim: RefObject<HTMLElement | null>): void {
  * it, loaded anew. On a sign-in page, where that account came back instead of the one whose page was left, "Sign out" leads to the sign-in and
  * closing to that account's own first page.
  */
-export function SignInAgainDialog({ view, catalog, client = contractClient, browser, canUsePasskeys = passkeysHere, load = loadPageAnew, botCheckSiteKey = "", leave = goTo }: Readonly<{
+export function SignInAgainDialog({ view, catalog, client = contractClient, browser, canUsePasskeys = passkeysHere, load = loadPageForAnotherPerson, botCheckSiteKey = "", leave = goTo }: Readonly<{
   view: SignInAgainView; catalog: MessageCatalog; client?: SignInAgainDialogClient; browser?: ConsumerWebAuthnBrowser;
-  canUsePasskeys?: () => boolean; load?: () => void; botCheckSiteKey?: string; leave?: (address: string) => void;
+  canUsePasskeys?: () => boolean; load?: () => unknown; botCheckSiteKey?: string; leave?: (address: string) => void;
 }>) {
   const { step } = view;
   const titleId = useId();

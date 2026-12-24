@@ -13,7 +13,7 @@ import { contractClient, heldSessionCookie } from "../../apps/ui/lib/contractCli
 import { endSession } from "../../apps/ui/lib/endSession.js";
 import { pageLoaded } from "../../apps/ui/lib/pageAccount.js";
 import { closeSignInAgain, goBackToPageLeft, leaveToSignIn, throughSignIn, type SignInPurpose } from "../../apps/ui/lib/signInAgain.js";
-import { GOES_BY_ITSELF_MS, resetSignInTrip, signInTripBack, signInTripIsOff, watchSignInTrip, type SignInTripPart, type SignInTripRequest } from "../../apps/ui/lib/signInTrip.js";
+import { carryOnSignInTrip, GOES_BY_ITSELF_MS, resetSignInTrip, signInTripBack, signInTripIsOff, watchSignInTrip, type SignInTripPart, type SignInTripRequest } from "../../apps/ui/lib/signInTrip.js";
 import { useSignInTrip } from "../../apps/ui/lib/useSignInTrip.js";
 import { keepWordsInTab, resetTabKept, TAB_KEPT_ITEM, tabKeptReady } from "../../apps/ui/lib/v4/tabKept.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
@@ -46,7 +46,8 @@ const GOOGLE = "https://accounts.google.test/o/oauth2/auth?state=made-up";
 const TYPED = "My own clinic closes its night ward.";
 const ANA = "owner:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const MARIA = "owner:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-const site = { account: null as string | null, passkey: false, password: false, google: true, ending: false, sends: [] as Array<number | "LOST"> };
+const site = { account: null as string | null, passkey: false, password: false, google: true, ending: false, sends: [] as Array<number | "LOST">,
+  /** What Google's address waits for. */ wait: null as Promise<void> | null };
 let sessions = 0;
 let cookies: Readonly<{ drop(): void }> | null = null;
 const signedIn = (account: string | null): void => {
@@ -62,6 +63,7 @@ net.answer = async (route) => {
   if (route === "GET /v1/account/auth-methods") return Response.json({ recovery_codes_remaining: 7, step_up_providers: ["google"], available_step_up_methods: ["provider"],
     email_codes: site.password ? "on" : "not_offered",
     methods: site.passkey ? [{ factor_id: "22222222-2222-4222-8222-222222222222", type: "passkey", label: null, created_at: "2026-01-01T00:00:00.000Z", last_used_at: null, removable: true }] : [] });
+  if (route === "POST /v1/auth/social/google/begin") await site.wait;
   if (route === "POST /v1/auth/social/google/begin") return site.google ? Response.json({ authorization_url: GOOGLE }) : refused(503, "AUTH_TEMPORARILY_UNAVAILABLE");
   if (route === "POST /v1/auth/logout") { signedIn(null); return new Response(null, { status: 204 }); }
   if (site.account === null) return refused(401, "SESSION_REQUIRED");
@@ -162,7 +164,7 @@ async function comesBack(account: string, props: PageProps = {}): Promise<"BACK"
 }
 
 beforeEach(() => {
-  Object.assign(site, { passkey: false, password: false, google: true, sends: [] });
+  Object.assign(site, { passkey: false, password: false, google: true, sends: [], wait: null });
   net.sent.length = 0;
   sent.length = 0;
   went.length = 0;
@@ -227,6 +229,18 @@ describe("the dialog of an account that signs in only with Google", () => {
       expect(find("[data-sign-in-again-page]")).not.toBeNull();
     });
 
+  it.each([["could not be put back", "STAYS"], ["is on its way for something else", { for: "START", data: "another" }]] as const)(
+    "what was pressed could go along, but another part of the page %s: the page is not left", async (_why, part) => {
+      signedIn(ANA);
+      await open(PAGE, <Page words={TYPED} />);
+      const stop = carryOnSignInTrip("another part", () => part);
+      signedIn(null);
+      await press("[data-go]");
+      expect(step()).toBe("SIGNED_OUT");
+      expect(find(google)).toBeNull();
+      stop();
+    });
+
   it("a request that names only what it is about does not go while words of the page are on their way: the page stays", async () => {
     await ends({ again: { call: "continueRun", args: [RUN] }, carries: { for: "REQUEST", data: TYPED } }, "[data-continue]");
     expect(find(google)).toBeNull();
@@ -265,6 +279,22 @@ describe("the dialog of an account that signs in only with Google", () => {
     await settle();
     expect(went).toEqual([]);
     expect(aside()).toBeNull();
+  });
+
+  it("cancelled, and asked again before Google's answer to the first: that answer does not take the page away", async () => {
+    await ends();
+    let answer = (): void => undefined;
+    site.wait = new Promise((done) => { answer = done; });
+    await press(google);
+    await act(async () => { closeSignInAgain(); });
+    await settle();
+    await press("[data-go]");
+    expect(find(google)).not.toBeNull();
+    answer();
+    await settle();
+    expect(went).toEqual([]);
+    expect(aside()).toBeNull();
+    expect(step()).toBe("SIGNED_OUT");
   });
 });
 
