@@ -333,7 +333,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
       tree: {
         readDigParent: async (ref: string) => ref === PUBLIC_REF ? { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: 1, writing: false } : null,
         readTreeOfRun: async (runId: string) => runId === OWN_PUBLIC_RUN ? { publication_ref: PUBLIC_REF, dig_update_id: null } : null,
-        readCards: async () => ({ taken: new Map(), arriving: new Set(), joined: [] }),
+        readCards: async () => ({ taken: new Map(), arriving: new Set(), joined: new Map() }),
         holdCards: async () => ({ outcome: "HELD" as const }),
         releaseCards: async () => "NONE" as const,
         joinCards: async () => { stored.push("publicJoin"); return { outcome: "JOINED" as const, digLevel: 2 }; },

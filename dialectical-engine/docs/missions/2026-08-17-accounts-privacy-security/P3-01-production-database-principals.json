@@ -4764,6 +4764,13 @@
       "grants": [
         "EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[])"
       ]
+    },
+    {
+      "roleName": "debateai_data_export_worker",
+      "source": "migrations/0288_linked_public_cards.sql",
+      "grants": [
+        "EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid)"
+      ]
     }
   ],
   "privilegeRevocations": [

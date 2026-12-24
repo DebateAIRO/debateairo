@@ -628,7 +628,7 @@ describe("POST /v1/asks/paths/combine and …/fit", () => {
         readTreeOfRun: async () => null,
         readDigParent: async (ref: string, dig: string | null) => ref !== PAGE_REF ? null
           : { root_run_id: PUBLIC_RUN, parent_run_id: dig === null ? PUBLIC_RUN : DIG_RUN, level: over.level ?? 1, writing: false },
-        readCards: async () => ({ taken: new Map(over.cardState === undefined ? [] : [["added:w", over.cardState]]), arriving: new Set(), joined: [] })
+        readCards: async () => ({ taken: new Map(over.cardState === undefined ? [] : [["added:w", over.cardState]]), arriving: new Set(), joined: new Map() })
       },
       readPublicDebate: async (ref: string) => ref !== PAGE_REF ? null : {
         question: over.question ?? "Should the harbour town build a second ferry pier?", ...("language" in over ? { language: over.language } : { language: "en" }),

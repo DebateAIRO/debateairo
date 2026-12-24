@@ -2597,7 +2597,8 @@ describe("P3-01 production database-principal manifest", () => {
   "grants": ["EXECUTE ON FUNCTION identity.record_public_debate_result_update(uuid,uuid,jsonb)", "EXECUTE ON FUNCTION identity.purge_public_debate_results(integer)"]
 },
 // 0288: several cards of a public debate in one dig: Start's hold, its join and its release, on the API's request login inside the
-// person's own request, as 0147's join; which cards are being dug, on the public page's own login; their mark on the system login alone.
+// person's own request, as 0147's join; which cards are being dug, on the public page's own login; their mark on the system login alone;
+// the other cards of a person's own digs, on the export worker.
 {
   "roleName": "debateai_billing_runtime",
   "source": "migrations/0288_linked_public_cards.sql",
@@ -2613,6 +2614,11 @@ describe("P3-01 production database-principal manifest", () => {
   "roleName": "debateai_rls_all_accounts",
   "source": "migrations/0288_linked_public_cards.sql",
   "grants": ["EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[])"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0288_linked_public_cards.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4601,7 +4607,7 @@ it("discloses exactly 0281's grants and takes none back: the public page's resul
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0288's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark to the marker", async () => {
+it("discloses exactly 0288's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark to the marker, the export's read to its worker", async () => {
   const SOURCE = "migrations/0288_linked_public_cards.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
@@ -4612,6 +4618,7 @@ it("discloses exactly 0288's grants and takes none back: the cards' hold, join a
   expect(actual).toEqual([
     "GRANT EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[]) TO debateai_billing_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.join_public_cards(uuid,uuid,uuid,uuid,text[]) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid) TO debateai_data_export_worker;",
     "GRANT EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[]) TO debateai_rls_all_accounts;",
     "GRANT EXECUTE ON FUNCTION identity.read_public_cards(uuid) TO debateai_runtime;",
     "GRANT EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid) TO debateai_billing_runtime;"]);

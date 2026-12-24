@@ -14,9 +14,11 @@
 --   identity.join_public_cards       0147's join on the first card's reference, with the others recorded in the same transaction. A run
 --                                    whose hold stands joins; one with no hold joins only if every card is free (CARD_TAKEN otherwise).
 --   identity.release_public_cards    a Start that made no contribution gives its cards back.
---   identity.read_public_cards       every card that is not free with how far its dig got, and the cards of each path made of several, for
---                                    Start's first check and for the page. References only: no run, no account, no text.
+--   identity.read_public_cards       every card that is not free with how far its dig got, and beside each row of the page a dig of several
+--                                    cards wrote, those cards, for Start's first check and for the page. References only: no run, no
+--                                    account, no text.
 --   identity.read_live_card_marks    for the pages that stay open: a mark that moves exactly when the held cards of a debate do.
+--   identity.read_data_export_linked_cards  the other cards of the person's own digs, for their data export.
 --   identity.public_cards_taken      the one rule all of them read; with public_cards_now, public_card_list_valid and the other table's
 --                                    guard, a helper no login runs.
 -- A card is taken by 0202's rule, word for word, for every card of the dig: DIGGING while a dig on it has no decided result, its run
@@ -26,13 +28,13 @@
 --
 -- Who may call what. No login has a right on the two tables. The API's billing role, in the person's own request: the hold, the join and
 -- the release. The page's read is debateai_runtime's, as the page's other readers. The mark is the cross-account marker's
--- (debateai_rls_all_accounts), as 0276's.
+-- (debateai_rls_all_accounts), as 0276's. The export's read is the export worker's (debateai_data_export_worker), behind 0128's lease gate.
 --
--- Not in the person's export: a hold lives for the seconds of a Start; a dig's own export names the places it was asked on.
+-- Not in the person's export: a hold, which lives for the seconds of a Start.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          two new tables and nine new functions, which the release before never touches; no column, trigger, earlier function or
+--   expand          two new tables and ten new functions, which the release before never touches; no column, trigger, earlier function or
 --                   grant of an earlier object changes. That release sees a joined dig as a dig on its first card alone, so it may let
 --                   somebody dig one of the others: a second path, and nothing lost. The API offers linking only once it is gone.
 -- n1: keeps-verifier
@@ -227,17 +229,19 @@ END;
 $$;
 
 -- 5. What a page shows of the cards --------------------------------------------------------------------------------------------------
--- {"cards": [{"card", "state"}, ...], "joined": [[card, card, ...], ...]}: every card that is not free, and, for each path on the page or
--- about to be that one dig made of several cards, those cards in their order, the one that names the path first. Null: not public now.
+-- {"cards": [{"card", "state"}, ...], "joined": {"<row>": [card, card, ...], ...}}: every card that is not free, and, for each row of the
+-- page that a dig of several cards wrote, that dig's cards in their order, the one that names the path first. A row is named by its public
+-- reference (0149), as the page's own read names it: two digs can land on one path, and each says its own cards. Null: not public now.
 CREATE OR REPLACE FUNCTION identity.read_public_cards(p_publication_ref uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT pg_catalog.jsonb_build_object(
     'cards', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('card', now.card_ref, 'state', now.state) ORDER BY now.card_ref)
       FROM identity.public_cards_now(p_publication_ref) AS now), '[]'::jsonb),
-    'joined', COALESCE((SELECT pg_catalog.jsonb_agg(path.cards ORDER BY path.run_id) FROM (
+    'joined', COALESCE((SELECT pg_catalog.jsonb_object_agg(reference.public_ref, dig.cards) FROM (
         SELECT taken.run_id, pg_catalog.jsonb_agg(taken.card_ref ORDER BY taken.card_no) AS cards
-        FROM identity.public_cards_taken(p_publication_ref) AS taken WHERE taken.state <> 'DIGGING'
-        GROUP BY taken.run_id HAVING pg_catalog.count(*) > 1) AS path), '[]'::jsonb))
+        FROM identity.public_cards_taken(p_publication_ref) AS taken GROUP BY taken.run_id HAVING pg_catalog.count(*) > 1) AS dig
+      JOIN identity.public_debate_update AS copy ON copy.publication_ref = p_publication_ref AND copy.dig_run_id = dig.run_id AND copy.kind = 'PATH'
+      JOIN identity.public_update_ref AS reference ON reference.update_id = copy.update_id), '{}'::jsonb))
   FROM (SELECT core.run_of_publication(p_publication_ref) AS run_id) AS debate
   WHERE debate.run_id IS NOT NULL AND core.run_is_published(debate.run_id, p_publication_ref)
 $$;
@@ -251,10 +255,28 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   FROM (SELECT DISTINCT one.ref FROM pg_catalog.unnest(p_publication_refs) AS one(ref)) AS asked WHERE asked.ref IS NOT NULL
 $$;
 
--- 6. Owners and grants ---------------------------------------------------------------------------------------------------------------
+-- 6. The person's export -------------------------------------------------------------------------------------------------------------
+-- The leased export's account (0128's gate refuses a wrong worker or lease): the second to fourth card of each of their own digs, beside the
+-- contribution the export already names by its first card.
+CREATE OR REPLACE FUNCTION identity.read_data_export_linked_cards(p_export_id uuid, p_worker uuid) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  v_user uuid;
+  v_owner_ref uuid;
+BEGIN
+  v_user := identity.data_export_lease_user(p_export_id, p_worker);
+  SELECT identity_user.owner_ref INTO v_owner_ref FROM identity."user" AS identity_user WHERE identity_user.user_id = v_user;
+  RETURN pg_catalog.jsonb_build_object('also_cards', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('dig_run_id', also.dig_run_id,
+      'card_no', also.card_no, 'position_ref', also.position_ref) ORDER BY also.dig_run_id, also.card_no)
+    FROM identity.public_dig_also_card AS also JOIN identity.public_contribution AS contribution ON contribution.dig_run_id = also.dig_run_id
+    WHERE contribution.owner_ref = v_owner_ref), '[]'::jsonb));
+END;
+$$;
+
+-- 7. Owners and grants ---------------------------------------------------------------------------------------------------------------
 -- Everything is kept by the owner of 0137's contributions, which owns 0147's join; the step refuses to apply where that owner could not read
 -- what the rule reads or run what it runs.
--- n1: reviewed sets the owner of the two tables and nine functions this step creates and checks what that owner may read and run; the release before never touches them
+-- n1: reviewed sets the owner of the two tables and ten functions this step creates and checks what that owner may read and run; the release before never touches them
 DO $linked_public_cards_owner$
 DECLARE
   v_owner name;
@@ -267,15 +289,15 @@ BEGIN
   FOREACH v_name IN ARRAY ARRAY['identity.guard_public_dig_also_card()', 'identity.public_cards_taken(uuid)', 'identity.public_cards_now(uuid)',
     'identity.public_card_list_valid(text[])',
     'identity.hold_public_cards(uuid,uuid,uuid,text[])', 'identity.join_public_cards(uuid,uuid,uuid,uuid,text[])', 'identity.release_public_cards(uuid,uuid)',
-    'identity.read_public_cards(uuid)', 'identity.read_live_card_marks(uuid[])'] LOOP
+    'identity.read_public_cards(uuid)', 'identity.read_live_card_marks(uuid[])', 'identity.read_data_export_linked_cards(uuid,uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['identity.public_contribution', 'identity.path_update_turn', 'identity.path_update',
-        'identity.public_debate_update', 'identity.public_page_skip', 'core.work_item', 'identity.run_pause_event', 'core.run']::regclass[]) AS t(rel)
+        'identity.public_debate_update', 'identity.public_update_ref', 'identity.public_page_skip', 'identity."user"', 'core.work_item', 'identity.run_pause_event', 'core.run']::regclass[]) AS t(rel)
       WHERE NOT pg_catalog.has_table_privilege(v_owner, t.rel, 'SELECT'))
     OR EXISTS (SELECT 1 FROM pg_catalog.unnest(ARRAY['identity.web_evidence_run_owner(uuid)', 'identity.public_review_dig_out(uuid)',
         'identity.public_review_row_off(uuid,uuid,uuid,integer)', 'core.run_is_published(uuid,uuid)', 'core.run_of_publication(uuid)',
-        'identity.request_owner_matches(uuid)', 'identity.join_public_tree(uuid,uuid,uuid,uuid,text)']::regprocedure[]) AS f(fn)
+        'identity.request_owner_matches(uuid)', 'identity.data_export_lease_user(uuid,uuid)', 'identity.join_public_tree(uuid,uuid,uuid,uuid,text)']::regprocedure[]) AS f(fn)
       WHERE NOT pg_catalog.has_function_privilege(v_owner, f.fn, 'EXECUTE')) THEN
     RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='LINKED_PUBLIC_CARDS_OWNER_UNABLE';
   END IF;
@@ -286,7 +308,7 @@ REVOKE ALL ON identity.public_card_hold, identity.public_dig_also_card
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_staff_security_owner,debateai_rls_all_accounts;
 REVOKE ALL ON FUNCTION identity.guard_public_dig_also_card(), identity.public_cards_taken(uuid), identity.public_cards_now(uuid), identity.public_card_list_valid(text[]),
   identity.hold_public_cards(uuid,uuid,uuid,text[]), identity.join_public_cards(uuid,uuid,uuid,uuid,text[]), identity.release_public_cards(uuid,uuid),
-  identity.read_public_cards(uuid), identity.read_live_card_marks(uuid[])
+  identity.read_public_cards(uuid), identity.read_live_card_marks(uuid[]), identity.read_data_export_linked_cards(uuid,uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker,debateai_staff_security_owner,debateai_rls_all_accounts;
 -- The asks route, on the API's request login, as 0147's join.
 GRANT EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[]) TO debateai_billing_runtime;
@@ -296,3 +318,5 @@ GRANT EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid) TO debateai_b
 GRANT EXECUTE ON FUNCTION identity.read_public_cards(uuid) TO debateai_runtime;
 -- The marks, read across debates on the API's system login, as 0276's.
 GRANT EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[]) TO debateai_rls_all_accounts;
+-- The person's export, as 0261's identity.read_data_export_run_ends.
+GRANT EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid) TO debateai_data_export_worker;

@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0288_linked_public_cards.sql",
-    "sha256": "f9bbbb06eed84b17d1a4fcf04d004d73b55a395a9cd58ec12e88aeb1fadc38a0"
+    "sha256": "acceac667a37744e155409e98a5900b3e664d1126ca834cfd5a4df9cb32416c1"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

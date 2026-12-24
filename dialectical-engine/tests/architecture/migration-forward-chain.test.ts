@@ -5600,7 +5600,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains several cards of a public debate in one dig 0288 after 0281 as an expand step that adds two tables and nine functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains several cards of a public debate in one dig 0288 after 0281 as an expand step that adds two tables and ten functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0288_linked_public_cards.sql");
@@ -5622,7 +5622,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     expect(step.amendsPostconditionsOf ?? []).toEqual([]);
     const TABLES = ["identity.public_card_hold", "identity.public_dig_also_card"];
     const START = ["identity.hold_public_cards(uuid,uuid,uuid,text[])", "identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "identity.release_public_cards(uuid,uuid)"];
-    const READS = ["identity.read_public_cards(uuid)", "identity.read_live_card_marks(uuid[])"];
+    const READS = ["identity.read_public_cards(uuid)", "identity.read_live_card_marks(uuid[])", "identity.read_data_export_linked_cards(uuid,uuid)"];
     const HELPERS = ["identity.guard_public_dig_also_card()", "identity.public_cards_taken(uuid)", "identity.public_cards_now(uuid)", "identity.public_card_list_valid(text[])"];
     expect([...step.sql.matchAll(/^CREATE TABLE IF NOT EXISTS ([a-z_.0-9]+) \(/gmu)].map((match) => match[1])).toEqual(TABLES);
     expect([...step.sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.0-9]+)\(/gmu)].map((match) => match[1]).sort())
@@ -5632,7 +5632,10 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     for (const login of ["PUBLIC", "debateai_runtime", "debateai_billing_runtime", "debateai_rls_all_accounts"]) expect(revoke.slice(revoke.indexOf(" FROM ")), login).toContain(login);
     expect([...step.sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement)).toEqual([
       ...START.map((name) => `GRANT EXECUTE ON FUNCTION ${name} TO debateai_billing_runtime;`),
-      `GRANT EXECUTE ON FUNCTION ${READS[0]} TO debateai_runtime;`, `GRANT EXECUTE ON FUNCTION ${READS[1]} TO debateai_rls_all_accounts;`]);
+      `GRANT EXECUTE ON FUNCTION ${READS[0]} TO debateai_runtime;`, `GRANT EXECUTE ON FUNCTION ${READS[1]} TO debateai_rls_all_accounts;`,
+      `GRANT EXECUTE ON FUNCTION ${READS[2]} TO debateai_data_export_worker;`]);
+    // The export's read is behind the lease gate, as every reader of the archive.
+    expect(step.sql).toContain("v_user := identity.data_export_lease_user(p_export_id, p_worker);");
     // Start's three steps each ask whose request it is, and the join is 0147's own, never a copy of it.
     expect(step.sql.match(/IF NOT identity\.request_owner_matches\(p_owner_ref\) THEN/gu)).toHaveLength(START.length);
     expect(step.sql).toContain("identity.join_public_tree(p_owner_ref, p_publication_ref, p_parent_run_id, p_child_run_id, p_position_refs[1])");

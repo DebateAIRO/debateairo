@@ -1467,7 +1467,7 @@ function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ roo
  * kinds of dig joined and kept by the product's own code. Only the run a press starts is the fixture's, and the check before Start is `check`.
  */
 /** `brief`: the site also writes briefs, always this one, and takes one path per candidate at Start. */
-function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[]) => Promise<unknown> = async () => ({ outcome: "PASS" }), brief?: DigBrief) {
+function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[]) => Promise<unknown> = async () => ({ outcome: "PASS" }), brief?: DigBrief, linked?: true) {
   const base = testHttpIdentity(randomUUID());
   const identity = { ...base, authenticated: { ...base.authenticated, userId: who.userId, ownerRef: who.ownerRef,
     session: { ...base.authenticated.session, session_id: who.sessionId, asker_id: `owner:${who.ownerRef}` } } };
@@ -1482,6 +1482,7 @@ function askSite(who: StoryEncryptedOwner, check: (...asked: readonly unknown[])
       ownership.ownerRef === who.ownerRef ? outsideRequestScope(() => ownersAnswer(who, runId)) : Promise.resolve(null)
   } as unknown as ApiOptions["application"],
     sessions: { ...testSessionApplication([identity]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN, publications: application() as never, startStepKey: key,
+    ...(linked === undefined ? {} : { linkedPublicCards: true }),
     ...(brief === undefined ? {} : { digBrief: { read: async () => ({ source: "AI" as const, brief }) }, admissionView: async () => ({ registerVersion: 31, modelScorecardInForce: false,
       debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() } }) as never }),
     questionCheck: { check } as never, stories: new RepositoryAnswerStoryApplication(new StoryRepository(api)),
@@ -1855,6 +1856,45 @@ describe("a dig on a card under the main question, through the asks route", () =
       await seeded([["UPDATE identity.public_contribution SET outcome='REFUSED', checked_at=now() WHERE dig_run_id=$1", [run]]]);
       expect(await heldOn(route, debate.ref)).toEqual([]);
       expect((await ask(eve, pair)).statusCode).toBe(202);
+      await route.close();
+    });
+
+    it.each([["on the first card alone", ["w"]], ["on the first card and another", ["w", "o:1"]]] as const)(
+      "a linked dig paused at the month wall goes on after somebody's dig %s landed: the path says the cards of the dig that added it, and every card of both is dug", async (_name, places) => {
+      const [ana, dan, eve, fay] = [await account(), await account(), await account(), await account()];
+      const debate = await publishedDebate(ana, { objections: OBJECTIONS });
+      const world = vendors();
+      const { route, ask, started } = routeFor([ana, dan, eve, fay], debate, ana, undefined, undefined, undefined, { linked: true });
+      const owners = publicChangesRoute([ana]);
+      const own = places.length === 1 ? undefined : [...places];
+      const eves = (await ask(eve, askCards(debate.ref, ["w", "o:0"]))).json().run_ref as string;
+      await seeded([[`INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros)
+        VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '20 days',1,0,1)`, [eves, eve.ownerRef]]]);
+      const dans = await ask(dan, askCards(debate.ref, places));
+      expect(dans.statusCode, dans.body).toBe(202);
+      await settled(dans.json().run_ref as string, world);
+      await settleAll(world);
+      await seeded([["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind) VALUES ($1,2,$2,'RESUMED')", [eves, eve.ownerRef]]]);
+      expect(await heldOn(route, debate.ref)).toEqual(["o:0"]);
+      await settled(eves, world);
+      await settleAll(world);
+      expect((await pageUpdatesOf(debate.ref)).filter((row) => row.kind === "PATH")).toEqual([dans.json().run_ref, eves].map((run) => ({ kind: "PATH", position_ref: "added:w", dig_run_id: run })));
+      const shown = (await pageRead(route, debate.ref)).json() as PublicDebate;
+      expect(shown.contributions!.map((one) => [one.contributor, one.added_path, one.joined_cards])).toEqual([[pseudonymOf(dan), true, own], [pseudonymOf(eve), undefined, ["w", "o:0"]]]);
+      const dug = [...places, "o:0"];
+      expect(shown.dug_cards!.map((card) => [card.place, card.position_ref])).toEqual(dug.map((place) => [place, "added:w"]));
+      expect(shown.open_now!.flatMap((item) => item.kind === "CARD" ? [item.place] : [])).toEqual(["o:0", "o:1", "o:2"].filter((place) => !dug.includes(place)));
+      expect(shown.held_cards).toEqual([]);
+      const changes = (await owners.read(ana, debate.root, "?reads_cards=1")).json();
+      expect([changes.added_paths[0].position_ref, changes.added_paths[0].joined_cards, changes.dug_cards]).toEqual(["added:w", own, shown.dug_cards]);
+      expect((await owners.read(ana, debate.root)).json()).not.toHaveProperty("dug_cards");
+      // What the page offers is what Start takes.
+      for (const place of ["w", "o:0", "o:1", "o:2"]) {
+        const pressed = await ask(fay, askCards(debate.ref, [place]));
+        expect([pressed.statusCode, pressed.json().error], place).toEqual(dug.includes(place) ? [409, "PUBLIC_DIG_CARD_DUG"] : [202, undefined]);
+      }
+      expect(started).toHaveLength(2 + 4 - dug.length);
+      await owners.close();
       await route.close();
     });
 
@@ -7466,6 +7506,29 @@ describe("an open question sent as a pick, through the asks route", () => {
       const changed = await digOn(oneOff(pick));
       expect([await authorsOf(changed), await nothingTypedOf(changed)], pick.place).toEqual([["PERSON_EDITED"], false]);
     }
+  });
+
+  it("several linked cards, each sent as the page says it, with the brief's own question: no word is judged as the person's, yet putting them together is, so the dig is never kept as one where nothing was typed", async () => {
+    const [ana, dan] = [await account(), await account()];
+    const typed: string[] = [];
+    const check = async (_line: unknown, asked?: unknown) => {
+      typed.push(...((asked as Readonly<{ typed?: Readonly<{ typed: readonly Readonly<{ id: string }>[] }> }> | undefined)?.typed?.typed ?? []).map((one) => one.id));
+      return { outcome: "PASS" };
+    };
+    const { ask, key, close } = askSite(dan, check, undefined, true);
+    const linked = async (picks: readonly DigPick[]): Promise<string> => {
+      const debate = await publishedDebate(ana, { objections: OBJECTIONS });
+      const briefed = signDigBriefWords(key, { ownerScope: `owner:${dan.ownerRef}`, parentRunId: debate.root, place: "w", publicationRef: debate.ref },
+        digBriefLinesOf(brief), new Date(), digBriefSlotLinesOf(brief, false));
+      return ask({ public_parent: { public_ref: debate.ref, places: ["w", "o:1"], mode: "quick", picks } },
+        { question_line: `${goal}\n\n“${QUESTION}”\n${brief.note_for_debaters}`, dig_brief_ref: briefed, decision_scope: "personal", tier_provenance_ref: "machine:plan-tier-free" });
+    };
+    const picks = [pickOf("w", CHANGE_TEXT), pickOf("o:1", OBJECTIONS[1])];
+    const kept = await linked(picks);
+    expect([await authorsOf(kept), typed.splice(0), await nothingTypedOf(kept)]).toEqual([["AI_SUGGESTION", "AI_SUGGESTION"], [], false]);
+    const changed = await linked([picks[0]!, oneOff(picks[1]!)]);
+    expect([await authorsOf(changed), typed.splice(0), await nothingTypedOf(changed)]).toEqual([["AI_SUGGESTION", "PERSON_EDITED"], ["pick:1"], false]);
+    await close();
   });
 });
 

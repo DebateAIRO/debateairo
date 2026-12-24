@@ -17,7 +17,7 @@ import {
 import { readQuestionSubjects, subjectsForAsk, type QuestionSubjects } from "../../apps/api/src/question-check/subjects.js";
 import type { QuestionCheckPort } from "../../apps/api/src/question-check/transport.js";
 import {
-  digBriefLinesOf, digBriefSlotLinesOf, isServersDigQuestion, linkedCardWordsOf, pageSuggestionsByIdOf, pickAsStored, provenTextsOf, PUBLIC_DIG_UNMATCHED_SUGGESTION, publicDigStartDecision,
+  digBriefLinesOf, digBriefSlotLinesOf, isServersDigQuestion, pageSuggestionsByIdOf, pickAsStored, provenTextsOf, PUBLIC_DIG_UNMATCHED_SUGGESTION, publicDigStartDecision,
   questionLineTypedPart, stringsOf, typedTextsOfPublicDig
 } from "../../apps/api/src/question-check/typed-texts.js";
 import { SUPPORT_RELAY_PROVIDER_REF } from "../../apps/api/src/support/model.js";
@@ -91,19 +91,6 @@ describe("Start's decision on what was typed, kept with the dig", () => {
   const decide = (picks: readonly DigPick[], more: Partial<Parameters<typeof publicDigStartDecision>[0]> = {}) => publicDigStartDecision({ picks,
     pageSuggestions: page, questionIsServers: true, purposeLinesSent: false, startCheckSent: false, startPathsSent: false, startPathsOfBrief: false, paths: null, cardPlace: null,
     members: MEMBERS, judgeTyped: 0, ...more });
-
-  it("a linked card picked with its own words is the page's text: by its place's id, cut as a pick is; other words, another id, one card alone or a path left out before Start are not", () => {
-    const LONG = `${"Fares pay. ".repeat(110)}Repairs too.`;
-    const cards = [{ place: "w", text: "A winter count." }, { place: "o:1", text: LONG }, { place: "more-kp07", text: "Tides." }];
-    const pick = (place: string, suggestionId: string, text: string): DigPick => ({ kind: "HELPS_MAIN_QUESTION", suggestion_id: suggestionId, place, text });
-    const asPage = (one: DigPick, of = cards): boolean => pickAsStored(one, linkedCardWordsOf(one, of) ?? null);
-    const cut = `${LONG.slice(0, 999)}…`;
-    expect(LONG.length).toBeGreaterThan(1_000);
-    expect(asPage(pick("w", "w", "A winter count."))).toBe(true);
-    expect(asPage(pick("o:1", "o-1", cut))).toBe(true);
-    for (const [one, of] of [[pick("o:1", "o-1", `${cut.slice(0, -2)}x…`)], [pick("w", "w", "Dan Pop's winter count.")], [pick("o:1", "s1", cut)],
-      [pick("o:0", "o-0", "A winter count.")], [pick("more-kp07", "more-kp07", "Tides.")], [pick("w", "w", "A winter count."), cards.slice(0, 1)]] as const) expect(asPage(one, of), JSON.stringify(one)).toBe(false);
-  });
 
   it("several cards a person put together are their own thought: never a dig where nothing was typed, even when every word is the page's", () => {
     expect(decide([]).nothingTyped).toBe(true);

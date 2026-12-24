@@ -181,7 +181,7 @@ function apiOver(setup: Setup = {}) {
       pool: {} as never,
       tree: {
         readDigParent: async (ref: string) => ref === PUBLIC_REF ? { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: setup.level ?? 1, writing: false } : null,
-        readCards: async () => ({ taken: new Map(), arriving: new Set(), joined: [] }),
+        readCards: async () => ({ taken: new Map(), arriving: new Set(), joined: new Map() }),
         readTreeOfRun: async (runId: string) => setup.parentInPublicTree === true && runId === HELD_RUN
           ? { publication_ref: PUBLIC_REF, dig_update_id: setup.parentUnderDig ?? null } : null,
         join: async (input: unknown) => { stored.push(["publicJoin", input]); return { outcome: "JOINED" as const, digLevel: 1 }; },

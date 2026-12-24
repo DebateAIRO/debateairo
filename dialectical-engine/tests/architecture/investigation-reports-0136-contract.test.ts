@@ -247,7 +247,7 @@ describe("0136: the final report over an investigation", () => {
     // remembered devices the thirty-first; 0241's "Help us improve" setting and publish waits the thirty-second and thirty-third; 0252's
     // help chats the thirty-fourth; 0257's finished-email wishes, 0261's run ends, 0256's private copies and 0262's copy ends the thirty-fifth to
     // thirty-eighth.
-    expect(exporter).toContain("worker.worker_count !== 38");
+    expect(exporter).toContain("worker.worker_count !== 39");
     expect(read("packages/db/src/investigation-reports.ts")).toContain(`export const READ_DATA_EXPORT_INVESTIGATION_REPORTS = "${EXPORT_READER}" as const;`);
   });
 

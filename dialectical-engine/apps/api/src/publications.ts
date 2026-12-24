@@ -611,7 +611,7 @@ export type PublicPageReader = Readonly<{
   readReports(publicationRef: string): Promise<readonly PublicReportCopyRead[]>;
   /** Migration 0206: the outcome of each report the page shows (its reservation). Absent, or a read that fails: the reports read as their copies say. */
   readReportOutcomes?(publicationRef: string): Promise<readonly PublicReportOutcomeRead[]>;
-  /** Migration 0288: which cards are being dug, and which paths came from several. Read with the page's copies: one that fails is a page not read. Absent: none. */
+  /** Migration 0288: which cards are being dug, and which rows a dig of several wrote. Read with the page's copies: one that fails is a page not read. Absent: none. */
   readCards?(publicationRef: string): Promise<PublicCardsRead | null>;
   /** Decision 33: what the review changed. Null: not public now. */
   readOverlay?(publicationRef: string): Promise<PublicReviewOverlay | null>;
@@ -1238,9 +1238,11 @@ export class PostgresPublicationApplication implements PublicationApplication {
     let copiesRead = false;
     try {
       const page = this.publicPage;
-      const [updates, reports, cards, reportOutcomes, sealedPieces] = await Promise.all([page.readUpdates(publicationRef), page.readReports(publicationRef),
-        // A row of the list shows no path, so it asks nothing of the cards.
-        listRow ? null : page.readCards?.(publicationRef) ?? null,
+      const readUpdates = Promise.resolve(page.readUpdates(publicationRef));
+      const [updates, reports, cards, reportOutcomes, sealedPieces] = await Promise.all([readUpdates, page.readReports(publicationRef),
+        // After the updates: a row that lands between the two reads would come without its dig's cards, and one of them would look free. A row of
+        // the list shows no path, so it asks nothing of the cards.
+        listRow ? null : readUpdates.then(() => page.readCards?.(publicationRef) ?? null),
         Promise.resolve().then(() => page.readReportOutcomes?.(publicationRef) ?? []).catch((error: unknown): readonly PublicReportOutcomeRead[] => {
           // The page is served without the reservation lines (its reports read as their copies say), and the miss is told once, content-free.
           console.error(JSON.stringify({ event: "api.publication.report_outcomes_unread", id: publicationRef, diagnostic: storyReadDiagnostic(error) }));
@@ -1250,7 +1252,7 @@ export class PostgresPublicationApplication implements PublicationApplication {
       prepared = await this.cipher.open(publicationRef, runId);
       copiesRead = true;
       const opener = prepared;
-      const joinedCards = cards?.joined ?? [];
+      const joinedCards = cards?.joined ?? new Map<string, readonly string[]>();
       const pieces = this.#openedPieces(publicationRef, sealedPieces, (envelope) => opener.decrypt(envelope));
       const answer = { pieces, ...(!PublicAdvicePieceSchema.safeParse(pieces.get("advice")).success ? await hadEndGame() : forDig ? { forDig: { hadEndGame: true } } : {}) };
       if (view !== null) {

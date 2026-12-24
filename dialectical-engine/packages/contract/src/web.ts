@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, OpenNowSchema } from "./dig-result.js";
+import { DIG_RESULT_LIMITS, DigResultFields, DigResultSchema, DugCardsSchema, OpenNowSchema } from "./dig-result.js";
 import { MENU_PATH_REF_PATTERN, START_STEP_LIMITS } from "@debateai/kernel";
 import { ACCOUNT_MEMORY_LIMITS, DigLinkModeSchema, DigLinkPlaceSchema, DigLinkRecordSchema } from "./account-memory.js";
 import { PublicDigCallsSchema } from "./call-counts.js";
@@ -176,8 +176,11 @@ export function isPublicAddedPathRef(ref: string): boolean {
  * these members: a page of a release before them parses its reads strictly, and one unknown member would make its whole read fail.
  *  - `held_cards`: the places of the cards somebody is digging now, or whose path is about to reach the page. Never who, never how many people.
  *    A card in it cannot be dug: Start refuses it, so its button rests. Absent: the states could not be read just now, and nothing is claimed.
- *  - `joined_cards`: on a path one dig added from several cards the person linked: the places of all of them, the card that names the path
- *    first. Absent: a path from one card.
+ *  - `joined_cards`: beside what a dig on several linked cards wrote: the places of all of THAT dig's cards, the one that names its path
+ *    first. On the contribution that added the path (`added_path`), and on the owner's list of added paths, it says what the path was made
+ *    from; on a later contribution, which other cards that dig took. Absent: a dig on one card. Two digs can land on one path with other
+ *    cards beside the first, so which cards are taken is `dug_cards`, never a path's `joined_cards` alone.
+ *  - `dug_cards` on the owner's read: every card a dig took, with the path that stands in its place, as the page's own read has always said it.
  *  - `cards_link`: true while two to `LINKED_PUBLIC_CARDS_MAX` of these cards may be linked into one dig. Absent: not offered.
  */
 export const READS_CARDS_QUERY = "reads_cards" as const;
@@ -1807,7 +1810,7 @@ export const PublicContributionSchema = z.object({
   // Migration 0260: a dig's own rewrite whose second AI could never be asked (our own size line kept the call from being sent), served
   // with no check and then passed by the publication check: the page says "A second AI could not check this answer." Absent: checked.
   not_checked: z.literal(true).optional(),
-  // The cards under the main question this dig put together into the path it added (`joined_cards`, above). Only on `added_path`.
+  // The cards under the main question the dig that wrote this put together (`joined_cards`, above).
   joined_cards: JoinedCardsSchema.optional(),
   // This contribution added its path to the page: a dig on a card under the main question, the first on that card (its reference names
   // the card, PUBLIC_ADDED_PATH_PREFIX). Later contributions on the same path change it as on any other. Absent: an existing path.
@@ -1870,6 +1873,8 @@ export const OwnerPublicChangesSchema = z.object({
   // What would change the answer now on the page (./dig-result.ts `openNowOf`): the narrower points the digs left open and the cards no
   // dig took. Absent: nothing to say beyond the first answer (no dig gave back anything yet).
   open_now: OpenNowSchema.optional(),
+  // Every card a dig took, with the path that stands in its place (./dig-result.ts), sent only to a page that reads the cards.
+  dug_cards: DugCardsSchema.optional(),
   ...PublicCardsFields
 }).strict();
 export type OwnerPublicChanges = z.infer<typeof OwnerPublicChangesSchema>;

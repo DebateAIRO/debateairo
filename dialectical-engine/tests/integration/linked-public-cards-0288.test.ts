@@ -93,11 +93,14 @@ const stateOf = (ref: string, positionRef: string, who: StoryEncryptedOwner) =>
     (await runtime.query<{ state: string | null }>("SELECT identity.read_public_card_state($1,$2) AS state", [ref, positionRef])).rows[0]!.state);
 /** A page copy's sealed shape (0137's envelope under the publication's key); its bytes are never opened here. */
 const envelopeOf = (ref: string) => JSON.stringify({ v: "1", keyId: `publication-snapshot:${ref}:v1`, nonce: "bm9uY2U=", ct: "Y3Q=", tag: "dGFn" });
-/** The page's copy of a dig's row, next in the page's order, as the API's sweep writes it. */
-async function copiedRow(debate: Readonly<{ ref: string }>, run: string, positionRef: string, row: string): Promise<void> {
+/** The page's copy of a dig's row, next in the page's order, as the API's sweep writes it, with the reference the page names it by. */
+async function copiedRow(debate: Readonly<{ ref: string }>, run: string, positionRef: string, row: string): Promise<string> {
+  const publicRef = randomUUID();
   await seeded([[`INSERT INTO identity.public_debate_update (publication_ref,update_seq,update_id,kind,position_ref,dig_run_id,content_ciphertext)
     SELECT $1, COALESCE(max(update_seq),0)+1, $2, 'PATH', $3, $4, $5::jsonb FROM identity.public_debate_update WHERE publication_ref=$1`,
-  [debate.ref, row, positionRef, run, envelopeOf(debate.ref)]]]);
+  [debate.ref, row, positionRef, run, envelopeOf(debate.ref)]],
+  ["INSERT INTO identity.public_update_ref (update_id, public_ref) VALUES ($1,$2)", [row, publicRef]]]);
+  return publicRef;
 }
 /** A review step on the debate (0150's log), next in its order: a dig taken out, or one row put back. */
 async function reviewed(debate: Readonly<{ ref: string }>, action: "REMOVE_DIG" | "PUT_BACK", piece: string): Promise<void> {
@@ -172,7 +175,7 @@ describe("0288: several cards of a public debate in one dig, and which cards are
   it("two cards held, joined and dug as one: both taken from the hold on, one path named after the first, with the other recorded", async () => {
     const [ana, bo] = [await account(), await account()];
     const debate = await publishedDebate(ana);
-    expect(await cardsOf(debate.ref)).toEqual({ taken: new Map(), arriving: new Set(), joined: [] });
+    expect(await cardsOf(debate.ref)).toEqual({ taken: new Map(), arriving: new Set(), joined: new Map() });
     const run = randomUUID();
     expect(await hold(bo, debate, run, PAIR)).toEqual({ outcome: "HELD" });
     expect(await takenOf(debate.ref)).toEqual({ "added:w": "DIGGING", "added:o:0": "DIGGING" });
@@ -186,9 +189,9 @@ describe("0288: several cards of a public debate in one dig, and which cards are
     expect(await alsoOf(run)).toEqual(["added:o:0"]);
     const row = await allowed(bo, debate, run, "added:w");
     const arriving = await cardsOf(debate.ref);
-    expect(arriving).toEqual({ taken: new Map([["added:o:0", "DUG"], ["added:w", "DUG"]]), arriving: new Set(["added:o:0", "added:w"]), joined: [[...PAIR]] });
-    await copiedRow(debate, run, "added:w", row);
-    expect(await cardsOf(debate.ref)).toEqual({ ...arriving, arriving: new Set() });
+    expect(arriving).toEqual({ taken: new Map([["added:o:0", "DUG"], ["added:w", "DUG"]]), arriving: new Set(["added:o:0", "added:w"]), joined: new Map() });
+    const shown = await copiedRow(debate, run, "added:w", row);
+    expect(await cardsOf(debate.ref)).toEqual({ ...arriving, arriving: new Set(), joined: new Map([[shown, [...PAIR]]]) });
   }, 300_000);
 
   it("holds taken in the same instant on overlapping cards: one has all of its cards, every other is told the first of its own that is not free and holds nothing", async () => {
@@ -262,6 +265,30 @@ describe("0288: several cards of a public debate in one dig, and which cards are
     await hold(bo, debate, mine, ["added:o:2"]);
     await createEncryptedStoryRun(database.pool, bo, "Would winter ridership fill it?", undefined, { digRun: true, runId: mine });
     expect(await joinCards(bo, debate, mine, ["added:o:2", "added:o:1"])).toEqual({ outcome: "CARD_TAKEN", digLevel: null });
+    // Held by one person under a run's id that turns out to be somebody else's run: the hold is not that person's to use, and it stays.
+    const theirs = randomUUID();
+    await hold(bo, debate, theirs, ["added:o:3"]);
+    await createEncryptedStoryRun(database.pool, cy, "Would winter ridership fill it?", undefined, { digRun: true, runId: theirs });
+    expect(await joinCards(cy, debate, theirs, ["added:o:3"])).toEqual({ outcome: "CARD_TAKEN", digLevel: null });
+    expect(await holdsOf(debate.ref)).toContain("added:o:3");
+  }, 300_000);
+
+  it("a linked dig that was paused goes on after another on its first card landed: both are on one path, and each row says its own dig's cards", async () => {
+    const [ana, eve, dan] = [await account(), await account(), await account()];
+    const debate = await publishedDebate(ana);
+    const eves = await started(eve, debate, PAIR);
+    await seeded([[`INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind,reason,resumable_at,planned_calls,planned_searches,planned_micros)
+      VALUES ($1,1,$2,'PAUSED','MONTH_WALL',now()+interval '20 days',1,0,1)`, [eves, eve.ownerRef]]]);
+    const dans = await started(dan, debate, ["added:w", "added:o:1"]);
+    const first = await copiedRow(debate, dans, "added:w", await allowed(dan, debate, dans, "added:w"));
+    expect(await cardsOf(debate.ref)).toEqual({ taken: new Map([["added:o:1", "DUG"], ["added:w", "DUG"]]), arriving: new Set(), joined: new Map([[first, ["added:w", "added:o:1"]]]) });
+    await seeded([["INSERT INTO identity.run_pause_event (run_id,event_no,owner_ref,kind) VALUES ($1,2,$2,'RESUMED')", [eves, eve.ownerRef]]]);
+    const second = await copiedRow(debate, eves, "added:w", await allowed(eve, debate, eves, "added:w"));
+    expect(await cardsOf(debate.ref)).toEqual({ taken: new Map([["added:o:0", "DUG"], ["added:o:1", "DUG"], ["added:w", "DUG"]]), arriving: new Set(),
+      joined: new Map([[first, ["added:w", "added:o:1"]], [second, [...PAIR]]]) });
+    // A dig on one card is named by no row, and a review that takes one out takes its cards with it.
+    await reviewed(debate, "REMOVE_DIG", dans);
+    expect(await cardsOf(debate.ref)).toEqual({ taken: new Map([["added:o:0", "DUG"], ["added:w", "DUG"]]), arriving: new Set(), joined: new Map([[second, [...PAIR]]]) });
   }, 300_000);
 
   it("whatever 0202 says of a card with one dig on it, the new read says; a linked dig's other cards go with it, freed and held again together", async () => {
@@ -300,7 +327,7 @@ describe("0288: several cards of a public debate in one dig, and which cards are
     expect(await said()).toBe("DUG");
     await reviewed(debate, "REMOVE_DIG", run);
     expect(await said()).toBe("FREE");
-    expect((await cardsOf(debate.ref)).joined).toEqual([]);
+    expect((await cardsOf(debate.ref)).joined).toEqual(new Map());
   }, 300_000);
 
   it("a dig a review took out frees its cards at once: while it is being dug, and once allowed with its path not on the page yet", async () => {
@@ -311,7 +338,7 @@ describe("0288: several cards of a public debate in one dig, and which cards are
       if (written) await allowed(bo, debate, run, "added:w");
       expect(await takenOf(debate.ref), String(written)).toEqual(Object.fromEntries(PAIR.map((card) => [card, written ? "DUG" : "DIGGING"])));
       await reviewed(debate, "REMOVE_DIG", run);
-      expect(await cardsOf(debate.ref), String(written)).toEqual({ taken: new Map(), arriving: new Set(), joined: [] });
+      expect(await cardsOf(debate.ref), String(written)).toEqual({ taken: new Map(), arriving: new Set(), joined: new Map() });
       expect(await stateOf(debate.ref, "added:w", bo), String(written)).toBe("FREE");
     }
   }, 300_000);

@@ -41,22 +41,23 @@ export type PublicTreeJoinOutcome = "JOINED" | "ALREADY" | "NOT_OWNED" | "NOT_PU
 export type PublicCardTaken = "DIGGING" | "DUG";
 /**
  * 0288: what is known of a public debate's cards, by their paths' references. `taken`: the state of every card that is not free. `arriving`:
- * the DUG ones whose path is not on the page yet. `joined`: the cards of each path one dig made of several, the one that names it first.
+ * the DUG ones whose path is not on the page yet. `joined`: beside each row of the page that a dig of several cards wrote, by the row's public
+ * reference (`PublicPageUpdateRead.update_id`), that dig's cards, the one that names its path first.
  */
-export type PublicCardsRead = Readonly<{ taken: ReadonlyMap<string, PublicCardTaken>; arriving: ReadonlySet<string>; joined: readonly (readonly string[])[] }>;
+export type PublicCardsRead = Readonly<{ taken: ReadonlyMap<string, PublicCardTaken>; arriving: ReadonlySet<string>; joined: ReadonlyMap<string, readonly string[]> }>;
 export type PublicCardsHold = Readonly<{ outcome: "HELD" }> | Readonly<{ outcome: "NOT_PUBLIC" }>
   | Readonly<{ outcome: "CARD_TAKEN"; cardRef: string; state: PublicCardTaken }>;
 
 /**
- * 0288: every card of a public debate that is not free, and which paths came from several; null when the debate is not public now. On
+ * 0288: every card of a public debate that is not free, and which rows of its page a dig of several wrote; null when the debate is not public now. On
  * debateai_runtime, as the public page's own readers, so on any login of the API.
  */
 export async function readPublicCards(pool: Executor, publicationRef: string): Promise<PublicCardsRead | null> {
-  type Read = Readonly<{ cards: readonly Readonly<{ card: string; state: "DIGGING" | "ARRIVING" | "DUG" }>[]; joined: readonly (readonly string[])[] }>;
+  type Read = Readonly<{ cards: readonly Readonly<{ card: string; state: "DIGGING" | "ARRIVING" | "DUG" }>[]; joined: Readonly<Record<string, readonly string[]>> }>;
   const read = (await pool.query<{ cards: Read | null }>("SELECT identity.read_public_cards($1) AS cards", [publicationRef])).rows[0]?.cards ?? null;
   return read === null ? null : Object.freeze({
     taken: new Map(read.cards.map((one) => [one.card, one.state === "DIGGING" ? "DIGGING" as const : "DUG" as const])),
-    arriving: new Set(read.cards.filter((one) => one.state === "ARRIVING").map((one) => one.card)), joined: read.joined });
+    arriving: new Set(read.cards.filter((one) => one.state === "ARRIVING").map((one) => one.card)), joined: new Map(Object.entries(read.joined)) });
 }
 export type PublicReportOpened = Readonly<{
   outcome: "OPENED" | "WRITING" | "ONGOING" | "NOT_PUBLIC" | "NO_CARRIER"; reportId: string | null; reportVersion: number | null; carrierRunId: string | null;

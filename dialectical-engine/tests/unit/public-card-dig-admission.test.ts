@@ -26,7 +26,7 @@ function portsOf(page: PublicDebate, input: Readonly<{ states?: Readonly<Record<
       readPublicDebate: async () => page,
       tree: {
         readDigParent: async () => ({ root_run_id: ROOT, parent_run_id: ROOT, level: 1, writing: false }),
-        readCards: async (ref: string) => { asked.push(ref); return input.states === null ? null : { taken: new Map(Object.entries(input.states ?? {})), arriving: new Set<string>(), joined: [] }; }
+        readCards: async (ref: string) => { asked.push(ref); return input.states === null ? null : { taken: new Map(Object.entries(input.states ?? {})), arriving: new Set<string>(), joined: new Map() }; }
       },
       ...(input.leftOut === "NONE" ? {} : { leftOutText: async (place: string) => (input.leftOut === undefined || input.leftOut === "NONE" ? undefined : input.leftOut[place]) ?? null })
     }

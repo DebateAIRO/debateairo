@@ -236,8 +236,8 @@ type MergedPublicPageInput = Readonly<{
    * (`story_not_checked`, `answer_not_checked`), which the page and its PDF then say; a row without them says nothing of them.
    */
   reportOutcomes?: readonly PublicReportOutcomeRead[];
-  /** Migration 0288: the cards of each path one dig made of several, by reference, the one that names the path first. Absent: each from one card. */
-  joinedCards?: readonly (readonly string[])[];
+  /** Migration 0288: by the row's reference, the cards of the dig that wrote it, where they were several, the one that names its path first. */
+  joinedCards?: ReadonlyMap<string, readonly string[]>;
   /**
    * Migration 0281: the pieces beside the page's copies, opened, each by its name: "first" (the end game of the first copy's text, with what
    * its paths settled), "advice" (whether the page carries the advice line) and a later version's end game under that version's public
@@ -326,9 +326,9 @@ function endGameBaseOf(debate: PublicDebate, input: Readonly<{ shown: ShownAnswe
     : plainEndGameBaseOf(debate, piece?.end_game.harm ?? input.advice ?? true);
 }
 
-/** The places of the cards a path was put together from, as the contract carries them; undefined when it came from one card. */
-function joinedPlacesOf(positionRef: string, joined: readonly (readonly string[])[] | undefined): string[] | undefined {
-  const places = joined?.find((cards) => cards[0] === positionRef)?.flatMap((ref) => publicAddedPathPlaceOf(ref) ?? []) ?? [];
+/** The places of the cards a dig put together into the path at `positionRef`, as the contract carries them; undefined when it was on one card. */
+function joinedPlacesOf(positionRef: string, cards: readonly string[] | undefined): string[] | undefined {
+  const places = cards?.[0] === positionRef ? cards.flatMap((ref) => publicAddedPathPlaceOf(ref) ?? []) : [];
   return PublicDebateSchema.shape.contributions.unwrap().element.shape.joined_cards.safeParse(places).success ? places : undefined;
 }
 
@@ -392,8 +392,10 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     if (update.position_ref === null || update.contributed_at === null) continue;
     // The copy that adds a card's path: the first dig's own rewrite under the main question on that card's reference the page shows. Worked out
     // from the row, as the copy is made (`pathCopyOf`), never from a stored mark: a copy an older release swept carries none.
-    const adds = opened.own_rewrite === true && (opened.on_ref ?? null) === null && isPublicAddedPathRef(update.position_ref) && !addedRefs.has(update.position_ref);
-    const joinedCards = adds ? joinedPlacesOf(update.position_ref, input.joinedCards) : undefined;
+    const onCards = opened.own_rewrite === true && (opened.on_ref ?? null) === null && isPublicAddedPathRef(update.position_ref);
+    const adds = onCards && !addedRefs.has(update.position_ref);
+    // Of its own dig, never of the path: two digs that share only their first card can both land on it.
+    const joinedCards = onCards ? joinedPlacesOf(update.position_ref, input.joinedCards?.get(update.update_id)) : undefined;
     const parsed = PublicDebateSchema.shape.contributions.unwrap().element.safeParse({
       position_ref: update.position_ref, contributor: update.contributor, contributed_on: dayOf(update.contributed_at), line: opened.line, summary: opened.summary, fate: opened.fate,
       what_changed: opened.what_changed, update_ref: update.update_id, own_rewrite: opened.own_rewrite === true, on_ref: opened.on_ref ?? null,
@@ -486,21 +488,26 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     hadEndGame: advice.success || firstPiece.success || input.forDig.hadEndGame }) }) };
 }
 
+/** The places of the cards under the main question a contribution's dig took: of the path it added, and of every card it put together. */
+const cardPlacesOf = (contribution: PublicContribution): readonly string[] => {
+  const own = contribution.added_path === true ? publicAddedPathPlaceOf(contribution.position_ref) : null;
+  return [...(own === null ? [] : [own]), ...(contribution.joined_cards ?? [])];
+};
+
 /**
  * What the page's digs gave back, from the contributions it shows: each card under the main question a dig took (its added path's first
- * contribution, with that dig's result word; each of the cards a person put together into one path), and what would change the answer now (each path's newest own rewrite that left a narrower
- * point open, under that path; then the cards no dig took, the objections "o:<n>" and what would change the answer, "w"). Nothing until a
- * contribution carries a result: the page then reads as before. Pure over the page.
+ * contribution, with that dig's result word; and every card of each dig of several that landed there, first or later, with its own dig's word),
+ * and what would change the answer now (each path's newest own rewrite that left a narrower point open, under that path; then the cards no dig took, the objections "o:<n>" and what would change the answer, "w"). Nothing until a
+ * contribution carries a result or several cards: the page then reads as before. Pure over the page.
  */
 export function publicDigResultsOf(debate: Pick<PublicDebate, "story_short" | "answer">, contributions: readonly PublicContribution[]):
   Readonly<{ dug_cards?: DugCard[]; open_now?: OpenNow }> {
   const own = contributions.filter((contribution) => contribution.own_rewrite === true);
-  if (!own.some((contribution) => contribution.result !== undefined)) return {};
+  if (!own.some((contribution) => contribution.result !== undefined || contribution.joined_cards !== undefined)) return {};
   const dug = new Map<string, DugCard>();
   for (const contribution of own) {
-    if (contribution.added_path !== true) continue;
-    for (const place of [publicAddedPathPlaceOf(contribution.position_ref), ...(contribution.joined_cards ?? [])]) {
-      if (place !== null && !dug.has(place)) dug.set(place, { place, position_ref: contribution.position_ref, ...(contribution.result === undefined ? {} : { result: contribution.result }) });
+    for (const place of cardPlacesOf(contribution)) {
+      if (!dug.has(place)) dug.set(place, { place, position_ref: contribution.position_ref, ...(contribution.result === undefined ? {} : { result: contribution.result }) });
     }
   }
   // Each path's newest own rewrite that carries a result: its narrower point is what is open there now (a later dig that left none closes it).
@@ -552,6 +559,7 @@ export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
     .map((path) => Object.fromEntries(Object.entries(path).filter(([, value]) => value !== undefined)) as typeof path);
   return OwnerPublicChangesSchema.parse({ public_ref: debate.public_ref, added_paths: paths,
     ...(debate.report_older === true ? { report_older: true } : {}),
+    ...(debate.dug_cards === undefined ? {} : { dug_cards: debate.dug_cards }),
     ...(debate.open_now === undefined ? {} : { open_now: debate.open_now }) });
 }
 
@@ -562,18 +570,17 @@ export function ownerPublicChangesOf(debate: PublicDebate): OwnerPublicChanges {
  */
 export function heldCardsOf(debate: Pick<PublicDebate, "contributions">, cards: PublicCardsRead | null): string[] | undefined {
   if (cards === null) return undefined;
-  const shown = new Set((debate.contributions ?? []).filter((one) => one.added_path === true)
-    .flatMap((one) => [publicAddedPathPlaceOf(one.position_ref), ...(one.joined_cards ?? [])]));
+  const shown = new Set((debate.contributions ?? []).flatMap(cardPlacesOf));
   return [...cards.taken.keys()].filter((ref) => cards.taken.get(ref) === "DIGGING" || cards.arriving.has(ref))
     .flatMap((ref) => publicAddedPathPlaceOf(ref) ?? []).filter((place) => !shown.has(place)).sort(byCardOrder).slice(0, DIG_RESULT_LIMITS.openNowMax);
 }
 
-/** A page's or an owner's read without the cards' members (./contract web.ts `READS_CARDS_QUERY`), for a page that does not say it reads them. */
+/** A page's or an owner's read without the cards' members (contract web.ts `READS_CARDS_QUERY`), for a page that does not say it reads them. */
 export function withoutCards<T extends PublicDebate | OwnerPublicChanges>(read: T): T {
   const bare = <P extends Readonly<{ joined_cards?: unknown }>>({ joined_cards: _joined, ...path }: P): Omit<P, "joined_cards"> => path;
   const { held_cards: _held, cards_link: _link, ...rest } = read;
   return { ...rest, ...("contributions" in read && read.contributions !== undefined ? { contributions: read.contributions.map(bare) } : {}),
-    ...("added_paths" in read ? { added_paths: read.added_paths.map(bare) } : {}) } as T;
+    ...("added_paths" in read ? { added_paths: read.added_paths.map(bare), dug_cards: undefined } : {}) } as T;
 }
 
 /* ----------------------------------------------------------------- the copy the runner reads */

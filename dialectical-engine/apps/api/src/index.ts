@@ -48,7 +48,7 @@ import { answerForOutcome, withoutAlternative, type AskQuestionCheck } from "./q
 import { askTextGoesPublic } from "./question-check/public-text.js";
 import { questionCheckFirstPart } from "./question-check/verdict.js";
 import {
-  digBriefLinesOf, digBriefSlotLinesOf, eitherProven, isServersDigQuestion, linkedCardWordsOf, pageSuggestionsByIdOf, pickAsStored, provenTextsOf,
+  digBriefLinesOf, digBriefSlotLinesOf, eitherProven, isServersDigQuestion, pageSuggestionsByIdOf, pickAsStored, provenTextsOf,
   publicDigStartDecision, questionLineTypedPart, storedSuggestionsOfPublicDig, stringsOf, suggestionTextsOf, typedTextsOfPublicDig
 } from "./question-check/typed-texts.js";
 import { openQuestionTextsOfPage, ownSuggestionAsServed, type OpenQuestionTexts } from "./open-question-picks.js";
@@ -5657,12 +5657,11 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       // A suggestion is compared with the one the server stored: on the person's own map, their debate's answer (which they may read),
       // as far as the public page still serves it (ownSuggestionAsServed); on someone else's page, the suggestions that public page offers, word for word. A suggestion the server holds nowhere counts as typed.
       const ownParent = ask.parent;
-      const suggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined
+      const storedSuggestions = await storedSuggestionsOfPublicDig(publicAdmission.picks, ownParent === undefined
         ? { pageSuggestions: debate.suggestions, openQuestions: debate.openQuestions }
         : { ownSuggestionText: (suggestionId) =>
           ownSuggestionAsServed(suggestionId, debate, () => digSuggestionText(owner.ownerRef, ownParent.parent_run_id, suggestionId)) });
       const cards = publicAdmission.card === undefined ? [] : cardsOfDig(publicAdmission.card);
-      const storedSuggestions = suggestions.map((suggestion, at) => linkedCardWordsOf(publicAdmission.picks[at]!, cards) ?? suggestion);
       const asStored = (pick: DigPick, at: number): boolean => pickAsStored(pick, storedSuggestions[at] ?? null);
       const chosen = ask.start_paths === undefined ? null : start?.verified?.paths ?? null;
       // The dig's question line: the lines the server can prove are not the person's go as context (the brief it signed for this person,

@@ -8,7 +8,7 @@ import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-cha
  * a public debate in one dig, and which cards are being dug (0288)"): two tables, the cards a Start holds until its dig has joined
  * (identity.public_card_hold) and the other cards of a dig made of several (identity.public_dig_also_card); the hold, the join and the
  * release on the API's billing role; what a page shows of the cards, on debateai_runtime; their mark for open pages, on the cross-account
- * marker; and four helpers no login runs. No earlier object, column or grant changes. It keeps 0130's verifier and amends no earlier step.
+ * marker; the other cards of a person's own digs, on the export worker; and four helpers no login runs. No earlier object, column or grant changes. It keeps 0130's verifier and amends no earlier step.
  */
 const NAME = "0288_linked_public_cards.sql";
 const VERSION = "linked-public-cards-forward0288-v1";
@@ -25,7 +25,8 @@ const FUNCTIONS: readonly string[] = [
   "identity.join_public_cards(uuid,uuid,uuid,uuid,text[])",
   "identity.release_public_cards(uuid,uuid)",
   "identity.read_public_cards(uuid)",
-  "identity.read_live_card_marks(uuid[])"
+  "identity.read_live_card_marks(uuid[])",
+  "identity.read_data_export_linked_cards(uuid,uuid)"
 ];
 const AMENDS: readonly never[] = [];
 const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0288_${detail}`); };
