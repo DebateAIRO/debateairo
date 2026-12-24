@@ -107,13 +107,22 @@ async function site(who: Person) {
     const answer = await post("/v1/asks/clarify", { question_line: line, ...(id === undefined ? {} : { before_start_id: id }) });
     expect([answer.status, (await answer.json() as { source: string }).source]).toEqual([200, "AI"]);
   };
-  /** The lists as the page reads them; what its Start sends back of them. */
-  const lists = async (line: string, id?: string): Promise<string> => {
-    const answer = await post("/v1/asks/paths/lists", { question_line: line, reading_level: "plain", site_language: "en", ...(id === undefined ? {} : { before_start_id: id }) });
-    expect(answer.status).toBe(200);
-    const ref = /"check_ref":"([^"]+)"/u.exec(await answer.text())?.[1];
+  const step = (line: string) => ({ question_line: line, reading_level: "plain", site_language: "en" });
+  /** The check at Next: the site's own cost, and it signs which question the lists and the Start are for. */
+  const next = async (line: string, id?: string): Promise<string> => {
+    const checked = await post("/v1/asks/paths/check", { ...step(line), ...(id === undefined ? {} : { before_start_id: id }) });
+    expect(checked.status).toBe(200);
+    const ref = /"check_ref":"([^"]+)"/u.exec(await checked.text())?.[1];
     expect(ref).toBeDefined();
     return ref!;
+  };
+  /** The lists as the page reads them; what its Start sends back of them. */
+  const lists = async (line: string, id?: string): Promise<string> => {
+    const ref = await next(line, id);
+    const answer = await post("/v1/asks/paths/lists", { ...step(line), check: ref, box_line: line, said: { answers: [] } });
+    expect(answer.status).toBe(200);
+    await answer.text();
+    return ref;
   };
   const askOf = (line: string, id?: string, check?: string): AskRequest => ({ question_line: line, risk_tier: "casual", tier_source: "ASKER", tier_provenance_ref: "asker:switch",
     composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "the switch", as_of: "2026-12-23T00:00:00.000Z", steering_presets: [], plan_tier: "premium",
@@ -125,7 +134,7 @@ async function site(who: Person) {
     if (fails) expect(answer.status).toBeGreaterThanOrEqual(500); else expect(answer.status).toBe(202);
     return run;
   };
-  return { here, post, clarify, lists, askOf, made, start, uploaded: (): void => { here.restarted(); inForce = links(); } };
+  return { here, post, clarify, next, lists, askOf, made, start, uploaded: (): void => { here.restarted(); inForce = links(); } };
 }
 afterEach(async () => { await server?.close(); server = null; });
 
@@ -198,7 +207,7 @@ beforeAll(async () => {
 afterAll(async () => { await database?.stop(); });
 
 describe("a random life of a person's questions, pressed on the site's own routes", () => {
-  const SEED = 20_261_224, HISTORIES = 90;
+  const SEED = 20_261_224, HISTORIES = 130;
   const MOVES = ["clarify", "clarify", "lists", "lists", "start", "start", "start", "start while writing", "setup fails", "setup fails while writing", "upload", "cancel",
     "plan or funding ends", "work", "work", "work", "bought again", "work after the end", "stop", "stop", "set aside", "set aside", "continue", "continue", "continue", "continue", "finish",
     "finish", "end", "for good", "a month passes", "delete"] as const;
@@ -283,6 +292,14 @@ describe("a random life of a person's questions, pressed on the site's own route
         } else if ((move === "start" || move === "setup fails") && free(question)) {
           const made: Debate = { run: await s.start(question.line, question.id, question.check, move === "setup fails"), item: null, state: "OPEN", deleted: false, team: s.here.account.funding !== null };
           takes(question, made);
+          // "Just answer it": a Start with no check from Next asks the clarifying questions itself, unless their answers are still kept. The call
+          // is this debate's; with no id from the page, no later Start can name it.
+          if (question.check === undefined) {
+            added = await written(question, () => question.id !== undefined);
+            expect(added).toHaveLength(question.clarified ? 0 : 1);
+            for (const call of added) call.debate = made;
+            question.clarified = true;
+          }
           if (move === "setup fails") { made.state = "OVER"; givesBack(made, "FOR GOOD"); mayLower = true; }
           said("");
         } else if ((move === "start while writing" || move === "setup fails while writing") && free(question) && question.id !== undefined && !question.clarified) {
@@ -291,6 +308,8 @@ describe("a random life of a person's questions, pressed on the site's own route
           const writing = s.clarify(question.line, question.id);
           await expect.poll(() => s.here.asked("CLARIFY"), { timeout: 30_000 }).toBe(before + 1);
           const fails = move === "setup fails while writing";
+          // With Next's check: a Start without one waits for the questions still being written ("Just answer it", tested below).
+          question.check ??= await s.next(question.line, question.id);
           const made: Debate = { run: await s.start(question.line, question.id, question.check, fails), item: null, state: "OPEN", deleted: false, team: s.here.account.funding !== null };
           takes(question, made);
           s.here.letGo("CLARIFY");
@@ -406,7 +425,7 @@ describe("one question at a time", () => {
     s.here.hold("CLARIFY");
     const writing = s.clarify(LINE, id);
     await expect.poll(() => s.here.asked("CLARIFY"), { timeout: 30_000 }).toBe(1);
-    const run = await s.start(LINE, id);
+    const run = await s.start(LINE, id, await s.next(LINE, id));
     await database.pool.query("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE user_id=$1", [who.identity.authenticated.userId]);
     s.here.letGo("CLARIFY");
     await writing;
@@ -418,6 +437,24 @@ describe("one question at a time", () => {
     // The same page goes on asking after its Start: that call is for no debate yet, so it counts.
     await s.lists(LINE, id);
     expect((await used(who)).thisMonth).toBe(sum(await rows(who), (row) => row.lists));
+  }, 300_000);
+
+  it("\"Just answer it\" pressed while the page's questions are still being written waits for them and buys nothing again; that debate takes the call", async () => {
+    const who = await person();
+    const s = await site(who);
+    const id = randomUUID();
+    s.here.hold("CLARIFY");
+    const writing = s.clarify(LINE, id);
+    await expect.poll(() => s.here.asked("CLARIFY"), { timeout: 30_000 }).toBe(1);
+    const starting = s.start(LINE, id);
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    s.here.letGo("CLARIFY");
+    const [, run] = await Promise.all([writing, starting]);
+    const all = await rows(who);
+    expect(all).toHaveLength(1);
+    expect((await used(who)).thisMonth).toBe(sum(all));
+    await stoppedForGood(run);
+    expect(await used(who)).toEqual(NOTHING);
   }, 300_000);
 
   it("two Starts of one question at the same moment: each call goes to one of them, and both stopped give each back once", async () => {
