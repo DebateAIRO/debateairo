@@ -1,4 +1,5 @@
 import { AgeConfirmationStatusSchema } from "@debateai/contract";
+import { throughPageDoor } from "@/lib/pageAccount";
 import { safeReturnPath } from "@/lib/returnPath";
 
 /**
@@ -14,7 +15,7 @@ export const AGE_CONFIRMATION_PATH = "/";
  */
 export async function ageConfirmationRequired(fetchImplementation: typeof fetch = fetch): Promise<boolean> {
   try {
-    const response = await fetchImplementation("/api/v1/auth/age-confirmation", {
+    const response = await throughPageDoor(fetchImplementation)("/api/v1/auth/age-confirmation", {
       credentials: "same-origin",
       cache: "no-store"
     });

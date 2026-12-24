@@ -73,6 +73,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { linkButton, linkTarget, linkedGroup, listedKeys, pickBox, rowTexts, tickedKeys } from "../support/v4-path-picker-dom.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, TWO_PATH_MENU, signedList, signedMenu } from "../support/v4-start-menu.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -168,7 +169,8 @@ const nextButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElemen
 const startButton = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const showButton = (): HTMLButtonElement | undefined => buttonNamed(SHOW, host!);
 const againButton = (): HTMLButtonElement | undefined => buttonNamed(AGAIN, host!);
-const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".a4StartList .a4StartRow")];
+/** The paths Start would look into. */
+const rows = (): HTMLElement[] => [...host!.querySelectorAll<HTMLElement>(".pk-num")];
 const north = (): HTMLButtonElement => buttonNamed("The north.", host!)!;
 const refusalScreen = (): Element | null => document.querySelector('[data-dialog="question-refusal"]');
 const justLink = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarJust")!;
@@ -655,4 +657,136 @@ describe("final review A5: a broken lists stream lets the person ask again, as a
       expect(server.lists, reason).toHaveLength(1);
     }
   });
+});
+
+describe("the ticked list written again", () => {
+  const MINE = "Do we have enough engineers?";
+  /** Another list under the same names. */
+  const SAME_NAMES: SignedStartMenu = { menu: { ...NUCLEAR_MENU, menu_id: "s".repeat(22) }, ref: "menuSame.sig" };
+  const undoButton = (): Element | null => host!.querySelector(".a4StartUndo");
+  const prompt = (): Element | null => host!.querySelector("[data-pick-linking]");
+  async function addOwn(text: string): Promise<void> {
+    await click(host!.querySelector('[data-pick-act="own"]')!);
+    const box = host!.querySelector<HTMLInputElement>(".pk-own input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, text);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { box.form!.requestSubmit(); });
+    await settle();
+  }
+  async function land(menu: SignedStartMenu): Promise<void> {
+    await emitLists(list(1), cut(1));
+    await answerMerge(menu);
+  }
+
+  it("the offer stands in the list's own card, under the list", async () => {
+    await ready();
+    await click(north());
+    const again = host!.querySelector(".a4StartCard .a4StartAgain")!;
+    expect(again).not.toBeNull();
+    const last = pickBox(listedKeys().at(-1)!);
+    expect(last.compareDocumentPosition(again) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("on a phone the long press wraps, so the page is never wider than the window", () => {
+    const css = readFileSync(resolve(import.meta.dirname, "../../apps/ui/app/design/screens/10-ask.css"), "utf8");
+    const phone = css.split("\n").filter((line) => line.startsWith("@media (max-width:759px)")).join("");
+    expect(phone).toMatch(/[,{]\.a4StartAgainLine\{flex-wrap:wrap/u);
+    expect(phone).toMatch(/[,}]\.a4StartAgainBtn\.btn\{max-width:100%;[^}]*white-space:normal/u);
+  });
+
+  it("while it is written the old list can still be ticked and linked; the new one comes with its own ticks, no link and no Undo, and the "
+    + "path the person typed", async () => {
+    await ready();
+    await addOwn(MINE);
+    await writingAgainNow();
+    await click(pickBox("kp05"));
+    await click(linkButton("kp01"));
+    await click(linkTarget("kp02"));
+    expect(linkedGroup("kp01")).not.toBeNull();
+    expect(undoButton()).not.toBeNull();
+    await land(SAME_NAMES);
+    expect(host!.querySelector("[data-pick-group]")).toBeNull();
+    expect(undoButton()).toBeNull();
+    expect(rowTexts().filter((text) => text.includes(MINE))).toHaveLength(1);
+    expect(tickedKeys().filter((key) => key.startsWith("kp"))).toEqual(["kp01", "kp02", "kp03", "kp04", "kp05", "kp06"].slice(0, rows().length - 1));
+  });
+
+  it("a path being linked when the new list lands is let go, also when the new list has a path of the same name", async () => {
+    await ready();
+    await writingAgainNow();
+    await click(linkButton("kp01"));
+    expect(prompt()).not.toBeNull();
+    await land(SAME_NAMES);
+    expect(listedKeys()).toContain("kp01");
+    expect(prompt()).toBeNull();
+    expect(startButton().disabled).toBe(false);
+  });
+
+  it("a line under a path of the old list goes with it, also when the new list calls another path by its name", async () => {
+    const renamed: SignedStartMenu = { menu: { ...SAME_NAMES.menu,
+      paths: NUCLEAR_MENU.paths.map((path) => ({ ...path, title: `${path.title}, again` })) }, ref: "menuRenamed.sig" };
+    await ready();
+    await click(pickBox("kp06"));
+    await click(pickBox("kp07"));
+    await click(pickBox("kp08"));
+    expect(rows()).toHaveLength(7);
+    const line = (): Element | null => host!.querySelector('[data-pick-note="kp08"]');
+    expect(line()).not.toBeNull();
+    await writingAgainNow();
+    expect(line()).not.toBeNull();
+    await land(renamed);
+    expect(rows()).toHaveLength(7);
+    expect(line()).toBeNull();
+  });
+
+  it("when the button that had the focus goes with the old list, the focus goes to the first path of the new one", async () => {
+    await ready();
+    await click(north());
+    againButton()!.focus();
+    await click(againButton()!);
+    expect(document.activeElement).toBe(host!.querySelector(".a4StartAgainWriting"));
+    await land(SAME_NAMES);
+    expect(document.activeElement).toBe(pickBox(listedKeys()[0]!));
+  });
+
+  it("a list that lands while a pressed Start can still be taken back: the debate starts with the list the person saw", async () => {
+    await ready();
+    await writingAgainNow();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await click(startButton());
+      await land(AGAIN_MENU);
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      await settle();
+      expect(sentLane().startPaths.menu).toEqual(signedMenu(NUCLEAR_MENU));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the new list comes on Undo", async () => {
+    await ready();
+    await writingAgainNow();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await click(startButton());
+      const undo = (): HTMLButtonElement | null => host!.querySelector<HTMLButtonElement>(".v4Undo button");
+      expect(undo()).not.toBeNull();
+      await land(AGAIN_MENU);
+      expect(server.createDebate).not.toHaveBeenCalled();
+      await click(undo()!);
+      expect(listedKeys()).toEqual(AGAIN_MENU.menu.paths.map((path) => path.path_ref));
+      expect(server.createDebate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  async function writingAgainNow(): Promise<void> {
+    await click(north());
+    await click(againButton()!);
+    expect(server.lists).toHaveLength(2);
+  }
 });

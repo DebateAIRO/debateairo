@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent
 import { I, Spinner, Tile } from "@/components/ui/kit";
 import { PendingMark } from "@/components/ui/PendingMark";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { pageFetch } from "@/lib/pageAccount";
 import type { ShareWho } from "@/lib/v4/publicState";
 import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 
@@ -32,7 +33,7 @@ export function pdfFileName(disposition: string | null): string | null {
 /** report-f11: fetches the PDF and saves it as a file without leaving the page; false on any failure (nothing was saved). */
 export async function savePdf(href: string, fallbackName: string): Promise<boolean> {
   try {
-    const response = await fetch(href, { credentials: "same-origin" });
+    const response = await pageFetch(href, { credentials: "same-origin" });
     if (!response.ok || !(response.headers.get("content-type") ?? "").startsWith("application/pdf")) return false;
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement("a");

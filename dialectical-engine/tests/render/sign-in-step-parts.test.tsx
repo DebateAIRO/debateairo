@@ -258,7 +258,7 @@ describe('email and password alone', () => {
   });
 
   it.each([
-    ['credentials', refused(401, 'AUTH_CREDENTIALS_INVALID')], ['sign-in-failed', refused(503)], ['sign-in-failed', new Error('offline')],
+    ['credentials', refused(401, 'AUTH_CREDENTIALS_INVALID')], ['password-tries', refused(429, 'MFA_RATE_LIMITED')], ['sign-in-failed', refused(503)], ['sign-in-failed', new Error('offline')],
     ['country', refused(451, 'COUNTRY_SERVICE_UNAVAILABLE')], ['bot-check-rejected', refused(403, 'TURNSTILE_REJECTED')], ['bot-check-unavailable', refused(503, 'TURNSTILE_UNAVAILABLE')]
   ] as const)('tells the screen the reason apart: %s', async (reason, failure) => {
     const s = setup();
@@ -421,6 +421,7 @@ it('the page says every refusal in its own catalogue’s sentence', () => {
     'passkey-not-here': auth['auth.passkey.notOnThisDevice'],
     'passkey-not-here-email-offered': auth['auth.passkey.notOnThisDeviceEmail'].replace('{action}', EMAIL_ME),
     'credentials': auth['auth.login.signInFailed'],
+    'password-tries': auth['auth.login.signInFailed'],
     'sign-in-failed': auth['auth.login.signInFailed'],
     'bot-check-rejected': auth['auth.botCheck.rejected'],
     'bot-check-unavailable': auth['auth.botCheck.unavailable'],

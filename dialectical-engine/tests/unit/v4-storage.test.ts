@@ -102,6 +102,8 @@ const START_STEP_FILES: readonly string[] = [
   // Tasks 72-75: the choosing card's seven V4Start* pieces.
   "components/v4/V4StartBar.tsx", "components/v4/V4StartCard.tsx", "components/v4/V4StartCombineBar.tsx", "components/v4/V4StartMore.tsx",
   "components/v4/V4StartRow.tsx", "components/v4/V4StartSuggest.tsx", "components/v4/V4StartWays.tsx",
+  // The ticked list with its linked paths, and what the bar says of it.
+  "components/v4/V4PathPicker.tsx", "components/v4/V4PathRow.tsx", "components/v4/V4JoinedText.tsx", "components/v4/V4TickedPaths.tsx",
   // Task 62: the paths under the map's first card. Task 79: a dig's paths and their plan.
   "components/v4/V4RunPaths.tsx", "components/v4/V4DigPaths.tsx", "lib/v4/digPathPlan.ts",
   // Tasks 64, 70, 76g, 76c and 76b, and Task 76e's update banner (owner answer Q8).

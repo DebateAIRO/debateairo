@@ -16,8 +16,8 @@ import type { DigPickAuthor } from "./dig-admission.js";
 import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import type { QuestionLanguageLock } from "./question-language/decider.js";
 import {
-  signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startRefQuestionOf, startRefVersionOf,
-  verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartMenu, type BriefCopyScope, type StartCombineContext, type StartRefBinding, type StartRefCheck,
+  signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startPublicDigContextOf, startRefQuestionOf, startRefVersionOf,
+  verifyStartCheck, verifyStartCombine, verifyStartCombineOfOwnPaths, verifyStartList, verifyStartMenu, type BriefCopyScope, type StartCombineContext, type StartRefBinding, type StartRefCheck,
   type StartStepKey
 } from "./start-step/signing.js";
 import type { StartStepBinding } from "./start-step/step.js";
@@ -276,19 +276,38 @@ function pickMemberOf(pickNo: number, dig: StartDig): StoredPathViewpoint {
 const memberKeyOf = (member: StoredPathViewpoint): string =>
   member.viewpointId !== null ? `v:${member.viewpointId}` : member.pickNo !== null ? `p:${member.pickNo}` : `o:${member.question}`;
 
-/** The combine_ref of a path verifies over its context, its resolved members' hash and its own words; a failing one is no refusal. */
-function combinedByAi(key: StartStepKey, ownerScope: string, context: StartCombineContext, path: StartPathChoice,
-  members: readonly StoredPathViewpoint[]): boolean {
-  if (path.combine_ref === undefined) return false;
-  const membersHash = startMembersHash(members.map((member) =>
-    ({ viewpoint_id: member.viewpointId, pick_no: member.pickNo, title: member.title, question: member.question })));
+const membersHashOf = (members: readonly StoredPathViewpoint[]): string => startMembersHash(members.map((member) =>
+  ({ viewpoint_id: member.viewpointId, pick_no: member.pickNo, title: member.title, question: member.question })));
+
+/** A reference that does not verify is no refusal: the words are then not the AI's. */
+function verifies(check: () => void): boolean {
   try {
-    verifyStartCombine(key, { ownerScope, context, membersHash, title: path.title, question: path.question, ref: path.combine_ref });
+    check();
     return true;
   } catch (error) {
     if (error instanceof TypedDomainError) return false;
     throw error;
   }
+}
+
+/** The combine_ref of a path verifies over one of its contexts, its resolved members' hash and its own words. */
+function combinedByAi(key: StartStepKey, ownerScope: string, contexts: readonly StartCombineContext[], path: StartPathChoice,
+  members: readonly StoredPathViewpoint[]): boolean {
+  const ref = path.combine_ref;
+  if (ref === undefined) return false;
+  const words = { ownerScope, membersHash: membersHashOf(members), title: path.title, question: path.question, ref };
+  return contexts.some((context) => verifies(() => verifyStartCombine(key, { ...words, context })));
+}
+
+/**
+ * An AI wrote these words for these very paths of the person's own, on another list for the same question (the list of paths was
+ * written again since). Never with a member that is not the person's own words: such a member is the list's.
+ */
+function combinedByAiOnAnotherList(key: StartStepKey, ownerScope: string, questionHash: string, path: StartPathChoice,
+  members: readonly StoredPathViewpoint[]): boolean {
+  const ref = path.combine_ref;
+  return ref !== undefined && members.length > 1 && members.every(isOwn) && verifies(() => verifyStartCombineOfOwnPaths(key, { ownerScope,
+    questionHash, membersHash: membersHashOf(members), title: path.title, question: path.question, ref }));
 }
 
 const sameWords = (path: StartPathChoice, title: string, question: string): boolean =>
@@ -444,11 +463,17 @@ export function verifyStartPathsAtAsk(input: Readonly<{ key: StartStepKey; owner
     "menu" in from ? menuMemberOf(member, from.menu) : digMemberOf(member, from.dig)));
   const keys = resolved.flat().map(memberKeyOf);
   if (new Set(keys).size !== keys.length) throw invalid();
-  const context: StartCombineContext = "menu" in from ? { kind: "MENU", menuId: from.menu.menu_id } : { kind: "DIG", parentRunId: from.dig.parentRunId };
+  // A dig's combined question was written for the debate this dig digs: named by the person's own run, or by its public page.
+  const contexts: readonly StartCombineContext[] = "menu" in from ? [{ kind: "MENU", menuId: from.menu.menu_id }]
+    : [{ kind: "DIG", parentRunId: from.dig.parentRunId }, startPublicDigContextOf(key, { ownerScope, parentRunId: from.dig.parentRunId })];
   const paths = Object.freeze(chosen.paths.map((path, index) => {
     const members = resolved[index]!;
-    const author = authorOf(path, members, () => combinedByAi(key, ownerScope, context, path, members), from);
-    return storedPathOf(index, author, path.title, path.question, members);
+    const author = authorOf(path, members, () => combinedByAi(key, ownerScope, contexts, path, members), from);
+    const stored = storedPathOf(index, author, path.title, path.question, members);
+    // Only who wrote it is said differently: `ownWords`, which the check at Start and the debate read, stay what they are without it.
+    // A dig has no such rule: its references name the debate it digs, and there is no list to write again.
+    return author === "PERSON_EDITED" && "menu" in from && reading !== null && combinedByAiOnAnotherList(key, ownerScope, reading.question, path, members)
+      ? Object.freeze({ ...stored, author: "AI_COMBINED" as const }) : stored;
   }));
   if (chosen.chosen_by === "AIS" && paths.some((path) => path.author !== "AI_SUGGESTION")) throw invalid();
 
@@ -528,24 +553,25 @@ export function startHandOverOf(input: Readonly<{ key: StartStepKey | undefined;
 }
 
 /**
- * The one text Start's question check reads (read-d2, read-d3), or null: nothing new to check. With a verified check the answers
- * count as said (the v2 page writes each into the line, `answersSaid`): on the line as checked at Next, only the lines it does not
- * say and the person's own words, one per line; on a line changed on step 2, the whole line with what it does not say, then a blank
- * line and the own words. Without one (an old or broken page, a dig), today's whole-line text, then the own words.
+ * The one text Start's question check reads (read-d2, read-d3), or null: nothing new to check. With a verified check, on the line as
+ * checked at Next: only the purpose lines it does not say and the person's own words, one per line. On a line changed on step 2, or
+ * without a verified check (an old or broken page, a dig): the whole line with what it does not say, then a blank line and the own words.
+ * An answer counts as said only when its own words stand in the line sent, never because the request came from step 2: the AIs are asked
+ * to write what an answer says, and a request made by hand can carry one that no check has read. The page writes a sentence into the box
+ * for every answer the person gave, so its line is a changed one, checked once as before; an answer it only assumed is a line of its own.
  * Final review A1: each answer's brief that says more than its answer (`purposeBriefsUnsaid`: the words the result is written to) is
  * read with the own words, so a brief typed on step 2 is checked as the rest of what the person wrote; a brief equal to its answer
- * adds nothing, and lines without a brief keep today's text byte for byte.
+ * adds nothing, since that answer is itself read here or said by the line.
  */
 export function startQuestionCheckText(input: Readonly<{ questionLine: string; purposeLines: PurposeLines | undefined; ownWords: readonly string[];
   startCheckVerified: boolean; questionEdited: boolean }>): string | null {
   const { questionLine, purposeLines } = input;
   const ownWords = [...purposeBriefsUnsaid(questionLine, purposeLines), ...input.ownWords];
   if (input.startCheckVerified && !input.questionEdited) {
-    const unsaid = [...purposeLinesUnsaid(questionLine, purposeLines, { answersSaid: true }), ...ownWords];
+    const unsaid = [...purposeLinesUnsaid(questionLine, purposeLines), ...ownWords];
     return unsaid.length === 0 ? null : unsaid.join("\n");
   }
-  const line = input.startCheckVerified ? questionWithPurposeLines(questionLine, purposeLines, { answersSaid: true })
-    : questionWithPurposeLines(questionLine, purposeLines);
+  const line = questionWithPurposeLines(questionLine, purposeLines);
   return ownWords.length === 0 ? line : `${line}\n\n${ownWords.join("\n")}`;
 }
 
@@ -581,7 +607,8 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> | null =>
  * What the person wrote on step 2, read from the body before it is parsed, for the crisis check that comes first: each chosen
  * path's title and question and each own text, at most How wide's 7 paths and 4 members each. A value that is not text, or longer
  * (trimmed) than the contract allows there, is not read: the parse refuses it as malformed, and a long text never holds the loop.
- * Final review A1: and each answer's brief that is not its answer word for word (at most the answers the contract allows).
+ * Final review A1: and each answer's brief that is not its answer word for word (at most the answers the contract allows). And each
+ * answer given (not one the page assumed) whose words the question line sent does not hold: the line is screened beside these texts.
  */
 export function startTextsOfBody(body: unknown): readonly string[] {
   const texts: string[] = [];
@@ -590,11 +617,15 @@ export function startTextsOfBody(body: unknown): readonly string[] {
     const text = value.trim();
     if (text.length > 0 && text.length <= max) texts.push(text);
   };
+  const sentLine = recordOf(body)?.question_line;
   const answers = recordOf(recordOf(body)?.purpose_lines)?.answers;
   if (Array.isArray(answers)) {
     for (const entry of answers.slice(0, WEB_CONTRACT_LIMITS.clarifyAnswersGivenMax)) {
       const answer = recordOf(entry);
       const said = typeof answer?.answer === "string" ? answer.answer.trim() : null;
+      if (said !== null && answer?.assumed !== true && !(typeof sentLine === "string" && sentLine.includes(said))) {
+        take(said, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
+      }
       if (typeof answer?.brief === "string" && answer.brief.trim() !== said) take(answer.brief, WEB_CONTRACT_LIMITS.purposeLineMaxChars);
     }
   }
