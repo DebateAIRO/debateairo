@@ -6,7 +6,7 @@
 // change (tests/ci-integration-auth.txt). Every name, question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  PostgresDigModelRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, migrate, type PathProgressStore, type PathResultsStore, type Pool
+  PostgresDigModelRepository, PostgresDigModelRunnerRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, migrate, type PathProgressStore, type PathResultsStore, type Pool
 } from "@debateai/db";
 import { mapPromptContractHash } from "@debateai/map";
 import {
@@ -58,6 +58,7 @@ import { endGameAnsweredBy, ordinaryAnswerOnRecord } from "../../apps/runner/src
 import { PATHS_MAIN_ANSWER_SUBJECT } from "../../apps/runner/src/paths-main-answer.js";
 import { readReplayBook } from "../../apps/runner/src/run-replay.js";
 // Repairs of stage 1, Tasks 21 and 30: a stop is never stored as a result.
+import { continuePausedRun } from "../../apps/api/src/month-pause.js";
 import { monthPausedStop } from "../../apps/runner/src/month-pause.js";
 import { createRunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 
@@ -1952,6 +1953,17 @@ describe("a stop is never stored as a result (repairs of stage 1, Tasks 21 and 3
   const ROUND_ONE = "MAP:gap-paths:1";
   const ROUND_TWO = "MAP:gap-paths:2";
   const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
+  /** The pause is on record before the debate stops, as `MonthPause` does it: a runner takes a debate with no pause on record up again by itself. */
+  const stopAtTheMonthWall = async (runId: string): Promise<never> => {
+    expect(["RECORDED", "ALREADY_PAUSED"]).toContain(await new PostgresDigModelRunnerRepository(database.pool).recordPause({ runId, reason: "MONTH_WALL",
+      resumableAt: new Date(Date.now() + 3_600_000), plannedCalls: 1, plannedSearches: 0, plannedMicros: 1 }));
+    throw monthPausedStop();
+  };
+  /** The person's own Continue, once their month has room again. */
+  const pressContinue = async (debate: AdmittedRun): Promise<void> => {
+    expect(await continuePausedRun({ ownerRef: own().ownerRef, runId: debate.runId, now: new Date(Date.now() + 7_200_000) },
+      new PostgresDigModelRepository(database.pool), { monthHasRoom: async () => true })).toEqual({ kind: "CONTINUING" });
+  };
   /** Every call charged through the run's guard; `paused()`: the month wall refuses the next try, as `withMonthPause` does. */
   const money = (paused: () => boolean = () => false): PreviewRunnerMoney => {
     const guard = new CostEnvelopeGuard({ store: new PostgresModelSpendStore(database.pool), policy: { perRunCeilingMicros: 1_000_000_000,
@@ -1960,7 +1972,7 @@ describe("a stop is never stored as a result (repairs of stage 1, Tasks 21 and 3
     return { buildCostEnvelopeSeam: () => (runId, phase, sharedWall) => {
       const seam = guard.providerSeam({ runId, price: PRICE, requireReportedUsage: true, phase, sharedWall });
       return { ...seam, assertCallAllowed: async (projection: Parameters<ProviderCostEnvelopeSeam["assertCallAllowed"]>[0]) => {
-        if (paused()) throw monthPausedStop();
+        if (paused()) await stopAtTheMonthWall(runId);
         return seam.assertCallAllowed(projection);
       } };
     }, buildStoryCostEnvelopeSeam: () => () => admitAll, providerPrices: new Map(TARGETS.map((target) => [target.providerRef, PRICE])) };
@@ -2051,11 +2063,17 @@ describe("a stop is never stored as a result (repairs of stage 1, Tasks 21 and 3
   it.each(["a lost claim", "the time limit", "the month's pause"] as const)("%s in round 2: no round is stored either", async (stop) => {
     const { debate, options } = await admitted(`gap-stop-${stop.replace(/[^a-z]+/gu, "-")}`);
     const late = new AbortController();
-    const copy = await composedPathsRunner(harness, debate, { ...options,
-      before: (request) => { if (stop === "the time limit" && request.kind === "PATH_GAP") late.abort(); return null; },
+    let paused = false;
+    const copy = await composedPathsRunner(harness, debate, { ...options, money: money(() => paused),
+      before: (request) => {
+        if (request.kind !== "PATH_GAP") return null;
+        if (stop === "the time limit") late.abort();
+        paused = stop === "the month's pause";
+        return null;
+      },
       reword: (request) => {
-        if (request.callSiteKey !== ROUND_TWO || stop === "the time limit") return request;
-        throw stop === "a lost claim" ? new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item") : monthPausedStop();
+        if (request.callSiteKey !== ROUND_TWO || stop !== "a lost claim") return request;
+        throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
       } });
     expect(await ended(copy, debate, { executionLimitMs: 3_600_000, signal: late.signal })).toMatchObject(stop === "a lost claim" ? { code: "RUNNER_CLAIM_LOST" }
       : stop === "the time limit" ? { code: "RUNNER_TIME_LIMIT_REACHED" } : { kind: "MONTH_PAUSED" });
@@ -2074,6 +2092,7 @@ describe("a stop is never stored as a result (repairs of stage 1, Tasks 21 and 3
     expect(await ended(cut, debate)).toMatchObject({ kind: "MONTH_PAUSED" });
     expect(await gapRows(debate.runId)).toEqual([]);
     expect(await gapCharges(debate.runId)).toEqual([`${ROUND_ONE} person`]);
+    await pressContinue(debate);
     const next = await goesOn(debate, options);
     expect(gapAsked(next.gates.requests)).toBe(2);
     expect(await gapCharges(debate.runId)).toEqual([`${ROUND_ONE} site`, `${ROUND_ONE} person`, `${ROUND_TWO} person`]);
@@ -2089,6 +2108,7 @@ describe("a stop is never stored as a result (repairs of stage 1, Tasks 21 and 3
     } });
     expect(await ended(cut, debate)).toMatchObject({ kind: "MONTH_PAUSED" });
     expect(await gapCharges(debate.runId)).toEqual([`${ROUND_ONE} person`]);
+    await pressContinue(debate);
     await goesOn(debate, { ...options, before: (request) => request.kind === "PATH_GAP" ? { gateRefuses: "MODEL_NOT_ALLOWED" } : null });
     expect(await gapRows(debate.runId)).toHaveLength(1);
     expect(await gapPoints(debate.runId)).toEqual([]);
