@@ -676,7 +676,10 @@ describe("a private dig from an open point of one's own published debate runs to
     const { run, material } = await visitorDig(debate, by, { openPoint: "Nobody checked the salt.", free: true }, debate.author);
     expect((await page(debate)).contributions).toEqual([expect.objectContaining({ position_ref: debate.position, own_rewrite: true })]);
     expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome).toBe("ALLOWED");
-    expect(by.sent.map(contractOf).filter((contract) => contract === "public.dig-check.v1")).toHaveLength(1);
+    // One check, one verdict: it reads the rewritten path and the dig's own paths in a call each, and no part twice.
+    expect(await rowsOf("SELECT round, verdict FROM dig_check.verdict WHERE dig_run_id=$1", [run])).toEqual([{ round: 1, verdict: "ALLOWED" }]);
+    const parts = by.sent.filter((packet) => contractOf(packet) === "public.dig-check.v1").map((packet) => fieldsOf(packet).get("part"));
+    expect([parts.length > 0, new Set(parts).size]).toEqual([true, parts.length]);
     // Its runner reads the page alone, never the author's notebook.
     expect(JSON.stringify([material, by.sent])).not.toContain(PRIVATE_POINT);
     expect(await rowsOf("SELECT 1 FROM identity.investigation_member WHERE run_id=$1", [run])).toEqual([]);
