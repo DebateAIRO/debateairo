@@ -39,11 +39,13 @@ describe("the English that stands in the translated legal pages", () => {
     for (const kind of KINDS) expect(englishIn(inItsOwnLanguage(code, legalText(kind, code))), `${code} ${kind}: ${UNLISTED}`).toEqual([]);
   });
 
-  it.each(KINDS.flatMap((kind) => Object.values<string>(ENGLISH_PLACES[kind]).map((place) => [kind, place] as const)))("%s: a listed place is the English page's own, still stands in a translated page, and is found there when it is not listed: %s", (kind, place) => {
-    expect(legalText(kind, "en").split(place)).toHaveLength(2);
+  it.each(KINDS.flatMap((kind) => Object.values<string>(ENGLISH_PLACES[kind]).map((place) => [kind, place] as const)))("%s: a listed place is the English page's own, stands in every page that still holds it as often as there, and is found there when it is not listed: %s", (kind, place) => {
+    const inEnglish = legalText(kind, "en").split(place).length;
+    expect(inEnglish).toBeGreaterThan(1);
     const pages = TRANSLATED.filter((code) => legalText(kind, code).includes(place));
     expect(pages.length, "Translated everywhere by now: take it off ENGLISH_PLACES.").toBeGreaterThan(0);
     for (const code of pages) {
+      expect(legalText(kind, code).split(place), code).toHaveLength(inEnglish);
       const others = ENGLISH_PLACE_WORDS.filter((other) => other !== place);
       const page = others.reduce((left, other) => left.replaceAll(other, ""), legalText(kind, code));
       expect(englishIn(page).length, code).toBeGreaterThan(0);

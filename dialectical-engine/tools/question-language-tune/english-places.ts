@@ -9,7 +9,8 @@ export const ENGLISH_PLACES = {
     tenMinutes: "and our server also holds the AIs' reading in memory for 10 minutes, so that asking again with the same words and the same answers asks no AI again.",
     whoReads: "You, and the AIs that read your question when you press Next, when you ask for the paths, and when you join paths or add one of your own",
     callsBeforeADebate: "(when you press Next, when you ask for the paths, when you join paths or add one of your own, and when you have a report written on a public debate)",
-    whatTheCheckReads: "we send the question and the text that goes with it — your answers and the answers we assumed for you, each with the question it answers, any paths or points you wrote or changed, any short note our AI wrote about what the result should contain or about the dig, and, for a dig, the question of the debate it digs into and the text it looks into — with nothing that identifies you or your account."
+    whatTheCheckReads: "we send the question and the text that goes with it — your answers and the answers we assumed for you, each with the question it answers, any paths or points you wrote or changed, any short note our AI wrote about what the result should contain or about the dig, and, for a dig, the question of the debate it digs into and the text it looks into — with nothing that identifies you or your account.",
+    digMayGoUnchecked: "(a dig in which nothing was typed and no web page was read may go unchecked)"
   },
   TERMS: {
     oneCaseMayHaveNoCheck: "In one case there may be no check: a dig in which you typed nothing of your own and which read no web pages."

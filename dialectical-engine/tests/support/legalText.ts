@@ -93,17 +93,19 @@ export const whatTheCheckReads = (code: string): string => (code === "ro" ? WHAT
 /**
  * What the page says about who reads a question before it starts, as the owner approved it in English and Romanian on
  * 24 December 2026: on Next and the paths (the last two also name joining paths and adding one of your own), and in
- * section 5 what the check that decides whether a debate may start is sent. The other 33 languages show the approved
+ * section 5 what the check that decides whether a debate may start is sent, and there and at "The publication check" the
+ * dig that may go unchecked. The other 33 languages show the approved
  * English in these places until they are translated: a true English line rather than an untrue translated one. Everything around them stays in the page's language.
  */
-export type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate" | "whatTheCheckReads", string>>;
+export type ApprovedPlaces = Readonly<Record<"firstTwoSentences" | "tenMinutes" | "whoReads" | "callsBeforeADebate" | "whatTheCheckReads" | "digMayGoUnchecked", string>>;
 export const APPROVED_EN: ApprovedPlaces = ENGLISH_PLACES.PRIVACY;
 const APPROVED_RO: ApprovedPlaces = {
   firstTwoSentences: "Când apăsați „Mai departe”, o IA vă citește întrebarea ca să vă întrebe la ce vă referiți. Când cereți căile, mai multe IA, de obicei de la mai multe companii, vă citesc întrebarea și răspunsurile pentru a sugera ce merită cercetat, chiar dacă nu porniți niciodată dezbaterea.",
   tenMinutes: "iar serverul nostru păstrează și citirea făcută de IA în memorie timp de 10 minute, astfel încât, dacă cereți din nou cu aceleași cuvinte și aceleași răspunsuri, nu mai este întrebată nicio IA.",
   whoReads: "Dumneavoastră și IA care vă citesc întrebarea când apăsați „Mai departe”, când cereți căile și când combinați căi sau adăugați propria cale",
   callsBeforeADebate: "(când apăsați „Mai departe”, când cereți căile, când combinați căi sau adăugați propria cale și când cereți scrierea unui raport despre o dezbatere publică)",
-  whatTheCheckReads: whatTheCheckReads("ro")
+  whatTheCheckReads: whatTheCheckReads("ro"),
+  digMayGoUnchecked: "(o aprofundare în care nu s-a scris nimic și nu s-a citit nicio pagină web poate rămâne neverificată)"
 };
 export const approvedPlaces = (code: string): ApprovedPlaces => (code === "ro" ? APPROVED_RO : APPROVED_EN);
 

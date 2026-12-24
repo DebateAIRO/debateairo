@@ -40,6 +40,45 @@ const SAVED_ROW =
 const SAVED_RETENTION_ROW =
   "| Questions not started yet | No time limit: until you press Start, delete it on the ask page or close your account | At Start the debate holds the question and your paths, and the rows on debate content apply. When you delete it, or start it, the key specific to that question is destroyed, so it can no longer be read, and the record is deleted. When you close your account, the key specific to your account is destroyed, so it can no longer be read, and the record is deleted with the account |";
 
+/** Each language's old bracket, in both places: such a dig was said never to be checked. No page may say it now. */
+const DIG_NEVER_CHECKED: Readonly<Record<string, string>> = {
+  ar: "(باستثناء تعمّق لم يُكتب فيه شيء ولم تُقرأ فيه أي صفحة ويب)",
+  bg: "(освен задълбочаване, в което не е въведено нищо и не е прочетена нито една уеб страница)",
+  cs: "(kromě ponoření se do debaty, při kterém nebylo nic napsáno a nebyla přečtena žádná webová stránka)",
+  da: "(undtagen en dybdegående undersøgelse, hvor intet blev skrevet, og ingen webside blev læst)",
+  de: "(außer einer Vertiefung, in der nichts eingegeben und keine Webseite gelesen wurde)",
+  el: "(εκτός από μια εμβάθυνση στην οποία δεν πληκτρολογήθηκε τίποτα και δεν διαβάστηκε καμία ιστοσελίδα)",
+  en: "(except a dig in which nothing was typed and no web page was read)",
+  es: "(salvo una profundización en la que no se escribió nada y no se leyó ninguna página web)",
+  et: "(välja arvatud süvenemine, milles midagi ei kirjutatud ja ühtegi veebilehte ei loetud)",
+  fi: "(paitsi perehtymistä, johon ei kirjoitettu mitään ja jossa ei luettu yhtään verkkosivua)",
+  fr: "(sauf un approfondissement dans lequel rien n’a été saisi et aucune page web n’a été lue)",
+  ga: "(seachas tochailt nár clóscríobhadh aon ní inti agus nár léadh aon leathanach gréasáin inti)",
+  he: "(למעט התעמקות שבה לא הוקלד דבר ולא נקרא אף דף אינטרנט)",
+  hi: "(उस खंगाल को छोड़कर जिसमें कुछ भी टाइप नहीं किया गया और कोई वेब पेज नहीं पढ़ा गया)",
+  hr: "(osim istraživanja u kojem ništa nije upisano i nije pročitana nijedna web-stranica)",
+  hu: "(kivéve az olyan vizsgálatot, amelybe semmit sem írtak be, és amely egyetlen weboldalt sem olvasott)",
+  id: "(kecuali penelusuran yang di dalamnya tidak ada yang diketik dan tidak ada halaman web yang dibaca)",
+  it: "(tranne un approfondimento in cui non è stato scritto nulla e non è stata letta alcuna pagina web)",
+  ja: "（何も入力されず、ウェブページも読まれなかった調査を除きます）",
+  ko: "(아무것도 입력되지 않고 웹페이지도 읽지 않은 깊이 살펴보기는 제외합니다)",
+  lt: "(išskyrus gilinimąsi, kuriame nieko neįvesta ir neperskaityta jokio žiniatinklio puslapio)",
+  lv: "(izņemot izpēti, kurā nekas netika ierakstīts un netika lasīta neviena tīmekļa lapa)",
+  mt: "(ħlief esplorazzjoni li fiha ma nkiteb xejn u ma nqrat l-ebda paġna tal-web)",
+  nl: "(behalve een uitdieping waarin niets werd getypt en geen webpagina werd gelezen)",
+  pl: "(z wyjątkiem zagłębienia się w debatę, w którym nic nie zostało wpisane i nie przeczytano żadnej strony internetowej)",
+  pt: "(exceto uma exploração em que nada foi escrito e nenhuma página web foi lida)",
+  ro: "(cu excepția unei aprofundări în care nu s-a scris nimic și nu s-a citit nicio pagină web)",
+  ru: "(кроме изучения, в котором ничего не было введено и не была прочитана ни одна веб-страница)",
+  sk: "(okrem preskúmania, v ktorom sa nič nenapísalo a neprečítala sa žiadna webová stránka)",
+  sl: "(razen raziskovanja, v katerem ni bilo nič vneseno in ni bila prebrana nobena spletna stran)",
+  sv: "(utom en fördjupning där inget skrevs och ingen webbsida lästes)",
+  tr: "(hiçbir şeyin yazılmadığı ve hiçbir web sayfasının okunmadığı bir inceleme hariç)",
+  uk: "(крім дослідження, у якому нічого не було введено й не було прочитано жодної веб-сторінки)",
+  vi: "(trừ một lượt tìm hiểu mà trong đó không có gì được nhập và không có trang web nào được đọc)",
+  zh: "（未输入任何内容且未读取任何网页的深入查看除外）",
+};
+
 /** Each language's words for "after a site update": the tab sentence once said them, and no line may say them now. */
 const SITE_UPDATE_CLAUSE: Readonly<Record<string, string>> = {
   ar: "وبعد تحديث الموقع",
@@ -224,6 +263,17 @@ describe("Privacy Policy: what happens when you press Next, and the questions no
       "(când apăsați „Mai departe”, când cereți căile și când cereți scrierea unui raport despre o dezbatere publică)"
     ];
     for (const { code } of LOCALES) for (const words of before) expect(legalText("PRIVACY", code), code).not.toContain(words);
+  });
+
+  it.each(LOCALES.map(({ code }) => [code]))("%s: a dig with nothing typed and no web page read may go unchecked, in both places that name the check, and nowhere is it said never to be checked", (code) => {
+    expect(Object.keys(DIG_NEVER_CHECKED).sort()).toEqual(LOCALES.map((locale) => locale.code).sort());
+    const lines = legalLines("PRIVACY", code);
+    const words = approvedPlaces(code).digMayGoUnchecked;
+    const holding = lines.filter((line) => line.includes(words));
+    expect(legalText("PRIVACY", code).split(words), `${code}: twice on the page`).toHaveLength(3);
+    expect(holding, `${code}: in two paragraphs`).toHaveLength(2);
+    expect(holding[0], `${code}: first where section 5 says what is sent`).toBe(whatIsSent(lines, code));
+    expect(legalText("PRIVACY", code), code).not.toContain(DIG_NEVER_CHECKED[code]!);
   });
 
   it("no page says any more that the check before a debate starts is sent the question alone", () => {
