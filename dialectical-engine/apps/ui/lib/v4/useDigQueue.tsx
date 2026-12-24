@@ -133,6 +133,8 @@ export function useDigQueue(input: Readonly<{
   onSending?: (pickKeys: readonly string[]) => void;
   /** The debate is public, so its digs go public too (they read a refusal named text by text). Absent or false: a private debate. */
   digsGoPublic?: boolean;
+  /** Each card under this map's main question is a dig of its own unless linked (the person's own map of their public debate). */
+  cardsApart?: boolean;
   /**
    * A dig kept private (the box ticked on the author's map of their public debate) started: the page takes the author to their private
    * copy, where it shows. Nothing of it is kept as a dig of this map.
@@ -148,7 +150,7 @@ export function useDigQueue(input: Readonly<{
 }>): DigQueue {
   const {
     map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, sentDigMode, draftRef, commitDraft,
-    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic
+    setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic, cardsApart
   } = input;
   const keptPrivateRef = useRef(input.onKeptPrivate);
   const keptPrivateHrefRef = useRef(input.keptPrivateHref);
@@ -214,7 +216,7 @@ export function useDigQueue(input: Readonly<{
     // was asked for there is given to this dig, by the box's own id.
     const place = briefPlaceOf(dig.target);
     const boxKey = place !== null ? digBoxKey(parentRunId, place) : dig.target.kind !== "picks" ? null
-      : digsGoPublic === true && dig.target.path === null ? linkedBoxKey(parentRunId, dig.target.picks.map((pick) => pick.key)) : digPicksKey(parentRunId, dig.target.path?.id ?? null);
+      : cardsApart === true && dig.target.path === null ? linkedBoxKey(parentRunId, dig.target.picks.map((pick) => pick.key)) : digPicksKey(parentRunId, dig.target.path?.id ?? null);
     try {
       // ASK-4: a dig carries AI-written text, so it is sent as a dig (no client crisis pop-up on AI words). W3-4: with its
       // parent (the debate it digs, the places, the mode and the picks as sent).

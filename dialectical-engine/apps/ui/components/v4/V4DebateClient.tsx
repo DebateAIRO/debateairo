@@ -1773,7 +1773,7 @@ function V4Debate({
     // A dig's English framing goes only into a dig of an English debate, whatever the page's language.
     debateLanguage: served?.language ?? served?.story?.language ?? null,
     // Once this debate is public its digs go public too: they say the page reads a refusal named text by text.
-    digsGoPublic: publicStage?.kind === "PUBLIC",
+    digsGoPublic: publicStage?.kind === "PUBLIC", cardsApart,
     onPageChanged: readMapAgain,
     // A dig kept private from the author's map: the author goes to their private copy of the public debate, where it shows.
     onKeptPrivate: () => { if (publicRef !== null) goTo(privateCopyHref(publicRef)); },
