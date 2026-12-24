@@ -249,7 +249,7 @@ describe("a report whose answer is the thing the person asked for", () => {
     await act(async () => root!.render(<V4PublicReportPage debate={PublicDebateSchema.parse({ ...holding({}), one_company: true, answer_unchecked: true })}
       version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />));
     const headLine = companyHeadKey("ONE", "HEAD_DONE", true);
-    expect([...node.querySelectorAll("[data-report-one-company]")].map(flat)).toEqual(headLine === null ? [] : [V4[headLine]]);
+    expect([...node.querySelectorAll(".rp-cov [data-report-one-company]")].map(flat)).toEqual(headLine === null ? [] : [V4[headLine]]);
     const checked = await read({}, false);
     expect(checked.querySelector("[data-answer-unchecked]")).toBeNull();
     expect(checked.querySelector(".howSure")).not.toBeNull();
