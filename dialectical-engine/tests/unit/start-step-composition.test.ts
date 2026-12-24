@@ -55,7 +55,8 @@ describe("the guard before the gates (person-gates.ts)", () => {
 
   it("the last try is the current release's, and both guards' readings of a gate are looked at for the line in the log", () => {
     expect(code).toContain("createPersonGates(gateCountLog.over(personGatePortsOf(previewGate)), undefined, undefined, { mayTryLast: () => releaseWatcher.ownIsCurrent() });");
-    expect(code).toContain("startGates: createStartGates(gateCountLog.over(gateStatePortsOf(previewGate)))");
+    expect(code).toContain("const startGates = previewGate === undefined ? null : createStartGates(gateCountLog.over(gateStatePortsOf(previewGate)));");
+    expect(code).toContain("...(startGates === null ? {} : { startGates }),");
     expect(code).toContain("publicDigGates: createStartGates(gateCountLog.over(gateStatePortsOf(previewGate)))");
   });
 });
