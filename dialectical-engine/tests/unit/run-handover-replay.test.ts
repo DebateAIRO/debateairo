@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildFramedPrompt, type ContentClassification, type ProviderCallRequest, type ProviderGateway } from "@debateai/providers";
 import { TypedDomainError } from "@debateai/kernel";
 import {
-  RUN_HANDOVER_IMPOSSIBLE, createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt, type ReplayBook
+  RUN_HANDOVER_IMPOSSIBLE, createReplayBook, recordedCalls, replayingGateway, standsOnlyForItsBytes, type RecordedAttempt, type ReplayBook
 } from "../../apps/runner/src/run-replay.js";
 
 const OLD = "contract:old-release";
@@ -148,5 +148,80 @@ describe("the gateway", () => {
     await expect(gateway.call(request(SITE_A, "a", "new-a"))).resolves.toMatchObject({ ledgerEntryRef: "ledger-a" });
     await expect(gateway.call(request(SITE_B, "b", "new-b", refusing))).rejects.toMatchObject({ code: RUN_HANDOVER_IMPOSSIBLE });
     expect(vendors.sent).toEqual([]);
+  });
+});
+
+/* ----------------------------------------------------------------- the end game, stage 2, Task 23b: an old answer never stands for a new instruction */
+
+describe("an answer named by its place stands for its very bytes alone", () => {
+  it.each(["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:1:1", "PANEL:path:b1:r1:a", "VERDICT:investigate:2"])("%s: other points are asked about anew, the same ones are read back", (name) => {
+    expect(standsOnlyForItsBytes(name)).toBe(true);
+    expect(ask(book(answered(name, "a", "old-points", OLD, "1")), name, "a", "new-points")).toBeNull();
+    const same = ask(book(answered(name, "a", "same-points", OLD, "1")), name, "a", "same-points");
+    expect([same?.accepted.ledgerEntryRef, same?.stood]).toEqual(["ledger-1", false]);
+  });
+
+  it("every other name as before: a single grading's names its point", () => {
+    expect(standsOnlyForItsBytes("PANEL:n1:a")).toBe(false);
+    expect(ask(book(answered("PANEL:n1:a", "a", "old-words", OLD, "1")), "PANEL:n1:a", "a", "new-words")?.stood).toBe(true);
+  });
+
+  it("a path's check follows its writer: nothing recorded for a draft this copy asked anew counts for the new one", () => {
+    const checked = book(answered("PATH_OUTCOME:WRITER:1:1", "a", "old-draft-asked", OLD, "1"), answered("PATH_OUTCOME:CHECKER:1:1", "b", "old-draft-checked", OLD, "2"));
+    expect(ask(checked, "PATH_OUTCOME:WRITER:1:1", "a", "new-form")).toBeNull();
+    checked.askedAnew!("PATH_OUTCOME:WRITER:1:1", "a");
+    expect(ask(checked, "PATH_OUTCOME:CHECKER:1:1", "b", "new-draft-checked")).toBeNull();
+  });
+});
+
+describe("a final answer written under another release stands beside its own notebook alone", () => {
+  const [N1, N2] = ["1".repeat(64), "2".repeat(64)] as const;
+  const [WRITE, CHECK, ATTACK, UPDATE] = ["COMPOSER:SYNTHESIZER:INITIAL:1", "POST_COMPOSE_R9:EVALUATOR:1", "ENDGAME:ATTACK:1", "ANSWER_UPDATE:ANSWER:1"] as const;
+  /** An end game's call on record. `notebookHash` left out: it was not read. */
+  const ofEndGame = (name: string, notebookHash?: string | null, contractHash = OLD, id = "1"): RecordedAttempt =>
+    ({ ...answered(name, "a", "old", contractHash, id), contractId: "end-game.write.v1", ...(notebookHash === undefined ? {} : { notebookHash }) });
+  const askEndGame = (target: ReplayBook, callSiteKey: string, notebookHash: string | null, fingerprint = "new") =>
+    target.take({ callSiteKey, providerRef: "a", fingerprint, contractHash: NEW, notebookHash });
+
+  it.each([WRITE, CHECK, ATTACK, UPDATE])("%s: beside the same notebook it stands, beside another or an unreadable one never", (name) => {
+    expect(askEndGame(book(ofEndGame(name, N1)), name, N1)?.stood).toBe(true);
+    expect(askEndGame(book(ofEndGame(name, N1)), name, N2)).toBeNull();
+    // Two missing ones are not the same notebook.
+    for (const [recorded, now] of [[null, N2], [undefined, N1], [null, null], [undefined, null], [N1, null]] as const) expect(askEndGame(book(ofEndGame(name, recorded)), name, now)).toBeNull();
+    expect(book(ofEndGame(name)).take({ callSiteKey: name, providerRef: "a", fingerprint: "new", contractHash: NEW })).toBeNull();
+    // The very same bytes are read back, whatever is known of the notebooks.
+    expect(askEndGame(book(ofEndGame(name, null)), name, null, "old")?.stood).toBe(false);
+  });
+
+  it("once its writing is asked anew, no older check, attack or repair stands: \"line L4\" is another line now", () => {
+    const turn = book(ofEndGame(WRITE, N1), ofEndGame(CHECK, N1, OLD, "2"), ofEndGame(ATTACK, N1, OLD, "3"));
+    turn.askedAnew!(WRITE, "a");
+    for (const name of [CHECK, ATTACK]) expect(askEndGame(turn, name, N1)).toBeNull();
+    // So in a third copy: it reads the second copy's own writing back, and the first copy's check still speaks of another one.
+    const third = book(ofEndGame(CHECK, N1), { ...ofEndGame(WRITE, N1, NEW, "2"), promptFingerprint: "second-copy" });
+    expect(askEndGame(third, WRITE, N1, "second-copy")?.stood).toBe(false);
+    expect(askEndGame(third, CHECK, N1)).toBeNull();
+  });
+
+  it("the ordinary answer at the same names is as before; an instruction that cannot be read is no answer to an end game's request", () => {
+    const ordinary = { ...answered(WRITE, "a", "old", OLD, "1"), contractId: "report.answer.v6" };
+    expect(ask(book(ordinary), WRITE, "a", "new")?.stood).toBe(true);
+    const unread = { ...answered(WRITE, "a", "old", OLD, "1"), contractId: null };
+    expect(ask(book(unread), WRITE, "a", "new")?.stood).toBe(true);
+    expect(askEndGame(book(unread), WRITE, N1)).toBeNull();
+  });
+
+  it("what may not stand steers nothing: who answered before is told of what could be handed back alone", () => {
+    const all = () => true;
+    const held = () => book(ofEndGame(WRITE, N1), { ...answered(CHECK, "b", "old", OLD, "2"), contractId: "report.answer.check.v2" });
+    expect(held().answeredBy(all)).toEqual(["a", "b"]);
+    expect(held().answeredBy(all, { contractHash: NEW, notebookHash: N1 })).toEqual(["a", "b"]);
+    expect(held().answeredBy(all, { contractHash: NEW, notebookHash: N2 })).toEqual(["b"]);
+    expect(held().answeredBy(all, { contractHash: NEW, notebookHash: null })).toEqual(["b"]);
+    // The same seal counts as today, whatever the notebook: its turn is this release's own.
+    expect(held().answeredBy(all, { contractHash: OLD, notebookHash: N2 })).toEqual(["a", "b"]);
+    const asked = held();
+    asked.askedAnew!(WRITE, "a");
+    expect(asked.answeredBy(all, { contractHash: NEW, notebookHash: N1 })).toEqual(["b"]);
   });
 });

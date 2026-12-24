@@ -315,6 +315,9 @@ describe("a checker's answer recorded before its writer was asked again never st
     expect(checkedSitesOf("PATH_REWRITE:CHECKER:2:BACKUP")).toEqual(["PATH_REWRITE:WRITER:2"]);
     expect(checkedSitesOf("ANSWER_UPDATE:ANSWER_CHECK:1")).toEqual(["ANSWER_UPDATE:ANSWER:1", "ANSWER_UPDATE:ANSWER_ASKED:1"]);
     expect(checkedSitesOf("INVESTIGATION_REPORT:STORY_CHECK:1")).toEqual(["INVESTIGATION_REPORT:STORY:1"]);
+    // A path's own answer, whose name ends in the path and the round (Task 23b): the check follows its own path's writer of that round.
+    for (const suffix of ["", ":BACKUP"]) expect(checkedSitesOf(`PATH_OUTCOME:CHECKER:3:2${suffix}`)).toEqual(["PATH_OUTCOME:WRITER:3:2"]);
+    expect(checkedSitesOf("PATH_OUTCOME:WRITER:3:2")).toEqual([]);
     expect(checkedSitesOf("JUDGE:review:x")).toEqual([]);
   });
   it("the writer stood: its checker's verdict stands with it", () => {

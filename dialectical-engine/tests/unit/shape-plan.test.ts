@@ -7,7 +7,7 @@ import {
 import { deriveGlobalRoundCompletions, selectPreventableBranches } from "../../apps/runner/src/index.js";
 import {
   buildScrutinyLegs, buildShapePlan, shapePositionCount, shapePositionsForTodaysOpening, shapePositionsFromMap, shapeRoundOnePoints,
-  shapeRunnableLegs, shapeRunnableNodeCount, type ShapeLeg, type ShapePlan
+  shapeRunnableLegs, shapeRunnableNodeCount, speaksAgainstAnswer, type ShapeLeg, type ShapePlan
 } from "../../apps/runner/src/shape-plan.js";
 import { shapeDistinctMakers, shapeHandOverRoot, shapeSeatOrder, shapeWriterSeat } from "../../apps/runner/src/shape-seats.js";
 
@@ -312,5 +312,41 @@ describe("the enumerator: no plan the runner can build runs more nodes than P2a 
     }
     expect(walked).toBeGreaterThan(1000);
     expect(equalWalked).toBe(DEBATE_SHAPE_PLAN_KEYS.length * 8 * (EXPANSION_DEPTH_MAX - EXPANSION_DEPTH_MIN + 1) * 2 * 3 * 2);
+  });
+});
+
+describe("which side a node speaks on (the end game, stage 2, Task 21)", () => {
+  // One path, an attack and a support in round 1, three rounds, two scrutiny rounds on two nodes.
+  const plan = buildShapePlan({ positions: [{ answerId: "b1", statement: "Q1?", mapPoints: null, rivalIndex: 0,
+    points: [{ polarity: "attack", consideration: "A", keyPointId: null }, { polarity: "support", consideration: null, keyPointId: null }] }],
+  depth: 3, scrutiny: { roundsPerPoint: 2, pointsPerDebate: 2 }, cross: false });
+  const NONE: ReadonlyMap<number, ShapeLeg> = new Map();
+  const side = (scrutiny: ReadonlyMap<number, ShapeLeg>, position: number) => speaksAgainstAnswer(plan, scrutiny, position) ? "against" : "for";
+  /** The sides along the chain of round 1's `polarity` point: the point, then each round's reply and defence. */
+  const sidesAlong = (polarity: "attack" | "support") => {
+    const point = plan.legs.find((leg) => leg.kind === "POINT" && leg.polarity === polarity)!;
+    return plan.legs.filter((leg) => leg.chain === point.childIndex).map((leg) => side(NONE, leg.childIndex));
+  };
+  const scrutinyUnder = (position: number) => {
+    const legs = new Map(buildScrutinyLegs({ plan, depth: 3, selected: [{ position, rootIndex: 0 }] }).map((leg) => [leg.childIndex, leg] as const));
+    return [...legs.values()].sort((left, right) => left.childIndex - right.childIndex).map((leg) => side(legs, leg.childIndex));
+  };
+
+  it("the opening speaks for the answer, an attack against it, a support for it, and each later leg the other way from its parent", () => {
+    expect(side(NONE, 0)).toBe("for");
+    expect(sidesAlong("attack").slice(0, 3)).toEqual(["against", "for", "against"]);
+    expect(sidesAlong("support").slice(0, 3)).toEqual(["for", "against", "for"]);
+    expect(sidesAlong("attack")).toEqual(["against", "for", "against", "for", "against"]);
+  });
+
+  it("the scrutiny legs too, from the side of the node they stand on", () => {
+    const at = (polarity: "attack" | "support") => plan.legs.find((leg) => leg.kind === "POINT" && leg.polarity === polarity)!.childIndex;
+    expect(scrutinyUnder(at("attack"))).toEqual(["for", "against", "for", "against"]);
+    expect(scrutinyUnder(at("support"))).toEqual(["against", "for", "against", "for"]);
+    expect(scrutinyUnder(0)).toEqual(["against", "for", "against", "for"]);
+  });
+
+  it("a position no leg holds is refused, never read as a side", () => {
+    expect(() => speaksAgainstAnswer(plan, NONE, plan.scrutiny.start)).toThrowError("SHAPE_POSITION_UNKNOWN");
   });
 });

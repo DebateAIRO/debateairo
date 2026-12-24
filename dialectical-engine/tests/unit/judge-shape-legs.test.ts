@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { LENGTH_GUIDANCE_START } from "@debateai/kernel";
 import { buildFramedPrompt, readPromptFrame, promptContractFingerprintText } from "@debateai/providers";
 import {
   JUDGE_CONSIDERATION_SENTENCE, JUDGE_LEG_KINDS, JUDGE_LEG_MATERIAL_FIELDS, JUDGEMENT_PROMPT_CONTRACT_FINGERPRINT_TEXT,
@@ -80,6 +81,18 @@ describe("judge legs for the debate shape", () => {
       contract: judgePromptContract("attack", "unknown"), material: [question, position, { name: "consideration", content: "Cost" }]
     }).packet;
     for (const packet of [variantWithoutField, fieldWithoutVariant]) {
+      expect(() => builderFromRecordedPacket("SUPPORT_ATTACK", "JUDGE:critic:root0:r1:p2", packet))
+        .toThrowError(expect.objectContaining({ code: "MOMENT_CONTRACT_MISMATCH" }));
+    }
+  });
+
+  it("the moment replay refuses the legs that work on the answer (the end game, stage 2): their debates stay out of the scorecard for now", () => {
+    const guide = { words: 120, languageCode: "en", charactersPerWord: LENGTH_GUIDANCE_START.charactersPerWord };
+    const legs: readonly JudgeLeg[] = [{ kind: "attack", positionUnderDebate: "P", answer: "POINT" },
+      { kind: "attack", positionUnderDebate: "P", answer: "REPLY", pathAnswer: "A" }, { kind: "attack", positionUnderDebate: "P", answer: "THROUGH", pathAnswer: "A" }];
+    for (const leg of legs) {
+      expect(judgeLegModelRole(leg)).toBe("SUPPORT_ATTACK");
+      const packet = framedJudgePromptForTest(leg, "Q?", "English", "unknown", null, guide).packet;
       expect(() => builderFromRecordedPacket("SUPPORT_ATTACK", "JUDGE:critic:root0:r1:p2", packet))
         .toThrowError(expect.objectContaining({ code: "MOMENT_CONTRACT_MISMATCH" }));
     }

@@ -131,3 +131,88 @@ export const RESULT_LEG_SEALED_CONTRACTS: readonly PromptContract[] = Object.fre
     judgeResultConsiderationSourcesPromptContract(polarity, "unknown"), judgeResultConsiderationSourcesPromptContract(polarity, "resolved")
   ])
 ]);
+
+/* ----------------------------------------------- the end game, stage 2: every round works on the answer */
+
+/**
+ * The end game, stage 2 (spec 2026-12-22 §7, wordings D′, E′ and R; plan Rulings 40 to 42 and 78; the owner's L19 and L36): in a path
+ * debate that works on the answer, every arguing leg tests that answer, and its words follow what stands in position_under_debate, so
+ * that every sentence is true of the material beside it:
+ *  - POINT: the answer itself (the path's opening). An attack is asked with D′, a support with E′.
+ *  - REPLY: a point that speaks against the answer. R, then L19, which says what path_answer is.
+ *  - THROUGH: a point that defends the answer. L36.
+ * A REPLY and a THROUGH also read the path's first answer (path_answer) and are always an attack without a consideration. Each contract
+ * is today's lengthed counterpart (judge.<polarity>[.consideration].<claim>.length.v1 or its .sources.v2) with only the directive
+ * swapped, in the same answer form, so the reply is read and scored as today's. Asked only for a leg marked `answer`; every other leg
+ * keeps its contract, byte for byte. In their own frozen list, ANSWER_LEG_SEALED_CONTRACTS, never in the judge seal.
+ */
+export type AnswerLeg = "POINT" | "REPLY" | "THROUGH";
+const ANSWER_LEGS: readonly AnswerLeg[] = Object.freeze(["POINT", "REPLY", "THROUGH"]);
+
+// OWNER WORDING — APPROVED 22 Dec 2026.
+const WORDING_D_PRIME_ATTACK = "An answer is only worth having if it survives being tested. Find the one thing most likely to make the answer "
+  + "named in position_under_debate fail or be wrong for this person, say why, and give the exact change that fixes it, with its amounts where "
+  + "it has them.";
+
+// OWNER WORDING — APPROVED 22 Dec 2026.
+const WORDING_E_PRIME_SUPPORT = "State and defend the strongest evidence that the answer named in position_under_debate holds as written for "
+  + "this person.";
+
+// OWNER WORDING — APPROVED 22 Dec 2026.
+const WORDING_R_REPLY = "The point named in position_under_debate objects to an answer given to this person, or offers a fix for it. Say whether "
+  + "the objection really makes that answer fail or be wrong for them. If it does, give the answer as it should now stand, with its amounts "
+  + "where it has them. If it does not, say why the answer still holds. Say plainly whether you take the fix, and if not, why.";
+
+// OWNER WORDING — APPROVED 23 Dec 2026.
+const WORDING_L19_PATH_ANSWER = "The answer, as it was first given, is in path_answer. Where position_under_debate speaks of a corrected version "
+  + "of it, that version counts.";
+
+// OWNER WORDING — APPROVED 23 Dec 2026.
+const WORDING_L36_THROUGH = "The point named in position_under_debate defends the answer given in path_answer, or gives that answer as it should "
+  + "now stand after an objection. An answer is only worth having if it survives being tested. Find the one thing most likely to make the "
+  + "answer, as it now stands, fail or be wrong for this person in spite of that point, say why, and give the exact change that fixes it, with "
+  + "its amounts where it has them.";
+
+/** A REPLY's and a THROUGH's closed tables: today's arguing leg with the path's first answer right after the point argued about. */
+export const JUDGE_PATH_ANSWER_MATERIAL_FIELDS: readonly string[] =
+  Object.freeze(["question_line", "position_under_debate", "path_answer", "length"]);
+export const JUDGE_PATH_ANSWER_SOURCES_MATERIAL_FIELDS: readonly string[] =
+  Object.freeze(["question_line", "position_under_debate", "path_answer", "sources", "length"]);
+
+/** The contract an arguing leg on the answer is asked under. Always lengthed (`judgeLegFrameSpec` refuses one without a length). */
+export function judgeAnswerLegPromptContract(input: Readonly<{
+  leg: AnswerLeg; polarity: JudgeConsiderationLegKind; claim: Claim; considered: boolean; sourced: boolean;
+}>): PromptContract {
+  const { leg, polarity, claim, considered, sourced } = input;
+  // An unknown mark would be asked as a test of the answer itself, beside material that may hold something else.
+  if (!ANSWER_LEGS.includes(leg)) throw new TypedDomainError("JUDGE_RESULT_LEG_UNLENGTHED", "A leg on the answer is a POINT, a REPLY or a THROUGH");
+  if (leg !== "POINT" && (polarity !== "attack" || considered)) {
+    throw new TypedDomainError("JUDGE_RESULT_LEG_UNLENGTHED", "A reply or a test through a defending point is an attack without a consideration");
+  }
+  const name = leg === "REPLY" ? "judge.reply.answer" : leg === "THROUGH" ? "judge.attack.through.answer"
+    : `judge.${polarity}.answer${considered ? ".consideration" : ""}`;
+  const directive = leg === "REPLY" ? `${WORDING_R_REPLY} ${WORDING_L19_PATH_ANSWER}` : leg === "THROUGH" ? WORDING_L36_THROUGH
+    : polarity === "attack" ? WORDING_D_PRIME_ATTACK : WORDING_E_PRIME_SUPPORT;
+  return Object.freeze({
+    contractId: `${name}.${claim}.${sourced ? "sources" : "length"}.v1`,
+    instruction: [
+      considered ? `${directive} ${JUDGE_CONSIDERATION_SENTENCE}` : directive,
+      sourced ? judgeInstructionsWithSources(RESULT_SOURCES_VERSION) : JUDGE_INSTRUCTIONS,
+      JUDGE_CLAIM_TYPE_INSTRUCTIONS[claim],
+      LENGTH_SENTENCE_WRITING
+    ].join(" "),
+    answerForm: JUDGE_ANSWER_FORM
+  });
+}
+
+/**
+ * The 24, in the order the engine seal will append them: for the support and then the attack on the answer itself: plain, consideration,
+ * sources, consideration with sources; then the reply and then the test through a defending point: plain, sources; each unknown then
+ * resolved. A new frozen list.
+ */
+export const ANSWER_LEG_SEALED_CONTRACTS: readonly PromptContract[] = Object.freeze([
+  ...(["support", "attack"] as const).flatMap((polarity) => [false, true].flatMap((sourced) => [false, true].flatMap((considered) =>
+    (["unknown", "resolved"] as const).map((claim) => judgeAnswerLegPromptContract({ leg: "POINT", polarity, claim, considered, sourced }))))),
+  ...(["REPLY", "THROUGH"] as const).flatMap((leg) => [false, true].flatMap((sourced) =>
+    (["unknown", "resolved"] as const).map((claim) => judgeAnswerLegPromptContract({ leg, polarity: "attack", claim, considered: false, sourced }))))
+]);

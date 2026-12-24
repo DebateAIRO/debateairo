@@ -142,6 +142,7 @@ const START_LATE = [{ ...START_SUGGESTIONS[1]!, viewpoint_id: "pt21" }];
  * refuse fails here.
  */
 const PATH_LOCK = (language: StubLanguage): QuestionLanguage | null => language === "en" ? null : questionLanguageFromRun("ro", "Romanian")!;
+const GAP_WANTED = "A dated plan for the pier, with the cost of each step.";
 const PATH_GAP_PATHS = [
   { pathId: "b1" as PathId, title: "Winter use", question: "Would the pier be used in winter?", viewpoints: ["Winter: who rides in January?"] },
   { pathId: "b2" as PathId, title: "Upkeep", question: "What would the pier cost each year?", viewpoints: ["Upkeep: what does a pier cost to keep?"] }
@@ -277,6 +278,11 @@ const ROWS: readonly Row[] = [
   { kind: "PATH_GAP", id: "map.gap-paths.v1", material: [field("paths", PATH_GAP_PATHS.map((path) => ({ id: path.pathId, title: path.title,
     question: path.question, viewpoints: path.viewpoints }))), field("already_raised", [])],
   accept: (content, language) => issuesOf(pathGapSpec(START_CTX(language), { paths: PATH_GAP_PATHS, alreadyRaised: [],
+    room: PATH_GAP_LIMITS.pointsPerRoundMax }).classify(content)) },
+  // The end game, stage 2 (Task 23): the same round, told what the person asked for.
+  { kind: "PATH_GAP", id: "map.gap-paths.end-game.v1", material: [field("wanted", GAP_WANTED), field("paths", PATH_GAP_PATHS.map((path) => ({ id: path.pathId,
+    title: path.title, question: path.question, viewpoints: path.viewpoints }))), field("already_raised", [])],
+  accept: (content, language) => issuesOf(pathGapSpec({ ...START_CTX(language), wanted: GAP_WANTED }, { paths: PATH_GAP_PATHS, alreadyRaised: [],
     room: PATH_GAP_LIMITS.pointsPerRoundMax }).classify(content)) },
   { kind: "PATH_OUTCOME_WRITER", id: "path.outcome.v1", material: builtFields(OUTCOME_MATERIAL.fields),
     accept: (content, language) => issuesOf(classifyPathOutcomeContent(content, OUTCOME_MATERIAL.index, undefined,
