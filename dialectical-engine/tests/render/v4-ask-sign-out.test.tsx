@@ -38,7 +38,9 @@ vi.mock("@/lib/api", () => {
       readReadingLevel: async () => ({ reading_level: "plain" }), saveReadingLevel: async () => ({ reading_level: "plain" }),
       getAskRoom: async () => ({ room: "FITS", scope: null, resets_at: null, waiting_run_ref: null, plan_id: "PLUS",
         start_step: { lists: "ON", widths: { options: [3, 5, 7], default: 5 }, share_by_paths: [6, 9, 12, 15, 18, 21, 24] } }),
-      clarifyAsk: async () => ({ source: "NONE" }), startPathLists: () => { server.lists += 1; return never(); },
+      // Next asks an AI for the check of the question; "Show me the paths" asks for the lists. Either is one call to an AI.
+      clarifyAsk: async () => ({ source: "NONE" }), startPathCheck: () => { server.lists += 1; return never(); },
+      startPathLists: () => { server.lists += 1; return never(); },
       startPathMerge: never, startPathCombine: never, startPathFit: never,
       openSavedQuestion: async (id: string) => { server.opened.push(id); throw new ContractHttpError("REQUEST_REFUSED" as never, 404, "NOT_FOUND" as never); }
     }
