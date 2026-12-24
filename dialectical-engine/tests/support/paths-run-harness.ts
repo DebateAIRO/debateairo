@@ -186,6 +186,8 @@ export type PathsDebateOptions = Readonly<{
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
   /** A hosted runner's money (each call charged through its guard); absent, no money bound and nothing charged. */
   money?: PreviewRunnerMoney;
+  /** How long each gate request takes to be answered (milliseconds), so calls overlap; absent, every one is answered at once. */
+  delayMs?: (request: GateRequest) => number;
   /** The path rewrite switched on, as main.ts composes it: a settled dig rewrites its parent's path in its story's place. GLM then answers. */
   pathRewrite?: true;
 }>;

@@ -57,7 +57,7 @@ function recordingLane(): DebateCallLane & { tickets: CallTicket[] } {
     callsAtOnce: 1,
     run: <T>(ticket: CallTicket, call: () => Promise<T>) => { tickets.push(ticket); return call(); },
     runWithin: <T>(_held: CallSubject, ticket: CallTicket, call: () => Promise<T>) => { tickets.push(ticket); return call(); },
-    stop: () => undefined, guardStarts: () => undefined, drained: async () => undefined, close: () => undefined,
+    stop: () => undefined, guardStarts: () => undefined, drained: async () => undefined, earlierDrained: async () => undefined, close: () => undefined,
     stats: () => ({ running: 0, heldBack: 0, peakInFlight: 0, peakByModel: {}, waitedMsByModel: {}, calls: 0 })
   }, { tickets });
 }
