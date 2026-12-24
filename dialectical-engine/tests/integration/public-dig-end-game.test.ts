@@ -181,8 +181,8 @@ function application(): PostgresPublicationApplication {
 const page = async (debate: Debate): Promise<PublicDebate> => (await application().readPublicDebate(debate.ref))!;
 const allowEverything: PublicationContentCheck = { check: async () => ({ outcome: "ALLOW" }) };
 /** The page's own sweep, as main.ts composes it. */
-const pageSweep = () => sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api),
-  contentCheck: allowEverything, reportContentCheck: allowEverything,
+const pageSweep = (contentCheck: PublicationContentCheck = allowEverything) => sweepPublicPage({ pool: api, page: new PostgresPublicPageRepository(api), contributions: new PostgresPublicDebateRunnerRepository(api), tree: new PostgresPublicTreeRepository(api),
+  contentCheck, reportContentCheck: allowEverything,
   pageCounts: async ({ publicationRef, digRunId }) => {
     const publication = await application().readPublicationRun(publicationRef);
     return publication === null ? null : readPageCounts(api, { publicationRef, rootRunId: publication.runId, publishedAt: publication.publishedAt, digRunId });
@@ -735,18 +735,53 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(JSON.stringify([after.sent, await page(debate)])).not.toContain("PRIVATE-");
   }, 900_000);
 
-  it("a visitor's dig the page's check has not let through, refused or still open, enters no private rewrite either, also before the first private dig; the author's own public dig does", async () => {
+  /** How many levels above a dig still wait for the page's check. */
+  const levelsWaiting = async (debate: Debate) => (await new PostgresPublicPageRepository(api).readPageOwed(200)).filter((one) => one.publication_ref === debate.ref && one.kind === "PATH" && one.step !== 0).length;
+  /** A visitor's dig under a visitor's dig, allowed: it has written the level above (its words and an item, each beginning with `mark`), and the page has not taken that yet. */
+  async function levelAboveWritten(debate: Debate, mark: string): Promise<World> {
+    const above = await visitorDig(debate, world({ title: "The dig above", items: adds("Yeast: 7 g") }), { marked: true });
+    const under = { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref };
+    const by = world({ title: "From under a dig", line: `${mark}LINE: a colder rise helps.`, items: adds("Rise: 14 h"), levelItems: adds(`${mark}ITEM: 2 g`) });
+    await settled((await visitorStarts(debate, { marked: true, under })).run, by);
+    await pageSweep();
+    await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0 });
+    expect(itemsGiven(by, LEVEL_ITEMS_WRITE)).toEqual([[BUTTER, "Yeast: 7 g"]]);
+    expect(await levelsWaiting(debate)).toBe(1);
+    return by;
+  }
+
+  it("a level above that still waits for the page's check enters no private rewrite, neither its words nor its items", async () => {
     const debate = await published();
-    await visitorDig(debate, world({ title: "Refused", items: adds("REFUSED-ITEM: 1 g"), refuse: "items/1/item" }), { marked: true });
-    const open = await visitorStarts(debate, { marked: true });
-    // Its rewrite stands on the line and the page has not taken it: no pass of the page's sweep ran.
-    await settled(open.run, world({ title: "Waiting", items: adds("WAITING-ITEM: 2 g") }));
-    await visitorDig(debate, world({ title: "The author's, for everybody", items: (items, ref) => adds("AUTHOR-PUBLIC: 3 g")(items.filter((one) => !one.item.startsWith("WAITING")), ref) }), { marked: true }, debate.author);
+    await levelAboveWritten(debate, "WAITING-");
     const mine = world({ title: "Mine" });
     await ownDig(debate, mine, true);
-    expect(readBy(mine)).not.toContain("REFUSED-ITEM");
-    expect(itemsGiven(mine)[0]).toEqual(expect.arrayContaining([BUTTER, "AUTHOR-PUBLIC: 3 g"]));
-  }, 600_000);
+    expect(itemsGiven(mine)).toEqual([[BUTTER, "Yeast: 7 g"]]);
+    expect(readBy(mine)).not.toContain("WAITING-");
+  }, 60_000);
+
+  it("a level above the page's check refused enters no private rewrite either", async () => {
+    const debate = await published();
+    await levelAboveWritten(debate, "REFUSED-");
+    await pageSweep({ check: async () => ({ outcome: "UNSURE", statement: { outcome: "UNSURE", parts: ["STORY"], ground: "TERMS", automated: true, visibility: "PRIVATE" } }) });
+    expect(await rowsOf("SELECT code FROM identity.public_page_skip WHERE publication_ref=$1 AND kind='PATH'", [debate.ref])).toEqual([{ code: "REFUSED" }]);
+    const mine = world({ title: "Mine" });
+    await ownDig(debate, mine, true);
+    expect(itemsGiven(mine)).toEqual([[BUTTER, "Yeast: 7 g"]]);
+    expect(readBy(mine)).not.toContain("REFUSED-");
+  }, 60_000);
+
+  it("the author's own public dig stands on their page when it was written before their first private dig, and not when it was written after", async () => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "For everybody", items: adds("OWN-EARLY: 3 g") }), { marked: true }, debate.author);
+    const first = world({ title: "Mine", items: adds("PRIVATE-ITEM: 5 g") });
+    await ownDig(debate, first, true);
+    expect(itemsGiven(first)).toEqual([[BUTTER, "OWN-EARLY: 3 g"]]);
+    await visitorDig(debate, world({ title: "For everybody again", line: "OWN-LATE-LINE: honey helps.", items: adds("OWN-LATE: 4 g") }), { marked: true }, debate.author);
+    const second = world({ title: "Mine again" });
+    await ownDig(debate, second, true);
+    expect(itemsGiven(second)).toEqual([[BUTTER, "OWN-EARLY: 3 g", "PRIVATE-ITEM: 5 g"]]);
+    expect(readBy(second)).not.toContain("OWN-LATE");
+  }, 60_000);
 
   it("the level above a dig under a dig reads and keeps items; until the page shows it, a later dig there writes a text only and reads none of it", async () => {
     const debate = await published();
