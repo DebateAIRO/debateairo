@@ -132,6 +132,9 @@ describe("the side of a point on the person's own published debate", () => {
     expect([0, 1, 2, 3, 4, 99].map((index) => side(index))).toEqual(["PUBLIC", "PUBLIC", "GONE", "ONLY_YOU", "ONLY_YOU", "GONE"]);
     expect([side(0, { holds: true }), side(0, { holds: true, page: "UNREAD" }), side(3, { holds: true })]).toEqual(["ONLY_YOU", "ONLY_YOU", "ONLY_YOU"]);
     expect([side(0, { holds: "UNREAD" }), side(0, { page: "UNREAD" }), side(0, { own: null }), side(0, { version: UPDATE })]).toEqual(["UNREAD", "UNREAD", "GONE", "GONE"]);
+    // The page is not there to be read, now or later: told apart from a fault that passes; a point that is gone, and a page of their own, need no page.
+    expect([openPointSideOf(GAME, "first", null, { version: "first", index: 0 }, false), openPointSideOf(GAME, "first", null, { version: "first", index: 99 }, false),
+      openPointSideOf(GAME, "first", null, { version: "first", index: 0 }, true)]).toEqual(["NO_PAGE", "GONE", "ONLY_YOU"]);
     expect([side(0, { page: { end_game: corrected } as PublicDebate }), side(0, { page: {} as PublicDebate })]).toEqual(["ONLY_YOU", "ONLY_YOU"]);
   });
 });

@@ -12,7 +12,9 @@ import {
 import type { DigBriefMaterial } from "@debateai/judgement";
 import { BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues, type PlanId } from "@debateai/register";
 import type { DigJoinPort } from "../../apps/api/src/dig-admission.js";
+import { MadeByNewerReleaseError } from "../../apps/api/src/made-by-newer-release.js";
 import type { PrivateCopyPorts } from "../../apps/api/src/private-copy.js";
+import { PublicDebateUnavailableError } from "../../apps/api/src/publications.js";
 import { digBriefLineHashes, digBriefSlotsOf, newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { branchFixture, branchesFixture } from "../support/branchesFixture.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
@@ -59,7 +61,9 @@ const pageWith = (endGame: PublicDebate["end_game"] | null = PUBLIC): PublicDeba
 const BRIEF = Object.freeze({ goal_question: "Which butter weight holds?", candidates: ["The lighter dough", "The richer dough"], done_when: "Each weight has a reason.",
   already_found: [], questions: [], needs_facts: false, note_for_debaters: "Weigh the two against each other.", note_per_candidate: "Argue your path's weight." });
 type CopyFixture = Readonly<{ endGame: PublicDebate["end_game"] | null }> | "UNREAD";
-type Setup = Readonly<{ holds?: boolean | "FAILS"; own?: Answer | null; page?: PublicDebate | null | "FAILS"; public?: boolean; plan?: PlanId; copy?: CopyFixture;
+/** The page: null, it can never be read (its key is gone, its copy does not parse); UNAVAILABLE, not for the moment; NEWER, a newer release made it. */
+type PageFixture = PublicDebate | null | "FAILS" | "UNAVAILABLE" | "NEWER";
+type Setup = Readonly<{ holds?: boolean | "FAILS"; own?: Answer | null | "FAILS" | "NEWER"; page?: PageFixture; public?: boolean; review?: boolean; plan?: PlanId; copy?: CopyFixture;
   /** The root of the page as its publication names it; null: not found. */
   target?: string | null }>;
 
@@ -68,10 +72,22 @@ function apiOver(setup: Setup = {}) {
   const { holds = false, own = answerWith(), page = pageWith(), copy } = setup;
   const [submitted, tails, checked, seen, reserved] = [[] as AskRequest[], [] as unknown[][], [] as unknown[][], [] as DigBriefMaterial[], [] as unknown[]];
   const [joins, publicJoins, picks] = [[] as Parameters<DigJoinPort["join"]>[0][], [] as unknown[], [] as unknown[]];
-  const readPage = async () => { if (page === "FAILS") throw new Error("the page is away"); return page; };
+  // As the store's own read: what passes is null too, unless the caller asks to be told it apart (`sayUnavailable`).
+  const readPage = async (_ref?: string, read?: Readonly<{ sayUnavailable?: true }>): Promise<PublicDebate | null> => {
+    if (page === "FAILS") throw new Error("the page is away");
+    if (page === "NEWER") throw new MadeByNewerReleaseError();
+    if (page !== "UNAVAILABLE") return page;
+    if (read?.sayUnavailable === true) throw new PublicDebateUnavailableError();
+    return null;
+  };
+  const readOwn = async (): Promise<Answer | null> => {
+    if (own === "FAILS") throw new Error("the answer is away");
+    if (own === "NEWER") throw new MadeByNewerReleaseError();
+    return own;
+  };
   const application = {
     submit: async (ask: AskRequest, ...rest: unknown[]) => { submitted.push(ask); tails.push(rest.slice(2)); return { run_ref: CHILD, status: "QUEUED" as const }; },
-    readRunAnswer: async () => own, readAnswer: async () => own, readRun: async () => { throw new Error("no run read here"); }
+    readRunAnswer: readOwn, readAnswer: readOwn, readRun: async () => { throw new Error("no run read here"); }
   } as unknown as AskApplication;
   const row = { copy_id: COPY_ID, publication_ref: PAGE_REF, root_run_id: RUN, made_at: AT, rests_on_seq: 0, rests_on_update_id: null, rests_on_at: AT, version: 1, state: "OPEN", line: [], answers: [],
     digs: [{ dig_run_id: COPY_DIG, dig_order: 1, parent_kind: "PUBLIC", parent_run_id: RUN, parent_update_id: null, parent_public_ref: null, position_ref: "b1", dig_level: 1, holds_private_text: false,
@@ -99,6 +115,7 @@ function apiOver(setup: Setup = {}) {
     investigations: { join: async (input: Parameters<DigJoinPort["join"]>[0]) => { joins.push(input); return { outcome: "JOINED" as const, investigationId: "inv-1", digLevel: 1 }; },
       reopen: async () => "REOPENED" as const },
     digPicks: { record: async (input: unknown) => { picks.push(input); return "RECORDED" as const; } },
+    ...(setup.review === undefined ? {} : { publications: { isUnderReview: async () => setup.review } }),
     publicFlags: { repository: { readTarget: async () => (setup.target === undefined ? RUN : setup.target) } },
     publicTree: {
       pool: {}, ownPage: { holdsPrivateDig: async () => { if (holds === "FAILS") throw new Error("down"); return holds; } },
@@ -122,6 +139,12 @@ function apiOver(setup: Setup = {}) {
   return { api, ask, send, brief, read, submitted, tails, checked, joins, publicJoins, picks, seen, reserved, untouched };
 }
 const GONE = { error: DIG_OPEN_POINT_GONE, message: DIG_OPEN_POINT_GONE };
+/** What cannot be told now and may be told a moment later. */
+const FOR_NOW = [{ holds: "FAILS" }, { page: "FAILS" }, { page: "UNAVAILABLE" }, { own: "FAILS" }] as const satisfies readonly Setup[];
+/** What no second try changes, and what is said of it: the page is not there to be read, as any dig of it is told; or a newer release made it. */
+const NEVER = [[{ page: null }, 404, { error: "RUN_NOT_FOUND" }], [{ page: null, review: true }, 404, { error: "RUN_NOT_FOUND", message: "PUBLIC_DIG_UNDER_REVIEW" }],
+  [{ page: "NEWER" }, 409, { error: "MADE_BY_NEWER_RELEASE", message: "MADE_BY_NEWER_RELEASE" }],
+  [{ own: "NEWER" }, 409, { error: "MADE_BY_NEWER_RELEASE", message: "MADE_BY_NEWER_RELEASE" }]] as const satisfies ReadonlyArray<readonly [Setup, number, unknown]>;
 /** Each open point's words with its side: "PUBLIC", "ONLY_YOU", or null where no dig starts. */
 const sidesOf = (answer: Answer): Record<string, string | null> => Object.fromEntries(answer.end_game!.open.filter((item) => item.mark !== "SETTLED_LEFT_OUT")
   .map((item) => [item.text, item.dig === undefined ? null : item.dig.only_you === true ? "ONLY_YOU" : "PUBLIC"]));
@@ -156,7 +179,7 @@ describe("the owner's own page says each point's side", () => {
   });
 
   it("whether it holds one, or the page itself, cannot be read: no point can be dug for that moment", async () => {
-    for (const setup of [{ holds: "FAILS" }, { page: "FAILS" }, { page: null }] as const) {
+    for (const setup of [{ holds: "FAILS" }, { page: "FAILS" }, { page: "UNAVAILABLE" }, { page: null }] as const) {
       const h = apiOver(setup);
       expect(sidesOf(await h.read()), JSON.stringify(setup)).toEqual(every(null));
       await h.api.close();
@@ -212,10 +235,20 @@ describe("Start takes the side the server finds, and refuses any other before a 
       h.untouched();
       await h.api.close();
     }
-    for (const setup of [{ holds: "FAILS" }, { page: "FAILS" }, { page: null }] as const) for (const over of [{}, { only_you: true }] as const) {
+    for (const setup of FOR_NOW) for (const over of [{}, { only_you: true }] as const) {
       const h = apiOver(setup);
       const sent = await h.ask(at(SHOWN), over);
       expect([sent.statusCode, sent.json()], JSON.stringify([setup, over])).toEqual([503, expect.objectContaining({ error: "PRIVATE_COPY_UNAVAILABLE" })]);
+      h.untouched();
+      await h.api.close();
+    }
+  });
+
+  it("a page that can never be read, or a newer release's: never \"try again\"; answered as any dig of that page is, and nothing charged", async () => {
+    for (const [setup, status, body] of NEVER) for (const over of [{}, { only_you: true }, { keep_private: true }] as const) {
+      const h = apiOver(setup);
+      const sent = await h.ask(at(SHOWN), over);
+      expect([sent.statusCode, sent.json()], JSON.stringify([setup, over])).toEqual([status, body]);
       h.untouched();
       await h.api.close();
     }
@@ -314,9 +347,16 @@ describe("the brief takes the same side", () => {
       h.untouched();
       await h.api.close();
     }
-    for (const setup of [{ holds: "FAILS" }, { page: "FAILS" }, { page: null }] as const) {
+    for (const setup of FOR_NOW) {
       const h = apiOver(setup);
       expect((await h.brief({ parent_run_id: RUN, place: at(SHOWN) })).statusCode, JSON.stringify(setup)).toBe(500);
+      h.untouched();
+      await h.api.close();
+    }
+    for (const [setup, status, body] of NEVER) {
+      const h = apiOver(setup);
+      const sent = await h.brief({ parent_run_id: RUN, place: at(SHOWN) });
+      expect([sent.statusCode, sent.json()], JSON.stringify(setup)).toEqual([status, body]);
       h.untouched();
       await h.api.close();
     }
@@ -366,6 +406,24 @@ describe("keep this dig private, on a point the public page shows", () => {
     const unknown = apiOver({ target: null });
     expect((await unknown.brief({ public_ref: PAGE_REF, place: at(SHOWN), keep_private: true })).json()).toEqual(GONE);
     await unknown.api.close();
+  });
+
+  it("the brief of a dig kept private, when the point's side cannot be told now: try again, never out of date; a page that can never be read: as any dig of it", async () => {
+    const asked = async (setup: Setup) => {
+      const h = apiOver(setup);
+      const sent = await h.brief({ public_ref: PAGE_REF, place: at(SHOWN), keep_private: true });
+      h.untouched();
+      await h.api.close();
+      return sent;
+    };
+    for (const setup of FOR_NOW) {
+      const sent = await asked(setup);
+      expect([sent.statusCode, sent.json()], JSON.stringify(setup)).toEqual([503, expect.objectContaining({ error: "PRIVATE_COPY_UNAVAILABLE" })]);
+    }
+    for (const [setup, status, body] of NEVER) {
+      const sent = await asked(setup);
+      expect([sent.statusCode, sent.json()], JSON.stringify(setup)).toEqual([status, body]);
+    }
   });
 
   it("under one of their own digs of the copy, which has no answer of its own: gone, never a dig on the wrong path", async () => {

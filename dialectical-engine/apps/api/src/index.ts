@@ -57,7 +57,7 @@ import {
 import { openQuestionTextsOfPage, ownSuggestionAsServed, type OpenQuestionTexts } from "./open-question-picks.js";
 import { loadShippedDigFraming, shippedDigFraming } from "./question-check/dig-framing.js";
 import { openPurposeLinesOf, questionWithPurposeLines, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
-import { admitPublicDig, cardRefsOfDig, cardsOfDig, heldCardsOf, ownerPublicChangesOf, withoutCards, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
+import { admitPublicDig, notFoundCause, cardRefsOfDig, cardsOfDig, heldCardsOf, ownerPublicChangesOf, withoutCards, joinPublicDigAtStart, pressPublicReport, publicDigStartKept, type PageAtAdmission, type PublicDigAdmission, type PublicPageForDig, ownDigRewriteOf, ownDigStandingOf } from "./public-tree.js";
 import {
   hiddenCopyDigsOf, joinPrivateCopyAtStart, logHiddenDigUnread, privateCopyBriefScopeRead, privateCopyCheck, privateCopyDebateFrom, privateCopyDebateOf, privateCopyDelete,
   privateCopyDigsOf, privateCopyHeldParentRefusal, privateCopyListOf, privateCopyOwnDigOf, privateCopyOwnRowOf, privateCopyPageOf, privateCopyParentOf, privateCopyPointRefusal,
@@ -4430,9 +4430,10 @@ export function buildApi(given: ApiOptions): FastifyInstance {
   /**
    * The end game, stage 2 (Rulings 139, 140, 197): a dig that names one open point of the person's own PUBLISHED debate, and which side it is on, from
    * the store and the page as anyone reads it, never from what the ask says (./dig-admission.ts `openPointSideOf`). `point` and `own`: that point
-   * and the answer it stands in, as the owner alone reads them. NOT_ASKED for every other dig, which reads nothing here.
+   * and the answer it stands in, as the owner alone reads them. NOT_ASKED for every other dig, which reads nothing here. NO_PAGE, with the page's own
+   * `publicationRef`: no second try reads that page (`publicPageGoneAnswer`). An answer or a page a newer release made rejects as its read does.
    */
-  type OpenPointAsked = Readonly<{ side: OpenPointSide; point: OpenPoint | null; own: Readonly<{ endGame: EndGame; version: string }> | null }>;
+  type OpenPointAsked = Readonly<{ side: OpenPointSide; point: OpenPoint | null; own: Readonly<{ endGame: EndGame; version: string }> | null; publicationRef?: string }>;
   const openPointAsked = async (request: AskerOfRequest, parent: Pick<AskParent, "parent_run_id" | "places" | "picks">): Promise<OpenPointAsked> => {
     const notAsked: OpenPointAsked = Object.freeze({ side: "NOT_ASKED", point: null, own: null });
     const ownerRef = request.authenticatedSession?.ownerRef;
@@ -4441,13 +4442,22 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     if (place === null || ownerRef === undefined || store === undefined) return notAsked;
     const tree = await store.tree.readTreeOfRun(parent.parent_run_id);
     if (tree === null || tree.dig_update_id !== null) return notAsked;
-    const answer = await readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)).catch(() => "UNREAD" as const);
+    const answer = await readOwnerRunAnswer(options, parent.parent_run_id, request.session, ownershipFor(request)).catch((error: unknown) => {
+      if (error instanceof MadeByNewerReleaseError) throw error;
+      return "UNREAD" as const;
+    });
     if (answer === "UNREAD") return Object.freeze({ side: "UNREAD", point: null, own: null });
     const own = answer?.end_game === undefined || answer.end_game_version === undefined ? null : Object.freeze({ endGame: answer.end_game, version: answer.end_game_version });
     if (own === null) return Object.freeze({ side: "GONE", point: null, own });
     const holds = await privateDigHeld(ownerRef, parent.parent_run_id);
-    const page = holds !== false ? "UNREAD" : await store.readPublicDebate(tree.publication_ref).catch(() => null) ?? "UNREAD";
-    return Object.freeze({ side: openPointSideOf(own.endGame, own.version, page, place, holds), point: openPointAt(own.endGame, own.version, place), own });
+    // "Try again" only for what may pass: a page that is not there to be read (null) is no such fault, nor is a newer release's.
+    const page = holds !== false ? "UNREAD" : await store.readPublicDebate(tree.publication_ref, { sayUnavailable: true }).catch((error: unknown) => {
+      if (error instanceof MadeByNewerReleaseError) throw error;
+      if (!(error instanceof PublicDebateUnavailableError)) console.error(JSON.stringify({ event: "api.dig.public_page_unread", diagnostic: apiOperationalErrorDiagnostic(error) }));
+      return "UNREAD" as const;
+    });
+    return Object.freeze({ side: openPointSideOf(own.endGame, own.version, page, place, holds),
+      point: openPointAt(own.endGame, own.version, place), own, publicationRef: tree.publication_ref });
   };
   /** The person's own answer as their page is given it: on a published debate each open point says its side (`digSidesOf`); any other answer as it is. */
   const withDigSides = async (request: AskerOfRequest, answer: Answer): Promise<Answer> => {
@@ -4483,6 +4493,14 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     const code = state === "DIGGING" ? "PUBLIC_DIG_CARD_DIGGING" : "PUBLIC_DIG_CARD_DUG";
     return { status: 409, body: PublicDebateRefusedSchema.parse({ error: code, message: code, ...(place === undefined ? {} : { card: place }) }) };
   };
+  /** A dig that finds no page to land on. The cause goes beside the code the refusal always had, so a page from before the causes still reads the refusal it knows. */
+  const publicPageNotFound = (cause: Extract<PublicDigAdmission, { kind: "NOT_FOUND" }>["cause"]): RouteAnswer => ({ status: 404,
+    body: cause === undefined ? { error: "RUN_NOT_FOUND" } : PublicDigNotFoundSchema.parse({ error: "RUN_NOT_FOUND", message: cause }) });
+  /** Whether the page is under review, for the cause of a page that is not there (`notFoundCause`). */
+  const underReviewPort = () => (options.publications?.isUnderReview === undefined ? {} : { isUnderReview: (ref: string) => options.publications!.isUnderReview!(ref) });
+  /** An open point of a published debate whose page is not there to be read (`openPointAsked`, NO_PAGE): answered as any other dig of that page is. */
+  const publicPageGoneAnswer = async (publicationRef: string): Promise<RouteAnswer> =>
+    publicPageNotFound((await notFoundCause({ public_ref: publicationRef }, { tree: options.publicTree!.tree, ...underReviewPort() })).cause);
   // V4 start step, Task 56: the refusal is answered as data (askAsOwner's, shared with the carry-on), never sent here.
   // `ownOpenPoint`: the open point of the debate's owner's own answer the dig names (`openPointAsked`), theirs alone; absent, every such place is gone.
   const publicDigRefusal = async (request: AskerOfRequest, parent: PublicDigParent,
@@ -4501,7 +4519,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     const admission = await admitPublicDig({ parent, free: decided.settings.plan_tier === "free" },
       { tree: store.tree, linkedCards, readPublicDebate: async (ref) => (page = await store.readPublicDebate(ref)), ...(leftOutText === undefined ? {} : { leftOutText }),
         ...(ownOpenPoint === null ? {} : { readOwnOpenPoint: async () => ownOpenPoint }),
-        ...(options.publications?.isUnderReview === undefined ? {} : { isUnderReview: (ref: string) => options.publications!.isUnderReview!(ref) }) });
+        ...underReviewPort() });
     switch (admission.kind) {
       case "ADMIT": {
         // A spent pool starts no dig on someone else's debate: nothing joins and nothing waits in line on their page.
@@ -4510,9 +4528,7 @@ export function buildApi(given: ApiOptions): FastifyInstance {
         }
         return { admission, page };
       }
-      // The cause goes beside the code the refusal always had, so a page from before the causes still reads the refusal it knows.
-      case "NOT_FOUND": return { refused: { status: 404, body: admission.cause === undefined ? { error: "RUN_NOT_FOUND" }
-        : PublicDigNotFoundSchema.parse({ error: "RUN_NOT_FOUND", message: admission.cause }) } };
+      case "NOT_FOUND": return { refused: publicPageNotFound(admission.cause) };
       case "TOO_DEEP": return { refused: { status: 409, body: DigTooDeepSchema.parse({ error: DIG_TOO_DEEP, message: DIG_TOO_DEEP, level_max: DIG_LEVEL_MAX }) } };
       case "NEEDS_A_PATH": return { refused: { status: 400, body: PublicDebateRefusedSchema.parse({ error: "PUBLIC_DIG_NEEDS_A_PATH",
         message: admission.cause ?? "PUBLIC_DIG_NEEDS_A_PATH" }) } };
@@ -5621,10 +5637,11 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       openPoint = ask.parent === undefined || ask.public_parent !== undefined ? null : await openPointAsked(request, ask.parent);
       // Whose side the point is on cannot be told now: as below, try again. Only a point that is really gone, or on another side, is an old page's.
       if (openPoint?.side === "UNREAD") return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+      if (openPoint?.side === "NO_PAGE") return refusedWith(await publicPageGoneAnswer(openPoint.publicationRef!));
       if (openPoint !== null && (openPoint.side === "GONE" || onlyYou !== (openPoint.side === "ONLY_YOU"))) return refusedWith(malformedDig("OPEN_POINT_GONE"));
       publicParentRef = openPoint?.side === "ONLY_YOU" ? null : await publicParentOf(ask, owner?.ownerRef);
     } catch (error) {
-      if (ask.parent === undefined) throw error;
+      if (ask.parent === undefined || error instanceof MadeByNewerReleaseError) throw error;
       return refusedWith(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
     }
     // The page said this dig stays private, and the server finds no private dig (it failed meanwhile): nothing starts, and never on the public page.
@@ -6285,6 +6302,9 @@ export function buildApi(given: ApiOptions): FastifyInstance {
       if (namesOpenPoint(publicParent)) {
         const rootRunId = target.digRef !== null ? null : await options.publicFlags?.repository.readTarget(target.publicationRef) ?? null;
         openPoint = rootRunId === null ? null : await openPointAsked(request, { parent_run_id: rootRunId, places: publicParent.places });
+        // As Start: our own read that failed is no point that is out of date.
+        if (openPoint?.side === "UNREAD") return refused(privateCopyRefusedAnswer("PRIVATE_COPY_UNAVAILABLE"));
+        if (openPoint?.side === "NO_PAGE") return refused(await publicPageGoneAnswer(openPoint.publicationRef!));
         if (openPoint?.side !== "PUBLIC") return refused(malformedDig("OPEN_POINT_GONE"));
       }
       const admitted = await publicDigRefusal(request, publicParent, { ...settings, public_parent: publicParent }, openPoint?.point);
@@ -6389,8 +6409,8 @@ export function buildApi(given: ApiOptions): FastifyInstance {
     const openPoint = ownParent === null ? null : await openPointAsked(request, ownParent);
     // Its side cannot be told now: a fault of ours, as an own page that cannot be read is below, never a point that is out of date.
     if (openPoint?.side === "UNREAD") throw new Error("DIG_OPEN_POINT_SIDE_UNREAD");
-    if (openPoint?.side === "GONE") {
-      const gone = malformedDig("OPEN_POINT_GONE");
+    if (openPoint?.side === "GONE" || openPoint?.side === "NO_PAGE") {
+      const gone = openPoint.side === "GONE" ? malformedDig("OPEN_POINT_GONE") : await publicPageGoneAnswer(openPoint.publicationRef!);
       return reply.status(gone.status).send(gone.body);
     }
     // As Start: the dig joins no public page from an own page that holds a private dig, so it is then prepared from the person's own answer.

@@ -903,7 +903,7 @@ export async function cardTextOf(debate: PublicDebate, place: string, leftOutTex
  * Why a dig finds no page to land on. A review is said first, as the page itself says it to everyone. A page the database holds as public but
  * that could not be read just now is neither: no cause is claimed for it, nor when the review check itself fails.
  */
-async function notFoundCause(parent: PublicDigParent, ports: Readonly<{
+export async function notFoundCause(parent: Pick<PublicDigParent, "public_ref" | "dig_ref">, ports: Readonly<{
   tree: Pick<PostgresPublicTreeRepository, "readDigParent">; isUnderReview?: (publicationRef: string) => Promise<boolean>;
 }>): Promise<Extract<PublicDigAdmission, { kind: "NOT_FOUND" }>> {
   const unknown = Object.freeze({ kind: "NOT_FOUND" as const });
