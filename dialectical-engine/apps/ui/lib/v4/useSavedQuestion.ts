@@ -5,6 +5,7 @@ import {
   ContractHttpError, personHalfOf, savedQuestionDocFits, type ContractClient, type SavedQuestionDoc, type SavedQuestionSummary
 } from "@debateai/contract";
 import { focusIsLost } from "../focusGuard.js";
+import { signInHasEnded } from "../signInEnded.js";
 import { DIG_UNDO_MS } from "./digUndo.js";
 import { SAVE_PAUSE_MS } from "./savedQuestion.js";
 
@@ -32,7 +33,7 @@ export type SaveStop = "ELSEWHERE" | "SIGNED_OUT" | "OFF" | "FULL";
 function failureOf(error: unknown): Readonly<{ stop: SaveStop }> | Readonly<{ retryOnline: boolean }> {
   if (!(error instanceof ContractHttpError)) return { retryOnline: false };
   const code = error.serverCode;
-  if (error.status === 401) return { stop: "SIGNED_OUT" };
+  if (error.status === 401 || signInHasEnded(error)) return { stop: "SIGNED_OUT" };
   if (error.status === 404 || code === "SAVED_QUESTION_REVISION") return { stop: "ELSEWHERE" };
   if (code === "SAVED_QUESTIONS_FULL") return { stop: "FULL" };
   if (code === "SAVED_QUESTIONS_OFF" || code === "SAVED_QUESTION_INVALID" || code === "SAVED_QUESTION_TOO_LARGE"
@@ -283,6 +284,20 @@ export function useSavedQuestion(input: Readonly<{
     };
     window.addEventListener("online", up);
     return () => window.removeEventListener("online", up);
+  }, [send]);
+
+  // Signed in again on this page: saving goes on with what the page holds now. Said by another event of the session, one save finds out.
+  useEffect(() => {
+    const back = (): void => {
+      const box = held.current;
+      if (box.stopped !== "SIGNED_OUT") return;
+      box.stopped = null;
+      setStopped(null);
+      if (box.enabled && box.wanted !== null) send();
+      else setState(box.id === null ? "IDLE" : "SAVED");
+    };
+    window.addEventListener("debateai:session-changed", back);
+    return () => window.removeEventListener("debateai:session-changed", back);
   }, [send]);
 
   // Leaving the page sends nothing more (a change still waiting is what the leave question is about).

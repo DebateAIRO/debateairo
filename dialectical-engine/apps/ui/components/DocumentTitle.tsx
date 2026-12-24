@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { HIDDEN_BY_DIALOG_ATTRIBUTE } from "@/components/dialogSurface";
+import { OTHER_ACCOUNT_ATTRIBUTE } from "@/lib/otherAccountSign";
 
 const PAGE_HEADING = "#main-content h1, #main-content [role='heading'][aria-level='1']";
 // An open dialog hides the page from screen readers, but the tab is still that page.
@@ -58,9 +59,11 @@ export function DocumentTitle({ brand }: { brand: string }): null {
     const main = document.getElementById("main-content");
     const apply = (): void => {
       pending = 0;
-      const heading = pageHeadingText();
+      // The page is another account's than the one signed in now: what it is about is not said in the tab either.
+      const kept = document.body.hasAttribute(OTHER_ACCOUNT_ATTRIBUTE);
+      const heading = kept ? "" : pageHeadingText();
       const titled = heading !== "" && heading !== brand ? `${heading} — ${brand}` : brand;
-      const prefix = pagePrefixText(main);
+      const prefix = kept ? "" : pagePrefixText(main);
       const desired = prefix === "" ? titled : `${prefix} · ${titled}`;
       if (document.title !== desired) document.title = desired;
     };
@@ -75,6 +78,7 @@ export function DocumentTitle({ brand }: { brand: string }): null {
         childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [TAB_PREFIX_ATTRIBUTE, UNSEEN_ATTRIBUTE]
       });
     }
+    observer.observe(document.body, { attributes: true, attributeFilter: [OTHER_ACCOUNT_ATTRIBUTE] });
     observer.observe(document.head, { childList: true, subtree: true, characterData: true });
     return () => {
       observer.disconnect();

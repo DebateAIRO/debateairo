@@ -158,6 +158,7 @@ import { LOADED_FOR_KEY, WAITING_LOOK_MS, watchForNewVersion } from "../../apps/
 import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
 import { NEW_CODE, websiteServing } from "../support/new-version.js";
 import { NUCLEAR_MENU, START_FIXTURE_QUESTION, signedList, signedMenu } from "../support/v4-start-menu.js";
+import { groupButton, joinedTitles, linkButton, linkTarget } from "../support/v4-path-picker-dom.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 warmCrisisCheck();
@@ -673,21 +674,29 @@ describe("Start names the saved question and removes it (spec §3.7)", () => {
 // Task 76m (spec §3.2: "the combined questions already written, so that Undo and combine again stays free"; the 76f review): the
 // AI's words of a combine the person undid before the save are in neither the plan nor its Undo steps, so the save carries them
 // beside the page's state, and after Pick up combining the same paths again asks nothing and counts nothing.
-describe("a combine undone before the save (Task 76m)", () => {
+describe("a joined path undone before the save (Task 76m)", () => {
   const TITLE = "Hard weeks and using less";
   const QUESTION = "How would Romania get through its hardest weeks?";
-  const suggested = (): HTMLButtonElement =>
-    buttonNamed("Combine", [...host!.querySelectorAll(".a4StartSuggestion")].find((one) => buttonNamed("Combine", one) !== undefined)!)!;
+  /** Links the first two paths, as a person does. */
+  const link = async (): Promise<void> => {
+    await click(linkButton("kp01"));
+    await click(linkTarget("kp02"));
+  };
+  const undo = (): Promise<void> => click(host!.querySelector(".a4StartTools .a4StartUndo")!);
 
-  it("combine, Undo: the save carries the AI's words by their members; Pick up, combine again: no combine call, the kept words", async () => {
+  it("written, then undone: the save carries the AI's words by their members; Pick up, the same two linked again: no combine call, the kept words", async () => {
     vi.useFakeTimers();
     await toSaved();
-    await click(suggested());
+    await link();
+    expect(server.combines).toHaveLength(0);
+    await click(groupButton("kp01", "write"));
     expect(server.combines).toHaveLength(1);
     await act(async () => { server.combines[0]!.answer({ source: "AI", title: TITLE, question: QUESTION, combine_ref: "cmb.sig" }); });
     await settle();
-    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
-    expect(host!.textContent).not.toContain(TITLE);
+    expect(joinedTitles()).toEqual([TITLE]);
+    await undo();
+    await undo();
+    expect(joinedTitles()).toEqual([]);
     await wait(1_000);
     const saved = writes("PUT").at(-1)!.body!.doc!;
     // The plan holds the combine nowhere (the list, "+ N more", the Undo steps): only the cache keeps its words.
@@ -704,23 +713,44 @@ describe("a combine undone before the save (Task 76m)", () => {
     await mount();
     await click(buttonNamed("Pick up", lineOf(Q))!);
     expect(onStepTwo()).toBe(true);
-    expect(host!.textContent).not.toContain(TITLE);
-    await click(suggested());
+    expect(joinedTitles()).toEqual([]);
+    await link();
     expect(server.combines).toHaveLength(1);
-    expect(host!.textContent).toContain(TITLE);
+    expect(joinedTitles()).toEqual([TITLE]);
+  });
+
+  it("the AI's words are saved the moment they land, and so is a writing that came to nothing", async () => {
+    vi.useFakeTimers();
+    await toSaved();
+    await link();
+    await click(groupButton("kp01", "write"));
+    await wait(1_000);
+    const puts = writes("PUT").length;
+    await act(async () => { server.combines[0]!.answer({ source: "NONE", reason: "UNREADABLE" }); });
+    await settle();
+    expect(writes("PUT")).toHaveLength(puts + 1);
+    await click(groupButton("kp01", "write"));
+    await wait(1_000);
+    const before = writes("PUT").length;
+    await act(async () => { server.combines[1]!.answer({ source: "AI", title: TITLE, question: QUESTION, combine_ref: "cmb.sig" }); });
+    await settle();
+    expect(writes("PUT")).toHaveLength(before + 1);
+    expect(JSON.stringify(writes("PUT").at(-1)!.body!.doc!.page.plan)).toContain(TITLE);
   });
 
   it("Undo before the AI's words come: when they come, nothing on the card changes, and the next save carries them", async () => {
     vi.useFakeTimers();
     await toSaved();
-    await click(suggested());
-    await click(host!.querySelector(".a4StartTools .a4StartUndo")!);
+    await link();
+    await click(groupButton("kp01", "write"));
+    await undo();
+    await undo();
     await wait(1_000);
     const puts = writes("PUT").length;
     expect(writes("PUT").at(-1)!.body!.doc!.page).not.toHaveProperty("combined_written");
     await act(async () => { server.combines[0]!.answer({ source: "AI", title: TITLE, question: QUESTION, combine_ref: "cmb.sig" }); });
     await settle();
-    expect(host!.textContent).not.toContain(TITLE);
+    expect(joinedTitles()).toEqual([]);
     await wait(1_000);
     expect(writes("PUT")).toHaveLength(puts + 1);
     expect(writes("PUT").at(-1)!.body!.doc!.page.combined_written).toEqual([{ members: combineMembersKey(server.combines[0]!.input.members),

@@ -23,12 +23,15 @@ export function PasskeyChoice({ run, step, catalog, lead = false }: { run: SignI
         : <Choice icon="key" text={t(catalog, "auth.passkey.signIn")} disabled={run.busy} onClick={() => void step.press()}/>}</div>;
 }
 
-/** Email and password, the bot check when the page has one, and Continue. */
-export function PasswordForm({ run, step, catalog }: { run: SignInRun; step: PasswordStep; catalog: MessageCatalog }) {
+/**
+ * Email and password, the bot check when the page has one, and Continue. `address` stands in place of the email box on a
+ * screen that already knows the address: it holds a field named `email`, which is what the step sends.
+ */
+export function PasswordForm({ run, step, catalog, address }: { run: SignInRun; step: PasswordStep; catalog: MessageCatalog; address?: ReactNode }) {
     const { busy, feedback } = run;
     const { email, password, emailError, passwordError } = step;
     return <form className="stack g16 authForm" noValidate method="post" action="/login" onSubmit={step.submit} aria-busy={busy}>
- <div className={emailError ? "field bad authField" : "field authField"}><label className="label" htmlFor="login-email">{t(catalog, "auth.email")}</label><input className="input" id="login-email" name="email" type="email" autoComplete="username webauthn" autoFocus placeholder={t(catalog, "auth.emailPlaceholder")} value={email} onChange={e => step.typeEmail(e.target.value)} required aria-invalid={!!emailError} aria-describedby={emailError ? 'login-email-error' : undefined} disabled={busy}/><InlineFieldMessage id="login-email-error" message={emailError}/></div>
+ {address ?? <div className={emailError ? "field bad authField" : "field authField"}><label className="label" htmlFor="login-email">{t(catalog, "auth.email")}</label><input className="input" id="login-email" name="email" type="email" autoComplete="username webauthn" autoFocus placeholder={t(catalog, "auth.emailPlaceholder")} value={email} onChange={e => step.typeEmail(e.target.value)} required aria-invalid={!!emailError} aria-describedby={emailError ? 'login-email-error' : undefined} disabled={busy}/><InlineFieldMessage id="login-email-error" message={emailError}/></div>}
  <div className={passwordError ? "field bad authField" : "field authField"}><label className="label" htmlFor="login-password">{t(catalog, "auth.password")}</label><input className="input" id="login-password" name="password" type="password" autoComplete="current-password" value={password} onChange={e => step.typePassword(e.target.value)} required aria-invalid={!!passwordError} aria-describedby={passwordError ? 'login-password-error' : undefined} disabled={busy}/><InlineFieldMessage id="login-password-error" message={passwordError}/></div>
  {step.botCheckWidget}
  <button ref={feedback.button} type="submit" className="btn wide authPrimary" disabled={busy}>{busy ? t(catalog, "auth.login.checking") : t(catalog, "auth.continue")}</button>

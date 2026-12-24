@@ -308,19 +308,19 @@ function phone(): void {
 }
 
 /*
- * The redesign (10-ask.js AskPathsPhone): a phone draws the whole start bar in the page, "Just answer it" under Start, and
- * the Options sheet is gone. A4's rule stays: Undo (or Escape) gives focus back to the way to what was pressed, which is now
- * "Just answer it" itself, never Start.
+ * On a phone "Just answer it" is in the bar's drawer once the list is there, and the press shuts the drawer: Undo (or Escape)
+ * gives focus back to the way to what was pressed, "Options", never to Start.
  */
-describe("A4: on a phone, Undo after 'Just answer it' focuses 'Just answer it'", () => {
+describe("A4: on a phone, Undo after 'Just answer it' focuses Options", () => {
   for (const how of ["Undo", "Escape"] as const) {
     it(`${how}`, async () => {
       phone();
       await toStepTwo();
       await toReady();
-      expect(host!.querySelector(".a4StartBarOptions"), "no Options on the phone bar").toBeNull();
+      const options = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarOptions")!;
+      expect(justLink(), "'Just answer it' waits in the drawer").toBeNull();
+      await click(options());
       const just = justLink()!;
-      expect(just, "'Just answer it' shows in the bar").not.toBeNull();
       just.focus();
       vi.useFakeTimers();
       await click(just);
@@ -329,7 +329,8 @@ describe("A4: on a phone, Undo after 'Just answer it' focuses 'Just answer it'",
       else await key(document.activeElement ?? document.body, { key: "Escape" });
       expect(host!.textContent).toContain(CANCELLED);
       expect(server.createDebate).not.toHaveBeenCalled();
-      expect(document.activeElement).toBe(justLink());
+      expect(justLink(), "the drawer is shut").toBeNull();
+      expect(document.activeElement).toBe(options());
     });
   }
 });

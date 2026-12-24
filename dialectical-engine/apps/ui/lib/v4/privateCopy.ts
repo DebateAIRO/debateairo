@@ -4,6 +4,8 @@ import {
   type PrivateCopyDeleteAnswer, type PrivateCopyDigState, type PrivateCopyList, type PrivateCopyPage, type PrivateCopyRetryAnswer, type PublicDebate, type PublicDigParent
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { throughSignIn } from "../signInAgain.js";
+import { signInHasEnded } from "../signInEnded.js";
 import { formatDate } from "../i18n/translate.js";
 import { RUN_FAILURE_CODES, RUN_FAILURE_FULL_CODES, runFailureKind, type RunFailureKind } from "../v3/runFailure.js";
 import { isOneCompanyAtPickup } from "./oneCompany.js";
@@ -331,7 +333,7 @@ export type CopyRetried = PrivateCopyRetryAnswer["state"] | "NOT_FOUND" | "UNAVA
 export async function retryPrivateCopyDig(publicRef: string, runId: string, client: Pick<ContractClient, "retryPrivateCopyDig"> = contractClient):
   Promise<CopyRetried> {
   try {
-    return (await Promise.resolve().then(() => client.retryPrivateCopyDig(publicRef, runId))).state;
+    return (await throughSignIn(async () => client.retryPrivateCopyDig(publicRef, runId))).state;
   } catch (failure) {
     if (failure instanceof ContractHttpError && failure.status === 404) return "NOT_FOUND";
     if (failure instanceof ContractHttpError && failure.status === 503 && failure.serverCode === "PRIVATE_COPY_UNAVAILABLE") return "UNAVAILABLE";
@@ -347,8 +349,8 @@ export function calendarDay(locale: string, day: string): string {
   return formatDate(locale, `${day}T12:00:00.000Z`, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 }
 
-/** What the copy's Delete came to: the server's answer, or a send whose outcome is not known. */
-export type CopyDeleted = PrivateCopyDeleteAnswer["state"] | "UNCONFIRMED" | "NOT_ACCEPTED";
+/** What the copy's Delete came to: the server's answer, a sign-in that ended (nothing was deleted), or a send whose outcome is not known. */
+export type CopyDeleted = PrivateCopyDeleteAnswer["state"] | "UNCONFIRMED" | "NOT_ACCEPTED" | "SIGNED_OUT";
 
 /** DELETE /v1/account/private-copies/{id} once with the confirmation. Never throws. */
 export async function deletePrivateCopy(publicRef: string, grant: string, client: Pick<ContractClient, "deletePrivateCopy"> = contractClient):
@@ -357,6 +359,7 @@ export async function deletePrivateCopy(publicRef: string, grant: string, client
     return (await Promise.resolve().then(() => client.deletePrivateCopy(publicRef, grant))).state;
   } catch (failure) {
     // A session or permission refusal is said by the route's policy before its handler runs: nothing was deleted.
+    if (signInHasEnded(failure)) return "SIGNED_OUT";
     if (failure instanceof ContractHttpError && (failure.status === 401 || failure.status === 403)) return "NOT_ACCEPTED";
     // Every 409 of the route says nothing was deleted; one this page does not know yet (a newer server's) is said as the general one.
     if (failure instanceof ContractHttpError && failure.status === 409) return "NOT_CONFIRMED";

@@ -117,7 +117,7 @@ const buttonNamed = (name: string): HTMLButtonElement =>
 const share = (): string | null => host!.querySelector(".a4StartBarShare")?.textContent ?? null;
 const bar = (): string => host!.querySelector(".a4StartBarInfo")!.textContent ?? "";
 const meter = (): Element | null => host!.querySelector(".a4StartBarInfo .a4Meter");
-const rows = (): number => host!.querySelectorAll(".a4StartList .a4StartRow").length;
+const rows = (): number => host!.querySelectorAll(".pk-num").length;
 const start = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarStart")!;
 const PLAIN_SHARE = "Usually about 5.0% of this month (10% of today), rarely more than 6.0%.";
 const THING_SHARE = "Usually about 15% of this month (30% of today), rarely more than 18%.";
