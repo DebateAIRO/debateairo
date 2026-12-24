@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { act } from "react";
+import { act, useInsertionEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, warmCrisisCheck } from "@debateai/contract";
@@ -13,8 +13,8 @@ import { ContractHttpError, warmCrisisCheck } from "@debateai/contract";
  * account's parts of the header are stood in. Every text is made up.
  */
 const server = vi.hoisted(() => ({ who: "maria" as string | null, lists: 0, opened: [] as string[] }));
-const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/debates", useSearchParams: () => new URLSearchParams(window.location.search) }));
+const router = vi.hoisted(() => ({ push: vi.fn(), pathname: "/debates" }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => router.pathname, useSearchParams: () => new URLSearchParams(window.location.search) }));
 vi.mock("@/components/v4/V4QuotaPill", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../apps/ui/components/v4/V4QuotaPill.js")>()), V4QuotaPill: () => null
 }));
@@ -51,6 +51,7 @@ vi.mock("@/lib/api", () => {
 });
 
 import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
+import { V4AskPlaceNoted } from "../../apps/ui/components/v4/V4AskPlace.js";
 import { announceSessionChange, installSessionChangeReceiver } from "../../apps/ui/components/support/sessionChange.js";
 import { endSession } from "../../apps/ui/lib/endSession.js";
 import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
@@ -65,12 +66,13 @@ const Q = "Should I sell my mother's house in the spring?";
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 const settle = async (): Promise<void> => { await act(async () => { for (let turn = 0; turn < 20; turn += 1) await new Promise((done) => { setImmediate(done); }); }); };
+const askPage = (initialQuestion: string) => <V4AskClient catalog={messages("v4")} homeCatalog={messages("home")} newDebateCatalog={messages("newDebate")}
+  billingCatalog={messages("billing")} locale="en" crisisCountryHint={null} initialQuestion={initialQuestion} initialLevel="plain" />;
 async function mount(initialQuestion = ""): Promise<void> {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(<V4AskClient catalog={messages("v4")} homeCatalog={messages("home")} newDebateCatalog={messages("newDebate")}
-    billingCatalog={messages("billing")} locale="en" crisisCountryHint={null} initialQuestion={initialQuestion} initialLevel="plain" />));
+  await act(async () => root!.render(askPage(initialQuestion)));
   await settle();
 }
 async function leave(): Promise<void> {
@@ -110,6 +112,7 @@ beforeEach(() => {
   server.who = "maria";
   server.lists = 0;
   server.opened = [];
+  router.pathname = "/debates";
   window.history.pushState(null, "", "/debates");
 });
 afterEach(async () => {
@@ -198,6 +201,133 @@ describe("a question that came in the address, from the home page or a link", ()
     await act(async () => { announceSessionChange(); });
     await settle();
     expect(everythingRead()).not.toContain(Q);
+    expect(box().value).toBe("");
+  });
+});
+
+describe("the question stays its person's own: neither a reload nor Back and Forward costs it, whatever the router writes", () => {
+  const FROM_HOME = `/debates?topic=${encodeURIComponent(Q)}`;
+  let writes = 0;
+  /** As the router's own part of the page: it writes the entry in the same change that shows the page, and keeps nothing the page had there. */
+  function RouterWrites({ entry, address }: Readonly<{ entry: number; address: string | null }>) {
+    useInsertionEffect(() => {
+      if (address !== null) History.prototype.replaceState.call(window.history, { __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ["", {}] }, "", address);
+    }, [entry]);
+    return null;
+  }
+  /** The site with `page` on screen; `written`: the page came from the server, asked for at that address, so the router writes the entry. */
+  const shows = async (page: "home" | { asked: string }, written: string | null = null): Promise<void> => {
+    if (root === null) {
+      host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+    }
+    router.pathname = page === "home" ? "/" : "/debates";
+    if (written !== null) writes += 1;
+    await act(async () => root!.render(<><RouterWrites entry={writes} address={written} />{page === "home" ? <h1>Home</h1> : askPage(page.asked)}<V4AskPlaceNoted /></>));
+    await settle();
+  };
+  const moves = async (by: number): Promise<void> => {
+    const moved = new Promise((done) => { window.addEventListener("popstate", done, { once: true }); });
+    await act(async () => { window.history.go(by); await moved; });
+    await settle();
+  };
+  const next = async (): Promise<void> => {
+    await act(async () => { host!.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!.click(); });
+    await settle();
+    expect(host!.querySelector(".a4AskReadTitle")).not.toBeNull();
+  };
+  const reloads = async (): Promise<void> => {
+    await leave();
+    resetTabKept();
+    await shows({ asked: "" });
+  };
+  /** From the home page's box, or a link: the home page is the place behind. */
+  const arrives = async (address = FROM_HOME): Promise<void> => {
+    window.history.pushState({ __NA: true }, "", "/");
+    await shows("home");
+    window.history.pushState({ __NA: true }, "", address);
+    await shows({ asked: Q });
+    expect(box().value).toBe(Q);
+  };
+
+  it.each([["the home page's box", FROM_HOME, "/debates"], ["a link with a level", `${FROM_HOME}&level=plain`, "/debates?level=plain"]])(
+    "from %s: the page without the question comes from the server, and reloads bring the question back", async (_name, address, clean) => {
+      await arrives(address);
+      expect(`${window.location.pathname}${window.location.search}`).toBe(clean);
+      await shows({ asked: "" }, clean);
+      expect(box().value).toBe(Q);
+      for (let time = 1; time <= 2; time += 1) {
+        await reloads();
+        expect([box().value, `${window.location.pathname}${window.location.search}`], String(time)).toEqual([Q, clean]);
+      }
+      expect(everythingRead().includes("topic=")).toBe(false);
+    });
+
+  it.each([["the page is still there", null], ["the page comes from the server again", "/debates"]])("Back to the home page and Forward, %s: the question is in the box, also after a reload", async (_name, written) => {
+    await arrives();
+    await shows({ asked: "" }, "/debates");
+    await moves(-1);
+    await shows("home");
+    await moves(1);
+    await shows({ asked: "" }, written);
+    expect(box().value).toBe(Q);
+    await reloads();
+    expect(box().value).toBe(Q);
+  });
+
+  it("Back before the server's answer, a reload of the home page, and Forward: the question is in the box", async () => {
+    await arrives();
+    await moves(-1);
+    await leave();
+    resetTabKept();
+    await shows("home");
+    await moves(1);
+    await shows({ asked: "" }, "/debates");
+    expect(box().value).toBe(Q);
+  });
+
+  it("a slow server, and step 2 opened meanwhile: it keeps its address and its place, and a reload has the question", async () => {
+    await arrives();
+    await next();
+    await shows({ asked: "" }, "/debates");
+    expect(window.location.search).toBe("?step=2");
+    expect(window.history.state).toMatchObject({ v4ask: { step: "read" } });
+    expect(host!.querySelector(".a4AskReadTitle")).not.toBeNull();
+    await reloads();
+    expect(box().value).toBe(Q);
+    await moves(-1);
+    await reloads();
+    expect(box().value).toBe(Q);
+  });
+
+  it("another person signs in before Forward: the place is put back and shows them nothing of it", async () => {
+    await arrives();
+    await shows({ asked: "" }, "/debates");
+    await moves(-1);
+    await leave();
+    resetTabKept();
+    server.who = "ion";
+    await shows("home");
+    await moves(1);
+    await shows({ asked: "" }, "/debates");
+    expect(box().value).toBe("");
+    expect(everythingRead()).not.toContain(Q);
+  });
+
+  it("a new question asked for from another page starts empty, whatever place the browser moved to before", async () => {
+    await arrives();
+    await shows({ asked: "" }, "/debates");
+    await moves(-1);
+    await shows("home");
+    await moves(1);
+    await shows({ asked: "" });
+    await next();
+    await moves(-1);
+    window.history.pushState({ __NA: true }, "", "/");
+    await shows("home");
+    window.history.pushState({ __NA: true }, "", "/debates");
+    await shows({ asked: "" }, "/debates");
     expect(box().value).toBe("");
   });
 });
