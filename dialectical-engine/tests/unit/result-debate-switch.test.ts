@@ -1,10 +1,11 @@
 // tests/unit/result-debate-switch.test.ts
 // Intent first, part 2, Task 5: the runner's switch. A debate whose person asked to be given a thing (a stored answer marked `result`)
 // asks the result wordings of Tasks 1-4 at every path call site: the list writers, the paths' web step, each path's opening, its round-1
-// points (plan decision 2: never a reply, a defence, a scrutiny leg or a cross-reply), and each path's answer so far. The flag is read once
+// points, and each path's answer so far. The end game, stage 2 (Task 21): every arguing leg of a path works on the answer (`answerLegOf`), a
+// marked dig's too, and only the opening still carries `result`. The flag is read once
 // per run by `answerRoleOfRun` (tests/unit/answer-role.test.ts) from what the run itself stores: its stored ask (the API's dig mark, `dig_run`)
 // and its stored step-2 lines, so a copy that resumes reads the same value; a dig and every run without paths keep false. The pure
-// helpers (`resultDebateOf`, `resultLegMark`, the dig mark's reader) are pinned by their values; the wiring in the runner's and the API's
+// helpers (`resultDebateOf`, `answerLegOf`, the dig mark's reader) are pinned by their values; the wiring in the runner's and the API's
 // bodies was pinned as text when this file was written, and those pins are kept (newer wiring is pinned by the calls made and the
 // values stored: tests/unit/start-paths-submit.test.ts pins the dig mark submit hands startRun).
 import { readFileSync } from "node:fs";
@@ -14,7 +15,7 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
-import { DIG_RUN_ASK_CONTRACT_MEMBER, answerRoleOfRun, digRunOfAskContract, resultDebateOf, resultLegMark } from "../../apps/runner/src/result-debate.js";
+import { DIG_RUN_ASK_CONTRACT_MEMBER, answerLegOf, answerRoleOfRun, digRunOfAskContract, resultDebateOf } from "../../apps/runner/src/result-debate.js";
 import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
 import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import type { PurposeLines } from "@debateai/contract";
@@ -30,19 +31,23 @@ const sliceOf = (start: string, end: string): string => {
   return RUNNER.slice(at, RUNNER.indexOf(end, at) + end.length);
 };
 
-describe("resultLegMark: only a result debate's round-1 point of a path takes the result wording", () => {
-  const KINDS: readonly (ShapeLegKind | undefined)[] = ["POINT", "REPLY", "DEFENCE", "CROSS", undefined];
+describe("answerLegOf: what an arguing leg stands on, in a path debate that works for an answer", () => {
+  const KINDS: readonly ShapeLegKind[] = ["POINT", "REPLY", "DEFENCE", "CROSS"];
 
-  it("a result debate's paths: POINT is marked; a reply, a defence, a cross-reply and a leg of no shape are not", () => {
-    expect(resultLegMark(true, true, "POINT")).toBe(true);
-    for (const kind of ["REPLY", "DEFENCE", "CROSS", undefined] as const) expect(resultLegMark(true, true, kind), String(kind)).toBeUndefined();
+  it("a point tests the answer itself; a reply and a defence follow the side their parent speaks on; a cross-reply is never marked", () => {
+    for (const role of ["FIRST", "DIG"] as const) {
+      const legOf = (kind: ShapeLegKind, parentAgainst: boolean) => answerLegOf({ role, pathsRun: true, kind, parentAgainst });
+      expect([legOf("POINT", false), legOf("POINT", true)], role).toEqual(["POINT", "POINT"]);
+      for (const kind of ["REPLY", "DEFENCE"] as const) expect([legOf(kind, true), legOf(kind, false)], `${role} ${kind}`).toEqual(["REPLY", "THROUGH"]);
+      expect([legOf("CROSS", false), legOf("CROSS", true)], role).toEqual([undefined, undefined]);
+    }
   });
 
-  it("not a paths run, or not a result debate: no leg is marked, whatever its kind", () => {
-    for (const kind of KINDS) {
-      expect(resultLegMark(true, false, kind), String(kind)).toBeUndefined();
-      expect(resultLegMark(false, true, kind), String(kind)).toBeUndefined();
-      expect(resultLegMark(false, false, kind), String(kind)).toBeUndefined();
+  it("a run without a role, or one that argues no paths: no leg is marked, whatever its kind", () => {
+    for (const kind of KINDS) for (const parentAgainst of [true, false]) {
+      expect(answerLegOf({ role: null, pathsRun: true, kind, parentAgainst }), kind).toBeUndefined();
+      expect(answerLegOf({ role: "FIRST", pathsRun: false, kind, parentAgainst }), kind).toBeUndefined();
+      expect(answerLegOf({ role: "DIG", pathsRun: false, kind, parentAgainst }), kind).toBeUndefined();
     }
   });
 });
@@ -74,29 +79,34 @@ describe("the runner reads the flag once, from the stored lines, and hands it to
     expect(mode).toContain("...(answerRole === null ? {} : { role: answerRole.role, wanted: answerRole.wanted }),");
   });
 
-  it("each path's opening is marked in a result debate; a leg of no path is never", () => {
+  it("each path's opening is marked under any role, a dig's too; a leg of no path is never", () => {
     const root = sliceOf("const rootLegOf = (rootIndex: number): JudgeLeg => {", "const position = shapePositions?.[rootIndex];");
-    expect(root).toContain("return legWithWebSources({ kind: \"path-root\", ...pathRootLegMaterial(path), readingLevel, ...(resultDebate ? { result: true as const } : {}) },");
-    expect(root.split("resultDebate")).toHaveLength(2);
+    expect(root).toContain("return legWithWebSources({ kind: \"path-root\", ...pathRootLegMaterial(path), readingLevel, ...(answerRole !== null ? { result: true as const } : {}) },");
+    expect(root.split("answerRole")).toHaveLength(2);
+    expect(root).not.toContain("resultDebate");
   });
 
-  it("an arguing leg is marked by resultLegMark over the run's paths and the leg's shape kind, and carries the mark only when it is set", () => {
+  it("an arguing leg is marked by answerLegOf over the run's role, its paths, the leg's kind and its parent's side; the path's first answer goes with a reply and a defence", () => {
     const argue = sliceOf("const argueLeg = async (", "callSiteKey: shapeLeg?.callSiteKey");
-    expect(argue).toContain("const resultMark = resultLegMark(resultDebate, pathsRunPaths !== null, shapeLeg?.kind);");
+    expect(argue).toContain("const answerLeg = answerRole === null || shapeLeg === null || shapePlan === null ? undefined : answerLegOf({ role: answerRole.role, pathsRun: pathsRunPaths !== null,");
+    expect(argue).toContain("parentAgainst: speaksAgainstAnswer(shapePlan, scrutinyLegs, leg.parentIndex) });");
+    expect(argue).toContain("const pathAnswer = answerLeg === \"REPLY\" || answerLeg === \"THROUGH\" ? authoredNodes.get(leg.rootIndex)?.statement : undefined;");
     expect(argue).toContain("...(shapeLeg?.consideration != null ? { consideration: shapeLeg.consideration } : {}),");
-    expect(argue).toContain("...(resultMark === undefined ? {} : { result: resultMark }) },");
+    expect(argue).toContain("...(answerLeg === undefined ? {} : { answer: answerLeg, pathAnswer }) },");
+    // `result` stays on the opening alone.
+    expect(argue).not.toContain("result:");
     // The cross-replies go to their own leg before this one is built: they never read the mark.
-    expect(argue.indexOf("if (shapeLeg?.kind === \"CROSS\") return argueShapeCross(shapeLeg, stage);")).toBeLessThan(argue.indexOf("resultLegMark("));
-    expect(RUNNER.split("resultLegMark(")).toHaveLength(2);
+    expect(argue.indexOf("if (shapeLeg?.kind === \"CROSS\") return argueShapeCross(shapeLeg, stage);")).toBeLessThan(argue.indexOf("answerLegOf("));
+    expect(RUNNER.split("answerLegOf(")).toHaveLength(2);
   });
 
   it("each path's answer so far gets the flag", () => {
     expect(sliceOf("const pathOutcomesBase: Omit<PathOutcomesJob, \"paths\"> | null", "});")).toContain("result: resultDebate\n    });");
   });
 
-  it("the flag reaches exactly these six sites and its one assignment", () => {
-    // Still eight after Task 20 (the assignment now reads the run's role): declaration, assignment, menu, web step, opening, leg mark, answer so far, and the end game.
-    expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(8);
+  it("the flag reaches exactly these four sites and its one assignment", () => {
+    // Six since Task 21 (the opening and the arguing legs read the run's role): declaration, assignment, menu, web step, answer so far, and the end game.
+    expect(RUNNER.match(/\bresultDebate\b/gu)).toHaveLength(6);
     expect(RUNNER).toContain("const endGameBrief = resultDebate ? resultBriefOf(pathsPurposeLines) : null;");
   });
 });
@@ -153,8 +163,6 @@ describe("a dig never becomes a result debate (review of Task 5): the run's own 
 
   it("a dig that names no pick (RUN_BUILT) whose copied lines ask for a result: today's wording", () => {
     expect(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES, receiptResult: true })).toBe(false);
-    // Through the sites the flag reaches: no leg is marked, as today.
-    expect(resultLegMark(resultDebateOf({ pathsSource: "RUN_BUILT", askContract: DIG_ASK, lines: RESULT_LINES, receiptResult: true }), true, "POINT")).toBeUndefined();
   });
 
   it("a dig of picks (DIG_PICKS): today's wording, with or without its mark", () => {

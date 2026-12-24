@@ -327,7 +327,7 @@ import {
 } from "./map-stage.js";
 import {
   buildScrutinyLegs, buildShapePlan, shapeLegCanRun, shapePositionCount, shapePositionsForTodaysOpening, shapePositionsFromMap,
-  type ShapeLeg, type ShapePlan, type ShapePositionPlan
+  speaksAgainstAnswer, type ShapeLeg, type ShapePlan, type ShapePositionPlan
 } from "./shape-plan.js";
 import {
   isWebReaderOneCallSiteKey, isWebTopReaderCallSiteKey, postgresWebPlanStatusRecorder, postgresWebStepPorts, pathsWebPlanOf, runRunnerWebStep, webModeOfDepth, webModeOfReceipt,
@@ -363,7 +363,7 @@ import {
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { publicDigWish } from "./public-dig-wish.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
-import { answerRoleOfRun, resultLegMark, type RunAnswerRole } from "./result-debate.js";
+import { answerLegOf, answerRoleOfRun, type RunAnswerRole } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
@@ -8575,14 +8575,15 @@ export class WalkingSkeletonRunner {
     /**
      * Intent first, part 2: a result debate, one whose person asked to be given a thing (a stored answer marked `result`). Read once per
      * run from its stored step-2 lines, so a copy that resumes reads the same value; it picks the result wording of the list writers, the
-     * paths' web step, each path's opening and round-1 points, and each path's answer so far (`resultDebateOf`). A dig keeps false
+     * paths' web step and each path's answer so far (`resultDebateOf`). A dig keeps false
      * whatever its lines say (they may be its first debate's copy, `result` mark included; a dig that names no pick is RUN_BUILT like a
      * first debate, so its run's stored ask marks it, `dig_run`), and so does every run without paths: today's wording, byte for byte.
      */
     let resultDebate = false;
     /**
      * The end game, stage 2, Task 20: the run's role in the person's answer and what they want of it (`answerRoleOfRun`); null on every other
-     * run. FIRST is a result debate; DIG is a dig in a debate that has an answer, never a result debate itself.
+     * run. FIRST is a result debate; DIG is a dig in a debate that has an answer, never a result debate itself. Either picks the wording
+     * of each path's opening and of every leg under it (`answerLegOf`).
      */
     let answerRole: RunAnswerRole | null = null;
     let pathsSetStored: StoredStartPathSet | null = null;
@@ -8987,8 +8988,9 @@ export class WalkingSkeletonRunner {
       // pack (Task 48's shares); no pack, the leg alone.
       const path = pathsRunPaths?.[rootIndex];
       if (path !== undefined) {
-        // Intent first, part 2: a result debate's opening settles the path's question for what the person wants (wording C).
-        return legWithWebSources({ kind: "path-root", ...pathRootLegMaterial(path), readingLevel, ...(resultDebate ? { result: true as const } : {}) },
+        // Intent first, part 2: the opening of a run that works for an answer, a dig's too (the end game, stage 2), settles the path's
+        // question for what the person wants (wording C).
+        return legWithWebSources({ kind: "path-root", ...pathRootLegMaterial(path), readingLevel, ...(answerRole !== null ? { result: true as const } : {}) },
           webPacks, { own: path.pathId });
       }
       const position = shapePositions?.[rootIndex];
@@ -10934,8 +10936,13 @@ export class WalkingSkeletonRunner {
         // not a call moved to a cheaper maker.
         // A one-company debate bars no maker: every AI that may answer is the company's.
         const makerBar = shapeLeg === null || oneCompany ? undefined : shapeMakerBar([answeredMakers[leg.parentIndex]]);
-        // Intent first, part 2 (plan decision 2): a result debate's round-1 point of a path takes wording D or E; every other leg, today's.
-        const resultMark = resultLegMark(resultDebate, pathsRunPaths !== null, shapeLeg?.kind);
+        // The end game, stage 2 (Task 21): in a run that works for an answer, every leg of a path tests that answer, in the words of what it
+        // stands on; a leg on the opening, a scrutiny round's too, tests the answer itself as a point does. A reply or a defence also reads
+        // the path's opening as it was first given: this copy's own node, saved before any later round starts, so a resumed copy, whose
+        // opening is replayed, sends the same words. Every other run: today's leg.
+        const answerLeg = answerRole === null || shapeLeg === null || shapePlan === null ? undefined : answerLegOf({ role: answerRole.role, pathsRun: pathsRunPaths !== null,
+          kind: leg.parentIndex < rootCount ? "POINT" : shapeLeg.kind, parentAgainst: speaksAgainstAnswer(shapePlan, scrutinyLegs, leg.parentIndex) });
+        const pathAnswer = answerLeg === "REPLY" || answerLeg === "THROUGH" ? authoredNodes.get(leg.rootIndex)?.statement : undefined;
         const call = {
           authorIndex: shapeLeg === null ? leg.authorIndex : seat.seatIndex,
           seat,
@@ -10943,7 +10950,7 @@ export class WalkingSkeletonRunner {
           // W4-1: a defender or critic reads the pack of the path its chain is under; none, today's leg to the byte.
           leg: legWithWebSources({ kind: leg.polarity === "support" ? "support" as const : "attack" as const, positionUnderDebate: parentStatement,
             ...(shapeLeg?.consideration != null ? { consideration: shapeLeg.consideration } : {}),
-            ...(resultMark === undefined ? {} : { result: resultMark }) },
+            ...(answerLeg === undefined ? {} : { answer: answerLeg, pathAnswer }) },
           webPacks, { own: webPathOfRoot(leg.rootIndex) }),
           callSiteKey: shapeLeg?.callSiteKey ?? `JUDGE:${role}:root${leg.rootIndex}:r${leg.round}:p${leg.parentIndex}`,
           ...(makerBar === undefined ? {} : { makerBar }),

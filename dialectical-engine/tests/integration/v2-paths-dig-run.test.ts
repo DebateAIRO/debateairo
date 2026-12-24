@@ -714,8 +714,8 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
   }, 2_400_000);
 
   /**
-   * The end game, stage 2, Task 20: the run knows whose answer it argues for. The role and the wish reach the paths' web step; no wording is
-   * chosen by them yet, so a marked dig still asks what a dig asks today.
+   * The end game, stage 2, Task 20: the run knows whose answer it argues for. The role and the wish reach the paths' web step; since Task 21
+   * they choose the words of the arguing AIs too (tests/integration/answer-legs-run.test.ts), and a marked dig's other steps ask what a dig asks today.
    */
   const MARKED = Object.freeze({ dig_run: true, dig_end_game: { version: null, ref: null } });
   const TODAYS_MODE = ["alreadyInvestigated", "cap", "origin", "paths", "purposeLines", "result", "reuse"];
@@ -733,12 +733,15 @@ describe("a dig writes the whole answer again (the end game, stage 1, Task 11)",
     const dig = await cardDigOf(parentId, "v2-role-dig", answerAs("The quay plan, again"), { web: "PLUS", purposeLines: runs.RESULT_LINES, askContract: MARKED });
     expect(seen.modes.get(dig.debate.runId)).toMatchObject({ role: "DIG", wanted: WANTED, result: false });
     expect(seen.looks.get(dig.debate.runId)).toBeUndefined();
-    // The same dig without the mark is as it was, and both ask the same instructions.
+    // The same dig without the mark is as it was, and both ask the same instructions but for what argues the paths.
     const plain = await cardDigOf(parentId, "v2-role-plain-dig", answerAs("The quay plan, once more"), { web: "PLUS", purposeLines: runs.RESULT_LINES, askContract: { dig_run: true } });
     expect(Object.keys(seen.modes.get(plain.debate.runId)!).sort()).toEqual(TODAYS_MODE);
     const arguing = (of: typeof dig) => [...new Set(of.gates.requests.filter((request) => /^(?:JUDGE|WEB_|PATH_OUTCOME)/u.test(request.kind) && request.answer === "OK")
       .map((request) => materialOf(request).contractId))].sort();
-    expect(arguing(dig)).toEqual(arguing(plain));
+    const argues = (id: string) => /^judge\.(?:path-root|support|attack|reply)\./u.test(id);
+    expect(arguing(dig).filter((id) => !argues(id))).toEqual(arguing(plain).filter((id) => !argues(id)));
+    expect(arguing(dig).filter((id) => argues(id) && !/^judge\.(?:path-root\.result|(?:support|attack)\.answer)\./u.test(id))).toEqual([]);
+    expect(arguing(plain).filter((id) => argues(id) && /\.(?:result|answer)\./u.test(id))).toEqual([]);
 
     const judgement = await runOnFive("v2-role-judgement", { plan: "plus", count: 3, set: (runId) => storedPathsOf(runId, 3), web: "PLUS",
       purposeLines: { place: "Harbour Town" }, askContract: { decision_scope: "personal" } });
