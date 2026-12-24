@@ -105,12 +105,12 @@ export interface SavedQuestionService {
    */
   takenUp(reading: StoppedReading, how: "AGAIN" | "HELD" | "OVER", now: Date): Promise<void>;
   /**
-   * 0285: a debate started from this question waits for its turn. The question stays kept with its key, away from `list`, and comes back when
+   * 0293: a debate started from this question waits for its turn. The question stays kept with its key, away from `list`, and comes back when
    * the person takes the debate back; an unfinished reading of it is not taken up meanwhile. Absent: no question is ever put away.
    */
   hold?(caller: SavedQuestionCaller, id: string, runId: string): Promise<void>;
   /**
-   * 0285: the questions put away whose debate has started since, whoever started it, removed as Start removes one. `userOf`: the active
+   * 0293: the questions put away whose debate has started since, whoever started it, removed as Start removes one. `userOf`: the active
    * account behind an owner. One that cannot be removed now is tried again at the next pass. How many went.
    */
   removeStarted?(userOf: (ownerRef: string) => Promise<string | null>): Promise<number>;
@@ -145,7 +145,7 @@ export const STOPPED_READING = Object.freeze({ quietMs: 180_000, againMs: 900_00
 /** How often the copy says again that its reading runs, with nothing new to keep. */
 const HEARD_AGAIN_MS = 60_000;
 
-/** 0285's rows (packages/db RunWaitRepository): which kept question a waiting run was started from. */
+/** 0293's rows (packages/db RunWaitRepository): which kept question a waiting run was started from. */
 export type WaitingQuestionPort = Readonly<{
   holdQuestion(ownerRef: string, savedQuestionId: string, runId: string): Promise<"HELD" | "GONE">;
   questionsAway(ownerRef: string): Promise<ReadonlySet<string>>;
@@ -717,7 +717,7 @@ export function createSavedQuestionService(deps: SavedQuestionServiceDeps): Save
         if ((await store.save(caller.ownerRef, id, held.revision, parts.title, parts.content)).outcome !== "SAVED") return null;
         await mark(id, { at: now, tries: before.tries, taken: true });
         const original = reading.check.original_question_line;
-        const choice = QuestionLanguageChoiceSchema.safeParse({ ...(held.raw.page as Readonly<{ choice?: object }>).choice,
+        const choice = QuestionLanguageChoiceSchema.safeParse({ ...(held.raw.page as Readonly<{ try?: Readonly<{ choice?: object }> }>).try?.choice,
           ...(original === undefined ? {} : { original_question_line: original }) });
         return Object.freeze({ readLine: reading.read_line, readingLevel: reading.reading_level, choice: choice.success ? choice.data : null,
           checkRef: reading.check.ref, askedFor });

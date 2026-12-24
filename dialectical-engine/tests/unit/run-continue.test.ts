@@ -87,8 +87,8 @@ describe("a debate whose set-up failed: told to support when it is a fault of ou
     for (const match of gone.matchAll(/: "([A-Z_]+)"/gu)) written.add(match[1]!);
     // The runner's preview gate writes the providers' PREVIEW_TEAM_ONLY, as the API's waker does.
     written.add("PREVIEW_TEAM_ONLY");
-    // The database writes the person's own Cancel of a waiting run (0285).
-    const cancel = readFileSync(new URL("../../migrations/0285_waiting_run_cancel.sql", import.meta.url), "utf8");
+    // The database writes the person's own Cancel of a waiting run (0293).
+    const cancel = readFileSync(new URL("../../migrations/0293_waiting_run_cancel.sql", import.meta.url), "utf8");
     for (const match of cancel.matchAll(/'RUN_SETUP_FAILED:([A-Z_]+)'/gu)) written.add(match[1]!);
     expect([...written].sort()).toEqual(Object.keys(RUN_SETUP_CODES).sort());
   });
@@ -947,7 +947,7 @@ describe("the contract", () => {
 
   it("57e's `again_of` is gone from the ask: an ask that sends it is refused like any unknown member", () => {
     expect(Object.keys(AskRequestSchema.shape)).not.toContain("again_of");
-    expect(Object.keys(AskRequestSchema.shape).slice(-3)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts"]);
+    expect(Object.keys(AskRequestSchema.shape).slice(-4)).toEqual(["saved_question_id", "dig_brief_ref", "reads_typed_texts", "before_start_id"]);
   });
 
   it("the typed client's continueRun answers both refusals as data; anything else stays an error", async () => {

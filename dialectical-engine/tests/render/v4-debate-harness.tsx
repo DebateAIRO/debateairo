@@ -6,6 +6,7 @@ import { vi } from "vitest";
 import * as fixture from "../../apps/ui/lib/v3/storyFixture.js";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import type { ContinueOutcome, RunShareRead } from "../../apps/ui/lib/v4/money.js";
+import { resetDigBoxIds } from "../../apps/ui/lib/v4/beforeStartId.js";
 import { resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import type { DigTrail, V4Load } from "../../apps/ui/lib/v4/load.js";
 import type { DigProgressRead } from "../../apps/ui/lib/v4/digProgress.js";
@@ -160,7 +161,7 @@ export function digBriefMock(original: Record<string, unknown>) {
   return {
     ...original,
     briefPlaceOf: (target: Parameters<typeof real.briefPlaceOf>[0]) => (harness.brief === null ? null : real.briefPlaceOf(target)),
-    useDigBrief: (request: Parameters<typeof real.useDigBrief>[0], read?: Parameters<typeof real.useDigBrief>[1]) => real.useDigBrief(request,
+    useDigBrief: (request: Parameters<typeof real.useDigBrief>[0], read?: Parameters<typeof real.useDigBrief>[1], round?: number, box?: string) => real.useDigBrief(request,
       read ?? (async (asked) => {
         harness.briefRequests.push(asked);
         if (harness.brief === "AI_WIDE") {
@@ -169,13 +170,14 @@ export function digBriefMock(original: Record<string, unknown>) {
             candidate_paths: HARNESS_BRIEF.candidates.map((question, at) => ({ title: question, question, ref: `cand${String(at)}.sig${String(at)}` })) };
         }
         return harness.brief === "AI" ? { source: "AI" as const, brief: HARNESS_BRIEF } : { source: "NONE" as const };
-      }))
+      }), round, box)
   };
 }
 
 export function resetHarness(): void {
   // dig-d3: the waiting digs live in the page's memory across pages; each test starts with none.
   resetDigUndo();
+  resetDigBoxIds();
   harness.planTier = "premium";
   harness.room = null;
   harness.submit = vi.fn<Submit>(async () => ({ kind: "STARTED", runId: crypto.randomUUID() }));

@@ -2925,7 +2925,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       lastVisits.set(run.runRef, { seen_at: seenAt, items: { ...parsed.data.items } });
       return sendJson(req, res, 200, { seen_at: seenAt }, C.LastVisitRecordedSchema);
     }
-    // The person takes back a debate or a dig that waits (the API's cancel, migration 0285): it never starts. Its question, when the
+    // The person takes back a debate or a dig that waits (the API's cancel, migration 0293): it never starts. Its question, when the
     // ask named a kept one, is in the list again.
     if (parts[3] === "cancel") {
       if (!C.RunCancelRequestSchema.safeParse(body ?? {}).success) return sendJson(req, res, 400, { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });

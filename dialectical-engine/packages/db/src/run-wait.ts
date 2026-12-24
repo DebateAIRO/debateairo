@@ -152,7 +152,7 @@ const WAITING_DIG_PLACES: ReadonlySet<unknown> = new Set(["OPEN", "UNDER_REVIEW"
 const WAITING_STARTS: ReadonlySet<unknown> = new Set(["STARTED", "NOT_WAITING", "NOT_CURRENT", "VERSION_NOT_PASSED", "VERSION_FIXED"]);
 
 /**
- * Migration 0285: what a person's Cancel of a waiting run came to. CANCELLED: it never starts (a second press says the same). STARTED: the
+ * Migration 0293: what a person's Cancel of a waiting run came to. CANCELLED: it never starts (a second press says the same). STARTED: the
  * start came first, nothing was written. CLOSED: it was closed for another reason before it started. NOT_FOUND: no such run of this person.
  */
 export type WaitingRunCancelOutcome = "CANCELLED" | "STARTED" | "CLOSED" | "NOT_FOUND";
@@ -222,7 +222,7 @@ export class RunWaitRepository {
   }
 
   /**
-   * Migration 0285: the person takes back their own waiting run. The database excludes it with every start of the run (the person's lock of a
+   * Migration 0293: the person takes back their own waiting run. The database excludes it with every start of the run (the person's lock of a
    * spend decision, which a start holds), so exactly one of the two happens, whichever release starts it.
    */
   async cancel(ownerRef: string, runId: string): Promise<WaitingRunCancel> {
@@ -232,7 +232,7 @@ export class RunWaitRepository {
     return Object.freeze({ outcome: answer.outcome as WaitingRunCancelOutcome, questionKept: answer.question_kept });
   }
 
-  /** Migration 0285: the kept question a waiting run was started from stays kept, away from the ones not started. GONE: nothing to keep. */
+  /** Migration 0293: the kept question a waiting run was started from stays kept, away from the ones not started. GONE: nothing to keep. */
   async holdQuestion(ownerRef: string, savedQuestionId: string, runId: string): Promise<"HELD" | "GONE"> {
     const outcome = (await this.pool.query<{ outcome: unknown }>(
       "SELECT identity.hold_waiting_question($1,$2,$3) AS outcome", [ownerRef, savedQuestionId, runId])).rows[0]?.outcome;
@@ -240,14 +240,14 @@ export class RunWaitRepository {
     return outcome;
   }
 
-  /** Migration 0285: the person's kept questions whose run waits, or has started and whose removal is still to come. */
+  /** Migration 0293: the person's kept questions whose run waits, or has started and whose removal is still to come. */
   async questionsAway(ownerRef: string): Promise<ReadonlySet<string>> {
     const ids = (await this.pool.query<{ ids: unknown }>("SELECT identity.read_waiting_questions($1) AS ids", [ownerRef])).rows[0]?.ids;
     if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new TypeError("RUN_WAIT_QUESTION_ROW_INVALID");
     return new Set(ids as string[]);
   }
 
-  /** Migration 0285: every active account's kept questions whose run has started, oldest first. Outside any request only. */
+  /** Migration 0293: every active account's kept questions whose run has started, oldest first. Outside any request only. */
   async startedQuestions(limit: number): Promise<ReadonlyArray<Readonly<{ ownerRef: string; savedQuestionId: string }>>> {
     const rows = (await this.pool.query<{ rows: unknown }>("SELECT identity.read_started_questions($1) AS rows", [limit])).rows[0]?.rows;
     if (!Array.isArray(rows)) throw new TypeError("RUN_WAIT_QUESTION_ROW_INVALID");

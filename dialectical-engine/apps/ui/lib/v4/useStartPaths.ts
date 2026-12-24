@@ -28,6 +28,7 @@ import {
   type StartStepRoom
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { saying } from "./beforeStartId.js";
 import { SHARE_DELTA_SHOW_MS, startPathsShare } from "./money.js";
 import {
   combineMembersKey,
@@ -227,6 +228,8 @@ export type V4StartPathsInput = Readonly<{
   shareRoom?: StartStepRoom | null;
   freePlan: boolean;
   kept?: V4StartKept;
+  /** Which question its check, and so its lists, are asked for (lib/v4/beforeStartId.ts); absent: none is said. */
+  beforeStartId?: string;
   /** Intent first (Task 8): a Start is pressed (its Undo window or its send): a menu written again waits until this is false. */
   holdMenu?: boolean;
   /**
@@ -1048,7 +1051,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
         settleEnd(run, event.data.reason === "DRAINING" ? "DRAINING" : "NO_LISTS");
       }
     };
-    contractClient.startPathCheck(request, onCheck, run.controller.signal).then(() => {
+    contractClient.startPathCheck(saying(request, latest.current.beforeStartId), onCheck, run.controller.signal).then(() => {
       if (run.controller.signal.aborted || run.posts !== postNo) return;
       if (failed !== undefined) fail(null, null);
       else settleEnd(run, "TRANSPORT");

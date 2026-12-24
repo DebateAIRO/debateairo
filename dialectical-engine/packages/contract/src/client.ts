@@ -694,7 +694,7 @@ export interface ContractClient {
    * one with no room left for the rest (409 RUN_CONTINUE_NO_ROOM) are answered as data too, nothing changed.
    */
   continueRun(runId: string): Promise<RunContinued | RunContinueRefused | RunNotContinued>;
-  /** Migration 0285: takes back a debate or a dig that waits. Already started, or closed before: the 409's own state, as data. */
+  /** Migration 0293: takes back a debate or a dig that waits. Already started, or closed before: the 409's own state, as data. */
   cancelRun(runId: string): Promise<RunCancelled | RunNotCancelled>;
   /** Migration 0257: ticks or unticks "Email me when it has finished" on the person's own debate or dig that no longer offers Continue. */
   setFinishedMail(runId: string, on: boolean): Promise<FinishedMailResponse>;

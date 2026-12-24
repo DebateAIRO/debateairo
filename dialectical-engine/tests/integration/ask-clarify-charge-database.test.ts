@@ -89,7 +89,7 @@ async function account(): Promise<Account> {
 /** The person's own request, on the API's billing login. */
 const asking = (person: Account): Pool => asRequestOf(requests, person.token);
 const entry = (ownerRef: string, chargeMicros: number, grant: Grant | null = null) => ({ spendId: randomUUID(), ownerRef, grant, providerRef: ASK_CLARIFY_SPEND_REF,
-  chargedOn: today(), chargeMicros, inputTokens: 700, outputTokens: 90 });
+  chargedOn: today(), chargeMicros, inputTokens: 700, outputTokens: 90, tryRef: null });
 const total = async (pool: Pool, sql: string, values: readonly unknown[]): Promise<number> => Number((await pool.query<{ total: string }>(sql, [...values])).rows[0]!.total);
 /** One paid call as the API makes it (0171, F5): reserved on the person's own request, then recorded on the system login (main.ts's site X32). */
 async function paid(person: Account, made: ReturnType<typeof entry>): Promise<void> {
@@ -345,6 +345,9 @@ describe("0171: the person is named before the call is paid, while the request's
     await database.pool.query("GRANT EXECUTE ON FUNCTION identity.record_ask_clarify_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint) TO ac_writer_only");
     const writerOnly = loginPool("ac_writer_only", "ac_writer_only-test-only");
     try {
+      // The writer without a question alone is not enough: each call says which question it was made for.
+      expect(await askClarifyChargeWriterPresent(writerOnly)).toBe(false);
+      await database.pool.query("GRANT EXECUTE ON FUNCTION identity.record_ask_clarify_try_charge(uuid,uuid,uuid,uuid,text,date,bigint,bigint,bigint,text) TO ac_writer_only");
       expect([await askClarifyChargeWriterPresent(writerOnly), await askClarifyReservationPresent(writerOnly)]).toEqual([true, false]);
     } finally { await writerOnly.end(); }
     expect([await askClarifyChargeWriterPresent(billing), await askClarifyReservationPresent(billing)]).toEqual([false, true]);

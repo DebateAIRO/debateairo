@@ -1,5 +1,5 @@
--- 0285 · A person takes back a debate or a dig that waits (migrations/lineage/README.md "A person takes back a debate or a dig that waits
--- (0285)").
+-- 0293 · A person takes back a debate or a dig that waits (migrations/lineage/README.md "A person takes back a debate or a dig that waits
+-- (0293)").
 --
 -- Plain words. Ana's month is spent, so the debate she started waits in line. She presses Cancel: the debate never starts, nothing is taken
 -- for it, and her question is back under "Not started yet" with its answers and its paths. A dig she took back frees its card. When the
@@ -210,12 +210,12 @@ BEGIN
     OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger AS t WHERE t.tgrelid = v_table AND t.tgname = 'reject_truncate' AND NOT t.tgisinternal)
     OR (SELECT count(*) FROM pg_catalog.pg_constraint AS k WHERE k.conrelid = v_table AND k.contype = 'f' AND k.confdeltype = 'c'
       AND k.confrelid IN ('identity.saved_question'::regclass, 'identity."user"'::regclass)) <> 2 THEN
-    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_RUN_CANCEL_0285_DRIFT';
+    RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_RUN_CANCEL_0293_DRIFT';
   END IF;
   FOREACH v_role IN ARRAY ARRAY['debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime', 'debateai_erasure_runtime',
     'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
     IF pg_catalog.has_table_privilege(v_role, v_table, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_RUN_CANCEL_0285_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_RUN_CANCEL_0293_DRIFT';
     END IF;
   END LOOP;
   FOR v_item IN SELECT * FROM (VALUES
@@ -234,12 +234,12 @@ BEGIN
       OR NOT pg_catalog.has_table_privilege(v_owner, 'core.run_ownership_event', 'SELECT')
       OR NOT pg_catalog.has_table_privilege(v_owner, 'core.work_item', 'SELECT,INSERT')
       OR NOT pg_catalog.has_function_privilege(v_owner, 'ledger.allocate_sequence()', 'EXECUTE') THEN
-      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_RUN_CANCEL_0285_DRIFT';
+      RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_RUN_CANCEL_0293_DRIFT';
     END IF;
     FOREACH v_role IN ARRAY ARRAY['public', 'debateai_runtime', 'debateai_billing_runtime', 'debateai_authorization_runtime',
       'debateai_erasure_runtime', 'debateai_replay', 'debateai_data_export_worker', 'debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_item.name, 'EXECUTE') <> COALESCE(v_role = v_item.caller, false) THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_RUN_CANCEL_0285_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_RUN_CANCEL_0293_DRIFT';
       END IF;
     END LOOP;
   END LOOP;

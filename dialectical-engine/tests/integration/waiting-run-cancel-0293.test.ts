@@ -1,5 +1,5 @@
-// tests/integration/waiting-run-cancel-0285.test.ts
-// Migration 0285 on real PostgreSQL, on the product's own logins: a person takes back a debate or a dig that waits for its turn. It never
+// tests/integration/waiting-run-cancel-0293.test.ts
+// Migration 0293 on real PostgreSQL, on the product's own logins: a person takes back a debate or a dig that waits for its turn. It never
 // starts, nothing is held or charged for it, its card on a public debate is free again and open pages are told; the question it was started
 // from is back among the ones not started, with its place among the twenty kept, and the calls made before Start stay counted and go with
 // the question to the next debate started from it. Cancel and start at the same moment, from two connections, in both orders: one of them
@@ -10,7 +10,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostgresAskApplication } from "@debateai/api";
-import { costEnvelopeDay, preStartSpendRef, recordPreStartCharge, withSpendDecisionLock, type PersonWindow } from "@debateai/budget";
+import {
+  BEFORE_START_RULE, costEnvelopeDay, linkBeforeStartCalls, preStartSpendRef, readRunQuotaUsed, recordPreStartCharge, withSpendDecisionLock, type PersonWindow
+} from "@debateai/budget";
+import { beforeStartSpentSql } from "../../packages/budget/src/before-start-rule.js";
 import { PublicDebateSchema, type AskRequest, type Session } from "@debateai/contract";
 import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, MemorySavedQuestionKeyStore, PublicationCipher, generateDek, loadKek
@@ -208,7 +211,7 @@ const lockWaits = (count: number) => vi.waitFor(async () => expect(await one<num
   "SELECT count(*)::int AS value FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND state='active'")).toBeGreaterThanOrEqual(count),
 { timeout: 60_000, interval: 20 });
 
-describe("0285: a person takes back what waits", () => {
+describe("0293: a person takes back what waits", () => {
   it("a debate, a dig on their own debate and a dig on a public one: closed with their own code, never started, nothing held or charged, by this release or the next", async () => {
     const [ana, bo, cy, di] = [await account(), await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -309,7 +312,7 @@ describe("0285: a person takes back what waits", () => {
   }, 300_000);
 });
 
-describe("0285: cancel and start at the same moment", () => {
+describe("0293: cancel and start at the same moment", () => {
   const outcomeOf = async (run: string) => ({ started: await rows("core.run_wait_start", "run_id", run), jobs: (await jobs(run)).map((job) => job.terminal_reason ?? job.state) });
 
   it.each([["this release starts it", false], ["the next release starts it after an upload", true]] as const)("the cancel first in line, then the start: it never starts (%s)", async (_, upload) => {
@@ -383,7 +386,7 @@ describe("0285: cancel and start at the same moment", () => {
   }, 600_000);
 });
 
-describe("0285: what open pages show of it", () => {
+describe("0293: what open pages show of it", () => {
   const listMark = async (who: StoryEncryptedOwner) => (await new PostgresLiveMarksRepository(pools.system).ownMarks([who.ownerRef])).get(who.ownerRef);
   const ownMark = async (who: StoryEncryptedOwner, run: string) => (await new PostgresLiveMarksRepository(pools.system).debateMarks([{ ownerRef: who.ownerRef, runId: run }]))[0]!.mark;
   const publicMark = async (debate: Debate) => (await new PostgresLiveMarksRepository(pools.system).publicMarks([debate.ref])).map((each) => `${each.state} ${each.mark}`);
@@ -411,7 +414,7 @@ describe("0285: what open pages show of it", () => {
   }, 300_000);
 });
 
-describe("0285: the question the debate was started from", () => {
+describe("0293: the question the debate was started from", () => {
   const signing = newStartStepKey();
   /** The API's own service over the real store and rows, with one person's kept question; the keys are the test's. */
   async function kept(who: StoryEncryptedOwner, count = 1, page: Readonly<Record<string, unknown>> = {}) {
@@ -540,17 +543,16 @@ async function askedBeforeStart(who: StoryEncryptedOwner): Promise<string> {
     providerRef: preStartSpendRef("LIST", "deepinfra", "zai-org/GLM-5.3-Flash"), chargedOn, chargeMicros: PATH_LIST, inputTokens: 7, outputTokens: 9, tryRef });
   return tryRef;
 }
-const given = (who: StoryEncryptedOwner, tryRef: string, run: string) => inside(who, async () =>
-  (await pools.runtime.query<{ given: number }>("SELECT identity.link_before_start_calls($1,$2,$3) AS given", [who.ownerRef, tryRef, run])).rows[0]!.given);
-/** What the person is told: how much of their quota the calls before Start took, and whether this run took any. */
+const given = (who: StoryEncryptedOwner, tryRef: string, run: string) => inside(who, () => linkBeforeStartCalls(pools.runtime, { ownerRef: who.ownerRef, tryRef, runId: run }));
+/** What the person is told, by the rule in force: how much of their quota the calls before Start took, and whether this run took any. */
 const beforeStart = (who: StoryEncryptedOwner, run: string) => inside(who, async () => {
-  const read = (await pools.runtime.query<{ spent: string; quota: string }>(`SELECT identity.read_before_start_spent($1,now()-interval '1 hour',now()+interval '1 hour')::text AS spent,
-    identity.read_run_quota_used_v2($1,$2) AS quota`, [who.ownerRef, run])).rows[0]!;
-  return [Number(read.spent), read.quota];
+  const spent = (await pools.runtime.query<{ spent: string }>(`SELECT ${beforeStartSpentSql(BEFORE_START_RULE, "$1::uuid", "now()-interval '1 hour'", "now()+interval '1 hour'")}::text AS spent`,
+    [who.ownerRef])).rows[0]!.spent;
+  return [Number(spent), await readRunQuotaUsed(pools.runtime, { ownerRef: who.ownerRef, runId: run })];
 });
 const [COUNTED, GIVEN_BACK] = [[SMALL_CALL + PATH_LIST, "SOME"], [0, "NONE"]];
 
-describe("0285: the calls made before Start", () => {
+describe("0293: the calls made before Start", () => {
   it("stay counted when the person takes the debate back, are not made again for the same question, and count once when it is started again", async () => {
     const bo = await account();
     const tryRef = await askedBeforeStart(bo);
@@ -595,8 +597,8 @@ describe("0285: the calls made before Start", () => {
     expect(await beforeStart(bo, run)).toEqual(GIVEN_BACK);
   }, 300_000);
 
-  it("read by the release before 0277's readers, a path list looks given back while the person took the debate back; nothing is written for it, "
-    + "so 0277's readers say the whole at every moment, also after that release has served in between", async () => {
+  it("read by a release that counts as 0168 did, a path list looks given back while the person took the debate back; nothing is written for it, "
+    + "so the readers in force say the whole at every moment, also after that release has served in between", async () => {
     const bo = await account();
     const tryRef = await askedBeforeStart(bo);
     const run = await pressed(OLD, bo);
@@ -613,7 +615,7 @@ describe("0285: the calls made before Start", () => {
   }, 300_000);
 });
 
-describe("0285's functions", () => {
+describe("0293's functions", () => {
   it("are the API's login's alone, and the pass over every account's questions its own login's outside a request", async () => {
     for (const role of ["public", "debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay", "debateai_data_export_worker", "debateai_rls_all_accounts"]) {
       const may = async (name: string) => one<boolean>("SELECT has_function_privilege($1,$2,'EXECUTE') AS value", [role, name]);
@@ -626,6 +628,6 @@ describe("0285's functions", () => {
   });
 
   it("applies a second time over itself", async () => {
-    await database.pool.query(await readFile(new URL("../../migrations/0285_waiting_run_cancel.sql", import.meta.url), "utf8"));
+    await database.pool.query(await readFile(new URL("../../migrations/0293_waiting_run_cancel.sql", import.meta.url), "utf8"));
   });
 });

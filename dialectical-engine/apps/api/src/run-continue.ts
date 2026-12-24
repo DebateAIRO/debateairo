@@ -100,7 +100,7 @@ export const RUN_SETUP_CODES = Object.freeze({
 } as const satisfies Readonly<Record<string, RunSetupKind>>);
 export type RunSetupCode = keyof typeof RUN_SETUP_CODES;
 
-/** The whole reason 0285 records on a run its person took back while it waited. */
+/** The whole reason 0293 records on a run its person took back while it waited. */
 export const RUN_CANCELLED_BY_PERSON = `${RUN_SETUP_FAILED_PREFIX}CANCELLED_BY_PERSON` as const satisfies `RUN_SETUP_FAILED:${RunSetupCode}`;
 
 /** The set-up codes the support mailbox is told of, in the order above: what the database's rule (0267) is handed. */

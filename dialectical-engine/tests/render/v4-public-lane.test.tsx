@@ -83,6 +83,9 @@ import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { contributionOf, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
 import { digCheckNothingNewReadOf } from "../../tools/v4-mock-api/dig-check-seed.js";
 import { WAIT_AFTER_FAILURE_MS } from "../../apps/ui/lib/v4/useWaitPolling.js";
+import { WAITING_LOOK_MS, watchForNewVersion } from "../../apps/ui/lib/v3/newVersionLoad.js";
+import { announceNewerVersion } from "../../apps/ui/lib/v3/releaseWatch.js";
+import { NEW_CODE, websiteServing } from "../support/new-version.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -648,7 +651,7 @@ describe("a card under the main question (what would change the answer, an objec
     await open("w");
     await click(cardOf("w").querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     // The page names the card only, and that it reads the brief's signed lines.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "w" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "w", before_start_id: expect.any(String) });
     const box = cardOf("w").querySelector("[data-public-dig]")!;
     expect(box.querySelector("[data-dig-brief-goal]")!.textContent).toBe(goal);
     expect(box.querySelector("[data-dig-brief-found]")!.textContent).toContain("Buses fill up at rush hour.");
@@ -663,7 +666,9 @@ describe("a card under the main question (what would change the answer, an objec
     expect(parent).toEqual({ public_ref: PUBLIC_REF, places: ["w"], mode: "quick" });
     expect(String(line).split("\n\n")[0]).toBe(goal);
     expect(line).not.toContain("Would this change the answer?");
-    expect(lane.submit.mock.calls[0]![6]).toEqual({ questionLine: line, ownWords: [], countedBefore: true });
+    // The id its brief was asked with goes with the dig, so that call is given to it.
+    expect(lane.submit.mock.calls[0]![6]).toEqual({ questionLine: line, ownWords: [], countedBefore: true,
+      beforeStartId: (lane.digBrief.mock.calls[0]![0] as { before_start_id: string }).before_start_id });
   });
 
   it("the brief's lines as the server signed them go back with the dig, so the check can tell them from the person's words", async () => {
@@ -679,7 +684,8 @@ describe("a card under the main question (what would change the answer, an objec
     await undoRunsOut();
     const call = lane.submit.mock.calls[0]!;
     // `countedBefore`: the brief's call was counted, so a busy refusal says nothing about the quota.
-    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM", countedBefore: true });
+    expect(call[6]).toEqual({ questionLine: call[0], ownWords: [], digBriefRef: "c2lnbmVk.bGluZXM", countedBefore: true,
+      beforeStartId: (lane.digBrief.mock.calls[0]![0] as { before_start_id: string }).before_start_id });
   });
 
   it("a card someone is digging: the brief's refusal is said at once, in the page's own sentence, and there is nothing to start", async () => {
@@ -813,7 +819,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(how.querySelector(".foldH")!.textContent).toBe("How this works");
     expect(how.textContent).toContain("it stays private to you and the page is unchanged. If a later part of the update doesn't pass, the page keeps its older text and that part still counts in your quota.");
     // The brief of the whole path, as the owner's map asks it: the page names the path only.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "path:p-fares" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, place: "path:p-fares", before_start_id: expect.any(String) });
     // Opening the box puts focus on the brief's first line; Cancel gives it back to "Dig here".
     expect(document.activeElement).toBe(box.querySelector(".m4DigBriefStatus"));
     await click(box.querySelector<HTMLButtonElement>("[data-dig-brief-cancel]")!);
@@ -1018,7 +1024,7 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     const under = await openPlace(firstSub());
     await click(under.querySelector<HTMLButtonElement>("[data-public-dig-open]")!);
     // The brief of the dig's own path names the dig it hangs under.
-    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns" });
+    expect(lane.digBrief.mock.calls[0]![0]).toEqual({ reads_words_ref: true, public_ref: PUBLIC_REF, dig_ref: PUBLIC_UPDATE_REF, place: "path:p-towns", before_start_id: expect.any(String) });
     await write(under.querySelector<HTMLTextAreaElement>(VIEW)!, "Mine.");
     await click(under.querySelector<HTMLButtonElement>("[data-dig-brief-start]")!);
     await undoRunsOut();
@@ -1875,5 +1881,44 @@ describe("a public debate at its own reading level", () => {
     await mount(atLevel("background"));
     await openRows();
     expect(basisLines()).toBeGreaterThan(0);
+  });
+});
+
+/** Last in this file: that a read was refused is known for as long as the page is open. */
+describe("a new version of the site while a closed dig box keeps its words", () => {
+  it("nothing loads: they are there when the box is opened again; once they are deleted there, it does", async () => {
+    vi.useFakeTimers();
+    await mount(debate());
+    const path = await openRows();
+    await click(path.querySelector<HTMLElement>("[data-public-dig-open]")!);
+    const own = buttons("Or write your own")[0];
+    if (own !== undefined) await click(own);
+    await write(host!.querySelector<HTMLTextAreaElement>(VIEW)!, "Night workers would gain most.");
+    const cancel = (): Promise<void> => click(host!.querySelector<HTMLElement>("[data-dig-brief-cancel]") ?? buttons("Cancel")[0]!);
+    await cancel();
+    expect(host!.querySelector("[data-public-dig]")).toBeNull();
+    // The words were typed before the page heard of the new version.
+    const web = websiteServing({ code: NEW_CODE });
+    const stop = watchForNewVersion();
+    try {
+      await act(async () => { announceNewerVersion("UNREADABLE"); });
+      const looks = async (): Promise<void> => { for (let at = 0; at < 20; at += 1) await act(async () => { await vi.advanceTimersByTimeAsync(WAITING_LOOK_MS); }); };
+      await looks();
+      expect(web.loads()).toBe(0);
+      await click(panel().querySelector<HTMLElement>("[data-public-dig-open]")!);
+      const field = host!.querySelector<HTMLTextAreaElement>(VIEW)!;
+      expect(field.value).toBe("Night workers would gain most.");
+      await act(async () => { field.focus(); });
+      await write(field, "");
+      await cancel();
+      (document.activeElement as HTMLElement | null)?.blur();
+      await looks();
+      expect(web.loads()).toBe(1);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    }
   });
 });

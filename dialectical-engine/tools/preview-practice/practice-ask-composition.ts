@@ -402,7 +402,8 @@ export async function composePracticeAsk(input: Readonly<{
    * (practice-start-step.ts). The route is the preview's only with a gate part AND 0158's writer (the throwaway database's own); each
    * call goes through the practice's guarded fetch, so the gates settle it, and is the person's charge through 0158's writer at the
    * price the runner charges the same target at. Differences, on purpose: the key is per process (`newStartStepKey`: one process, no
-   * blind-index key); the question check passes every line (`PRACTICE_QUESTION_CHECK`); the step's content-free lines go to the log.
+   * blind-index key); the question check passes every line (`PRACTICE_QUESTION_CHECK`); the step's content-free lines go to the log;
+   * and no call is told of a Start (`making`), for the practice's debate is nobody's month.
    */
   const preStartWriter = await preStartChargeWriterPresent(pool);
   const startStepKey = newStartStepKey();

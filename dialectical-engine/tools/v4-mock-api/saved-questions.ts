@@ -98,7 +98,7 @@ export function removeSavedQuestionAtStart(id: string): void {
   kept.delete(id);
 }
 
-/** The copy of a debate that waits for its turn, away from the list until its person takes the debate back (the API's migration 0285). */
+/** The copy of a debate that waits for its turn, away from the list until its person takes the debate back (the API's migration 0293). */
 const away = new Map<string, Readonly<{ id: string; row: Kept }>>();
 export function holdSavedQuestion(id: string, runRef: string): void {
   const row = kept.get(id);

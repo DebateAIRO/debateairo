@@ -535,7 +535,7 @@ describe("S7 deny-by-default authorization", () => {
     // Apple's form-post return (POST /v1/auth/social/apple/callback) left with Apple sign-in; Google is the one company: 278.
     // Intent first (plan 2026-12-21, Task 5): the check at Next as its own call (POST /v1/asks/paths/check): 279.
     // The line an open page keeps (GET /v1/public/debates/{id}/live, GET /v1/live): 281.
-    // The person takes back a debate or a dig that waits (0285, POST /v1/runs/{id}/cancel): 282.
+    // The person takes back a debate or a dig that waits (0293, POST /v1/runs/{id}/cancel): 282.
     expect(contractInventory.routes).toHaveLength(282);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });

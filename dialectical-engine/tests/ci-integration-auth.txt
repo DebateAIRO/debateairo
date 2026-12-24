@@ -392,6 +392,14 @@ tests/integration/live-line-http.test.ts
 # What was made before Start comes back when we stop the debate (0277): each way a debate ends, on a real database: which small calls and path
 # lists still count for a subscriber, a team member and the team, across a re-admission; whose connection may ask; the older readers' answers unchanged.
 tests/integration/before-start-link-0277.test.ts
+# The application on 0277 and 0292: random lives of a person's questions pressed on the site's own routes and production logins, each paid call
+# charged once, given back at most once and counted again at a finish exactly once, an ended month never raised; the two forms of the one setting; the release before running beside this one.
+tests/integration/before-start-switch-database.test.ts
+# The same on the whole site with its real AskApplication and runner: a question's calls follow it to its debate, also when its setup fails.
+tests/integration/before-start-switch-world.test.ts
+# What was given back counts when the debate finishes (0292): the one moment it is recorded and every other, each reader and window for a plan
+# and a team member, a waiting debate closed as the plan or funding ended, and the ended months the step leaves as they were.
+tests/integration/set-aside-finish-0292.test.ts
 # Deletes by debate (0278): the index is there, valid and on its table, and 0277's question of when a debate was deleted searches it.
 tests/integration/private-erasure-audit-binding-run-0278.test.ts
 # The end game kept beside a debate's answer (0280): its sealed parts written once under the debate's key and bound to their names, read by
@@ -447,4 +455,4 @@ tests/integration/waiting-run-handover-0279.test.ts
 # A person takes back a debate or a dig that waits: against a start at the same moment from two connections, twice, by another account,
 # beside another release, and what becomes of the kept question, the card of a public dig, the marks and the calls made before Start.
 # No AI is asked anything (no network, no keys). About one minute alone on the Mac.
-tests/integration/waiting-run-cancel-0285.test.ts
+tests/integration/waiting-run-cancel-0293.test.ts

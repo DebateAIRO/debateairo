@@ -15,7 +15,7 @@ import { isOneCompanyAtPickup } from "./oneCompany.js";
  *
  * The owner's answers of 5 Nov 2026 (OPEN-OWNER-QUESTIONS-2026-11-04.md):
  *  - question 20 A: a failed QUESTION says "Nothing was taken for the failed try." when the server confirms nothing was
- *    used (NONE), and "The part that ran used some of your quota." when it says some was (SOME). A failed DIG keeps only
+ *    used (NONE), and "This debate used some of your quota." when it says some was (SOME). A failed DIG keeps only
  *    "Nothing was taken from your quota for this." when the server confirms it (wait-f18), and says nothing when some was
  *    used (dig-f12). No field: nothing is said, as before.
  *    A run that stopped partway, with some of the quota used, and that can still be continued says instead what happens to that part:
@@ -48,7 +48,7 @@ export function sayNothingTaken(reason: string | null | undefined, untouched: bo
 }
 
 /**
- * Question 20 A: say "the part that ran used some of your quota" only when the server said so, and the reason's own
+ * Question 20 A: say "this debate used some of your quota" only when the server said so, and the reason's own
  * sentence does not say that nothing was used (a waived run never reads SOME; the page never contradicts it).
  */
 export function saySomeUsed(reason: string | null | undefined, some: boolean): boolean {
@@ -124,7 +124,7 @@ export function stoppedKeptKey(reason: string | null | undefined, some: boolean,
 
 /**
  * Question 20 A: the one quota line under a failed run's reason, as its catalogue key, or null when nothing is said. A
- * question: "Nothing was taken for the failed try." (NONE) or "The part that ran used some of your quota." (SOME). A dig:
+ * question: "Nothing was taken for the failed try." (NONE) or "This debate used some of your quota." (SOME). A dig:
  * "Nothing was taken from your quota for this." (NONE) only; a dig that used some says nothing about it (dig-f12).
  */
 export function failedQuotaKey(run: RunProjection, isDig: boolean): string | null {

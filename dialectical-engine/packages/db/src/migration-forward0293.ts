@@ -4,17 +4,17 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0285, a person takes back a debate or a dig that waits (expand; migrations/lineage/README.md "A person takes back a debate or a dig that
- * waits (0285)"): one table, which kept question a waiting run was started from, and five functions: the person's Cancel, the table's writer
+ * 0293, a person takes back a debate or a dig that waits (expand; migrations/lineage/README.md "A person takes back a debate or a dig that
+ * waits (0293)"): one table, which kept question a waiting run was started from, and five functions: the person's Cancel, the table's writer
  * and the person's read on the API's login, the read of the started ones on the cross-account marker, and the state they share, which no role
  * may call. No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
  * replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0285_waiting_run_cancel.sql";
-const VERSION = "waiting-run-cancel-forward0285-v1";
-const MANIFEST_PATH = "lineage/waiting-run-cancel-forward0285.json";
+const NAME = "0293_waiting_run_cancel.sql";
+const VERSION = "waiting-run-cancel-forward0293-v1";
+const MANIFEST_PATH = "lineage/waiting-run-cancel-forward0293.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0281_public_debate_result.sql";
+const PREVIOUS = "0292_set_aside_finish.sql";
 /** What the step creates, digested whole. */
 const TABLES = ["identity.waiting_question"] as const;
 const FUNCTIONS = [
@@ -25,7 +25,7 @@ const FUNCTIONS = [
   "identity.cancel_waiting_run(uuid,uuid)"
 ] as const;
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0285_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0293_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -52,7 +52,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ tables, functions }));
 }
 
-export async function loadForward0285(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0293(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

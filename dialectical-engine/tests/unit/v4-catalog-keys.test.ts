@@ -728,8 +728,6 @@ const DRAFTED_UNTIL_CLICK_TEST: readonly string[] = Object.freeze([
   "v4.read.putBack",
   // V4 start step, Task 76e (owner answer Q8, the spec's draft words): the site-update banner and its Reload, shown at the
   // click-test.
-  "v4.ask.siteUpdated",
-  "v4.ask.siteUpdatedReload",
   // V4 start step, Task 76k (owner answer Q27 A of 5 Nov: the drawn words of map-d4, "new words"): at Plain words, the folded
   // line under a point a second AI checked that has no sources, shown at the click-test.
   "v4.web.ownKnowledge",
@@ -1331,7 +1329,7 @@ const SIXTH_ROUND_ANSWER_LINES: Readonly<Record<string, string>> = Object.freeze
  */
 const QUESTIONS_42_43_ANSWER_LINES: Readonly<Record<string, string>> = Object.freeze({
   "v4.failed.continueReason.STOPPED": "This debate stopped partway because of a problem on our side.",
-  "v4.debate.failedSomeTaken": "The part that ran used some of your quota.",
+  "v4.debate.failedSomeTaken": "This debate used some of your quota.",
   "v4.debate.failedNothingTaken": "Nothing was taken for the failed try.",
   "v4.failed.continueLine": "What already ran is kept. Continuing pays only for what has not run yet."
 });
@@ -1629,7 +1627,7 @@ describe("the owner's 5 Nov answers: failed digs and questions, one pick, the pu
   });
 
   it("question 20 A: the failed question's 'used some' line is the answer's words, approved as built (question 43 A, 7 Nov)", () => {
-    expect(catalog["v4.debate.failedSomeTaken"]).toBe("The part that ran used some of your quota.");
+    expect(catalog["v4.debate.failedSomeTaken"]).toBe("This debate used some of your quota.");
     expect(DRAFTED_UNTIL_CLICK_TEST).not.toContain("v4.debate.failedSomeTaken");
     // The two "nothing taken" lines are the record's (map-f30, wait-f18), not drafts.
     expect([catalog["v4.debate.failedNothingTaken"], catalog["v4.digFailed.nothingTaken"]])
