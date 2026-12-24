@@ -203,7 +203,8 @@ describe("privacy policy modal — rendered", () => {
     // 61 since section 8 gained its paragraphs on the publication check and the Report button's check (Privacy 1.2).
     // 62 since section 5 gained its paragraph on the models and checks Anthropic serves.
     // 63 since section 6 gained its paragraph on private copies of public debates.
-    expect(expectedParagraphs).toBe(63);
+    // 61 since section 5 describes its AI providers in one paragraph instead of three.
+    expect(expectedParagraphs).toBe(61);
     // R22 item 15: section 2's and section 7's "Page settings and visits" rows add two. R22 decisions 35 and 36: the report's rows and the sealed original's row add three.
     // Privacy 3.12 (plan Task 83c): section 2's and section 7's "Questions not started yet" rows add two.
     // 0157 (Privacy 3.11, amended in place): three table rows more.
