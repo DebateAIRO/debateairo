@@ -23,6 +23,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const LEVEL_WORDS = /Plain words|Some background|Expert|How much detail/u;
 const server = vi.hoisted(() => ({ levelReads: 0, levelSaves: 0, signedIn: true }));
 vi.mock("@/lib/api", () => ({
+  heldSessionCookie: () => null,
+  holdsNoSession: () => false,
   COOKIE_SESSION_MARKER: "cookie-session",
   validateSession: async () => undefined,
   contractClient: {

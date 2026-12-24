@@ -10,7 +10,9 @@ import { ReadPageAgainContext } from "@/lib/v4/pageRedraw";
 import { newsHeadlineOf, stopsOfChanges } from "@/lib/v4/readyMoment";
 import { usePublicStage, type PublicStage } from "@/lib/v4/publicState";
 import { useOwnerPublicNotes, type OwnerDigStanding } from "@/lib/v4/publicOwner";
+import { mainAnswerOneCompany } from "@/lib/v4/trust";
 import type { V4Selection } from "@/lib/v4/types";
+import { useOncePersonActs } from "@/lib/v4/useOncePersonActs";
 import { V4ChangesBar } from "./V4ChangesBar";
 import { shortText } from "./V4MapTree";
 import { V4PublicMark } from "./V4PublicMark";
@@ -79,7 +81,8 @@ function standingKey(standing: OwnerDigStanding): string {
 export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<{
   runId: string; debate: PublicDebate; catalog: MessageCatalog; locale: string;
 }>) {
-  const notes = useOwnerPublicNotes(runId, debate);
+  // Read with the owner's session: a page that changed by itself on a screen nobody is at waits for them.
+  const notes = useOwnerPublicNotes(runId, useOncePersonActs(debate));
   // One of the owner's digs is off the page for a review: the debate itself may be hidden, which the page's own read says.
   const readPageAgain = useContext(ReadPageAgainContext);
   const offForReview = notes?.elsewhere.some((entry) => entry.standing === "OFF_THE_PAGE_FOR_REVIEW") === true;
@@ -108,7 +111,7 @@ export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<
   const stops = stopsOfChanges(notes.map, shown).filter((stop) => stop !== "root");
   // One place opens with "See it"; several have their tour on the owner's own page, so here they are only named.
   const only = stops.length === 1 && shown.length > 0 ? selectionForChange(notes.map, shown[0]!) : null;
-  const busy = notes.counts.running + notes.counts.paused > 0;
+  const busy = notes.counts.running + notes.counts.paused + notes.counts.waiting > 0;
   if (shown.length === 0 && elsewhere.length === 0 && notes.results.length === 0 && !busy) return null;
   return (
     <div ref={root} className="stack g16" data-owner-notes="">
@@ -122,6 +125,7 @@ export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<
           setHidden(true);
         }}
         results={notes.results}
+        answerOneCompany={notes.map.answerOneCompany === true || mainAnswerOneCompany(debate.main_answer_update)}
         catalog={catalog}
       />
       {elsewhere.length === 0 ? null : (
@@ -133,7 +137,7 @@ export function V4PublicOwnerNotes({ runId, debate, catalog, locale }: Readonly<
           ))}
         </ul>
       )}
-      <V4DigProgress running={notes.counts.running} paused={notes.counts.paused} catalog={catalog} locale={locale} />
+      <V4DigProgress running={notes.counts.running} paused={notes.counts.paused} waiting={notes.counts.waiting} catalog={catalog} locale={locale} />
     </div>
   );
 }

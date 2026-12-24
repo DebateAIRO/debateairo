@@ -253,7 +253,7 @@ export function PublicDebatesBuffer({
       {debates.map((debate) => {
         // A components-only snapshot whose label the engine kept (spec 2026-09-26 §14.4.4) shows that label, in the words
         // every other row uses, instead of "verdict unavailable" (Task M6).
-        // The answer its page shows now was rewritten by a dig of one company: never "Supported" (lib/v4/trust.ts rowLabelOf).
+        // The answer its page shows now was rewritten by a dig of one company, or no AI could check it: never "Supported" (lib/v4/trust.ts rowLabelOf).
         const label = rowLabelOf(debate, debate.verdict ?? debate.floor_verdict ?? null);
         const verdict = label === null ? t(catalog, "home.verdictUnavailable") : t(catalog, VERDICT_KEYS[label]);
         // Upvotes (design of 26 Nov 2026, section 4): a row is boxed only on the home page and only when the API sent its
@@ -264,7 +264,12 @@ export function PublicDebatesBuffer({
         // The "how sure" mix (LibraryPublic; owner, 30 Nov 2026): the shares the API counted by the page's own rule, drawn only
         // when a second AI checked at least one point, as the page draws its bar; said in the page's own words for a screen reader.
         const mix = debate.trust_counts === undefined ? null : publicCountsOf(debate.trust_counts);
-        const drawn = mix !== null && TRUST_WORDS.some((word) => mix.counts[word] > 0) ? mix : null;
+        // Points only an AI of the writer's own company agreed with are the bar's grey part, and named in the words, which then never say sure.
+        const agreed = mix?.sameCompanyAgreed ?? 0;
+        const sureWords = mix === null || debate.main_answer_one_company === true || debate.answer_unchecked === true ? ""
+          : howSureSentence(mix.counts, cardWords, mix.unchecked, debate.one_company === true, agreed);
+        // The answer its page shows no AI could check: no bar either, as its page draws none beside it.
+        const drawn = mix !== null && debate.answer_unchecked !== true && (agreed > 0 || TRUST_WORDS.some((word) => mix.counts[word] > 0)) ? mix : null;
         // The row's language: the one the debate was asked in, each language's debates its own (never a translation).
         const language = debate.language;
         const languageName = language === undefined ? undefined : languageNames?.[language];
@@ -279,16 +284,20 @@ export function PublicDebatesBuffer({
                 { key: "by", text: t(catalog, "home.by", { name: debate.author_pseudonym }) },
                 { key: "when", text: relativeTime(debate.published_at, timeCatalog, locale) },
                 languageName === undefined ? null : { key: "language", text: askedIn(catalog, languageName, spoken) },
-                debate.confidence_band ? { key: "sure", text: debate.confidence_band.toLowerCase(), ai: true } : null
+                debate.confidence_band && debate.answer_unchecked !== true ? { key: "sure", text: debate.confidence_band.toLowerCase(), ai: true } : null
               ]} />
               <V4Totals totals={debate.totals} catalog={cardWords} locale={locale} className="lb-totals" />
             </div>
             {drawn === null ? null : (
               <>
-                <Mix sure={drawn.counts.SURE} cased={drawn.counts.SURE_FOR_CASE} argued={drawn.counts.STILL_ARGUED} fell={drawn.counts.DIDNT_HOLD} />
-                <span className="sr" data-library-sure="">
-                  {`${t(cardWords, "v4.panel.confidence")} ${howSureSentence(drawn.counts, cardWords, drawn.unchecked)}`}
-                </span>
+                <Mix sure={drawn.counts.SURE} cased={drawn.counts.SURE_FOR_CASE} same={agreed} argued={drawn.counts.STILL_ARGUED} fell={drawn.counts.DIDNT_HOLD} />
+                {/* The answer its page shows was rewritten by one company's AIs: the count of the points never speaks for it there, nor here.
+                    A debate one company's AIs ran never says that it is sure, whoever checked it, as on its page. */}
+                {sureWords === "" ? null : (
+                  <span className="sr" data-library-sure="">
+                    {`${t(cardWords, "v4.panel.confidence")} ${sureWords}`}
+                  </span>
+                )}
               </>
             )}
             <div className="lb-end">

@@ -18,7 +18,7 @@ vi.mock("@/components/v4/V4AskGate", () => ({ V4AskGate: ({ children }: { childr
 // V4 start step, Task 70b: no notice shows, so it never says one question already waits (sentence D).
 vi.mock("@/components/billing/RoomNotice", () => ({ RoomNotice: () => null, alreadyWaitingShown: () => false }));
 vi.mock("@/components/v4/V4Header", () => ({ V4Header: () => null }));
-vi.mock("@/lib/api", () => ({ contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }), clarifyAsk: async () => ({ source: "NONE" }) } }));
+vi.mock("@/lib/api", () => ({ heldSessionCookie: () => null, holdsNoSession: () => false, contractClient: { readAnswerIndex: async () => ({ items: [], open_runs: [] }), clarifyAsk: async () => ({ source: "NONE" }) } }));
 vi.mock("@/lib/v4/useV4Ask", () => ({
   useV4Ask: () => ({
     planTier: "premium", submit: async () => ({ kind: "STOPPED" }), ensureConsent: async () => true, flagsCrisis: () => false,

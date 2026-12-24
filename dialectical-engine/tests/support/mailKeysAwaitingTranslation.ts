@@ -10,8 +10,9 @@ export const MAIL_KEY_PREFIXES_AWAITING_TRANSLATION: readonly string[] = Object.
  * Single keys that wait, named whole. A whole name is used here, not a prefix, when a group holds one rewritten
  * sentence beside translated ones that did not change.
  */
-// The report mail's line that only AIs from one company took part: English in every language but Romanian until the release's translation.
-export const MAIL_KEYS_AWAITING_TRANSLATION: ReadonlySet<string> = new Set<string>(["mail.reportReady.oneCompany"]);
+// The report mail's two lines on a debate one company's AIs wrote, nobody else's checking it and another company's joining in: English in every
+// language but Romanian until the release's translation.
+export const MAIL_KEYS_AWAITING_TRANSLATION: ReadonlySet<string> = new Set<string>(["mail.reportReady.oneCompany", "mail.reportReady.otherCompanyChecked"]);
 
 /**
  * Awaiting sentences that one language already has, because a rule needs it there before the release pass: a key
@@ -19,7 +20,8 @@ export const MAIL_KEYS_AWAITING_TRANSLATION: ReadonlySet<string> = new Set<strin
  */
 export const MAIL_KEYS_TRANSLATED_AHEAD: Readonly<Record<string, readonly string[]>> = Object.freeze({
   // The owner approved the Romanian sentence on 24 December 2026.
-  "mail.reportReady.oneCompany": ["ro"]
+  "mail.reportReady.oneCompany": ["ro"],
+  "mail.reportReady.otherCompanyChecked": Object.freeze(["ro"])
 });
 
 export const awaitsTranslation = (key: string): boolean =>

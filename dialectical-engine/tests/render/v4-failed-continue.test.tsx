@@ -225,10 +225,34 @@ describe("the owner's question 42 A (7 Nov): with Continue offered, the reason d
     const setAside = await screen("RUN_SET_ASIDE:BACKSTOP", "NONE");
     expect(setAside).toContain(CATALOG["v4.failed.continueReason.SET_ASIDE"]);
     expect(setAside).not.toContain(HOME["runFailure.SET_ASIDE"]);
+    // Right after "It did not use your quota.": what continuing it means for the quota. Only an update's stop says it.
+    expect(setAside).toContain(`${CATALOG["v4.failed.continueReason.SET_ASIDE"]} ${CATALOG["v4.failed.continueCounts"]}`);
+    expect(notStarted).not.toContain(CATALOG["v4.failed.continueCounts"]);
     // Never two quota lines: its own "It did not use your quota." and no "Nothing was taken for the failed try.".
     expect(setAside).not.toContain(CATALOG["v4.debate.failedNothingTaken"]);
     const unavailable = await screen("RUN_DISCOVERED_PANEL_EMPTY_AT_CLAIM", "NONE");
     expect(unavailable).toContain(HOME["runFailure.MODELS_UNAVAILABLE"]);
+  });
+
+  it("stopped by an update, with no Continue on the page or with our team at work on it: nothing says what continuing it would count", async () => {
+    for (const keepsFailing of [false, true]) {
+      const run = failedRun("7b000000-0000-4000-8000-000000000005", { quota_used: "NONE", ...(keepsFailing ? { keeps_failing: true } : { continuable: true }) }, "RUN_SET_ASIDE:BACKSTOP");
+      const said = await draw(<V4FailedScreen run={run} askAgainHref="/debates?again=7b000000-0000-4000-8000-000000000005" askHref="/debates" dig={null}
+        catalog={CATALOG} homeCatalog={HOME} />);
+      expect(said).toContain("It did not use your quota.");
+      expect(said).not.toContain(CATALOG["v4.failed.continueCounts"]);
+    }
+  });
+
+  it("a dig's own page, stopped by an update: the same sentence only while its map can continue it", async () => {
+    const page = async (continuable: boolean, digRetry: "OFFER" | "RETRIED") => {
+      const run = failedRun("7b000000-0000-4000-8000-000000000006", { quota_used: "NONE", continuable }, "RUN_SET_ASIDE:BACKSTOP");
+      return draw(<V4FailedScreen run={run} askAgainHref="/debates?again=7b000000-0000-4000-8000-000000000006" askHref="/debates"
+        dig={{ backHref: "/debates/7b000000-0000-4000-8000-000000000007" }} digRetry={digRetry} catalog={CATALOG} homeCatalog={HOME} />);
+    };
+    expect(await page(true, "OFFER")).toContain(`${CATALOG["v4.digFailed.reason.SET_ASIDE"]} ${CATALOG["v4.failed.continueCounts"]}`);
+    expect(await page(false, "OFFER")).not.toContain(CATALOG["v4.failed.continueCounts"]);
+    expect(await page(true, "RETRIED")).not.toContain(CATALOG["v4.failed.continueCounts"]);
   });
 });
 
@@ -536,7 +560,7 @@ describe("a question or a dig the team ended (0261)", () => {
     expect(html).not.toContain(LINE);
   });
 
-  it("the delete the page hands in is drawn for a question it ended, never for a dig or a question that only keeps failing", async () => {
+  it("the delete the page hands in is drawn for every question that stopped, ended or not, never for a dig", async () => {
     const marker = <button type="button" data-test-delete="">delete</button>;
     const ended = failedRun("7b000000-0000-4000-8000-000000000012", { ended: true });
     const keeps = failedRun("7b000000-0000-4000-8000-000000000013", { keeps_failing: true });
@@ -544,7 +568,8 @@ describe("a question or a dig the team ended (0261)", () => {
       askHref="/debates" dig={dig} deleteDebate={marker} catalog={CATALOG} homeCatalog={HOME} />);
     expect(await screen(ended, null)).toContain("data-test-delete");
     expect(await screen(ended, { backHref: "/debates/7b000000-0000-4000-8000-000000000014" })).not.toContain("data-test-delete");
-    expect(await screen(keeps, null)).not.toContain("data-test-delete");
+    expect(await screen(keeps, null)).toContain("data-test-delete");
+    expect(await screen(keeps, { backHref: null })).not.toContain("data-test-delete");
   });
 
   it("a dig's own page: the dig's sentence, no tick, no try-again note, no quota line, no Continue", async () => {

@@ -1566,7 +1566,7 @@ On the hosted preview each debate here needs `--hosted-billing '<the same JSON t
 
 The figures are in `$P/start-month/start-month.jsonl` only, which every run appends to: one `START_MONTH_RUN` line (plan,
 paths, digs, question), then one `START_MONTH` line per phase, each with its `calls` (the ledger rows of its model
-calls) and `costNanoUsd` (their money, plus the search fees the phase paid): `PRE_START` (the calls before Start; no run
+calls) and `costNanoUsd` (their money, plus the search fees the phase paid): `PRE_START` (the calls before Start, the language check at Next among them; no run
 yet, `runId` null), `DEBATE`, `END_OF_DEBATE` (each path's answer so far, the main answer and its check, the story) and
 one `DIG` line per dig. The progress log says only how many lines went where and how far apart the debate's paths filled
 in (seconds, never money); report.json and report.md carry none of it (each run writes its own report.json over the
@@ -1575,7 +1575,7 @@ total against the Free credit, the 5-path Plus question's cost, and the end-of-d
 29 Oct line. The Free month total also holds one clarifying call per question (step 1's Next, counted in the person's
 quota like the calls before Start), which these debates do not make: add, for each of the two Free questions, arm Q's
 cost per reading from the same sitting (`clarify.costUsd` divided by `clarify.readings` in
-`$P/clarify-timing/report.json`), and say that you added it.
+`$P/clarify-timing/report.json`), and say that you added it. The question check counts in the quota too, and the practice never asks it: say that it is not in the total.
 
 The free check of the start step on the release's figures (V4 Task 90, `tests/integration/r22-private-figures.test.ts`: the
 AIs are its own doubles, nothing is spent, no socket is needed) runs every start-step case on the export of S-1 and on the

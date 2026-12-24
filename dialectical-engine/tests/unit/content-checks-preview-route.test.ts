@@ -15,6 +15,7 @@ import type { PublicDebate } from "@debateai/contract";
 import {
   createPreviewBudgetRpcPorts, createPreviewGuardedFetch, PREVIEW_GATE_SLOT_WAIT_MS, previewModelRow, type PreviewProviderTestConfig
 } from "@debateai/providers";
+import { buildFramedPrompt } from "../../packages/providers/src/prompt-frame.js";
 import { createPublicationContentCheck, type PublicationCheckRecord, type PublicationContentCheck } from "../../apps/api/src/publication-check/check.js";
 import {
   CONTENT_CHECK_GATE_PROVIDER_REF, ContentCheckGateFailure, contentCheckBackgroundDeadlineMs, contentCheckCallsAtOnce, contentCheckRouteFor,
@@ -23,6 +24,7 @@ import {
 import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
 import { createPersonGates } from "@debateai/providers";
 import { runSynthesisCheck, type SynthesisCheckDeps } from "../../apps/api/src/synthesis-check/check.js";
+import { synthesisCheckContract } from "../../apps/api/src/synthesis-check/policy.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createPreviewSynthesisCheckTransport, previewSynthesisCheckBackups } from "../../apps/api/src/synthesis-check/transport.js";
 import { SynthesisCheckWorker } from "../../apps/api/src/synthesis-check/worker.js";
@@ -297,6 +299,24 @@ describe("the publication check through the Anthropic gate", () => {
     const { answer, settled } = await report(judge);
     expect(answer).toBe("WITH_A_PERSON");
     expect(settled).toEqual([expect.objectContaining({ verdict: "UNAVAILABLE" })]);
+    await gate.settled();
+  });
+});
+
+describe("a reply that is no answer, told apart from an AI that was not there", () => {
+  it.each([
+    ["an answer the vendor declined", { vendor: () => ({ status: 200, body: message("no", { stop: "refusal" }) }) }, true],
+    ["an answer cut off at its bound", { vendor: () => ({ status: 200, body: message("{", { stop: "max_tokens" }) }) }, true],
+    ["an empty answer", { vendor: () => ({ status: 200, body: message("") }) }, true],
+    ["a vendor that is busy", { vendor: () => ({ status: 529, body: "{}" }) }, false],
+    ["a halted gate", { refuse: "AUTHORITY_HALTED" }, false],
+    ["a gate whose slots stayed full", { refuse: "CONCURRENCY_LIMIT_REACHED" }, false]
+  ] as const)("%s, by both checks", async (_name, behaviour, answered) => {
+    const gate = await standInGate(behaviour);
+    const packet = buildFramedPrompt({ contract: synthesisCheckContract(), material: [{ name: "synthesis", content: "The town should build the pier." }] }).packet;
+    for (const port of [createPreviewPublicationJudgeTransport({ fetch: gate.fetch }), createPreviewSynthesisCheckTransport({ fetch: gate.fetch })]) {
+      await expect(port.complete({ packet, signal: AbortSignal.timeout(5_000) })).rejects.toMatchObject({ answered });
+    }
     await gate.settled();
   });
 });

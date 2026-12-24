@@ -83,6 +83,8 @@ const QUESTION = "What is the best panettone recipe?";
 const PATH_LINE = "The two-dough path: it keeps the crumb open.";
 const POINT = "cccccccc-0000-4000-8000-000000000001";
 const CARD_TEXT = "What would change it.";
+/** An objection the page may show under its answer: a second card a person can link to the first. */
+const OBJECTION = "Warm kitchens turn the dough sour.";
 const FACTS = { facts: [], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: "none", buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } as const;
 const PRICE = Object.freeze({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 1_000_000 });
 /** In the debate's own notebook only: no page holds it. */
@@ -139,7 +141,7 @@ function node(id: string, claim: string) {
  * A debate whose answer is the thing asked for, published as the publish leaves it: its first copy (the two plain texts), its private first
  * parts under its own key, and the page's pieces. `game` null: a debate without an end game. `pieces` false: the page has none written.
  */
-async function published(input: Readonly<{ game?: EndGame | null; pieces?: boolean; whilePrivate?: (debate: Omit<Debate, "ref">) => Promise<void> }> = {}): Promise<Debate> {
+async function published(input: Readonly<{ game?: EndGame | null; pieces?: boolean; objections?: readonly string[]; whilePrivate?: (debate: Omit<Debate, "ref">) => Promise<void> }> = {}): Promise<Debate> {
   const author = await account();
   const game = input.game === undefined ? GAME : input.game;
   const root = await createEncryptedStoryRun(database.pool, author, QUESTION);
@@ -160,7 +162,7 @@ async function published(input: Readonly<{ game?: EndGame | null; pieces?: boole
   }
   await input.whilePrivate?.({ root, position, author });
   const snapshot = PublicDebateSchema.parse({ public_ref: ref, author_pseudonym: `name-${author.userId.slice(0, 8)}`, published_at: at.toISOString(), question: QUESTION,
-    answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: (game === null ? ["The first answer."] : endGamePlainTexts(game)).map((text) => ({ text })), badges: [], residual_objections: [],
+    answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: (game === null ? ["The first answer."] : endGamePlainTexts(game)).map((text) => ({ text })), badges: [], residual_objections: [...(input.objections ?? [])],
       reversal_point: "none", as_of: at.toISOString(), nodes: [node(POINT, "Two doughs trap more gas.")], edges: [], tree_included: true },
     ...(game === null ? {} : { branches: publicBranchesOf(branchesFixture([branchFixture(1, { title: "The dough" })])) }),
     story_short: { headline: story.short.headline, summary: story.short.summary, confidence: story.short.confidence, paths: story.short.paths, change: story.short.change, reviewer_note: null } });
@@ -182,6 +184,7 @@ async function published(input: Readonly<{ game?: EndGame | null; pieces?: boole
 function application(): PostgresPublicationApplication {
   return new PostgresPublicationApplication(new PostgresPublicationRepository(api, { hash: () => "sha256:0" } as never), publicationCipher, undefined, undefined, undefined, undefined, null, {
     readUpdates: (ref) => new PostgresPublicDebateRunnerRepository(api).readPageUpdates(ref),
+    readCards: (ref) => new PostgresPublicTreeRepository(api).readCards(ref),
     readReports: (ref) => new PostgresPublicPageRepository(api).readReports(ref),
     readReportOutcomes: (ref) => new PostgresPublicPageRepository(api).readReportOutcomes(ref),
     readOverlay: (ref) => new PostgresPublicReviewRepository(api).readOverlay(ref),
@@ -305,7 +308,7 @@ async function sweeps(by: World): Promise<void> {
   await pageSweep();
 }
 
-type Place = Readonly<{ card?: string; free?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
+type Place = Readonly<{ card?: string; linked?: Readonly<{ place: string; text: string }>; free?: boolean; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
 /** A visitor's dig on the page, as the asks route starts one, then settled with everything after it: on the debate's path, on a card, or under another dig. */
 async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const dig = await visitorStarts(debate, place, digger);
@@ -319,7 +322,7 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
   const run = await createEncryptedStoryRun(database.pool, who, "Would a longer rise help?", undefined, { digRun: true, planTier: place.free === true ? "free" : "premium" });
   const parent = place.under?.run ?? (await new PostgresPublicTreeRepository(api).readDigParent(debate.ref, null))!.parent_run_id;
   const position = place.under?.position ?? debate.position;
-  const on = place.card === undefined ? { positionRef: position, places: [`path:${position}`] } : { positionRef: publicAddedPathRefOf(place.card)!, places: [place.card], card: { place: place.card, text: CARD_TEXT } };
+  const on = place.card === undefined ? { positionRef: position, places: [`path:${position}`] } : { positionRef: publicAddedPathRefOf(place.card)!, places: [place.card], card: { place: place.card, text: CARD_TEXT, ...(place.linked === undefined ? {} : { linked: [place.linked] }) } };
   const admission: Extract<PublicDigAdmission, { kind: "ADMIT" }> = { kind: "ADMIT", parentRunId: parent, publicationRef: debate.ref, mode: "quick", picks: [], ...on };
   const marks = new PostgresPublicReviewRepository(api);
   // The page as the admission read it, for a page that cannot be read as the dig joins.
@@ -488,6 +491,23 @@ describe("a visitor's dig writes the whole answer again", () => {
     expect(await spentOf(run, "ANSWER_UPDATE")).toBeGreaterThan(0);
     expect(await callsOf(debate.root, "ANSWER_UPDATE")).toBe(0);
     expect(who.ownerRef).not.toBe(debate.author.ownerRef);
+  }, 300_000);
+
+  it("a dig on two linked cards: written and checked once like any, its one path stands in the version from both cards, and the page says both", async () => {
+    const debate = await published({ objections: [OBJECTION] });
+    const by = world({ title: "The linked panettone" });
+    const { run, material } = await visitorDig(debate, by, { card: "w", linked: { place: "o:0", text: OBJECTION } });
+    expect(material.end_game_base).toEqual({ end_game: GAME, notebook: pageBook(debate.position) });
+    expect(await versionsOf(debate)).toEqual([expect.objectContaining({ trigger_run_id: run, outcome: "READY", failure_code: null })]);
+    expect(by.answerCalls()).toEqual([WRITE, CHECK]);
+    // The path is written from both cards, under the first card's name, and what it says stands settled there.
+    expect(by.sent.some((packet) => (fieldsOf(packet).get("dug") ?? "").includes(OBJECTION))).toBe(true);
+    const notebook = (await results().readNotebook(debate.root, (await versionBy(debate, run)).update_id))!;
+    expect(textsOn(notebook, "added:w")).toEqual(expect.arrayContaining([FIRST_LINE, SECOND_LINE]));
+    const shown = await page(debate);
+    expect(shown.end_game).toMatchObject({ title: "The linked panettone", asked_for: GAME.asked_for });
+    expect(shown.contributions).toEqual([expect.objectContaining({ position_ref: "added:w", added_path: true, joined_cards: ["w", "o:0"] })]);
+    expect(shown.dug_cards!.map((one) => one.place)).toEqual(["w", "o:0"]);
   }, 300_000);
 
   it("the next visitor's dig goes on from that version: its structure, its notebook, every entry; on the debate's own path too", async () => {

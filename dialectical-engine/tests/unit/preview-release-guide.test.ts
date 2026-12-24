@@ -1894,7 +1894,7 @@ describe('SB3 publishes a changed number only where the owner names it, and prin
     expect(back).toContain('After a drained upload there is no WB2: see "The numbers on the drained path"');
     expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md')).toContain('The release guide says both under "The numbers on the drained path".');
     // The order table names the two new steps between SB3 and SB4.
-    expect(sideBySide).toMatch(/\n\| SB3 \|[^\n]*\n\| SB3b \|[^\n]*\n\| SB3c \|[^\n]*\n\| SB4 \|/);
+    expect(sideBySide).toMatch(/\n\| SB3 \|[^\n]*\n\| SB3b \|[^\n]*\n\| SB3c \|[^\n]*\n\| ENDGAMEPOLICY \|[^\n]*\n\| SB4 \|/);
   });
 
   it('the file is edited as a checked copy, never in place', () => {
@@ -2101,13 +2101,20 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
     const rows = amazon.split('\n').filter(line => line.startsWith('| ') && !line.startsWith('| When') && !line.startsWith('|---') && !line.startsWith('| Gate')
       && !['| DeepInfra', '| Anthropic', '| Perplexity', '| NanoGPT', '| OpenAI'].some(gate => line.startsWith(gate)));
     expect(rows.map(row => row.split('|')[1]!.trim())).toEqual([
-      'before SB2, on the Mac', 'after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file', 'SB4',
+      'before SB2, on the Mac', 'right before piece 1, when A2 lists `alert.mjs` among the lifecycle files', 'after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file', 'SB4',
       'right after the env files (SB5; on the drained path, DR1)', 'right before the owner\'s yes (SB6; on the drained path, the yes before DR2)',
       'once the old release is retired (right after DR6 on the drained path; SB14\'s receipt side by side), on the owner\'s yes, once'
     ]);
-    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate)',
+    expect(rows.map(row => row.split('|')[3]!.trim())).toEqual(['LUNAROW', 'ALERTLIVE', 'GATESBEFORE first, then GATES4', 'SB4', 'BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate)',
       'GATEREADY, then GATELIVE, then AMAZONROWS (then REMOVALSCHECK, next section, and LINELOOK, at the end)', 'AMAZON_OFF_UNITS, then AMAZON_OFF_FOLDERS']);
     expect(named('GATES4').join('\n')).not.toContain('InaccessiblePaths');
+    // The e-mail texts are in place before a gate's new watcher can send its first e-mail: before piece 1, in both guides.
+    const mailsFirst = ['**ALERTLIVE first, right before piece 1, when A2 lists `alert.mjs` among the lifecycle files', 'start piece 1 only after `ALERTLIVE_DONE`', '**Piece 1, before SB3'];
+    for (const text of mailsFirst) expect(flat, text).toContain(text);
+    expect(mailsFirst.map(text => flat.indexOf(text))).toEqual(mailsFirst.map(text => flat.indexOf(text)).sort((one, other) => one - other));
+    const runbookPiece1 = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').replace(/\s+/g, ' ').split('**3. Piece 1: the gates\' new code**')[1]!;
+    expect(runbookPiece1).toContain('When A2 lists `alert.mjs` among the lifecycle files, run ALERTLIVE before anything else of this step');
+    expect(runbookPiece1.indexOf('run ALERTLIVE before anything else')).toBeLessThan(runbookPiece1.indexOf('Then run GATESTAND'));
     for (const text of ['**Removed.** From the release that carries this change on, the app has no route to Amazon Bedrock',
       'the new API and runner refuse to start while their files name the socket or the address',
       'The old release\'s files stay as they are: the running code still needs Luna\'s Amazon address while its register version lists it, and refuses to start without it (`PROVIDER_DISCOVERY_TARGET_SET_MISMATCH`)',
@@ -2170,6 +2177,11 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
   it('GATESBEFORE reads the three older gates before piece 1 and changes nothing; GATELIVE asks every gate the new api file names, through the release\'s own reader', async () => {
     const before = named('GATESBEFORE'), live = named('GATELIVE');
     expect(flat.indexOf('# GATESBEFORE: ')).toBeLessThan(flat.indexOf('**Piece 1, before SB3'));
+    // Piece 1's last step opens a gate: which gates are on is read and written down before its first step, and no guide sends the steps to a gate that is off.
+    expect(flat).toContain('**Before any step of piece 1: which gates are on.**');
+    expect(flat.indexOf('**Before any step of piece 1: which gates are on.**')).toBeLessThan(flat.indexOf('**Piece 1, before SB3'));
+    for (const file of ['deploy/preview-release/v1/README.md', 'deploy/preview-auth-dev/v1/MAIN-SITE.md', 'deploy/preview-gate/v3/README.md', 'deploy/preview-gate/v3/README-nanogpt.md'])
+      expect(read(file).replace(/\s+/g, ' '), file).not.toMatch(/(?:every|each|all) (?:other |the )?installed gates?/iu);
     // The brakes' block that opens the gates again never holds the line of the gate that was taken out of use; that line stands alone.
     const reopen = read('deploy/preview-auth-dev/v1/MAIN-SITE.md').split('### 6.5 ')[1]!.split('(b) **Close the site')[0]!.split('```sh\n').slice(1).map(block => block.split('```')[0]!.trim().split('\n'))
       .filter(lines => lines.some(line => line.includes(' activate ')));
@@ -2507,7 +2519,7 @@ describe('the Amazon gate removed: the steps every upload keeps ask for the four
       'and the two gate files `packages/providers/ops/preview_budget_authority.py` and `preview_budget_helper.py` (each GO binds their hashes)',
       'that line, not the longer "gate and lifecycle files changed (A10)", decides piece 1',
       'None of them is a file the gates run. **On the upload that brings the OpenAI gate** ("The OpenAI gate: the upload that brings it") the line is not empty',
-      'So that upload has piece 1 (every installed gate takes the new gate files) and README-openai.md\'s install step 3a (the older units again); GATES4 prints five `this release` lines once the OpenAI gate is installed.'])
+      'So that upload has piece 1 (every gate that is on takes the new gate files) and README-openai.md\'s install step 3a (the older units again); GATES4 prints five `this release` lines once the OpenAI gate is installed.'])
       expect(a10, part).toContain(part);
     // A2's line, run by bash on made-up lists of changed files: what it prints is what decides piece 1.
     const line = named('A2').find(text => text.startsWith('echo "gate files changed (A10: piece 1 when any):'))!;
@@ -3820,6 +3832,8 @@ describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY
     expect(owned.at(-1)).toBe('ENDGAMEPOLICY_DONE');
     expect(owned.at(-2)).toMatch(/testers per plan Free 0, Plus 3, Pro 3, Max 3, Premium 3, the owner's own counts; from the proposal\)$/);
     expect(run(withResults, null).at(-2)).toContain("Free 0, Plus 2, Pro 3, Max 3, Premium 3, this release's start values;");
+    // The line the stop list tells the operator to look for is the one this script prints.
+    expect(section.replace(/\s+/gu, ' ')).toContain(`It prints \`${run(withResults, null).at(-2)}\`.`);
     for (const off of [run({ ...BASE, endGame: false }, null), run(null, { ...withResults, endGame: false })]) {
       expect(off.at(-2)).toMatch(/^results: off by the owner's setting under the upload's version/);
       expect(off.at(-1)).toBe('ENDGAMEPOLICY_DONE');
@@ -3828,6 +3842,22 @@ describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY
     const down = run(null, withResults, false);
     expect(down.at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: the active version 23's debate shape row could not be read \(the database did not answer\)/);
   }, 120_000);
+
+  it('stands in the table of the steps, right before SB4; and the check an upload with results on adds, right after SB10', () => {
+    const table = sideBySide.split('\n').filter(line => line.startsWith('| '));
+    const at = (step: string) => table.findIndex(line => line.startsWith(`| ${step} |`));
+    expect(at('ENDGAMEPOLICY')).toBe(at('SB4') - 1);
+    expect(at('ENDGAMEPOLICY')).toBeGreaterThan(at('SB3'));
+    expect(table[at('ENDGAMEPOLICY')]).toContain('with `ENDGAME=\'on\'` it must say on ("The result policy in the upload\'s own settings version")');
+    expect(at('SITECHECK')).toBe(at('SB10') + 1);
+    expect(at('SITECHECK')).toBe(at('SB11') - 1);
+    expect(table[at('SITECHECK')]).toContain('only with `ENDGAME=\'on\'`: the check of the upload\'s own settings version, before SB11; it must say `verdict PASS`');
+    // The place the row names holds the script.
+    const place = sectionOf(guide, '### The first upload with this change (T+1)');
+    const point = place.indexOf('\n4. **After SB10 (the new release is pinned) and before SB11:');
+    expect(point).toBeGreaterThan(0);
+    expect(place.slice(point)).toContain('SITECHECK_NOT_DONE');
+  });
 
   it('is named from SB3 and SB4, which point at it by name', () => {
     expect(sectionOf(guide, '### SB3. The register plan and its proposal, in the new release\'s own native-plan file')).toContain('ENDGAMEPOLICY');
@@ -4216,6 +4246,15 @@ describe('the end game in the guide: the way back, what people and the team see'
       'It must say `verdict PASS`.']) expect(told, sentence).toContain(sentence);
     expect(guide).toContain("# T+1, and an upload with ENDGAME='on': after SB10, before SB11:");
     expect(read('apps/api/src/settings-check.ts')).toContain('BELOW: "GATE_POT_BELOW_ONE_DEBATE"');
+    // What may follow such an upload, whole: a point added to the exceptions, or a word that widens one, stops here.
+    const on = told.slice(told.indexOf('**On an upload with results on ('), told.indexOf('**An upload that leaves results off ('));
+    expect(on.slice(0, on.indexOf('What the operator types and reads there'))).toBe(['**On an upload with results on (`ENDGAME=\'on\'`), every point of the list is done first,** the pages of the new answer in (c) included.',
+      'There are two exceptions, only while nobody but the team uses the site: - (b) may follow the upload. It is then the first thing done after it, before anybody outside the team is let in.',
+      '- (d) may be a rehearsal with made-up debates, on both releases, in place of a copy of the site\'s database. One debate paused at a person\'s month limit and one failed debate are still part of it.',
+      'Once the site is open to others, (b) and (d) are both due in full before an upload with results on. The owner\'s yes for the upload says in words that results come on with it. '].join(' '));
+    // Every word the operator is told to type there is the one that switches results on.
+    expect(on).toContain('1. **SB3** with `ENDGAME=\'on\'`.');
+    expect([...on.matchAll(/ENDGAME='([^']*)'/gu)].map(match => match[1])).toEqual(['on', 'on']);
     // (h) The three files are there, and no list GitHub runs names one of them.
     const chain = [...stopPoint('h').matchAll(/`(tests\/integration\/[a-z-]+\.test\.ts)`/gu)].map(match => match[1]!);
     expect(chain).toEqual(['migration-database-ahead', 'forward-chain-replay-verifiers', 'migration-per-step'].map(name => `tests/integration/${name}.test.ts`));
@@ -4989,7 +5028,7 @@ describe('the upload that seats a model\'s newer build (DeepSeek\'s -1017): its 
     // SB3 takes the file, and the other places that read the gates and the files point here.
     expect(guide).toContain('# "$ART/line-up.json" when LINEUP1017 wrote it (a seated model moved to its newer build)');
     expect(guide.replace(/\s+/g, ' ')).toContain('this release\'s start check of the addresses: accepted 9; of the configuration: accepted`, then `GATEREADY_DONE` (8 and `accepted 8` on a server whose files do not hold DeepSeek\'s -1017 row yet');
-    expect(guide.replace(/\s+/g, ' ')).toContain('is deployed before the practice (SB2), on every installed gate at once');
+    expect(guide.replace(/\s+/g, ' ')).toContain('is deployed before the practice (SB2), on every gate that is on, at once; a gate that is off is left as it is');
   });
 
   it('the old build may not be seated by the new code, the swapped line-up may, and the new addresses pass the release\'s start check', () => {
@@ -5562,7 +5601,8 @@ describe('the OpenAI gate in place of NanoGPT: its upload section and the owner\
       const stubs = ['install() { cp "${@: -2:1}" "${@: -1}"; }'];
       const out = step(dir, named('ALERTLIVE'), stubs);
       expect(out.at(-1), out.join('\n')).toBe('ALERTLIVE_DONE');
-      for (const notice of ['openai-halted-provider_key_refused', 'openai-unbilled-1_2026_12_16', 'openai-addresses-mismatch', 'nanogpt-halted-provider_no_credit', 'gate-halted-provider_unreachable', 'anthropic-booked-1_2026_12_16'])
+      for (const notice of ['openai-halted-provider_key_refused', 'openai-unbilled-1_2026_12_16', 'openai-addresses-mismatch', 'nanogpt-halted-provider_no_credit', 'gate-halted-provider_unreachable', 'anthropic-booked-1_2026_12_16',
+        'gate-halted-provider_unreachable_retrying', 'gate-selfopened-2026_12_16_0114', 'gate-booked-11of12_2026_12_16'])
         expect(out, notice).toContain(`${notice}: taken`);
       expect(readFileSync(liveAlert, 'utf8')).toBe(readFileSync(join(ROOT, 'deploy/preview-lifecycle/v1/alert.mjs'), 'utf8'));
       const kept = readdirSync(join(live, 'preview-lifecycle', 'v1')).filter(name => name.startsWith('alert.mjs.before-openai-'));

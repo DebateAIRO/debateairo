@@ -21,7 +21,7 @@ import { redrawnDigCauseKey } from "@/lib/v4/digPageChange";
 import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
-import { publicDigParentKey, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
+import { publicDigParentKey, publicDigRound, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
 import { pressPublicReport, publicDigAsk, publicReportWaitLine, type PublicPathView } from "@/lib/v4/publicPage";
 import { timesShare } from "@/lib/v4/severalDigs";
 import type { DigMode, PendingDig } from "@/lib/v4/types";
@@ -210,6 +210,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
         return { kind: "REFUSED", message: t(catalog, "v4.undo.cancelled"), ...(kept.length === 0 ? {} : { typed: kept }) };
       }
       let outcome: V4AskOutcome;
+      const sentIn = publicDigRound();
       sentFrom.current = placeKeyOf(path);
       sentViews.current = pickFields;
       try {
@@ -227,7 +228,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
             ...(boxId === undefined ? {} : { beforeStartId: boxId }) };
         // A dig held for the one-company notice and started anyway goes again as it was sent, with the notice's sign.
         outcome = await (dig.oneCompany !== undefined
-          ? submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about, handOver, { oneCompany: dig.oneCompany })
+          ? submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about, handOver, { oneCompany: dig.oneCompany, ...(dig.waitForOthers === true ? { waitForOthers: true as const } : {}) })
           : handOver === undefined
             ? submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about)
             : submitRef.current(sent.questionLine, dig.mode, "dig", parent, undefined, about, handOver));
@@ -258,6 +259,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       // the note says the dig did not start and how to start it again (never a silent loss).
       if (outcome.kind !== "STARTED") return mounted.current ? { kind: "STOPPED" } : { kind: "REFUSED", message: t(catalog, "v4.public.dig.notStartedAway") };
       const startedAt = new Date().toISOString();
+      const waits = outcome.waitsForAis === undefined ? {} : { waitsForAis: outcome.waitsForAis };
       // A dig kept private is never remembered as a public dig of this page. Inside the copy the page reads the copy again, and the dig
       // shows as running where it was dug; from the public page the person is taken to their copy, where it shows.
       // Kept private, it is on the copy or kept apart with it (a stray, which the copy's page names): the person goes there, unless they are
@@ -265,23 +267,23 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
       if (goesPrivate) {
         if (inCopy !== null) {
           inCopy.onStarted();
-          return { kind: "STARTED", childRunId: outcome.runId, startedAt };
+          return { kind: "STARTED", childRunId: outcome.runId, startedAt, ...waits };
         }
         laneRef.current.onPrivateDigStarted?.();
         const href = privateCopyHref(publicRef);
         if (mounted.current && !typingInAnotherDigBox(placeKeyOf(path))) {
           routerRef.current.push(href);
-          return { kind: "STARTED", childRunId: outcome.runId, startedAt };
+          return { kind: "STARTED", childRunId: outcome.runId, startedAt, ...waits };
         }
-        return { kind: "STARTED", childRunId: outcome.runId, startedAt, privateCopyHref: href };
+        return { kind: "STARTED", childRunId: outcome.runId, startedAt, ...waits, privateCopyHref: href };
       }
       // public-d2 A: the person stays on the page; the card under the path is kept for this visit (memory only).
       // A card's dig adds a path of its own: its result is shown there, not on the card.
       const addsPath = path.card === undefined ? null : publicAddedPathRefOf(path.card.place);
       rememberPublicDig({ childRunId: outcome.runId, publicRef, pathRef: path.ref, digRef: path.digRef, ...(addsPath === null ? {} : { addsPath }),
         ...(path.point === undefined ? {} : { rewritesPath: path.point.path }), startedAt,
-        notJoined: outcome.notJoined === true, before, first, firstIsAi });
-      return { kind: "STARTED", childRunId: outcome.runId, startedAt };
+        notJoined: outcome.notJoined === true, before, first, firstIsAi }, sentIn);
+      return { kind: "STARTED", childRunId: outcome.runId, startedAt, ...waits };
     };
     const sharePeriod = sharePeriodOf(room);
     const input = (): AddDigInput => ({

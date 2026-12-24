@@ -116,6 +116,17 @@ describe("data export: digs under their debate", () => {
         outcome: "ALLOWED", checked_at: "2026-10-04T00:05:00.000Z" } });
   });
 
+  it("names every card of a dig made of several cards of someone else's public debate, first to last; a dig on one card says no list", async () => {
+    const at = harness();
+    at.raw.linked_cards = { also_cards: [{ dig_run_id: "pub-allowed", card_no: 2, position_ref: "added:o:0" }, { dig_run_id: "pub-allowed", card_no: 3, position_ref: "added:o:2" }] };
+    const [allowed, refused] = (await at.collect()).debates.digs_on_public_debates[0]!.digs;
+    expect(allowed!.dig?.public_contribution).toMatchObject({ position_ref: "path:x", card_position_refs: ["path:x", "added:o:0", "added:o:2"] });
+    expect(refused!.dig?.public_contribution).not.toHaveProperty("card_position_refs");
+    // A reader's answer without its list is refused, never exported as if there were no more cards.
+    at.raw.linked_cards = {};
+    await expect(at.collect()).rejects.toThrow();
+  });
+
   it("groups the digs on someone else's public debate by its public reference, allowed and refused, never naming that person's debate", async () => {
     const { debates } = await harness().collect();
     expect(debates.digs_on_public_debates.map((group) => [group.public_debate_reference, refs(group.digs)])).toEqual([["pub-ref-1", ["pub-allowed", "pub-refused"]]]);

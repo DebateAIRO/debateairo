@@ -16,7 +16,7 @@ import { postgresPathRewriteSources } from "./path-rewrite-sources.js";
 import { closedRowsOf, ownPageLineOf } from "./own-page-rows.js";
 import type { PathRewriteSweepSettings } from "./path-rewrite-sweep.js";
 import { readReplayBook, readTrySubjects, waiveRedoneCalls } from "./run-replay.js";
-import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
+import { configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 
 /**
  * THE PATH REWRITE, COMPOSED (dig-model revision task W3-7): the one function apps/runner/src/main.ts and the preview
@@ -63,6 +63,8 @@ export function composePathRewrite(input: Readonly<{
    * contribution check are among them (final-step-backups.ts). Absent: any configured member.
    */
   seatedModelsOf?: RunSeatedModels;
+  /** Another company's AIs take over the checks of a one-company dig's rewrite and of what follows it (final-step-backups.ts). Absent: nobody looks. */
+  returned?: ReturnedForSteps;
   log: (event: string, detail: Record<string, unknown>) => void;
   /** 0196: the release this runner runs as; its public tree's sweep opens one more attempt per failed dig under it, once. Absent: none. */
   releaseKey?: string;
@@ -77,6 +79,7 @@ export function composePathRewrite(input: Readonly<{
   if (writerRoleRef === undefined || checkerRoleRef === undefined) return undefined;
   const pool = input.pool;
   const roles = configuredStepRoles({ members: input.members, targets: input.targets, pool,
+    ...(input.returned === undefined ? {} : { returned: input.returned }),
     ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) });
   const inFlight = createPathRewriteInFlight();
   const delays = delayedDigs();

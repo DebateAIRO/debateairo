@@ -66,7 +66,7 @@ describe("the drawn page: one company left, and a line that grows", () => {
   it("the headline says what is wrong and since when, in the drawn page's words", async () => {
     await scene("LINE");
     expect(verdict()).toEqual({ state: "New debates have to wait or start with one company", head: "4 debates and 2 digs are waiting, and the line is growing",
-      why: "Only one company answers, Z.AI (through Cedar). A new debate waits for the others, unless its person chooses to start with one company. Alder has used up its limit for today, since 13:42. Birch has been too slow to answer since 13:56. Debates that already run go on as far as they can." });
+      why: "Only one company answers, Z.AI (through Cedar). A new debate can start only if its person chooses to start with one company. Alder has used up its limit for today, since 13:42. Birch has been too slow to answer since 13:56. Debates that already run go on as far as they can." });
     expect(all("[data-right-now-why] b").map((name) => name.textContent)).toEqual(["Alder", "Birch"]);
     expect(text("[data-as-of]")).toBe("As of 14:10, Tuesday, Bucharest time.");
     expect(text("[data-updates]")).toBe("It updates by itself every 30 seconds.");
@@ -76,12 +76,12 @@ describe("the drawn page: one company left, and a line that grows", () => {
   });
   it("a maker answering through a gate of the same name is said once", async () => {
     await mount(server(rightNowPage("LINE")), { ...NAMES, "staff.gates.name.deepinfra": "Z.AI" });
-    expect(verdict().why).toMatch(/^Only one company answers, Z\.AI\. A new debate waits/u);
+    expect(verdict().why).toMatch(/^Only one company answers, Z\.AI\. A new debate can start only/u);
   });
   it("what you can do: the fix with its steps, what may fix itself, next time; nothing on it is a button", async () => {
     await scene("LINE");
     expect(hints()).toEqual([
-      ["Fixes it now", "Raise Alder's limit for today", "Then two companies answer again, and the line starts by itself within a minute or two."],
+      ["Fixes it now", "Raise Alder's limit for today", "Then two companies answer again, and the line starts by itself."],
       ["May fix itself", "Wait for Birch", "The site keeps checking it. Last check at 14:09: no answer in time. Alder's own limit starts again at 00:00."],
       ["For next time", "Raise Alder's limit for good, or add an AI of another company", "Alder reached its limit on 3 of the last 7 days. A new AI needs an upload."]]);
     const steps = one("[data-hint=RAISE_LIMIT_TODAY] details");
@@ -127,7 +127,7 @@ describe("the server's own answer", () => {
   it("draws the drawn page's headline and figures, with the real names", async () => {
     await mount(server({ status: 200, body: REAL }), english);
     expect(verdict()).toEqual({ state: "New debates have to wait or start with one company", head: "4 debates and 2 digs are waiting, and the line is growing",
-      why: "Only one company answers, OpenAI. A new debate waits for the others, unless its person chooses to start with one company. DeepInfra has used up its limit for today, since 13:42. Anthropic has been too slow to answer since 13:56. Debates that already run go on as far as they can." });
+      why: "Only one company answers, OpenAI. A new debate can start only if its person chooses to start with one company. DeepInfra has used up its limit for today, since 13:42. Anthropic has been too slow to answer since 13:56. Debates that already run go on as far as they can." });
     expect(text("[data-as-of]")).toBe("As of 14:10, Wednesday, Bucharest time.");
     expect(all("[data-tile]").map((tile) => [...tile.children].map((part) => part.textContent))).toEqual([
       ["Waiting", "6", "10 minutes ago: 1"], ["The oldest has waited", "12 min", "since 13:58"],

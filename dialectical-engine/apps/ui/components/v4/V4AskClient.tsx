@@ -35,6 +35,10 @@ import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { contractClient } from "@/lib/contractClient";
+import { same } from "@/lib/v4/same";
+import { usePutAway } from "@/lib/v4/pageKept";
+import { useSessionDoubt } from "@/lib/v4/sessionDoubt";
+import { useOwnListNews } from "@/lib/v4/useOwnListNews";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
@@ -90,7 +94,7 @@ import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
 import { useHoldNewVersion, useWordsKeptForNewVersion } from "@/lib/v3/newVersionLoad";
 import { textsOf } from "@/lib/v3/underWay";
-import { pageHalfText, savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
+import { pageHalfText, savedQuestionGone, useSavedDeletes, useSavedQuestion, withQuestionBack } from "@/lib/v4/useSavedQuestion";
 import { startListsAskAgain, startPathsMax, useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
 
@@ -741,6 +745,7 @@ function V4AskForm({
   const { waiting: waitingDeletes, deleteSaved, undoDelete, holdDelete, lineGoing } = useSavedDeletes({
     client: contractClient,
     onGone: (id) => setSavedList((now) => now === null ? now : now.filter((one) => one.id !== id)),
+    onBack: (item) => setSavedList((now) => now === null ? now : withQuestionBack(now, item)),
     lines: stepOne,
     // The last kept question went with focus on it: the question box, never step 1 as a whole.
     whenEmpty: () => questionField.current
@@ -1154,21 +1159,29 @@ function V4AskForm({
   // Task 76f (spec §3.4; owner card "Where shown"): "Not started yet" is read on step 1 when signed in on a site with the start
   // step: as the page opens, after each Back to step 1, and after a Pick up found its question gone. The question whose step 2
   // this page holds is not listed, nor one waiting out its Delete.
-  const listOffered = session === "IN" && startRoom !== null && reopening === null;
+  const putAway = usePutAway().away;
+  // Put away by the browser, or not known whose session it is: none of the list is on the page.
+  const away = useSessionDoubt() || putAway;
+  const listOffered = session === "IN" && startRoom !== null && reopening === null && !away;
   const onStepOne = step === "ask";
+  // One kept, started or deleted elsewhere joins or leaves the list by itself; only the list is drawn again, never the question box.
+  const { sent: savedReadSent, stands: savedReadStands } = useOwnListNews({ on: onStepOne && listOffered, read: () => contractClient.listSavedQuestions(),
+    same: (read) => same(read.questions, savedList), draw: (read) => setSavedList(read.questions) });
   useEffect(() => {
+    if (away) setSavedList(null);
     if (!onStepOne || !listOffered) return undefined;
     let live = true;
     void (async () => {
+      const mine = savedReadSent();
       try {
         const read = await contractClient.listSavedQuestions();
-        if (live) setSavedList(read.questions);
+        if (live && savedReadStands(mine)) setSavedList(read.questions);
       } catch {
         // Nothing to show: the list stays as it was.
       }
     })();
     return () => { live = false; };
-  }, [onStepOne, listOffered, savedListReads]);
+  }, [away, onStepOne, listOffered, savedListReads, savedReadSent, savedReadStands]);
   const heldSavedId = readLine === null ? null : savedId;
   const notStartedItems = useMemo(() => (savedList ?? [])
     .filter((one) => one.id !== heldSavedId && !waitingDeletes.some((waiting) => waiting.item.id === one.id)), [savedList, heldSavedId, waitingDeletes]);
@@ -1476,18 +1489,8 @@ function V4AskForm({
     paths: ReturnType<typeof pendingPathsOf>): boolean {
     switch (outcome.kind) {
       case "STARTED": {
-        // Task 76f (spec §3.7): the page removes the saved copy too, in case the server's removal failed; it never holds the
-        // debate up, and a refused or stopped Start deletes nothing.
-        const startedFrom = handOver?.savedQuestionId;
-        if (startedFrom !== undefined) {
-          void (async () => {
-            try {
-              await contractClient.deleteSavedQuestion(startedFrom);
-            } catch {
-              // The server's own removal at Start stands; a copy left behind shows in the list and can be deleted there.
-            }
-          })();
-        }
+        // Task 76f (spec §3.7): the server puts the saved copy away from the list at Start, and removes it once the debate can go back in
+        // line no more: until then the person may take the debate back, and the question is theirs again. So the page deletes nothing.
         // Task 76i (wait-f14): the question and the paths the map shows now go to the map page in this tab's memory only, so
         // they stay on screen while it checks the session and reads the debate for the first time.
         handOffStart({ runId: outcome.runId, questionLine: sending.line, paths, level, at: Date.now(),
@@ -1588,17 +1591,17 @@ function V4AskForm({
 
   /**
    * "Start with one company": the Start the server held for the one-company notice goes again at once, as it was sent, with the notice's
-   * sign (its Undo window was already waited out); what comes back is settled as any send's. "Try again later": the notice goes, and the
-   * step stays as it was before Start, with the question and every pick kept; focus goes back to the button that was pressed.
+   * sign (its Undo window was already waited out); what comes back is settled as any send's. "Wait for the others" (`waitForOthers`): the
+   * same, to wait until another company's AIs can be reached.
    */
-  async function startWithOneCompany(): Promise<void> {
+  async function sendHeldAsk(waitForOthers: boolean): Promise<void> {
     const held = oneCompany;
     if (held === null || oneCompanyBusy || startFlight.current || pendingRef.current !== null) return;
     startFlight.current = true;
     setOneCompanyBusy(true);
     try {
       const outcome = await ask.submit(held.handOver?.questionLine ?? held.sending.line, held.sending.mode, "ask", null, held.sending.purposeLines,
-        undefined, held.handOver, { oneCompany: held.ask, noticeShown: held.sending.noticeShown });
+        undefined, held.handOver, { oneCompany: held.ask, noticeShown: held.sending.noticeShown, ...(waitForOthers ? { waitForOthers: true as const } : {}) });
       setOneCompany(null);
       // Not started (refused again, or a screen took over): focus goes back to the button that was pressed, as after any refused Start;
       // held for the notice that the debate is public, it goes to that notice.
@@ -1627,12 +1630,6 @@ function V4AskForm({
   /** The same, once the notice that held focus is gone and the button is pressable again. */
   function focusPressedSoon(press: StartPress): void {
     window.setTimeout(() => { if (alive.current) focusPressed(press); }, 0);
-  }
-  function dropOneCompany(): void {
-    const held = oneCompany;
-    if (held === null || oneCompanyBusy) return;
-    setOneCompany(null);
-    focusPressed(held.sending.press);
   }
 
   // Task 76b, rules 3 and 6: the press is sent at its time, by the page as it is then; leaving the page (unmounting) before it
@@ -2611,7 +2608,7 @@ function V4AskForm({
     // was counted, so the notice says nothing about the quota. An ask with no reading keeps the body that names it.
     <V4OneCompanyNotice kind="ask" busy={oneCompanyBusy}
       afterReading={oneCompany.handOver?.readingRan === true}
-      onStart={() => void startWithOneCompany()} onLater={dropOneCompany} catalog={catalog} />
+      onStart={() => void sendHeldAsk(false)} onWait={() => void sendHeldAsk(true)} catalog={catalog} />
   );
   const oneCompanyAtStepOne = oneCompany?.sending.press === "quick" ? oneCompanyNotice : null;
   const oneCompanyAtStepTwo = oneCompany !== null && oneCompany.sending.press !== "quick" ? oneCompanyNotice : null;

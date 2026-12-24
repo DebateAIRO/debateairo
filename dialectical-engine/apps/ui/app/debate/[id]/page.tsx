@@ -15,6 +15,7 @@ import { questionLocale } from "@/lib/i18n/questionLocale";
 import { loadNamespace } from "@/lib/i18n/server";
 import { t } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
+import { deleteEndingsOf } from "@/lib/v4/deleteEndings";
 
 export const dynamic = "force-dynamic";
 
@@ -57,12 +58,8 @@ export default async function DebatePage({
     loadNamespace(locale, "newDebate"),
     loadNamespace(locale, "v4")
   ]);
-  // The Delete's two plain endings for a refusal the server states before anything is deleted (migration 0248): only these two
-  // sentences of the debate page's catalogue go to the browser.
-  const deleteEndings = {
-    notDeletable: t(v4Catalog, "v4.deletePrivate.notOffered"),
-    notChecked: t(v4Catalog, "v4.deletePrivate.readFailed")
-  };
+  // The Delete's own sentences: only these lines of the debate page's catalogue go to the browser.
+  const deleteEndings = deleteEndingsOf(v4Catalog);
   const countryHint = readCrisisCountryHint(await headers());
 
   // The accepted ask already owns a durable run id. Do not make the client

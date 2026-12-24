@@ -7,6 +7,7 @@ import {
   AnswerSchema, PublicDebateSchema, RunProjectionSchema, type Answer, type AnswerBranches, type InvestigationReports, type PublicDebate, type RunProjection
 } from "../../packages/contract/src/index.js";
 import { addDig, DIG_UNDO_MS, type DigUndoResult } from "../../apps/ui/lib/v4/digUndo.js";
+import { resetKeptPages } from "../../apps/ui/lib/v4/keptPage.js";
 import { snapshotItems } from "../../apps/ui/lib/v4/changes.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import type { V4Path } from "../../apps/ui/lib/v4/types.js";
@@ -141,6 +142,7 @@ async function mountPublic(debate: PublicDebate = DEBATE): Promise<HTMLElement> 
 beforeEach(() => {
   vi.useFakeTimers();
   resetHarness();
+  resetKeptPages();
   scene.session = "OWNER";
   scene.ownReads = [];
   scene.stage = "PUBLIC";
@@ -278,6 +280,8 @@ describe("one head for both addresses", () => {
 
   it("draws the same order at the public address: for its owner, and for a visitor without the owner's line", async () => {
     const shown = debateWith({ reports: [REPORT_COPY], changed_after_review: true, one_company: true });
+    // A page shown before is read again before it is seen: the read holds the same debate.
+    scene.debate = shown;
     const owners = await mountPublic(shown);
     expect(partsInOrder(owners).slice(0, ORDER.length)).toEqual(ORDER);
     await act(async () => publicRoot!.unmount());

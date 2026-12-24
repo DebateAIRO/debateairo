@@ -244,6 +244,7 @@ button.card{width:100%;font:inherit;line-height:inherit;cursor:pointer}
 /* a folded path (a laptop) says its leaves wait behind the open-ground mark */
 .mp-groundLeft{display:inline-flex;align-items:center;gap:8px}
 i.mp-kOpen{display:inline-block;width:10px;height:10px;border:1.5px dashed var(--muted);border-radius:3px}
+i.mp-kSame{border:1px dashed var(--muted)}
 .key i.mp-kNew{background:var(--pro-bg);box-shadow:inset 0 0 0 1.5px var(--pro)}
 ul.mp-keyList{margin:0;padding:0}
 .mp-keyBreak{flex-basis:100%;height:0}
@@ -824,6 +825,9 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
    still never covers more than three quarters of the window and always leaves 64 px of page under the pinned where-bar,
    and past that it scrolls as before */
 .mp-sStackPhone:has(.mp-sKeep){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
+/* the notice that asks whether one company's AIs may start a dig: its two buttons are the answer it waits for, so the stack may grow as
+   for that box, and they show under its words without scrolling */
+.mp-sStackPhone:has(.m4OneCompany){max-height:max(25vh,min(75vh,calc(100vh - var(--v4-where-room, 0px) - 64px)));max-height:max(25dvh,min(75dvh,calc(100dvh - var(--v4-where-room, 0px) - 64px)))}
 /* what became of several digs of one press can ask for an answer (start with one company, or later): cut to that room, its buttons
    would be out of sight above a bar that offers the same press again. The stack grows by what the note needs, within the same
    three quarters of the window, and the note keeps the bar's 67 px and the 10 px above it out of its own height: past that its words
@@ -843,7 +847,7 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
    line); past that they scroll inside, so the notes add nothing to the taller stack. The tour's bar and the greyed
    button's reason line sit under the notes and still add their own height. Not while the report's strip, which sits up
    here, is open: it shows whole */
-.mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)}
+.mp-sStackPhone:has(.mp-sKeep):not(:has(.m4RepStrip-bottom,.m4OneCompany)) > .mp-sStackTop{max-height:calc(max(25vh,min(75vh,192px,calc(100vh - var(--v4-where-room, 0px) - 64px))) - 67px);max-height:calc(max(25dvh,min(75dvh,192px,calc(100dvh - var(--v4-where-room, 0px) - 64px))) - 67px)}
 /* the same while the box shows: for those seconds the notes are not held to that budget */
 .mp-sStackPhone:has(:is(.m4Undo-counting,.m4Undo-sending)):not(:has(.m4RepStrip-bottom)) > .mp-sStackTop{max-height:none}
 .mp-sStackPhone .mp-sNotes,.mp-sStackPhone .mp-sNotesItem,.mp-sStackPhone .toast.mp-sToast,.mp-sStackPhone .mp-sPicksCleared{width:100%;max-width:none}
@@ -887,6 +891,8 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
   .mp-sNews{padding:12px 14px 14px}
   .mp-sNews > :not(.mp-tHead){padding-left:0}
   .mp-sHost{left:var(--gut);bottom:16px}
+  /* the line about a new version stays for as long as the person writes, so it leaves the Help button (56 px) in reach */
+  html:has(.supportWidget) .mp-sHost:has([data-page-changed]){max-width:calc(100vw - var(--gut) * 2 - 64px)}
 }
 @media (prefers-reduced-motion: reduce){
   .mp-undo > .mp-sLine{animation:none}
@@ -900,6 +906,8 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 /* The V4 layout's root (.v4Root, app/debates/layout.tsx) sits between the shell's column and the map's stage: it passes the
    column on, so .mp-stage fills to the footer and a page that says one thing (.mp-one.mp-mid) is centred, as 12-map.js draws it. */
 .v4Root:has(> .mp-stage){display:flex;flex-direction:column;flex:1;min-height:0}
+/* V4OwnDebateSession: it is not known whose the session is, or the browser has put the page away; the page keeps all it holds */
+[data-page-unseen] ~ *{display:none !important}
 
 /* MapRunning: the stage holds the threads while the AIs look into it (.mp-stage.flowHost in 12-map.js). The canvas is laid
    under the page's column (V4DebateClient RunThreads), sized to the stage, so the stage needs no overflow clip. */

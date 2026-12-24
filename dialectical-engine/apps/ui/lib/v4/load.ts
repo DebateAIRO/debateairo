@@ -7,6 +7,7 @@ import {
   type ContractClient,
   type InvestigationReports,
   type InvestigationReportVersion,
+  type OtherCompanyChecked,
   type RunProjection
 } from "@debateai/contract";
 import { API_BASE, contractClient, createSameOriginFetch, isNotFound } from "../contractClient.js";
@@ -14,6 +15,7 @@ import { throughSignIn } from "../signInAgain.js";
 import { DIG_PROGRESS_ABSENT, digProgressPath, parseDigProgress, type DigProgressRead } from "./digProgress.js";
 import { quotaSomeUsed, quotaUntouched } from "./failedRun.js";
 import { buildV4Map, isFinishedRewrite } from "./mapModel.js";
+import { sameCompanyCount } from "./trust.js";
 import type { DigLink, DigView, ReadingLevel } from "./types.js";
 
 export { storyReadFailed } from "./mapModel.js";
@@ -48,6 +50,8 @@ export type V4Load =
      * companies, as on every debate so far, or an answer id opened directly (no run read).
      */
     oneCompany?: true;
+    /** Only beside `oneCompany`: what AIs of another company checked in it since, as the same read says (`other_company_checked`). */
+    otherChecked?: OtherCompanyChecked | undefined;
   }>;
 
 type StoryClient = Pick<ContractClient, "readAnswerStory">;
@@ -143,7 +147,8 @@ export async function loadV4(
   }
   const language = argumentLanguage(run);
   return { kind: "SERVED", runId: id, answer, story: await storyFor(answer, client), ...(language === null ? {} : { language }),
-    ...(run.reading_level === undefined ? {} : { level: run.reading_level }), ...(run.one_company === true ? { oneCompany: true as const } : {}) };
+    ...(run.reading_level === undefined ? {} : { level: run.reading_level }), ...(run.one_company === true ? { oneCompany: true as const } : {}),
+    ...(run.other_company_checked === undefined ? {} : { otherChecked: run.other_company_checked }) };
 }
 
 /** The run's question language as a usable tag: "und" (detection not confident) and a missing tag are unknown. */
@@ -202,7 +207,8 @@ export async function loadDigView(link: DigLink, client: DigClient = contractCli
   switch (run.state) {
     case "WAITING":
       // Only a real wait for a free spot says so (RULES-4).
-      return digView(link, "WAITING");
+      return { ...digView(link, "WAITING"), ...(run.waits_for_ais === undefined ? {} : { waitsForAis: run.waits_for_ais }),
+        ...(run.finished_mail === true ? { finishedMail: true as const } : {}) };
     case "QUEUED":
     case "CLAIMED":
     case "RUNNING":
@@ -220,19 +226,19 @@ export async function loadDigView(link: DigLink, client: DigClient = contractCli
     if (isNotFound(failure)) return digView(link, "RUNNING");
     throw failure;
   }
-  // Only AIs from one company wrote this dig (its own run read): its points and counts capped as its own page shows them.
+  // Only AIs from one company wrote this dig (its own run read): its own words withheld as its own page shows them.
   const oneCompany = run.one_company === true ? { oneCompany: true as const } : {};
   // W4-6 (Q-D13): a dig of the new model writes no story: it rewrites the path it came from, and keeps its points.
   if (answer.dig !== undefined) {
     const own = buildV4Map({ runId: link.childRunId, answer, story: null, ...oneCompany });
     // map-f29 / dig-f20: what it looked into, in its own words and by whom, titles the dig on the map above.
     const picks = answer.dig.picks.map((pick) => ({ text: pick.text, by: pick.by }));
-    return { link, state: "DONE", headline: null, counts: own.counts, rewrite: answer.dig.rewrite, points: own.points, picks, ...oneCompany };
+    return { link, state: "DONE", headline: null, counts: own.counts, ...sameCompanyCount(own.sameCompanyAgreed), rewrite: answer.dig.rewrite, points: own.points, picks, ...oneCompany };
   }
   // A failed story read leaves the dig DONE without a headline; the page reads it again later (TIME-5, TIME-8).
   const story = await loadStory(answer.answer_id, client, answer.answer_version);
   const map = buildV4Map({ runId: link.childRunId, answer, story, ...oneCompany });
-  return { link, state: "DONE", headline: map.headline, counts: map.counts, ...oneCompany };
+  return { link, state: "DONE", headline: map.headline, counts: map.counts, ...sameCompanyCount(map.sameCompanyAgreed), ...oneCompany };
 }
 
 /**

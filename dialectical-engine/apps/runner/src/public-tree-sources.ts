@@ -82,12 +82,14 @@ export function publicPathOf(material: PublicMaterial, positionRef: string): Pub
  * dig (`card`: what would change the answer and an objection from the page, a path left out before Start from the debate's owner's own list); a
  * copy without it (sealed before copies carried it, or another dig's) falls back to what would change the answer as the copy holds it. Never the
  * dig's own picks: those are the person's words, whatever place they were sent for. Null for a reference that names no card and for a card whose
- * text is not found: nothing is made up.
+ * text is not found: nothing is made up. A dig of several linked cards starts from the words of them all, a line each, in the copy's order.
  */
 export function addedCardPathOf(material: Pick<PublicMaterial, "answer" | "card">, positionRef: string): PublicMaterialPath | null {
   const place = publicAddedPathPlaceOf(positionRef);
   if (place === null) return null;
-  const text = (material.card?.place === place ? material.card.text : place === "w" ? material.answer?.change : undefined)?.trim() ?? "";
+  const card = material.card?.place === place ? material.card : undefined;
+  const text = [card?.text ?? (place === "w" ? material.answer?.change : undefined) ?? "", ...(card?.linked ?? []).map((one) => one.text)]
+    .map((words) => words.trim()).filter((words) => words !== "").join("\n");
   return text === "" ? null
     : Object.freeze({ ref: positionRef, story_line: text, story_fate: "SET_ASIDE", line: text, summary: null, fate: "SET_ASIDE", written_at: null, points: [], extracts: [] });
 }
@@ -115,7 +117,8 @@ export async function publicParentPathOf(input: Readonly<{ material: PublicMater
   const after = (await input.newer()).get(positionRef.toLowerCase());
   const useNewer = after !== undefined && (path.written_at === null || after.written_at > path.written_at);
   return Object.freeze({ positionRef, answerVersion: 1, line: useNewer ? after.line : path.line, summary: useNewer ? after.summary : path.summary, fate: useNewer ? after.fate : path.fate,
-    points: pointsOfPath(path), extracts: extractsOfPath(path), ...(known === null && !useNewer ? { newPath: true as const } : {}) });
+    points: pointsOfPath(path), extracts: extractsOfPath(path), ...(known === null && !useNewer ? { newPath: true as const } : {}),
+    ...(known === null && !useNewer && input.material.card?.linked !== undefined ? { cardsTogether: true as const } : {}) });
 }
 
 /** The path a public dig rewrites as its copy holds it, else the card under the main question it adds a path from; null when neither is found. */

@@ -283,27 +283,28 @@ describe("the report page's versions", () => {
   it("a report of an unchecked thing whose own text was not checked either says it once, and the reservation's sentence is not there", async () => {
     const runId = crypto.randomUUID();
     const RECIPE = END_GAME_SCENES.find((scene) => scene.key === "RECIPE")!.endGame;
-    const LINE = word("v4.answer.notChecked");
+    const LINE = word("v4.answer.uncheckedByAny");
+    const OWN = word("v4.answer.notChecked");
     const RESERVED = word("v4.story.reservation");
-    /** How often the report's version says each of the two sentences, and whether the card says the first. */
+    /** How often the report's version says each of the three sentences, and whether the card says the first. */
     const saysOf = async (extra: Partial<Record<string, unknown>>) => {
       reports.load = vi.fn(async () => investigation(runId, "CLOSED", [finished(1, "2026-10-29T10:00:00.000Z", extra)]));
       const body = versionSection(await mountReport(runId))!.querySelector("[data-report-version-body]")!;
-      const said = { line: text(body).split(LINE).length - 1, reserved: text(body).split(RESERVED).length - 1,
-        onCard: body.querySelector("[data-end-game] [data-end-game-not-checked]")?.textContent ?? null };
+      const said = { line: text(body).split(LINE).length - 1, own: text(body).split(OWN).length - 1, reserved: text(body).split(RESERVED).length - 1,
+        onCard: body.querySelector("[data-end-game] [data-answer-unchecked]")?.textContent ?? null };
       await act(async () => root?.unmount());
       host?.remove();
       return said;
     };
     const unchecked = { ...RECIPE, unchecked: true };
     const ownNotChecked = { state: "READY_WITH_RESERVATION", answer_not_checked: true };
-    expect(await saysOf({ end_game: unchecked, ...ownNotChecked })).toEqual({ line: 1, reserved: 0, onCard: LINE });
+    expect(await saysOf({ end_game: unchecked, ...ownNotChecked })).toEqual({ line: 1, own: 0, reserved: 0, onCard: LINE });
     // The report's own text was checked: the card alone speaks, and a reservation on the own text is still that text's.
-    expect(await saysOf({ end_game: unchecked })).toEqual({ line: 1, reserved: 0, onCard: LINE });
-    expect(await saysOf({ end_game: unchecked, state: "READY_WITH_RESERVATION" })).toEqual({ line: 1, reserved: 1, onCard: LINE });
+    expect(await saysOf({ end_game: unchecked })).toEqual({ line: 1, own: 0, reserved: 0, onCard: LINE });
+    expect(await saysOf({ end_game: unchecked, state: "READY_WITH_RESERVATION" })).toEqual({ line: 1, own: 0, reserved: 1, onCard: LINE });
     // The thing was checked and the report's own text was not: that text says so, as before.
-    expect(await saysOf({ end_game: RECIPE, ...ownNotChecked })).toEqual({ line: 1, reserved: 0, onCard: null });
-    expect(await saysOf({ end_game: RECIPE })).toEqual({ line: 0, reserved: 0, onCard: null });
+    expect(await saysOf({ end_game: RECIPE, ...ownNotChecked })).toEqual({ line: 0, own: 1, reserved: 0, onCard: null });
+    expect(await saysOf({ end_game: RECIPE })).toEqual({ line: 0, own: 0, reserved: 0, onCard: null });
   });
 
   it("shows an earlier version under the approved section headings, with its sources", async () => {
@@ -1190,6 +1191,20 @@ describe("the report's digs (review F6, F7)", () => {
     // The level ruling (owner, 5 Nov; links since 9 Nov): a dig keeps its first question's level, read from the server, so the
     // dig's map link carries none.
     expect(digs.querySelector("[data-report-dig] a.cardLink")!.getAttribute("href")).toBe(`/debates/${child}`);
+  });
+
+  it("a dig its person took back while it waited is no dig of the report; one that failed still is", async () => {
+    const runId = crypto.randomUUID();
+    const back = crypto.randomUUID();
+    const failed = crypto.randomUUID();
+    harness.records = { parent: null, children: [link(runId, back, "n-mix", 0), link(runId, failed, "n-renew", 1)] };
+    reports.digView = async (dig) => ({ link: dig, state: "FAILED", headline: null, counts: null,
+      terminalReason: dig.childRunId === back ? "RUN_SETUP_FAILED:CANCELLED_BY_PERSON" : "RUN_SETUP_FAILED:DISPATCH" });
+    reports.load = vi.fn(async () => noInvestigation(runId));
+    const node = await mountReport(runId);
+    const cards = [...node.querySelectorAll("[data-report-digs] [data-report-dig]")];
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.textContent).toContain(CATALOG["v4.report.digState.FAILED"]);
   });
 
   it("F7: while the report waits, each dig is read again with the versions, so the line names the dig really still going", async () => {

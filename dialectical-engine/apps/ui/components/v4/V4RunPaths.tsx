@@ -1,5 +1,8 @@
 "use client";
 
+import { V4CancelWaiting } from "./V4CancelWaiting";
+import { V4FinishedMailTick } from "./V4FinishedMailTick";
+import type { CancelWaitingOutcome } from "@/lib/v4/cancelWaiting";
 import type { ReactNode } from "react";
 import type { CarryOnPart, RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
@@ -39,6 +42,8 @@ export function V4RunRoot(props: Readonly<{
   map: V4Map | null;
   /** The debate's run read; null once the answer is served. */
   run: RunProjection | null;
+  /** It is a dig's own page. */
+  dig?: boolean;
   startedAt: string | null;
   reconnecting: boolean;
   /** The part of a carry-on debate the server says is running (`carry_on_part`); null: none. */
@@ -53,6 +58,8 @@ export function V4RunRoot(props: Readonly<{
   pauseFocusAfter?: () => HTMLElement | null;
   /** While the run is live: what its own work used so far beside what it was expected to take (V4LiveShare.tsx); absent: nothing. */
   usage?: ReactNode;
+  /** Told what a press of Cancel came to, on a run that waits for its turn; absent: no Cancel. */
+  onCancelOutcome?: (outcome: CancelWaitingOutcome) => void;
 }>) {
   const { map, run, catalog, locale } = props;
   // Task 61's rule (V4MapCarryOnLine): the line shows only once built, on a map whose box was ticked, with the running part.
@@ -60,7 +67,8 @@ export function V4RunRoot(props: Readonly<{
   const carryOn = !showsCarryOn ? null : <V4MapCarryOnLine map={map} part={props.carryOn} free={props.free} catalog={catalog} />;
   if (run === null) return carryOn === null ? null : <div className="stack g8 mp-sRunRoot m4RunRoot" data-run-root="">{carryOn}</div>;
   const pause = pauseOfRun(run);
-  const pending = map?.pending === true;
+  // One that waits for its turn has no AI choosing anything yet.
+  const pending = map?.pending === true && run.state !== "WAITING";
   const running = runIsRunning(run);
   const paths = props.layout === "phone" && map !== null ? map.paths : [];
   return (
@@ -89,6 +97,7 @@ export function V4RunRoot(props: Readonly<{
       ) : (
         <V4WaitCard
           state={waitStateOfRun(run)}
+          dig={props.dig === true}
           word={answerStepWords(run, catalog)}
           variant="card"
           startedAt={props.startedAt}
@@ -97,7 +106,13 @@ export function V4RunRoot(props: Readonly<{
           foot={pending ? null : carryOn}
           catalog={catalog}
           locale={locale}
-        />
+        >
+          {/* A dig's own page may be of a dig on somebody else's debate, which takes no email; the panel of its own debate has the tick. */}
+          {run.waits_for_ais !== undefined && props.dig !== true
+            ? <V4FinishedMailTick runId={run.run_ref} initial={run.finished_mail === true} catalog={catalog} /> : null}
+          {run.state === "WAITING" && props.onCancelOutcome !== undefined
+            ? <V4CancelWaiting runId={run.run_ref} onOutcome={props.onCancelOutcome} catalog={catalog} /> : null}
+        </V4WaitCard>
       )}
       {props.usage ?? null}
       {paths.length === 0 ? null : (

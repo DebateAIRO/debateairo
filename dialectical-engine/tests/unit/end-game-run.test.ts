@@ -14,7 +14,7 @@ import {
   type StoryBackupCandidate
 } from "@debateai/story";
 import {
-  END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameCallSiteKey, endGameLastTryOf, endGameMaterialOf, endGameStoredMeanwhile,
+  END_GAME_WRITE_FAILED, buildsOnOf, endGameAnsweredBy, endGameAttackersFor, endGameLastAttackerFor, endGameCallSiteKey, endGameLastTryOf, endGameMaterialOf, endGameStoredMeanwhile,
   endGameTurnOf, ordinaryAnswerOnRecord, pageLinkReaderOf, runEndGame, type EndGameRunInput, type EndGameServed
 } from "../../apps/runner/src/end-game.js";
 import { contractIdOf, createReplayBook, recordedCalls, replayingGateway, type RecordedAttempt, type ReplayBook } from "../../apps/runner/src/run-replay.js";
@@ -226,10 +226,21 @@ describe("who attacks the answer", () => {
     expect(seatsFor(2, { "COMPOSER:SYNTHESIZER:RETRY:2": WRITER }, 1)(WRITER)).toEqual([[1, CHECKER], [2, THIRD]]);   // an earlier turn's is another answer's
   });
 
-  it("in a one-company debate each model once, so fewer seats than the receipt's number", () => {
+  it("in a one-company debate each other model once, so fewer seats than the receipt's number; the writer when it is alone", () => {
     const two = { candidates: backups.candidates.slice(0, 2) };
     const named = endGameAttackersFor({ backups: two, count: 3, turn: 0, answeredBy: () => [], oneCompany: true, modelOf: (ref) => ref });
-    expect(named(CHECKER, []).map(({ n, seat }) => [n, seat.providerRef])).toEqual([[1, THIRD], [2, CHECKER]]);
+    expect(named(CHECKER, []).map(({ n, seat }) => [n, seat.providerRef])).toEqual([[1, THIRD]]);
+    expect(named(CHECKER, [THIRD]).map(({ n, seat }) => [n, seat.providerRef])).toEqual([[1, CHECKER]]);
+  });
+
+  it("no attack came back: the writer's own, even when it failed at another step; never once the repair of this turn is bought", () => {
+    const two = { candidates: backups.candidates.slice(0, 2) };
+    const lost = [{ n: 1, providerRef: THIRD, error: new Error("lost") }];
+    const lastFor = (recorded: readonly string[], turn = 0) => endGameLastAttackerFor({ backups: two, count: 2, turn, modelOf: (ref) => ref,
+      answeredBy: (matches) => recorded.filter((key) => matches(key)).map(() => CHECKER) })(CHECKER, lost);
+    expect(lastFor([])).toMatchObject({ n: 2, seat: { providerRef: CHECKER } });
+    for (const repair of ["COMPOSER:SYNTHESIZER:RETRY:2", "COMPOSER:SYNTHESIZER:RETRY:4"]) expect(lastFor([repair]), repair).toBeNull();
+    expect(lastFor(["COMPOSER:SYNTHESIZER:RETRY:2"], 1)).toMatchObject({ n: 2 });
   });
 });
 

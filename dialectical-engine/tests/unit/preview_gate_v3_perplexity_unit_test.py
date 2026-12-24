@@ -186,7 +186,7 @@ class GateUnitTests(unittest.TestCase):
 
     def test_the_alert_mails_each_perplexity_notice_with_this_gates_own_command(self):
         text = ALERT.read_text()
-        self.assertIn('perplexity-halted|perplexity-addresses|perplexity-unbilled|perplexity-booked|perplexity-undelivered|perplexity-reminder|perplexity-reopened)', text)
+        self.assertIn('perplexity-halted|perplexity-addresses|perplexity-unbilled|perplexity-booked|perplexity-undelivered|perplexity-reminder|perplexity-reopened|perplexity-selfopened)', text)
         self.assertIn("PERPLEXITY_PRIVATE = '%s'" % PRIVATE, text)
         self.assertIn('preview_budget_authority.py activate --private ${privateDir} --go ${go}', text)
         self.assertIn("privateDir: PERPLEXITY_PRIVATE, go: '%s', unit: PERPLEXITY_UNIT" % GO, text)

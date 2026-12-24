@@ -67,14 +67,14 @@ describe("when a running debate is usually ready (readyByOf)", () => {
 });
 
 describe("the run read's `ready_by` (contract)", () => {
-  it("rides a debate that still runs, never one that ended, and is last", () => {
+  it("rides a debate that still runs, never one that ended, and only what a waiting one waits for comes after it", () => {
     expect(RunProjectionSchema.safeParse({ ...BASE, ready_by: "2026-12-14T12:38:00.000Z" }).success).toBe(true);
     expect(RunProjectionSchema.safeParse({ ...BASE, state: "HOLDING", hold_until: "2026-12-14T12:35:00.000Z", ready_by: "2026-12-14T12:38:00.000Z" })
       .success).toBe(true);
     expect(RunProjectionSchema.safeParse({ ...BASE, state: "SETTLED", ready_by: "2026-12-14T12:38:00.000Z" }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...BASE, state: "FAILED", terminal_reason: "X", ready_by: "2026-12-14T12:38:00.000Z" }).success).toBe(false);
     expect(RunProjectionSchema.safeParse({ ...BASE, ready_by: "14:38" }).success).toBe(false);
-    expect(Object.keys(RunProjectionSchema.shape).at(-1)).toBe("ready_by");
+    expect(Object.keys(RunProjectionSchema.shape).slice(-2)).toEqual(["ready_by", "waits_for_ais"]);
   });
 });
 

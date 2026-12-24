@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Answer, InvestigationReportVersion, MainAnswerVersion, PublicDebate, PublicDebateSummary, RunProjection, WebSource } from "../../packages/contract/src/index.js";
 import { CATALOG, advance, click, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 
-const one = vi.hoisted(() => ({ company: false, reports: null as unknown, readRuns: [] as string[], runFact: null as boolean | null, runFails: false,
+const one = vi.hoisted(() => ({ company: false, reports: null as unknown, readRuns: [] as string[], runFact: null as boolean | null, runChecked: undefined as "SOME" | "ANSWER" | undefined, runFails: false,
   /** What "Write my report" does to the investigation, on the server's side. */
   onWrite: () => undefined as void }));
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
@@ -34,7 +34,8 @@ vi.mock("@/lib/v4/load", async (original) => {
     }
   };
 });
-// The run read the page asks again when a dig lands (lib/v4/oneCompanyFollow.ts): its `one_company` is `one.runFact`.
+// The run read the page asks again when a dig lands (lib/v4/oneCompanyFollow.ts): its `one_company` is `one.runFact`, its
+// `other_company_checked` `one.runChecked`.
 vi.mock("@/lib/contractClient", async (original) => {
   const real = await original<Record<string, unknown> & { contractClient: Record<string, unknown> }>();
   return {
@@ -44,7 +45,8 @@ vi.mock("@/lib/contractClient", async (original) => {
         ? async (runId: string) => {
           one.readRuns.push(runId);
           if (one.runFails) throw new Error("the run read failed");
-          return { run_ref: runId, question_line: "q", state: "SETTLED", terminal_reason: null, hold_until: null, ...(one.runFact === true ? { one_company: true } : {}) };
+          return { run_ref: runId, question_line: "q", state: "SETTLED", terminal_reason: null, hold_until: null, ...(one.runFact === true ? { one_company: true } : {}),
+            ...(one.runChecked === undefined ? {} : { other_company_checked: one.runChecked }) };
         }
         : Reflect.get(target, key))
     })
@@ -73,6 +75,7 @@ import { answerSureKey } from "../../apps/ui/lib/v4/mapLooks.js";
 import { mainAnswerVersionAt, rowLabelOf } from "../../apps/ui/lib/v4/trust.js";
 import type { DigLink, DigView, V4Path, V4Point } from "../../apps/ui/lib/v4/types.js";
 import { branchFixture, branchesFixture } from "../support/branchesFixture.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
 import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
 
 /*
@@ -85,8 +88,10 @@ import { publicReadsDebate } from "../support/publicPageReadsFixture.js";
  *    one company wrote brings the cap without a reload.
  * Side by side each time: one company, several, the reverse, and the notes dropped. Made-up texts only.
  */
-const S6 = "Only AIs from one company took part in this debate, so no AI from another company checked it.";
+const JOINED = "AIs from one company wrote this debate, and AIs from another company joined in to check it. Points checked only by the same company's AI are marked.";
+const S6 = "Only AIs from one company took part in this debate. An AI from the same company checked it, not one from another company.";
 const S7 = "One company's AIs wrote and checked this answer, so read it with more care than usual.";
+const ANSWER_CHECKED_ELSEWHERE = "One company's AIs wrote this answer, and an AI from another company checked it.";
 const ONE_READER = "Only one AI read this page, and no second AI checked it.";
 const messages = (name: string) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../apps/ui/messages/en/${name}.json`), "utf8")) as Record<string, string>;
 const PUBLIC = messages("public");
@@ -124,7 +129,7 @@ describe("the reverse case: one cap, in lib/v4/trust.ts", () => {
     branches: branchesFixture([branchFixture(1), branchFixture(2)], { main_trust: "SURE" }), ...(main === undefined ? {} : { main_answer: main })
   });
 
-  it("the owner's map: the answer's word capped and the map says so; the paths keep their words; several, one company and an earlier version side by side", () => {
+  it("the owner's map: the answer's word withheld and the map says so; the paths keep their words; several, one company and an earlier version side by side", () => {
     const runId = crypto.randomUUID();
     const several = buildV4Map({ runId, answer: answer(runId, mainAnswer(false)), story: null });
     const reverse = buildV4Map({ runId, answer: answer(runId, mainAnswer(false, true)), story: null });
@@ -133,7 +138,7 @@ describe("the reverse case: one cap, in lib/v4/trust.ts", () => {
     const oneCompany = buildV4Map({ runId, answer: answer(runId, mainAnswer(true)), story: null, oneCompany: true });
     expect(several.mainTrust).toBe("SURE");
     expect(several.answerOneCompany).toBeUndefined();
-    expect(reverse.mainTrust).toBe("STILL_ARGUED");
+    expect(reverse.mainTrust).toBeNull();
     expect(reverse.answerOneCompany).toBe(true);
     // Only the answer: every path, point and count is the several-company map's.
     expect({ ...reverse, mainTrust: several.mainTrust, answerOneCompany: undefined }).toEqual({ ...several, answerOneCompany: undefined });
@@ -141,9 +146,9 @@ describe("the reverse case: one cap, in lib/v4/trust.ts", () => {
     expect(earlier.mainTrust).toBe("SURE");
     expect(earlier.answerOneCompany).toBeUndefined();
     expect(firstOnly.answerOneCompany).toBeUndefined();
-    // A debate of one company is capped whole and says so on its own (S7 from its fact), not as the reverse case.
+    // A debate of one company has no answer word either and says so on its own (S7 from its fact), not as the reverse case.
     expect(oneCompany.oneCompany).toBe(true);
-    expect(oneCompany.mainTrust).toBe("STILL_ARGUED");
+    expect(oneCompany.mainTrust).toBeNull();
     expect(oneCompany.answerOneCompany).toBeUndefined();
   });
 
@@ -155,7 +160,7 @@ describe("the reverse case: one cap, in lib/v4/trust.ts", () => {
     const oneCompany = publicMapOf({ ...base, one_company: true }).map;
     expect(several.mainTrust).toBe("SURE");
     expect(several.answerOneCompany).toBeUndefined();
-    expect(reverse.mainTrust).toBe("STILL_ARGUED");
+    expect(reverse.mainTrust).toBeNull();
     expect(reverse.answerOneCompany).toBe(true);
     expect(reverse.paths).toEqual(several.paths);
     expect(oneCompany.oneCompany).toBe(true);
@@ -189,12 +194,14 @@ describe("the report's cover", () => {
       locale="en" language="en" catalog={CATALOG} actions={null} after={null} {...over} />
   );
 
-  it("a version that covered a main answer one company wrote: its word capped, and S7 beside it; otherwise as before", () => {
+  it("a version that covered a main answer one company wrote: its word withheld, and S7 beside it; otherwise as before", () => {
     const plain = cover();
     const reverse = cover({ answerOneCompany: true });
     expect(plain.textContent).toContain(CATALOG[answerSureKey("SURE")]!);
     expect(plain.querySelector("[data-one-company-trust]")).toBeNull();
-    expect(reverse.textContent).toContain(CATALOG[answerSureKey("STILL_ARGUED")]!);
+    // No word of the answer's own: neither the "Sure" that was worked out nor a "Still argued" nobody found.
+    expect(howSureSaid(plain)).not.toBeNull();
+    expect(howSureSaid(reverse)).toBeNull();
     expect(reverse.textContent).not.toContain(CATALOG[answerSureKey("SURE")]!);
     expect(reverse.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
     expect(reverse.querySelector("[data-report-one-company]")).toBeNull();
@@ -215,8 +222,9 @@ describe("the report's cover", () => {
     expect(reverse.querySelector(".rp-covFoot .key")?.outerHTML).toBe(several.querySelector(".rp-covFoot .key")!.outerHTML);
     expect(reverse.querySelector(".rp-covFoot .mix")?.getAttribute("aria-hidden")).toBe("true");
     expect(reverse.querySelector(".rp-covFoot [aria-label], .rp-covFoot .sr")).toBeNull();
-    // A debate of one company keeps its own line, from its capped counts.
-    expect(howSureSaid(oneCompany)).toBe(`${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.STILL_ARGUED.all"]}`);
+    // A debate of one company: its points keep the words another company's AI gave them, and no sentence calls the answer sure.
+    expect(howSureSaid(oneCompany)).toBeNull();
+    expect(coverShades(oneCompany)).toEqual(["sh-sure"]);
     expect(oneCompany.querySelector("[data-one-company-trust]")).toBeNull();
   });
 });
@@ -229,6 +237,7 @@ describe("the owner's pages", () => {
     one.reports = null;
     one.readRuns = [];
     one.runFact = null;
+    one.runChecked = undefined;
     one.runFails = false;
     // The page's share comes from the harness, so every run read these tests count is the fact's own (lib/v4/oneCompanyFollow.ts).
     harness.runShare = { basisPoints: null, ownWorkBasisPoints: null, expected: null };
@@ -300,6 +309,42 @@ describe("the owner's pages", () => {
     expect(head()).toBe(S6);
   });
 
+  it("a dig that another company's AI checked lands while the page is open: its head says that they joined in, and the answer keeps its note", async () => {
+    const runId = crypto.randomUUID();
+    one.company = true;
+    one.runFact = true;
+    one.runChecked = "SOME";
+    harness.answer = seededAnswer(runId, { main_answer: { ...mainAnswer(true), writing: true } });
+    harness.fresh = seededAnswer(runId, { main_answer: mainAnswer(true, true) });
+    await mountMap(1600, runId);
+    expect(head()).toBe(S6);
+    await advance(16_000);
+    await settle();
+    expect(one.readRuns).toEqual([runId]);
+    expect(head()).toBe(JOINED);
+    expect(note()).toBe(S7);
+  });
+
+  it("only the story was left when another company's AI came back and checked it: the page's head says so once it lands; a debate of several companies reads nothing", async () => {
+    for (const company of [true, false]) {
+      const runId = crypto.randomUUID();
+      one.company = company;
+      one.runFact = company;
+      one.runChecked = company ? "SOME" : undefined;
+      one.readRuns = [];
+      harness.answer = seededAnswer(runId);
+      const landed = harness.story;
+      harness.story = { ...landed!, status: "WRITING" } as unknown as typeof landed;
+      await mountMap(1600, runId);
+      expect([head(), one.readRuns]).toEqual([company ? S6 : null, []]);
+      harness.story = landed;
+      await advance(60_000);
+      await settle();
+      expect([head(), one.readRuns]).toEqual([company ? JOINED : null, company ? [runId] : []]);
+      await unmountMap();
+    }
+  });
+
   it("nothing lands: the fact is not read again, however long the page stays open", async () => {
     const runId = crypto.randomUUID();
     one.company = true;
@@ -358,7 +403,7 @@ describe("the owner's pages", () => {
     expect(before.querySelector("[data-one-company-trust]")).toBeNull();
     expect(before.textContent).toContain(CATALOG[answerSureKey("SURE")]!);
     expect(after.querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
-    expect(after.textContent).toContain(CATALOG[answerSureKey("STILL_ARGUED")]!);
+    expect(howSureSaid(after)).toBeNull();
     // With no answer word: the points' count speaks for the earlier version, and never beside S7.
     const beforeNoWord = await cover("2026-11-02T10:00:00.000Z", { paths: noWordPaths });
     const afterNoWord = await cover("2026-11-04T10:00:00.000Z", { paths: noWordPaths });
@@ -421,26 +466,34 @@ describe("the owner's pages", () => {
 });
 
 describe("a dig's own fact", () => {
-  it("its view: a one-company dig's points and counts are capped and say so; a several-company dig's are as read", async () => {
+  it("its view: a one-company dig's points its own company agreed with carry the grey mark and are counted apart; one another company checked keeps its word", async () => {
     const { loadDigView } = await vi.importActual<typeof import("../../apps/ui/lib/v4/load.js")>("../../apps/ui/lib/v4/load.js");
     const parentRunId = crypto.randomUUID();
     const childRunId = crypto.randomUUID();
     const link: DigLink = { parentRunId, childRunId, openQuestionIds: [], questions: ["A dig."], mode: "quick", startedAt: null };
     const digAnswer = seededAnswer(childRunId, { dig: { parent_run_id: parentRunId, position_ref: "n-mix", places: ["path:n-mix"], level: 1, picks: [], rewrite: null } });
-    const view = async (oneCompany: boolean) => loadDigView(link, {
+    const view = async (oneCompany: boolean, served: Answer = digAnswer) => loadDigView(link, {
       readRun: async () => ({ run_ref: childRunId, question_line: "q", state: "SETTLED", terminal_reason: null, hold_until: null,
         ...(oneCompany ? { one_company: true } : {}) }) as RunProjection,
-      readRunAnswer: async () => digAnswer,
+      readRunAnswer: async () => served,
       readAnswerStory: async () => { throw new Error("a dig writes no story"); }
     } as never);
     const several = await view(false);
-    const fact = await view(true);
+    const fact = await view(true, sameCompanyBody("TWO_MODELS", digAnswer, () => undefined) as Answer);
+    const byAnother = await view(true);
     expect(several.oneCompany).toBeUndefined();
     expect(fact.oneCompany).toBe(true);
     expect(several.counts!.SURE + several.counts!.SURE_FOR_CASE).toBeGreaterThan(0);
     expect(fact.counts!.SURE + fact.counts!.SURE_FOR_CASE).toBe(0);
-    expect(fact.counts!.STILL_ARGUED).toBe(several.counts!.STILL_ARGUED + several.counts!.SURE + several.counts!.SURE_FOR_CASE);
+    expect(fact.counts!.STILL_ARGUED).toBe(several.counts!.STILL_ARGUED);
+    expect(fact.sameCompanyAgreed).toBe(several.counts!.SURE + several.counts!.SURE_FOR_CASE);
+    const grey = (fact.points ?? []).filter((point) => point.mark === "SAME_COMPANY_AGREED");
+    expect(grey.every((point) => point.trust === null)).toBe(true);
     expect((fact.points ?? []).some((point) => point.trust === "SURE" || point.trust === "SURE_FOR_CASE")).toBe(false);
+    // The debate is one company's, but another company's AI checked these points: today's words, no grey mark.
+    expect(byAnother.counts).toEqual(several.counts);
+    expect(byAnother.sameCompanyAgreed).toBeUndefined();
+    expect((byAnother.points ?? []).some((point) => point.mark !== undefined)).toBe(false);
   });
 
   it("its points under a path it rewrote: a page only one AI read says so for a one-company dig, today's line for any other", () => {
@@ -494,7 +547,6 @@ describe("the report page left open while a dig lands, then a report finishes wr
   const RUNNING = (link: DigLink) => ({ link, state: "RUNNING", headline: null, counts: null });
   const DONE = (state: string) => (link: DigLink) => ({ link, state: "DONE", headline: null, counts: { SURE: 1, SURE_FOR_CASE: 0, STILL_ARGUED: 0, DIDNT_HOLD: 0 }, rewrite: { state } });
   const SURE = CATALOG[answerSureKey("SURE")]!;
-  const ARGUED = CATALOG[answerSureKey("STILL_ARGUED")]!;
   let end: (() => Promise<void>) | null = null;
 
   beforeEach(() => {
@@ -561,7 +613,7 @@ describe("the report page left open while a dig lands, then a report finishes wr
     await page.later();
     expect(page.shown()).toBe("1");
     expect(page.s7()).toBe(S7);
-    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+    expect([...page.covers]).toEqual([]);
   });
 
   it("the report waits for the dig, whose main answer is stored after the dig reads as done: the same", async () => {
@@ -576,7 +628,7 @@ describe("the report page left open while a dig lands, then a report finishes wr
     page.reports([ready()]);
     await page.later();
     expect(page.s7()).toBe(S7);
-    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+    expect([...page.covers]).toEqual([]);
   });
 
   it("the report is drawn only once the answer that stands was read, however long that read takes", async () => {
@@ -620,7 +672,7 @@ describe("the report page left open while a dig lands, then a report finishes wr
     await page.later();
     expect(page.shown()).toBe("1");
     expect(page.s7()).toBe(S7);
-    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+    expect([...page.covers]).toEqual([]);
     expect(harness.loadAnswer.mock.calls.length).toBe(before + 2);
   });
 
@@ -646,7 +698,7 @@ describe("the report page left open while a dig lands, then a report finishes wr
     await page.later();
     expect(page.shown()).toBe("2");
     expect(page.s7()).toBe(S7);
-    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+    expect([...page.covers]).toEqual([]);
   });
 
   it("\"Write my report\" when the report already stands at the press's own read: the same from its first draw", async () => {
@@ -656,7 +708,7 @@ describe("the report page left open while a dig lands, then a report finishes wr
     await page.write();
     expect(page.shown()).toBe("1");
     expect(page.s7()).toBe(S7);
-    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+    expect([...page.covers]).toEqual([]);
   });
 
   it("opening the page on a finished report waits for no read of the answer: the report shows while the read its digs bring is still out", async () => {
@@ -674,7 +726,7 @@ describe("the report page left open while a dig lands, then a report finishes wr
     await page.later();
     expect(page.shown()).toBe("1");
     expect(page.s7()).toBe(S7);
-    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+    expect([...page.covers]).toEqual([]);
   });
 
   it("the versions could not be read at open; Try again, after a one-company dig landed, finds a report: it carries S7 from the first draw", async () => {
@@ -685,10 +737,10 @@ describe("the report page left open while a dig lands, then a report finishes wr
     await settle();
     expect(page.shown()).toBe("1");
     expect(page.s7()).toBe(S7);
-    expect([...page.covers]).toEqual([expect.stringContaining(ARGUED)]);
+    expect([...page.covers]).toEqual([]);
   });
 
-  it("a several-company dig landed on a one-company debate: the new report drops S6; it stays when either read fails", async () => {
+  it("a several-company dig landed on a one-company debate: the new report drops the one-company line; it stays when either read fails, and says what the report's points show", async () => {
     const seen: Array<string | null> = [];
     for (const fails of ["none", "run", "answer"] as const) {
       Object.assign(one, { company: true, runFact: true, runFails: false });
@@ -703,7 +755,8 @@ describe("the report page left open while a dig lands, then a report finishes wr
       await end!();
       end = null;
     }
-    expect(seen).toEqual([null, S6, S6]);
+    // The report's points carry words another company's AI gave, so its line says that one joined in.
+    expect(seen).toEqual([null, JOINED, JOINED]);
   });
 
   it("no read of its own: a finished report opened and left open reads neither the answer nor the fact again; one that finishes reads each once", async () => {
@@ -737,6 +790,14 @@ describe("the public page and its report", () => {
     expect(overview({ ...base, one_company: true }).querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
   });
 
+  it("a version another company's AI checked says that, on the page and in a report written after it; the first answer's own fact never speaks for a version", () => {
+    const checked: PublicDebate = { ...reverse, main_answer_update: { ...update, one_company: true, other_company_checked: true } };
+    expect(overview(checked).querySelector("[data-one-company-trust]")?.textContent).toBe(ANSWER_CHECKED_ELSEWHERE);
+    const after = (debate: PublicDebate): PublicDebate => ({ ...debate, reports: [{ ...base.reports![0]!, written_at: "2026-11-30T09:00:00.000Z" }] });
+    expect(report(after(checked)).querySelector("[data-one-company-trust]")?.textContent).toBe(ANSWER_CHECKED_ELSEWHERE);
+    expect(overview({ ...reverse, one_company: true, other_company_checked: "ANSWER" }).querySelector("[data-one-company-trust]")?.textContent).toBe(S7);
+  });
+
   it("its report: a version written after the main answer one company wrote carries S7; one written before it keeps its words", () => {
     const before = base.reports![0]!;
     expect(Date.parse(before.written_at)).toBeLessThan(Date.parse(update.updated_at));
@@ -765,6 +826,25 @@ describe("the public lists' rows: the row's own fact (`main_answer_one_company`)
     const host = html(<PublicDebatesBuffer debates={[row(refs[0]!, false), row(refs[1]!, true)]} catalog={HOME} timeCatalog={{}} locale="en" />);
     const pills = [...host.querySelectorAll("[data-library-verdict]")].map((pill) => pill.textContent);
     expect(pills).toEqual([HOME["home.verdict.supported"], HOME["home.verdict.contested"]]);
+  });
+
+  it("the library row: the count of its points never speaks for an answer that is one company's, as on its page: the shades alone", () => {
+    const trust_counts = { sure: 5, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0 };
+    const host = html(<PublicDebatesBuffer debates={[{ ...row(refs[0]!, false), trust_counts }, { ...row(refs[1]!, true), trust_counts }]} catalog={HOME} timeCatalog={{}} locale="en" />);
+    expect(host.querySelectorAll(".mix")).toHaveLength(2);
+    expect([...host.querySelectorAll("[data-library-sure]")]).toHaveLength(1);
+  });
+
+  it("the library row of a debate one company's AIs ran: never sure, whoever checked its points; what is still argued is said", () => {
+    const said = (counts: Partial<NonNullable<PublicDebateSummary["trust_counts"]>>): string | null => {
+      const trust_counts = { sure: 0, sure_for_case: 0, still_argued: 0, didnt_hold: 0, unchecked: 0, ...counts };
+      const host = html(<PublicDebatesBuffer debates={[{ ...row(refs[0]!, false), one_company: true, trust_counts }]} catalog={HOME} cardWords={CATALOG} timeCatalog={{}} locale="en" />);
+      expect(host.querySelectorAll(".mix")).toHaveLength(1);
+      return host.querySelector("[data-library-sure]")?.textContent ?? null;
+    };
+    expect(said({ sure: 5 })).toBeNull();
+    expect(said({ sure: 4, still_argued: 1 })).toBe(`${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.argued.one"]}`);
+    expect(said({ same_company_agreed: 3 })).toBe(`${CATALOG["v4.panel.confidence"]} ${CATALOG["v4.sure.sameCompany.all"]}`);
   });
 
   it("the landing's five most upvoted: the same, on its chip", () => {

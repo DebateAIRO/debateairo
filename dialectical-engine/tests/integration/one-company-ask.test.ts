@@ -21,6 +21,7 @@ import { PostgresStartPathsStore } from "@debateai/db";
 import { PREVIEW_UNFINISHED_RUNS_SQL, assertPreviewBudgetAdmits, previewUnfinishedRunFrom, type PreviewBudgetGateSettings } from
   "../../apps/api/src/preview-budget-estimate.js";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
+import { readCompaniesShown } from "../../apps/api/src/one-company-tree.js";
 import { readRunTotals, readRunTotalsRows } from "@debateai/serve";
 import {
   computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
@@ -255,7 +256,13 @@ describe("later digs: the first debate's one-company fact drops once a several-c
     await served(sameCompany);
     expect(await shown(root)).toBe(true);
     expect(await totalsSay(root)).toBe(true);
+    // What another company's AIs checked is asked of the debate and of its one-company dig that served, never of the other one.
+    const asked: unknown[] = [];
+    const counted = { query: async (sql: string, values: unknown[]) => { if (sql.includes("STORY:CHECKER")) asked.push(values); return fixture.database.pool.query(sql, values); } };
+    expect(await readCompaniesShown(counted as never, root)).toEqual({ one_company: true });
+    expect(asked).toEqual([[root, [root, sameCompany]]]);
     await served(otherCompanies);
+    expect([await readCompaniesShown(counted as never, root), asked.length]).toEqual([{}, 1]);
     expect(await shown(root)).toBe(false);
     expect(await totalsSay(root)).toBe(false);
     // Each dig's own read keeps its own receipt's fact.

@@ -58,6 +58,7 @@ import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { privateCopyHref } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
 import { COPY_DIG_REFS, COPY_RUNS, createPrivateCopyMock, type PrivateCopyScene } from "../../tools/v4-mock-api/private-copy-seed.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -689,7 +690,7 @@ describe("the copy's page", () => {
         chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
       const card = host!.querySelector("[data-public-answer] section[data-end-game]")!;
       expect(card.textContent).toContain(thing.title);
-      expect([...host!.querySelectorAll("[data-end-game-not-checked]")].map((line) => line.textContent)).toEqual(unchecked ? [V4["v4.answer.notChecked"]] : []);
+      expect([...host!.querySelectorAll("[data-answer-unchecked]")].map((line) => line.textContent)).toEqual(unchecked ? [V4["v4.answer.uncheckedByAny"]] : []);
       await act(async () => root?.unmount());
       host?.remove();
     }
@@ -1084,21 +1085,25 @@ describe("only AIs from one company took part (the public read's one_company)", 
       expect(host!.querySelector("[data-public-dig-card]")).not.toBeNull();
     });
 
-  it("a public page's dig held for the notice, then \"Try again later\": the note goes, the box is as it was, nothing more is sent", async () => {
+  it("a public page's dig held for the notice, then \"Wait for the others\": the same dig goes again to wait, and its card says it waits", async () => {
     vi.useFakeTimers();
-    lane.submit = vi.fn().mockResolvedValueOnce({ kind: "STOPPED", oneCompany: Object.freeze({ args: ["q", {}, "cookie"] }) });
+    const held = Object.freeze({ args: ["q", {}, "cookie"] });
+    lane.submit = vi.fn().mockResolvedValueOnce({ kind: "STOPPED", oneCompany: held })
+      .mockResolvedValueOnce({ kind: "STARTED", runId: STARTED.runId, waitsForAis: "ONE_COMPANY" });
     await mount(publicPage());
     await openPlace("path:p-fares");
     await click(digOpen());
     await click(startButton());
     await undoRunsOut();
     await arrive();
-    await click(host!.querySelector<HTMLButtonElement>("[data-one-company-notice='dig'] [data-one-company-later]")!);
+    await click(host!.querySelector<HTMLButtonElement>("[data-one-company-notice='dig'] [data-one-company-wait]")!);
+    await act(async () => { vi.advanceTimersByTime(10); });
     await arrive();
+    expect(lane.submit).toHaveBeenCalledTimes(2);
+    expect((lane.submit.mock.calls[1] as unknown[])[7]).toEqual({ oneCompany: held, waitForOthers: true });
     expect(host!.querySelector("[data-one-company-notice]")).toBeNull();
-    expect(lane.submit).toHaveBeenCalledTimes(1);
-    expect(startButton()).not.toBeNull();
-    expect(panel().querySelector(".err")).toBeNull();
+    expect(host!.querySelector(".m4Undo")!.textContent).toContain(V4["v4.wait.ais.dig.oneCompany"]);
+    expect(host!.querySelector("[data-public-dig-card]")).not.toBeNull();
   });
 
   it("the private copy draws the same head and answer from its own public read", async () => {
@@ -1106,17 +1111,18 @@ describe("only AIs from one company took part (the public read's one_company)", 
     const plain = client.readPrivateCopyDebate.getMockImplementation()!;
     client.readPrivateCopyDebate.mockImplementation(async (ref: string) => {
       const read = await plain(ref);
-      return PrivateCopyDebateSchema.parse({ ...read, debate: { ...read.debate, one_company: true } });
+      return PrivateCopyDebateSchema.parse(sameCompanyBody("TWO_MODELS", { ...read, debate: { ...read.debate, one_company: true } }, () => undefined));
     });
     await mount(<PrivateCopyPageClient publicRef={PUBLIC_REF} locale="en" storyLocale="en" storyCatalog={PUBLIC} publicCatalog={PUBLIC} homeCatalog={HOME}
       chromeCatalog={CHROME} v4Catalog={V4} newDebateCatalog={{}} client={client} rereadMs={3_600_000} />);
     expect(oneCompanyLine()?.textContent).toBe(HEAD_DONE);
     expect(host!.querySelector("[data-one-company-trust]")?.textContent).toBe(TRUST);
-    // Its words are capped as on the public page: no "Sure" and no "Sure, for the case named" anywhere on the copy.
+    // Its points were checked by its own company's AIs: no "Sure" and no "Sure, for the case named" anywhere on the copy.
     const walker = document.createTreeWalker(host!, NodeFilter.SHOW_TEXT);
     const sure: string[] = [];
     for (let at = walker.nextNode(); at !== null; at = walker.nextNode()) if (/\bSure\b/u.test(at.textContent ?? "")) sure.push(at.textContent ?? "");
     expect(sure).toEqual([]);
+    expect(host!.textContent).toMatch(/\d+ checked only by the same company's AI|Checked only by the same company's AI\./u);
     await act(async () => root?.unmount());
     host?.remove();
     await copyPage("ONE_DIG");

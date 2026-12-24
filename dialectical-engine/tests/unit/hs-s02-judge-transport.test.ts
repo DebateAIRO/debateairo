@@ -40,7 +40,9 @@ describe("publication judge transport", () => {
     const p = packet();
     const damaged = { messages: p.messages.map(m => ({ ...m, content: m.content.replace("--- SAFETY FRAME", "removed") })) };
     const causes = { http: "JUDGE_HTTP_STATUS", network: "JUDGE_TRANSPORT_FAILED", deadline: "JUDGE_DEADLINE", length: "JUDGE_ANSWER_NOT_JSON", door: "JUDGE_DOOR_REFUSED" };
-    await expect(judge.complete({ packet: kind === "door" ? damaged : p, signal: kind === "deadline" ? AbortSignal.abort() : new AbortController().signal })).rejects.toMatchObject({ cause: causes[kind] });
+    await expect(judge.complete({ packet: kind === "door" ? damaged : p, signal: kind === "deadline" ? AbortSignal.abort() : new AbortController().signal })).rejects
+      // Only a reply that came and is no answer counts as one: the others are an AI that was not there.
+      .toMatchObject({ cause: causes[kind], answered: kind === "length" });
     if (kind === "door") expect(calls).toBe(0);
   });
   // Property: an error status says whether the same call may pass on a second send (the vendor was busy or failed) or refuses the

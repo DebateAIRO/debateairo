@@ -724,11 +724,12 @@ export type PathRewriteRunCall = Readonly<{
   /**
    * Who may be the backup checker when the checker's call cannot be completed: absent, the backup writer's lists above. The
    * first of another company than the draft's writer's and the checker's runs the same check at the checker's site with ":BACKUP".
+   * `sameCompany`: a one-company run's own list instead, asked in its order.
    */
   checkerBackups?: StoryCheckerBackups;
   /**
    * A run on the AIs of one company: the backup writers are that company's, so any of them but the writer and the checker may write
-   * (`runWithBackupWriters`' `sameCompany`); the backup checker keeps its rule (another company), so it has none. Absent: today's rule.
+   * (`runWithBackupWriters`' `sameCompany`). Its backup checkers are only those `checkerBackups` hands over. Absent: today's rule.
    */
   backupSameCompany?: true;
   material: PathRewriteCallMaterial;
@@ -876,6 +877,7 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   /** The loop's backup checker; `avoidRefs` names the first writer in the backup writer's loop (it has just failed). */
   const backupChecker = (avoidRefs: readonly string[]) => storyBackupCheckerOf<PathRewriteDraft>({
     candidates: backups.candidates, makers: backups.makers, checkerRef: call.checker.providerRef, avoidRefs, step: call.family ?? "PATH_REWRITE",
+    ...(backups.sameCompany === true ? { sameCompany: true } : {}),
     checkWith: (maker) => checkWith(maker, true), log: call.log
   });
   const notChecked = call.notCheckedWhen === undefined ? {} : { notCheckedWhen: call.notCheckedWhen };

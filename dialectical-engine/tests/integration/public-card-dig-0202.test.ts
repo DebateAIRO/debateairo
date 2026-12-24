@@ -87,9 +87,10 @@ async function digRun(digger: StoryEncryptedOwner): Promise<string> {
   return run;
 }
 
-/** As the asks route calls it: on the API's request login, inside the person's own request. */
+/** As the release before's asks route calls it: on the API's request login, inside the person's own request. */
 const stateOf = (ref: string, positionRef: string, who: StoryEncryptedOwner) =>
-  inAccountRequest(tokens.get(who.ownerRef)!, () => new PostgresPublicTreeRepository(runtime).readCardState(ref, positionRef));
+  inAccountRequest(tokens.get(who.ownerRef)!, async () =>
+    (await runtime.query<{ state: string | null }>("SELECT identity.read_public_card_state($1,$2) AS state", [ref, positionRef])).rows[0]!.state);
 /** A dig's join as the asks route joins every public dig, a card's too: 0147's join, under the debate itself, on the card's reference. */
 const joinOn = (who: StoryEncryptedOwner, debate: Readonly<{ ref: string; root: string }>, run: string, positionRef: string) =>
   inAccountRequest(tokens.get(who.ownerRef)!, () => new PostgresPublicTreeRepository(runtime).join({ ownerRef: who.ownerRef, publicationRef: debate.ref,

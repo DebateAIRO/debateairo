@@ -59,8 +59,9 @@ export const RAW_SECTIONS = [
   // last changed it, read through 0235's own state, and whether it applies to a debate of theirs now. Never the team's record of
   // openings.
   "improve_setting",
-  // Publishing waits for its checks (0241, identity.read_data_export_publish_waits): each time the account pressed Publish and it
-  // waited for its checks. Never the session that pressed, the digest of the copy pressed on, or the tries.
+  // The person's presses of Make public that the site kept: the waits of the first shape (0241, identity.read_data_export_publish_waits)
+  // and the requests (0296, identity.read_data_export_publish_requests). Never the session that pressed, the digest of the copy
+  // pressed on, or the tries.
   "publish_waits",
   // The person's "Email me when it has finished" on a debate or dig that kept failing (0257, identity.read_data_export_finished_mail_wishes):
   // which one, whether a dig, when it was ticked and how it ended. No address.
@@ -68,6 +69,9 @@ export const RAW_SECTIONS = [
   // The ends of the person's debates and digs our team could not continue (0261, identity.read_data_export_run_ends): which one, when,
   // by the team or by itself, and the reason's code. Never the staff member.
   "run_ends",
+  // The debates the person asked to delete (0295, debate_deletion.read_data_export): which one, when, how far it got and when it was
+  // finished. No words: those are what was deleted.
+  "delete_requests",
 ] as const;
 export type RawSection = typeof RAW_SECTIONS[number];
 export type RawExportRows = Readonly<Record<RawSection, unknown>>;
@@ -220,6 +224,8 @@ export const KEEP_COLUMNS = {
   finished_mail_wishes: ["run_id", "dig", "requested_at", "outcome", "settled_at"],
   // 0261's reader, per ended debate or dig. No staff member is kept here.
   run_ends: ["run_id", "ended_at", "ended_by", "reason"],
+  // 0295's reader, per Delete the person asked for.
+  delete_requests: ["run_id", "asked_at", "state", "finished_at"],
   ...DIG_KEEP_COLUMNS,
 } as const;
 
@@ -747,8 +753,8 @@ export async function collectSnapshot(input: {
         // and whether it applies to a debate of theirs now (one whose AI work is not public). Not whether Settings draws the switch,
         // which also hangs on the plan and the server's setting.
         help_us_improve: simple("improve_setting")[0] ?? null,
-        // 0241: each time the person pressed Publish and it waited for its checks, by the account that pressed, oldest first: the
-        // debate, when they pressed, WAITING or how it ended, when, and a refusal's statement of reasons (codes only).
+        // 0241, 0296: each press of Make public the site kept, by the account that pressed, the first shape's waits before the requests:
+        // the debate, when they pressed, how far it is or how it ended, when, and a refusal's statement of reasons (codes only).
         publish_waits: simple("publish_waits").map(({ run_id, asked_at, state, ended_at, refusal }) => ({
           debate_reference: string(run_id), pressed_at: asked_at, state, ended_at, refusal })),
         // 0257: each debate or dig the person asked to be emailed about once it has finished, oldest first: which one, whether a dig,
@@ -759,6 +765,10 @@ export async function collectSnapshot(input: {
         // the team (TEAM) or by itself (FIFTH_REOPEN, YEAR), and the reason's code. Its AI calls were all taken out of the quota.
         debates_ended: simple("run_ends").map(({ run_id, ended_at, ended_by, reason }) => ({
           debate_reference: string(run_id), ended_at, ended_by, reason })),
+        // 0295: each debate the person asked to delete, oldest first: which one, when, how far it got
+        // (MARKING, MARKED: nobody can read it any more, DONE, or WENT_PUBLIC: it was public, so it stayed) and when it was finished.
+        delete_requests: simple("delete_requests").map(({ run_id, asked_at, state, finished_at }) => ({
+          debate_reference: string(run_id), asked_at, state, finished_at })),
       },
       security: {
         mfa_factors: simple("mfa_factors"), passkeys: simple("passkey_credentials"),

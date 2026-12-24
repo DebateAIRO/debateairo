@@ -1,9 +1,11 @@
 "use client";
 
+import type { OtherCompanyChecked } from "@debateai/contract";
 import type { ReactNode, RefObject } from "react";
 import { cx, Tile, VoteArrow } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { shortVoteCount } from "@/lib/upvoteWords";
+import { companyHeadKey, companyLineKey, companyStateOf } from "@/lib/v4/oneCompany";
 import { publicPageHref } from "@/lib/v4/publicState";
 import { V4TitleHead } from "./V4TitleFade";
 import { V4PublicFlag } from "./V4PublicFlag";
@@ -57,6 +59,10 @@ export type V4DebateHeadProps = Readonly<{
    * checks it: said while it runs (RUNNING) and once it has finished (DONE), where the changed-after-review line stands. Absent: no line.
    */
   oneCompany?: "RUNNING" | "DONE";
+  /** With `oneCompany`: what AIs of another company checked in it since (the same read's `other_company_checked`), which the line then says. */
+  otherChecked?: OtherCompanyChecked | undefined;
+  /** No AI could check its answer: the finished debate's one-company line follows that. */
+  answerUnchecked?: boolean;
   /** The person's own lines that stand above the answer: the owner's while the debate runs, what a review did to a private copy. */
   owner?: ReactNode;
   className?: string;
@@ -110,7 +116,9 @@ export function V4DebateHead(props: V4DebateHeadProps) {
         )}
         {owner === undefined || owner === null ? null : <div className="stack g8" data-debate-owner="">{owner}</div>}
         {props.changedAfterReview === true ? <p className="sm mut" data-public-changed="">{t(props.catalog, "v4.public.changedAfterReview")}</p> : null}
-        {props.oneCompany === undefined ? null : <V4OneCompanyLine when={props.oneCompany} catalog={props.catalog} />}
+        {props.oneCompany === undefined ? null : (
+          <V4OneCompanyLine when={props.oneCompany} otherChecked={props.otherChecked} unchecked={props.answerUnchecked === true} catalog={props.catalog} />
+        )}
       </div>
     </header>
   );
@@ -139,13 +147,15 @@ export function V4DebateUnderAnswer({ owner = null, totals = null, report = null
   );
 }
 
-/** The line that only AIs from one company take part (RUNNING) or took part (DONE) in this debate. */
-export function V4OneCompanyLine({ when, catalog }: Readonly<{ when: "RUNNING" | "DONE"; catalog: MessageCatalog }>) {
-  return (
-    <p className="sm t2" data-one-company={when}>
-      {t(catalog, when === "RUNNING" ? "v4.oneCompany.head.running" : "v4.oneCompany.head.done")}
-    </p>
-  );
+/**
+ * The line that only AIs from one company take part (RUNNING) or took part (DONE) in this debate, or, once AIs of another company checked
+ * something in it (`otherChecked`), that they joined in. `unchecked`: no AI could check its answer.
+ */
+export function V4OneCompanyLine({ when, otherChecked, unchecked = false, catalog }: Readonly<{ when: "RUNNING" | "DONE";
+  otherChecked?: OtherCompanyChecked | undefined; unchecked?: boolean; catalog: MessageCatalog }>) {
+  const state = companyStateOf(true, otherChecked);
+  const key = when === "RUNNING" ? companyLineKey(state, "HEAD_RUNNING") : companyHeadKey(state, "HEAD_DONE", unchecked);
+  return key === null ? null : <p className="sm t2" data-one-company={when}>{t(catalog, key)}</p>;
 }
 
 /**

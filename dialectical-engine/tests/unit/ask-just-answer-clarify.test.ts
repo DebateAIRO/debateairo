@@ -444,6 +444,14 @@ describe("clarifyForAsk: the in-process entry", () => {
 
   const signal = () => new AbortController().signal;
 
+  it("told not to ask the outcome question, it asks under the packet without it and answers none", async () => {
+    const clarify = clarifyOver([JSON.stringify(AI_REPLY)]);
+    const reply = await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: signal(), port: clarify.port, withOutcome: false });
+    expect(clarify.packets).toHaveLength(1);
+    expect(readPromptFrame(clarify.packets[0]!).contractId).not.toBe(ASK_CLARIFY_V5_CONTRACT_ID);
+    expect(reply?.source === "AI" ? reply.outcome ?? null : null).toBeNull();
+  });
+
   it("asks with the outcome question (version 5, its own reply limit) and answers the reply", async () => {
     const clarify = clarifyOver([JSON.stringify(AI_REPLY)]);
     const reply = await clarifyForAsk({ owner: { ownerRef: OWNER, funding: null }, questionLine: Q, madeFor: { tryRef: null }, signal: signal(), port: clarify.port, withOutcome: true });

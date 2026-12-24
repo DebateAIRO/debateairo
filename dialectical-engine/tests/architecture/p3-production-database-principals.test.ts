@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "core", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_reconcile", "evidence", "held_copy", "identity",
+            "audit_crypto_internal", "billing", "core", "debate_deletion", "dig_check", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_publish_request", "erasure_reconcile", "evidence", "held_copy", "identity",
             "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support", "support_chat"
           ]
         });
@@ -2649,6 +2649,162 @@ describe("P3-01 production database-principal manifest", () => {
     "EXECUTE ON FUNCTION identity.read_before_start_given_back_v2(uuid,uuid,uuid,timestamptz,timestamptz,boolean)",
     "EXECUTE ON FUNCTION identity.read_run_quota_used_v3(uuid,uuid)"
   ]
+},
+// 0293: a person takes back a debate or a dig that waits: the Cancel, the hold of its kept question and the person's read of the ones away, on
+// the API's login; the read of every account's started ones on the system login alone.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0293_waiting_run_cancel.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.hold_waiting_question(uuid,uuid,uuid)", "EXECUTE ON FUNCTION identity.read_waiting_questions(uuid)", "EXECUTE ON FUNCTION identity.cancel_waiting_run(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0293_waiting_run_cancel.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_started_questions(integer)"]
+},
+// 0297: several cards of a public debate in one dig: Start's hold, its join and its release, on the API's request login inside the
+// person's own request, as 0147's join; which cards are being dug, on the public page's own login; their mark on the system login alone;
+// the other cards of a person's own digs, on the export worker.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0297_linked_public_cards.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[])",
+    "EXECUTE ON FUNCTION identity.join_public_cards(uuid,uuid,uuid,uuid,text[])", "EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0297_linked_public_cards.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_public_cards(uuid)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0297_linked_public_cards.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[])", "EXECUTE ON FUNCTION identity.count_public_dig_cards(uuid)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0297_linked_public_cards.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid)"]
+},
+// 0298: the team's alarms about work that waits too long, on the cross-account marker (the API's system login); the two tables are no login's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0298_waiting_alarms.sql",
+  "grants": ["EXECUTE ON FUNCTION core.work_alarm_look(text,timestamptz,integer,timestamptz,uuid,interval,interval,interval,interval)",
+    "EXECUTE ON FUNCTION core.claim_work_alarm_notice(text,timestamptz)",
+    "EXECUTE ON FUNCTION core.settle_work_alarm_notice(uuid,timestamptz,boolean)",
+    "EXECUTE ON FUNCTION core.read_waiting_line_counts(timestamptz)"]
+},
+// 0296: Make public is a request the site keeps: the press, the page, the list and "Stop" on the API's request login inside the owner's own
+// request; the sweep, the alarm's count and the live marks on its system login; the erasure's forget; the account's export.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0296_publish_requests.sql",
+  "grants": ["EXECUTE ON FUNCTION core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)",
+    "EXECUTE ON FUNCTION identity.read_own_publish_request(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.mark_publish_request_seen(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.read_own_publish_requests(uuid,uuid[])",
+    "EXECUTE ON FUNCTION identity.cancel_publish_request(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0296_publish_requests.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.settle_publish_requests(integer)",
+    "EXECUTE ON FUNCTION identity.read_publish_requests_due(integer)",
+    "EXECUTE ON FUNCTION identity.take_publish_request_try(uuid,integer)",
+    "EXECUTE ON FUNCTION identity.hold_publish_request_try(uuid,uuid,integer)",
+    "EXECUTE ON FUNCTION identity.keep_publish_request_checks(uuid,uuid,text,text[])",
+    "EXECUTE ON FUNCTION identity.record_publish_request_try(uuid,uuid,text,text,jsonb,jsonb,integer)",
+    "EXECUTE ON FUNCTION core.prepare_requested_publication(uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)",
+    "EXECUTE ON FUNCTION identity.read_publish_requests_waiting()",
+    "EXECUTE ON FUNCTION identity.read_publish_request_list_marks(uuid[])",
+    "EXECUTE ON FUNCTION identity.read_publish_request_debate_marks(uuid[],uuid[])"]
+},
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0296_publish_requests.sql",
+  "grants": ["USAGE ON SCHEMA erasure_publish_request", "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0296_publish_requests.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_publish_requests(uuid,uuid)"]
+},
+// 0295: a person's Delete kept until the site has finished it: the press and its passes on the erasure login, what a person's own request reads
+// or asks on the request login, the marks, the late count and the kept questions on the cross-account marker, and whether a debate is leaving.
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.is_leaving(uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.publish_may_go_on(uuid)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.read_own(uuid,uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.leaving_of(uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.ask_question(uuid,uuid,integer)",
+    "EXECUTE ON FUNCTION debate_deletion.keep_question(uuid,uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.leaving_questions(uuid)"]
+},
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.press(uuid,uuid,uuid,uuid,text,integer)",
+    "EXECUTE ON FUNCTION debate_deletion.advance(uuid)",
+    "EXECUTE ON FUNCTION debate_deletion.due(integer)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.overdue(integer)",
+    "EXECUTE ON FUNCTION debate_deletion.retire(integer)",
+    "EXECUTE ON FUNCTION debate_deletion.take_questions(integer)",
+    "EXECUTE ON FUNCTION debate_deletion.live_list_marks(uuid[])",
+    "EXECUTE ON FUNCTION debate_deletion.live_debate_marks(uuid[],uuid[])"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0295_debate_deletion_request.sql",
+  "grants": ["USAGE ON SCHEMA debate_deletion",
+    "EXECUTE ON FUNCTION debate_deletion.read_data_export(uuid,uuid)"]
+},
+// 0294: a debate or dig that waits for AIs: the writer, the count, the way back in line and the restarts on the system login; the line's view, the
+// reads of one run and the start of one that is back on the API's login; how long an AI has been away on the shared runtime role. The tables are nobody's.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0294_waiting_for_ais.sql",
+  "grants": ["EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz)", "EXECUTE ON FUNCTION core.count_ais_wait(timestamptz)",
+    "EXECUTE ON FUNCTION core.return_run_to_line(uuid,uuid,text,timestamptz)", "EXECUTE ON FUNCTION core.runs_restarted_since(timestamptz)",
+    "EXECUTE ON FUNCTION identity.read_served_questions(integer)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0294_waiting_for_ais.sql",
+  "grants": ["EXECUTE ON FUNCTION core.run_waits_for_ais(uuid)", "SELECT ON core.run_in_line_v", "EXECUTE ON FUNCTION core.run_is_back_in_line(uuid)",
+    "EXECUTE ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint)",
+    "EXECUTE ON FUNCTION identity.hold_run_question(uuid,uuid,uuid)", "EXECUTE ON FUNCTION identity.read_away_questions(uuid)", "EXECUTE ON FUNCTION identity.take_back_waiting_run(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_runtime",
+  "source": "migrations/0294_waiting_for_ais.sql",
+  "grants": ["EXECUTE ON FUNCTION core.provider_absent_since(text)"]
+},
+// 0300: the email of a debate or dig that waits: the tick on the API's login, the two of its sweep on the system login.
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0300_waiting_mail.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.follow_waiting_mails()", "EXECUTE ON FUNCTION identity.claim_unstarted_mails(integer)"]
+},
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0300_waiting_mail.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.wish_waiting_mail(uuid,uuid,text,boolean)"]
 }
 ]);
     expect(manifest.privilegeRevocations).toEqual([
@@ -4669,6 +4825,144 @@ it("discloses exactly 0292's grants and takes none back: the finish's writer to 
   for (const statement of actual) expect(created, statement).toContain(/ ON (?:FUNCTION )?([a-z_.0-9]+)/u.exec(statement)![1]);
   expect(actual.filter((statement) => statement.endsWith(" TO debateai_rls_all_accounts;")))
     .toEqual(["GRANT EXECUTE ON FUNCTION ledger.record_set_aside_finish(uuid) TO debateai_rls_all_accounts;"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0293's grants and takes none back: a person's Cancel and their kept questions to the API's login, every account's to the marker alone", async () => {
+  const SOURCE = "migrations/0293_waiting_run_cancel.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.cancel_waiting_run(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.hold_waiting_question(uuid,uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_started_questions(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_waiting_questions(uuid) TO debateai_billing_runtime;"
+  ]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0297's grants and takes none back: the cards' hold, join and release to the billing role, their read to the page's login, their mark and their count to the marker, the export's read to its worker", async () => {
+  const SOURCE = "migrations/0297_linked_public_cards.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.count_public_dig_cards(uuid) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.hold_public_cards(uuid,uuid,uuid,text[]) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.join_public_cards(uuid,uuid,uuid,uuid,text[]) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_data_export_linked_cards(uuid,uuid) TO debateai_data_export_worker;",
+    "GRANT EXECUTE ON FUNCTION identity.read_live_card_marks(uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.read_public_cards(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.release_public_cards(uuid,uuid) TO debateai_billing_runtime;"]);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0298's grants and takes none back: the alarms' four functions to the cross-account marker alone, no table to any login", async () => {
+  const SOURCE = "migrations/0298_waiting_alarms.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toHaveLength(4);
+  expect([...sql.matchAll(/^\s*GRANT\b/gmu)]).toHaveLength(4);
+  expect(actual.every((statement) => /^GRANT EXECUTE ON FUNCTION .+ TO debateai_rls_all_accounts;$/u.test(statement))).toBe(true);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0296's grants and takes none back: the press and the owner's reads to the request login, the sweep's to the system login, one each to the erasure and the export", async () => {
+  const SOURCE = "migrations/0296_publish_requests.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const disclosed = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE);
+  expect(actual).toEqual(disclosed.flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort());
+  expect(disclosed.map(({ roleName, grants }) => [roleName, grants.length])).toEqual([
+    ["debateai_billing_runtime", 5], ["debateai_rls_all_accounts", 11], ["debateai_erasure_runtime", 2], ["debateai_data_export_worker", 1]]);
+  expect(actual.some((statement) => /_internal\(|stop_reason|stage_shown|publish_request_review/u.test(statement))).toBe(false);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0295's grants and takes none back: no login gets a table, and the press and its passes are the erasure login's alone", async () => {
+  const SOURCE = "migrations/0295_debate_deletion_request.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION debate_deletion.advance(uuid) TO debateai_erasure_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.ask_question(uuid,uuid,integer) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.due(integer) TO debateai_erasure_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.is_leaving(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.keep_question(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.leaving_of(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.leaving_questions(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.live_debate_marks(uuid[],uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.live_list_marks(uuid[]) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.overdue(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.press(uuid,uuid,uuid,uuid,text,integer) TO debateai_erasure_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.publish_may_go_on(uuid) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.read_data_export(uuid,uuid) TO debateai_data_export_worker;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.read_own(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.retire(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION debate_deletion.take_questions(integer) TO debateai_rls_all_accounts;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_billing_runtime;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_data_export_worker;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_erasure_runtime;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_rls_all_accounts;",
+    "GRANT USAGE ON SCHEMA debate_deletion TO debateai_runtime;"].sort());
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0294's grants and takes none back: the writer, the count and the way back in line to the system login alone, the reads and the start to the API's, how long an AI has been away to the runtime role, the tables to nobody", async () => {
+  const SOURCE = "migrations/0294_waiting_for_ais.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  const declared = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort();
+  expect(actual).toEqual(declared);
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION core.count_ais_wait(timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.provider_absent_since(text) TO debateai_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.record_run_ais_wait(uuid,text,timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.return_run_to_line(uuid,uuid,text,timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.run_is_back_in_line(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.run_waits_for_ais(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION core.runs_restarted_since(timestamptz) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION core.start_returned_run(uuid,timestamptz,text,bigint) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.hold_run_question(uuid,uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_away_questions(uuid) TO debateai_billing_runtime;",
+    "GRANT EXECUTE ON FUNCTION identity.read_served_questions(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.take_back_waiting_run(uuid,uuid) TO debateai_billing_runtime;",
+    "GRANT SELECT ON core.run_in_line_v TO debateai_billing_runtime;"
+  ]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0300's grants and takes none back: the tick to the API's login, the sweep's two to the system login alone", async () => {
+  const SOURCE = "migrations/0300_waiting_mail.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const actual = [...(await readFile(SOURCE, "utf8")).matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement).sort();
+  expect(actual).toEqual(manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE)
+    .flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort());
+  expect(actual).toEqual([
+    "GRANT EXECUTE ON FUNCTION identity.claim_unstarted_mails(integer) TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.follow_waiting_mails() TO debateai_rls_all_accounts;",
+    "GRANT EXECUTE ON FUNCTION identity.wish_waiting_mail(uuid,uuid,text,boolean) TO debateai_billing_runtime;"
+  ]);
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 

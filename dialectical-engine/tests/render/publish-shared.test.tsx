@@ -35,7 +35,13 @@ describe("what a publish press's answer means", () => {
     expect(publishFailureOf(http(503, "PUBLICATION_CHECK_UNAVAILABLE"))).toEqual({ kind: "CHECK_UNAVAILABLE" });
     expect(publishFailureOf(http(503, "PUBLICATION_UNAVAILABLE"))).toEqual({ kind: "PUBLISHING_UNAVAILABLE" });
     expect(publishFailureOf(http(409, "DIG_NOT_PUBLISHABLE"))).toEqual({ kind: "DIG" });
-    expect(publishFailureOf(http(429, "ADMISSION_RATE_LIMITED"))).toEqual({ kind: "LIMIT" });
+    expect(publishFailureOf(http(409, "CONFIRMATION_EXPIRED"))).toEqual({ kind: "CONFIRMATION_EXPIRED" });
+    expect(publishFailureOf(http(409, "ALREADY_PUBLIC"))).toEqual({ kind: "ALREADY_PUBLIC" });
+    expect(publishFailureOf(http(401, null))).toEqual({ kind: "SIGNED_OUT" });
+    // The limit's answer carries when the next press may come; without it the time is not known, and none is made up.
+    expect(publishFailureOf(http(429, "ADMISSION_RATE_LIMITED"))).toEqual({ kind: "LIMIT", retryAfterMs: null });
+    expect(publishFailureOf(new ContractHttpError("HTTP_ERROR" as never, 429, "x", "ADMISSION_RATE_LIMITED", null, null, 7_200_000))).toEqual({ kind: "LIMIT", retryAfterMs: 7_200_000 });
+    expect(publishFailureOf(http(409, "DEBATE_DELETED"))).toEqual({ kind: "DELETED" });
     expect(publishFailureOf(http(404, "RUN_NOT_FOUND"))).toEqual({ kind: "UNAUTHORIZED" });
     expect(publishFailureOf(http(400, "BAD_REQUEST"))).toEqual({ kind: "UNAUTHORIZED" });
     expect(publishFailureOf(http(500, null))).toEqual({ kind: "UNKNOWN" });

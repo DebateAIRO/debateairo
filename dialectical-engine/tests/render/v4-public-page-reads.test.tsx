@@ -254,14 +254,55 @@ describe("the thing the person asked for, on a public page", () => {
     expect(rows(page)).toHaveLength(31);
   });
 
-  it("an answer no AI could check says so on its card, once; a checked one and one the team corrected say nothing of it", async () => {
-    for (const [holds, said] of [[{ ...RECIPE, unchecked: true as const }, [V4["v4.answer.notChecked"]]], [RECIPE, []], [correctedGame(false), []]] as const) {
-      const page = await mount(debateWith({ end_game: holds }));
-      expect([...page.querySelectorAll("section[data-end-game] [data-end-game-not-checked]")].map(flat)).toEqual(said);
-      expect(times(flat(page), V4["v4.answer.notChecked"]!)).toBe(said.length);
-      await act(async () => root?.unmount());
-      host?.remove();
+  it("one no AI could check says so and nothing of how sure it is, whole, corrected by the team, or not served at all; one company or several", async () => {
+    const { main_answer_update: _update, ...once } = publicReadsDebate();
+    const sure = { ...once, branches: { ...once.branches!, main_trust: "SURE" } } as PublicDebate;
+    const holds = [{ end_game: { ...RECIPE, unchecked: true } }, { end_game: { ...correctedGame(false), unchecked: true } }, {}] as readonly Holds[];
+    for (const [at, held] of holds.entries()) {
+      for (const oneCompany of [false, true]) {
+        const debate = PublicDebateSchema.parse({ ...debateWith(held, sure), answer_unchecked: true, ...(oneCompany ? { one_company: true } : {}) });
+        const page = await mount(debate);
+        const answer = page.querySelector<HTMLElement>("[data-public-answer]")!;
+        const what = `${String(at)} ${String(oneCompany)}`;
+        expect([...answer.querySelectorAll("[data-answer-unchecked]")].map(flat), what).toEqual(["No AI could check this answer."]);
+        expect(answer.querySelector(".mix, .howSure, .key, [data-public-confidence], [data-one-company-trust]"), what).toBeNull();
+        expect(flat(answer), what).not.toMatch(/\bSure\b|How sure/u);
+        expect(flat(answer), what).not.toContain(READS_CONFIDENCE);
+        await act(async () => root?.unmount());
+        page.remove();
+      }
     }
+    const checked = await mount(debateWith({ end_game: RECIPE }, sure));
+    expect(checked.querySelector("[data-answer-unchecked]")).toBeNull();
+    expect(flat(checked.querySelector("section[data-end-game]"))).toContain("How sure: Sure.");
+  });
+
+  it("one only the same company checked says so over the thing, and calls what that company's AIs agreed on agreed, not settled", async () => {
+    const debate = debateWith({ end_game: RECIPE });
+    const page = await mount(PublicDebateSchema.parse({ ...debate, one_company: true }));
+    const card = page.querySelector("section[data-end-game]")!;
+    expect([...page.querySelectorAll("[data-same-company-answer]")].map(flat)).toEqual(["Only the same company's AI checked this whole answer."]);
+    expect(card.contains(page.querySelector("[data-same-company-answer]"))).toBe(true);
+    const marks = () => [...document.querySelectorAll("[data-end-game-mark]")].map(flat);
+    if (RECIPE.open.some((one) => one.mark === "SETTLED_LEFT_OUT")) expect(marks()).toContain("Agreed in the debate, not in the answer");
+    expect(marks()).not.toContain("Settled in the debate, not in the answer");
+    await act(async () => root?.unmount());
+    page.remove();
+    // Our team's own words: nothing says that an AI checked them whole.
+    const corrected = await mount(PublicDebateSchema.parse({ ...debateWith({ end_game: correctedGame(false) }), one_company: true }));
+    expect(corrected.querySelector("[data-same-company-answer]")).toBeNull();
+    await act(async () => root?.unmount());
+    corrected.remove();
+    // Another company's AI checked something in the debate, its answer or not: neither the line nor the word "agreed".
+    for (const checked of ["SOME", "ANSWER"] as const) {
+      const joined = await mount(PublicDebateSchema.parse({ ...debate, one_company: true, other_company_checked: checked }));
+      expect(joined.querySelector("[data-same-company-answer]"), checked).toBeNull();
+      expect(marks(), checked).not.toContain("Agreed in the debate, not in the answer");
+      expect(joined.querySelectorAll("[data-one-company-trust]"), checked).toHaveLength(1);
+      await act(async () => root?.unmount());
+      joined.remove();
+    }
+    expect((await mount(debate)).querySelector("[data-same-company-answer]")).toBeNull();
   });
 
   // The site is not written in Pashto, so the page around the card, and the language it is told, are the reader's own.

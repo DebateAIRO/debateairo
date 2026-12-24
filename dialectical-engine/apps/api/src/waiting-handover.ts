@@ -25,12 +25,21 @@ export type WaitingHandoverPlan =
   | Readonly<{ kind: "NOT_NOW"; code: string }>;
 
 /** What the run was admitted with and keeps: its panel and its receipt (core.run, written once). */
-export type WaitingRunAdmission = Readonly<{ panel: readonly DiscoveredPanelMember[]; receipt: unknown }>;
+export type WaitingRunAdmission = Readonly<{ panel: readonly DiscoveredPanelMember[]; receipt: unknown;
+  /** Its story's size and whether its roles are pinned: what the gates' room for it is counted with. */
+  storyTier: "low" | "medium" | "high"; rotated: boolean;
+  dig: boolean }>;
+/** An AI this release seats: its model and, where the site keeps them, the address a runner asks it at. */
+export type OfferedAi = Readonly<{ model_id: string; provider_ref?: string }>;
 
 export async function readWaitingRunAdmission(pool: Pick<Pool, "query">, runId: string): Promise<WaitingRunAdmission | null> {
-  const row = (await pool.query<{ panel: DiscoveredPanelMember[]; receipt: unknown }>(
-    "SELECT discovered_panel AS panel, envelope_basis AS receipt FROM core.run WHERE run_id = $1", [runId])).rows[0];
-  return row === undefined ? null : Object.freeze({ panel: Object.freeze(row.panel), receipt: row.receipt });
+  const row = (await pool.query<{ panel: DiscoveredPanelMember[]; receipt: unknown; story_tier: "low" | "medium" | "high"; rotated: boolean; dig: boolean }>(
+    `SELECT run.discovered_panel AS panel, run.envelope_basis AS receipt, run.composition_budget_tier AS story_tier,
+       EXISTS (SELECT 1 FROM core.run_role_rotation AS pinned WHERE pinned.run_id = run.run_id) AS rotated,
+       identity.read_waiting_dig(run.run_id) IS NOT NULL AS dig
+     FROM core.run AS run WHERE run.run_id = $1`, [runId])).rows[0];
+  return row === undefined ? null : Object.freeze({ panel: Object.freeze(row.panel), receipt: row.receipt, storyTier: row.story_tier, rotated: row.rotated,
+    dig: row.dig });
 }
 
 /** The release keys 0143's record takes; a site without releases (a local one) hands nothing over. */
@@ -40,8 +49,11 @@ export function releaseTakesHandovers(releaseKey: string): boolean {
   return HANDOVER_RELEASE_KEY.test(releaseKey);
 }
 
-/** The members of the run's panel this release still offers for its plan, or null when the run as admitted cannot run here. */
-export function carriedPanelOf(admission: WaitingRunAdmission, offered: readonly string[]): readonly DiscoveredPanelMember[] | null {
+/**
+ * The members of the run's panel this release still offers for its plan, or null when the run as admitted cannot run here. A member counts
+ * only with the same model at the same address: the runner asks it at the address the run stores.
+ */
+export function carriedPanelOf(admission: Pick<WaitingRunAdmission, "panel" | "receipt">, offered: readonly OfferedAi[]): readonly DiscoveredPanelMember[] | null {
   try {
     // The runner's own reading of the receipt at pickup: one it refuses, or one without an engine, would be stopped there.
     parseCostEnvelopeBasis(admission.receipt);
@@ -49,18 +61,19 @@ export function carriedPanelOf(admission: WaitingRunAdmission, offered: readonly
     return null;
   }
   if ((admission.receipt as Readonly<Record<string, unknown>>).engine === undefined) return null;
-  const carried = admission.panel.filter((member) => offered.includes(member.model_id));
+  const carried = admission.panel.filter((member) => offered.some((ai) => ai.model_id === member.model_id
+    && (ai.provider_ref === undefined || ai.provider_ref === member.provider_ref)));
   const companies = new Set(carried.map((member) => member.maker)).size;
   return companies >= (receiptIsOneCompany(admission.receipt) ? 1 : 2) ? Object.freeze(carried) : null;
 }
 
 /**
- * `offered`: the models this release's plan seats, for the run's tier. `evaluate`: the re-admission's evaluation over the carried panel,
+ * `offered`: the AIs this release's plan seats, for the run's tier. `evaluate`: the re-admission's evaluation over the carried panel,
  * without discovery, probe, day's envelope or gate budget (`evaluateCarriedRun`), so only what this version refuses for good is seen.
  */
 export async function planWaitingHandover(input: Omit<Parameters<typeof planReadmission>[0], "evaluate" | "oneCompanySigned"> & Readonly<{
   admission: WaitingRunAdmission;
-  offered: readonly string[];
+  offered: readonly OfferedAi[];
   evaluate: (panel: readonly DiscoveredPanelMember[], oneCompany: boolean) => Parameters<typeof planReadmission>[0]["evaluate"];
 }>): Promise<WaitingHandoverPlan> {
   const { admission, offered, evaluate, ...choices } = input;

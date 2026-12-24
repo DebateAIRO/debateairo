@@ -37,7 +37,7 @@ import {
 } from "@debateai/db";
 import { MapChoiceRepository } from "@debateai/map";
 import {
-  createPreviewBudgetRpcPort, createPreviewGuardedFetch, PREVIEW_GLM_DEADLINE_MS, PREVIEW_REVIEWED_PROVIDER_REFS, previewProbeControls, previewProviderSocket, previewTargetChargePrice,
+  createPreviewBudgetRpcPort, createPreviewGuardedFetch, PREVIEW_GLM_DEADLINE_MS, PREVIEW_MODEL_ROWS_BY_PROVIDER, PREVIEW_REVIEWED_PROVIDER_REFS, previewProbeControls, previewProviderSocket, previewTargetChargePrice,
   previewTargetJsonRow, providerTargetPrice, resolveProviderTargetCredentials
 } from "@debateai/providers";
 import {
@@ -76,10 +76,12 @@ import { newQuestionLanguageReferenceKey } from "../../apps/api/src/question-lan
 import { PostgresAskAdmissionGate, settingsVersionPassed } from "../../apps/api/src/release-state.js";
 import { RepositoryAnswerStoryApplication, RepositoryPublicationStoryReader } from "../../apps/api/src/stories.js";
 import { createBeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
+import { createCheckCharges } from "../../apps/api/src/check-charge.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { startStepKeyFrom } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep, startStepRouteOf } from "../../apps/api/src/start-step/step.js";
 import { createStartTransport } from "../../apps/api/src/start-step/transport.js";
+import { createWaitingAis } from "../../apps/api/src/waiting-for-ais.js";
 import { linkBeforeStartCalls, preStartChargeWriterPresent, questionCheckSpendWriterPresent, recordAskClarifyCharge, recordLanguageCheckSpend, recordPreStartCharge, recordQuestionCheckSpend, reserveAskClarifyCharge } from "@debateai/budget";
 import { closingReservesOf, readAbuseLimits, readQuestionCheckPolicy } from "@debateai/register";
 import { sweepInvestigationClosings } from "../../apps/runner/src/investigation-close.js";
@@ -89,7 +91,7 @@ import { composePathRewrite } from "../../apps/runner/src/path-rewrite-compositi
 import { sweepPathRewrites } from "../../apps/runner/src/path-rewrite-sweep.js";
 import { composePublicReport, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { DEVELOPMENT_RUN_DEATH_POLICY } from "../../apps/runner/src/dev-deployment-register.js";
-import { composePracticeAskMoney, practiceRemainingPorts } from "../../tools/preview-practice/practice-ask-composition.js";
+import { composePracticeAskMoney, practiceGateStatePorts, practiceRemainingPorts } from "../../tools/preview-practice/practice-ask-composition.js";
 import {
   composePracticeHostedNextRegisterVersion, importPracticeRegister, parsePracticeNextRegisterInputs, parsePracticeRegisterExport, practiceVersionRows,
   type PracticeRegisterExport
@@ -104,7 +106,7 @@ import { readQuestionSubjects } from "../../apps/api/src/question-check/subjects
 import { seedNetopiaSubscription } from "./billingSubscriptionFixtures.js";
 import { TEST_OWNER_LIMIT_ROWS } from "./hostedRegisterRows.js";
 import { TEST_APP_ORIGIN, persistLiveSession, testHttpIdentity, testSessionApplication, testSessionHeaders, type TestHttpIdentity } from "./httpSession.js";
-import { startPreviewGateStubs, type GateOverride, type GateProvider, type GateRequest, type StubRemainingFigures } from "./preview-gate-stubs.js";
+import { startPreviewGateStubs, stubGateState, type GateOverride, type GateProvider, type GateRequest, type StubRemainingFigures } from "./preview-gate-stubs.js";
 import { privateWorldGates, privateWorldHostedBilling, readPrivateGateFigures, readPrivateRegisterExport, type PrivateGateFigures } from "./private-figures.js";
 import { LEAN_FREE_MODEL_IDS, leanFreeShape } from "./start-step-cases.js";
 import { currentTestFile, loginModeOff } from "./master-key-guard.js";
@@ -208,6 +210,9 @@ function stubRemainingOf(gate: PrivateGateFigures["gates"][GateProvider]): StubR
     ...(gate.largest_final_writer_reservation_usd === undefined ? {} : { largestFinalWriterReservationUsd: gate.largest_final_writer_reservation_usd })
   });
 }
+/** One double's `/state`: an open gate with nothing counted that serves every model of its company's rows. */
+const worldGateState = (provider: "deepinfra" | "anthropic") =>
+  stubGateState(provider, { enabled_models: PREVIEW_MODEL_ROWS_BY_PROVIDER[provider].map((row) => row.model) });
 /** The doubles' own largest reservation when a gate has no figures (preview-gate-stubs.ts, remainingAnswer). */
 const STUB_LARGEST_RESERVATION_USD = "0.214016000";
 
@@ -428,6 +433,8 @@ export async function startR22World(options: R22WorldOptions = {}) {
     return script(frame?.contractId ?? null, request, chat, (name) => frame?.fields.find((field) => field.name === name)?.content);
   },
     delayMs: (request) => delays === null ? 0 : delays(request),
+    // The gates' own counts, read for the debates that wait for AIs: open, nothing counted, every model of theirs enabled.
+    gateStates: { deepinfra: worldGateState("deepinfra"), anthropic: worldGateState("anthropic") },
     // Task 86: the private figures' /remaining (PRIVATE), the falling pot and the concurrency refusal (each absent: as before).
     // Task 90c: with the release's GO edit on top (privateWorldGates: the Anthropic gate's four calls at once).
     ...(privateFiles === null ? {} : { remaining: { deepinfra: stubRemainingOf(privateWorldGates(privateFiles.figures).deepinfra), anthropic: stubRemainingOf(privateWorldGates(privateFiles.figures).anthropic) } }),
@@ -487,6 +494,9 @@ export async function startR22World(options: R22WorldOptions = {}) {
   // As main.ts with PREVIEW_ASKS_OPEN_TO absent: the team rule (previewAsksOpen undefined).
   const runSettings = { ...admissionSettingsOfVersion(siteAdmission), previewTeamUserIds, previewAsksOpen: undefined, strangerSampleRate: settings.strangerSampleRate, releaseKey: environment.RELEASE_KEY,
     batteryVersion: settings.batteryVersion, settlementWatchHandle: settings.settlementWatchHandle, room: askRoom, waitingLine: askRoom, billing: askBilling, resolveDiscoveredPanel: resolveProviderPanel,
+    waitingAis: createWaitingAis({ addresses: declaredProviderTargets, gates: practiceGateStatePorts(settings, stubs.sockets),
+      readLatest: (providerRefs) => new ProviderProbeRepository(apiPool).readLatest(providerRefs),
+      readAbsentSince: (providerRef) => new RunWaitRepository(apiPool).absentSince(providerRef) }),
     admissionSettings: { activeSettingsVersion: () => activeSettings.current(), admissionSettingsFor: async (version: number) => admissionSettingsOfVersion(await admissionCache.admissionSettingsFor(version)) },
     // Task 86: the chosen paths (sealed at the START_PATHS setup step) and the purpose lines it records with them; without them every
     // v2 ask is refused START_PATHS_STORE_UNAVAILABLE.
@@ -527,6 +537,9 @@ export async function startR22World(options: R22WorldOptions = {}) {
   // The calls before Start and the Starts they were made for, as main.ts: at Start on the request, a later one on the system login.
   const beforeStart = createBeforeStartLinks({ give: (input) => linkBeforeStartCalls(apiPool, input), giveLate: (input) => linkBeforeStartCalls(crossAccountPool(apiPool, "X32"), input),
     report: (line) => { log(JSON.stringify(line)); } });
+  // The question's two checks on the person's quota, as main.ts: at Next through the step, at Start through buildApi.
+  const checkCharges = createCheckCharges({ record: (entry) => recordAskClarifyCharge(crossAccountPool(apiPool, "X32"), entry), making: beforeStart.making,
+    clock: () => new Date(), report: (line) => { log(JSON.stringify(line)); } });
   const askClarify = createAskClarify({ limits: abuseLimits.askClarify, making: beforeStart.making,
     transportFor: askClarifyTransportFor(await questionLanguageSiteRoute({ mode: environment.DEPLOYMENT_MODE, policy: ASK_CLARIFY_ROUTE_POLICY, dayCeilingMicros: money.siteCostEnvelopePolicy.dailyCeilingMicros,
       previewGate, previewFetch, readCredential: () => { throw new TypeError("R22_NO_CREDENTIAL"); }, spend: { writerPresent: async () => true, record: async () => undefined },
@@ -554,6 +567,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
     questionCheck,
     transport: startStepRoute === "PREVIEW" && previewFetch !== undefined
       ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,
+    checkCharges,
     charges: createStartCharges({
       record: (entry) => recordPreStartCharge(apiPool, entry),
       making: beforeStart.making,
@@ -586,7 +600,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
       readPublicPageForDig: (ref: string) => publications.readPublicPageForDig(ref) },
     askClarify, monthRoom: askRoom,
     // Task 86, as main.ts: the step and the key it signs with, together, and the same chosen paths store the AskApplication holds.
-    startStep, startStepKey, startPaths, beforeStart,
+    startStep, startStepKey, startPaths, beforeStart, checkCharges,
     // Task 56b, as main.ts: a public debate's report counts on the API's own pool (the owner's first report uses the kept reserve).
     ownClosings: new PostgresOwnClosingsReader(apiPool),
     // Task 39e, as main.ts: the questions not started yet, their five routes and the removal at Start.

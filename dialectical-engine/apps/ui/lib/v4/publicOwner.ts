@@ -6,7 +6,9 @@ import { diffSnapshots, snapshotItems } from "./changes.js";
 import { loadStory } from "./load.js";
 import { buildV4Map, rewriteByDig } from "./mapModel.js";
 import { useQuotaRefresh } from "./quotaPulse.js";
+import { withDigCompanies } from "./sameCompanyDig.js";
 import { pathResults, readyNewsOf, type PathResult } from "./readyMoment.js";
+import { oneCompanyMap } from "./trust.js";
 import type { SeenSnapshot, V4Change, V4Map, V4Path } from "./types.js";
 
 /*
@@ -37,7 +39,11 @@ export function usePublicOwnRead(publicRef: string, signedIn: boolean | null,
   : Readonly<{ runId: string | null; keptOffReports: OwnKeptOffReports; lateReports: OwnLateReports }> {
   const [own, setOwn] = useState<Readonly<{ publicRef: string; runId: string | null; keptOffReports: OwnKeptOffReports; lateReports: OwnLateReports }> | null>(null);
   useEffect(() => {
-    if (signedIn !== true) return undefined;
+    if (signedIn !== true) {
+      // The next person signed in is not shown what was read for this one.
+      setOwn(null);
+      return undefined;
+    }
     let active = true;
     void Promise.resolve().then(() => client.readOwnPublicDebate(publicRef)).then(
       (answer) => { if (active) setOwn({ publicRef, runId: answer.run_id, keptOffReports: answer.kept_off_reports ?? [], lateReports: answer.late_reports ?? [] }); },
@@ -57,7 +63,7 @@ const UNFINISHED: ReadonlySet<RunProjection["state"]> = new Set(["QUEUED", "WAIT
 /** While the page is open, the owner's digs are read again this often (a dig started elsewhere, one that finishes). */
 export const OWNER_DIGS_REREAD_MS = 20_000;
 
-export type OwnerDigCounts = Readonly<{ running: number; paused: number }>;
+export type OwnerDigCounts = Readonly<{ running: number; paused: number; waiting: number }>;
 
 /** Where a dig's change of a path stands against this public page: on it, or one of a dig's standings that leave the page as it was. */
 export type OwnerDigStanding = AnswerContribution["state"] | "NOT_ON_PAGE";
@@ -107,12 +113,14 @@ async function readDigRuns(runId: string, client: NotesClient): Promise<readonly
 function countsOf(runs: readonly Readonly<{ run: RunProjection | null }>[]): OwnerDigCounts {
   let running = 0;
   let paused = 0;
+  let waiting = 0;
   for (const { run } of runs) {
     if (run === null || !UNFINISHED.has(run.state)) continue;
     if (run.month_pause !== undefined) paused += 1;
+    else if (run.waits_for_ais !== undefined) waiting += 1;
     else running += 1;
   }
-  return { running, paused };
+  return { running, paused, waiting };
 }
 
 /**
@@ -136,7 +144,10 @@ export async function readOwnerPublicNotes(runId: string, debate: PublicDebate, 
   const [visit, answer, runs] = await Promise.all([client.readLastVisit(runId), client.readRunAnswer(runId), readDigRuns(runId, client)]);
   // A dig writes no story; an older debate's paths are its story's.
   const story = answer.dig !== undefined ? null : await client.readStory(answer);
-  const map = buildV4Map({ runId, answer, story, storyGaveUp: true });
+  // A dig one company's AIs wrote is told as on the owner's own page: its run says so.
+  const built = withDigCompanies(buildV4Map({ runId, answer, story, storyGaveUp: true }),
+    runs.filter(({ run }) => run?.one_company === true).map(({ digRunId }) => ({ run: digRunId, sameCompany: true })));
+  const map = debate.one_company === true ? oneCompanyMap(built) : built;
   const now: Record<string, string> = Object.fromEntries(Object.entries(snapshotItems(map, [])).filter(([id]) => id.startsWith("dig:")));
   for (const { digRunId, run } of runs) if (!(`dig:${digRunId}` in now)) now[`dig:${digRunId}`] = runWord(run);
   const before = visit === null ? null : Object.fromEntries(Object.entries(visit.items).filter(([id]) => id.startsWith("dig:")));
@@ -200,7 +211,7 @@ export function useOwnerPublicNotes(runId: string | null, debate: PublicDebate, 
       void readOwnerPublicNotes(runId, debate, client).then((next) => {
         if (!active) return;
         setNotes({ runId, notes: next });
-        if (next.counts.running + next.counts.paused > 0) timer = setTimeout(read, OWNER_DIGS_REREAD_MS);
+        if (next.counts.running + next.counts.paused + next.counts.waiting > 0) timer = setTimeout(read, OWNER_DIGS_REREAD_MS);
       }, () => undefined);
     };
     read();

@@ -8,9 +8,11 @@ import { PublicDebateSchema, type CorrectedEndGame, type EndGame, type PublicDeb
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import v4English from "../../apps/ui/messages/en/v4.json" with { type: "json" };
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
+import { sameCompanyBody } from "../../tools/v4-mock-api/same-company.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
 import { skipsALevel } from "../support/heading-order.js";
+import { companyHeadKey } from "../../apps/ui/lib/v4/oneCompany.js";
 
 /*
  * The full report of a public debate, for everyone: the newest report in full (the owner's report document: its answer, what would change
@@ -228,6 +230,37 @@ describe("a report whose answer is the thing the person asked for", () => {
     expect(flat(node.querySelector(".rp-cov [data-advice-line]"))).toBe(ADVICE);
     expect(node.querySelector("[data-end-game]")).toBeNull();
     expect(flat(await again({}))).not.toContain(ADVICE);
+  });
+
+  it("no AI could check it: said over the thing, or over the ordinary answer where the page may not serve it, and nothing of how sure it is", async () => {
+    const { V4PublicReportPage } = await import("../../apps/ui/components/v4/V4PublicReportPage.js");
+    // Its points carry their words, so a checked one's cover draws how sure it is.
+    const paths = [{ line: "A made-up path.", summary: null, fate: "HELD_UP" as const, level: 0, path_id: "b1", trust: "SURE" as const,
+      points: [{ text: "A made-up point.", trust: "SURE" as const, side: "for" as const, sources: [] }] }];
+    const measured = (holds: Holds) => { const debate = holding(holds); return { ...debate, reports: debate.reports!.map((report) => ({ ...report, paths })) }; };
+    const read = async (holds: Holds, unchecked: boolean): Promise<HTMLElement> => {
+      const node = await again(holds);
+      await act(async () => root!.render(<V4PublicReportPage debate={PublicDebateSchema.parse({ ...measured(holds), ...(unchecked ? { answer_unchecked: true } : {}) })}
+        version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />));
+      return node.querySelector<HTMLElement>(".rp-cov")!;
+    };
+    for (const holds of [{}, { advice_line: true }, { end_game: { ...RECIPE, unchecked: true } }] as readonly Holds[]) {
+      const cover = await read(holds, true);
+      expect([...cover.querySelectorAll("[data-answer-unchecked]")].map(flat)).toEqual(["No AI could check this answer."]);
+      expect(cover.querySelector(".howSure, .key, .mix, [data-one-company-trust]")).toBeNull();
+    }
+    // One company's debate, its points checked by a second AI of that company: the cover says who took part. Where another company's AI checked
+    // points of it, that would be untrue: no line.
+    const alone = PublicDebateSchema.parse({ ...(sameCompanyBody("TWO_MODELS", holding({}), () => undefined) as PublicDebate), one_company: true, answer_unchecked: true });
+    const joined = PublicDebateSchema.parse({ ...holding({}), one_company: true, other_company_checked: "SOME", answer_unchecked: true });
+    const node = await again({});
+    for (const [debate, line] of [[alone, V4[companyHeadKey("ONE", "HEAD_DONE", true)!]], [joined, null]] as const) {
+      await act(async () => root!.render(<V4PublicReportPage debate={debate} version={null} pdfOffered catalog={V4} publicCatalog={PUBLIC} storyLocale="en" locale="en" />));
+      expect([...node.querySelectorAll(".rp-cov [data-report-one-company]")].map(flat)).toEqual(line === null ? [] : [line]);
+    }
+    const checked = await read({}, false);
+    expect(checked.querySelector("[data-answer-unchecked]")).toBeNull();
+    expect(checked.querySelector(".howSure")).not.toBeNull();
   });
 
   // The page may be handed the debate again, read later: its report is drawn from that read, never from the first one.

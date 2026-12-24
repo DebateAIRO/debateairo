@@ -28,6 +28,8 @@ const ONE_COMPANY = computeStructuralCeilingBasis({ ...TERMS, panelSize: 2, dept
     { depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" }, "free", 1, { paths: 2, pathsSource: "MENU" }, true).shapeV2! });
 const seat = (maker: string, model: string): DiscoveredPanelMember => Object.freeze({ provider_ref: `gate:${model}`, maker, model_id: model,
   probe_evidence_ref: `probe:${model}`, probed_at: "2026-11-04T00:00:00.000Z" });
+/** The AIs this release asks, each at its own address. */
+const ais = (...models: readonly string[]) => models.map((model) => ({ model_id: model, provider_ref: `gate:${model}` }));
 const PANEL = Object.freeze([seat("Red", "red-1"), seat("Red", "red-2"), seat("Blue", "blue-1")]);
 
 describe("the release keys a hand-over can name", () => {
@@ -39,22 +41,30 @@ describe("the release keys a hand-over can name", () => {
 
 describe("the AIs a waiting run keeps", () => {
   it("those of its own panel the release still offers, when two companies are left", () => {
-    expect(carriedPanelOf({ panel: PANEL, receipt: receipt() }, ["red-2", "blue-1", "green-1"])).toEqual([PANEL[1], PANEL[2]]);
-    expect(carriedPanelOf({ panel: PANEL, receipt: receipt() }, ["red-1", "red-2"])).toBeNull();
-    expect(carriedPanelOf({ panel: PANEL, receipt: receipt() }, [])).toBeNull();
+    expect(carriedPanelOf({ panel: PANEL, receipt: receipt() }, ais("red-2", "blue-1", "green-1"))).toEqual([PANEL[1], PANEL[2]]);
+    expect(carriedPanelOf({ panel: PANEL, receipt: receipt() }, ais("red-1", "red-2"))).toBeNull();
+    expect(carriedPanelOf({ panel: PANEL, receipt: receipt() }, ais())).toBeNull();
+  });
+
+  it("only at the address it was admitted on, where the release names its addresses: a renamed gate is not the run's", () => {
+    const moved = [...ais("red-1", "red-2"), { model_id: "blue-1", provider_ref: "gate:renamed" }];
+    expect(carriedPanelOf({ panel: PANEL, receipt: receipt() }, moved)).toBeNull();
+    expect(carriedPanelOf({ panel: PANEL, receipt: receipt() }, [...moved, { model_id: "blue-1", provider_ref: "gate:blue-1" }])).toEqual([...PANEL]);
+    // A site with no addresses of its own to compare names the models alone.
+    expect(carriedPanelOf({ panel: PANEL, receipt: receipt() }, [{ model_id: "red-1" }, { model_id: "blue-1" }])).toEqual([PANEL[0], PANEL[2]]);
   });
 
   it("one company is enough only for a debate its person started on one company's AIs", () => {
     const alone = { panel: PANEL.slice(0, 2), receipt: ONE_COMPANY };
-    expect(carriedPanelOf(alone, ["red-1"])).toEqual([PANEL[0]]);
-    expect(carriedPanelOf(alone, ["blue-1"])).toBeNull();
+    expect(carriedPanelOf(alone, ais("red-1"))).toEqual([PANEL[0]]);
+    expect(carriedPanelOf(alone, ais("blue-1"))).toBeNull();
   });
 
   it("none on a receipt the runner would refuse at pickup: malformed, or without an engine", () => {
     const { engine: _engine, ...older } = receipt();
     void _engine;
     for (const bad of [null, {}, { ...receipt(), max_model_attempts: "many" }, older]) {
-      expect(carriedPanelOf({ panel: PANEL, receipt: bad }, ["red-1", "blue-1"])).toBeNull();
+      expect(carriedPanelOf({ panel: PANEL, receipt: bad }, ais("red-1", "blue-1"))).toBeNull();
     }
   });
 });
@@ -70,9 +80,9 @@ describe("what becomes of a run that waited through an upload", () => {
     const asked = vi.fn(async (): Promise<PlannedAskAdmission | AskRefusal> => input.answer ?? ({ envelopeBasis: receipt(), discoveredPanel: PANEL,
       risk: { effectiveRiskTier: "casual", tierSource: "ASKER", tierProvenanceRef: "asker:test" }, criticUnavailableCap: { applied: false } } as unknown as PlannedAskAdmission));
     const evaluate = vi.fn((_panel: readonly DiscoveredPanelMember[], _oneCompany: boolean) => asked);
-    return { asked, evaluate, result: planWaitingHandover({ stored: stored(input.depthParams), planId: null, evaluate, offered: input.offered ?? ["red-1", "blue-1"],
+    return { asked, evaluate, result: planWaitingHandover({ stored: stored(input.depthParams), planId: null, evaluate, offered: ais(...input.offered ?? ["red-1", "blue-1"]),
       settings: { debateShapePolicy: debateShapePolicyStartValues(), lengthGuidancePolicy: lengthGuidancePolicyStartValues() },
-      admission: { panel: PANEL, receipt: input.receipt ?? receipt() } }) };
+      admission: { panel: PANEL, receipt: input.receipt ?? receipt(), storyTier: "low", rotated: false, dig: false } }) };
   };
 
   it("HAND_OVER when this version still takes every choice, evaluated over the AIs it keeps", async () => {
@@ -110,9 +120,9 @@ describe("what becomes of a run that waited through an upload", () => {
       risk: { effectiveRiskTier: "casual", tierSource: "ASKER", tierProvenanceRef: "asker:test" }, criticUnavailableCap: { applied: false } } as unknown as PlannedAskAdmission));
     const own = stored();
     return { asked, result: planWaitingHandover({ stored: dig ? { ...own, askContract: { ...own.askContract, dig_run: true } } : own, planId: null, evaluate: () => asked,
-      offered: ["red-1", "blue-1"], startPaths: PATHS, startedAttackers: dig ? null : 0, readPurposeLines: async () => lines,
+      offered: [{ model_id: "red-1" }, { model_id: "blue-1" }], startPaths: PATHS, startedAttackers: dig ? null : 0, readPurposeLines: async () => lines,
       startWidths: () => ({ options: [3], default: 3 }), settings: { debateShapePolicy: START_POLICY, lengthGuidancePolicy: lengthGuidancePolicyStartValues() },
-      admission: { panel: PANEL, receipt: dig ? receipt() : withAnswer } }) };
+      admission: { panel: PANEL, receipt: dig ? receipt() : withAnswer, storyTier: "medium", rotated: false, dig } }) };
   };
 
   it("a debate that asked for a thing is handed over with it, though this version writes no such answers", async () => {

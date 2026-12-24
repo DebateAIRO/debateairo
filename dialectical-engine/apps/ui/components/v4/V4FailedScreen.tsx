@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Facts, Spot, type FactItem } from "@/components/ui/kit";
 import type { RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
-import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, quotaUntouched, stoppedKeptKey } from "@/lib/v4/failedRun";
+import { continueCounts, continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, quotaUntouched, stoppedKeptKey, takenBackKey } from "@/lib/v4/failedRun";
+import { partSettledKey } from "@/lib/v4/oneCompany";
+import { takenBack } from "@/lib/v4/takenBack";
 import type { V4Path } from "@/lib/v4/types";
 import { AiNotice } from "@/components/AiNotice";
 import { textLangOf } from "@/components/debateTextLang";
@@ -61,8 +63,8 @@ import { branchIsTheirs, pathTitle, TitleText } from "./V4MapTree";
  * Migration 0261: once the team ended it (the read's `ended`; it can never go on), the owner's own sentence stands alone under the title, in
  * place of the reason and the team line: it cannot continue because of a problem on our side, we are working on it, and nothing was taken
  * from the quota (a dig's adds that the report can still be written). No tick, no line about what continuing pays, and no quota line (the
- * sentence says it); a question's way on is "Ask this again" again, as on a plain failed page, and, given `deleteDebate`, its person may
- * delete the debate there.
+ * sentence says it); a question's way on is "Ask this again" again, as on a plain failed page.
+ * Given `deleteDebate`, every question that stopped or was taken back can be deleted here, whether it may go on or not; a dig belongs to its debate.
  */
 
 /**
@@ -88,7 +90,7 @@ function V4FailedPaths(props: Readonly<{ paths: readonly V4Path[]; catalog: Mess
                 : <V4PathDecides decides={decides} theirs={branchIsTheirs(branch)} catalog={catalog} />}
               {decides === undefined || decides.settled.length === 0 ? null : (
                 <div className="sm stack g4 m4PathSettled">
-                  <p className="b">{t(catalog, "v4.paths.partSettled")}</p>
+                  <p className="b">{t(catalog, partSettledKey(path))}</p>
                   <V4PathSettledList decides={decides} />
                 </div>
               )}
@@ -105,7 +107,7 @@ function V4FailedPaths(props: Readonly<{ paths: readonly V4Path[]; catalog: Mess
 }
 
 export function V4FailedScreen({
-  run, runId, askAgainHref, askHref, dig, picksKept = false, digRetry, onContinue, continueNote, deleteDebate, paths, catalog, homeCatalog
+  run, runId, askAgainHref, askHref, dig, takenBackHere, picksKept = false, digRetry, onContinue, continueNote, deleteDebate, paths, catalog, homeCatalog
 }: Readonly<{
   run: RunProjection;
   /** This debate's or dig's own id: where it keeps failing, the page offers "Email me when it has finished" for it. Absent: no tick. */
@@ -119,6 +121,8 @@ export function V4FailedScreen({
   askHref: string;
   /** This debate is a dig: the map it was dug from (null: not known), else null for a first debate. */
   dig: Readonly<{ backHref: string | null }> | null;
+  /** Its person took it back on this page just now, and whether its question is kept (the server's answer); absent: not on this visit. */
+  takenBackHere?: Readonly<{ questionKept: boolean }>;
   /**
    * The person's picks come back with the question (the start-step's paths ticked again, and the place, time and purpose
    * once the server sends them back): the grey line then says the picks are kept too. Until then it says the question is.
@@ -139,13 +143,16 @@ export function V4FailedScreen({
   onContinue?: () => void;
   /** Task 57g: what a press of it shows right under the button (the shared Undo note, then its outcome). Only with `onContinue`. */
   continueNote?: ReactNode;
-  /** Migration 0261: "Delete this debate" (the page's V4DeletePrivate), drawn only on a question the team ended. Never for a dig. */
+  /** "Delete this debate" (the page's V4DeletePrivate), under a question's ways on. Never for a dig. */
   deleteDebate?: ReactNode;
   /** The debate's paths, when only the writing of its answer failed (lib/v4/mapModel.ts v4FailedWritingPaths). Absent or null: none. */
   paths?: readonly V4Path[] | null;
   catalog: MessageCatalog;
   homeCatalog: MessageCatalog;
 }>) {
+  if (takenBack(run.terminal_reason)) {
+    return <TakenBack run={run} askAgainHref={askAgainHref} askHref={askHref} dig={dig} here={takenBackHere ?? null} deleteDebate={deleteDebate} catalog={catalog} />;
+  }
   const continuing = onContinue !== undefined;
   // Task 57m: a question whose two continues failed again (the read's `keeps_failing`): no Continue, its own line, "Change the question".
   const questionKeepsFailing = dig === null && !continuing && run.keeps_failing === true;
@@ -171,6 +178,7 @@ export function V4FailedScreen({
       ? keepsFailingReason(run.terminal_reason, catalog)
       : continuing ? continuingReason(run.terminal_reason, catalog) : null)
       ?? runFailureMessage(run.terminal_reason, homeCatalog);
+  const countsThen = continueCounts(run.terminal_reason, canGoOn, catalog);
   // MapFailed: what the person keeps and what was used, as short facts (k.facts) under the reason, the way on under them.
   const facts: FactItem[] = [];
   if (quotaKey !== null && !questionEnded && !digEnded) facts.push({ key: "quota", icon: "tick", text: t(catalog, quotaKey) });
@@ -205,7 +213,7 @@ export function V4FailedScreen({
         <Spot icon="warn" kind="bad" />
         <div className="saysT">
           <h1 className="h-page m4DebStatusTitle">{t(catalog, dig === null ? "v4.debate.failedTitle" : "v4.debate.digFailedTitle")}</h1>
-          {questionEnded || digEnded ? null : <p className="t2">{reason}</p>}
+          {questionEnded || digEnded ? null : <p className="t2">{countsThen === null ? reason : `${reason} ${countsThen}`}</p>}
           {questionKeepsFailing ? <p className="t2">{t(catalog, untouched ? "v4.failed.keepsFailingUntouched" : "v4.failed.keepsFailing")}</p> : null}
           {digKeepsFailing ? <p className="t2">{t(catalog, untouched ? "v4.digFailed.keepsFailingUntouched" : "v4.digFailed.keepsFailingContinues")}</p> : null}
           {questionEnded ? <p className="t2" data-run-ended="">{t(catalog, "v4.failed.ended")}</p> : null}
@@ -251,7 +259,7 @@ export function V4FailedScreen({
               </span>
             </div>
             {continuing ? continueNote : null}
-            {questionEnded && deleteDebate !== undefined ? deleteDebate : null}
+            {dig === null && deleteDebate !== undefined ? deleteDebate : null}
           </div>
         </div>
       </section>
@@ -262,6 +270,45 @@ export function V4FailedScreen({
           <V4FailedPaths paths={paths} catalog={catalog} />
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * A debate or a dig its person took back while it waited: their own act, so no failure, no reason and no line about the quota. A question
+ * that is kept waits under "Not started yet" on the ask page; "Ask this again" would read it a second time, so it is not offered then.
+ * The debate still holds a copy of its own of the question, the answers and the paths, so it can be deleted here; the kept question stays.
+ */
+function TakenBack({ run, askAgainHref, askHref, dig, here, deleteDebate, catalog }: Readonly<{
+  run: RunProjection; askAgainHref: string; askHref: string; dig: Readonly<{ backHref: string | null }> | null;
+  here: Readonly<{ questionKept: boolean }> | null; deleteDebate: ReactNode; catalog: MessageCatalog;
+}>) {
+  const title = useRef<HTMLHeadingElement | null>(null);
+  const pressedHere = here !== null;
+  // The pressed Cancel went with the waiting card: what became of it takes the focus, so it is read out and Tab goes on from here.
+  useEffect(() => {
+    if (pressedHere) title.current?.focus();
+  }, [pressedHere]);
+  return (
+    <div className="mp-sFailed m4DebFailed" data-taken-back="">
+      <div className="stack g8 mp-sFailedQ">
+        <p className="sm mut m4Eyebrow">{t(catalog, dig === null ? "v4.debate.yourQuestion" : "v4.seed.yourDig")}</p>
+        <p className="q m4Serif m4DebStatusQuestion">{ownWords(run.question_line)}</p>
+      </div>
+      <section className="says panel lg m4Card m4DebStatus">
+        <Spot icon="info" kind="tell" />
+        <div className="saysT">
+          <h1 ref={title} tabIndex={-1} className="h-page m4DebStatusTitle">{t(catalog, takenBackKey(dig !== null, here?.questionKept === true))}</h1>
+          <div className="saysA">
+            {dig !== null && dig.backHref !== null
+              ? <Link className="btn m4Btn m4BtnPrimary" href={dig.backHref}>{t(catalog, "v4.report.backToMap")}</Link> : null}
+            {dig === null && here?.questionKept !== true
+              ? <Link className="btn out m4Btn" href={askAgainHref}>{t(catalog, "v4.debate.askAgain")}</Link> : null}
+            <Link className="link sm m4Link m4DebFailedNew" href={askHref}>{t(catalog, "v4.debate.askNew")}</Link>
+          </div>
+          {dig === null ? deleteDebate : null}
+        </div>
+      </section>
     </div>
   );
 }

@@ -29,6 +29,8 @@ const server = vi.hoisted(() => ({
   usageReads: 0
 }));
 vi.mock("@/lib/api", () => ({
+  // The public page follows the session, and its live line asks whether the browser holds one: this one never shows its cookie.
+  heldSessionCookie: () => null,
   // The public lane's ask hook (a whole public page, W2L-8) imports these; a press would use them, and no test presses.
   COOKIE_SESSION_MARKER: "cookie-session",
   createDebate: async () => { throw new Error("not in this test"); },

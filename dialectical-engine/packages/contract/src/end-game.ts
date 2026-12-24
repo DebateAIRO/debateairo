@@ -18,8 +18,8 @@ import { WEB_CONTRACT_LIMITS } from "./web.js";
  *  - `checking_changed`: the repair's sentence on what checking changed; null when there was no repair;
  *  - `builds_on`: the pages the answer rests on; null = written from the AIs' own knowledge (no page was given); [] = it names none;
  *  - `harm`: the question was marked as able to harm the person's health, legal position or money;
- *  - `unchecked`: no AI could check the debate's first answer, so it stands as its writer left it. Absent in every other. Every
- *    page that draws the answer, its report and its PDF then say that a second AI could not check it.
+ *  - `unchecked`: no AI could check the debate's first answer, so it stands as its writer left it. Absent in every other. The
+ *    pages, the report and its PDF then say that no AI could check the answer, and never how sure it is.
  *
  * An open item's text and a set-aside item's name hold a whole notebook entry, and the two lists as many of them as there are, so neither
  * has an upper limit: what is bounded is the size of the whole as it is stored (packages/db, 0280).
@@ -115,10 +115,11 @@ export const EndGameSchema = z.object({
 export type EndGame = z.infer<typeof EndGameSchema>;
 
 /**
- * An end game whose text staff corrected: its two plain texts as corrected, each cut into its lines, and the harm mark. No other text of it,
+ * An end game whose text staff corrected: its two plain texts as corrected, each cut into its lines, and the two marks (the harm one, and
+ * `unchecked`: a correction checks nothing). No other text of it,
  * not even what was asked for or the pages it builds on: staff's page does not show those, so they could still hold what staff took out.
  */
-export const CorrectedEndGameSchema = EndGameSchema.pick({ harm: true }).extend({
+export const CorrectedEndGameSchema = EndGameSchema.pick({ harm: true, unchecked: true }).extend({
   corrected: z.object({ answer: z.array(z.string().trim().min(1)), details: z.array(z.string().trim().min(1)) }).strict()
 }).strict();
 export type CorrectedEndGame = z.infer<typeof CorrectedEndGameSchema>;

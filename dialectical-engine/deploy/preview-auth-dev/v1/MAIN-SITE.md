@@ -1032,12 +1032,13 @@ and no new settings version may seat Luna through NanoGPT. So the version this u
 and every check of it asks the OpenAI gate: the gate, with your key and its probe, comes before the practice. The
 release guide's section "The OpenAI gate: the upload that brings it" has the steps' commands; in order:
 
-1. **GATESBEFORE, then piece 1** (server, a quiet hour, your yes): every installed gate on this release's gate code, as
-   part 2, step 3 says, but now, before the practice; then README-openai.md's install step 3a (the eight older units
+1. **GATESBEFORE, then piece 1** (server, a quiet hour, your yes): every gate that is on, on this release's gate code, as
+   part 2, step 3 says (GATESTAND first, its answer written down; a gate that is off is left exactly as it is), but now,
+   before the practice; then README-openai.md's install step 3a (the eight older units
    again, so that they hide the OpenAI gate's folder and GO). Expect step 3a's `active` lines and its eight `1` lines; a
    `0`: stop and ask.
 2. **ALERTLIVE** (server): this release's `alert.mjs` in the live tools folder, so that the OpenAI gate's e-mails go out
-   before the swap (the running release's refuses them, and a refused one is never sent again). Expect six lines
+   before the swap (the running release's refuses them, and a refused one is never sent again). Expect nine lines
    `<notice>: taken`, then `ALERTLIVE_DONE`. Before the OpenAI gate's watchers start.
 3. **The OpenAI gate** (server, in README-openai.md's order, its "Switch it on" steps 2 and 3): the folder, the
    addresses, the state folder, the GO with your three figures (its daily pot inside the range install step 5 prints
@@ -1146,10 +1147,17 @@ files for that change, none of them a file the gates run; on this upload the Ope
 gate files (the two under `packages/providers/ops` among them), so the line is not empty and piece 1 applies. It ran
 before the practice, with README-openai.md's step 3a (1.8b): here GATESBEFORE and piece 1 are not run again.
 Before SB3, never later: from SB3 to the end of DR6 only the brakes may run (the order rules). These steps restart the
-gates and run `activate`. Have ready a quiet hour, and your yes for the gates' restarts. Then, in one root shell
+gates and run `activate`. Have ready a quiet hour, and your yes for the gates' restarts.
+
+When A2 lists `alert.mjs` among the lifecycle files, run ALERTLIVE before anything else of this step (the release guide,
+"ALERTLIVE first, right before piece 1"; it touches no gate): expect nine lines `<notice>: taken`, then `ALERTLIVE_DONE`.
+Then run GATESTAND and write its whole answer down (the release guide, "Before any step of piece 1: which gates are on").
+Only a gate that says `state active` takes the steps below. A gate that was switched off says `state halted (last halt:
+operator_stop)`: leave it exactly as it is, because the last step, `activate`, would switch it on again. A gate stopped
+halfway through these steps looks the same, so only your note tells them apart. Then, in one root shell
 (`sudo -i`), as the release guide's piece 1 says:
-- the DeepInfra, Perplexity and NanoGPT gates on this release's gate code: `deploy/preview-gate/v3/README.md`,
-  "Redeploy (2026-10-12)", steps 1 to 6, for each; the Anthropic gate too, except on the upload that switches the step
+- the DeepInfra, Perplexity and NanoGPT gates, each only when it is on, on this release's gate code: `deploy/preview-gate/v3/README.md`,
+  "Redeploy (2026-10-12)", steps 1 to 6, for each of them that is on; the Anthropic gate too, except on the upload that switches the step
   before Start on;
 - on that upload, the Anthropic gate: Redeploy steps 1 to 3, then `README-anthropic.md`'s "V4 start step (2026-11): four calls at once
   and this release's gate code": its step 2 in place of Redeploy step 4 (expect `["claude-haiku-5-5"]`, `4` and `1`),
@@ -1161,18 +1169,20 @@ gates and run `activate`. Have ready a quiet hour, and your yes for the gates' r
   gate README's Redeploy step 4 (the two hashes only) in place of the Anthropic guide's step 2, then that guide's step
   3.
 
-Each gate's `activate` (Redeploy step 6) must show, in its own output, `"provider": "<that gate>"`, `"state":
+The `activate` of every gate that is on (Redeploy step 6) must show, in its own output, `"provider": "<that gate>"`, `"state":
 "active"` and `"window_open": true`. A line with `"status": "refused"` means stop, whatever `status` shows afterwards.
 
 **If the window closes in the middle of piece 1:** open a new root shell and run GATES4 (step 4) first: it says which
-gate is not active, or not on this release's code. Set `G` and `GO` again from the release guide's table of piece 1,
+gate is not active, or not on this release's code. Finish only a gate you wrote down as `state active` before you began;
+without that note, ask. Set `G` and `GO` again from the release guide's table of piece 1,
 and `R` as piece 1 says, then finish that gate's steps. Never paste Redeploy step 1 again: it would copy the half-new
 state as if it were the old one. If you must go back instead ("To go back" in the gate guide), the right copy folder is
 that gate's `/root/preview-archive/redeploy-<time>-<gate folder>` whose time is just before the `halted_at` its
 `status` prints.
 
-**4. GATES4** (the release guide's Amazon section). Expect five lines `<gate>: gate code this release; state active`,
-then `GATES4_DONE`. Go on to SB3 only then. If the upload stops after this step, the running release keeps serving.
+**4. GATES4** (the release guide's Amazon section). Expect `<gate>: gate code this release; state active` for every gate
+that is on, `<gate>: skipped by its own switch (its boot drop-in is not in place)` for one that was switched off, then
+`GATES4_DONE`. Go on to SB3 only then. If the upload stops after this step, the running release keeps serving.
 Its settings activations are refused until this release is uploaded only when piece 1 put the gates on this release's
 gate code; on an upload without piece 1 they work as before, but this upload has one (the OpenAI gate comes in), so
 they are refused from piece 1 on (the release guide's "The way back" in that section). Between here and your yes, look at your mail now and then: a gate that could not start mails you after four

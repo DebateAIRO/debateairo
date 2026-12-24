@@ -554,7 +554,7 @@ describe("0279: work that waits through an upload starts in the new release on t
     const [ana, bo, cy] = [await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
     const [choice, ais] = [await publicDig(OLD, bo, debate, "added:w"), await privateDig(OLD, cy)];
-    const card = () => inside(ana, () => new PostgresPublicTreeRepository(pools.runtime).readCardState(debate.ref, "added:w"));
+    const card = () => inside(ana, async () => (await new PostgresPublicTreeRepository(pools.runtime).readCards(debate.ref))?.taken.get("added:w") ?? "FREE");
     expect(await card()).toBe("DIGGING");
     await switchTo(NEW, OLD);
     monthSpent = false;

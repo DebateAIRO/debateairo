@@ -33,6 +33,30 @@ export type StartCharges = Readonly<{
   seamFor(input: Readonly<{ ownerRef: string; funding: FundingBasis | null; kind: PreStartChargeKind; target: ProviderDiscoveryTarget } & MadeFor>): ProviderCostEnvelopeSeam;
 }>;
 
+/**
+ * The calls of one answer a person waits for, up to a deadline of the server's own. Until that answer is given they are kept; then those whose
+ * vendor had answered by then count, whatever the answer was. When it was "no AI" because the time ran out, a call its vendor answers after
+ * that counts for nobody: the person never sees it, so it stays the site's cost (its gate has settled it) and `late` says so once for each.
+ */
+export type AnswerCharges = Readonly<{ take(write: () => Promise<void>): Promise<void>; given(timeRanOut: boolean): Promise<void> }>;
+export function chargesOfOneAnswer(late: () => void): AnswerCharges {
+  let kept: (() => Promise<void>)[] | null = [];
+  let ranOut = false;
+  return Object.freeze({
+    async take(write: () => Promise<void>): Promise<void> {
+      if (kept !== null) kept.push(write);
+      else if (ranOut) late();
+      else await write();
+    },
+    async given(timeRanOut: boolean): Promise<void> {
+      const calls = kept ?? [];
+      kept = null;
+      ranOut = timeRanOut;
+      for (const write of calls) await write();
+    }
+  });
+}
+
 const RECORD_LATCHING_CODES: ReadonlySet<string> = new Set(["42501", "42883", "23514"]);
 const RECORD_FAILURES_IN_A_ROW = 3;
 

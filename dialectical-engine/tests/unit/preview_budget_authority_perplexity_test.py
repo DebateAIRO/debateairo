@@ -368,9 +368,10 @@ class RefusalTests(PerplexityTest):
 
     def test_five_not_busy_refusals_in_a_row_halt_provider_unreachable(self):
         gate = self.ready()
-        for n in range(5):
+        for n in range(4):
             with self.refused('PROVIDER_ERROR_UNBILLED'):
                 self.call(gate, 'op-%d' % n, reply=self.VALIDATION, status=422)
+        self.assertEqual(gate.own_call(lambda _sent, _key: (422, self.VALIDATION), key=KEY), 'refused')
         self.assertEqual((gate.status()['state'], gate.status()['reason']), ('halted', 'provider_unreachable'))
 
     def test_a_refusal_that_carries_anything_billable_or_an_unknown_shape_is_not_unbilled(self):

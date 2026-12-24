@@ -117,6 +117,20 @@ describe("the owner's map of a public debate", () => {
   });
 });
 
+describe("a path somebody else's dig added, on the owner's map", () => {
+  for (const one of [false, true]) {
+    it(`says its dig's own word, "Settled"${one ? ", also when one company's AIs wrote that dig" : ""}`, async () => {
+      publicState.shown = { ...changes(false), added_paths: [{ ...changes(false).added_paths[0]!, result: "SETTLED", basis: "SOURCES", settled: "A made-up thing the dig settled.",
+        ...(one ? { one_company: true } : {}) }] };
+      await mountMap(1600);
+      await settle();
+      expect(pathCard()!.querySelector("[data-dig-result]")!.textContent).toBe("Settled");
+      await click(pathCard() as HTMLButtonElement);
+      expect(panel()!.querySelector("[data-dig-result-word]")!.textContent).toBe("Settled");
+    });
+  }
+});
+
 describe("the map's own read of what the page added", () => {
   it("draws nothing under someone's writing, and by itself once they are done", async () => {
     const elsewhere = document.createElement("textarea");

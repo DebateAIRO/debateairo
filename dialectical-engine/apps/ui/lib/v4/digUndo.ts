@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import type { WaitsForAis } from "@debateai/contract";
 import type { OneCompanyAsk } from "./oneCompany.js";
 import type { CardTaken } from "./severalDigs.js";
 import type { DigTarget, PendingDig } from "./types.js";
@@ -28,6 +29,8 @@ export const DIG_UNDO_MS = 5_000;
 export const DIG_CANCELLED_SHOWN_MS = 4_000;
 /** How long the "started" note stays (as the old note did). A refused dig's reason stays until it is closed. */
 export const DIG_STARTED_SHOWN_MS = 6_000;
+/** The same for a dig that waits for its AIs: three sentences to read, not one. */
+export const DIG_WAITS_SHOWN_MS = 15_000;
 /**
  * After this long without an answer a send's note says it is still starting. While the page that pressed it is still on
  * screen the send keeps the digs behind it waiting (its pop-ups can still be answered there, and a second send of the same
@@ -41,16 +44,28 @@ export const DIG_SEND_GIVE_UP_MS = 60_000;
  * Words the person typed: for a dig, a view of their own, its question as they changed it, or an answer of their own to its brief; in
  * "Report a problem", where the problem is and what is wrong.
  */
-export type DigTypedWords = Readonly<{ of: "VIEW" | "QUESTION" | "ANSWER" | "REPORT_WHERE" | "REPORT_CLAIM"; text: string }>;
+export type DigTypedWords = Readonly<{ of: "VIEW" | "QUESTION" | "ANSWER" | "REPORT_WHERE" | "REPORT_CLAIM"; text: string;
+  /** The part the person typed, where the rest of `text` is the page's. Absent: all of it is theirs. */
+  own?: string }>;
+
+/** The person's own words alone: what may still be shown once the debate they were typed on has left the page. */
+export function onlyTyped(words: readonly DigTypedWords[]): readonly DigTypedWords[] {
+  return words.flatMap((one) => (one.own === undefined ? [one] : one.own.trim() === "" ? [] : [{ of: one.of, text: one.own }]));
+}
+
+/** What a dig that was stopped before it was sent says: one dig, or one of several of one press. */
+export type DigStopLines = Readonly<{ one: string; several: string }>;
 
 export type DigUndoResult =
   /** `privateCopyHref`: a dig kept private whose page did not take the person to their copy; the note offers the way there. */
-  | Readonly<{ kind: "STARTED"; childRunId: string; startedAt: string; privateCopyHref?: string }>
+  | Readonly<{ kind: "STARTED"; childRunId: string; startedAt: string; privateCopyHref?: string;
+    /** It was taken, but waits for its AIs: the note says so, never that it started. */
+    waitsForAis?: WaitsForAis }>
   /**
    * `briefStale`: Start found the brief the dig was pressed from out of date (its signed paths refused); its box asks the brief again.
    * `onPrivateCopy`: that dig was going on the person's private copy.
    * `oneCompany`: only one company's AIs can be reached now (nothing started, nothing used): the note shows the notice, whose "Start with
-   * one company" sends this dig again as it was sent, with the notice's sign (startDigWithOneCompany).
+   * one company" sends this dig again as it was sent, with the notice's sign, and "Wait for the others" to wait (sendHeldDig).
    * `typed`: what the person typed for it, where its box may be gone from the page: the note then holds it to be copied. A box that is
    * still there takes the refusal over with the words still in it, and the note goes.
    * `cardTaken`: another dig had already taken the card. `debateGone`: the debate had left its public page, so its words are not repeated.
@@ -97,6 +112,8 @@ export type DigUndoEntry = Readonly<{
   slow: boolean;
   /** dig-f7: focus moved to its Undo once (a page it travels to does not take focus again). */
   focused: boolean;
+  /** Its debate left the page it was pressed on: the note names nothing of it any more. */
+  debateGone?: true;
   result: DigUndoResult | null;
 }>;
 
@@ -130,6 +147,8 @@ type Slot = {
   unconfirmedLine: string;
   alive: () => boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
+  /** Its request has gone out: from here on it may start, whatever happens on the page. */
+  out: boolean;
   /** Keyboard audit 2026-11-12 (V4C-13): focus is inside the note, so a settled note is not dropped. */
   held: boolean;
   /** How long a settled note stays once it is let go (set when its drop was asked while held). */
@@ -198,12 +217,17 @@ function togetherWith(slot: Slot): readonly Slot[] {
   return batch === undefined ? [slot] : slots.filter((candidate) => candidate.entry.batch?.id === batch.id);
 }
 
+function startedShownMs(result: DigUndoResult | null): number {
+  return result?.kind === "STARTED" && result.waitsForAis !== undefined ? DIG_WAITS_SHOWN_MS : DIG_STARTED_SHOWN_MS;
+}
+
 /** The digs of one press leave together: once none of them waits and none was refused, their note stays its usual time. */
 function settleTogether(slot: Slot): void {
   if (slot.entry.batch === undefined) return;
   const all = togetherWith(slot);
   if (!all.every((each) => each.entry.phase === "STARTED")) return;
-  for (const each of all) if (each.timer === undefined) dropLater(each.entry.id, DIG_STARTED_SHOWN_MS);
+  const shown = Math.max(...all.map((each) => startedShownMs(each.entry.result)));
+  for (const each of all) if (each.timer === undefined) dropLater(each.entry.id, shown);
 }
 
 function dropLater(id: number, ms: number): void {
@@ -249,25 +273,28 @@ function fire(id: number): void {
 }
 
 /**
- * "Start with one company" on a dig the server held for the one-company notice: the same dig, now carrying what was sent, goes again
- * at once (its Undo window was already waited out), after any send still in flight, and its note follows it as before. Any other note
- * is left as it is.
+ * "Start with one company", or "Wait for the others", on a dig the server held for the one-company notice: the same dig, now carrying what
+ * was sent, goes again at once (its Undo window was already waited out), after any send still in flight, and its note follows it as before.
+ * Any other note is left as it is.
  */
-export function startDigWithOneCompany(id: number): void {
+export function sendHeldDig(id: number, choice: "START" | "WAIT"): void {
   const slot = slotOf(id);
   const result = slot?.entry.result;
   if (slot === undefined || slot.entry.phase !== "REFUSED" || result?.kind !== "REFUSED" || result.oneCompany === undefined) return;
   if (slot.timer !== undefined) clearTimeout(slot.timer);
   slot.timer = undefined;
   slot.dropAfter = undefined;
-  update(id, { phase: "SENDING", result: null, slow: false, dig: Object.freeze({ ...slot.entry.dig, oneCompany: result.oneCompany }) });
+  slot.out = false;
+  update(id, { phase: "SENDING", result: null, slow: false, dig: Object.freeze({ ...slot.entry.dig, oneCompany: result.oneCompany,
+    ...(choice === "WAIT" ? { waitForOthers: true as const } : {}) }) });
   sendInLine(id, slot);
 }
 
 /** Sends a dig, after any send still in flight; its answer settles its note. */
 function sendInLine(id: number, slot: Slot): void {
   chain = chain.then(async () => {
-    if (slotOf(id) === undefined) return;
+    if (slotOf(id) === undefined || slot.entry.phase !== "SENDING") return;
+    slot.out = true;
     const sent = Promise.resolve()
       .then(() => slot.send(slot.entry.dig))
       .catch((): DigUndoResult => ({ kind: "STOPPED" }));
@@ -295,16 +322,19 @@ function sendInLine(id: number, slot: Slot): void {
   });
 }
 
-function settle(id: number, result: DigUndoResult): void {
-  if (slotOf(id) === undefined) return;
-  if (result.kind === "STOPPED") {
+function settle(id: number, answer: DigUndoResult): void {
+  const settled = slotOf(id);
+  if (settled === undefined) return;
+  if (answer.kind === "STOPPED") {
     drop(id);
     return;
   }
-  update(id, { phase: result.kind, result });
+  const { debateGone } = settled.entry;
+  const result = debateGone === true && answer.kind === "REFUSED" ? withoutTheDebate(answer) : answer;
+  update(id, { phase: result.kind, result, ...(debateGone === true ? unnamed(settled.entry.dig) : {}) });
   if (result.kind !== "STARTED") return;
   const slot = slotOf(id)!;
-  if (slot.entry.batch === undefined) dropLater(id, DIG_STARTED_SHOWN_MS);
+  if (slot.entry.batch === undefined) dropLater(id, startedShownMs(result));
   else settleTogether(slot);
 }
 
@@ -367,7 +397,7 @@ function putDig(input: AddDigInput, batch?: DigUndoEntry["batch"]): number {
     sharePercent: input.sharePercent,
     ...(input.sharePeriod === undefined ? {} : { sharePeriod: input.sharePeriod }),
     showMode: input.showMode,
-    ...(input.publicRef === undefined ? {} : { publicRef: input.publicRef }),
+    ...(input.publicRef === undefined ? {} : { publicRef: input.publicRef, ...(goneDebates.has(input.publicRef) ? { debateGone: true as const } : {}) }),
     ...(batch === undefined ? {} : { batch }),
     phase: "COUNTING",
     period: input.period ?? "today",
@@ -382,6 +412,7 @@ function putDig(input: AddDigInput, batch?: DigUndoEntry["batch"]): number {
     unconfirmedLine: input.unconfirmedLine ?? input.failedLine,
     alive: input.alive ?? (() => false),
     timer: undefined,
+    out: false,
     held: false,
     dropAfter: undefined
   };
@@ -415,6 +446,69 @@ export function undoDig(id: number): boolean {
     dropLater(each.entry.id, DIG_CANCELLED_SHOWN_MS);
   }
   return true;
+}
+
+type Refused = Extract<DigUndoResult, Readonly<{ kind: "REFUSED" }>>;
+/** A refusal without the debate's words: of what was typed, only the person's own part. */
+function withoutTheDebate({ typed, ...refused }: Refused): Refused {
+  const own = onlyTyped(typed ?? []);
+  return { ...refused, debateGone: true, ...(own.length === 0 ? {} : { typed: own }) };
+}
+/** A dig that will not be sent again, without what it was to look into. */
+const unnamed = ({ mode, sendsAt }: PendingDig): Pick<DigUndoEntry, "dig" | "targetKey"> =>
+  ({ dig: Object.freeze({ target: { kind: "open" as const, questions: [] }, mode, sendsAt }), targetKey: "" });
+/** The public debates that left their page while it stayed open. */
+const goneDebates = new Set<string>();
+
+/** Held for the one-company notice, whose button would send it. */
+const heldForNotice = ({ result }: DigUndoEntry): boolean => result?.kind === "REFUSED" && result.oneCompany !== undefined;
+
+/** These digs are never sent, and their note says so until it is closed. */
+function stop(which: (slot: Slot) => boolean, lines: DigStopLines): void {
+  for (const slot of slots.filter(which)) {
+    if (slot.timer !== undefined) clearTimeout(slot.timer);
+    slot.timer = undefined;
+    settle(slot.entry.id, { kind: "REFUSED", message: slot.entry.batch === undefined ? lines.one : lines.several });
+  }
+}
+
+/**
+ * The person signed out while the page stays open: no dig of theirs is sent any more, and their notes go, but for the ones that say so, the
+ * other digs of the same press (that note counts them all), and the words they typed that only a note still holds. A dig whose request is
+ * already out may still start; My questions has it.
+ */
+export function stopDigsAtSignOut(lines: DigStopLines): void {
+  const unsent = slots.filter(({ entry, out }) => (waiting(entry) && !out) || heldForNotice(entry));
+  const presses = new Set(unsent.flatMap(({ entry }) => (entry.batch === undefined ? [] : [entry.batch.id])));
+  stop((slot) => unsent.includes(slot), lines);
+  for (const slot of slots.filter((one) => !unsent.includes(one))) {
+    const { batch, result } = slot.entry;
+    if (batch !== undefined && presses.has(batch.id)) continue;
+    if (result?.kind !== "REFUSED" || (result.typed ?? []).length === 0) drop(slot.entry.id);
+  }
+}
+
+/** Somebody else is on the page: nothing of the last person's digs is sent, shown or kept. */
+export function dropAllDigs(): void {
+  for (const slot of slots) if (slot.timer !== undefined) clearTimeout(slot.timer);
+  slots = [];
+  emit();
+}
+
+/** A public debate left the page: its digs still in their Undo window are stopped, and no note names anything of it. */
+export function digsOfGoneDebate(publicRef: string, lines: DigStopLines): void {
+  goneDebates.add(publicRef);
+  const ofIt = slots.filter(({ entry }) => entry.publicRef === publicRef && entry.debateGone !== true);
+  for (const { entry } of ofIt) {
+    update(entry.id, { debateGone: true, ...(waiting(entry) ? {} : unnamed(entry.dig)),
+      ...(entry.result?.kind === "REFUSED" ? { result: withoutTheDebate(entry.result) } : {}) });
+  }
+  stop((slot) => ofIt.includes(slot) && ((waiting(slot.entry) && !slot.out) || heldForNotice(slot.entry)), lines);
+}
+
+/** The debate is on its page, for the first time or again. */
+export function debateIsHere(publicRef: string): void {
+  goneDebates.delete(publicRef);
 }
 
 /** Closes a note that no longer waits (started, refused, cancelled). A dig that still waits is never dropped here. */
@@ -517,6 +611,7 @@ export function useDigNotesClaimed(): boolean {
 export function resetDigUndo(): void {
   for (const slot of slots) if (slot.timer !== undefined) clearTimeout(slot.timer);
   slots = [];
+  goneDebates.clear();
   claims = 0;
   chain = Promise.resolve();
   emit();

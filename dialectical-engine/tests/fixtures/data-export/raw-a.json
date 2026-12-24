@@ -437,6 +437,7 @@
   "tree_updates": { "path_updates": [], "main_answer_updates": [], "purpose_lines": [] },
   "held_copies": { "copies": [], "line_updates": [], "answers": [], "inputs": [] },
   "held_copy_ends": { "ends": [], "reopens": [], "strays": [] },
+  "linked_cards": { "also_cards": [] },
   "ask_clarify_calls": [],
   "pre_start_calls": [],
   "public_flags": [
@@ -472,5 +473,6 @@
   ],
   "publish_waits": [],
   "finished_mail_wishes": [],
-  "run_ends": []
+  "run_ends": [],
+  "delete_requests": []
 }

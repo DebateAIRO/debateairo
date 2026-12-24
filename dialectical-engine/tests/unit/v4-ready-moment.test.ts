@@ -60,6 +60,31 @@ describe("the result tags (journey-f11)", () => {
   });
 });
 
+describe("a path that may not be called confirmed", () => {
+  const smr = ROOT.paths.find((path) => path.position_ref === "n-smr")!.history[0]! as Extract<PathRewrite, { state: "READY" }>;
+  const ONE = buildV4Map({ runId: DIG_RUNS.root, answer: answerOf({ path_rewrites: ROOT }), story, oneCompany: true });
+  const noChange = [change(`dig:${DIG_RUNS.noChange}`, "NO_CHANGE")];
+
+  it("one company wrote the debate: the dig changed nothing, and nothing says that the path or the answer holds", () => {
+    const results = pathResults(ONE);
+    expect(results.map((entry) => [entry.path.id, entry.result])).toEqual([["n-mix", "ADDED_TO"], ["n-renew", "ADDED_TO"], ["n-smr", "UNCHANGED"]]);
+    expect(answerHolds(results.filter((entry) => entry.result === "UNCHANGED"))).toBe(false);
+    expect(newsHeadlineOf(ONE, noChange)).toEqual({ kind: "ONE_DONE" });
+    expect([...sinceLastLookedOf(ONE, noChange).entries()]).toEqual([["n-smr", "UNCHANGED"]]);
+    // A dig that changed its path is told as in every debate.
+    expect(newsHeadlineOf(ONE, [change(`dig:${DIG_RUNS.ownView}`, "CHANGED")]).kind).toBe("CHANGED");
+  });
+
+  it("several companies wrote it: unchanged only when the writer's own company alone agreed with what the dig rests on", () => {
+    const rests = (points: readonly object[]) => ({ ...smr, changed: false, rests_on: ["d1", "d2"], trust: points } as unknown as PathRewrite);
+    const grey = { node_id: "d1", word: null, mark: "SAME_COMPANY_AGREED" };
+    expect(digResultOf(rests([grey, { node_id: "d2", word: "STILL_ARGUED" }]))).toBe("UNCHANGED");
+    expect(digResultOf(rests([grey, { node_id: "d2", word: "SURE" }]))).toBe("CONFIRMED");
+    expect(digResultOf(rests([grey, { node_id: "d2", word: "SURE" }]), true)).toBe("UNCHANGED");
+    expect(digResultOf(rests([{ node_id: "d1", word: "STILL_ARGUED" }]))).toBe("CONFIRMED");
+  });
+});
+
 describe("what is news (wait-f15, map-f21, dig-f1)", () => {
   it("while the first answer arrives only digs and the main answer count", () => {
     expect(firstAnswerArriving("WRITING", "READY")).toBe(true);

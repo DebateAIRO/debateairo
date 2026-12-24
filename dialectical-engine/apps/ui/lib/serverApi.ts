@@ -14,6 +14,8 @@ import type { DebateDetail, DebateSummary } from "./types.js";
 import { debateDetailFromAnswer, debateSummariesFromIndex } from "./v3/adapter.js";
 import { readAnswerFloor } from "./v3/floorAnswer.js";
 import { readAnswerMapView } from "./v3/mapView.js";
+import { HOME_INDEX_ROWS } from "./v4/homeList.js";
+import { fetchWithKnownMarks } from "./v4/knownMarks.js";
 import composeEnglish from "../messages/en/compose.json" with { type: "json" };
 import type { MessageCatalog } from "./i18n/translate.js";
 
@@ -81,7 +83,7 @@ export function createServerContractClient(
     headers.set(UI_API_PROOF_HEADER, proof);
     return fetchImplementation(input, { ...init, headers });
   };
-  return createContractClient(baseUrl, upstreamFetch, {
+  return createContractClient(baseUrl, fetchWithKnownMarks(upstreamFetch), {
     mode: "cookie",
     ...(session === null ? {} : {
       cookieHeader: `${USER_TOKEN_COOKIE}=${session}`
@@ -122,7 +124,7 @@ export async function settled<T>(read: () => Promise<T>): Promise<Readonly<{ ok:
  * many index rows one screen asks for), not a served data value; the page
  * renders "shown of total" honestly so truncation is never silent.
  */
-export const HOME_PAGE_SIZE = 50;
+export const HOME_PAGE_SIZE = HOME_INDEX_ROWS;
 
 export type DebateListPage = {
   summaries: DebateSummary[];
@@ -162,7 +164,8 @@ export async function listDebatesPageServer(
  * The index row cannot carry that time: the index projection lives in the
  * fingerprinted packages/serve/src/index.ts (R1 A13), which Parts 1-2 do not
  * touch. So each WAITING row's own run read supplies it. The count is bounded
- * by `waiting_line_per_person` (1 by the owner's value, 10 at most), and no
+ * by `waiting_line_per_person` (1 by the owner's value, 10 at most) and the
+ * few that may wait for AIs, which have no start time to show, and no
  * ANSWER is read (DL3-F2). A failed read keeps the row, with no time.
  */
 async function withWaitingStarts(summaries: DebateSummary[], client: ContractClient): Promise<DebateSummary[]> {
@@ -172,7 +175,7 @@ async function withWaitingStarts(summaries: DebateSummary[], client: ContractCli
       const run = await client.readRun(summary.id);
       return {
         ...summary,
-        waits_until: run.state === "WAITING" ? run.waits_until ?? null : null,
+        waits_until: run.state === "WAITING" && run.waits_for_ais === undefined ? run.waits_until ?? null : null,
         waits_for: run.state === "WAITING" ? run.waits_for ?? null : null
       };
     } catch {

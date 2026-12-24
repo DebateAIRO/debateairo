@@ -27,7 +27,8 @@ import {
   type RunQuotaExpected,
   type SiteLanguage,
   type StartCheck,
-  type StartPaths
+  type StartPaths,
+  type WaitsForAis
 } from "@debateai/contract";
 import { contractClient, requireToken } from "./contractClient.js";
 import { throughSignIn } from "./signInAgain.js";
@@ -137,8 +138,9 @@ export async function createDebate(
   /**
    * Decision 13: a dig on someone's public debate instead of `parent`, and that this Free ask showed the notice. `oneCompanyNotice`: the
    * person saw that only one company's AIs can be reached now and chose to start anyway (the ask's `one_company_notice`).
+   * `waitForOthers`: they chose to wait until another company's can be reached (the ask's `wait_for_others`).
    */
-  publicLane?: Readonly<{ publicParent?: PublicDigParent; freePublicNotice?: true; oneCompanyNotice?: true }>,
+  publicLane?: Readonly<{ publicParent?: PublicDigParent; freePublicNotice?: true; oneCompanyNotice?: true; waitForOthers?: true }>,
   /**
    * V4 start step, Task 68 (read-d2, choose-d2): Start's hand-over: the check of Next, the chosen paths and the carry-on box,
    * each only when present (none: today's ask, byte for byte). Each is parsed by its contract schema first, so a lane that
@@ -201,22 +203,24 @@ export async function createDebate(
     // shape). A private debate's dig sends nothing new.
     ...(publicLane?.publicParent === undefined && startLane?.digOnPublic !== true ? {} : { reads_typed_texts: true as const }),
     // Which question or dig box the calls before this Start were made for, so the server gives them to the debate (absent: today's bytes).
-    ...(startLane?.beforeStartId === undefined ? {} : { before_start_id: BeforeStartIdSchema.parse(startLane.beforeStartId) })
+    ...(startLane?.beforeStartId === undefined ? {} : { before_start_id: BeforeStartIdSchema.parse(startLane.beforeStartId) }),
+    // The page can show a debate that waits for its AIs; and the person chose to wait for another company's.
+    ...(config.may_wait === true ? { may_wait: true as const } : {}),
+    ...(publicLane?.waitForOthers === true ? { wait_for_others: true as const } : {})
   };
   requireToken(token);
   // An ask whose sign-in ended asks for it over the page and goes once more after it (lib/signInAgain.ts): the API refused it before its own
   // work, so nothing was started or counted by the first send.
   const purpose = ask.parent === undefined && ask.public_parent === undefined ? "START" as const : "DIG" as const;
-  // A server of a release before reads every ask against its own strict shape and refuses these members as malformed: the same ask then goes
-  // again without the newest, and once more without the others (the older shape is the safe one, and the server judges the dig as it always
-  // did). Never without `parent.stays_private`: the page told the person the dig stays private, and a server that does not know the word could start it publicly.
-  const { before_start_id: _id, ...unnamed } = ask;
+  // A server of an earlier release reads every ask against its own strict shape and refuses the members it does not know as malformed: the
+  // same ask goes again without the newest, then without the ones before (the older shape is the safe one, and the server judges the ask as
+  // it always did). Never without `parent.stays_private`: the page told the person the dig stays private, and a server that does not know the word could start it publicly.
+  const { may_wait: _wait, wait_for_others: _others, ...cannotWait } = ask;
+  const { before_start_id: _id, ...unnamed } = cannotWait;
   const { dig_brief_ref: _ref, reads_typed_texts: _reads, ...older } = unnamed;
-  void _id;
-  void _ref;
-  void _reads;
+  void [_wait, _others, _id, _ref, _reads];
   const send = <T>(call: (sent: AskRequest) => Promise<T>): Promise<T> =>
-    throughSignIn(() => asServersKnowIt<AskRequest, T>([ask, unnamed, older], call), { purpose });
+    throughSignIn(() => asServersKnowIt<AskRequest, T>([ask, cannotWait, unnamed, older], call), { purpose });
   if (language === undefined) {                                   // today's call, unchanged
     const accepted = await send((sent) => client.submitAsk(sent));
     return askStartedOf(accepted);
@@ -232,11 +236,14 @@ export async function createDebate(
  * person's private copy (`on_private_copy`) or, never public instead, that it could not join the copy and runs as their own debate.
  */
 export type AskStarted = { id: string; public_dig_not_joined?: boolean; quota_expected?: RunQuotaExpected; on_private_copy?: OwnPrivateCopy;
-  private_copy_not_joined?: boolean };
+  private_copy_not_joined?: boolean;
+  /** It has not started: it waits for its AIs, and why. */
+  waits_for_ais?: WaitsForAis };
 
 function askStartedOf(accepted: AskAccepted): AskStarted {
   return { id: accepted.run_ref, ...(accepted.public_dig_not_joined === true ? { public_dig_not_joined: true } : {}),
     ...(accepted.quota_expected === undefined ? {} : { quota_expected: accepted.quota_expected }),
     ...(accepted.on_private_copy === undefined ? {} : { on_private_copy: accepted.on_private_copy }),
-    ...(accepted.private_copy_not_joined === true ? { private_copy_not_joined: true } : {}) };
+    ...(accepted.private_copy_not_joined === true ? { private_copy_not_joined: true } : {}),
+    ...(accepted.waits_for_ais === undefined ? {} : { waits_for_ais: accepted.waits_for_ais }) };
 }

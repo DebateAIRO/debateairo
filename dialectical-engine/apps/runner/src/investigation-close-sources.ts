@@ -26,7 +26,7 @@ import {
 } from "./investigation-dossier.js";
 import { pathRewriteBodyBytes, type PathRewriteDigPath, type PathRewritePoint } from "./path-rewrite-material.js";
 import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL } from "./path-rewrite-composition.js";
-import { configuredStepRoles, type RunSeatedModels } from "./final-step-backups.js";
+import { configuredStepRoles, type ReturnedForSteps, type RunSeatedModels } from "./final-step-backups.js";
 import { pathsGoalStated } from "./paths-main-answer.js";
 import { backfillShownQuotes } from "./passage-sweep.js";
 import { pathOutcomeBaseOf, pointsOf, pointsUnderRoot, storedDigPathsOf } from "./path-rewrite-sources.js";
@@ -787,6 +787,8 @@ export function composeInvestigationClose(input: Readonly<{
   seatedModelsOf?: RunSeatedModels;
   /** Late, not lost (0242): whether the gates have room for a late try now (main.ts); absent: always. */
   roomFor?: () => Promise<boolean>;
+  /** Another company's AIs take over the checks of a one-company debate's report (final-step-backups.ts). Absent: nobody looks. */
+  returned?: ReturnedForSteps;
   log: (event: string, detail: Record<string, unknown>) => void;
 }>): InvestigationCloseSettings | undefined {
   const writerRoleRef = input.targets.find((target) => target.model === PATH_REWRITE_WRITER_MODEL)?.providerRef;
@@ -810,6 +812,7 @@ export function composeInvestigationClose(input: Readonly<{
         return sealed;
       }),
     roles: configuredStepRoles({ members: input.members, targets: input.targets, pool,
+      ...(input.returned === undefined ? {} : { returned: input.returned }),
       ...(input.seatedModelsOf === undefined ? {} : { seatedModelsOf: input.seatedModelsOf }) }),
     writerRoleRef,
     checkerRoleRef,

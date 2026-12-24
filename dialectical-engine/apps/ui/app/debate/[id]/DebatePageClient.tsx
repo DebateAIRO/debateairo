@@ -93,8 +93,9 @@ import { Beam, I, Says, Spot, State, cx, type IconName, type TileKind } from "@/
 import { fellPositionsOf } from "@/lib/v4/trust";
 import { PositionTitlesContext, type PositionTitles } from "@/components/PositionTitle";
 import { positionTitlesFrom } from "@/lib/v3/mapView";
+import type { DeleteEndings } from "@/lib/v4/deleteEndings";
 import {
-  PublicationControl,type DeleteEndings,type PrivateDeletionStatus
+  PublicationControl,type PrivateDeletionStatus
 } from "@/components/PublicationControl";
 import { CheckRemovalNotice, useCrisisCountryHint } from "@/components/CheckRemovalNotice";
 import { computeLean, renderStateOf } from "@/lib/debatePresentation";
