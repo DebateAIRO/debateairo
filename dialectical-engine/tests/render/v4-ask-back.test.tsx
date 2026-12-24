@@ -400,8 +400,22 @@ describe("step 2's place in the history (read-f2, choose-f2)", () => {
     expect(server.lists).toHaveLength(1);
   });
 
-  // (The phone's Options sheet is gone with the redesign: 10-ask.js AskPathsPhone draws the whole start bar in the page, so
-  // "Back with the Options sheet open" has nothing left to close.)
+  it("Back with a phone's drawer open closes only the drawer; the next Back leaves step 2", async () => {
+    phoneWidth();
+    await toStepTwo();
+    await toReady();
+    const options = (): HTMLButtonElement => host!.querySelector<HTMLButtonElement>(".a4StartBarOptions")!;
+    await click(options());
+    expect(host!.querySelector(".ap-phoneMore")).not.toBeNull();
+    await browserMove("back");
+    expect(host!.querySelector(".ap-phoneMore")).toBeNull();
+    expect(onStepTwo()).toBe(true);
+    expect(document.activeElement).toBe(options());
+    expect(pathCount()).toBe(5);
+    expect(entry()).toEqual({ step: "read", words: Q, tried: TRY });
+    await browserMove("back");
+    expect(onStepTwo()).toBe(false);
+  });
 
   it("Back while a path is being linked ends only the linking", async () => {
     await toStepTwo();

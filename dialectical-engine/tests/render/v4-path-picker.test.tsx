@@ -425,6 +425,7 @@ describe("the joined words", () => {
     await button("Link one more");
     await button(/with “Unproven designs and risk”/u);
     expect(bandText()).toContain('“Unproven designs and risk” was linked after this was written, so these words may miss it.');
+    expect(bandText(), "out of date, they are the AI's all the same").toContain("Written by an AI.");
     expect(said()).toMatch(/The joined path is out of date\.$/u);
     expect(bandText()).toContain("That counts on your quota.");
     expect(bandText()).not.toContain("replaces your words");

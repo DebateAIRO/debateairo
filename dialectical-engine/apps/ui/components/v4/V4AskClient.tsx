@@ -2375,16 +2375,16 @@ function V4AskForm({
       stepTwoAddress(window.location.search));
   }
 
-  /** Task 76c: the ⋯ menu, Options sheet or More drawer open on step 2 (the innermost, when one is inside another); null: none. */
+  /** Task 76c: the ⋯ menu, Options sheet, More drawer or a phone's drawer open on step 2 (the innermost, when one is inside another); null: none. */
   function openOverlay(): HTMLElement | null {
-    return [...(stepTwo.current?.querySelectorAll<HTMLElement>(".a4StartMenu, .a4StartSheet, .a4StartMore") ?? [])].at(-1) ?? null;
+    return [...(stepTwo.current?.querySelectorAll<HTMLElement>(".a4StartMenu, .a4StartSheet, .a4StartMore, .ap-phoneMore") ?? [])].at(-1) ?? null;
   }
 
   /**
    * Task 76c: the browser's Back or Forward moved this tab to another entry. (1) A press waiting out its Undo window:
    * Back is its Undo, so nothing is ever sent, and step 2's entry goes back on top (step 1's "Just answer it" has no step-2
    * entry behind it: Back leaves the page as usual and nothing is sent); from the send until the outcome Back is held: step 2's
-   * entry goes back and nothing else changes. (2) On step 2 with a ⋯ menu, the Options sheet or the More drawer open, only that
+   * entry goes back and nothing else changes. (2) On step 2 with a ⋯ menu, the Options sheet, the More drawer or a phone's drawer open, only that
    * closes; while a path is being linked, only the linking ends; and step 2's entry goes back. (3) Otherwise the page shows what the entry holds: step 1 (its words are the page's
    * own); step 2 as held when the page holds it for those words, else step 1 with them, as a reload would; or a started
    * question's line. Another page's entry is the browser's to show.
