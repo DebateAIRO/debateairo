@@ -4094,8 +4094,8 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(() => appliedForwardSteps({ forwardChain: [...chain.slice(0, at), arrived, ...chain.slice(at)] }, run)).toThrow('MIGRATION_FORWARD_CHAIN_ORDER');
   });
 
-  it('names every point to finish before that yes, (a) to (h), each true to the code', () => {
-    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  it('names every point to finish before that yes, (a) to (i), each true to the code', () => {
+    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']);
     const points: Record<string, readonly string[]> = {
       a: ['Change the privacy page\'s words, and have the owner approve them.', 'becomes untrue with this upload'],
       b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.'],
@@ -4106,7 +4106,8 @@ describe('the end game in the guide: the way back, what people and the team see'
       g: ['`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'WBCOUNT counts such a debate, so its count may not reach 0 for weeks',
         'What to do then is the owner\'s decision: ask before going back.', 'A failed debate of the new kind must NOT be continued while the release before serves,',
         'That release may open it again', 'Two such failures end its chance to continue for good', 'List these debates before going back, and tell the team.'],
-      h: ['whole on the head that is uploaded', 'because GitHub does not run them']
+      h: ['whole on the head that is uploaded', 'because GitHub does not run them'],
+      i: ['before any upload that sends it, the privacy policy, the Terms and the providers page must say that they get "a line saying what that is"', 'in English in 33 of the languages']
     };
     for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
     // (a) The sentence the guide quotes is the privacy page's own, still today.
@@ -4130,6 +4131,10 @@ describe('the end game in the guide: the way back, what people and the team see'
       expect(existsSync(join(ROOT, file)), file).toBe(true);
       for (const list of lists) expect(read(`tests/${list}`), `${file} is in tests/${list} now: say so in the guide's point (h)`).not.toContain(file);
     }
+    // (i) The words it quotes stand in the three places, and the test it names is there.
+    for (const file of ['apps/ui/legal/en/privacy-policy.md', 'apps/ui/legal/en/terms-of-service.md', 'apps/ui/messages/en/legal.json']) expect(read(file), file).toContain('a line saying what that is');
+    expect(stopPoint('i')).toContain('`tests/unit/page-reader-legal-words.test.ts`');
+    expect(existsSync(join(ROOT, 'tests/unit/page-reader-legal-words.test.ts'))).toBe(true);
     // The ledger is named by its folder's name alone: no path of one computer.
     expect(stopList).not.toMatch(/\/Users\/|\/home\/|~\//u);
   });

@@ -9,7 +9,9 @@ import type { PathLineEntry, WebSealed } from "@debateai/db";
 import { PATH_RESULT_LIMITS, TypedDomainError } from "@debateai/kernel";
 import type { PromptPacket } from "@debateai/providers";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
-import { PATH_REWRITE_CLIMB_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT, type PathRewriteDraft } from "@debateai/story";
+import {
+  PATH_REWRITE_CLIMB_WRITER_END_GAME_PROMPT_CONTRACT, PATH_REWRITE_REPLY_ISSUES, PATH_REWRITE_WRITER_END_GAME_PROMPT_CONTRACT, pathRewriteReplyIssues, type PathRewriteDraft
+} from "@debateai/story";
 import { advanceTree, pathReallyChanged, type TreeUpdatePorts } from "../../apps/runner/src/path-climb.js";
 import { storedPathTextOf } from "../../apps/runner/src/path-climb-sources.js";
 import enWords from "../../apps/ui/messages/en/v4.json" with { type: "json" };
@@ -23,7 +25,7 @@ import { settlesOnTheLine } from "../../apps/runner/src/path-rewrite-sources.js"
 import { createReplayBook, recordedCalls, replayingGateway } from "../../apps/runner/src/run-replay.js";
 import { fitRewriteToTokenLine } from "../../apps/runner/src/token-line.js";
 import {
-  AI_PICK, DIG_A, DIG_B, DIG_NODES, SATISFIED, butterTo, contractIdOf, dig, digPathsOf, digSnapshot, fieldsOf, fittingRewrite, inTheSameWords, memoryStore, membersOf,
+  AI_PICK, DIG_A, DIG_B, DIG_NODES, PARENT_POINTS, SATISFIED, butterTo, contractIdOf, dig, digPathsOf, digSnapshot, fieldsOf, fittingRewrite, inTheSameWords, memoryStore, membersOf,
   pathOf, recorded, settingsOver, storyParentPath, team,
   type Logged, type Script
 } from "../support/path-rewrite-world.js";
@@ -259,6 +261,20 @@ describe("what a rewrite in items is checked against, and what is kept of it", (
     // Every path below a climb's level: none of their objections is asked for.
     const { version: _version, ...climb } = materialInput();
     expect(builtOf(climb).endGame!.direct.size).toBe(0);
+  });
+
+  // Lanes B and C joined: the points an item rests on stand in the material as a list, and that list is code's own writing, never the material's words.
+  it("a reply that names a point an item rests on is refused, in its line and in an item; the same reply without the name is not", () => {
+    const settles = settlesOf([item("Butter: 180 g", { rests_on: [PARENT_POINTS.queues, PARENT_POINTS.cost] }), item("Salt: 8 g")]);
+    const { material } = builtOf(materialInput({ endGame: { before: { kind: "ITEMS", settles }, otherPaths: OTHER_PATHS, dug: null } }));
+    expect(material.writer.find((entry) => entry.name === "path")!.content).toContain('"rests_on":["P1","P2"]');
+    const namedAt = (line: string, first = "Butter: 170 g") => pathRewriteReplyIssues({ line, summary: "Use less butter.", fate: "HELD_UP", view: null, dig_paths: [],
+      items: [item(first, { rests_on: ["P3"] }), item("Salt: 8 g")], not_taken: [], nothing_settled: null,
+      what_changed: [{ text: "The dig looked at the butter.", rests_on: ["P3"] }] } as unknown as PathRewriteDraft, material.index)
+      .filter((issue) => issue.message === PATH_REWRITE_REPLY_ISSUES.refInProse).map((issue) => issue.path);
+    expect(namedAt("As P1 shows, less butter is enough.")).toEqual([["line"]]);
+    expect(namedAt("Less butter is enough.", "Butter: 170 g, as P2 says")).toEqual([["items", 0, "item"]]);
+    expect(namedAt("Less butter is enough.")).toEqual([]);
   });
 
   it("an item or another path's name that gives orders reaches the AI as material only, in its own box", async () => {

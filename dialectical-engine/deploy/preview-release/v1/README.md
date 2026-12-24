@@ -5230,6 +5230,10 @@ The points, each to be done first:
 - **(h) Run the database tests of the migration chain whole on the head that is uploaded,** because GitHub does not run them:
   `tests/integration/migration-database-ahead.test.ts`, `tests/integration/forward-chain-replay-verifiers.test.ts` and
   `tests/integration/migration-per-step.test.ts`.
+- **(i) Check that the legal texts say what an AI that reads web pages receives.** When a debate was asked for a particular
+  thing, this work sends those AIs one line more. So before any upload that sends it, the privacy policy, the Terms and the
+  providers page must say that they get "a line saying what that is". They say it since 24 December 2026, in English in 33 of
+  the languages. `tests/unit/page-reader-legal-words.test.ts` holds the words: run it on the commit that is uploaded.
 
 ### What people see after the switch
 
