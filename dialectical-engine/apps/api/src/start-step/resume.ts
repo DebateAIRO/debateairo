@@ -1,16 +1,15 @@
-import type { AskClarifyResponse } from "@debateai/contract";
 import type { FundingBasis } from "@debateai/kernel";
 import { START_STEP_HAIKU_MODEL } from "@debateai/map";
-import { ASK_CLARIFY_MODEL_SETTINGS } from "../ask-clarify.js";
 import { STOPPED_READING, SavedQuestionUnwritableError, type SavedQuestionCaller, type SavedQuestionService, type StoppedReading } from "../saved-questions/service.js";
 import type { StartGates, StartPassGates } from "./gates.js";
 import type { StartKeeping } from "./keeping.js";
 import type { StartStepBinding, StartStepPort } from "./step.js";
 
 /**
- * What a person's Next started is carried to its end also when the server stopped in the middle (a restart, an upload), or when no AI could
+ * What a person's press ("Show me the paths") started is carried to its end also when the server stopped in the middle (a restart, an upload), or when no AI could
  * be reached: the server asks for the answers that had not come, and for those alone, then puts the lists together, with no page asking for
- * it. It counts in the person's allowance as it would have with the page open.
+ * it. It counts in the person's allowance as it would have with the page open. Paths the person has not asked for are never proposed from
+ * here, and no clarifying question is asked: the questions come before the paths, and the person was past them when they asked for these.
  *
  * Which questions it opens. A reading that has not come to its end has a mark beside its question's key, with a time and no word of the
  * question (SavedQuestionKeyStore.unfinished). A pass reads the marks alone. Only for a marked question that was silent long enough, and
@@ -38,7 +37,6 @@ export type StartResumeDeps = Readonly<{
   gates: StartGates;
   /** Runs `pass` unless another server is making one (null). `mine`: whether it still is this one's turn. */
   oneAtATime<T>(pass: (mine: () => boolean) => Promise<T>): Promise<T | null>;
-  clarify(ownerRef: string, line: string, funding: FundingBasis | null): Promise<AskClarifyResponse>;
   keeping: StartKeeping;
   clock(): Date;
   /** One content-free line. */
@@ -75,19 +73,12 @@ export function createStartResume(deps: StartResumeDeps): () => Promise<number> 
     if (pool.empty) return "SKIPPED";
     const reading = await deps.savedQuestions.takeUp(caller, binding, id, deps.clock());
     if (reading === null) return "SKIPPED";
-    const { readLine, readingLevel, choice } = reading;
-    const how = await deps.step.resume({ question_line: readLine, reading_level: readingLevel, ...(choice === null ? {} : { question_language_choice: choice }),
+    const { readLine, readingLevel, choice, checkRef, askedFor } = reading;
+    const how = await deps.step.resume({ question_line: readLine, check: checkRef, box_line: askedFor.line, said: { answers: [...askedFor.answers] },
+      reading_level: readingLevel, ...(choice === null ? {} : { question_language_choice: choice }),
       ownerRef, ...binding, funding: pool.funding, country: null, textGoesPublic: deps.textGoesPublic(binding.planKey) },
     deps.keeping.keeperFor(caller, binding, { readLine, readingLevel }, id), gates);
     await deps.savedQuestions.takenUp(stopped, how === "HELD" ? "HELD" : how === "UNREACHED" || how === "NOT_NOW" ? "AGAIN" : "OVER", deps.clock());
-    // Its clarifying questions too, where they had not come: once, and only when the AIs answer and it is still kept.
-    if (how === "DONE" && reading.clarifyMissing) {
-      const asked = await gates.call(ASK_CLARIFY_MODEL_SETTINGS.model, { queue: false, wanted: () => true, send: async () => {
-        const value = await deps.clarify(ownerRef, readLine, pool.funding);
-        return { value, answered: value.source === "AI" ? true : null };
-      } });
-      if (asked !== "HELD" && asked.value.source === "AI") await deps.keeping.finish(caller, binding, { kind: "CLARIFY", readLine, clarify: asked.value }, id);
-    }
     return "TAKEN";
   };
 

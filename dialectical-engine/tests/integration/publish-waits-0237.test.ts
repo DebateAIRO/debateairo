@@ -170,7 +170,7 @@ async function press(run: Run, grant?: string, answer: Answer = run.answer): Pro
   return inAccountRequest(ownerToken, async () => {
     const digest = await applicationOn(request).publicCopyDigest({ runId: run.runId, answer, authenticated: sessionOf(run.sessionId), source: SOURCE });
     if (digest === null) return false;
-    return publishWaitsOf(new PostgresPublishWaitRepository(request))
+    return publishWaitsOf(new PostgresPublishWaitRepository(request), toldNobody)
       .open({ runId: run.runId, authenticated: sessionOf(run.sessionId), grantToken: token, answer, publicCopyDigest: digest });
   });
 }
@@ -180,7 +180,7 @@ async function ownersRead(run: Run): Promise<unknown> {
   return inAccountRequest(ownerToken, async () => {
     const visibility = await applicationOn(request).readOwnedVisibility({ runId: run.runId, authenticated: sessionOf(run.sessionId) });
     if (visibility === null) return null;
-    const waits = publishWaitsOf(new PostgresPublishWaitRepository(request));
+    const waits = publishWaitsOf(new PostgresPublishWaitRepository(request), toldNobody);
     const wait = visibility.state === "PRIVATE" ? await waits.readOwn({ runId: run.runId, authenticated: sessionOf(run.sessionId) }) : null;
     if (wait !== null && wait.state !== "WAITING") await waits.markSeen({ runId: run.runId, authenticated: sessionOf(run.sessionId) });
     return RunVisibilitySchema.parse(wait === null ? visibility : { ...visibility, publish_wait: wait });
@@ -188,7 +188,10 @@ async function ownersRead(run: Run): Promise<unknown> {
 }
 
 /** The owner's list's marks for these debates, as the answer index route reads them. */
-const listMarks = (runs: readonly Run[]) => inAccountRequest(ownerToken, () => publishWaitsOf(new PostgresPublishWaitRepository(request))
+/** What the publishing is told of a press kept as a wait (publications.ts publishWaitOpened): these cases ask the database's rules, not that. */
+function toldNobody(): void { /* nobody to tell here */ }
+
+const listMarks = (runs: readonly Run[]) => inAccountRequest(ownerToken, () => publishWaitsOf(new PostgresPublishWaitRepository(request), toldNobody)
   .readOwnList({ runIds: runs.map((run) => run.runId), authenticated: sessionOf(runs[0]!.sessionId) }));
 
 const due = (runId: string) => database.pool.query("UPDATE identity.publish_wait SET next_try_at = clock_timestamp() - interval '1 second' WHERE run_id=$1", [runId]);
@@ -341,14 +344,14 @@ describe("0237: a Publish whose check could not run waits for its checks", () =>
     await expect(inAccountRequest(other.token, () => new PostgresPublishWaitRepository(request).cancel(owner.ownerRef, run.runId)))
       .rejects.toMatchObject({ code: "42501" });
     expect(await waitRow(run.runId)).toMatchObject({ outcome: null });
-    expect(await inAccountRequest(ownerToken, () => publishWaitsOf(new PostgresPublishWaitRepository(request))
+    expect(await inAccountRequest(ownerToken, () => publishWaitsOf(new PostgresPublishWaitRepository(request), toldNobody)
       .cancel({ runId: run.runId, authenticated: sessionOf(run.sessionId) }))).toBe("CANCELLED");
     await due(run.runId);
     expect(await sweep(ALLOW)).toMatchObject({ listed: 0, outcomes: [], judgeCalls: 0 });
     expect(await ownersRead(run)).toStrictEqual(PRIVATE);
     expect(await listMarks([run])).toEqual(new Map());
     expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
-    expect(await inAccountRequest(ownerToken, () => publishWaitsOf(new PostgresPublishWaitRepository(request))
+    expect(await inAccountRequest(ownerToken, () => publishWaitsOf(new PostgresPublishWaitRepository(request), toldNobody)
       .cancel({ runId: run.runId, authenticated: sessionOf(run.sessionId) }))).toBe("NOT_WAITING");
   }, 120_000);
 });
@@ -500,7 +503,7 @@ describe("0237: what goes public is what the person pressed on", () => {
       const published = await applicationOn(request, stories).publish({ runId: run.runId, answer: run.answer, authenticated: sessionOf(run.sessionId),
         grantToken: grant, source: SOURCE, contentCheck: { check: async (input) => { written = true; return failing.check(input); } } });
       if (published?.state !== "CHECK_UNAVAILABLE" || published.public_copy_digest === undefined) return false;
-      return publishWaitsOf(new PostgresPublishWaitRepository(request)).open({ runId: run.runId, authenticated: sessionOf(run.sessionId),
+      return publishWaitsOf(new PostgresPublishWaitRepository(request), toldNobody).open({ runId: run.runId, authenticated: sessionOf(run.sessionId),
         grantToken: grant, answer: run.answer, publicCopyDigest: published.public_copy_digest });
     });
     expect(kept).toBe(true);

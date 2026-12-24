@@ -8,14 +8,20 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
-import { AskRoomResponseSchema } from "@debateai/contract";
-import type { PersonWindow, RunSettingsClass } from "@debateai/budget";
+import { AskRoomResponseSchema, type AskRequest } from "@debateai/contract";
+import { RecentChargesExpectedEstimator, type CallCharge, type ExpectedFigure, type PersonWindow, type RunSettingsClass } from "@debateai/budget";
 import type { InternalGrant } from "@debateai/kernel";
 import { parsePreviewProviderTestConfig, type PreviewProviderTestConfig } from "@debateai/providers";
 import {
-  debateShapePolicyStartValues, debateShapeStartStepStartValues, type DebateShapePolicy
+  debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues, withEndGamePolicy, type DebateShapePolicy
 } from "@debateai/register";
-import { AskRoom, wholeSharePercent, type AskRoomAnswer, type AskRoomReader, type RoomQuestion } from "../../apps/api/src/ask-room.js";
+import {
+  AskRoom, runSettingsClassOfAsk, wholeSharePercent, type AskRoomAnswer, type AskRoomReader, type ExpectedRoomEstimator, type RoomDecisionContext,
+  type RoomQuestion
+} from "../../apps/api/src/ask-room.js";
+import { expectedRoomEstimatorOf } from "../../apps/api/src/expected-room.js";
+import { expectedChoicesOfAsk } from "../../apps/api/src/index.js";
+import { startOfAsk, type AskStartHandOver } from "../../apps/api/src/start-paths-at-ask.js";
 import type { StartStepPort } from "../../apps/api/src/start-step/step.js";
 import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionHeaders } from "../support/httpSession.js";
 
@@ -41,13 +47,14 @@ const ACCESS = Object.freeze({ ownerRef: OWNER, legacyAskerId: null });
 
 type Asked = { estimates: Array<number | null>; web: unknown[] };
 /** Made-up estimator: 10 000 per path of arguing (50 000 for a class with no paths), 5 000 per path of web. */
-function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: Asked; grant?: boolean; noPathsWeb?: boolean }>): AskRoom {
+function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: Asked; grant?: boolean; noPathsWeb?: boolean;
+  expected?: ExpectedRoomEstimator; held?: number[] }>): AskRoom {
   const asked = input.asked ?? { estimates: [], web: [] };
   return new AskRoom({
-    lockPool: { connect: vi.fn() } as unknown as Pool,
+    lockPool: { connect: vi.fn(async () => ({ query: vi.fn(async () => ({ rows: [], rowCount: 0 })), release: vi.fn() })) } as unknown as Pool,
     spend: {
       readDaySpentMicros: async () => 0, readSiteCountedHoldsMicros: async () => 0, readOwnerSpentMicros: async () => 0,
-      readOwnerCountedHoldsMicros: async () => 0, openHold: async () => undefined
+      readOwnerCountedHoldsMicros: async () => 0, openHold: async (_client, hold) => { input.held?.push(hold.heldMicros); }
     },
     line: {
       siteLineBlocking: async () => false, wakeCandidates: async () => [], waitingForOwner: async () => [],
@@ -65,6 +72,7 @@ function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: As
         return web.paths * 5_000;
       } })
     },
+    ...(input.expected === undefined ? {} : { expectedEstimatorFor: async () => input.expected! }),
     personAllowance: { read: async () => input.windows },
     entitlements: null,
     ...(input.grant === true ? { funding: {
@@ -192,11 +200,12 @@ function fixtureApplication(): AskApplication {
 type RouteRead = Readonly<{ status: number; body: string; questions: RoomQuestion[] }>;
 /** Task 30 made ApiOptions.startStep the step's port; the room reads only its route, so its calls are never reached here. */
 const unreached = async (): Promise<never> => { throw new Error("not reached: the room reads the route only"); };
-const stepOn = (route: "PREVIEW" | "NONE"): StartStepPort => Object.freeze({ route, lists: unreached, merge: unreached, combine: unreached, fit: unreached, resume: unreached, asks: unreached, copyMade: () => undefined });
+const stepOn = (route: "PREVIEW" | "NONE"): StartStepPort => Object.freeze({ route, check: unreached, lists: unreached, merge: unreached, combine: unreached,
+  fit: unreached, resume: unreached, asks: unreached, copyMade: () => undefined });
 async function readRoute(input: Readonly<{
   url: string; route?: "PREVIEW" | "NONE"; signedIn?: boolean; reader?: boolean;
   view?: Readonly<{ debateShapePolicy?: DebateShapePolicy; modelScorecardInForce?: boolean; previewProviderTestConfig?: PreviewProviderTestConfig }>;
-  answer?: (question: RoomQuestion) => AskRoomAnswer;
+  answer?: (question: RoomQuestion) => AskRoomAnswer | Promise<AskRoomAnswer>;
 }>): Promise<RouteRead> {
   const identity = testHttpIdentity("start-step-room");
   const questions: RoomQuestion[] = [];
@@ -263,6 +272,72 @@ describe("GET /v1/asks/room says the start step", () => {
     const noReader = await readRoute({ url: premiumUrl(), reader: false });
     expect(JSON.parse(noReader.body).start_step).toEqual({ lists: "OFF", widths: { options: [3, 5, 7], default: 5 } });
   });
+
+  // The end game, stage 1 (Task 6): the page says the person asked for a thing, and the room plans the question Start would send.
+  it("wants_thing=1: the question asks for a thing, only on a version that writes end games", async () => {
+    const view = { debateShapePolicy: withEndGamePolicy(POLICY_ON) };
+    expect((await readRoute({ url: `${premiumUrl()}&wants_thing=1`, view })).questions[0]!.start).toEqual({ maxPaths: 7, web: null, result: true });
+    expect((await readRoute({ url: `${FREE_URL}&wants_thing=1`, view })).questions[0]!.start).toEqual({ maxPaths: 3, web: null, result: true });
+    expect((await readRoute({ url: premiumUrl(), view })).questions[0]!.start).toEqual({ maxPaths: 7, web: null });
+    expect((await readRoute({ url: `${premiumUrl()}&wants_thing=1` })).questions[0]!.start).toEqual({ maxPaths: 7, web: null });
+    for (const refused of ["wants_thing=0", "wants_thing=true", `wants_thing=1&dig_parent=${DIG_PARENT}`]) {
+      expect((await readRoute({ url: `${premiumUrl()}&${refused}`, view })).status, refused).toBe(400);
+    }
+  });
+
+  // The whole way: what the page says of the person's lines (wants_thing) to the share it shows, and the ask sent with those lines to
+  // the quota held at Start, on one room and one estimator over made-up charges.
+  for (const [plan, url, paths, window] of [["premium", premiumUrl(), 5, PAID_DAY], ["free", FREE_URL, 3, FREE_MONTH]] as const) {
+    it(`${plan}: the figure read with wants_thing=1 is the one held when the ask's lines ask for a thing`, async () => {
+      const policy = withEndGamePolicy(POLICY_ON);
+      const charges: CallCharge[] = [["COMPOSER:SYNTHESIZER", 20_000, 3], ["POST_COMPOSE_R9:EVALUATOR", 6_000, 3], ["JUDGE:points", 500, 90]]
+        .flatMap(([kind, chargeMicros, calls]) => Array.from({ length: calls as number }, () => ({ kind: kind as string, model: "ai", chargeMicros: chargeMicros as number })));
+      const version = expectedRoomEstimatorOf({ shapePolicy: policy, enginePolicy: engineVersionPolicyStartValues(), previewConfig: undefined,
+        estimator: new RecentChargesExpectedEstimator({ samples: { readExpectedRunSamples: async () => new Map() },
+          calls: { readCallCharges: async () => charges }, maximumMicros: 50_000_000 }) });
+      let answered: Array<Readonly<{ paths: number; figure: ExpectedFigure | null }>> = [];
+      const held: number[] = [];
+      const room = roomWith({ windows: [window], held, expected: { expected: async (question) => {
+        const figure = await version.expected(question);
+        answered.push({ paths: question.paths, figure });
+        return figure;
+      } } });
+      /** The read's share of the shown width, and the figure behind it. */
+      const readFor = async (wantsThing: boolean) => {
+        answered = [];
+        const read = await readRoute({ url: `${url}${wantsThing ? "&wants_thing=1" : ""}`, view: { debateShapePolicy: policy },
+          answer: (question) => room.readRoom(question) });
+        const step = (JSON.parse(read.body) as { start_step: { share_by_paths: number[]; widths: { default: number } } }).start_step;
+        expect(step.widths.default).toBe(paths);
+        return { percent: step.share_by_paths[paths - 1]!, figure: answered.find((one) => one.paths === paths)!.figure!,
+          settingsClass: read.questions[0]!.settingsClass };
+      };
+      /** What Start holds for an ask with these lines, by the ask's own steps. */
+      const holdFor = async (wantsThing: boolean): Promise<number> => {
+        const ask: AskRequest = { question_line: "Should the town build a second bridge?", risk_tier: "casual", tier_source: "ASKER",
+          tier_provenance_ref: "asker:room", composition_budget_tier: "low", decision_scope: "room", as_of: "2026-11-04T00:00:00.000Z",
+          depth_params: { depth: 1, depthMode: "adaptive", scrutiny: "standard", answerLength: "standard" }, steering_presets: [],
+          plan_tier: plan, steering_annotations: [], purpose_lines: { answers: [{ question: "What should the answer give you?", answer: "A plan",
+            ...(wantsThing ? { result: true as const, brief: "Every step, in order." } : {}) }] } };
+        const verified = { source: "MENU", paths: Array.from({ length: paths }, (_, index) => ({ pathId: `b${index + 1}` })), carryOnToReport: false };
+        const start = startOfAsk({ widths: { options: plan === "free" ? [3] : [3, 5, 7], default: paths }, plan, registerVersion: 38, ask, policy,
+          handOver: { binding: { planKey: plan, settingsVersion: 38 }, verified, lock: null } as unknown as AskStartHandOver })!;
+        const question: RoomQuestion = { access: ACCESS, registerVersion: 38, settingsClass: runSettingsClassOfAsk(ask, undefined, plan, start.shape.paths),
+          expected: expectedChoicesOfAsk({}, ask, plan, start, false) };
+        await room.decide(question, async (decided: RoomDecisionContext) => {
+          await room.openStart(decided.tx, { runId: "11111111-1111-4111-8111-111111111138", access: ACCESS, heldMicros: decided.estimateMicros, now: decided.now });
+        });
+        return held.pop()!;
+      };
+      const [thing, plain] = [await readFor(true), await readFor(false)];
+      const [heldForThing, heldForPlain] = [await holdFor(true), await holdFor(false)];
+      expect(heldForThing).toBe(thing.figure.highMicros);
+      expect(thing.percent).toBe(wholeSharePercent(heldForThing, DAY_LIMIT));
+      expect(heldForPlain).toBe(plain.figure.highMicros);
+      expect(heldForThing).toBeGreaterThan(heldForPlain);
+      expect(thing.percent).toBeGreaterThan(plain.percent);
+    });
+  }
 
   it("none on a dig's read: no start in the question, no start_step in the body", async () => {
     const read = await readRoute({ url: `${premiumUrl()}&dig_parent=${DIG_PARENT}&dig_mode=quick&dig_picks=2`, route: "PREVIEW",

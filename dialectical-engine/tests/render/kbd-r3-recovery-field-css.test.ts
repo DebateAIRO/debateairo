@@ -30,7 +30,7 @@ function declarations(selector: string): string {
 
 describe("the recovery-code box", () => {
   it("is the kit's field in every flow that shows it", () => {
-    for (const file of ["components/LoginFlow.tsx", "components/auth/RecoveryFlow.tsx"]) {
+    for (const file of ["components/auth/SignInStepParts.tsx", "components/auth/RecoveryFlow.tsx"]) {
       const source = readFileSync(resolve(process.cwd(), "apps/ui", file), "utf8");
       expect(source, file).toMatch(/'input authRecoveryInput'|"input authRecoveryInput"/);
     }

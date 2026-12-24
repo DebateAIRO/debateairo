@@ -11,12 +11,12 @@ import debateChromeEnglish from "../../apps/ui/messages/en/debateChrome.json" wi
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 
 /**
- * Side-by-side uploads spec 2026-10-21 §7 (final fix wave W1) — AN OLD OPEN PAGE LETS THE RELOAD NOTE SPEAK. When the
- * page's own re-read, or its recorded-event replay, is refused with an answer this build cannot read (INVALID_RESPONSE)
- * or one a newer release made (MADE_BY_NEWER_RELEASE), the page shows only the reload note: no "Loading this debate did
- * not complete" banner and no "Recorded event replay unavailable: INVALID_RESPONSE" line with a raw code in it. Every
- * other refusal keeps its banner. A page still waiting for its debate whose live stream meets such an answer hides its
- * stream line (W3): the stream is offline for good, and the note speaks. The browser client is wrapped by
+ * AN OLD OPEN PAGE WAITS QUIETLY FOR THE NEW VERSION. When the page's own re-read, or its recorded-event replay, is refused
+ * with an answer this build cannot read (INVALID_RESPONSE), the new version loads by itself (new-version-by-itself.test.tsx) and
+ * until then the page keeps what it shows: no "Loading this debate did not complete" banner, no "Recorded event replay
+ * unavailable: INVALID_RESPONSE" line with a raw code in it, nothing asking for a reload. Every other refusal keeps its banner.
+ * A page still waiting for its debate whose live stream meets such an answer keeps the plain loading line, and says after a
+ * while that it could not read the debate: that is when no newer version came. The browser client is wrapped by
  * withNewerVersionWatch, as lib/api.ts wraps it.
  */
 const mocks = vi.hoisted(() => ({
@@ -78,7 +78,8 @@ type Contract = typeof import("@debateai/contract");
 const answer = buildFairShapedAnswer();
 const DEBATE_READ_BANNER = debateChromeEnglish["requestFailure.subject.DEBATE_READ"];
 const REPLAY_UNAVAILABLE = "Recorded event replay unavailable";
-const NOTE = chromeEnglish["chrome.release.newerVersion"];
+/** No page asks for a reload, in any words. */
+const RELOAD = /reload/iu;
 const MADE_BY_NEWER = chromeEnglish["chrome.release.madeByNewer"];
 const CONNECTING = debateChromeEnglish["debateChrome.progress.connecting"];
 
@@ -149,7 +150,7 @@ async function openHonesty(container: HTMLElement): Promise<void> {
   await settle();
 }
 
-describe("side-by-side W1: an old open page lets the reload note speak", () => {
+describe("an old open page waits quietly for the new version", () => {
   beforeEach(() => {
     vi.stubGlobal("ResizeObserver", ResizeObserverStub);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -178,11 +179,11 @@ describe("side-by-side W1: an old open page lets the reload note speak", () => {
     vi.unstubAllGlobals();
   });
 
-  it("a re-read this build cannot read shows only the note: no banner, no raw code", async () => {
+  it("a re-read this build cannot read: no banner, no raw code, no word about a reload", async () => {
     const page = await openOldPage(({ ContractHttpError }) => new ContractHttpError("INVALID_RESPONSE", 200, "x"), "reread");
     expect(mocks.readRun).toHaveBeenCalled();
     const text = page.textContent ?? "";
-    expect(text).toContain(NOTE);
+    expect(text).not.toMatch(RELOAD);
     expect(text).not.toContain(DEBATE_READ_BANNER);
     expect(text).not.toContain("INVALID_RESPONSE");
     expect(page.querySelector('[role="alert"]')).toBeNull();
@@ -198,35 +199,41 @@ describe("side-by-side W1: an old open page lets the reload note speak", () => {
     );
     const text = page.textContent ?? "";
     expect(text).toContain(MADE_BY_NEWER);
+    expect(text).not.toMatch(RELOAD);
     expect(text).not.toContain(DEBATE_READ_BANNER);
     expect(text).not.toContain("MADE_BY_NEWER_RELEASE");
     expect(page.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("a replay this build cannot read leaves no 'replay unavailable: INVALID_RESPONSE' line, only the note", async () => {
+  it("a replay this build cannot read leaves no 'replay unavailable: INVALID_RESPONSE' line", async () => {
     const page = await openOldPage(({ ContractHttpError }) => new ContractHttpError("INVALID_RESPONSE", 200, "x"), "replay");
     expect(mocks.readEvents).toHaveBeenCalled();
     await openHonesty(page);
     const text = page.textContent ?? "";
-    expect(text).toContain(NOTE);
+    expect(text).not.toMatch(RELOAD);
     expect(text).not.toContain(REPLAY_UNAVAILABLE);
     expect(text).not.toContain("INVALID_RESPONSE");
   });
 
-  it("a page still waiting for its debate hides its stream line under the note: no 'Connecting…' left behind (W3)", async () => {
+  it("a page still waiting for its debate keeps the loading line, then says it could not read it when no new version comes", async () => {
     const page = await openOldPage(({ ContractHttpError }) => new ContractHttpError("INVALID_RESPONSE", 200, "x"), "pending");
     expect(mocks.streamEvents).toHaveBeenCalledTimes(1);
     const text = page.textContent ?? "";
-    expect(text).toContain(NOTE);
+    expect(text).toContain(debateChromeEnglish["debateChrome.loading"]);
+    expect(text).not.toMatch(RELOAD);
     expect(text).not.toContain(CONNECTING);
     expect(text).not.toContain(DEBATE_READ_BANNER);
     expect(text).not.toContain("INVALID_RESPONSE");
-  });
+    await act(async () => { await new Promise((done) => setTimeout(done, 5_100)); });
+    await settle();
+    expect(page.textContent).toContain(DEBATE_READ_BANNER);
+    expect(page.textContent).not.toContain("INVALID_RESPONSE");
+  }, 15_000);
 
-  it("every other refusal keeps its banner and its replay line (no note)", async () => {
+  it("every other refusal keeps its banner and its replay line", async () => {
     const reread = await openOldPage(({ ContractHttpError }) => new ContractHttpError("SERVER_FAILURE", 503, "x"), "reread");
     expect(reread.textContent).toContain(DEBATE_READ_BANNER);
-    expect(reread.textContent).not.toContain(NOTE);
+    expect(reread.textContent).not.toMatch(RELOAD);
     await act(async () => root!.unmount());
     root = null;
     document.body.replaceChildren();
@@ -234,6 +241,6 @@ describe("side-by-side W1: an old open page lets the reload note speak", () => {
     const replay = await openOldPage(({ ContractHttpError }) => new ContractHttpError("SERVER_FAILURE", 503, "x"), "replay");
     await openHonesty(replay);
     expect(replay.textContent).toContain(`${REPLAY_UNAVAILABLE}: SERVER_FAILURE`);
-    expect(replay.textContent).not.toContain(NOTE);
+    expect(replay.textContent).not.toMatch(RELOAD);
   });
 });
