@@ -6,7 +6,7 @@ import { RunNotContinuedSchema, type RunNotContinued } from "./web.js";
 import { FinishedMailRequestSchema, FinishedMailResponseSchema, type FinishedMailResponse } from "./failed-tasks.js";
 // Upvotes on public debates (spec 2026-11-26): the press's request and answer, and the own-votes read.
 import { OwnPublicDebateSchema, OwnPublicVotesSchema, PublicVoteAnswerSchema, PublicVoteRequestSchema, type OwnPublicDebate, type OwnPublicVotes, type PublicVoteAnswer } from "./web.js";
-import { OwnerPublicChangesSchema, PublicCardPlaceSchema, READS_CARDS_QUERY, type OwnerPublicChanges } from "./web.js";
+import { OwnerPublicChangesSchema, READS_CARDS_QUERY, type OwnerPublicChanges } from "./web.js";
 // A person's private copy of a public debate: the offer, their copy's state and its debate, its one Delete and a dig's Try again.
 import { PrivateCopyDeleteAnswerSchema, PrivateCopyDeleteRequestSchema, PrivateCopyOfferSchema, PrivateCopyPageSchema, PrivateCopyRetryAnswerSchema,
   type PrivateCopyDeleteAnswer, type PrivateCopyOffer, type PrivateCopyPage, type PrivateCopyRetryAnswer } from "./web.js";
@@ -16,6 +16,8 @@ import { DigCheckVersionAcceptedSchema, DigCheckVersionRefusedSchema, DigCheckVe
   type DigCheckVersionRefused, type DigCheckVersionRequest, type OwnDigCheck } from "./web.js";
 // The list of the signed-in person's private copies of public debates, for "My questions".
 import { PrivateCopyListSchema, type PrivateCopyList } from "./web.js";
+// A dig on several linked cards is refused with the card that is not free.
+import { PublicCardPlaceSchema } from "./web.js";
 import { ModerationStatementsSchema, type ModerationStatements, InvestigationCloseRequestSchema, PublicDebateRefusedSchema, PublicReportAcceptedSchema, PublicFlagAnswerSchema, PublicFlagRequestSchema, type PublicFlagAnswer, type PublicFlagRequest, PublicReportRequestSchema, ResearchedAddRequestSchema, ResearchedAddedSchema, ResearchedRefusedSchema, type PublicDebateRefused, type PublicReportAccepted, type ResearchedAddRequest, type ResearchedAdded, type ResearchedRefused } from "./web.js";
 import {
   InvestigationReopenRequestSchema, InvestigationReopenedSchema, InvestigationReportAcceptedSchema, InvestigationReportsSchema,
