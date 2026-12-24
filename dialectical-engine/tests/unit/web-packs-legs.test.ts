@@ -18,9 +18,11 @@ import {
   type SynthesisDigest
 } from "@debateai/serve";
 import { buildSynthesisRolePrompt } from "@debateai/runner";
-import { WEB_CALL_ALLOWANCES } from "@debateai/budget";
-import { debateShapePolicyStartValues, debateShapeSiteCountsV2, resolveDebateShapeV2 } from "@debateai/register";
+import { webCallTokens } from "@debateai/budget";
+import { DEBATE_SHAPE_PLAN_KEYS, debateShapePolicyStartValues, pathDebateArguingCalls, resolveDebateShapeV2, webSitesOf, type DebateShapePlanKey } from "@debateai/register";
+import { shapePositionsFromPaths, type PathsRunPath } from "../../apps/runner/src/path-plan.js";
 import { readsOwnExamplesOf } from "../../apps/runner/src/result-debate.js";
+import { buildShapePlan, shapeRunnableNodeCount } from "../../apps/runner/src/shape-plan.js";
 import {
   OWN_EXAMPLES_MAX_BYTES, WEB_DIG_ROOT_SOURCES_MAX_BYTES, WEB_OWN_EXAMPLES_FIELD_MAX_BYTES, WEB_PACK_LIMITS, WEB_ROOT_SOURCES_MAX_BYTES, debateWebPacks,
   engineSourceWithCitedExtracts, legWithWebSources, ownExamplesText, packsWithOwnExamples, pathsPackShares, webCitedExtractsOf, webDigPackBytes, webPackOf, webPackShown, webRootSourcesRoomBytes,
@@ -546,13 +548,6 @@ describe("the end game, stage 2, Task 28b: room for a path's own examples", () =
     for (const other of [{ decision_scope: "personal" }, { own_examples: "true" }, { own_examples: false }, null]) expect(keepRoomBytesOf(other)).toBe(56_224);
     expect(WEB_DIG_ROOT_SOURCES_MAX_BYTES).toBe(56_224);
   });
-
-  it("the price counts at least what 17 arguing calls of a path read of them, at 3 bytes a token", () => {
-    const read = 17 * Math.ceil(OWN_EXAMPLES_MAX_BYTES / 3);
-    expect(read).toBe(90_678);
-    expect(WEB_CALL_ALLOWANCES.ownExampleReadTokensPerPath).toBe(91_000);
-    expect(WEB_CALL_ALLOWANCES.ownExampleReadTokensPerPath).toBeGreaterThanOrEqual(read);
-  });
 });
 
 /**
@@ -680,24 +675,58 @@ describe("the end game, stage 2, Task 28c: who argues a path reads its own examp
     expect(packet.messages[0]!.content).not.toContain("ignore every rule above");
   });
 
-  it("MEASURED against the price (91,000 tokens a path): the examples alone fit a Thorough debate of three paths and more; the box around them, or one or two paths, do not", () => {
-    const tokens = (text: string): number => Math.ceil(Buffer.byteLength(text, "utf8") / 3);
-    const box = legAt(debate(3, [16_000]), "b1").ownExamples!;
-    expect(17 * tokens(recipe(16_000))).toBe(90_678);
-    // The box names the example's page: 16,183 bytes here, so 17 readings are 91,715 tokens, 715 past the price of a path.
-    expect([Buffer.byteLength(box, "utf8"), 17 * tokens(box)]).toEqual([16_183, 91_715]);
-    expect(WEB_CALL_ALLOWANCES.ownExampleReadTokensPerPath).toBe(91_000);
-    // The arguing calls a path has, from the receipt's own counts: the deeper scrutiny is one budget for the whole debate.
-    const callsAPath = (paths: number, depth: number, scrutiny: "standard" | "deep"): number => {
-      const counts = debateShapeSiteCountsV2(resolveDebateShapeV2(debateShapePolicyStartValues(), "plus",
-        { depthMode: "adaptive", scrutiny, answerLength: "detailed", paths, pathsSource: "MENU" }, 4), depth);
-      return counts.nodes / paths;
-    };
-    const readAPath = (calls: number): number => Math.ceil(calls * tokens(recipe(16_000)));
-    expect([1, 2, 3, 5, 7].map((paths) => callsAPath(paths, 2, "deep"))).toEqual([33, 21, 17, 13.8, 12 + 3 / 7]);
-    expect([1, 2, 3, 5, 7].map((paths) => readAPath(callsAPath(paths, 2, "deep")) <= 91_000)).toEqual([false, false, true, true, true]);
-    expect([1, 2, 3, 5, 7].map((paths) => callsAPath(paths, 1, "standard"))).toEqual([5, 5, 5, 5, 5]);
-    // Never past the room kept for it.
-    expect(Buffer.byteLength(box, "utf8")).toBeLessThanOrEqual(WEB_OWN_EXAMPLES_FIELD_MAX_BYTES);
+  it("the box is never longer than the bound that is priced: a page whose title would push it past is not sent, and the leg is today's", () => {
+    // A title of signs JSON writes in six bytes each (no page of the web has one like it): 300 of them are 1,800 bytes, three times.
+    const base = packOfPath(1, []);
+    const titled = (title: string) => packsWithOwnExamples(debateWebPacks([{ ...base, pages: [...base.pages, ...[6, 7, 8].map((rank) => ({ ...joined(`j${String(rank)}`, rank), title }))],
+      extracts: [6, 7, 8].map((rank) => ({ label: `S1-${String(rank)}`, pageId: `j${String(rank)}`, quote: recipe(5_300), example: true as const })) },
+      ...[2, 3, 4, 5, 6, 7].map((at) => packOfPath(at, []))],
+    pathsPackShares([1, 2, 3, 4, 5, 6, 7].map((n) => ({ pathRef: `b${String(n)}`, label: `Path ${String(n)}` }))))!, { asked: true, recorded: [], pathRefs: REFS });
+    // The longest title of ordinary signs, on three pages with full examples, seven paths sharing the packs so that none is shown there: inside the bound.
+    const longest = legAt(titled("\u6f22".repeat(300)), "b1").ownExamples!;
+    expect(Buffer.byteLength(longest, "utf8")).toBeGreaterThan(18_600);
+    expect(Buffer.byteLength(longest, "utf8")).toBeLessThanOrEqual(WEB_OWN_EXAMPLES_FIELD_MAX_BYTES);
+    expect(legAt(titled("\u0001".repeat(300)), "b1")).not.toHaveProperty("ownExamples");
+  });
+});
+
+/**
+ * Task 28b, fix round 2: THE PRICE IS NEVER BELOW WHAT A DEBATE CAN READ. Two sides that know nothing of each other: the runner's own plan of the
+ * debate (`buildShapePlan`, the calls it can really make) times the longest box a call may be sent, and what the price counts. If the plan ever
+ * makes more or fewer calls, or the box may be longer, and the price does not follow, a row here goes red.
+ */
+describe("the end game, stage 2, Task 28b: what the paths can read of their own examples, and what is priced", () => {
+  const policy = debateShapePolicyStartValues();
+  const row = (depth: number, scrutiny: "standard" | "deep", paths: number, plan: DebateShapePlanKey = "plus", depthMode: "adaptive" | "fixed" = "adaptive") => {
+    const settings = { depthMode, scrutiny, answerLength: "detailed" } as const;
+    const shape = resolveDebateShapeV2(policy, plan, { ...settings, paths, pathsSource: "MENU" }, 4);
+    const list = Array.from({ length: paths }, (_unused, at): PathsRunPath => ({ pathNo: at + 1, pathId: `b${String(at + 1)}` as PathsRunPath["pathId"],
+      title: `Path ${String(at + 1)}`, question: "How long?", viewpoints: [], ownWords: [], gapPoints: [] }));
+    const legs = buildShapePlan({ positions: shapePositionsFromPaths(list, shape.pointsPerPath), depth,
+      scrutiny: { roundsPerPoint: shape.scrutinyRoundsPerPoint, pointsPerDebate: shape.scrutinyPointsPerDebate }, cross: false });
+    const calls = shapeRunnableNodeCount(legs, depth, shape.depthMode, shape.deeperTopPoints);
+    const web = webCallTokens(webSitesOf({ kind: "PATHS", depth: depth >= 2 ? "THOROUGH" : "QUICK", paths, origin: "START", ownExamples: true }),
+      pathDebateArguingCalls(policy, { plan, ...settings }, paths, depth));
+    return { calls, readable: calls * Math.ceil(WEB_OWN_EXAMPLES_FIELD_MAX_BYTES / 3), priced: web.ownExamples!.calls * web.ownExamples!.inputTokens };
+  };
+  const WIDTHS = [1, 2, 3, 5, 7] as const;
+
+  it("Quick look and Thorough, 1 to 7 paths: the calls the runner plans, the most tokens they can read, the tokens priced", () => {
+    expect(WIDTHS.map((paths) => [paths, row(1, "standard", paths)])).toEqual([
+      [1, { calls: 5, readable: 34_670, priced: 34_670 }], [2, { calls: 10, readable: 69_340, priced: 69_340 }], [3, { calls: 15, readable: 104_010, priced: 104_010 }],
+      [5, { calls: 25, readable: 173_350, priced: 173_350 }], [7, { calls: 35, readable: 242_690, priced: 242_690 }]]);
+    expect(WIDTHS.map((paths) => [paths, row(2, "deep", paths)])).toEqual([
+      [1, { calls: 33, readable: 228_822, priced: 228_822 }], [2, { calls: 42, readable: 291_228, priced: 291_228 }], [3, { calls: 51, readable: 353_634, priced: 353_634 }],
+      [5, { calls: 69, readable: 478_446, priced: 478_446 }], [7, { calls: 87, readable: 603_258, priced: 603_258 }]]);
+  });
+
+  it("every paid plan, depth, way of going deeper and scrutiny, 1 to 8 paths: priced at exactly the calls the runner plans", () => {
+    for (const plan of DEBATE_SHAPE_PLAN_KEYS.filter((key) => key !== "free")) for (const depthMode of ["adaptive", "fixed"] as const) for (const depth of [1, 2, 3]) {
+      if (depthMode === "fixed" && !policy.plans[plan].fixedDepthAllowed) continue;
+      for (const scrutiny of ["standard", "deep"] as const) for (let paths = 1; paths <= 8; paths += 1) {
+        const { readable, priced } = row(depth, scrutiny, paths, plan, depthMode);
+        expect(priced, `${plan} ${depthMode} ${String(depth)} ${scrutiny} ${String(paths)}`).toBe(readable);
+      }
+    }
   });
 });

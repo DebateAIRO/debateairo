@@ -138,6 +138,18 @@ describe("a path already read is carried after the sweep, never read or picked a
     expect(run.searchedAgain).toHaveLength(needed.size);
   });
 
+  // The search for cut quotes is kept, at the site's cost (ruling, 24 December): its most.
+  it("the search for cut quotes: once a path in a copy, each of the path's own searches at most once in it, and the next copy sends none", async () => {
+    const run = await continuedAfterSweep({ long: true, again: { deepseek: { topExtracts: (text) => [text.slice(0, text.indexOf(".") + 1)] } } });
+    const fetches = run.logged.filter((line) => line.event === "WEB_RESUME_TEXTS_FETCHED").map((line) => [line.detail.path, line.detail.searches]);
+    expect(fetches).toEqual([[0, 2], [1, 2]]);
+    expect(run.searchedAgain).toHaveLength(4);
+    expect(new Set(run.searchedAgain).size).toBe(run.searchedAgain.length);
+    const next = perplexity();
+    await runWebStep(stepInput({ members: membersOf(run.again.all), search: withLongOpenings(next.port), prepare: run.world.prepare }));
+    expect(next.queries).toEqual([]);
+  });
+
   it("a quote cut on the pages of one search only: only that search is sent again, the other pages stay unread and their quotes as they were", async () => {
     const run = await continuedAfterSweep({ long: true, longOnly: "harbour", again: { deepseek: { topExtracts: (text) => [text.slice(0, text.indexOf(".") + 1)] } } });
     const cut = [...run.world.shown.values()].filter((entry) => entry.quote.endsWith("…"));

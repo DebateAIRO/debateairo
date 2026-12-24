@@ -1450,6 +1450,7 @@ export {
   debateShapeSiteCountsV2,
   debateShapeV2OfReceipt,
   isShapeReceiptV2,
+  pathDebateArguingCalls,
   resolveDebateShapeV2,
   type DebateShapeReceiptV2,
   type DebateShapeV2Input,

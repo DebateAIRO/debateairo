@@ -72,7 +72,7 @@ function roomWith(input: Readonly<{ windows: readonly PersonWindow[]; asked?: As
       },
       pathsWebPartMicros: (web) => {
         seen.pathsWeb.push(web);
-        return web.paths * (5_000 + (web.ownExamples === true ? input.ownExamplesMicros ?? 0 : 0));
+        return web.paths * (5_000 + (web.ownExamples !== undefined ? input.ownExamplesMicros ?? 0 : 0));
       },
       digWebPartMicros: (web) => {
         seen.digWeb.push(web);
@@ -166,8 +166,10 @@ describe("the room read's dig share for each number of paths", () => {
     await roomWith({ windows: [PAID_DAY], asked: seen }).readRoom({ ...PATHS_DIG,
       dig: { ...PATHS_DIG.dig!, rootResult: true, paths: { maxPaths: 2, web: "QUICK", ownExamples: true } } });
     // First the dig's single share at its own three picks (what the reading adds: with it less without it), then each count's own.
-    expect(seen.pathsWeb).toEqual([{ depth: "QUICK", paths: 3, origin: "DIG" }, { depth: "QUICK", paths: 3, origin: "DIG", ownExamples: true },
-      ...[1, 2].map((paths) => ({ depth: "QUICK", paths, origin: "DIG", ownExamples: true }))]);
+    // The dig may look into two paths at most, so its three picks are priced as two.
+    const ownExamples = { depth: PLUS_DIG_CLASS.depth, shape: PLUS_DIG_CLASS.shape };
+    expect(seen.pathsWeb).toEqual([{ depth: "QUICK", paths: 2, origin: "DIG" }, { depth: "QUICK", paths: 2, origin: "DIG", ownExamples },
+      ...[1, 2].map((paths) => ({ depth: "QUICK", paths, origin: "DIG", ownExamples }))]);
     // Its debate has an end game, but this dig will not read its own examples (the owner's switch off): today's web part.
     const off = asked();
     await roomWith({ windows: [PAID_DAY], asked: off }).readRoom({ ...PATHS_DIG, dig: { ...PATHS_DIG.dig!, rootResult: true, paths: { maxPaths: 2, web: "QUICK" } } });
@@ -180,7 +182,7 @@ describe("the room read's dig share for each number of paths", () => {
       dig: { ...PATHS_DIG.dig!, picks, rootResult: true, paths: { maxPaths: 7, web: "QUICK", ownExamples: true } } });
     const plain = (question: RoomQuestion): RoomQuestion => ({ ...question, dig: { ...question.dig!, paths: { maxPaths: 7, web: "QUICK" } } });
     const room = roomWith({ windows: [PAID_DAY], ownExamplesMicros: 25_000 });
-    for (const [picks, paths] of [[3, 3], [1, 1], [null, 1]] as const) {
+    for (const [picks, paths] of [[3, 3], [1, 1], [null, 1], [16, 7]] as const) {
       const question = marked(PLUS_DIG_CLASS, picks);
       expect(await room.digShareMicros(question) - await room.digShareMicros(plain(question))).toBe(paths * 25_000);
     }

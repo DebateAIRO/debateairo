@@ -582,13 +582,13 @@ describe("the end game, stage 2, Task 28b: the share and the hold count a path's
     ({ ...DIG_READ, settingsClass, dig: { ...DIG_READ.dig!, ...(marked ? { rootResult: true as const } : {}), paths: { maxPaths: 3, web } } });
   const FREE_CLASS: RunSettingsClass = { ...PLUS_CLASS, planTier: "free", shape: { ...SHAPE, plan: "free", paths: 3 } };
   const readingOf = (depth: "QUICK" | "THOROUGH", paths: number, origin: "START" | "DIG"): number =>
-    money.pathsWebPartMicros({ depth, paths, origin, ownExamples: true })! - money.pathsWebPartMicros({ depth, paths, origin })!;
+    money.pathsWebPartMicros({ depth, paths, origin, ownExamples: { depth: PLUS_CLASS.depth, shape: SHAPE } })! - money.pathsWebPartMicros({ depth, paths, origin })!;
 
   it("a paid debate that asks for a thing and a dig marked for its answer: both rise by exactly what that reading is priced at", async () => {
     for (const [name, question, added] of [["a Quick look", start("QUICK", true), readingOf("QUICK", 3, "START")],
       ["a Thorough one", start("THOROUGH", true), readingOf("THOROUGH", 3, "START")], ["a dig", dig(true), readingOf("QUICK", 2, "DIG")]] as const) {
       const [before, after] = [await seen(question, false), await seen(question, true)];
-      expect(added, name).toBeGreaterThan(30_000);
+      expect(added, name).toBe((question.dig === undefined ? 3 : 2) * 5 * 1_387);
       expect(after.held, name).toBe(before.held + added);
       expect(after.shares!.at(-1), name).toBeGreaterThan(before.shares!.at(-1)!);
       // Four finished debates of the kind are still a FIRST figure; five are MEASURED, and nothing is added.

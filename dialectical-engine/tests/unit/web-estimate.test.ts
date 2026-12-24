@@ -37,6 +37,7 @@ import {
   previewWebSearchNeed,
   type PreviewBudgetGateSettings
 } from "../../apps/api/src/preview-budget-estimate.js";
+import { WEB_OWN_EXAMPLES_FIELD_MAX_BYTES } from "../../apps/runner/src/web-packs.js";
 import { WEB_READER_ONE_BACKUP_MODELS } from "../../apps/runner/src/web-step.js";
 import type { PreviewGateRemaining } from "@debateai/providers";
 
@@ -496,31 +497,33 @@ describe("Task 91k · two more reader-1 calls per pack in the estimate", () => {
 
 /**
  * The end game, stage 2, Task 28b: on a paid path debate that writes a thing, each path's arguing also reads that path's own examples, whole.
- * At most 17 arguing calls a path x 16,000 bytes (5,334 tokens at 3 bytes a token) are about 91,000 tokens a path. The pack's line is
- * already multiplied by paths x paths, so the 91,000 a path are spread over it; no call is added, since a pack is read inside calls the debate
- * already counts. A Quick look is counted the same (it argues less, so its figure is the careful side).
+ * Fix round 2: a line of its own, the debate's real number of arguing calls times the longest box one call may be sent (20,800 bytes, 6,934
+ * tokens at 3 bytes a token). The run makes no call more for it: the box is read inside calls the debate already counts.
  */
 describe("the end game, stage 2, Task 28b: the price covers a path's own examples", () => {
   const input = (paths: number, depth: "QUICK" | "THOROUGH" = "THOROUGH", over: Readonly<{ ownExamples?: true }> = {}) => ({ kind: "PATHS", depth, paths, origin: "START", ...over }) as const;
-  const pack = (paths: number, over: Readonly<{ ownExamples?: true }> = {}) => webCallTokens(webSitesOf(input(paths, "THOROUGH", over))).pack;
+  const own = (paths: number, depth: "QUICK" | "THOROUGH" = "THOROUGH") => webSitesOf(input(paths, depth, { ownExamples: true }));
 
-  it("the pack's line: 40,000 tokens and the path's 91,000 spread over the paths that read it; the calls are today's", () => {
-    for (const [paths, calls, inputTokens, together] of [[3, 9, 70_334, 633_006], [5, 25, 58_200, 1_455_000], [7, 49, 53_000, 2_597_000]] as const) {
-      const own = pack(paths, { ownExamples: true });
-      expect(own).toEqual({ calls, inputTokens, outputTokens: 0 });
-      expect(own.calls * own.inputTokens).toBe(together);
-      expect(pack(paths)).toEqual({ calls, inputTokens: 40_000, outputTokens: 0 });
-    }
-    expect(webCallTokens(webSitesOf(input(5, "QUICK", { ownExamples: true }))).pack).toEqual({ calls: 25, inputTokens: 58_200, outputTokens: 0 });
+  it("a line of its own: the debate's arguing calls, each with the longest box it may be sent; every other line is today's", () => {
+    expect(webCallTokens(own(3), 51)).toEqual({ ...webCallTokens(webSitesOf(input(3))), ownExamples: { calls: 51, inputTokens: 6_934, outputTokens: 0 } });
+    expect(webCallTokens(own(5, "QUICK"), 25)).toEqual({ ...webCallTokens(webSitesOf(input(5, "QUICK"))), ownExamples: { calls: 25, inputTokens: 6_934, outputTokens: 0 } });
+    // The runner's own bound, at 3 bytes a token.
+    expect(WEB_CALL_ALLOWANCES.ownExampleTokensPerCall).toBe(Math.ceil(WEB_OWN_EXAMPLES_FIELD_MAX_BYTES / 3));
   });
 
-  it("only the pack's line moves, by about the same amount for each path, on a Quick look and on a Thorough one", () => {
-    // At this file's prices, in micro-units: 91,000 tokens at DeepSeek's 0.20 a million are 18,200 a path (3 paths round up by 3 in all).
-    for (const [paths, more, quickToday, thoroughToday] of [[3, 54_603, 712_062, 1_127_394], [5, 91_000, 1_278_770, 1_970_990], [7, 127_400, 1_919_078, 2_888_186]] as const) {
-      for (const [depth, total] of [["QUICK", quickToday], ["THOROUGH", thoroughToday]] as const) {
+  it("no price without the number of calls, and a web part that reads none ignores it", () => {
+    for (const calls of [undefined, 0, -1, 1.5, Number.NaN]) expect(() => webCallTokens(own(3), calls)).toThrow("WEB_ESTIMATE_ARGUING_CALLS_INVALID");
+    expect(webCallTokens(webSitesOf(input(3)), 51)).toEqual(webCallTokens(webSitesOf(input(3))));
+  });
+
+  it("what it adds, by the calls of a Quick look (5 a path) and a Thorough one (9 a path and 24 of scrutiny)", () => {
+    // At this file's prices, in micro-units: 6,934 tokens at DeepSeek's 0.20 a million are 1,387 a call.
+    for (const [paths, quickMore, thoroughMore, quickToday, thoroughToday] of [[3, 20_805, 70_737, 712_062, 1_127_394], [5, 34_675, 95_703, 1_278_770, 1_970_990],
+      [7, 48_545, 120_669, 1_919_078, 2_888_186]] as const) {
+      for (const [depth, calls, more, total] of [["QUICK", 5 * paths, quickMore, quickToday], ["THOROUGH", 9 * paths + 24, thoroughMore, thoroughToday]] as const) {
         const today = estimateWebPartMicros(webSitesOf(input(paths, depth)), ROLES);
-        const own = estimateWebPartMicros(webSitesOf(input(paths, depth, { ownExamples: true })), ROLES);
-        expect(own, `${depth} ${String(paths)}`).toEqual({ ...today, packMicros: today.packMicros + more, totalMicros: today.totalMicros + more });
+        expect(estimateWebPartMicros(own(paths, depth), ROLES, undefined, calls), `${depth} ${String(paths)}`)
+          .toEqual({ ...today, packMicros: today.packMicros + more, totalMicros: today.totalMicros + more });
         expect(today.totalMicros, `${depth} ${String(paths)}`).toBe(total);
       }
     }

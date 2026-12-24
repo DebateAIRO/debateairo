@@ -40,7 +40,8 @@ export function expectedRoomEstimatorOf(input: Readonly<{
         panelModels: rosters[question.settingsClass.planTier] });
       if (plan === null) return null;
       const ownExamplesMicros = expectedWebSitesOf(question, input.shapePolicy)?.ownExamples !== true ? 0
-        : ownExamplesMicrosOf(input.webPart, { depth: question.web!, paths: question.paths, origin: question.origin });
+        : ownExamplesMicrosOf(input.webPart, { depth: question.web!, paths: question.paths, origin: question.origin },
+          { depth: question.settingsClass.depth, shape: question.settingsClass.shape });
       return input.estimator.expectedCost({ kind: expectedKindOf(question), plan, ...(ownExamplesMicros === 0 ? {} : { ownExamplesMicros }) });
     },
     ...(input.ready === undefined || input.ready === null ? {} : {
