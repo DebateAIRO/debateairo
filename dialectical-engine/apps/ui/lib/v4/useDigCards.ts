@@ -102,6 +102,8 @@ export type DigCards = Readonly<{
   typedFor(paths: StartPaths): readonly DigTypedWords[];
   /** At the send: the paths with the AI's words for those nobody wrote. */
   settled(paths: StartPaths): StartPaths | Promise<StartPaths>;
+  /** Whether an AI is still to be asked for words of these paths at the send, which only this page can do. */
+  waitsForWords(paths: StartPaths): boolean;
   /** The dig of this target started: its cards are no longer ticked, linked or, for the person's own views, listed. */
   started(target: DigTarget): void;
   /** The person's own words on the list, for the crisis check at the press. */
@@ -341,6 +343,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
 
   const typedFor = useCallback((paths: StartPaths): readonly DigTypedWords[] => typedOf.current.get(paths) ?? [], []);
 
+  const waitsForWords = useCallback((paths: StartPaths): boolean => toWriteOf.current.has(paths), []);
   const settled = useCallback((paths: StartPaths): StartPaths | Promise<StartPaths> => {
     const due = toWriteOf.current.get(paths);
     if (due === undefined) return paths;
@@ -412,7 +415,7 @@ export function useDigCards(input: DigCardsInput): DigCards {
   const makesPaths = pathPicksOf(draft.picks).length > 0;
   const toWrite = useMemo(() => (plan === null ? 0 : pathPlanToWrite(plan).filter((path) => !asked.has(pathPlanMembersKey(path))).length), [plan, asked]);
   return {
-    plan, group, cards, max, asked, toWrite, dispatch, canLink, linking: plan === null ? null : linkingKey, setLinking, empty, stopAtEmpty, sent, settled, started, ownWords,
+    plan, group, cards, max, asked, toWrite, dispatch, canLink, linking: plan === null ? null : linkingKey, setLinking, empty, stopAtEmpty, sent, settled, waitsForWords, started, ownWords,
     rootDigs, takenAs, stopped, forget, typedFor,
     pathCount: count === 0 || !makesPaths ? undefined : count, room: plan === null ? 0 : Math.max(0, roomOf(plan)), over: Math.max(0, count - max),
     newPickRefusal: count >= max ? "PATHS_FULL" : !enabled && !(apart && draft.group === null) && draft.picks.length >= max ? "CARDS_FULL" : null

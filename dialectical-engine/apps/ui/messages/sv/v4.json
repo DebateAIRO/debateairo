@@ -1749,6 +1749,7 @@
   "v4.signInAgain.after.REQUEST": "Once you are signed in, what you asked for goes on by itself.",
   "v4.signInAgain.usePassword": "Use your password",
   "v4.signInAgain.otherEmail": "Use another email address",
+  "v4.signInAgain.wordsSafe": "Your sign-in has ended, so nothing was sent yet. Your words are safe, and we send them as soon as you are signed in.",
   "v4.signInAgain.pressAgain": "You are signed in. Nothing was sent by itself. Press the button again when you are ready.",
   "v4.result.buildsOn": "Bygger på: {pages}",
   "v4.result.ownKnowledge": "Skrivet utifrån AI-modellernas egna kunskaper. Inga källor granskades.",

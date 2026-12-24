@@ -23,7 +23,7 @@ export type TypedWords = Readonly<{
   get(key: string): string | null;
   /** Keeps `text` under `key` (null: forgets it). `from` is what the box started with: words equal to it are not typed. */
   set(key: string, text: string | null, from?: string): void;
-  /** Whether any kept words differ from what their box started with. */
+  /** Whether any kept words differ from what their box started with, and those words. */
   any(): boolean;
   /** Those words, each text once. */
   all(): readonly string[];

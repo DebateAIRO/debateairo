@@ -844,7 +844,8 @@ describe("Cancel means cancel: nobody walks away signed in", () => {
     await says();
     await later(2_300);
     expect(loadAnew).toHaveBeenCalledTimes(times);
-    // Said once, it is not asked for again.
+    // Said once, it is not asked for again: what the tab keeps has had its three reads by then (lib/v4/tabKept.ts).
+    await later();
     const asks = net.sent.length;
     await later(4_300);
     expect([net.sent.length, loadAnew.mock.calls.length]).toEqual([asks, times]);

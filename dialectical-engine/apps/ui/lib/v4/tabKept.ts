@@ -1,6 +1,8 @@
 import { ContractHttpError } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
 import { loadPageForAnotherPerson } from "../loadPageAnew.js";
+import { onceSignInDialogIsOver, signInDialogIsOpen } from "../signInMoment.js";
+import { keptOnTripIs, keptPart, putKeptPart, TAB_KEPT_ITEM } from "./tabItem.js";
 
 /*
  * WHAT THIS BROWSER TAB KEEPS OF A PERSON'S WORK, so that a reload loses nothing: the words of their question (step 1 and step 2, named by
@@ -15,10 +17,13 @@ import { loadPageForAnotherPerson } from "../loadPageAnew.js";
  *  - The page is told whenever the person it was for is gone (onTabForgotten), however often that happens in one open tab, and also when the
  *    browser brings a page back as it was left. What still stands on an open screen stays there while nobody is signed in after a sign-out in
  *    another tab, so that the person can go on (screenStays); in every other case the page lets go of it too.
+ *  - While the dialog that asks for an ended sign-in is open, that dialog has the page (lib/signInMoment.ts): the item stays out of the tab, and
+ *    whether the person is gone is decided once the dialog is over.
+ *  - A person who leaves for Google to sign in again has one more part in the same item: what they were about to send, with what
+ *    this file keeps inside it (lib/signInTrip.ts). That part has rules of its own for when it goes, and nothing here touches it (tabItem.ts).
  */
 
-/** The one item, in this tab's sessionStorage. */
-export const TAB_KEPT_ITEM = "debateai.v4.kept";
+export { TAB_KEPT_ITEM };
 /** The questions' words kept at once, the newest. */
 const WORDS_MAX = 20;
 /** Whether anyone is signed in could not be read (the network, a server starting): it is read again after each of these; the last repeats. */
@@ -59,6 +64,8 @@ let unsure = false;
 let afresh = false;
 /** The browser brought this page back, and it is not yet known whose it may be now. */
 let broughtBack = false;
+/** The tab leaves for a sign-in (lib/signInTrip.ts): what the item holds is settled, and this page writes nothing more into it. */
+let leaves = false;
 
 /**
  * Whose page this was (null: never known), who is signed in now (null: nobody), and how it came about: a sign-out on this page, one heard of
@@ -72,28 +79,9 @@ let forgetBoxes: (() => void) | null = null;
 let takeBoxesAgain: (() => void) | null = null;
 
 const recordOf = (value: unknown): Json | null => (value !== null && typeof value === "object" && !Array.isArray(value) ? value as Json : null);
-const store = (): Storage | null => {
-  try {
-    return typeof window === "undefined" ? null : window.sessionStorage;
-  } catch {
-    return null;
-  }
-};
-
-function stored(): string | null {
-  try {
-    return store()?.getItem(TAB_KEPT_ITEM) ?? null;
-  } catch {
-    return null;
-  }
-}
+const stored = keptPart;
 function put(text: string | null): void {
-  try {
-    if (text === null) store()?.removeItem(TAB_KEPT_ITEM);
-    else store()?.setItem(TAB_KEPT_ITEM, text);
-  } catch {
-    // No storage, or no room in it: the page goes on from memory, and only a reload loses it.
-  }
+  if (!leaves) putKeptPart(text);
 }
 function heldIn(text: string | null): Readonly<{ owner: string; words: Words; boxes: Json | null }> | null {
   try {
@@ -106,9 +94,11 @@ function heldIn(text: string | null): Readonly<{ owner: string; words: Words; bo
   }
 }
 
+const textOf = (whose: string): string | null =>
+  (Object.keys(words).length === 0 && boxes === null ? null : JSON.stringify({ v: 1, owner: whose, words, ...(boxes === null ? {} : { boxes }) }));
 function write(): void {
   if (closed || paused || owner === null) return;
-  put(Object.keys(words).length === 0 && boxes === null ? null : JSON.stringify({ v: 1, owner, words, ...(boxes === null ? {} : { boxes }) }));
+  put(textOf(owner));
 }
 function writeOnceKnown(): void {
   if (owner !== null || closed || nobody) write();
@@ -265,9 +255,9 @@ function forget(next: string | null, whose: string | null, how: TabForgotten["ho
   for (const listener of [...forgotten]) listener({ whose, next, how });
 }
 
-/** The person signed out on this page. */
+/** The person signed out on this page. In the sign-in dialog it is another account that signs out, never the page's own person. */
 export function tabSignedOut(): void {
-  if (typeof window !== "undefined") forget(null, owner ?? last, "HERE");
+  if (typeof window !== "undefined" && !signInDialogIsOpen()) forget(null, owner ?? last, "HERE");
 }
 
 /** Who is signed in is read anew: the same person keeps everything; anyone else, or nobody, finds nothing of theirs. */
@@ -285,6 +275,10 @@ function lookAnew(reads: number): void {
   paused = true;
   void askWho(mine, reads).then((who) => {
     if (mine !== life) return;
+    if (signInDialogIsOpen()) {
+      onceSignInDialogIsOver(() => { if (mine === life) lookAnew(reads); });
+      return;
+    }
     const id = typeof who === "string" ? null : who.id;
     const how = broughtBack ? "BACK" : "ELSEWHERE";
     broughtBack = false;
@@ -326,6 +320,29 @@ export function tabSessionChanged(): void {
   }
   lookAnew(CHANGE_READS);
 }
+
+// This tab leaves for a sign-in and comes back (lib/signInTrip.ts).
+keptOnTripIs({
+  takeAlong: () => {
+    const text = closed ? null : owner !== null && joined ? textOf(owner) : aside ?? stored();
+    put(null);
+    leaves = true;
+    return text;
+  },
+  stay: (text) => {
+    leaves = false;
+    if (closed) return;
+    if (paused) aside ??= text;
+    else if (joined) write();
+    else put(text);
+  },
+  comeBack: (text) => {
+    leaves = false;
+    aside = null;
+    put(text);
+    leaves = text !== null;
+  }
+});
 
 /**
  * The browser brought this page back as it was left (`fromHistory`), or woke it where it stood: it may have missed a sign-out, so nothing is
@@ -393,4 +410,5 @@ export function resetTabKept(): void {
   joined = false;
   unsure = false;
   afresh = false;
+  leaves = false;
 }

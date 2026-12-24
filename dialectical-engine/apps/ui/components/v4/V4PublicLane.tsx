@@ -566,6 +566,10 @@ function DigBox({ path, catalog, locale, openAtFirst = false }: DigBoxProps) {
       setPendingId(null);
     }
   }, [pendingId, phase, pending, catalog, briefAskedAgain]);
+  // Its dig may wait without a press in this very box: pressed again after a sign-in took the tab away. The box follows it all the same.
+  const pressedElsewhere = open && pendingId === null ? waitingPublicDig(entries, publicRef, path) : null;
+  const follows = pressedElsewhere === null || pressedElsewhere.batch !== undefined ? null : pressedElsewhere.id;
+  useEffect(() => { if (follows !== null) setPendingId(follows); }, [follows]);
   if (actions === null) return null;
   if (actions.signedIn === null) return <HeldPlace label={t(catalog, "v4.public.dig.open")} />;
   if (!actions.signedIn) return <SignInChoice lead="v4.public.signedOut.dig" returnPath={actions.returnPath(path)} catalog={catalog} />;

@@ -8,6 +8,7 @@ import { PublicDebateSchema, RunProjectionSchema, type PublicationRefusalStateme
 import homeEnglish from "../../apps/ui/messages/en/home.json" with { type: "json" };
 import publicEnglish from "../../apps/ui/messages/en/public.json" with { type: "json" };
 import { CATALOG, digPart, harness, mountMap, page, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/billing/RoomNotice", async () => (await import("./v4-debate-harness.js")).roomNoticeMock);
@@ -229,6 +230,19 @@ describe("who is offered Make public: only where the server says so", () => {
       host.remove();
     });
   }
+});
+
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  it("the warning is open again and nothing was made public: the person confirms once more", async () => {
+    const runId = await mountMap(1600);
+    await press(opener()!);
+    await press(named(CATALOG["v4.makePublic.confirm"]!, dialog()!));
+    const trip = await toGoogleAndBack({ purpose: "CONFIRM", leave: unmountMap,
+      load: async () => { await mountMap(1600, runId, null, "background", null, undefined, { reload: true }); await settle(); } });
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    expect(dialog()!.getAttribute("data-make-public-step")).toBe("WARN");
+    expect(scene.presses).toEqual([]);
+  });
 });
 
 describe("the warning before anything is sent", () => {

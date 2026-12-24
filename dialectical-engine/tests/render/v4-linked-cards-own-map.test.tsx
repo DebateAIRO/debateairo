@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, type Answer, type AnswerBranch, type AskParent, type OwnerPublicChanges } from "@debateai/contract";
 import type { AskRoom } from "../../apps/ui/lib/billing/room.js";
 import { formatDate } from "../../apps/ui/lib/i18n/translate.js";
-import { DIG_UNDO_MS, dropAllDigs, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { DIG_UNDO_MS, dropAllDigs, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
 import { anyWordsInBoxes, wordsLostTo } from "../../apps/ui/lib/v4/wordsInBoxes.js";
 import { advance, buttonNamed, CATALOG, click, harness, mountMap, page, panel, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -245,6 +246,28 @@ describe("cards under the main question of the person's own public debate, where
     await click(digButton());
     expect(readDigUndo().map((entry) => entry.sharePercent)).toEqual([11, 11]);
     expect(notes()).toContain(word("v4.undo.digShare", { percent: 22 }));
+  });
+
+  it("the tab goes to Google for the sign-in: a link's dig with its words goes once more as it was; one an AI has still to write for keeps the page here", async () => {
+    harness.submit = vi.fn(() => new Promise<V4AskOutcome>(() => undefined));
+    const runId = await mount();
+    const back = () => toGoogleAndBack({ purpose: "DIG", leave: async () => { await unmountMap(); resetDigUndo(); },
+      load: async () => { await mountMap(1600, runId, null, "background", null, undefined, { reload: true }); await settle(); } });
+    await tick(M1);
+    await link(M1, M3);
+    await click(digButton());
+    expect((await back()).left).toBe(false);
+    resetDigUndo();
+    await click(act_(group()!, "write"));
+    await click(digButton());
+    await undoRunsOut();
+    const before = sent();
+    expect(before).toMatchObject([{ places: [M1, M3], paths: linked(AI_TITLE, AI_QUESTION, REF) }]);
+    harness.submit = vi.fn<typeof harness.submit>(async () => ({ kind: "STARTED", runId: crypto.randomUUID() }));
+    expect((await back()).left).toBe(true);
+    await undoRunsOut();
+    expect(sent()).toEqual(before);
+    expect(combine).toHaveBeenCalledTimes(1);
   });
 
   it("Undo stops all of them: nothing is asked or sent, and the link stays", async () => {

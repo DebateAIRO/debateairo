@@ -12,10 +12,11 @@ import { busyForLoad, holdsOnLeaving } from "../../apps/ui/lib/v3/newVersionLoad
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/end-game-seed.js";
 import { DIG_ANSWERS, DIG_RUNS } from "../../tools/v4-mock-api/rewrite-seed.js";
 import { digQuestion } from "../../apps/ui/lib/v4/askText.js";
-import { DIG_UNDO_MS, readDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
 import { buildV4Map } from "../../apps/ui/lib/v4/mapModel.js";
 import type { V4OpenQuestion } from "../../apps/ui/lib/v4/types.js";
 import { advance, buttonNamed, buttonsNamed, CATALOG, click, harness, mountMap, openPath, page, panel, PATHS, resetHarness, seededAnswer, seededStory, settle, tray, unmountMap } from "./v4-debate-harness.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 vi.mock("@/components/AuthGate", async () => (await import("./v4-debate-harness.js")).authGateMock);
 vi.mock("@/components/v4/V4Header", async () => (await import("./v4-debate-harness.js")).headerMock);
@@ -733,6 +734,29 @@ describe("the box on keeping digs private, for one ticked card and for several",
     expect(goTo.mock.calls).toStrictEqual([[COPY]]);
     expect(asked).toStrictEqual([false]);
   });
+
+  it.each([[true, "kept private: the page leaves for the copy once, after the last has started"], [false, "public: each is a dig of its own"]] as const)(
+    "the tab went to Google for a sign-in and came back: one press again, with one Undo; private: %s, %s", async (keep) => {
+      const { goTo } = leaving();
+      harness.submit = vi.fn(() => new Promise<V4AskOutcome>(() => undefined));
+      const runId = await mount(1600, { privateCopyOn: true, goTo });
+      await tick(0, 1, 2);
+      if (keep) await click(keepBoxes()[0]!);
+      await click(digButton());
+      await advance(DIG_UNDO_MS + 100);
+      let sent = 0;
+      harness.submit = vi.fn<typeof harness.submit>(async () => { sent += 1; return keep ? startedPrivate(sent) : { kind: "STARTED", runId: `f6200000-0000-4000-8000-00000000001${String(sent)}` }; });
+      const trip = await toGoogleAndBack({ purpose: "DIG", leave: async () => { await unmountMap(); resetDigUndo(); },
+        load: async () => { await mountMap(1600, runId, null, "background", null, undefined, { privateCopyOn: true, goTo, reload: true }); await settle(); } });
+      expect([trip.left, trip.after]).toStrictEqual([true, null]);
+      expect(readDigUndo()).toHaveLength(3);
+      expect(new Set(readDigUndo().map((entry) => entry.batch?.id)).size).toBe(1);
+      expect(page().querySelectorAll(".m4Undo")).toHaveLength(1);
+      expect(harness.submit).not.toHaveBeenCalled();
+      await advance(DIG_UNDO_MS + 200);
+      expect(parents()).toStrictEqual([0, 1, 2].map(keep ? PRIVATE : LEFT_OUT));
+      expect(goTo.mock.calls).toStrictEqual(keep ? [[COPY]] : []);
+    });
 
   it("one dig kept private: the page leaves without the browser asking whether to", async () => {
     const { asked, goTo } = leaving();

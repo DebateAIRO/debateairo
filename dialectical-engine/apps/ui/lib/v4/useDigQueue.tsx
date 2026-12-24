@@ -5,11 +5,12 @@ import type { StartPaths } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { signInWasDeclinedSince } from "@/lib/signInAgain";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { recordDig } from "./accountMemory.js";
 import { crisisWordsOf, digLanguageOf, digQuestion, digTargetQuestions, ownWords } from "./askText.js";
 import {
-  addDig, addDigs, DIG_UNDO_MS, digTargetKey, readDigUndo, undoDig as undoWaitingDig, useDigUndo, waitingDigFor, type DigTypedWords, type DigUndoEntry,
-  type AddDigInput, type DigUndoResult
+  addDig, addDigs, DIG_UNDO_MS, digTargetKey, readDigUndo, undoDig as undoWaitingDig, useDigUndo, waitingDigFor, waitingDigsHere, type DigTypedWords,
+  type DigUndoEntry, type AddDigInput, type DigUndoResult
 } from "./digUndo.js";
 import type { V4DigQuota } from "./digQuota.js";
 import { firstByOf, questionsByOf } from "./mapLooks.js";
@@ -58,6 +59,20 @@ export type VisitDig = Readonly<{ link: DigLink; parentQuestion: string }>;
 export const startedThisVisit = new Map<string, VisitDig>();
 
 type DigAsk = Pick<ReturnType<typeof useV4Ask>, "submit" | "ensureConsent" | "offerCrisisHelp">;
+
+/** A dig put aside while the tab is away for a sign-in: its path is named, and taken from the map again. */
+type DigAside = Readonly<{ dig: PendingDig; pathId: string | null; /** The digs of one press have the same. */ press: number | null }>;
+function digAside({ dig, batch }: DigUndoEntry): DigAside {
+  const { target } = dig;
+  const press = batch?.id ?? null;
+  if (target.kind === "open" || target.path === null) return { dig, pathId: null, press };
+  return { press, dig: { ...dig, target: { ...target, path: null } as unknown as DigTarget }, pathId: target.path.id };
+}
+function digFromAside({ dig, pathId }: Pick<DigAside, "dig" | "pathId">, map: V4Map): PendingDig | null {
+  if (pathId === null) return dig;
+  const path = findPath(map, pathId);
+  return path === null ? null : { ...dig, target: { ...dig.target, path } as DigTarget };
+}
 
 /** The tray's keys of what a dig digs (picks, or open questions dug from their own panel). */
 function digPickedKeys(target: DigTarget): readonly string[] {
@@ -118,6 +133,8 @@ export function useDigQueue(input: Readonly<{
    * linked path nobody wrote (lib/v4/useDigCards.ts settled, which never rejects).
    */
   settlePaths?: (paths: StartPaths) => StartPaths | Promise<StartPaths>;
+  /** Whether these paths wait for words that only this page can ask for: the page is then not left for a sign-in. */
+  waitsForWords?: (paths: StartPaths) => boolean;
   /** What the person typed for the one path of a dig of linked cards, as it was pressed. */
   typedForPaths?: (paths: StartPaths) => readonly DigTypedWords[];
   /** Start no longer takes the signed words of this dig of linked cards: they are to be written again. */
@@ -408,28 +425,52 @@ export function useDigQueue(input: Readonly<{
     });
   }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, waitingInput]);
 
-  const startDigs = useCallback((targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true,
-    pathsOf?: (target: DigTarget) => StartPaths | undefined): void => {
+  /** The digs of one press; `place`: what a second press meanwhile is held by. */
+  const queueDigs = useCallback((digs: readonly PendingDig[], place: string): void => {
     if (map === null || !canDig || servedRunId === null || servedQuestionLine === null || digsRest) return;
     const parentRunId = servedRunId;
     const parentQuestionLine = servedQuestionLine;
-    const mode = as?.mode ?? sentDigMode;
     // A card whose own dig already waits is that dig, never a second one: the press then starts nothing.
     const held = (): boolean => digQuotaRef.current.quota.waitLine !== null
-      || targets.some((target) => waitingDigFor(readDigUndo(), parentRunId, target) !== null);
+      || digs.some((dig) => waitingDigFor(readDigUndo(), parentRunId, dig.target) !== null);
     if (held()) return;
-    const words = targets.flatMap((target) => crisisWordsOf("dig", "", askParentOf(parentRunId, target, mode)));
-    void clickCheck("several", words).then((agreed) => {
+    const words = digs.flatMap((dig) => crisisWordsOf("dig", "", askParentOf(parentRunId, dig.target, dig.mode)));
+    void clickCheck(place, words).then((agreed) => {
       if (!agreed || restRef.current || held()) return;
       const sendsAt = Date.now() + DIG_UNDO_MS;
-      const press = keepPrivate === true ? { size: targets.length, started: new Set<string>() } : undefined;
-      addDigs(targets.map((target) => {
-        const paths = pathsOf?.(target);
-        return waitingInput({ target, mode, sendsAt, ...(as === undefined ? {} : { sharePercent: as.shareOf(target) }), ...(paths === undefined ? {} : { paths }),
-          ...(keepPrivate === true ? { keepPrivate } : {}) }, parentRunId, parentQuestionLine, press);
-      }), sendsAt);
+      const press = digs.some((dig) => dig.keepPrivate === true) ? { size: digs.length, started: new Set<string>() } : undefined;
+      addDigs(digs.map((dig) => waitingInput({ ...dig, sendsAt }, parentRunId, parentQuestionLine, press)), sendsAt);
     });
-  }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, sentDigMode, waitingInput]);
+  }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, waitingInput]);
+
+  const startDigs = useCallback((targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true,
+    pathsOf?: (target: DigTarget) => StartPaths | undefined): void => {
+    queueDigs(targets.map((target): PendingDig => {
+      const paths = pathsOf?.(target);
+      return { target, mode: as?.mode ?? sentDigMode, sendsAt: 0, ...(as === undefined ? {} : { sharePercent: as.shareOf(target) }), ...(paths === undefined ? {} : { paths }),
+        ...(keepPrivate === true ? { keepPrivate } : {}) };
+    }), "several");
+  }, [queueDigs, sentDigMode]);
+
+  // The digs that waited when the tab went to Google for a sign-in are pressed again once the map is back, each with its Undo; the digs of one
+  // press together, as they were: kept private, they leave for the copy once all of them have started.
+  useSignInTrip(`digs:${servedRunId ?? ""}`, {
+    carry: () => {
+      const mine = waitingDigsHere((entry) => entry.publicRef === undefined && entry.parentRunId === servedRunId);
+      if (mine.some(({ dig }) => dig.paths !== undefined && input.waitsForWords?.(dig.paths) === true)) return "STAYS";
+      return mine.length === 0 ? null : { for: "DIG", data: mine.map(digAside) };
+    },
+    ready: map !== null && canDig && servedRunId !== null && servedQuestionLine !== null && !digsRest,
+    putBack: (data, goes) => {
+      if (!goes) return;
+      const digs = (data as readonly DigAside[]).map((one) => ({ dig: digFromAside(one, map!), press: one.press }));
+      if (digQuotaRef.current.quota.waitLine !== null || digs.some(({ dig }) => dig === null)) throw new Error("DIG_NOT_POSSIBLE_NOW");
+      for (const { dig, press } of digs) if (press === null) queueDig({ ...dig!, sendsAt: Date.now() + DIG_UNDO_MS });
+      for (const press of new Set(digs.map((one) => one.press))) {
+        if (press !== null) queueDigs(digs.flatMap((one) => (one.press === press ? [one.dig!] : [])), `several:${press}`);
+      }
+    }
+  });
 
   const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true): void => {
     // How wide, one path for each candidate: the brief's signed candidates go as the dig's paths (DIG_PICKS), each the AI's.

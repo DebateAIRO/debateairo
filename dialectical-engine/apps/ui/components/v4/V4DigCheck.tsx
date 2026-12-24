@@ -11,6 +11,8 @@ import { contractClient, holdsNoSession } from "@/lib/contractClient";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { askSignInAgain } from "@/lib/signInAgain";
 import { signInEnded } from "@/lib/signInEnd";
+import { signInTripNotSent } from "@/lib/signInTrip";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import {
   choicesFor, digCheckWhyKey, draftProblems, draftsForRead, firstDrafts, holdsOwnWords, nextRound, pressBasisPoints, readDigCheck, sendDigCheckVersion,
@@ -172,6 +174,30 @@ export function V4DigCheck({ runId, publicRef, noteState, catalog, locale, clien
     void load();
     return () => { live.current = false; };
   }, [load]);
+
+  // A page left for a sign-in with Google comes back with every text as it was chosen and typed, and a version that was being sent goes again.
+  const [sendsAgain, setSendsAgain] = useState(false);
+  const proposalNow = read?.kind === "READ" && read.read.may_send ? read.read.proposal : null;
+  const roundNow = read?.kind === "READ" ? nextRound(read.read) : null;
+  useSignInTrip(`dig-check:${runId}`, {
+    carry: () => (proposalNow === null || (!sending && !holdsOwnWords(proposalNow, drafts)) ? null : { for: sending ? "VERSION" : null, data: { round: roundNow, drafts } }),
+    ready: proposalNow !== null,
+    putBack: (data, goes) => {
+      const kept = data as Readonly<{ round: number; drafts: DigCheckDrafts }>;
+      // A newer refusal names other texts: what was written for the one before does not fit them.
+      if (kept.round !== roundNow) {
+        if (goes) signInTripNotSent();
+        return;
+      }
+      setDrafts(kept.drafts);
+      setSendsAgain(goes);
+    }
+  });
+  useEffect(() => {
+    if (!sendsAgain) return;
+    setSendsAgain(false);
+    sendButton.current?.form?.requestSubmit();
+  }, [sendsAgain]);
 
   // While a check runs or a version waits for room, read again now and then: the page then shows the answer, and a waiting version starts.
   // Not while the tab is hidden: a read that falls due then waits until the tab is shown again, and is made at once. After a failed read,
