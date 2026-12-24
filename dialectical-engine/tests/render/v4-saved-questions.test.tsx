@@ -67,7 +67,7 @@ const net = vi.hoisted(() => {
   };
   return state;
 });
-const gate = vi.hoisted(() => ({ session: "IN" as "IN" | "OUT" }));
+const gate = vi.hoisted(() => ({ session: "IN" as "IN" | "OUT", /** Who is signed in is said once this is over. */ slow: null as Promise<void> | null }));
 const consent = vi.hoisted(() => ({ yes: true }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
 const loads = vi.hoisted(() => [] as string[]);
@@ -105,7 +105,7 @@ vi.mock("@/lib/api", async () => {
     createDebate: (...args: unknown[]) => server.createDebate(...args),
     contractClient: {
       // The app's top bar, rendered beside the page where a test presses its logo (the redesign: the logo is the bar's).
-      readSession: async () => ({ session_id: "synthetic", asker_id: "maria" }),
+      readSession: async () => { await gate.slow; return { session_id: "synthetic", asker_id: "maria" }; },
       readAccountEmail: async () => ({ email: "maria@example.com", recovery_email: null, pending: null }),
       getBillingUsage: async () => { throw new Error("404: billing off"); },
       readAnswerIndex: async () => ({ items: [], open_runs: [], limit: 32, offset: 0, total: 0 }),
@@ -228,6 +228,7 @@ beforeEach(() => {
   net.answer = undefined;
   net.list = [];
   gate.session = "IN";
+  gate.slow = null;
   consent.yes = true;
   router.push.mockReset();
   loads.length = 0;
@@ -437,6 +438,23 @@ describe("the tab goes to Google for the sign-in and comes back while a Start is
     expect(server.lists).toHaveLength(lists);
     // The account keeps one copy, the one it had: what the page brings back is a change to it, and is saved there.
     expect(writes("POST")).toHaveLength(1);
+  });
+
+  it("the tab learns late who is signed in: the account's older copy does not come over the step that is back", async () => {
+    await toSaved();
+    accountKeeps();
+    server.createDebate.mockImplementation(held);
+    await type(stepTwoBox(), `${Q} Until 2040.`);
+    await press(startButton());
+    let said = (): void => undefined;
+    gate.slow = new Promise((done) => { said = done; });
+    await back(Date.now() - 31 * 60_000);
+    expect(stepTwoBox().value).toBe(`${Q} Until 2040.`);
+    const reads = net.calls.filter((call) => call.method === "GET").length;
+    said();
+    await settle();
+    expect(stepTwoBox().value).toBe(`${Q} Until 2040.`);
+    expect(net.calls.filter((call) => call.method === "GET")).toHaveLength(reads);
   });
 
   it("the account no longer has that copy: step 2 is as it was all the same, and is saved as a new one", async () => {

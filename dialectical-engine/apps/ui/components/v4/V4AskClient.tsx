@@ -2302,7 +2302,6 @@ function V4AskForm({
     const inCrisis = own.length > 0 && ask.offerCrisisHelp([...own]);
     if (inCrisis === true) return "HELP";
     if (inCrisis !== false && (await inCrisis || !alive.current)) return "HELP";
-    if (by === "RELOAD" && backFromSignIn.current) return "OPENED";
     const words = keptLineOf(kept);
     const goesOnTry: V4StartTry = how === "AGAIN" || how === "ASK" ? { id: keptTry.id, at: now } : keptTry;
     setTried(goesOnTry);
