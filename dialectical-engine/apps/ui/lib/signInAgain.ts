@@ -185,8 +185,17 @@ export function hostSignInAgain(using: SignInAgainHosting): () => void {
   };
 }
 
-/** The dialog could not be fetched: whoever asked says the refusal as it would have without it. */
+/**
+ * The dialog could not be fetched: whoever asked says the refusal as it would have without it. With another account signed in nothing can ask
+ * whose the page is, and it must not stay on their screen: it is left to them, loaded anew, as "Close" would.
+ */
 export function signInAgainCannotShow(): void {
+  if (view?.step === "OTHER_ACCOUNT" && hosting !== null) {
+    const { loadAnew } = hosting;
+    leaveToOtherAccount();
+    loadAnew();
+    return;
+  }
   finish("CANNOT_ASK");
 }
 
