@@ -4077,7 +4077,8 @@ export class ServeRepository {
         // The public page is asked only when a text of the author's may rest on a visitor's.
         const took = restingWhen(() => false).size === 0 ? new Map<string, string>()
           : await reader.climbedShown([...new Set(lines.flat().filter((entry) => isPublic(entry) && climbed(entry)).map((entry) => entry.run_id.toLowerCase()))]).catch(noneLetThrough);
-        const tookAt = (entry: PathLineEntry): string | undefined => took.get(climbedTextKey(entry.run_id, entry.position_ref));
+        // A climbed text that came out unchanged may still hold new words, and the page is never owed it (0250): the page's text of that name is another row's.
+        const tookAt = (entry: PathLineEntry): string | undefined => (entry.changed === true ? took.get(climbedTextKey(entry.run_id, entry.position_ref)) : undefined);
         const resting = restingWhen((entry) => tookAt(entry) !== undefined);
         return (entry) => {
           if (entry.entry_id === null || !resting.has(entry.entry_id.toLowerCase())) return isOnOwnPage({ publicSide: isPublic(entry), at: entry.recorded_at }, since);

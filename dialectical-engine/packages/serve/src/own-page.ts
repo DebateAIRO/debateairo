@@ -94,7 +94,7 @@ export type OwnPagePathText = Readonly<{
   byAuthor: boolean;
   /** It climbed up from a dig below (`climb_step` 1 or more); a dig's own rewrite passed its one check before it was public. */
   climbed: boolean;
-  /** The page shows it now; read for a climbed one only. */
+  /** The page shows it now; read for a climbed one only. Never true of one that came out unchanged (`changed` not true): no check ever reads its words. */
   shown: boolean;
 }>;
 
