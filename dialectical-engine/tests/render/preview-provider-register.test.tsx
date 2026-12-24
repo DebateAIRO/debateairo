@@ -514,8 +514,9 @@ describe("a company is named in its own entry only, and in the dated list of cha
     const sections = page.split('class="lg-prov"');
     expect(sections).toHaveLength(COMPANIES.length + 1);
     const around = [sections[0]!, ...[...page.matchAll(/<h2[^>]*>[\s\S]*?<\/h2>/gu)].map(([title]) => title)].join(" ");
-    for (const { key, provider } of COMPANIES) {
-      expect(around, provider).not.toContain(provider);
+    for (const { key, kind, provider } of COMPANIES) {
+      // The introduction says who handles the payments, so the payment provider may be named there.
+      if (kind !== "payments") expect(around, provider).not.toContain(provider);
       for (const section of sections.slice(1)) {
         if (!section.includes(`data-provider="${key}"`)) expect(section, provider).not.toContain(provider);
       }
