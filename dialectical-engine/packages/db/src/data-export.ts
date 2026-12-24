@@ -173,6 +173,8 @@ const WORKER_FUNCTIONS = [
   // Publishing waits for its checks (0241): wired, into account.json, each time the account pressed Publish and it waited; never
   // the session, the digest or the tries.
   "identity.read_data_export_publish_waits(uuid,uuid)",
+  // Make public as a request the site keeps (0296): wired, into account.json beside the waits, one list of the person's presses.
+  "identity.read_data_export_publish_requests(uuid,uuid)",
   // The help chat's saved conversations (0252): wired, into support.json, each opened with its own key; signed-in ones only.
   "identity.read_data_export_help_chats(uuid,uuid)",
   // The person's "Email me when it has finished" ticks (0257): wired, into account.json, which debate or dig, when, and how it ended.
@@ -185,7 +187,7 @@ const WORKER_FUNCTIONS = [
   "held_copy.read_data_export(uuid,uuid)",
   // How each round of a copy's dig ended, the owner's re-opens and the strays (0262): wired, into debates.json beside each dig (digs.ts).
   "held_copy.read_data_export_way_out(uuid,uuid)",
-  // The cleaned versions of the person's debates and their answers to them (0288): wired, into debates.json, beside each debate, opened
+  // The cleaned versions of the person's debates and their answers to them (0297): wired, into debates.json, beside each debate, opened
   // under its own key (digs.ts).
   "cleaned_version.read_data_export(uuid,uuid)",
   "identity.complete_data_export(uuid,uuid,text,text,bigint,timestamp with time zone)",
@@ -220,7 +222,7 @@ export async function assertDataExportDatabaseRoles(requestPool: Pool, workerPoo
     const [request, worker] = await Promise.all([roleWitness(requestPool), roleWitness(workerPool)]);
     if (request === undefined || worker === undefined || request.principal === worker.principal
       || !request.authorization_member || request.worker_member || request.request_count !== 4 || request.worker_count !== 0
-      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 39
+      || !worker.worker_member || worker.authorization_member || worker.request_count !== 0 || worker.worker_count !== 40
       || request.privileged || worker.privileged) {
       throw new TypeError("DATA_EXPORT_DATABASE_ROLE_MUST_BE_ISOLATED");
     }
@@ -259,7 +261,7 @@ export class PostgresDataExportSource implements DataExportSourcePort {
         + "identity.read_data_export_dig_attempts($1,$2) dig_attempts, identity.read_data_export_report_mail_wishes($1,$2) report_mail_wishes, "
         + "identity.read_data_export_email_sign_in($1,$2) email_sign_in, identity.read_data_export_new_passkeys($1,$2) new_passkeys, "
         + "identity.read_data_export_remembered_devices($1,$2) remembered_devices, identity.read_data_export_improve_setting($1,$2) improve_setting, "
-        + "identity.read_data_export_publish_waits($1,$2) publish_waits, identity.read_data_export_help_chats($1,$2) help_chats, "
+        + "identity.read_data_export_publish_waits($1,$2) || identity.read_data_export_publish_requests($1,$2) publish_waits, identity.read_data_export_help_chats($1,$2) help_chats, "
         + "identity.read_data_export_finished_mail_wishes($1,$2) finished_mail_wishes, identity.read_data_export_run_ends($1,$2) run_ends, "
         + "identity.read_data_export_dig_model($1,$2) dig_model, identity.read_data_export_dig_picks($1,$2) dig_picks, "
         + "identity.read_data_export_public_debates($1,$2) public_debates, identity.read_data_export_public_tree($1,$2) public_tree, "

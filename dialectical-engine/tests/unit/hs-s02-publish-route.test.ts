@@ -893,6 +893,8 @@ describe("hate-speech S02 publish path", () => {
         "apps/api/src/public-flag.ts",
         "apps/api/src/public-tree.ts",
         "apps/api/src/publications.ts",
+        // A kept Make public: its try runs the same check, and its sweep keeps the key of the copy that passed.
+        "apps/api/src/publish-request-try.ts",
         "apps/api/src/question-check/compose.ts",
         "apps/api/src/question-check/transport.ts",
         "apps/api/src/question-check/verdict.ts",
@@ -909,8 +911,9 @@ describe("hate-speech S02 publish path", () => {
     const main = readFileSync(join(REPOSITORY_ROOT, "apps/api/src/main.ts"), "utf8");
 
     /**
-     * The object literals passed to main.ts's three `createPublicationContentCheck(` calls: an owner's Publish, the same check
-     * in the sweeps (a finished Free debate, a contribution), and the one a public debate's report goes through (0149). None
+     * The object literals passed to main.ts's four `createPublicationContentCheck(` calls: an owner's Publish, the same check
+     * in the sweeps (a finished Free debate, a contribution), the one a public debate's report goes through (0149), and the
+     * one a kept Make public runs with its own guarded judge (publish-request-try.ts). None
      * is a second judge: the tests below hold that they differ only in where they record, in their time,
      * the register's D for an owner's Publish and the background time for the two the sweeps run (on the preview gate that
      * time also covers the gate's slot queue: tests/unit/content-checks-preview-route.test.ts), and in how many calls they
@@ -918,14 +921,19 @@ describe("hate-speech S02 publish path", () => {
      */
     function checkCompositions(): readonly string[] {
       const pieces = main.split("createPublicationContentCheck(").slice(1);
-      expect(pieces).toHaveLength(3);
-      return pieces.map((piece) => piece.slice(0, piece.indexOf("});")));
+      expect(pieces).toHaveLength(4);
+      return pieces.map((piece) => piece.slice(0, /\n\s*\}\)[;,]/u.exec(piece)!.index));
     }
     function checkComposition(): string {
       return checkCompositions()[0]!;
     }
     it("the sweeps' and the report's checks share the publish check's one judge switch: only the recorder, the usage row's subject kind, the time, the calls at once and the question about a deleted debate differ", () => {
-      const [publish, sweep, report] = checkCompositions() as [string, string, string];
+      const [publish, sweep, report, kept] = checkCompositions() as [string, string, string, string];
+      // A kept Make public asks the same judge and backups, at the gates' counts, and records where an owner's Publish records.
+      expect(kept).toMatch(/^\{\s+\.\.\.over,/u);
+      const lines = (composition: string) => composition.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !/^(\{|\.\.\.over,|judge:.*|backups:.*)$/u.test(line));
+      expect(lines(kept)).toEqual(lines(sweep));
+      expect(main.slice(main.indexOf("createPublishRequestTry({"), main.indexOf(kept))).toMatch(/judge: publicationJudgeSwitch\.current,\s+backupJudges: publicationBackupJudges\b/u);
       for (const composition of [publish, sweep, report]) {
         expect(composition).toContain("judge: publicationJudgeSwitch.current");
         expect(composition).toContain("clock: () => new Date()");

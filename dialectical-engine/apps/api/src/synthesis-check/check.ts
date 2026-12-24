@@ -155,6 +155,7 @@ export async function runSynthesisCheck(deps: SynthesisCheckDeps, input: Synthes
         if (billed) {
           await recordCallSpend(to, estimatedInputTokens, SYNTHESIS_CHECK_RECORDED_OUTPUT_TOKENS);
         }
+        if (error instanceof SynthesisCheckFailure && error.notSent) callCount = (callCount - 1) as SynthesisCheckCallCount;
         const refused = error instanceof SynthesisCheckFailure && error.refused;
         const noBackup = error instanceof SynthesisCheckFailure && error.noBackup;
         const slotsFull = error instanceof SynthesisCheckFailure && error.slotsFull;

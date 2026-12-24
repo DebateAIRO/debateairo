@@ -108,7 +108,8 @@ describe("side-by-side C7 the API's background loops run only on the current rel
       "gatedInterval(releaseWatcher,triggerDataExportWork,DATA_EXPORT_TICK_MS)",
       "gatedInterval(releaseWatcher,triggerPasswordResetReconciliation,30_000)",
       "gatedInterval(releaseWatcher,triggerEmailRecoveryReconciliation,30_000)",
-      "gatedInterval(releaseWatcher,triggerPublicPage,PUBLIC_PAGE_SWEEP_DEFAULTS.everyMs)"
+      "gatedInterval(releaseWatcher,triggerPublicPage,PUBLIC_PAGE_SWEEP_DEFAULTS.everyMs)",
+      "gatedInterval(releaseWatcher,publishRequestSweep.wake,PUBLISH_REQUEST_DEFAULTS.everyMs)"
     ]) {
       expect(mainCode.replace(/\s+/gu, ""), loop).toContain(loop);
     }
@@ -209,6 +210,12 @@ describe("side-by-side C7 the API's background loops run only on the current rel
     for (const file of ["data-export/service.ts", "support/queue.ts", "start-step/stream.ts"]) {
       expect(read(file), file).not.toMatch(/ownIsCurrent\(\)|release-loops|gatedInterval|gatedTrigger/u);
     }
+    // A kept Make public's claim is held while its try works, by the process that took it, and stops with the try. The sweep itself
+    // asks the watcher before each pass, so a press on a release beside the current one starts nothing there.
+    const request = read("publish-request.ts");
+    expect(request).toContain("const holding = setInterval(");
+    expect(request).toContain("clearInterval(holding)");
+    expect(request).not.toMatch(/release-loops|gatedInterval|gatedTrigger/u);
     // The watcher's own poll chain is never gated: it is the gate.
     expect(read("release-state.ts")).not.toMatch(/release-loops|gatedInterval|gatedTrigger/u);
   });
@@ -222,6 +229,7 @@ describe("side-by-side C7 the API's background loops run only on the current rel
       "billing/provider-only-jobs.ts",
       "billing/runtime.ts",
       "data-export/service.ts",
+      "publish-request.ts",
       "release-loops.ts",
       "staff/runtime.ts",
       "start-step/stream.ts"

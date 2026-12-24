@@ -2192,6 +2192,10 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "core.open_publish_wait(uuid,uuid,uuid,uuid,text,text,integer,text)", "identity.read_own_publish_wait(uuid,uuid)", "identity.cancel_publish_wait(uuid,uuid)",
     // 0237: the owner's list of its debates' waits and the owner's "seen", which ask identity.request_owner_matches first.
     "identity.read_own_publish_waits(uuid,uuid[])", "identity.mark_publish_wait_seen(uuid,uuid)",
+    // 0296: Make public kept as a request the site finishes: the press while its grant is live, the owner's read of it, the list's marks,
+    // the owner's "seen" and Stop; each asks identity.request_owner_matches first (the press then also its session and grant, as 0237's).
+    "core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)", "identity.read_own_publish_request(uuid,uuid)",
+    "identity.read_own_publish_requests(uuid,uuid[])", "identity.mark_publish_request_seen(uuid,uuid)", "identity.cancel_publish_request(uuid,uuid)",
     // 0242: the debate's late story or report, for its own page, and the person's own late reports on a public page; each asks
     // identity.request_owner_matches first.
     "identity.read_own_late_work(uuid,uuid)", "identity.read_own_late_public_reports(uuid,uuid)",
@@ -2234,7 +2238,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     // 0279: a waiting run's start in the new release and a waiting dig's place, for the waiting line on the API's system login; inside a
     // request each answers only the run's owner (NOT_WAITING, or SQL NULL, to anyone else).
     "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
-    // 0288: the cleaned version of the person's own debate, and their answer to it; each asks identity.request_owner_matches first.
+    // 0297: the cleaned version of the person's own debate, and their answer to it; each asks identity.request_owner_matches first.
     "cleaned_version.read_own(uuid,uuid)", "cleaned_version.answer_own(uuid,uuid,uuid,uuid,text,text,text,jsonb,bytea)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
@@ -2494,7 +2498,7 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.request_email_change_bounded(uuid,uuid,text,uuid,bytea,jsonb,text,text,timestamp with time zone,jsonb,integer,bigint)",
   ] as const;
   const PUBLIC = [
-    // 0288: the sealed mark beside a page that is public now in a cleaned version; no proposal, no person, nothing of a page no longer public.
+    // 0297: the sealed mark beside a page that is public now in a cleaned version; no proposal, no person, nothing of a page no longer public.
     "cleaned_version.read_public_mark(uuid)",
     "core.latest_provider_probes(text[])", "core.read_current_release()",
     // 0185: the switches the site made (release keys and instants), no account's data.

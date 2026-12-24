@@ -4,18 +4,18 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0288, a cleaned version of a debate kept until its owner answers (expand; migrations/lineage/README.md "A cleaned version is kept (0288)"):
+ * 0297, a cleaned version of a debate kept until its owner answers (expand; migrations/lineage/README.md "A cleaned version is kept (0297)"):
  * two schemas, four tables (the proposals, the AIs' answers while one is prepared, the person's answers, a public page's mark; every text
  * sealed) and thirty-two functions: the site's own work and the live marks on the cross-account marker, the owner's read and answer on the
  * API's billing role, the public page's mark on the runtime role, the export's read, the erasure's forget in a schema of its own, which the
  * release before never counts, and those only the others call. No earlier object changes, so it amends none. It keeps 0130's verifier and has
  * no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0288_cleaned_versions.sql";
-const VERSION = "cleaned-versions-forward0288-v1";
-const MANIFEST_PATH = "lineage/cleaned-versions-forward0288.json";
+const NAME = "0297_cleaned_versions.sql";
+const VERSION = "cleaned-versions-forward0297-v1";
+const MANIFEST_PATH = "lineage/cleaned-versions-forward0297.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
-const PREVIOUS = "0282_right_now_counts.sql";
+const PREVIOUS = "0296_publish_requests.sql";
 /** The functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
 const FUNCTIONS: readonly string[] = [
   "cleaned_version.read_stand(uuid)",
@@ -56,7 +56,7 @@ const TABLES: readonly string[] = ["cleaned_version.proposal", "cleaned_version.
 /** The schemas it creates: the owner, and who may use them. */
 const SCHEMAS: readonly string[] = ["cleaned_version", "erasure_cleaned_version"];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0288_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0297_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -89,7 +89,7 @@ async function postconditionEvidence(client: PoolClient): Promise<string> {
   return sha(JSON.stringify({ schemas, functions, tables }));
 }
 
-export async function loadForward0288(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0297(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));

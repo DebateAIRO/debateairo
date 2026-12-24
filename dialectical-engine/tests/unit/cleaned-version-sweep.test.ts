@@ -55,7 +55,7 @@ function site(over: Readonly<{ ai?: (packet: PromptPacket, nth: number) => strin
     contentCheck: () => ({ check: async ({ snapshot }) => { state.checked.push(snapshot); return over.check?.() ?? { outcome: "ALLOW" }; } }),
     recordSpend: async ({ inputTokens }) => { state.spent += inputTokens; return inputTokens; },
     log: (event, detail) => { state.log.push(JSON.stringify({ event, ...detail })); },
-    ...(over.sendsMost === undefined ? {} : { defaults: { sendsMost: over.sendsMost } })
+    defaults: { sendsMost: over.sendsMost ?? 60 }
   };
   return { state, copy, run: async () => { state.due = true; const sweep = createCleanedVersionSweep(deps); sweep.wake(); await sweep.idle(); } };
 }

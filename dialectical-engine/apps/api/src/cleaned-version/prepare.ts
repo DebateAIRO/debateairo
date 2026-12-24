@@ -11,7 +11,7 @@ import { PublicationJudgeFailure, type PublicationContentCheck, type Publication
 import { cleanInputPageOf, cleanedCopyOf, shownChangesOf, type ShownChange, type ShownSource } from "./page.js";
 
 /*
- * A DEBATE THAT MAY NOT GO PUBLIC AS IT IS: THE SITE PREPARES A VERSION THAT CAN (migration 0288).
+ * A DEBATE THAT MAY NOT GO PUBLIC AS IT IS: THE SITE PREPARES A VERSION THAT CAN (migration 0297).
  *
  * The check's refusal opens a proposal, and from there the site works on it by itself, whoever has the page open.
  *
@@ -63,7 +63,7 @@ export type CleanedVersionSweepDeps = Readonly<{
   recordSpend(call: Readonly<{ runId: string; providerRef: string; modelId: string; inputTokens: number; outputTokens: number }>): Promise<number>;
   current?: () => boolean;
   log?: (event: string, detail: Readonly<Record<string, unknown>>) => void;
-  defaults?: Partial<typeof CLEANED_VERSION_DEFAULTS>;
+  defaults?: Partial<Record<Exclude<keyof typeof CLEANED_VERSION_DEFAULTS, "waitSeconds">, number>>;
 }>;
 
 /** One AI as the proposer asks it. What each send cost is added to `cost`, whether or not its answer can be used. */

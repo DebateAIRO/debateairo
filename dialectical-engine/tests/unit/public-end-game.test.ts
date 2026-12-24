@@ -847,6 +847,92 @@ describe("the application writes the pieces beside the first copy right after ea
   });
 });
 
+describe("a press the site keeps and finishes by itself publishes the end game too, and never the plain text in its place", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** One request over its tries: what the row keeps of a passed copy stays, each try on a server that may have started again. */
+  function requestOf(answer: Answer, application: PostgresPublicationApplication) {
+    let passed: string | null = null;
+    const digest = application.publicCopyOf({ runId: RUN, answer, authenticated: AUTHENTICATED, source: SOURCE });
+    return async (on: PostgresPublicationApplication, check: never, publish: () => Promise<"PUBLISHED"> = async () => "PUBLISHED") => on.publishRequestedDebate({
+      runId: RUN, answerId: answer.answer_id, answerVersion: answer.answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest: (await digest)!.digest,
+      passedCopyKey: passed, keepPassed: async (key) => { passed = key; }, contentCheck: check, endCheck: { ...(endCheck as object), markedVersion: () => null } as never,
+      lease: leaseOf(answer), store: { prepare: async () => ({ outcome: "PREPARED", grantTokenHash: "hash" }), publish }
+    });
+  }
+  const seenBy = (...answers: readonly unknown[]) => {
+    const seen: PublicDebate[] = [];
+    return { seen, check: { check: async ({ snapshot }: { snapshot: PublicDebate }) => { seen.push(snapshot); return answers[seen.length - 1] ?? { outcome: "ALLOW" }; } } as never };
+  };
+  const OUT_OF_TIME = { outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" };
+
+  it("a check that ran out of time, twice, is asked again about the whole text, and the pieces are written right after the publish", async () => {
+    const calls: PageCalls = { recorded: [] };
+    const cipher = keys();
+    const application = applicationOf(pageReader(calls), partsOf(HEALTH), cipher);
+    const answer = recipe({ text: HEALTH, inForce: HEALTH });
+    const attempt = requestOf(answer, application);
+    const { seen, check } = seenBy(OUT_OF_TIME, OUT_OF_TIME);
+    for (let at = 0; at < 2; at += 1) expect(await attempt(application, check)).toEqual({ kind: "WAITING_FOR_AIS" });
+    expect(await attempt(application, check, async () => { expect(calls.recorded).toEqual([]); return "PUBLISHED"; })).toEqual({ kind: "PUBLISHED" });
+    expect(seen.map((page) => page.end_game)).toEqual([HEALTH, HEALTH, HEALTH]);
+    expect(calls.recorded).toHaveLength(1);
+    const { publicationRef, ownerRef, first, advice } = calls.recorded[0]!;
+    expect(ownerRef).toBe(OWNER.ownerRef);
+    const own = await cipher.open(publicationRef, RUN);
+    try {
+      expect(PublicEndGamePieceSchema.parse(own.decrypt(first!))).toMatchObject({ end_game: HEALTH, settled: PUBLIC_SETTLED });
+      expect(own.decrypt(advice)).toEqual(publicAdvicePieceOf(true));
+    } finally { own.close(); }
+  });
+
+  it("what the direct road remembers of a check that ran out of time does not take its end game from it", async () => {
+    const calls: PageCalls = { recorded: [] };
+    const application = applicationOf(pageReader(calls));
+    const { seen, check } = seenBy(OUT_OF_TIME);
+    await application.publish({ runId: RUN, answer: recipe(), authenticated: AUTHENTICATED, grantToken: "grant-token-of-thirty-two-characters-or-more", source: SOURCE, contentCheck: check });
+    expect(await requestOf(recipe(), application)(application, check)).toEqual({ kind: "PUBLISHED" });
+    expect(seen.map((page) => page.end_game)).toEqual([GAME, GAME]);
+    expect(calls.recorded[0]!.first).not.toBeNull();
+  });
+
+  it("a debate its person deleted during either check is not told as removed by the site, nor as waiting for the AIs; one the site removed is", async () => {
+    const application = applicationOf(pageReader({ recorded: [] }));
+    const { check: gone } = seenBy({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED", debate_gone: true });
+    expect(await requestOf(recipe(), application)(application, gone)).toEqual({ kind: "LATER", ours: false });
+    const answer = recipe();
+    const digest = (await application.publicCopyOf({ runId: RUN, answer, authenticated: AUTHENTICATED, source: SOURCE }))!.digest;
+    // The end-of-debate check's gate says "removed" of both; what stands beside the answer tells them apart.
+    const ended = async (states: readonly ("SHOW" | "REMOVED")[]) => {
+      let at = 0;
+      return application.publishRequestedDebate({ runId: RUN, answerId: answer.answer_id, answerVersion: answer.answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest: digest,
+        passedCopyKey: null, keepPassed: async () => undefined, contentCheck: allow, lease: leaseOf(answer),
+        endCheck: { stateOf: async () => states[Math.min(at++, states.length - 1)]!, decide: async () => "REMOVED", markedVersion: () => null },
+        store: { prepare: async () => { throw new Error("nothing may be prepared"); }, publish: async () => { throw new Error("nothing may be published"); } } });
+    };
+    expect(await ended(["SHOW"])).toEqual({ kind: "LATER", ours: false });
+    expect(await ended(["SHOW", "REMOVED"])).toEqual({ kind: "ENDED", reason: "REMOVED" });
+  });
+
+  it("a passed copy stands for its end game: one that cannot be read waits, another one ends the request, and neither is asked about or published", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const calls: PageCalls = { recorded: [] };
+    const application = applicationOf(pageReader(calls));
+    const attempt = requestOf(recipe(), application);
+    const { seen, check } = seenBy();
+    await expect(attempt(application, check, async () => { throw new Error("the server went down"); })).rejects.toThrow("the server went down");
+    expect(seen).toHaveLength(1);
+    const unread = applicationOf(pageReader(calls), { readEndGame: async () => { throw new Error("connection reset"); }, runHasEndGame: async () => true });
+    expect(await attempt(unread, check)).toEqual({ kind: "LATER", ours: true });
+    const another = applicationOf(pageReader(calls), partsOf({ ...GAME, asked_for: "A line no AI has read." }));
+    expect(await attempt(another, check)).toEqual({ kind: "ENDED", reason: "ANSWER_CHANGED" });
+    expect(calls.recorded).toEqual([]);
+    expect(await attempt(application, check)).toEqual({ kind: "PUBLISHED" });
+    expect(seen).toHaveLength(1);
+    expect(calls.recorded[0]!.first).not.toBeNull();
+  });
+});
+
 describe("the public read merges the pieces in, and serves the page without them when a row cannot be read or opened", () => {
   afterEach(() => vi.restoreAllMocks());
 

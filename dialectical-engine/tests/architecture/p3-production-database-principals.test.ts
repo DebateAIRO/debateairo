@@ -379,7 +379,7 @@ describe("P3-01 production database-principal manifest", () => {
           effectiveMemberships: [],
           ownsDatabases: ["debateai"],
           ownsSchemas: [
-            "audit_crypto_internal", "billing", "cleaned_version", "core", "dig_check", "erasure_cleaned_version", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_reconcile", "evidence", "held_copy", "identity",
+            "audit_crypto_internal", "billing", "cleaned_version", "core", "dig_check", "erasure_cleaned_version", "erasure_dig_rule", "erasure_digs", "erasure_held_copy", "erasure_publish_request", "erasure_reconcile", "evidence", "held_copy", "identity",
             "ledger", "legal", "memory", "obs", "observation", "register", "rls", "scorecard", "serve", "support", "support_chat"
           ]
         });
@@ -2619,11 +2619,47 @@ describe("P3-01 production database-principal manifest", () => {
   "source": "migrations/0282_right_now_counts.sql",
   "grants": ["EXECUTE ON FUNCTION staff.read_right_now(jsonb,text,timestamptz)"]
 },
-// 0288: a cleaned version of a debate, kept until its owner answers: the site's own work and the live marks on the API's system login, the
+// 0296: Make public is a request the site keeps: the press, the page, the list and "Stop" on the API's request login inside the owner's own
+// request; the sweep, the alarm's count and the live marks on its system login; the erasure's forget; the account's export.
+{
+  "roleName": "debateai_billing_runtime",
+  "source": "migrations/0296_publish_requests.sql",
+  "grants": ["EXECUTE ON FUNCTION core.open_publish_request(uuid,uuid,uuid,uuid,text,text,integer,text,text)",
+    "EXECUTE ON FUNCTION identity.read_own_publish_request(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.mark_publish_request_seen(uuid,uuid)",
+    "EXECUTE ON FUNCTION identity.read_own_publish_requests(uuid,uuid[])",
+    "EXECUTE ON FUNCTION identity.cancel_publish_request(uuid,uuid)"]
+},
+{
+  "roleName": "debateai_rls_all_accounts",
+  "source": "migrations/0296_publish_requests.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.settle_publish_requests(integer)",
+    "EXECUTE ON FUNCTION identity.read_publish_requests_due(integer)",
+    "EXECUTE ON FUNCTION identity.take_publish_request_try(uuid,integer)",
+    "EXECUTE ON FUNCTION identity.hold_publish_request_try(uuid,uuid,integer)",
+    "EXECUTE ON FUNCTION identity.keep_publish_request_checks(uuid,uuid,text,text[])",
+    "EXECUTE ON FUNCTION identity.record_publish_request_try(uuid,uuid,text,text,jsonb,integer)",
+    "EXECUTE ON FUNCTION core.prepare_requested_publication(uuid,uuid,uuid)",
+    "EXECUTE ON FUNCTION core.publish_requested_debate(uuid,uuid,uuid,text,jsonb,timestamptz,text)",
+    "EXECUTE ON FUNCTION identity.read_publish_requests_waiting()",
+    "EXECUTE ON FUNCTION identity.read_publish_request_list_marks(uuid[])",
+    "EXECUTE ON FUNCTION identity.read_publish_request_debate_marks(uuid[],uuid[])"]
+},
+{
+  "roleName": "debateai_erasure_runtime",
+  "source": "migrations/0296_publish_requests.sql",
+  "grants": ["USAGE ON SCHEMA erasure_publish_request", "EXECUTE ON FUNCTION erasure_publish_request.forget_erased_debate(uuid)"]
+},
+{
+  "roleName": "debateai_data_export_worker",
+  "source": "migrations/0296_publish_requests.sql",
+  "grants": ["EXECUTE ON FUNCTION identity.read_data_export_publish_requests(uuid,uuid)"]
+},
+// 0297: a cleaned version of a debate, kept until its owner answers: the site's own work and the live marks on the API's system login, the
 // owner's read and answer on its request login, a public page's mark, the erasure's forget in a schema of its own, and the account's export.
 {
   "roleName": "debateai_rls_all_accounts",
-  "source": "migrations/0288_cleaned_versions.sql",
+  "source": "migrations/0297_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_stand(uuid)",
@@ -2647,7 +2683,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_billing_runtime",
-  "source": "migrations/0288_cleaned_versions.sql",
+  "source": "migrations/0297_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_own(uuid,uuid)",
@@ -2657,7 +2693,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_runtime",
-  "source": "migrations/0288_cleaned_versions.sql",
+  "source": "migrations/0297_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_public_mark(uuid)"
@@ -2665,7 +2701,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_erasure_runtime",
-  "source": "migrations/0288_cleaned_versions.sql",
+  "source": "migrations/0297_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA erasure_cleaned_version",
     "EXECUTE ON FUNCTION erasure_cleaned_version.forget_erased_debate(uuid)"
@@ -2673,7 +2709,7 @@ describe("P3-01 production database-principal manifest", () => {
 },
 {
   "roleName": "debateai_data_export_worker",
-  "source": "migrations/0288_cleaned_versions.sql",
+  "source": "migrations/0297_cleaned_versions.sql",
   "grants": [
     "USAGE ON SCHEMA cleaned_version",
     "EXECUTE ON FUNCTION cleaned_version.read_data_export(uuid,uuid)"
@@ -4685,8 +4721,22 @@ it("discloses exactly 0282's grants and takes none back: the counts' writer to t
   expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
-it("discloses exactly 0288's grants and takes none back: the site's work to the system login, the owner's two to the request login, one each to a public page, the erasure and the export", async () => {
-  const SOURCE = "migrations/0288_cleaned_versions.sql";
+it("discloses exactly 0296's grants and takes none back: the press and the owner's reads to the request login, the sweep's to the system login, one each to the erasure and the export", async () => {
+  const SOURCE = "migrations/0296_publish_requests.sql";
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
+  const sql = await readFile(SOURCE, "utf8");
+  const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();
+  const disclosed = manifest.privilegeDisclosures.filter(entry => entry.source === SOURCE);
+  expect(actual).toEqual(disclosed.flatMap(({ roleName, grants }) => grants.map(grant => `GRANT ${grant} TO ${roleName};`)).sort());
+  expect(disclosed.map(({ roleName, grants }) => [roleName, grants.length])).toEqual([
+    ["debateai_billing_runtime", 5], ["debateai_rls_all_accounts", 11], ["debateai_erasure_runtime", 2], ["debateai_data_export_worker", 1]]);
+  expect(actual.some((statement) => /_internal\(|stop_reason|stage_shown|publish_request_review/u.test(statement))).toBe(false);
+  expect([...sql.matchAll(/^REVOKE EXECUTE ON FUNCTION \S+ FROM debateai_[a-z_]+;$/gmu)]).toEqual([]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
+});
+
+it("discloses exactly 0297's grants and takes none back: the site's work to the system login, the owner's two to the request login, one each to a public page, the erasure and the export", async () => {
+  const SOURCE = "migrations/0297_cleaned_versions.sql";
   const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
   const sql = await readFile(SOURCE, "utf8");
   const actual = [...sql.matchAll(/^GRANT [^\n]+;$/gmu)].map(([statement]) => statement.replace(/\s+/gu, " ").trim()).sort();

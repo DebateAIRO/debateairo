@@ -214,7 +214,10 @@ describe("main.ts wires the route, the times, the calls at once and the sweeps' 
     expect(check("sweepPublicationContentCheck")).toContain('\n  ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")\n');
     expect(check("publicReportContentCheck")).toContain('\n  ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")\n');
     expect(check("synthesisCheckWorker")).toContain('\n  ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND"),\n');
-    expect(main.split("contentCheckCallsAtOnce(").length - 1).toBe(4);
+    // The check of a press the site keeps, one call at a time like the other sweeps' (built anew for each try).
+    const kept = main.slice(main.indexOf("publishOne: createPublishRequestTry({"), main.indexOf("endGate: {", main.indexOf("publishOne: createPublishRequestTry({")));
+    expect(kept).toContain('\n        ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")\n');
+    expect(main.split("contentCheckCallsAtOnce(").length - 1).toBe(5);
   });
 
   it("the Report button's judge asks over a press's fetch, never the checks', and the one off switch turns both off; without the gate it is the switch's own", async () => {

@@ -228,6 +228,11 @@ tests/integration/debate-ai-calls-0236.test.ts
 # Stop waiting; a wait ended by a changed answer, an erased debate, a closing account, a Free plan and a change of hands; the bound of
 # tries; a money stop; who may call what; the account's deletion; and the step applied twice.
 tests/integration/publish-waits-0237.test.ts
+# Make public as a request the site keeps and finishes (0296): the press and its lost answer; AIs down for a day, a sign-out and a server
+# that goes down in the middle; the answers kept so nothing is asked twice; each thing that stops it, with its reason, before a try and
+# between the checks and the publish; the team's reading; an older wait beside it; a deletion at the same moment; what moves an open
+# page; who may call what; and the step applied twice.
+tests/integration/publish-requests-0296.test.ts
 # Cache writes (0238): the ledger writes what a call wrote to the vendor's prompt cache and its one-hour part, and makes them fit
 # (a broken count, a part above the whole or without it written as null); the CHECKs refuse a negative count, a part above the whole
 # and a part without it written past the ledger; rows written without the columns stay NULL; and the step applied twice.
@@ -457,7 +462,7 @@ tests/integration/deleted-debate-stops-its-checks.test.ts
 # A Start sent by hand with an answer that is not in the question's line, as a person on Free and on Plus: the question check reads it once,
 # and one it refuses makes no debate; over the real API. No AI is asked anything (no network, no keys). About four minutes alone on the Mac.
 tests/integration/start-checks-a-sent-answer.test.ts
-# A cleaned version of a debate, kept until its owner answers (0288): prepared across a restart with nothing bought twice; the person's yes,
+# A cleaned version of a debate, kept until its owner answers (0297): prepared across a restart with nothing bought twice; the person's yes,
 # no and own words; a debate that moved past it, noticed at each step and at the publish; who may read and call what; nothing in the clear;
 # its place in the export and in both deletions; the page's mark; the tidying; and the step applied twice.
-tests/integration/cleaned-versions-0288.test.ts
+tests/integration/cleaned-versions-0297.test.ts

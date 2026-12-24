@@ -131,6 +131,8 @@ import {
   PublishRunResponseSchema,
   PublishWaitCancelledSchema,
   type PublishWaitCancelled,
+  PublishRequestStateSchema,
+  type PublishRequestState,
   type PublishWaiting,
   PublicationContentRefusalSchema,
   RunVisibilitySchema,
@@ -603,7 +605,9 @@ export interface ContractClient {
    * itself when its checks pass; a second press while it waits answers the same).
    */
   publishRun(runId: string, stepUpGrant: string): Promise<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null } | PublishWaiting>;
-  /** Stops a Publish that waits for its checks (migration 0237): CANCELLED, or NOT_WAITING when none was open. */
+  /** Where the owner's latest Make public stands (migration 0296). */
+  readPublishRequest(runId: string): Promise<PublishRequestState>;
+  /** Stops a Make public the site has not finished: CANCELLED, or NOT_WAITING when none was open. */
   cancelPublishWait(runId: string): Promise<PublishWaitCancelled>;
   requestPublicationReview(runId: string, stepUpGrant: string): Promise<{ state: "UNDER_REVIEW" }>;
   readPublicationReview(runId: string): Promise<PublicationReviewState>;
@@ -1106,6 +1110,7 @@ export function createContractClient(
           warning_acknowledged: true
         }) }
     ),
+    readPublishRequest: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/publish-request`, PublishRequestStateSchema),
     cancelPublishWait: (runId: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/publish-wait/cancel`,
       PublishWaitCancelledSchema,

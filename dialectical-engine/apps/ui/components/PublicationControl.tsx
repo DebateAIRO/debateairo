@@ -185,6 +185,11 @@ export function PublicationControl({ runId,onPrivateDeletion,onRemovedByCheck,cl
         say(t(catalog, "public.publication.approvalRequired"), "ask");
       } else if (outcome.kind === "REFUSED") {
         setStatement(outcome.statement);
+      } else if (outcome.kind === "ALREADY_PUBLIC") {
+        setVisibility(await client.readRunVisibility(runId));
+        setAction(null);
+        setConfirming(null);
+        setAcknowledged(false);
       } else if (outcome.kind === "CHECK_UNAVAILABLE") {
         say(t(catalog, "public.publication.contentCheck.unavailable"), "bad");
       } else if (outcome.kind === "UNKNOWN" || outcome.kind === "PUBLISHING_UNAVAILABLE") {
