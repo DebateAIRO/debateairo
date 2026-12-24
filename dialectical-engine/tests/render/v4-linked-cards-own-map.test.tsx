@@ -93,10 +93,10 @@ const alone = (place: string) => ({ places: [place], picks: [place], paths: unde
 const linked = (title: string, question: string, ref: string | null, members = [1, 2]) => ({ source: "DIG_PICKS", width: 1, chosen_by: "PERSON",
   paths: [{ title, question, members: members.map((pick_no) => ({ pick_no })), ...(ref === null ? {} : { combine_ref: ref }) }] });
 
-async function mount(width: 1600 | 375 = 1600): Promise<string> {
+async function mount(width: 1600 | 375 = 1600, more: Readonly<{ privateCopyOn?: boolean }> = {}): Promise<string> {
   const runId = crypto.randomUUID();
   harness.answer = ownAnswer(runId);
-  await mountMap(width, runId);
+  await mountMap(width, runId, null, "background", null, undefined, more);
   await settle();
   return runId;
 }
@@ -140,7 +140,7 @@ describe("cards under the main question of the person's own public debate, where
 
   it("the digs may be kept private: no linking either, whatever the server offers", async () => {
     stage.offered = true;
-    await mount();
+    await mount(1600, { privateCopyOn: true });
     expect(box(M1)).toBeNull();
     expect(panel().querySelector("[data-pick-act]")).toBeNull();
     expect(panel().querySelectorAll(".mp-pRows input[type=checkbox]").length).toBeGreaterThan(MORE.length);
