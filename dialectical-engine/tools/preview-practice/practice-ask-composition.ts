@@ -50,7 +50,9 @@ import { TypedDomainError } from "@debateai/kernel";
 import {
   NO_PERSON_ALLOWANCE,
   PostgresModelSpendStore,
+  askClarifyChargeWriterPresent,
   preStartChargeWriterPresent,
+  recordAskClarifyCharge,
   recordPreStartCharge,
   type CostEstimator,
   type TypicalCostEstimator
@@ -99,6 +101,7 @@ import { questionLanguageRouteFor } from "../../apps/api/src/question-language/b
 import type { QuestionLanguageChoiceNeeded, QuestionLanguageLock } from "../../apps/api/src/question-language/decider.js";
 import { newQuestionLanguageReferenceKey } from "../../apps/api/src/question-language/reference.js";
 import type { AskQuestionCheck } from "../../apps/api/src/question-check/ask-gate.js";
+import { createCheckCharges } from "../../apps/api/src/check-charge.js";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { newStartStepKey } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep, startStepRouteOf } from "../../apps/api/src/start-step/step.js";
@@ -405,6 +408,12 @@ export async function composePracticeAsk(input: Readonly<{
    * blind-index key); the question check passes every line (`PRACTICE_QUESTION_CHECK`); the step's content-free lines go to the log;
    * and no call is told of a Start (`making`), for the practice's debate is nobody's month.
    */
+  // As main.ts: the calls of the question's checks are the person's charge. Here only the language check asks an AI.
+  const checkCharges = !await askClarifyChargeWriterPresent(pool) ? undefined : createCheckCharges({
+    record: (entry) => recordAskClarifyCharge(pool, entry),
+    clock: () => new Date(),
+    report: (line) => input.log?.(JSON.stringify(line))
+  });
   const preStartWriter = await preStartChargeWriterPresent(pool);
   const startStepKey = newStartStepKey();
   const startStepRoute = startStepRouteOf({ previewGate, writerPresent: preStartWriter });
@@ -415,6 +424,7 @@ export async function composePracticeAsk(input: Readonly<{
     questionCheck: PRACTICE_QUESTION_CHECK,
     transport: startStepRoute === "PREVIEW"
       ? createStartTransport({ fetch: previewFetch, targets: declaredProviderTargets }) : null,
+    ...(checkCharges === undefined ? {} : { checkCharges }),
     charges: createStartCharges({
       record: (entry) => recordPreStartCharge(pool, entry),
       priceOf: (providerRef) => {
@@ -436,7 +446,7 @@ export async function composePracticeAsk(input: Readonly<{
 
 /**
  * V4 start step, Task 91b: the question check the step before Start reads at Next, in the practice. The practice asks only its own
- * fixed questions and never runs POST /v1/asks's check (it hands the ask to `submit` itself); main.ts's check is a site call on the
- * Anthropic gate, charged to the site and never to the person, so it is outside the month's lines either way.
+ * fixed questions and never runs POST /v1/asks's check (it hands the ask to `submit` itself). On the site that check is one more call on
+ * the person's quota, which the month's lines here do not hold.
  */
 export const PRACTICE_QUESTION_CHECK: AskQuestionCheck = Object.freeze({ check: async () => Object.freeze({ outcome: "PASS" as const }) });
