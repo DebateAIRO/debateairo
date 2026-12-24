@@ -5,6 +5,16 @@ import type { PreviewGateSettings } from "./preview-line-up.js";
 import { PREVIEW_PROVIDER_NAMES, previewModelRow } from "./preview-models.js";
 import { createPreviewRemainingRpcPort } from "./preview-remaining.js";
 
+/** A call that is worth sending only for so long, and whose caller wants to know when it really goes. It is never cut once it has gone, for it is paid. */
+export type PersonGateGoes = Readonly<{
+  /** Asked at each look and once more in the moment it would go: no longer wanted, it is not let through. */
+  wanted(): boolean;
+  /** It goes now. Never told of a call that is not let through. */
+  left(): void;
+}>;
+/** `fetch` whose calls to a model each go through the guard; `goes`: the same for a call that is wanted only for so long. */
+export type PersonGateFetch = typeof fetch & Readonly<{ goes(goes: PersonGateGoes): typeof fetch }>;
+
 /**
  * The spending gates before every call the website's server makes to an AI: those of a person's press before Start, Start's own look at
  * which AIs answer, the support chat, the Report button and the content checks. The runner's small calls at the pickup of a debate, which ask
@@ -32,10 +42,10 @@ import { createPreviewRemainingRpcPort } from "./preview-remaining.js";
  * One book for all the presses of this process; the count is the gate's own, so it holds across restarts.
  */
 export interface PersonGates {
-  /** One call to a gate, when the gate may have it. `signal`: the caller no longer wants it. `upTo`: the highest count at which it may be the try. */
-  send<T>(gate: PreviewGateName, call: () => Promise<T>, signal?: AbortSignal, upTo?: number): Promise<T>;
+  /** One call to a gate, when the gate may have it. `signal`: the caller no longer wants it, also once it has gone. `upTo`: the highest count at which it may be the try. */
+  send<T>(gate: PreviewGateName, call: () => Promise<T>, signal?: AbortSignal, upTo?: number, goes?: PersonGateGoes): Promise<T>;
   /** `fetch` whose calls to a model each go through `send`. */
-  behind(send: typeof fetch, upTo?: number): typeof fetch;
+  behind(send: typeof fetch, upTo?: number): PersonGateFetch;
 }
 
 /** A call the guard did not let through. Every reader takes it for a gate that is shut; unlike that one, it surely reserved nothing. */
@@ -139,20 +149,25 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
     const places = await ports[gate]!.places().catch(() => 0);
     if (inFlight + before.length <= places) for (const one of before) one.heldAt = now();
   };
-  const send = async <T>(gate: PreviewGateName, call: () => Promise<T>, signal?: AbortSignal, upTo: number = PERSON_GATE.lastTryAt): Promise<T> => {
+  const send = async <T>(gate: PreviewGateName, call: () => Promise<T>, signal?: AbortSignal, upTo: number = PERSON_GATE.lastTryAt,
+    goes?: PersonGateGoes): Promise<T> => {
     const book = bookOf(gate);
+    const stillWanted = (): void => {
+      signal?.throwIfAborted();
+      if (goes?.wanted() === false) throw new PersonGateHeld();
+    };
     const began = now();
     /** The count this call found first, when there was one, and when. */
     let found: Readonly<{ count: number; at: number }> | null = null;
     for (;;) {
-      signal?.throwIfAborted();
+      stillWanted();
       if (unsettled(book.unsentAt)) await pause(Math.max(1, book.unsentAt! + GATE_COUNT.settlesMs - now()));
       const unsent = book.unsent;
       const asked = now();
       const { counts: { unsent_streak: count, in_flight: inFlight } } = await stateOf(gate);
       if (count > Math.min(upTo, PERSON_GATE.lastTryAt)) throw new PersonGateHeld();
       await markHeld(gate, book, asked, inFlight);
-      signal?.throwIfAborted();
+      stillWanted();
       // One of ours failed during the reading: it may not be in it.
       if (book.unsent !== unsent) continue;
       const early = tooSoon(book, count, asked, ports[gate]?.lostAt?.() ?? Number.NEGATIVE_INFINITY)
@@ -178,6 +193,7 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
     // Nothing is awaited between the look above and here, so no other call can have gone in between.
     const one: Out = { since: now(), heldAt: null, gone: false };
     book.out.add(one);
+    goes?.left();
     try {
       const value = await call();
       book.answeredAt = now();
@@ -206,9 +222,14 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
   };
   return Object.freeze({
     send,
-    behind: (next: typeof fetch, upTo?: number): typeof fetch => (input, init) => {
-      const gate = gateOf(init);
-      return gate === null ? next(input, init) : send(gate, () => next(input, init), init?.signal ?? undefined, upTo);
+    behind: (next: typeof fetch, upTo?: number): PersonGateFetch => {
+      const guarded = (goes?: PersonGateGoes): typeof fetch => (input, init) => {
+        const gate = gateOf(init);
+        if (gate !== null) return send(gate, () => next(input, init), init?.signal ?? undefined, upTo, goes);
+        goes?.left();
+        return next(input, init);
+      };
+      return Object.assign(guarded(), { goes: guarded });
     }
   });
 }

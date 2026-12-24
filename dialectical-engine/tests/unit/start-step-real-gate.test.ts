@@ -6,18 +6,25 @@
  * answered or never reaching its vendor. Offline; every question is made up.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SavedQuestionDoc, StartListsEvent } from "@debateai/contract";
+import type { PreStartChargeEntry } from "@debateai/budget";
+import type { SavedQuestionDoc, StartCombineResponse, StartListsEvent } from "@debateai/contract";
+import { START_STEP_TIMING } from "@debateai/map";
 import {
-  PREVIEW_GLM_DEADLINE_MS, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, parseProviderDiscoveryTargets, previewModelRow, previewProbeControls,
-  previewTargetJsonRow
+  PREVIEW_GLM_DEADLINE_MS, PREVIEW_REVIEWED_PROVIDER_REFS, PreviewGateUnsent, parsePreviewProviderTestConfig, parseProviderDiscoveryTargets, previewModelRow,
+  previewProbeControls, previewTargetJsonRow
 } from "@debateai/providers";
+import { debateShapePolicyStartValues, debateShapeStartStepStartValues } from "@debateai/register";
 import { clarifyForAsk } from "../../apps/api/src/ask-clarify.js";
 import { createProviderDiscoveryResolver, type ProviderDiscoveryProbeStore } from "../../apps/api/src/provider-discovery.js";
 import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
 import { createContentCheckGateCall, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import type { SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
-import { PERSON_GATE } from "@debateai/providers";
-import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
+import { PERSON_GATE, createPersonGates } from "@debateai/providers";
+import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
+import { createStartGates } from "../../apps/api/src/start-step/gates.js";
+import { newStartStepKey, newStartTryRef } from "../../apps/api/src/start-step/signing.js";
+import { createStartStep } from "../../apps/api/src/start-step/step.js";
+import { createStartTransport } from "../../apps/api/src/start-step/transport.js";
 import { supportDraftAnswerInstruction } from "../../apps/api/src/support/answer.js";
 import { createSupportGateModel } from "../../apps/api/src/support/gate-model.js";
 import { buildSupportDraftAnswerPrompt } from "../../apps/api/src/support/prompt.js";
@@ -591,4 +598,132 @@ describe("a person's own presses with a vendor out of reach", () => {
     expect([server.unanswered(), server.checksAsked(), server.asked("CLARIFY"), server.asked("ANGLES"), server.asked("LIST")]).toEqual([0, 30, 10, 10, 50]);
     expect(all.map(endOf)).toEqual(all.map(() => "end"));
   }, 120_000);
+});
+
+describe("the points of a dig on somebody else's debate put together: one call behind both guards, wanted for fifteen seconds", () => {
+  const HAIKU = "claude-haiku-5-5";
+  const LIMIT = START_STEP_TIMING.combineDeadlineMs;
+  const targets = parseProviderDiscoveryTargets(JSON.stringify(PREVIEW_REVIEWED_PROVIDER_REFS.map(previewTargetJsonRow)), PREVIEW_REVIEWED_PROVIDER_REFS.map((providerRef) => {
+    const row = previewModelRow(previewTargetJsonRow(providerRef).model)!;
+    return { providerRef, maker: row.maker, adapterKind: row.adapterKind };
+  }));
+  const CONFIG = parsePreviewProviderTestConfig(JSON.stringify({ deployment: "v3-preview", requested_thinking_level: "high", scope_id: "joined-path-fixture",
+    budget_socket: "/run/debateai-v3-preview/deepinfra-budget-v3.sock", anthropic_budget_socket: "/run/debateai-v3-preview/anthropic-budget-v1.sock",
+    free_model_ids: [HAIKU, "zai-org/GLM-5.3-Flash"], premium_model_ids: [HAIKU, "zai-org/GLM-5.3-Flash"] }))!;
+
+  /** The shipped step, transport and both guards over the real gate programs, with every wait on one clock that the test moves; the gate says it has no free place. */
+  function world() {
+    const waits: { at: number; go(): void }[] = [];
+    const pause = (ms: number): Promise<void> => new Promise((go) => { waits.push({ at: Date.now() + ms, go }); });
+    /** Questions the gate program has not answered yet: the clock stands still for them. */
+    let asking = 0;
+    const answerOf = <T>(question: Promise<T>): Promise<T> => { asking += 1; return question.finally(() => { asking -= 1; }); };
+    const ports = { anthropic: { state: () => answerOf(gates.ports.anthropic.state()) } };
+    /** The clock moves in steps shorter than the guard's looks. */
+    const pass = async (ms: number): Promise<void> => {
+      const until = Date.now() + ms;
+      for (;;) {
+        for (const due of waits.filter((one) => one.at <= Date.now())) { waits.splice(waits.indexOf(due), 1); due.go(); }
+        do await new Promise((resolve) => { setTimeout(resolve, 2); }); while (asking > 0);
+        if (Date.now() >= until) return;
+        vi.setSystemTime(Math.min(until, Date.now() + 200));
+      }
+    };
+    const personGates = createPersonGates({ anthropic: { ...ports.anthropic, places: async () => 0 } }, pause);
+    /** When each joined path's call went out. */
+    const went: number[] = [];
+    const vendor = (async (_url: unknown, init: RequestInit) => {
+      went.push(Date.now());
+      const { model } = JSON.parse(String(init.body)) as { model: string };
+      await answerOf(gates.sent("anthropic", model, true));
+      const text = JSON.stringify({ title: "Winters and crews", question: "Would the winters and the crews' hours, taken together, decide it?" });
+      return new Response(JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model, stop_reason: "end_turn", content: [{ type: "text", text }],
+        usage: { input_tokens: 90, output_tokens: 20 } }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const charged: PreStartChargeEntry[] = [];
+    const step = createStartStep({ route: "PREVIEW", key: newStartStepKey(), transport: createStartTransport({ fetch: personGates.behind(vendor), targets }), report: () => undefined,
+      charges: createStartCharges({ record: async (entry) => { charged.push(entry); }, clock: () => new Date(), report: () => undefined,
+        priceOf: () => ({ inputMicrosPerMillionTokens: 1_000_000, outputMicrosPerMillionTokens: 2_000_000 }) }),
+      questionCheck: undefined, settingsFor: async () => ({ debateShapePolicy: { ...debateShapePolicyStartValues(), startStep: debateShapeStartStepStartValues() }, previewConfig: CONFIG,
+        questionLanguage: { decide: async () => { throw new Error("not asked here"); } } }) as never,
+      clock: { now: () => Date.now(), date: () => new Date(), sleep: (ms) => pause(ms) } });
+    const digGates = createStartGates(ports, pause);
+    const { ownerRef } = server.maria.authenticated;
+    /** One press of "Put these together"; `said`: what the person is told, and when. */
+    const press = (other: string) => {
+      const pressed = Date.now();
+      const said: { answer?: StartCombineResponse; afterMs?: number } = {};
+      void step.combine({ context: { kind: "PUBLIC_DIG", public_ref: "1a2b3c4d-5e6f-4a70-8b81-c2d3e4f50617", places: ["path:b2"] }, reading_level: "plain",
+        members: ["Would the winters change it?", other].map((question, at) => ({ viewpoint_id: null, pick_no: at + 1, title: null, question })),
+        ownerRef, ownerScope: savedScopeOf({ ownerRef }), funding: null, planKey: "premium", settingsVersion: SAVED_ACTIVE,
+        digParent: { questionLine: "Does the ferry pay?", language: { code: "en", name: "English" } },
+        publicDig: { parentRunId: "5f0c2a7e-91d4-4b3a-8e6f-2c1d0b9a8f7e", gates: digGates.pass() } }, new AbortController().signal)
+        .then((answer) => { said.answer = answer; said.afterMs = Date.now() - pressed; });
+      return said;
+    };
+    /** Other calls of the site at that gate, in its queue until the test ends them, neither answered nor counted. */
+    const others = (count: number): (() => void) => {
+      const ends: (() => void)[] = [];
+      for (let at = 0; at < count; at += 1) {
+        void personGates.send("anthropic", () => new Promise((_resolve, reject) => { ends.push(() => { reject(new Error("ended by its own caller")); }); })).catch(() => undefined);
+      }
+      return () => { for (const end of ends.splice(0)) end(); };
+    };
+    return { pass, press, others, went, charged };
+  }
+
+  for (const count of [3, 4]) {
+    it(`${String(count)} other calls out at a full gate for longer than that: the person is told "no AI" after fifteen seconds, the call never goes and nothing is charged; the next press goes`, async () => {
+      const w = world();
+      const end = w.others(count);
+      await w.pass(200);
+      const said = w.press("Would the crews' hours change it?");
+      await w.pass(LIMIT + 1_000);
+      expect(said.answer).toEqual({ source: "NONE", reason: "DEADLINE" });
+      expect(said.afterMs).toBeLessThanOrEqual(LIMIT + 500);
+      await w.pass(2 * MINUTE);
+      expect([w.went, w.charged]).toEqual([[], []]);
+      end();
+      const next = w.press("Would the fares change it?");
+      await w.pass(3_000);
+      expect(next.answer?.source).toBe("AI");
+      expect([w.went.length, w.charged.length]).toEqual([1, 1]);
+      expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: 0 });
+    }, 60_000);
+  }
+
+  it("the others end after ten seconds: the call goes within the fifteen, and is answered and charged once", async () => {
+    const w = world();
+    const end = w.others(3);
+    await w.pass(200);
+    const pressed = Date.now();
+    const said = w.press("Would the crews' hours change it?");
+    await w.pass(10_000);
+    expect([said.answer, w.went]).toEqual([undefined, []]);
+    end();
+    await w.pass(3_000);
+    expect(said.answer?.source).toBe("AI");
+    expect([w.went.length, w.charged.length]).toEqual([1, 1]);
+    expect(w.went[0]! - pressed).toBeLessThan(LIMIT);
+  }, 60_000);
+
+  it("a gate that counted one, its hourly try due, and somebody else's try out: the call that was kept back did not use the try up, and the next press is it", async () => {
+    const w = world();
+    await gates.ordinary("anthropic", false);
+    const early = w.press("Would the crews' hours change it?");
+    await w.pass(1_000);
+    expect(early.answer).toEqual({ source: "NONE", reason: "TRANSPORT" });
+    vi.setSystemTime(Date.now() + 60 * MINUTE);
+    const end = w.others(1);
+    await w.pass(200);
+    const kept = w.press("Would the fares change it?");
+    await w.pass(LIMIT + 1_000);
+    expect([kept.answer, w.went, w.charged]).toEqual([{ source: "NONE", reason: "DEADLINE" }, [], []]);
+    end();
+    expect((await gates.figures("anthropic")).count).toBe(1);
+    const next = w.press("Would the tides change it?");
+    await w.pass(3_000);
+    expect([next.answer?.source, w.went.length, w.charged.length]).toEqual(["AI", 1, 1]);
+    expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: 0 });
+  }, 60_000);
 });

@@ -16,7 +16,7 @@ import type { DigPickAuthor } from "./dig-admission.js";
 import { questionWithPurposeLines, readPurposeLinesOf, recordPurposeLinesAtAsk, type PurposeLinesPort } from "./purpose-lines.js";
 import type { QuestionLanguageLock } from "./question-language/decider.js";
 import {
-  signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startRefQuestionOf, startRefVersionOf,
+  signStartCombine, startBriefCandidateHash, startCheckJudgedAsPublicText, startMembersHash, startPublicDigContextOf, startRefQuestionOf, startRefVersionOf,
   verifyStartCheck, verifyStartCombine, verifyStartList, verifyStartMenu, type BriefCopyScope, type StartCombineContext, type StartRefBinding, type StartRefCheck,
   type StartStepKey
 } from "./start-step/signing.js";
@@ -277,18 +277,21 @@ const memberKeyOf = (member: StoredPathViewpoint): string =>
   member.viewpointId !== null ? `v:${member.viewpointId}` : member.pickNo !== null ? `p:${member.pickNo}` : `o:${member.question}`;
 
 /** The combine_ref of a path verifies over its context, its resolved members' hash and its own words; a failing one is no refusal. */
-function combinedByAi(key: StartStepKey, ownerScope: string, context: StartCombineContext, path: StartPathChoice,
+function combinedByAi(key: StartStepKey, ownerScope: string, contexts: readonly StartCombineContext[], path: StartPathChoice,
   members: readonly StoredPathViewpoint[]): boolean {
-  if (path.combine_ref === undefined) return false;
+  const ref = path.combine_ref;
+  if (ref === undefined) return false;
   const membersHash = startMembersHash(members.map((member) =>
     ({ viewpoint_id: member.viewpointId, pick_no: member.pickNo, title: member.title, question: member.question })));
-  try {
-    verifyStartCombine(key, { ownerScope, context, membersHash, title: path.title, question: path.question, ref: path.combine_ref });
-    return true;
-  } catch (error) {
-    if (error instanceof TypedDomainError) return false;
-    throw error;
-  }
+  return contexts.some((context) => {
+    try {
+      verifyStartCombine(key, { ownerScope, context, membersHash, title: path.title, question: path.question, ref });
+      return true;
+    } catch (error) {
+      if (error instanceof TypedDomainError) return false;
+      throw error;
+    }
+  });
 }
 
 const sameWords = (path: StartPathChoice, title: string, question: string): boolean =>
@@ -444,10 +447,12 @@ export function verifyStartPathsAtAsk(input: Readonly<{ key: StartStepKey; owner
     "menu" in from ? menuMemberOf(member, from.menu) : digMemberOf(member, from.dig)));
   const keys = resolved.flat().map(memberKeyOf);
   if (new Set(keys).size !== keys.length) throw invalid();
-  const context: StartCombineContext = "menu" in from ? { kind: "MENU", menuId: from.menu.menu_id } : { kind: "DIG", parentRunId: from.dig.parentRunId };
+  // A dig's combined question was written for the debate this dig digs: named by the person's own run, or by its public page.
+  const contexts: readonly StartCombineContext[] = "menu" in from ? [{ kind: "MENU", menuId: from.menu.menu_id }]
+    : [{ kind: "DIG", parentRunId: from.dig.parentRunId }, startPublicDigContextOf(key, { ownerScope, parentRunId: from.dig.parentRunId })];
   const paths = Object.freeze(chosen.paths.map((path, index) => {
     const members = resolved[index]!;
-    const author = authorOf(path, members, () => combinedByAi(key, ownerScope, context, path, members), from);
+    const author = authorOf(path, members, () => combinedByAi(key, ownerScope, contexts, path, members), from);
     return storedPathOf(index, author, path.title, path.question, members);
   }));
   if (chosen.chosen_by === "AIS" && paths.some((path) => path.author !== "AI_SUGGESTION")) throw invalid();
