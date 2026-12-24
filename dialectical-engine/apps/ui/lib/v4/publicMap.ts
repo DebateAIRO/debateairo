@@ -4,7 +4,7 @@ import type { MessageCatalog } from "../i18n/translate.js";
 import { dugCardPlaces, stillOpenItems } from "./digResult.js";
 import { restarMap, withoutDugCards, withStillOpen } from "./mapModel.js";
 import { publicPathViews, type PublicPathView } from "./publicPage.js";
-import { answerOneCompanyMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOfNodes, pointWasChecked, publicCountsOf } from "./trust.js";
+import { answerOneCompanyMap, answerUncheckedMap, countTrust, emptyCounts, mainAnswerOneCompany, oneCompanyMap, pointsOfNodes, pointWasChecked, publicCountsOf } from "./trust.js";
 import type { V4Map, V4OpenQuestion, V4Path, V4Point } from "./types.js";
 
 /*
@@ -236,8 +236,10 @@ export function publicMapOf(debate: PublicDebate): PublicMap {
   const map = restarMap(unstarred, new Set(root.map((question) => question.id)));
   // A one-company debate (the public read's `one_company`): no sure word on its answer or a path, as on its owner's map. A page of several
   // companies whose main answer as it stands one company's AIs rewrote (its `main_answer_update`'s): that answer capped, and it says so.
-  const shown = debate.one_company === true ? oneCompanyMap(map)
+  const capped = debate.one_company === true ? oneCompanyMap(map)
     : mainAnswerOneCompany(debate.main_answer_update) ? answerOneCompanyMap(map) : map;
+  // An answer no AI could check, also where the page may not serve its end game: nothing says how sure it is.
+  const shown = debate.answer_unchecked === true || debate.end_game?.unchecked === true ? answerUncheckedMap(capped) : capped;
   return { map: shown, views, ...subsOf(views) };
 }
 

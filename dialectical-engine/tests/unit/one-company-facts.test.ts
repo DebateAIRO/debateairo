@@ -210,8 +210,8 @@ describe("the ask's sign and the served fact", () => {
     // A page that also reads the cards under the main question gets both facts together.
     expect(PublicDebateSchema.parse({ ...page, one_company: true, held_cards: ["w"], cards_link: true })).toMatchObject({ one_company: true, held_cards: ["w"], cards_link: true });
     // Added at each read, before the read-time members that ride last (then the end game, sealed in the
-    // snapshot, and its advice line, last of all).
-    expect(Object.keys(PublicDebateSchema.shape).slice(-9)).toEqual(["one_company", "held_cards", "cards_link", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line"]);
+    // snapshot, its advice line, and whether any AI could check the answer, last of all).
+    expect(Object.keys(PublicDebateSchema.shape).slice(-10)).toEqual(["one_company", "held_cards", "cards_link", "report_older", "vote_count", "dug_cards", "open_now", "end_game", "advice_line", "answer_unchecked"]);
   });
 });
 

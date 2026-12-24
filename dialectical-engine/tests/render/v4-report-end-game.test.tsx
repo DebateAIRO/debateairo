@@ -8,7 +8,7 @@ import { reportVersionBody } from "../../tools/v4-mock-api/rewrite-seed.js";
 import { END_GAME_SCENES } from "../../tools/v4-mock-api/seed.js";
 import { ADVICE, correctedGame, reasonsCorrectedGame } from "../support/end-game-corrected.js";
 import { skipsALevel } from "../support/heading-order.js";
-import { CATALOG, harness, resetHarness, seededAnswer, settle, unmountMap } from "./v4-debate-harness.js";
+import { CATALOG, harness, resetHarness, seededAnswer, seededStory, settle, unmountMap } from "./v4-debate-harness.js";
 
 const reports = vi.hoisted(() => ({
   load: (async () => null) as (runId: string) => Promise<unknown>,
@@ -225,6 +225,42 @@ describe("a report of a public debate whose page the team corrected", () => {
     const earlier = document.querySelector<HTMLElement>("[data-report-version-body]")!;
     expect(rows(earlier)).toHaveLength(31);
     expect(flat(earlier)).not.toContain("Corrected by our team");
+  });
+});
+
+describe("a report whose answer no AI could check", () => {
+  const LINE = "No AI could check this answer.";
+  it("says so over the thing, whole or as the team corrected it, and its cover says nothing of how sure it is; a checked one as before", async () => {
+    const checked = await report({ end_game: RECIPE });
+    expect(checked.querySelector("[data-answer-unchecked]")).toBeNull();
+    expect(checked.querySelector(".rp-covFoot .howSure")).not.toBeNull();
+    for (const game of [RECIPE, correctedGame(false)]) {
+      const cover = (await report({ end_game: { ...game, unchecked: true } })).querySelector<HTMLElement>(".rp-cov")!;
+      expect([...cover.querySelectorAll("section[data-end-game] [data-answer-unchecked]")].map(flat)).toEqual([LINE]);
+      expect(cover.querySelector(".howSure, .key, .mix, [data-one-company-trust]")).toBeNull();
+      expect(flat(cover)).not.toMatch(/\bSure\b/u);
+    }
+  });
+
+  it("each version by its own mark: the older one keeps the line, the one written after a dig has none", async () => {
+    const body = await report({ end_game: { ...RECIPE, unchecked: true } }, { end_game: RECIPE });
+    expect(body.querySelector("[data-answer-unchecked]")).toBeNull();
+    const first = [...document.querySelectorAll<HTMLElement>(".rp-vers button, .rp-vers a")].find((one) => flat(one).includes("Version 1"))!;
+    await act(async () => { first.click(); });
+    await settle();
+    expect(flat(document.querySelector("[data-report-version-body] [data-answer-unchecked]"))).toBe(LINE);
+  });
+
+  it("before a report is written, the first answer says it too, in place of how sure it is", async () => {
+    for (const unchecked of [false, true]) {
+      await unmountReport();
+      const runId = crypto.randomUUID();
+      harness.answer = { ...seededAnswer(runId), end_game: { ...RECIPE, ...(unchecked ? { unchecked: true } : {}) } } as typeof harness.answer;
+      harness.story = seededStory();
+      const first = (await mountReport(runId)).querySelector("[data-report-first-answer]")!;
+      expect(first.querySelector("[data-answer-unchecked]") !== null).toBe(unchecked);
+      expect(first.querySelector("[data-report-confidence]") !== null).toBe(!unchecked);
+    }
   });
 });
 

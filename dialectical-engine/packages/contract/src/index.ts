@@ -1897,7 +1897,10 @@ export const PublicDebateSummarySchema = z.object({
   // The debate itself ran on the AIs of one company (the page's own `PublicDebate.one_company`, from the same receipt), whoever wrote the
   // answer shown now: the row then says no "sure" made from the count of its points. Last and optional: absent otherwise, and from an
   // earlier API.
-  one_company: z.literal(true).optional()
+  one_company: z.literal(true).optional(),
+  // No AI could check the answer the page shows now (the page's own `PublicDebate.answer_unchecked`): the row's label is capped and nothing
+  // on it says how sure the answer is. Last and optional: absent otherwise, and from an earlier API.
+  answer_unchecked: z.literal(true).optional()
 }).strict();
 export type PublicDebateSummary = z.infer<typeof PublicDebateSummarySchema>;
 
@@ -2341,7 +2344,10 @@ export const PublicDebateSchema = z.object({
   end_game: z.union([EndGameSchema, CorrectedEndGameSchema]).optional(),
   // Right after it: the page has no end game to say it, and still says that the answer is no professional advice. Worked out at each read,
   // never stored in a copy, and never beside `end_game`, whose own `harm` says it.
-  advice_line: z.literal(true).optional()
+  advice_line: z.literal(true).optional(),
+  // No AI could check the answer the page shows now (the `unchecked` mark of that version's end game), whether or not the page may still
+  // serve that end game: the page says so, and never how sure the answer is. Worked out at each read, never stored in a copy.
+  answer_unchecked: z.literal(true).optional()
 }).strict();
 export type PublicDebate = z.infer<typeof PublicDebateSchema>;
 

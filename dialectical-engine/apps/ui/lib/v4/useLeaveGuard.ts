@@ -24,19 +24,24 @@ export type TypedWords = Readonly<{
   set(key: string, text: string | null, from?: string): void;
   /** Whether any kept words differ from what their box started with. */
   any(): boolean;
+  /** Those words, each text once. */
+  all(): readonly string[];
 }>;
 
 /** The page's typed words: one stable object (writing to it never re-renders the page). */
 export function useTypedWords(): TypedWords {
   const kept = useRef(new Map<string, Readonly<{ text: string; from: string }>>());
+  const all = useCallback((): readonly string[] => [...new Set([...kept.current.values()]
+    .filter((entry) => oneLine(entry.text).length > 0 && oneLine(entry.text) !== oneLine(entry.from)).map((entry) => entry.text))], []);
   return useMemo<TypedWords>(() => Object.freeze({
     get: (key: string) => kept.current.get(key)?.text ?? null,
     set: (key: string, text: string | null, from = "") => {
       if (text === null) kept.current.delete(key);
       else kept.current.set(key, { text, from });
     },
-    any: () => [...kept.current.values()].some((entry) => oneLine(entry.text).length > 0 && oneLine(entry.text) !== oneLine(entry.from))
-  }), []);
+    any: () => all().length > 0,
+    all
+  }), [all]);
 }
 
 /**

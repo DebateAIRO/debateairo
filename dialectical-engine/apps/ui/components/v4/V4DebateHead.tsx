@@ -4,7 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { cx, Tile, VoteArrow } from "@/components/ui/kit";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import { shortVoteCount } from "@/lib/upvoteWords";
-import { companyLineKey } from "@/lib/v4/oneCompany";
+import { companyHeadKey, companyLineKey } from "@/lib/v4/oneCompany";
 import { publicPageHref } from "@/lib/v4/publicState";
 import { V4TitleHead } from "./V4TitleFade";
 import { V4PublicFlag } from "./V4PublicFlag";
@@ -53,6 +53,8 @@ export type V4DebateHeadProps = Readonly<{
    * checks it: said while it runs (RUNNING) and once it has finished (DONE), where the changed-after-review line stands. Absent: no line.
    */
   oneCompany?: "RUNNING" | "DONE";
+  /** No AI could check its answer: the finished debate's one-company line follows that. */
+  answerUnchecked?: boolean;
   /** The owner's own lines, under the byline; null for everyone else, and when the owner has none to show. */
   owner?: ReactNode;
   /** The totals line (V4Totals, fed from the page's own read). */
@@ -111,7 +113,7 @@ export function V4DebateHead(props: V4DebateHeadProps) {
         )}
         {owner === undefined || owner === null ? null : <div className="stack g8" data-debate-owner="">{owner}</div>}
         {props.changedAfterReview === true ? <p className="sm mut" data-public-changed="">{t(props.catalog, "v4.public.changedAfterReview")}</p> : null}
-        {props.oneCompany === undefined ? null : <V4OneCompanyLine when={props.oneCompany} catalog={props.catalog} />}
+        {props.oneCompany === undefined ? null : <V4OneCompanyLine when={props.oneCompany} unchecked={props.answerUnchecked === true} catalog={props.catalog} />}
         {props.totals ?? null}
         {props.report === undefined || props.report === null ? null : <div className="v4HeadReport" data-debate-report="">{props.report}</div>}
       </div>
@@ -121,12 +123,9 @@ export function V4DebateHead(props: V4DebateHeadProps) {
 }
 
 /** The line that only AIs from one company take part (RUNNING) or took part (DONE) in this debate. */
-export function V4OneCompanyLine({ when, catalog }: Readonly<{ when: "RUNNING" | "DONE"; catalog: MessageCatalog }>) {
-  return (
-    <p className="sm t2" data-one-company={when}>
-      {t(catalog, companyLineKey("ONE", when === "RUNNING" ? "HEAD_RUNNING" : "HEAD_DONE")!)}
-    </p>
-  );
+export function V4OneCompanyLine({ when, unchecked = false, catalog }: Readonly<{ when: "RUNNING" | "DONE"; unchecked?: boolean; catalog: MessageCatalog }>) {
+  const key = when === "RUNNING" ? companyLineKey("ONE", "HEAD_RUNNING") : companyHeadKey("ONE", "HEAD_DONE", unchecked);
+  return key === null ? null : <p className="sm t2" data-one-company={when}>{t(catalog, key)}</p>;
 }
 
 /**

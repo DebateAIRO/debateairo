@@ -12,6 +12,7 @@ import type { DigTrail, V4Load } from "../../apps/ui/lib/v4/load.js";
 import type { DigProgressRead } from "../../apps/ui/lib/v4/digProgress.js";
 import type { DigLink, DigView, ReadingLevel, SeenSnapshot } from "../../apps/ui/lib/v4/types.js";
 import type { V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
+import { useWordsKept } from "../../apps/ui/lib/v4/wordsInBoxes.js";
 import { detectCrisis, type Answer, type AnswerStory, type AskParent, type DigLinks, type InvestigationReports, type RunProjection, type UsageBorrow } from "../../packages/contract/src/index.js";
 import { createSeed } from "../../tools/v4-mock-api/seed.js";
 
@@ -92,6 +93,8 @@ export const harness = {
   addToResearched: vi.fn<(runId: string, pathId: string, pageRef: string) => Promise<"READING" | "WAITS_FOR_RESET" | "TRY_AGAIN">>(),
   /** V4 screen review: the page's address after `/debates/<id>` when it is mounted ("?path=…&pick=…"; "" none). */
   search: "",
+  /** True: the page follows the browser's own session (tests/render/own-debate-live.test.tsx), which the test then stands in for. */
+  followsSession: false,
   /** wait-f1: what reading the debate throws (null: it reads as above). */
   loadError: null as unknown,
   /** map-f6: the debate's read never answers (the page shows its outline). */
@@ -204,6 +207,7 @@ export function resetHarness(): void {
   harness.loadAnswer = vi.fn(async (runId: string) => harness.fresh ?? harness.answer ?? seededAnswer(runId));
   harness.addToResearched = vi.fn(async () => "READING" as const);
   harness.search = "";
+  harness.followsSession = false;
   harness.loadError = null;
   harness.loadPending = false;
   harness.loadV4Reads = 0;
@@ -223,6 +227,12 @@ resetHarness();
 // ── The stand-ins (each test file registers them with vi.mock) ────────────────────────────────────────────────────
 export const authGateMock = {
   AuthGate: ({ children }: { children: (token: string) => ReactNode }) => children("token")
+};
+/** Whom the gate let in stays signed in, for as long as the page is open (`mountMap` registers it by itself). */
+export const ownDebateSessionMock = {
+  V4OwnDebateSession: function SignedInAllAlong({ children }: { children: (page: { afresh: boolean; wordsKept: ReturnType<typeof useWordsKept> }) => ReactNode }) {
+    return children({ afresh: false, wordsKept: useWordsKept() });
+  }
 };
 export const headerMock = {
   // `after` (the report strip, after the account button in the real header) follows the extras, as there. The marker
@@ -370,6 +380,9 @@ export async function mountMap(width: MapWidth = 1600, runId: string = crypto.ra
   // The page reads (and writes) its question and picks in the address: each test starts from its own page address.
   const query = harness.search !== "" ? harness.search : initialPath === null ? "" : `?path=${encodeURIComponent(initialPath)}`;
   window.history.replaceState(null, "", `/debates/${runId}${query}`);
+  // The person the gate let in (`authGateMock`) stays signed in, but for the test that follows the session itself.
+  if (harness.followsSession) vi.doUnmock("../../apps/ui/components/v4/V4OwnDebateSession.js");
+  else vi.doMock("../../apps/ui/components/v4/V4OwnDebateSession.js", () => ownDebateSessionMock);
   const { V4DebateClient } = await import("../../apps/ui/components/v4/V4DebateClient.js");
   host = document.createElement("div");
   startBriefsAsTheyShow(host);

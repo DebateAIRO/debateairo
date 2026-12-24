@@ -39,7 +39,7 @@ export function LandingSample({ catalog, locale = "en", top = [], priceLineId }:
             </div>
             <ol className="topList" aria-labelledby="top-title">
               {top.map((debate, i) => {
-                // The answer its page shows now was rewritten by a dig of one company: never "Supported" (lib/v4/trust.ts rowLabelOf).
+                // The answer its page shows now was rewritten by a dig of one company, or no AI could check it: never "Supported" (lib/v4/trust.ts rowLabelOf).
                 const label = rowLabelOf(debate, debate.verdict ?? debate.floor_verdict ?? null);
                 const chip = label === null ? null : VERDICT_CHIP[label];
                 return (

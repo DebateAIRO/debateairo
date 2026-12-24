@@ -3433,6 +3433,7 @@ In the order the upload meets them:
 | When | What | Its check |
 |---|---|---|
 | before SB2, on the Mac | NanoGPT's Luna address last in the practice's copy of `settings.env`, Amazon's taken out | LUNAROW |
+| right before piece 1, when A2 lists `alert.mjs` among the lifecycle files | this release's e-mail texts in the live tools folder, before a gate's new watcher can send its first e-mail (the block is in "The OpenAI gate: the upload that brings it") | ALERTLIVE |
 | after SB2 (in any case after SB1), before SB3, only when A2 listed a changed gate file | piece 1: every gate that is on (GATESTAND says which, before anything is touched), on this release's gate code; a gate that is off is left as it is (on the upload that brings the OpenAI gate, before SB2: "The OpenAI gate: the upload that brings it") | GATESBEFORE first, then GATES4 |
 | SB4 | the gate files reviewed (`GRR`) and the changed operator files reviewed (`LIFE=yes`) | SB4 |
 | right after the env files (SB5; on the drained path, DR1) | piece 3: the new release's two files without the Amazon socket and address, with NanoGPT's | BEDROCK_ENV (then RETIRED_ENV, next section, and OPENAI_ENV on the upload that brings the OpenAI gate) |
@@ -3558,6 +3559,14 @@ opens a gate, so running the steps on a gate that was switched off would switch 
 
 Go by what you wrote down, never by a later look: step 2 of the redeploy stops the gate, so a gate left halfway through
 its steps says `operator_stop` too, exactly like one that was switched off. If you lost the note, touch no gate and ask.
+
+**ALERTLIVE first, right before piece 1, when A2 lists `alert.mjs` among the lifecycle files (on the upload that brings the OpenAI
+gate, where that section says).** Piece 1 puts this release's `gate_watch.py` on the gates; until the swap its notices are
+mailed by the `alert.mjs` in the live tools folder, the running release's. That one does not know the notices of a gate that
+tries by itself: its e-mail would say that a person must open the gate and that the page has no re-open button, and the e-mail
+"opened by itself" would be refused and never sent again. So run ALERTLIVE (the block is in "The OpenAI gate: the upload that
+brings it", "The e-mails before the swap") after SB2 and before any gate is touched, and start piece 1 only after
+`ALERTLIVE_DONE`. It touches no gate.
 
 **Piece 1, before SB3 (after SB2; on the upload that brings the OpenAI gate before SB2, before that gate's install and
 the practice: "The OpenAI gate: the upload that brings it"), only when A2 listed a changed gate file (its line "gate files changed (A10: piece 1 when any)":
@@ -4329,7 +4338,7 @@ before back. SWAP later replaces the whole folder with this release's, the dated
 ```sh
 set -euo pipefail
 . /root/preview-archive/rNN-names.sh
-# ALERTLIVE: this release's alert.mjs (the OpenAI gate's e-mails) in the live tools folder, the one before kept beside it under a dated name; the live folder's tools load beside it and it takes every gate's notices. Nothing else changes.
+# ALERTLIVE: this release's alert.mjs (the gates' e-mails) in the live tools folder, the one before kept beside it under a dated name; the live folder's tools load beside it and it takes every gate's notices. Nothing else changes.
 OP=/opt/debateai-v3-preview/operator/lifecycle-v1/dialectical-engine/deploy/preview-lifecycle/v1; NEW=$CAPI/dialectical-engine/deploy/preview-lifecycle/v1/alert.mjs
 NODE=/opt/debateai-toolchain/node-v26.8.2-linux-x64/bin/node; TS=$(date -u +%Y%m%dT%H%M%SZ)
 [ -f "$OP/alert.mjs" ] && [ -f "$NEW" ] || { echo "ALERTLIVE_NOT_DONE: $OP/alert.mjs or this release's $NEW is missing (A2 to A7 first): ask"; exit 1; }
@@ -4341,16 +4350,16 @@ else
   install -o root -g root -m 0644 "$NEW" "$OP/.alert.mjs.new" && mv "$OP/.alert.mjs.new" "$OP/alert.mjs" || { echo "ALERTLIVE_NOT_DONE: the new alert.mjs did not move into place (the one before is $KEPT): ask"; exit 1; }
   echo "alert.mjs: this release's in the live tools folder (the one before: $KEPT)"
 fi
-OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin OP="$OP" "$NODE" --input-type=module -e 'const a = await import(`${process.env.OP}/alert.mjs`); await import(`${process.env.OP}/runner-after-restart.mjs`); await import(`${process.env.OP}/health-watch.mjs`); for (const n of ["openai-halted-provider_key_refused", "openai-unbilled-1_2026_12_16", "openai-addresses-mismatch", "nanogpt-halted-provider_no_credit", "gate-halted-provider_unreachable", "anthropic-booked-1_2026_12_16"]) console.log(`${n}: ${a.parseAlertArgs(["--notice", n]) === null ? "REFUSED" : "taken"}`);' 2>&1) || OUT="the live tools did not load: $(printf '%s' "$OUT" | head -n 3 | cut -c1-200)"
+OUT=$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin OP="$OP" "$NODE" --input-type=module -e 'const a = await import(`${process.env.OP}/alert.mjs`); await import(`${process.env.OP}/runner-after-restart.mjs`); await import(`${process.env.OP}/health-watch.mjs`); for (const n of ["openai-halted-provider_key_refused", "openai-unbilled-1_2026_12_16", "openai-addresses-mismatch", "nanogpt-halted-provider_no_credit", "gate-halted-provider_unreachable", "anthropic-booked-1_2026_12_16", "gate-halted-provider_unreachable_retrying", "gate-selfopened-2026_12_16_0114", "gate-booked-11of12_2026_12_16"]) console.log(`${n}: ${a.parseAlertArgs(["--notice", n]) === null ? "REFUSED" : "taken"}`);' 2>&1) || OUT="the live tools did not load: $(printf '%s' "$OUT" | head -n 3 | cut -c1-200)"
 printf '%s\n' "$OUT"
-if [ "$(grep -c ': taken$' <<<"$OUT" || true)" != 6 ]; then
+if [ "$(grep -c ': taken$' <<<"$OUT" || true)" != 9 ]; then
   [ -z "$KEPT" ] || cp -p "$KEPT" "$OP/alert.mjs"
   echo "ALERTLIVE_NOT_DONE: the live tools do not take this release's alert.mjs (above); the one before is back in place: ask"; exit 1
 fi
 echo ALERTLIVE_DONE
 ```
 
-What to expect: the line naming the kept copy, six lines `<notice>: taken`, then `ALERTLIVE_DONE`. A second run says the
+What to expect: the line naming the kept copy, nine lines `<notice>: taken`, then `ALERTLIVE_DONE`. A second run says the
 live file is this release's already. On the way back before SWAP the running release keeps working with this file
 (its tools load it), and SWAP is not needed for it.
 
@@ -5273,8 +5282,10 @@ The points, each to be done first but for the exceptions above:
   The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
   them, and none of the private copy's):
   - when one company's AIs are all there is: `v4.oneCompany.*`, `v4.trust.uncheckedOneCompany`,
-    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
-    `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
+    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`,
+    `public.report.investigation.oneCompanyUnchecked`, `public.report.investigation.oneCompanyAnswer`,
+    `public.report.investigation.oneCompanyLeftOut`,
+    `v4.paths.dotsNoteOneCompany`, `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
     `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
   - when only the same company's AI checked a point: `v4.trust.sameCompany`, `v4.trust.sameCompanyMeaning`,
     `v4.basis.sameCompany.*`, `v4.report.checkedMixed`, `v4.report.checkedSomeSameCompany`,
@@ -5297,6 +5308,7 @@ The points, each to be done first but for the exceptions above:
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - what a failed debate took of the quota: `v4.debate.failedSomeTaken`, `v4.failed.continueCounts`;
   - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
+  - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).

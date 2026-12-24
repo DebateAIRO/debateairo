@@ -8,7 +8,10 @@ const PAGE_HEADING = "#main-content h1, #main-content [role='heading'][aria-leve
 // An open dialog hides the page from screen readers, but the tab is still that page.
 /** On a part of a page that may not be seen yet (a kept public debate, until it has been read again): the tab does not name it either. */
 export const UNSEEN_ATTRIBUTE = "data-unseen";
-const NOT_THE_PAGE_HEADING = `[hidden], [${UNSEEN_ATTRIBUTE}], [inert], [aria-hidden='true']:not([${HIDDEN_BY_DIALOG_ATTRIBUTE}])`;
+/** On an empty element: all that stands after it beside it is out of sight (app/design/screens/12-map.css), as an own debate is until it is known whose page it is. */
+export const UNSEEN_AFTER_ATTRIBUTE = "data-page-unseen";
+const UNSEEN = `[${UNSEEN_ATTRIBUTE}], [${UNSEEN_AFTER_ATTRIBUTE}] ~ *`;
+const NOT_THE_PAGE_HEADING = `[hidden], ${UNSEEN}, [inert], [aria-hidden='true']:not([${HIDDEN_BY_DIALOG_ATTRIBUTE}])`;
 
 /** A page's state word for its tab (V4 wait-f4: "Looking into it", "Ready", "(1) changed"), already in the reader's language. */
 export const TAB_PREFIX_ATTRIBUTE = "data-tab-prefix";
@@ -36,12 +39,16 @@ function pageHeadingText(): string {
 function pagePrefixText(main: HTMLElement | null): string {
   if (main === null) return "";
   for (const element of main.querySelectorAll<HTMLElement>(`[${TAB_PREFIX_ATTRIBUTE}]`)) {
-    if (element.closest("[hidden], [inert]") !== null) continue;
+    if (element.closest(`[hidden], ${UNSEEN}, [inert]`) !== null) continue;
     const text = (element.getAttribute(TAB_PREFIX_ATTRIBUTE) ?? "").replace(/\s+/g, " ").trim();
     if (text !== "") return text;
   }
   return "";
 }
+
+/** Whether this change may put a part of the page out of sight. */
+const hidesAPart = (change: MutationRecord): boolean => change.attributeName === UNSEEN_ATTRIBUTE
+  || [...change.addedNodes].some((node) => node instanceof Element && node.hasAttribute(UNSEEN_AFTER_ATTRIBUTE));
 
 /**
  * Gives every page its own tab title, "<the page's h1> — <brand>", so a screen reader says where
@@ -72,7 +79,7 @@ export function DocumentTitle({ brand }: { brand: string }): null {
     };
     apply();
     // What may not be seen is out of the title before anything else runs: a page that is put away runs no timer.
-    const observer = new MutationObserver((changes) => (changes.some((change) => change.attributeName === UNSEEN_ATTRIBUTE) ? apply() : schedule()));
+    const observer = new MutationObserver((changes) => (changes.some(hidesAPart) ? apply() : schedule()));
     if (main !== null) {
       observer.observe(main, {
         childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [TAB_PREFIX_ATTRIBUTE, UNSEEN_ATTRIBUTE]
