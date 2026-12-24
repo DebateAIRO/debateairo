@@ -19,6 +19,7 @@ import {
   type StartCheckEvent,
   type StartCheckRequest,
   type StartFitRequest,
+  type StartFitResponse,
   type StartListsEvent,
   type StartListsRequest,
   type StartMergeRequest,
@@ -28,6 +29,8 @@ import {
   type StartStepRoom
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { throughSignIn } from "../signInAgain.js";
+import { signInHasEnded } from "../signInEnded.js";
 import { SHARE_DELTA_SHOW_MS, startPathsShare } from "./money.js";
 import {
   combineMembersKey,
@@ -505,6 +508,26 @@ function callOf(run: Run): AbortController {
   return call;
 }
 
+/**
+ * One call of a press. When its sign-in has ended, the person is asked to sign in over the page and the call goes once more after it; the
+ * page's own limit on the answer (`wait`, running when this is called) stands still meanwhile and starts again with that second send. What
+ * the page asks by itself (a page that only listens, a late merge) never comes here: only a press asks for a sign-in.
+ */
+type PressWait = Readonly<{ stop: () => void; again: () => void }>;
+function sentByPress<T>(call: () => Promise<T>, wait: PressWait): Promise<T> {
+  let sent = false;
+  return throughSignIn(async () => {
+    if (sent) wait.again();
+    sent = true;
+    try {
+      return await call();
+    } catch (failure) {
+      if (signInHasEnded(failure)) wait.stop();
+      throw failure;
+    }
+  });
+}
+
 /** One call's wait, cleared with the reading's timers. */
 function waitOn(run: Run, ms: number, then: () => void): Timer {
   const timer = setTimeout(() => {
@@ -903,13 +926,21 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       question_line: current.checkedLine, check_ref: current.checkRef, reading_level: run.level ?? latest.current.readingLevel, lists: [...lists],
       ...(answers === undefined || answers.length === 0 ? {} : { clarify: { answers: [...answers] } }), ...(run.joining === null ? {} : { join_only: true })
     };
-    run.merge = setTimeout(() => {
+    const arm = (): void => {
+      run.merge = setTimeout(() => {
+        run.merge = null;
+        if (readingRef.current?.phase !== "MERGING" || runRef.current !== run) return;
+        run.controller.abort();
+        endNone(run, "DEADLINE", "TOO_SLOW");
+      }, START_PAGE_WAITS.mergeMs);
+    };
+    arm();
+    const send = (): Promise<StartMergeResponse> => contractClient.startPathMerge(request, run.controller.signal);
+    (run.joining !== null ? send() : sentByPress(send, { again: arm, stop: () => {
+      clearGiveUp(run);
+      if (run.merge !== null) clearTimeout(run.merge);
       run.merge = null;
-      if (readingRef.current?.phase !== "MERGING" || runRef.current !== run) return;
-      run.controller.abort();
-      endNone(run, "DEADLINE", "TOO_SLOW");
-    }, START_PAGE_WAITS.mergeMs);
-    contractClient.startPathMerge(request, run.controller.signal).then((answer) => {
+    } })).then((answer) => {
       if (run.controller.signal.aborted || runRef.current !== run || readingRef.current?.phase !== "MERGING") return;
       if (answer.source !== "NONE") land(run, answer.menu);
       else if (run.joining !== null) showKept(run);
@@ -919,7 +950,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       if (run.joining !== null) showKept(run);
       else endFailed(run, error);
     });
-  }, [endFailed, endNone, land, showKept]);
+  }, [clearGiveUp, endFailed, endNone, land, showKept]);
 
   /** The stream ended (its `end`, or the connection closed): with no cut, no list came; a running merge decides by itself. */
   const settleEnd = useCallback((run: Run, reason: StartStepNoneReason): void => {
@@ -972,9 +1003,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
   }, [clearGiveUp, commit, endNone, merge, mergeLate, settleEnd, showKept]);
 
   /** One post's number and its give-up: after the stream's whole life (the 215-second line) the reading ends TOO_SLOW. */
-  const armPost = useCallback((run: Run): number => {
+  const armGiveUp = useCallback((run: Run): void => {
     clearGiveUp(run);
-    run.posts += 1;
     run.giveUp = setTimeout(() => {
       run.giveUp = null;
       const current = readingRef.current;
@@ -982,8 +1012,12 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       run.controller.abort();
       endNone(run, "DEADLINE", "TOO_SLOW");
     }, START_PAGE_WAITS.giveUpMs);
-    return run.posts;
   }, [clearGiveUp, endNone]);
+  const armPost = useCallback((run: Run): number => {
+    armGiveUp(run);
+    run.posts += 1;
+    return run.posts;
+  }, [armGiveUp]);
 
   /**
    * Intent first (Task 7): one check post, at Next or after the language choice. Its signed check makes the reading CHECKED (no
@@ -994,7 +1028,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
    * (with the refusal, or null) and leave the reading as it is.
    */
   const postCheck = useCallback((run: Run, request: StartCheckRequest, then?: (check: CheckSigned) => void,
-    failed?: (refusal: ContractHttpError | null, line: StartNoneLine | null) => void): void => {
+    failed?: (refusal: ContractHttpError | null, line: StartNoneLine | null) => void, wait?: PressWait): void => {
     const postNo = armPost(run);
     if (then === undefined) run.checkRequest = request;
     let checked = false;
@@ -1048,7 +1082,9 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
         settleEnd(run, event.data.reason === "DRAINING" ? "DRAINING" : "NO_LISTS");
       }
     };
-    contractClient.startPathCheck(request, onCheck, run.controller.signal).then(() => {
+    sentByPress(() => contractClient.startPathCheck(request, onCheck, run.controller.signal), {
+      stop: () => { clearGiveUp(run); wait?.stop(); }, again: () => { armGiveUp(run); wait?.again(); }
+    }).then(() => {
       if (run.controller.signal.aborted || run.posts !== postNo) return;
       if (failed !== undefined) fail(null, null);
       else settleEnd(run, "TRANSPORT");
@@ -1063,7 +1099,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       if (!WAITING.has(current.phase) || current.merging) return;
       endFailed(run, error);
     });
-  }, [armPost, clearGiveUp, commit, endFailed, endNone, endStale, settleEnd]);
+  }, [armGiveUp, armPost, clearGiveUp, commit, endFailed, endNone, endStale, settleEnd]);
 
   /**
    * One lists post (Task 7: "Show me the paths"): the line read at Next, its check, and the box material frozen at the press. A
@@ -1080,7 +1116,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const postNo = armPost(run);
     const request: StartListsRequest = { ...listsRequestOf(run, latest.current, current.checkedLine, current.checkRef, current.listsFor),
       ...(run.joining === null ? {} : { join_only: true as const }) };
-    contractClient.startPathLists(request, (event) => { onEvent(run, postNo, event); }, run.controller.signal).then(() => {
+    const send = (): Promise<void> => contractClient.startPathLists(request, (event) => { onEvent(run, postNo, event); }, run.controller.signal);
+    (run.joining !== null ? send() : sentByPress(send, { stop: () => { clearGiveUp(run); }, again: () => { armGiveUp(run); } })).then(() => {
       if (!run.controller.signal.aborted && run.posts === postNo) settleEnd(run, "TRANSPORT");
     }, (error: unknown) => {
       const now = readingRef.current;
@@ -1098,7 +1135,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       }
       endFailed(run, error);
     });
-  }, [armPost, endFailed, endNone, endStale, onEvent, postCheck, settleEnd, showKept]);
+  }, [armGiveUp, armPost, clearGiveUp, endFailed, endNone, endStale, onEvent, postCheck, settleEnd, showKept]);
 
   /**
    * Intent first (Task 8): the end of a write-again that brought no new menu: the old menu stays, and the lists call's refusal (if
@@ -1110,6 +1147,21 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const againLine = refusal === null ? againLineOf(line) : null;
     commit(run, (now) => now.again?.no !== no ? now : { ...now, again: null, againLine, ...(refusal === null ? {} : { refusal }) });
   }, [commit, dropAgain]);
+
+  /** A write-again's own limit: the lists' whole life; it stands still while the page asks for a sign-in (sentByPress). */
+  const againWait = useCallback((run: Run, no: number): PressWait => {
+    const stop = (): void => {
+      if (run.againGiveUp !== null) clearTimeout(run.againGiveUp);
+      run.againGiveUp = null;
+    };
+    return { stop, again: () => {
+      stop();
+      run.againGiveUp = setTimeout(() => {
+        run.againGiveUp = null;
+        endAgain(run, no, null);
+      }, START_PAGE_WAITS.giveUpMs);
+    } };
+  }, [endAgain]);
 
   /**
    * Intent first (Task 8): the menu written again replaces the old one, with its lists, late lists and material, at the width the
@@ -1184,12 +1236,20 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       ...(answers.length === 0 ? {} : { clarify: { answers: [...answers] } })
     };
     const call = callOf(run);
-    run.againMerge = setTimeout(() => {
+    const wait = againWait(run, no);
+    const arm = (): void => {
+      run.againMerge = setTimeout(() => {
+        run.againMerge = null;
+        call.abort();
+        endAgain(run, no, null);
+      }, START_PAGE_WAITS.mergeMs);
+    };
+    arm();
+    sentByPress(() => contractClient.startPathMerge(request, call.signal), { again: arm, stop: () => {
+      wait.stop();
+      if (run.againMerge !== null) clearTimeout(run.againMerge);
       run.againMerge = null;
-      call.abort();
-      endAgain(run, no, null);
-    }, START_PAGE_WAITS.mergeMs);
-    contractClient.startPathMerge(request, call.signal).then((answer) => {
+    } }).then((answer) => {
       if (run.again?.no !== no || run.again.swapped || runRef.current !== run) return;
       if (answer.source === "NONE") endAgain(run, no, null);
       else landAgain(run, no, answer.menu);
@@ -1198,7 +1258,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       // Task 8 review: a stale merge ends only the write-again (the old menu and its check still go at Start).
       endAgain(run, no, null, isStale(error) ? null : failureLineOf(error));
     });
-  }, [endAgain, landAgain]);
+  }, [againWait, endAgain, landAgain]);
 
   /** Intent first (Task 8): the write-again stream's events; once its menu replaced the old one, its lists are the reading's late lists. */
   const onAgainEvent = useCallback((run: Run, no: number, event: StartListsEvent): void => {
@@ -1245,7 +1305,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     run.again.call = call;
     const request = listsRequestOf(run, latest.current, current.checkedLine, checkRef, again.listsFor);
     const merging = (): boolean => readingRef.current?.again?.no === no && (readingRef.current.again.merging || readingRef.current.again.landed !== null);
-    contractClient.startPathLists(request, (event) => { onAgainEvent(run, no, event); }, call.signal).then(() => {
+    sentByPress(() => contractClient.startPathLists(request, (event) => { onAgainEvent(run, no, event); }, call.signal), againWait(run, no)).then(() => {
       if (!merging()) endAgain(run, no, null);
     }, (error: unknown) => {
       if (run.again?.no !== no || run.again.swapped || runRef.current !== run || isAbort(error) || merging()) return;
@@ -1257,14 +1317,14 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
           postCheck(run, asked, (check) => {
             commit(run, (now) => now.again?.no !== no ? now : { ...now, again: { ...now.again, check } });
             postAgain(run, no, true);
-          }, (refusal, line) => { endAgain(run, no, refusal, line); });
+          }, (refusal, line) => { endAgain(run, no, refusal, line); }, againWait(run, no));
         }
         return;
       }
       const refusal = refusalIn(error);
       endAgain(run, no, refusal, refusal !== null || isStale(error) ? null : failureLineOf(error));
     });
-  }, [endAgain, onAgainEvent, postCheck]);
+  }, [againWait, endAgain, onAgainEvent, postCheck]);
 
   /** A new reading of `line`; with `choice` ("Use my words instead"), the language choice goes with its one check post. */
   const begin = useCallback((line: string, choice?: QuestionLanguageChoice): void => {
@@ -1331,13 +1391,9 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const no = run.againNo;
     run.again = { no, call: callOf(run), swapped: false };
     commit(run, (now) => ({ ...now, refusal: null, againLine: null, again: { no, listsFor, lists: [], late: [], merging: false, landed: null, check: null } }));
-    if (run.againGiveUp !== null) clearTimeout(run.againGiveUp);
-    run.againGiveUp = setTimeout(() => {
-      run.againGiveUp = null;
-      endAgain(run, no, null);
-    }, START_PAGE_WAITS.giveUpMs);
+    againWait(run, no).again();
     postAgain(run, no, false);
-  }, [commit, endAgain, postAgain]);
+  }, [againWait, commit, postAgain]);
 
   /**
    * A kept reading goes on: the same lists post as before ("Show me the paths" was pressed), with the words and the answers it was asked
@@ -1548,12 +1604,15 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
           failCombine(run, key, membersKey);
         }
       };
-      const wait = waitOn(run, START_PAGE_WAITS.combineMs, () => {
+      const arm = (): Timer => waitOn(run, START_PAGE_WAITS.combineMs, () => {
         call.abort();
         settle(null);
       });
+      let wait = arm();
       const request: StartCombineRequest = { context, reading_level: latest.current.readingLevel, members: [...members] };
-      contractClient.startPathCombine(request, call.signal).then(settle, (error: unknown) => {
+      sentByPress(() => contractClient.startPathCombine(request, call.signal), {
+        stop: () => { clearWait(run, wait); }, again: () => { wait = arm(); }
+      }).then(settle, (error: unknown) => {
         if (done || runRef.current !== run) return;
         if (isStale(error)) endStale(run);
         settle(null);
@@ -1648,9 +1707,13 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const request: StartFitRequest = { question_line: current.checkedLine, check_ref: current.checkRef, reading_level: latest.current.readingLevel,
       own_text: ownText, paths: current.plan.paths.map((path) => ({ key: path.key, title: path.title, question: path.question })) };
     const wait: { timer: ReturnType<typeof setTimeout> | null } = { timer: null };
-    const slow = new Promise<null>((resolve) => { wait.timer = setTimeout(() => { resolve(null); }, START_PAGE_WAITS.fitMs); });
     try {
-      const answer = await Promise.race([contractClient.startPathFit(request, run.controller.signal), slow]);
+      const answer = await new Promise<StartFitResponse | null>((resolve, reject) => {
+        const stop = (): void => { if (wait.timer !== null) clearTimeout(wait.timer); };
+        const arm = (): void => { wait.timer = setTimeout(() => { resolve(null); }, START_PAGE_WAITS.fitMs); };
+        arm();
+        sentByPress(() => contractClient.startPathFit(request, run.controller.signal), { stop, again: arm }).then(resolve, reject);
+      });
       if (answer === null || answer.source !== "AI" || answer.fits_key === null || runRef.current !== run) return null;
       const key = answer.fits_key;
       return readingRef.current?.plan?.paths.some((path) => path.key === key) === true ? key : null;

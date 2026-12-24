@@ -38,6 +38,8 @@ import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
+import { signInHasEnded } from "@/lib/signInEnded";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
 import {
@@ -1667,7 +1669,17 @@ function V4AskForm({
       && (restored !== null || start.noneReason === "TRANSPORT" || start.noneReason === "DEADLINE" || start.noneReason === "DRAINING")));
     let sameButCapitals = false;
     if (!heldAlready || unfinished) {
-      const found = await keptQuestionOf(plain, unfinished);
+      // The first request of this press: with a sign-in that has ended it asks for one over the page, and looks once more after it.
+      const pressedAtMs = Date.now();
+      const found = await throughSignIn(() => keptQuestionOf(plain, unfinished)).catch(() =>
+        signInWasDeclinedSince(pressedAtMs) ? "DECLINED" as const : null);
+      if (!alive.current) return;
+      // Not signed in again: nothing is read, and step 1 stays as it was. Signed in, the account can say whether it has agreed.
+      if (found === "DECLINED" || !await ask.ensureConsent().catch(() => false)) {
+        setNextPress("IDLE");
+        setDeclinedAtNext(found !== "DECLINED");
+        return;
+      }
       if (!alive.current) return;
       sameButCapitals = found === "HELD";
       if (found !== null && found !== "HELD") {
@@ -1689,7 +1701,7 @@ function V4AskForm({
 
   /**
    * The question the account keeps for these words, read; HELD: the one step 2 holds, in other capitals; null: none, or it could not be
-   * told in time (they are then read as new words). The very words win over the same ones in other capitals. The list names each question
+   * told in time (they are then read as new words). It fails only when the sign-in has ended (goOn asks for it). The very words win over the same ones in other capitals. The list names each question
    * by the first line of its box, so those whose title is these words are read first; then the few newest others, whose box the person may
    * have changed since. `held`: only the copy of the question step 2 holds.
    */
@@ -1699,7 +1711,10 @@ function V4AskForm({
     if (!listOffered) return holds;
     const title = closedWords(line.split(/\r\n|[\n\r]/u)[0] ?? "").slice(0, SAVED_QUESTION_LIMITS.titleMaxChars);
     const readIfSame = async (id: string): Promise<SavedQuestionRead | null> => {
-      const read = await contractClient.readSavedQuestion(id).catch(() => null);
+      const read = await contractClient.readSavedQuestion(id).catch((failure: unknown) => {
+        if (signInHasEnded(failure)) throw failure;
+        return null;
+      });
       if (read === null || !SavedQuestionDocSchema.safeParse(read.doc).success) return null;
       const kept = keptOfSaved(read.doc as SavedQuestionDoc);
       return kept !== null && closedWords(keptLineOf(kept)) === words ? read : null;
@@ -1728,7 +1743,8 @@ function V4AskForm({
     let limit: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([look(), new Promise<typeof holds>((resolve) => { limit = setTimeout(() => { resolve(holds); }, KEPT_LOOK_MS); })]);
-    } catch {
+    } catch (failure) {
+      if (signInHasEnded(failure)) throw failure;
       return holds;
     } finally {
       clearTimeout(limit);
@@ -1969,6 +1985,11 @@ function V4AskForm({
   }
   useEffect(() => {
     if (justAfterLists === null) return;
+    // The person was asked to sign in for the paths and did not: the press is over, and Start is not sent in its place.
+    if (step === "read" && start.noneLine === "SIGNED_OUT") {
+      setJustAfterLists(null);
+      return;
+    }
     if (step === "read" && barState === "READY") {
       setJustAfterLists(null);
       void pressStart("AIS");
@@ -1983,7 +2004,7 @@ function V4AskForm({
     }
     if (justAfterLists === "ASKED" && step === "read" && start.refusal === null && (start.phase === "READING" || start.phase === "MERGING")) return;
     setJustAfterLists(null);
-  }, [justAfterLists, barState, start.phase, start.refusal, step, justWaitsOnLists, justAsksLists]);
+  }, [justAfterLists, barState, start.phase, start.noneLine, start.refusal, step, justWaitsOnLists, justAsksLists]);
 
   // Answer Q8: once the paths fit the site's new widest again, the narrowed refusal has nothing more to say.
   const wasNarrowed = useRef(false);
@@ -2199,7 +2220,7 @@ function V4AskForm({
       await save.flush();
       let read: SavedQuestionRead;
       try {
-        read = await contractClient.readSavedQuestion(id);
+        read = await throughSignIn(() => contractClient.readSavedQuestion(id));
       } catch (error) {
         if (savedQuestionGone(error)) {
           lineGoing(id);

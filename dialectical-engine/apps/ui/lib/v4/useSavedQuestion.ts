@@ -283,6 +283,20 @@ export function useSavedQuestion(input: Readonly<{
     return () => window.removeEventListener("online", up);
   }, [send]);
 
+  // Signed in again on this page: saving goes on with what the page holds now. Said by another event of the session, one save finds out.
+  useEffect(() => {
+    const back = (): void => {
+      const box = held.current;
+      if (box.stopped !== "SIGNED_OUT") return;
+      box.stopped = null;
+      setStopped(null);
+      if (box.enabled && box.wanted !== null) send();
+      else setState(box.id === null ? "IDLE" : "SAVED");
+    };
+    window.addEventListener("debateai:session-changed", back);
+    return () => window.removeEventListener("debateai:session-changed", back);
+  }, [send]);
+
   // Leaving the page sends nothing more (a change still waiting is what the leave question is about).
   useEffect(() => () => {
     clearTimer();
