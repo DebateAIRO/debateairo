@@ -1,6 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { WaitsForAis } from "@debateai/contract";
 import type { OneCompanyAsk } from "./oneCompany.js";
+import { carryOnSignInTrip } from "../signInTrip.js";
+import { pageStartsAfresh } from "./tabKept.js";
 import type { CardTaken } from "./severalDigs.js";
 import type { DigTarget, PendingDig } from "./types.js";
 
@@ -103,6 +105,9 @@ export type DigUndoEntry = Readonly<{
    * is then the page's place in this list, never a run id); once started, [See it] opens the dig's own page.
    */
   publicRef?: string;
+  /** The page it was pressed on, and what that page needs to press it once more after a sign-in took the tab away (lib/signInTrip.ts). */
+  page?: string;
+  again?: unknown;
   /** One of several digs of one press: the press's own number, and how many digs it asked for. */
   batch?: Readonly<{ id: number; size: number }>;
   phase: DigUndoPhase;
@@ -126,6 +131,8 @@ export type AddDigInput = Readonly<{
   showMode: boolean;
   /** A dig pressed on a public page: its reference (see DigUndoEntry.publicRef). */
   publicRef?: string;
+  /** See DigUndoEntry.again. */
+  again?: unknown;
   send: (dig: PendingDig) => Promise<DigUndoResult>;
   /** What the dig waits for before its request goes out (the words of its linked cards). Stopped meanwhile, it is not sent. */
   before?: () => Promise<unknown>;
@@ -166,6 +173,13 @@ let claims = 0;
 let chain: Promise<void> = Promise.resolve();
 const listeners = new Set<() => void>();
 let leaveGuard: ((event: BeforeUnloadEvent) => void) | null = null;
+let stopCarrying: () => void = () => undefined;
+
+const pageHere = (): string => (typeof window === "undefined" ? "" : window.location.pathname);
+/** The digs of this page that still wait, for the page to press them again after a sign-in took the tab away. */
+export function waitingDigsHere(is: (entry: DigUndoEntry) => boolean): readonly DigUndoEntry[] {
+  return snapshot.filter((entry) => waiting(entry) && entry.page === pageHere() && is(entry));
+}
 
 function waiting(entry: DigUndoEntry): boolean {
   return entry.phase === "COUNTING" || entry.phase === "SENDING";
@@ -177,14 +191,18 @@ function guardLeaving(): void {
   const any = slots.some((slot) => waiting(slot.entry));
   if (any && leaveGuard === null) {
     leaveGuard = (event: BeforeUnloadEvent) => {
+      if (pageStartsAfresh()) return;
       event.preventDefault();
       // Older browsers show the question only when a value is set; the words are the browser's own.
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", leaveGuard);
+    // One pressed on another page could not be pressed again by this one: the tab then stays.
+    stopCarrying = carryOnSignInTrip("digs of another page", () => (snapshot.some((entry) => waiting(entry) && entry.page !== pageHere()) ? "STAYS" : null));
   } else if (!any && leaveGuard !== null) {
     window.removeEventListener("beforeunload", leaveGuard);
     leaveGuard = null;
+    stopCarrying();
   }
 }
 
@@ -405,6 +423,8 @@ function putDig(input: AddDigInput, batch?: DigUndoEntry["batch"]): number {
     ...(input.sharePeriod === undefined ? {} : { sharePeriod: input.sharePeriod }),
     showMode: input.showMode,
     ...(input.publicRef === undefined ? {} : { publicRef: input.publicRef, ...(goneDebates.has(input.publicRef) ? { debateGone: true as const } : {}) }),
+    page: pageHere(),
+    ...(input.again === undefined ? {} : { again: input.again }),
     ...(batch === undefined ? {} : { batch }),
     phase: "COUNTING",
     period: input.period ?? "today",
@@ -462,9 +482,9 @@ function withoutTheDebate({ typed, takenCard, ...refused }: Refused): Refused {
   const own = onlyTyped(typed ?? []);
   return { ...refused, ...(takenCard === undefined ? {} : { message: takenCard.without }), debateGone: true, ...(own.length === 0 ? {} : { typed: own }) };
 }
-/** A dig that will not be sent again, without what it was to look into. */
-const unnamed = ({ mode, sendsAt }: PendingDig): Pick<DigUndoEntry, "dig" | "targetKey"> =>
-  ({ dig: Object.freeze({ target: { kind: "open" as const, questions: [] }, mode, sendsAt }), targetKey: "" });
+/** A dig that will not be sent again, without what it was to look into, and with nothing left to press it again with. */
+const unnamed = ({ mode, sendsAt }: PendingDig): Pick<DigUndoEntry, "dig" | "targetKey" | "again"> =>
+  ({ again: undefined, dig: Object.freeze({ target: { kind: "open" as const, questions: [] }, mode, sendsAt }), targetKey: "" });
 /** The public debates that left their page while it stayed open. */
 const goneDebates = new Set<string>();
 

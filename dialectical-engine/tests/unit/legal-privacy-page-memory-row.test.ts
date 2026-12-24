@@ -72,10 +72,11 @@ describe("Privacy Policy 3.8 says what the debate pages keep in the account (R22
     // The emails when a debate finishes, one row in each; section 7 also gains four rows on failed work and what our
     // program keeps of it. Debates we could not continue, one row in each. AI calls and the allowance: one row in
     // section 2 and four in section 7. Private copies of public debates: one row in section 2 (the emails about a
-    // copy) and two in section 7 (the copies, and those emails).
-    expect(tableRows("en", 2)).toHaveLength(24);
+    // copy) and two in section 7 (the copies, and those emails). Requests to make a debate public: one row in section 2
+    // and two in section 7 (the requests, and the refused ones); requests to delete a debate: two rows in section 7.
+    expect(tableRows("en", 2)).toHaveLength(25);
     expect(cells(tableRows("en", 2)[collectAt("en") - 1]!)[0]).toBe("**Debate content**");
-    expect(tableRows("en", 7)).toHaveLength(50);
+    expect(tableRows("en", 7)).toHaveLength(54);
     const names = tableRows("en", 7).map((row) => cells(row)[0]);
     expect(names.indexOf("Page settings and visits")).toBeGreaterThan(names.indexOf("Provider return records and retrieval references"));
     expect(names.indexOf("Provider return records and retrieval references")).toBeGreaterThanOrEqual(0);

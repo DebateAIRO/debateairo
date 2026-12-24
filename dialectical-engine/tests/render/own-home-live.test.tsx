@@ -27,6 +27,7 @@ import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/
 import { READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
 import { HOME_INDEX_ROWS, homeIndexMark, homeSessionMark } from "../../apps/ui/lib/v4/homeList.js";
 import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
+import { resetTabKept } from "../../apps/ui/lib/v4/tabKept.js";
 import { SESSION_AGAIN_MS } from "../../apps/ui/lib/v4/usePageSession.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -160,6 +161,8 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
+  // The next test's page is another document, which remembers nothing of who was here.
+  resetTabKept();
   await vi.advanceTimersByTimeAsync(LINGER_MS + SETTLE_MS);
   expect(line.openLines).toBe(0);
   host.remove();

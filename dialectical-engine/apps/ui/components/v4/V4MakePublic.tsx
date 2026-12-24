@@ -5,6 +5,7 @@ import type { CleanedVersionShown, ContractClient, PublicationPartKind, Publicat
 import { useHoldCodesCard } from "@/components/auth/useHoldCodesCard";
 import { contractClient } from "@/lib/contractClient";
 import { askSignInAgain, throughSignIn } from "@/lib/signInAgain";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { useChromeI18n } from "@/lib/i18n/I18nProvider";
 import { formatDate, t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { PublishFailure, PublishVisibility } from "@/lib/publication/publishDebate";
@@ -485,11 +486,25 @@ export function V4MakePublic({ runId, catalog, publicCatalog = publicEnglish, cl
     setPhase({ kind: "WARN" });
   };
 
+  // What goes along is only that a press was open, and whether it was about a version: never the version's words, nor the answer to it. The
+  // version is read anew after the way back and shown with its two buttons, so a yes is always to the words on screen; one that is gone by
+  // then is not replaced by a press for the debate as it is.
+  useSignInTrip(`make-public:${runId}`, {
+    carry: () => (phase.kind === "IDLE" || phase.kind === "RESULT" || phase.kind === "DONE" ? null : { for: "CONFIRM", data: version === null ? null : "VERSION" }),
+    ready: offered === true && phase.kind === "IDLE",
+    putBack: (about, goes) => {
+      if (!goes) return;
+      backToOpener.current = true;
+      if (version !== null) setPhase({ kind: "VERSION" });
+      else if (about === null && !preparing) void open();
+    }
+  });
+
   /** "Stop waiting": the wait ends and nothing goes public; what the server says afterwards is what the mark shows. */
   const stop = async (): Promise<void> => {
     setStopping(true);
     setSaid("");
-    const stopped = await throughSignIn(async () => client.cancelPublishWait(runId)).catch(() => null);
+    const stopped = await throughSignIn(async () => client.cancelPublishWait(runId), { again: { call: "cancelPublishWait", args: [runId] } }).catch(() => null);
     const [read, request, version] = await Promise.all([readNow(), readRequest(client, runId), readCleaned()]);
     if (!live.current) return;
     setStopping(false);

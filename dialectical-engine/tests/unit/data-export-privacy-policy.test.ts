@@ -85,7 +85,7 @@ describe("data export privacy policy", () => {
     // Privacy 3.12 (plan Task 83c, saved-questions spec §4): the export also holds the questions not started yet, after what V4's
     // 0157 (Privacy 3.11 amended in place) says of the moderation notices and the answers to reports.
     expect(access).toContain(
-      "It also holds each question you have not started yet, with your answers and paths. It also holds the public debates you upvoted, and when.",
+      "It also holds each question you have not started yet, with your answers and paths. It also holds your requests to make a debate public, with when you asked and how each ended. It also holds the public debates you upvoted, and when.",
     );
     // Privacy 1.5: the export also lists the reports asked for by email and the later tries of a dig's last step.
     expect(access).toContain(

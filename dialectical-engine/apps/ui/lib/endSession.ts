@@ -3,6 +3,8 @@ import { clearPhoneCompletionDraft } from './phoneCompletionDraftClear.js';
 import { announceSessionChange } from '../components/support/sessionChange';
 import { clearStoredSupportConversation } from '../components/support/conversation';
 import { clearPendingExport } from './dataExportPending';
+import { signInTripIsOff } from './signInTrip';
+import { tabSignedOut } from './v4/tabKept';
 export type EndSessionClient = Pick<ContractClient, 'logout'> & Partial<Pick<ContractClient, 'revokeAllSessions'>>;
 /**
  * The server answers a logout whose session it no longer has (expired, or revoked from another device)
@@ -20,6 +22,8 @@ const flights = new WeakMap<object, Partial<Record<'logout' | 'all', Promise<voi
 export function finishSessionCleanup(redirectTo: string | null = '/login'): void {
     clearStoredSupportConversation();
     clearPendingExport();
+    tabSignedOut();
+    signInTripIsOff();
     announceSessionChange();
     clearPhoneCompletionDraft();
     if (typeof window !== 'undefined') {

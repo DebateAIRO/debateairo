@@ -56,6 +56,8 @@ import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { PUBLIC_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
 import { rulesFor, stylesheet } from "./kbd-r4-e-css.js";
 import { holdSessionCookies } from "../support/sessionCookie.js";
+import { onSignInTripUnsent } from "../../apps/ui/lib/signInTrip.js";
+import { toGoogleAndBack } from "../support/sign-in-trip.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -147,6 +149,60 @@ afterEach(async () => {
   window.history.replaceState(null, "", "/");
 });
 
+describe("the tab goes to Google for the sign-in and comes back", () => {
+  const leave = async (): Promise<void> => { await act(async () => root?.unmount()); host?.remove(); root = null; resetDigUndo(); resetPublicDigs(); };
+  beforeEach(() => { window.history.replaceState(null, "", `/public/debate/${PUBLIC_REF}`); });
+
+  it("the digs of one press are pressed again together, with one Undo, each sent once", async () => {
+    lane.submit = vi.fn(() => new Promise(() => undefined));
+    // What is left of their month, which the note of a dig names: they are pressed again once the page has read it.
+    lane.room = { room: "FITS", plan_id: "PLUS", dig_share_percent: 11 };
+    await mount();
+    await tick("o:0", "o:2");
+    await click(startButton());
+    await undoRunsOut();
+    expect(placesSent()).toHaveLength(1);
+    answers({});
+    const trip = await toGoogleAndBack({ purpose: "DIG", leave, load: mount });
+    expect([trip.left, trip.after]).toEqual([true, null]);
+    expect(notes()).toHaveLength(1);
+    expect(new Set(readDigUndo().map((entry) => entry.batch?.id)).size).toBe(1);
+    expect(lane.submit).not.toHaveBeenCalled();
+    await undoRunsOut();
+    expect(placesSent().map((sent) => (sent as { places: string[] }).places)).toEqual([["o:0"], ["o:2"]]);
+  });
+
+  it("a page that cannot read what is left of their month presses nothing by itself, and says that they are signed in", async () => {
+    lane.submit = vi.fn(() => new Promise(() => undefined));
+    await mount();
+    await tick("o:0", "o:2");
+    await click(startButton());
+    await undoRunsOut();
+    answers({});
+    const unsent = vi.fn();
+    const stop = onSignInTripUnsent(unsent);
+    const trip = await toGoogleAndBack({ purpose: "DIG", leave, load: mount });
+    expect(trip.left).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    stop();
+    expect(unsent).toHaveBeenCalledTimes(1);
+    expect(lane.submit).not.toHaveBeenCalled();
+  });
+
+  it("cards that were only ticked are ticked again, and nothing is sent", async () => {
+    await mount();
+    await tick("o:0", "o:2");
+    const { signInTripFor } = await import("../../apps/ui/lib/signInTrip.js");
+    // Something else on the page asked for the sign-in.
+    expect(signInTripFor({ account: "maria", purpose: "REQUEST", pressedAtMs: Date.now(), request: { call: "writePublicReport", args: [PUBLIC_REF] } })).toEqual({ words: false });
+    const trip = await toGoogleAndBack({ purpose: "REQUEST", request: { call: "writePublicReport", args: [PUBLIC_REF] }, leave, load: mount });
+    expect(trip.left).toBe(true);
+    expect(ticked()).toEqual(["o:0", "o:2"]);
+    await undoRunsOut();
+    expect(lane.submit).not.toHaveBeenCalled();
+  });
+});
+
 describe("the cards under the question", () => {
   it("each has a tick box and a way to open it; nothing ticked says so", async () => {
     await mount();
@@ -222,7 +278,7 @@ describe("one press", () => {
     await mount();
     await tick("o:0", "o:2", "w");
     expect(startButton()!.textContent).toBe("Start 3 digs");
-    expect(find("[data-several-no-link]")!.textContent).toBe("Cards under the main question of a public debate can't be linked yet. Each one adds its own path.");
+    expect(find("[data-several-no-link]")!.textContent).toBe("Each card under the main question of a public debate adds its own path.");
     await click(startButton());
     expect(lane.ensureConsent).toHaveBeenCalledTimes(1);
     expect(notes()).toHaveLength(1);

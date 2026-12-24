@@ -102,10 +102,17 @@ const S05_R2_OWNER_REVIEW = Object.freeze({"reviewedBy": "OWNER", "reviewerSessi
 const S05_KEYS = new Set(["account-access.en", "account-access.ro", "ai-transparency.ro", "budget-tier-choice.ro",
   "debate-topic-and-description.ro", "debate-workspace-menus.ro", "getting-started-debate.ro", "guide-how-it-works.ro",
   "risk-tier-choice.ro", "support-cases.ro", "support-status-limits.en", "support-status-limits.ro", "unsupported-capabilities.ro"]);
-// sign-in Google only (16 December 2026): the owner signed the privacy-consent pair at 13 cookies and 8 storage items
-// again (the Apple sign-in cookie left), docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-13-cookies.md. It follows
-// the debate-languages signature of 11 December 2026 (14 cookies), docs/missions/debate-languages/OWNER-SIGNOFF-support-kb.md.
-const COOKIE_COPY_OWNER_REVIEW = Object.freeze({"reviewedBy":"OWNER","reviewerSession":"97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, sign-in Google only; the owner answered the help-article question on 2026-12-16)","reviewedOn":"2026-12-16","evidence":"docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-13-cookies.md","ratifiedBy":"V","ratifiedOn":"2026-12-16"});
+// 24 December 2026: the privacy-consent pair says 13 cookies and 9 storage items (what a tab keeps of a question and a dig's
+// box is the ninth), by the owner's answer in docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md.
+// It follows the signature of 16 December 2026 (8 storage items), docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-13-cookies.md.
+const COOKIE_COPY_OWNER_REVIEW = Object.freeze({
+  reviewedBy: "OWNER",
+  reviewerSession: "97b94779-c86f-4bf5-992f-13f1bfb7ba34 (Claude Code desktop, Pending work before dezbatere.ro upload; the owner answered the help-article question on 2026-12-24; the question named the one change, 8 to 9, without showing the texts)",
+  reviewedOn: "2026-12-24",
+  evidence: "docs/missions/debate-languages/OWNER-SIGNOFF-support-kb-9-storage-items.md",
+  ratifiedBy: "V",
+  ratifiedOn: "2026-12-24",
+});
 // 22 December 2026: the Romanian texts of these two articles say „IA" instead of "AI", signed by the owner
 // (docs/missions/translation/OWNER-SIGNOFF-support-kb-ro-ia.md). The English texts keep their records.
 const RO_IA_OWNER_REVIEW = Object.freeze({
@@ -216,8 +223,8 @@ const EXPECTED = [
   ["getting-started-debate", "ro", "1edec9fe3ae21b3f1f4ea59e6be3e4124be7b5332bf5b29e1e2d31977cd4deca", "33a8fc6a0bd1dd38de5e0bdea12600a422f00d7d0d4819c7bc182554e0d9d734", "a5d2d9f051896716213aabe9f48c97257778ded6cb054dec0d7b32d615549c4a"],
   ["guide-how-it-works", "en", "05316f05e559cd866948ab7f464a681d6875fe8aad5143e956eeb20077bc46c5", "758085d81051393bd3520c43c84a23689a652c5dc6b15e0154a46a1fcf7cd528", "c1ed3a89b00d46ac7f1710280ef768f9d66adec20d20aaa18815596e6a5c2265"],
   ["guide-how-it-works", "ro", "c396a00502bb96aaf7e981d20482a4068ba14f4d796fb1f8079162d3aa5b0568", "f34118491cc1fdfd73f1a810c00e6acd298928a51cb906710179ec8e644599b7", "cbf7d875d34bbb3a6a9ae338cb47a622340ddb3de3f6c1278336b1515d52a872"],
-  ["privacy-consent", "en", "4b7a40ee59a03bfb6aed19b3a959b4db8048d75aec19d3f3908f5e8ef0eea885", "152d4326ff7a99043e38bdacbdc74c63ab3d04179a75f59f751e5eadaf51d9d0", "c629bac06d9aa1472debd1ee0b442f2c7bb71f07872fd79ce2e27bd2f8c71f91"],
-  ["privacy-consent", "ro", "e56f0e678f2d1d55b04d2d8f7a1e51849212009db8f634c9d465e52018a97127", "71a638afab059c57c52ea80e3a0dac381daac063dd0039c425ff434bd0f2cc33", "7b510da9840b2dbc9161ea095ccd4a0bd9d2cc7c2a68477084aec18f6708c2d3"],
+  ["privacy-consent", "en", "aa6f47584d51cff49379028e1efd2ba198a3a844f18cce048286c8055bd1b512", "6b83068dbf26380cb3c58372ed956787ffd91fb5be7f08a99675488bc667ae9e", "c62e60c481f3778ee0d3fd9ed524dd73941ee140f853ae2965c673666c32940f"],
+  ["privacy-consent", "ro", "ce6c6f2ae163083b816fd15afcecd80dad5d34868c117067e77ac6ff8bb5d96a", "d177fc77e71e204bfa548e8778738297ea99db6b35cc17b639040c95c878af1b", "d6d22b404cce7642cfd077e22b549023d1d99952b56b2e0c5efc26cc5fdd18a4"],
   ["product-identity", "en", "3841870d3e2310a8fbee6325e59b4c25e92437b644b6a311910ade1e304ef4aa", "797d3ca04d545f868a633dd67d7f52a9758ddb86fa26aaf87d3d87ee5ff32d64", "0f08312a2f6fcd13a67f7694dfefe1ac084bbda210df900eda65ec589cc4c032"],
   ["product-identity", "ro", "b9a8b79cab22d3e8195022abb13df7361fca41fd7922a0b4196f471d2f473e0c", "67f94d878035b81a592d1ca09bcd40ccf1487283ec6ef0daa5e9198852c66bea", "b903b5ce7f9b0a8787c99236980de5590d2007e93afc9a85902013d10460f418"],
   ["public-answer-disclosure", "en", "61d56f01ff035362e1f914c60421fe1c782a3056ade12614b149f05ee76a13af", "60a27bba95e78ac17fc1216c033643bbe1d72f65165b52c11e648dbdc269edf5", "97aacd2bedecdd8d85d11d40e5d50f19133b40f208c19fe5596a275310ed2449"],
@@ -295,7 +302,7 @@ describe("production Support recovery attestation", () => {
       },
       recovery: {
         componentFileSha256:
-          "92df4895aef9e6cad398898665d0ea9ad2832e022a9d07bef1cc08325eb57ebf",
+          "eb4b3e456b9ca4cd8e91016ccfdabc9c60fd5decff98254e143ee8043f7fad2f",
         components: expectedRows,
       },
     });

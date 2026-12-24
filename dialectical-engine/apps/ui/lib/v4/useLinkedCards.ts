@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StartCombineRequest, StartCombineResponse } from "@debateai/contract";
 import { contractClient } from "@/lib/contractClient";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { asServersKnowIt, digBoxId, linkedBoxKey, saying } from "./beforeStartId.js";
 import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
 import { useDigUndo, rootCardsOf, type DigTypedWords } from "./digUndo.js";
@@ -15,12 +16,13 @@ import {
 import { publicDigParentKey } from "./publicDig.js";
 import type { PublicPathView } from "./publicPage.js";
 import type { CardTaken } from "./severalDigs.js";
+import type { WrittenOver } from "./typedPart.js";
 import { sentByPress, START_PAGE_WAITS } from "./useStartPaths.js";
 import { useWordsInBox } from "./wordsInBoxes.js";
 
 /*
  * The ticked list of the cards under the main question of a public debate (linkedCards.ts), for as long as the page is open: it stays while
- * another place is read in the panel. Memory only.
+ * another place is read in the panel. Memory only, but for the while the tab is away for a sign-in (lib/signInTrip.ts).
  *  - An AI is asked for a joined path only by the person's press on "Write the joined path", or by the dig's own send for linked cards nobody
  *    wrote: once, after the Undo time, at most the start step's wait; without words the cards go in their own. Words an AI wrote are kept for
  *    these very cards, so the same ones are never asked for twice, and a call on its way is waited for, also once the page is left.
@@ -31,6 +33,8 @@ import { useWordsInBox } from "./wordsInBoxes.js";
 
 type Written = Readonly<{ title: string; question: string; combineRef: string }>;
 type Asked = Readonly<{ call: AbortController; answer: Promise<Written | null> }>;
+/** The list as it goes along while the tab is away for a sign-in (lib/signInTrip.ts). */
+type ListAside = Readonly<{ plan: PathPlan; typed: readonly (readonly [string, WrittenOver])[]; written: readonly (readonly [string, Written])[] }>;
 
 /** The words the one path of a linked dig is sent with; `members`: its cards, in the order the page joined their own words in. */
 export type JoinedPathSent = Readonly<{ title: string; question: string; combine_ref?: string; members: readonly string[] }>;
@@ -233,6 +237,20 @@ export function useLinkedCards(input: Readonly<{
     }
     settle(next);
   }, [entries, publicRef, settle]);
+
+  // Away for a sign-in, the tab takes the list along as it stands, with which words are whose; a path an AI was writing is one nobody wrote.
+  useSignInTrip(`linked:${publicRef}`, {
+    carry: () => (!enabled || planRef.current.paths.length === 0 ? null
+      : { for: null, data: { plan: planRef.current, typed: [...typedOver.current], written: [...written.current] } satisfies ListAside }),
+    ready: enabled && cards.length > 0,
+    putBack: (data) => {
+      const aside = data as ListAside;
+      for (const [text, over] of aside.typed) typedOver.current.set(text, over);
+      for (const [members, words] of aside.written) written.current.set(members, words);
+      saysAsked();
+      settle(landed(linkedCardsPlan(aside.plan, live.current.cards, live.current.taken, live.current.freePlan)));
+    }
+  });
 
   // The list itself, not only what is drawn of it, follows the page; one that was emptied meanwhile stays empty.
   useEffect(() => { if (kept !== null && plan !== kept) setKept((now) => (now === kept ? plan : now)); }, [plan, kept]);

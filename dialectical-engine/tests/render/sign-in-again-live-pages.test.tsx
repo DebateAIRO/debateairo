@@ -61,6 +61,7 @@ import { V4AskClient } from "../../apps/ui/components/v4/V4AskClient.js";
 import { announceSessionChange, onConversationReset } from "../../apps/ui/components/support/sessionChange.js";
 import { askSignInAgain, closeSignInAgain, hostSignInAgain, readSignInAgain, signInAgainPageOpened } from "../../apps/ui/lib/signInAgain.js";
 import { signInDialogIsOpen } from "../../apps/ui/lib/signInMoment.js";
+import { resetTabKept, TAB_KEPT_ITEM } from "../../apps/ui/lib/v4/tabKept.js";
 import { SESSION_ANSWER_LATE_MS } from "../../apps/ui/lib/v4/sessionDoubt.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -124,6 +125,7 @@ function historyIsThePagesAgain(): void {
 async function loadedAnew(page: () => ReactNode): Promise<void> {
   await act(async () => root!.unmount());
   host.remove();
+  resetTabKept();
   historyIsThePagesAgain();
   await opens(page);
 }
@@ -222,11 +224,14 @@ describe("with no dialog, somebody else signs in", () => {
     await type(TYPED);
     await act(async () => { host.querySelector<HTMLButtonElement>(".a4AskActions .a4StartBarNext")!.click(); });
     await settle();
-    expect(JSON.stringify(window.history.state)).toContain(TYPED);
+    // The words are in what this tab keeps; its place in the browser's history names only their key.
+    expect(window.sessionStorage.getItem(TAB_KEPT_ITEM)).toContain(TYPED);
+    expect(JSON.stringify(window.history.state)).not.toContain(TYPED);
     expect(host.querySelector(".a4AskReadTitle")).not.toBeNull();
     // The browser's list of this tab's places: the first step, and the one it is at.
     vi.stubGlobal("navigation", { currentEntry: { index: 1 }, entries: () => [{ sameDocument: true }, { sameDocument: true }] });
     await elsewhere("bogdan");
+    expect(JSON.stringify({ ...window.sessionStorage })).not.toContain(TYPED);
     const texts = watched();
     await act(async () => { await vi.waitFor(() => { expect(load).toHaveBeenCalledTimes(1); }, 4_000); });
     vi.stubGlobal("navigation", undefined);
@@ -236,7 +241,7 @@ describe("with no dialog, somebody else signs in", () => {
     await act(async () => { const moved = new Promise((done) => window.addEventListener("popstate", done, { once: true })); window.history.back(); await moved; });
     await settle();
     expect(box()!.value).toBe("");
-    expect(JSON.stringify(window.history.state)).not.toContain(TYPED);
+    expect(JSON.stringify([window.history.state, { ...window.sessionStorage }])).not.toContain(TYPED);
     for (const text of texts()) for (const hers of [TYPED, FERRY]) expect(text).not.toContain(hers);
     expect(server.reads.filter((read) => read === "list as bogdan").length).toBeGreaterThan(0);
   });

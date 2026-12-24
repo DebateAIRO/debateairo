@@ -3,10 +3,22 @@ import { BeforeStartIdSchema, ContractHttpError, type BeforeStartId } from "@deb
 /*
  * WHICH QUESTION OR DIG BOX A CALL BEFORE START IS MADE FOR. The page gives each a random id of its own: a question at Next (its try,
  * lib/v4/startKept.ts), a dig's box when it first asks an AI for something. Every such call says the id, and Start says it too, so the server
- * can tell which of the calls it counted belong to the debate that starts. A dig box's id lives in this page's memory, until its dig starts.
+ * can tell which of the calls it counted belong to the debate that starts. A dig box's id lives until its dig starts: in this page's memory
+ * and, for a box this tab keeps over a reload, with that box (./digKept.ts).
  */
 
 const boxes = new Map<string, BeforeStartId>();
+let keptIdOf: (key: string) => string | null = () => null;
+
+/** digKept.ts says the id a box it keeps has had since it opened, so that a box has one id, over a reload too. */
+export function digBoxIdsAreKeptBy(idOf: (key: string) => string | null): void {
+  keptIdOf = idOf;
+}
+/** A box that had asked for something came back with a reload: what was asked is still its own. */
+export function digBoxHadAsked(key: string, id: string): void {
+  const read = BeforeStartIdSchema.safeParse(id);
+  if (read.success) boxes.set(key, read.data);
+}
 
 /** A dig's box, by its debate and its place on it. */
 export const digBoxKey = (debate: string, place: string): string => `box|${debate}|${place}`;
@@ -17,9 +29,10 @@ export const digPicksKey = (debate: string, place: string | null = null): string
 export function digBoxId(key: string): BeforeStartId {
   const known = boxes.get(key);
   if (known !== undefined) return known;
-  const made = crypto.randomUUID();
-  boxes.set(key, made);
-  return made;
+  const kept = BeforeStartIdSchema.safeParse(keptIdOf(key));
+  const id = kept.success ? kept.data : crypto.randomUUID();
+  boxes.set(key, id);
+  return id;
 }
 
 /** The id of a box that asked for something; undefined: it asked for nothing, or its dig has started. */

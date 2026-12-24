@@ -10,8 +10,9 @@ import { takePageOff } from "@/lib/pageOffDocument";
 import { onConversationReset, scheduleRecheck } from "@/components/support/sessionChange";
 import { contractClient } from "@/lib/contractClient";
 import {
-  hostSignInAgain, onSignInAgain, readSignInAgain, signInAgainCannotShow, signInAgainPageOpened, type SignInAgainClient, type SignInAgainView
+  hostSignInAgain, onSignInAgain, readSignInAgain, sayPressAgain, signInAgainCannotShow, signInAgainPageOpened, type SignInAgainClient, type SignInAgainView
 } from "@/lib/signInAgain";
+import { onSignInTripUnsent, signInTripArrives, signInTripHearsOfChange, watchSignInTrip } from "@/lib/signInTrip";
 
 type DialogPart = ComponentType<Readonly<{ view: SignInAgainView; catalog: MessageCatalog; botCheckSiteKey?: string }>>;
 const onSignInChange = (listener: () => void): (() => void) =>
@@ -37,6 +38,13 @@ export function SignInAgainHost({ catalog, client = contractClient, load = fetch
   const [Dialog, setDialog] = useState<DialogPart | null>(null);
   useEffect(() => hostSignInAgain({ client, onSignInChange, later: scheduleRecheck, loadAnew }), [client, loadAnew]);
   useEffect(() => { signInAgainPageOpened(pathname ?? window.location.pathname); }, [pathname, client, loadAnew]);
+  // Whatever page opens: what a page left for Google put aside is taken back by that page, or is gone (lib/signInTrip.ts).
+  useEffect(() => {
+    watchSignInTrip();
+    void signInTripArrives();
+    return onSignInTripUnsent(sayPressAgain);
+  }, [pathname]);
+  useEffect(() => onSignInChange(() => { void signInTripHearsOfChange(); }), []);
   const asks = view !== null;
   useEffect(() => {
     if (!asks || Dialog !== null) return undefined;

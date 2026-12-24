@@ -416,7 +416,7 @@ export function continueStopped(runId: string, client: Pick<ContractClient, "con
 /** POST /v1/runs/{id}/continue once, through the typed client (its 409 bodies come back as data); every answer named. Never throws. */
 async function sendContinue(runId: string, client: Pick<ContractClient, "continueRun">): Promise<StoppedContinueOutcome> {
   try {
-    const answer = await throughSignIn(async () => client.continueRun(runId));
+    const answer = await throughSignIn(async () => client.continueRun(runId), { again: { call: "continueRun", args: [runId] } });
     if ("state" in answer && answer.state === "CONTINUING") return { kind: "CONTINUING" };
     if ("error" in answer && answer.error === RUN_PAUSED_UNTIL_RESET) return { kind: "TOO_EARLY", until: answer.until };
     if ("error" in answer && answer.error === RUN_NOT_CONTINUABLE) return { kind: "NOT_CONTINUABLE" };

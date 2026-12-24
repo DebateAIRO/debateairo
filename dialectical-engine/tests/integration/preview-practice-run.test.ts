@@ -1732,8 +1732,8 @@ describe("preview practice: debate mode, the start step on the stand-ins (V4 Tas
       .exec(logged.find((line) => line.startsWith("start step: ")) ?? "")?.[1]);
     expect(listsByCut).toBeGreaterThanOrEqual(2);
     expect(logged).toContain("start: 3 path(s) of the menu's top 3, chosen by the AIs");
-    // What the stand-ins answered before Start: Next's language decision (no 0158 charge), then the step's own calls: the planner, the
-    // lists, the merge and the combine.
+    // What the stand-ins answered before Start: Next's language decision, then the step's own calls: the planner, the lists, the
+    // merge and the combine.
     const preStart = stubs.requests.slice(0, at.preStart).filter((request) => request.kind !== "PROBE");
     expect({ language: countOf(preStart, "QUESTION_LANGUAGE"), planner: countOf(preStart, "MAP"), lists: countOf(preStart, "START_LIST"),
       merges: countOf(preStart, "START_MERGE"), late: countOf(preStart, "START_MERGE_LATE"), combines: countOf(preStart, "START_COMBINE"),
@@ -1787,15 +1787,19 @@ describe("preview practice: debate mode, the start step on the stand-ins (V4 Tas
     expect(month[0]).toEqual({ kind: "START_MONTH_RUN", plan: "free", paths: 3, digs: 1, questionId: "ro" });
     expect(month.slice(1).map((line) => [line.kind, line.phase, line.runId])).toEqual([["START_MONTH", "PRE_START", null],
       ["START_MONTH", "DEBATE", report.run.runId], ["START_MONTH", "END_OF_DEBATE", report.run.runId], ["START_MONTH", "DIG", digRunId]]);
-    // The PRE_START line: the step's own calls, one 0158 row each (the planner, the lists, the merge and the combine), at a cost.
-    expect(month[1]!.calls).toBe(listsByCut + 3);
+    // The PRE_START line: every call before Start, one row each, at a cost: Next's language decision, which counts on the person as on the
+    // site, then the planner, the lists, the merge and the combine.
+    expect(month[1]!.calls).toBe(listsByCut + 4);
     expect(BigInt(month[1]!.costNanoUsd!)).toBeGreaterThan(0n);
     for (const line of month.slice(2)) expect(line.calls).toBeGreaterThan(0);
 
-    // Stand-ins only, nothing paid: every call the month counts is one a stand-in answered (all of them but the probes and the two
-    // language decisions, which no ledger line counts), each answered, nothing unknown; Free searched nothing and paid no search.
+    // Stand-ins only, nothing paid: every call the month counts is one a stand-in answered (all of them but the probes and the
+    // language decision after Next's, which the practice puts on nobody), each answered, nothing unknown; Free searched nothing and paid
+    // no search.
+    const uncounted = stubs.requests.slice(at.preStart).filter((request) => request.kind === "QUESTION_LANGUAGE");
+    expect(uncounted).toHaveLength(1);
     expect(month.slice(1).reduce((sum, line) => sum + line.calls!, 0))
-      .toBe(stubs.requests.filter((request) => request.kind !== "PROBE" && request.kind !== "QUESTION_LANGUAGE").length);
+      .toBe(stubs.requests.filter((request) => request.kind !== "PROBE").length - uncounted.length);
     expect(stubs.requests.filter((request) => request.kind === "UNKNOWN")).toEqual([]);
     expect(stubs.requests.every((request) => request.answer === "OK")).toBe(true);
     expect(report.web?.totals).toMatchObject({ searches: 0, searchFeeMicros: 0 });

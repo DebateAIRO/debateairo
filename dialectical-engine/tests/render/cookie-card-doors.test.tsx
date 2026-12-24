@@ -55,6 +55,7 @@ const EN_KIND = [
   "Session storage", // debateai.support.offered.v1 (synthesis-flag S05, V-125)
   "Session storage",
   "Session storage",
+  "Session storage",
   "Session storage"
 ];
 const EN_LIFE = [
@@ -78,7 +79,8 @@ const EN_LIFE = [
   "Until you close the tab", // debateai.support.offered.v1 (synthesis-flag S05, V-125)
   "15 minutes or until earlier clearing",
   "Until tab close, sign-out, a new link, the first successful download, or an invalid or wrong-account result",
-  "Until tab close, sign-out, or a new link"
+  "Until tab close, sign-out, or a new link",
+  "Until you close the tab or sign out"
 ];
 const ACK = JSON.stringify({ v: 2, acknowledgedAt: "2026-09-29T00:00:00.000Z" });
 const consent = consentEnglish as MessageCatalog;
@@ -219,7 +221,7 @@ describe("S01 one card, four doors (SPEC-v2 R07, R02, R04, R08)", () => {
       const dialogs = document.querySelectorAll('[role="dialog"]');
       expect(dialogs.length, "one dialog").toBe(1);
       const rows = [...dialogs[0]!.querySelectorAll<HTMLElement>(".cc-item")];
-      expect(rows.length, "twenty-one rows").toBe(21);
+      expect(rows.length, "twenty-two rows").toBe(22);
       expect(rows.map((row) => row.querySelector(".cc-what .tag")?.textContent), "kinds").toEqual(EN_KIND);
       expect(rows.map((row) => row.querySelector(".cc-lasts > span:last-child")?.textContent), "lifetimes").toEqual(EN_LIFE);
 

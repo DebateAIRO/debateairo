@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { pageStartsAfresh } from "./tabKept.js";
 
 /*
  * V4 screen review, 3 Nov (dig-f23, journey-d4 A): words the person typed are never lost without a question.
@@ -22,7 +23,7 @@ export type TypedWords = Readonly<{
   get(key: string): string | null;
   /** Keeps `text` under `key` (null: forgets it). `from` is what the box started with: words equal to it are not typed. */
   set(key: string, text: string | null, from?: string): void;
-  /** Whether any kept words differ from what their box started with. */
+  /** Whether any kept words differ from what their box started with, and those words. */
   any(): boolean;
   /** Those words, each text once. */
   all(): readonly string[];
@@ -55,7 +56,7 @@ export function useLeaveSiteGuard(unsaved: () => boolean, disarmed?: Readonly<{ 
   });
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-      if (disarmed?.current === true || !unsavedRef.current()) return;
+      if (disarmed?.current === true || pageStartsAfresh() || !unsavedRef.current()) return;
       event.preventDefault();
       // Older browsers ask only when returnValue is set; every browser shows its own words.
       event.returnValue = "";

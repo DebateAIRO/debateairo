@@ -4154,7 +4154,7 @@ describe('the end game in the guide: the way back, what people and the team see'
   it('says what the switch does, what one company\'s debate says, and that the translations come first', () => {
     const told = flat(policy);
     for (const words of ['stops only new ones', 'writes the whole answer again', 'AIs of one company', 'until the page is loaded again',
-      'are in all 35 languages of the site', 'have the owner read the Romanian lines', 'still stand in English in the other languages']) expect(told, words).toContain(words);
+      'are in all 35 languages of the site', 'have the owner read the Romanian lines', 'None of them still stands in English in the other languages']) expect(told, words).toContain(words);
     const languages = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name));
     expect(languages).toHaveLength(35);
   });
@@ -4177,16 +4177,15 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(begins).toContain('"Before the first upload with results"');
   });
 
-  it('names every point to finish before that yes, (a) to (h), each true to the code', () => {
-    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']);
+  it('names every point to finish before that yes, (b) to (h), each true to the code', () => {
+    expect([...stopList.matchAll(/^- \*\*\(([a-z])\) /gmu)].map(match => match[1])).toEqual(['b', 'c', 'd', 'e', 'f', 'g', 'h']);
     const points: Record<string, readonly string[]> = {
-      a: ['Change the privacy page\'s words, and have the owner approve them.', 'becomes untrue with this upload'],
       b: ['five questions of the design\'s section 10 with real AIs', 'The owner orders this trial, because it costs money.', 'No real AI has answered any of the new instructions.'],
       c: ['in a browser', 'on a phone too', 'in one right-to-left language'],
       d: ['Rehearse this upload and the way back once', 'on a copy of the site\'s database', 'with the real release before', 'one debate paused at a person\'s month limit and one failed debate'],
       e: ['Check which release is live that day.', 'The way-back proof (`tests/unit/way-back-end-game.test.ts`) holds for release r49 (`78fcd1745`), the live one on 24 December 2026',
         'Other tests name `835a6d892`: that is a later state of the shared branch, which was never live.', 'the proof is made again for that one first'],
-      f: ['Translate the lines still in English, and have the owner read the Romanian lines.'],
+      f: ['Translate the lines still in English, and have the owner read the Romanian lines.', 'The first half, the translation, is done.'],
       g: ['the operator follows them if the site goes back:', '`final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first`', 'its count may not reach 0 for weeks',
         'only the debate\'s person ends the pause, by pressing Continue', 'A new month alone does not end it, and neither does the forced stop of a release that retires.',
         'What to do then is the owner\'s decision: ask before going back.', 'A failed debate of the new kind, or of one company\'s AIs, must NOT be continued while the release before serves,',
@@ -4194,10 +4193,8 @@ describe('the end game in the guide: the way back, what people and the team see'
       h: ['whole on the head that is uploaded', 'because GitHub does not run them']
     };
     for (const [letter, sentences] of Object.entries(points)) for (const sentence of sentences) expect(flat(stopPoint(letter)), `(${letter}) ${sentence}`).toContain(sentence);
-    // (a) The sentence the guide quotes is the privacy page's own, still today.
-    expect(stopPoint('a')).toContain('"When you press Next, several AIs, …"');
-    expect(read('apps/ui/legal/en/privacy-policy.md'), 'The privacy page no longer says it. When its new words are approved, take point (a) off the guide\'s list.')
-      .toContain('When you press Next, several AIs, ');
+    // The privacy page's own words on when a question is sent are true to the ask page, so the list has no point (a).
+    expect(read('apps/ui/legal/en/privacy-policy.md')).toContain('When you press Next, an AI checks your question and an AI suggests a few questions back to you. When you ask for the paths, several AIs, ');
     // (e) The release the way-back proof was made for.
     expect(read('tests/fixtures/way-back-78fcd1745/strict-shapes.ts')).toContain('WAY_BACK_RELEASE = "78fcd1745"');
     expect(stopPoint('e')).toContain('`tests/unit/way-back-end-game.test.ts`');
@@ -4209,7 +4206,7 @@ describe('the end game in the guide: the way back, what people and the team see'
     // Both faults hold with results off too (a debate of one company's AIs starts then as well), so an upload with results off waits for them.
     const told = flat(stopList);
     for (const sentence of ['Only two things in the list are about results alone: point (b), and in point (c) the pages of the new answer itself.',
-      'Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g) and (h).',
+      'Everything else is due before the upload either way: the other new pages in (c) (the ask screen, a debate of one company\'s AIs, a private copy), (d), (e), (f), (g) and (h).',
       'Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with results off as well.']) expect(told, sentence).toContain(sentence);
     // An upload with results on leaves two points open at most, and only on a site nobody but the team uses; the check it adds is the one that asks the gates' daily pots before the switch.
     for (const sentence of ['**On an upload with results on (`ENDGAME=\'on\'`), every point of the list is done first,** the pages of the new answer in (c) included.',
@@ -4246,12 +4243,13 @@ describe('the end game in the guide: the way back, what people and the team see'
   it('names exactly the lines that still stand in English in the other languages, and none of the end game\'s own', () => {
     const section = stopPoint('f');
     const named = [...section.matchAll(/`((?:v4|public)\.[A-Za-z0-9_.]+(?:\.\*)?)`/gu)].map(match => match[1]!);
-    expect(named.length).toBeGreaterThan(0);
+    // No name stands there while every line is translated: the point itself must be there, so that an empty list means that.
+    expect(section).toContain('A line added in English later gets its key here until it is translated');
     const names = (key: string, name: string): boolean => name.endsWith('.*') ? key.startsWith(name.slice(0, -1)) : key === name;
     const catalog = (language: string): Record<string, string> => Object.assign({},
       ...['v4', 'public'].map(file => JSON.parse(read(`apps/ui/messages/${language}/${file}.json`)) as Record<string, string>));
     const english = catalog('en');
-    // Romanian has about half of these already. Kept in English by their own tests: the site's name, and the templates of an ask and a dig.
+    // Kept in English by their own tests: the site's name, and the templates of an ask and a dig.
     const others = readdirSync(join(ROOT, 'apps/ui/messages')).filter(name => /^[a-z]{2}(?:-[A-Za-z]+)?$/u.test(name) && name !== 'en' && name !== 'ro').map(catalog);
     const meantToBe = (key: string): boolean => key === 'v4.header.nav.label' || /^v4\.(?:askText|digText)\./u.test(key);
     const stillEnglish = Object.keys(english).filter(key => !meantToBe(key) && /[a-z] [a-z]/iu.test(english[key]!) && others.every(texts => (texts[key] ?? english[key]) === english[key]));

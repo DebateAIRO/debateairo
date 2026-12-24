@@ -44,8 +44,9 @@ const CHECKS = /REVIEW|PANEL|CHECK|EVALUATOR|ATTACK/u;
 type Down = (request: GateRequest) => boolean;
 const checksOf = (...models: string[]): Down => (request) => models.includes(request.model) && CHECKS.test(request.kind);
 
-/** Every call counted by its real gate; `down`: its company could not be reached. Once a gate closed, it refuses as a closed gate does. */
-function counting(down: Down) {
+/** Every call counted by its real gate; `down`: its company could not be reached. Once a gate closed, it refuses as a closed gate does.
+ * `twice`: right after each lost call another of that company is lost too, made by somebody else. */
+function counting(down: Down, twice = false) {
   gates = realGates();
   const closed = new Set<string>();
   const most: Record<string, number> = { anthropic: 0, deepinfra: 0 };
@@ -57,6 +58,7 @@ function counting(down: Down) {
       const gate = request.provider as RealGate;
       asked.push({ model: request.model, kind: request.kind, lost });
       void gates.call(gate, request.model, !lost);
+      if (lost && twice) void gates.call(gate, request.model, false);
       void gates.figures(gate).then(({ state, count }) => {
         most[gate] = Math.max(most[gate]!, count);
         if (state !== "active") closed.add(gate);
@@ -87,6 +89,8 @@ async function checkedBy(run: Run) {
     story: (await rows("SELECT outcome FROM serve.answer_story WHERE run_id=$1", runId)).map((row) => row.outcome as string)
   };
 }
+/** The rule over the gates as they count, a minute it waits passing for them too: `away`, the gates whose own call reaches nobody. */
+const sparing = (away: readonly RealGate[], now?: () => number) => checksSpareGatesOf(gates.readNow, now, undefined, gates.wait(away));
 const debateOf = (label: string, extra: Partial<PathsDebateOptions>) => runPathsDebate(harness, database.pool,
   { label: `spare-${label}`, owner: owner!, question: `preview-checks-spare-${label}`, resilience: true, panelScoring: "PER_PATH", ...extra });
 const figures = async (name: string, seen: ReturnType<typeof counting>, runs: readonly Run[]) => {
@@ -157,13 +161,13 @@ describe("an answer that is checked and attacked before it is shown", () => {
 
 describe("checks that cannot reach their company", () => {
   it("one AI, two AIs, a company with a gate of its own: the gate never counts four, stays open, and every point is checked", async () => {
-    for (const [name, down, away] of [
-      ["one", checksOf(MIMO), [MIMO_REF]],
-      ["one-with-its-own-gate", checksOf(HAIKU), [HAIKU_REF]],
-      ["two", checksOf(HAIKU, MIMO), [HAIKU_REF, MIMO_REF]]
+    for (const [name, down, away, gone] of [
+      ["one", checksOf(MIMO), [MIMO_REF], []],
+      ["one-with-its-own-gate", checksOf(HAIKU), [HAIKU_REF], ["anthropic"]],
+      ["two", checksOf(HAIKU, MIMO), [HAIKU_REF, MIMO_REF], ["anthropic"]]
     ] as const) {
       const seen = counting(down);
-      const run = await debateOf(name, { before: seen.before, checksSpareGates: checksSpareGatesOf(gates.readNow) });
+      const run = await debateOf(name, { before: seen.before, checksSpareGates: sparing(gone) });
       const told = await figures(name, seen, [run]);
       expect([told.closed, told.most.anthropic! <= 3, told.most.deepinfra! <= 3], name).toEqual([[], true, true]);
       expect(told.lost.anthropic + told.lost.deepinfra, name).toBeGreaterThan(0);
@@ -175,12 +179,21 @@ describe("checks that cannot reach their company", () => {
 
   it("three debates at once, one count between them: the same", async () => {
     const seen = counting(checksOf(HAIKU, MIMO));
-    const checksSpareGates = checksSpareGatesOf(gates.readNow);
-    const runs = await Promise.all(["a", "b", "c"].map((label) => debateOf(`together-${label}`, { checksSpareGates, before: seen.before })));
+    const checksSpareGates = sparing(["anthropic"]);
+    // Each to its end, also beside one that fails: nothing of them is left running when the test says so.
+    const ends = await Promise.allSettled(["a", "b", "c"].map((label) => debateOf(`together-${label}`, { checksSpareGates, before: seen.before })));
+    const runs = ends.map((end) => { if (end.status === "rejected") throw end.reason; return end.value; });
     const told = await figures("three", seen, runs);
     expect([told.closed, told.most.anthropic! <= 3, told.most.deepinfra! <= 3]).toEqual([[], true, true]);
     for (const by of told.by) expectWhole(by, "three");
   }, 2_700_000);
+
+  it("the healthy AIs' gate counts two calls lost in a row: they wait, the gate asks its company itself, and every point is checked", async () => {
+    const seen = counting(checksOf(HAIKU, MIMO), true);
+    const told = await figures("two-in-a-row", seen, [await debateOf("two-in-a-row", { before: seen.before, checksSpareGates: sparing(["anthropic"]) })]);
+    expect([told.closed, told.lost.deepinfra > 0, told.most.anthropic! <= 3, told.most.deepinfra! <= 3]).toEqual([[], true, true, true]);
+    expectWhole(told.by[0]!, "two-in-a-row");
+  }, 900_000);
 
   it("a gate that counts four before the debate starts, and one that cannot be read: it stays open, and every point is checked", async () => {
     for (const [name, already] of [["already-four", 4], ["unreadable", 0]] as const) {
@@ -198,15 +211,15 @@ describe("checks that cannot reach their company", () => {
   it("an hour in every few seconds, the later tries included: the gate still never counts four", async () => {
     const seen = counting(checksOf(HAIKU, MIMO));
     const told = await figures("later-tries", seen, [await debateOf("later-tries", { before: seen.before,
-      checksSpareGates: checksSpareGatesOf(gates.readNow, () => Date.now() * 1_000) })]);
+      checksSpareGates: sparing(["anthropic"], () => Date.now() * 1_000) })]);
     expect([told.closed, told.most.anthropic! <= 3, told.most.deepinfra! <= 3]).toEqual([[], true, true]);
     expectWhole(told.by[0]!, "later-tries");
   }, 900_000);
 
-  it("without the rule the same outage brings the gate to four, where it lets nobody through", async () => {
+  it("without the rule the same outage closes the gate: at four it asks its company itself, and is not answered either", async () => {
     const seen = counting(checksOf(HAIKU));
     const told = await figures("without-the-rule", seen, [await debateOf("without", { before: seen.before })]);
-    expect([told.closed, told.most.anthropic]).toEqual([[], 4]);
+    expect([told.closed, told.most.anthropic]).toEqual([["anthropic"], 5]);
   }, 900_000);
 });
 

@@ -2,7 +2,8 @@
 JSON answer a line. {"op":"call","gate":g,"at":ms,"reached":b,"model":m}: one call through the gate, answered by its vendor or never
 reaching it; the answer is "ANSWERED" or the gate's refusal. A gate that holds calls back makes its own call first, which finds the vendor as
 this call would. {"op":"state","gate":g,"at":ms}: the gate's own /state answer, reused for a
-second as its server does. {"op":"together","gate":g,"at":ms,"models":[m]}: these calls under way at once, none reaching the vendor; the
+second as its server does. {"op":"own","gate":g,"at":ms,"reached":b}: the gate's own call for the count it stands at, when its time has come;
+the answer is what came of it, or null. {"op":"together","gate":g,"at":ms,"models":[m]}: these calls under way at once, none reaching the vendor; the
 answer is the gate's refusals, one a call. {"op":"figures","gate":g}: its state, reason and count now. `at`: milliseconds since the start.
 
 Offline only: temporary directories, made-up caps and keys, a fake dispatch function; nothing is sent.
@@ -53,6 +54,13 @@ class Served:
         except self.bridge.helper.SafetyError as refusal:
             return str(refusal)
 
+    def own(self, reached):
+        """What its server looks for every few seconds: its own call, when one is due."""
+        def unreached(_sent, _key):
+            raise self.bridge.helper.RequestNotSent('request_not_sent')
+        return self.gate.own_call(unreached if not reached else lambda sent, _key: (200, self.reply(json.loads(sent)['model'])),
+                                  after=0, key=self.key)
+
     def lost_together(self, models):
         """Each call is reserved while the ones before it are under way; then they fail, a moment apart."""
         said = []
@@ -85,6 +93,8 @@ try:
             served.at(asked['at'])
         if asked['op'] == 'call':
             answer = served.call(asked['reached'], asked['model'])
+        elif asked['op'] == 'own':
+            answer = served.own(asked['reached'])
         elif asked['op'] == 'together':
             answer = served.lost_together(asked['models'])
         elif asked['op'] == 'state':

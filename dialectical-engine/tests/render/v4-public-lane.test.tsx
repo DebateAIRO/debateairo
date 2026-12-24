@@ -78,6 +78,8 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverview.js";
 import { V4PublicLaneProvider, V4PublicReportBar } from "../../apps/ui/components/v4/V4PublicLane.js";
 import { DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { ReadPageAgainContext, type PageRedraw, type ReadPageAgain } from "../../apps/ui/lib/v4/pageRedraw.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { contributionOf, seedPublicDebates, PUBLIC_DIG_SUGGESTIONS, PUBLIC_REF, PUBLIC_REF_AUTHOR_GONE, PUBLIC_UPDATE_REF } from "../../tools/v4-mock-api/public-seed.js";
@@ -174,6 +176,8 @@ const undoRunsOut = async (): Promise<void> => { await act(async () => { vi.adva
 const notes = (): Element | null => host!.querySelector(".pd-notes .m4UndoHost");
 
 beforeEach(() => {
+  resetDigKept();
+  freshTab();
   resetDigUndo();
   resetPublicDigs();
   lane.ensureConsent = vi.fn(async () => true);
@@ -1044,6 +1048,9 @@ describe("Dig here (journey-f13; decision 22 called it \"Dig into this\")", () =
     expect(V4["v4.public.dig.viewsFull"]).not.toMatch(/\d/u);
     await act(async () => root?.unmount());
     host?.remove();
+    // Another person's page (this one's box would come back with its three views).
+    resetDigKept();
+    freshTab();
     lane.planTier = "premium";
     await mount(debate());
     await openRows();

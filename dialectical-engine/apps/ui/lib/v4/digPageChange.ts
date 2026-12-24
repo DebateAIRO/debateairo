@@ -35,6 +35,11 @@ export function publicDigCauseKey(cause: PublicDigRefusalCause): string {
 /** What a refusal says of the page: it changed, and why the dig could not start (null: no cause named, or a card taken). */
 export type DigPageChange = Readonly<{ cause: PublicDigRefusalCause | null }>;
 
+/** Whether a brief written for the dig's place no longer fits it: another question is open there now. */
+export function briefIsOfBefore(change: DigPageChange | undefined): boolean {
+  return change?.cause === "PUBLIC_DIG_QUESTION_CHANGED";
+}
+
 const CARD_TAKEN: ReadonlyMap<string, CardTaken> = new Map([["PUBLIC_DIG_CARD_DIGGING", "DIGGING"], ["PUBLIC_DIG_CARD_DUG", "DUG"]]);
 
 /** Whether the refusal says that another dig already took the card, and how; null for any other failure. */

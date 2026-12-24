@@ -21,9 +21,13 @@ import { contractClient } from '@/lib/contractClient';
 import type { ConsumerWebAuthnBrowser } from '@/lib/consumerWebAuthn';
 import { t, type MessageCatalog } from '@/lib/i18n/translate';
 import { safeReturnPath } from '@/lib/returnPath';
+import { goBackToPageLeft } from '@/lib/signInAgain';
 import authEnglish from '@/messages/en/auth.json';
 type LoginClient = Pick<ContractClient, 'beginLogin'> & PasskeyStepClient & SecondStepClient & PasskeyHereClient & Partial<Pick<ContractClient, 'authProviders' | 'beginSocialLogin' | 'resendVerification'>> & Partial<LockoutPromptClient>;
 async function navigateHome() {
+    // A page left for Google, where the person then signed in here instead: it comes back as it was.
+    if (await goBackToPageLeft())
+        return;
     const next = new URLSearchParams(window.location.search).get('next');
     window.location.assign(await ageConfirmationRequired() ? ageConfirmationHref(next) : safeReturnPath(next));
 }

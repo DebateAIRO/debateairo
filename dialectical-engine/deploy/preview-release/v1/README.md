@@ -5256,16 +5256,13 @@ it needs that yes as well. Only two things in the list are about results alone: 
 new answer itself. The owner may leave these two open for such an upload, and only for such an upload, by name, in the
 same yes. They are then due before results are switched on: SV1 with `ENDGAME='on'` does not run without the owner's written
 yes, given after them.
-Everything else is due before the upload either way: (a), the other new pages in (c) (the ask screen, a debate of one
+Everything else is due before the upload either way: the other new pages in (c) (the ask screen, a debate of one
 company's AIs, a private copy), (d), (e), (f), (g) and (h). The lines in (f) came with other work, and people meet them with
 results off too. Both faults named in (g) hold for a debate argued by the AIs of one company, and such a debate starts with
 results off as well.
 
 The points, each to be done first but for the exceptions above:
 
-- **(a) Change the privacy page's words, and have the owner approve them.** Its present sentence about when a question is
-  sent ("When you press Next, several AIs, …") becomes untrue with this upload: at Next one AI reads the question, and
-  several read it only when the person asks for the paths.
 - **(b) Try the five questions of the design's section 10 with real AIs** (`2026-12-22-end-game-design.md`, kept outside this
   repository). The owner orders this trial, because it costs money. No real AI has answered any of the new instructions.
 - **(c) Look at the new pages, the report and the PDF in a browser,** on a phone too, and in one right-to-left language
@@ -5277,50 +5274,12 @@ The points, each to be done first but for the exceptions above:
   What it cannot read is said under "What people see while the release before is live" ("Side-by-side release", the way
   back). Other tests name `835a6d892`: that is a later state of the shared branch, which was never live. When another
   release than r49 is live, the proof is made again for that one first.
-- **(f) Translate the lines still in English, and have the owner read the Romanian lines.** The end game's own lines
-  (the result, its notes, and the same in the report, the PDF and on the public page) are in all 35 languages of the site.
-  The lines below came with other work, and still stand in English in the other languages (Romanian has about half of
-  them, and none of the private copy's):
-  - when one company's AIs are all there is: `v4.oneCompany.*`, `v4.trust.uncheckedOneCompany`,
-    `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`,
-    `public.report.investigation.oneCompanyUnchecked`, `public.report.investigation.oneCompanyAnswer`,
-    `public.report.investigation.oneCompanyLeftOut`,
-    `v4.paths.dotsNoteOneCompany`, `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
-    `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
-  - when only the same company's AI checked a point: `v4.trust.sameCompany`, `v4.trust.sameCompanyMeaning`,
-    `v4.basis.sameCompany.*`, `v4.report.checkedMixed`, `v4.report.checkedSomeSameCompany`,
-    `v4.report.word.sameCompany.STILL_ARGUED`, `v4.sure.sameCompany.*`, `v4.panel.reasonsSameCompany`,
-    `v4.panel.whyOpen.sameCompany.STILL_ARGUED`, `v4.web.ownKnowledgeSameCompany`,
-    `v4.public.ownKnowledgeSameCompany`, `public.report.storyIntroSameCompany`,
-    `public.report.point.checkAgreedSameCompany`, `public.report.point.checkDisagreedSameCompany`,
-    `public.report.point.checkUnsureSameCompany`, `public.report.trust.sameCompany`;
-  - when another company's AI came back and checked: `v4.report.word.joined.STILL_ARGUED`,
-    `public.report.investigation.otherCompanyChecked`;
-  - choosing and linking paths: `v4.pick.*`;
-  - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
-  - several cards of a public debate, dug with one press: `v4.cards.*`;
-  - the cards of a dig on a person's own map: `v4.digPaths.full`, `v4.suggest.onePath`, `v4.suggest.oneGroup`, `v4.suggest.eachCard`, `v4.suggest.cardsFull`, `v4.digFailed.tooManyCards`;
-  - a dig on one card of a public debate, or on up to four that are linked: `v4.nest.publicQuestionNotYet`;
-  - a private copy of a public debate: `v4.privateCopy.*`, `v4.home.onlyCopyDigs`;
-  - a path that a dig on several linked cards added to a public debate: `v4.public.addedPath.linked`, `v4.public.addedPathGone.linked`;
-  - why a public debate cannot be dug: `v4.public.refusal.*`;
-  - a public page that follows its debate: `v4.page.changed`, `v4.page.showNow`;
-  - signing in again in the page: `v4.signInAgain.*`;
-  - deleting a debate, a dig or a kept question: `v4.deletePrivate.working`, `v4.deletePrivate.marked`,
-    `v4.deletePrivate.beingDeletedTitle`, `v4.deletePrivate.publishWaitsToo`, `v4.deletePrivate.stillWorked`,
-    `v4.deletePrivate.lost`, `v4.deletePrivate.notStartedYet`, `v4.deletePrivate.switchedOff`, `v4.deletePrivate.wentPublic`,
-    `v4.deleteDig.marked`, `v4.deleteDig.beingDeletedTitle`, `v4.makePublic.deleted`;
-  - a debate or a dig that waits or stopped: `v4.askError.aisBusyAtStart`, `v4.askError.aisBusyDig`,
-    `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
-    `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
-  - what a failed debate took of the quota: `v4.debate.failedSomeTaken`, `v4.failed.continueCounts`;
-  - taking back a debate that waits: `v4.wait.cancelledKept`, `v4.wait.cancelFailed`;
-  - Make public, when the site finishes it by itself: `v4.publishRequest.*`;
-  - a debate or a dig that waits for the AIs to be free: `v4.wait.ais.*`, `v4.rewrite.digCard.waitingForAis`,
-    `v4.askError.waitingLimit`;
-  - an answer that no AI could check: `v4.answer.uncheckedByAny`, `public.answer.uncheckedByAny`;
-  - the version of a refused debate that can go public: `v4.cleaned.*`, `v4.listPublish.YOUR_ANSWER`;
-  - single lines: `v4.web.oneReader`, `v4.wordsKept`.
+- **(f) Translate the lines still in English, and have the owner read the Romanian lines.** The first half, the
+  translation, is done. The end game's own lines (the result, its notes, and the same in the report, the PDF and on the
+  public page) are in all 35 languages of the site, and so are the lines that came with other work. None of them still
+  stands in English in the other languages, but for what is meant to be: the site's name, and the templates of an ask and a
+  dig. A line added in English later gets its key here until it is translated:
+  `tests/unit/preview-release-guide.test.ts` asks for it.
 - **(g) Go through the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
   Each is closed first, but for two that no change closes before this upload. The operator and the owner read these two

@@ -4,8 +4,7 @@ import { describe, expect, it } from "vitest";
 
 /*
  * The words of the ticked list, its linked paths, the joined words' box and the bar under them, letter for letter in English and in Romanian, so a
- * change to one of them is made on purpose, here too. A language with no translation of its own carries the English: when one
- * is translated, it goes into TRANSLATED.
+ * change to one of them is made on purpose, here too. Every other language has the same words of its own.
  */
 
 const MESSAGES = resolve("apps/ui/messages");
@@ -13,7 +12,8 @@ const read = (locale: string) => JSON.parse(readFileSync(resolve(MESSAGES, local
 const under = (locale: string, prefix: string) =>
   Object.fromEntries(Object.entries(read(locale)).filter(([key]) => key.startsWith(prefix)).map(([key, text]) => [key.slice(prefix.length), text]));
 
-const TRANSLATED: readonly string[] = ["en", "ro"];
+const LETTER_FOR_LETTER: readonly string[] = ["en", "ro"];
+const placeholders = (text: string): string[] => [...text.matchAll(/\{[^}]*\}/gu)].map(([name]) => name).sort();
 /** English, Romanian; null: a plural form English does not have. */
 type Words = Readonly<Record<string, readonly [string | null, string]>>;
 const PICK: Words = {
@@ -130,10 +130,19 @@ describe.each([["the ticked list", "v4.pick.", PICK], ["the bar", "v4.start.tick
     }
   });
 
-  it.each(readdirSync(MESSAGES).filter((locale) => !TRANSLATED.includes(locale)))("are the English ones in %s, until it is translated", (locale) => {
+  it.each(readdirSync(MESSAGES).filter((locale) => /^[a-z]{2}$/u.test(locale) && !LETTER_FOR_LETTER.includes(locale)))("are in %s in that language's own words", (locale) => {
     const words = pick(locale);
     const bare = (key: string): string => key.replace(/\.(?:zero|one|two|few|many|other)$/u, "");
     expect(new Set(Object.keys(words).map(bare))).toEqual(new Set(Object.keys(WORDS).map(bare)));
-    for (const [key, text] of Object.entries(words)) expect(text, key).toBe(WORDS[key]?.[0] ?? WORDS[`${bare(key)}.other`]![0]);
+    // Each counted sentence has exactly the plural forms this language counts with.
+    const forms = [...new Intl.PluralRules(locale).resolvedOptions().pluralCategories].sort();
+    for (const root of new Set(Object.keys(WORDS).filter((key) => bare(key) !== key && `${bare(key)}.one` in WORDS).map(bare)))
+      expect(Object.keys(words).filter((key) => bare(key) === root && key !== root).map((key) => key.slice(root.length + 1)).sort(), root).toEqual(forms);
+    for (const [key, text] of Object.entries(words)) {
+      const english = WORDS[key]?.[0] ?? WORDS[`${bare(key)}.other`]![0]!;
+      expect(text.trim(), key).not.toBe("");
+      expect(text, key).not.toBe(english);
+      expect(placeholders(text), key).toEqual(placeholders(english));
+    }
   });
 });

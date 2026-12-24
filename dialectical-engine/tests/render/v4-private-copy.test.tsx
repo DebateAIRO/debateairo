@@ -54,6 +54,8 @@ import { PublicDebateOverview } from "../../apps/ui/components/PublicDebateOverv
 import { PrivateCopyPageClient } from "../../apps/ui/app/public/debate/[id]/private-copy/PrivateCopyPageClient.js";
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { DIG_UNDO_MS, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
+import { resetDigKept } from "../../apps/ui/lib/v4/digKept.js";
+import { freshTab } from "../support/v4-tab-kept.js";
 import { resetPublicDigs } from "../../apps/ui/lib/v4/publicDig.js";
 import { privateCopyHref } from "../../apps/ui/lib/v4/privateCopy.js";
 import { PUBLIC_REF, PUBLIC_UPDATE_REF, seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -116,6 +118,8 @@ const undoRunsOut = async (): Promise<void> => { await act(async () => { vi.adva
 const everyPrivateTrace = (): Element[] => [...host!.querySelectorAll("[data-private-copy-box], [data-private-copy-keep], [data-private-copy-line], [data-private-copy-dig-terms], [data-private-copy-only-you], [data-private-copy-always]")];
 
 beforeEach(() => {
+  resetDigKept();
+  freshTab();
   resetDigUndo();
   resetPublicDigs();
   lane.session = true;
@@ -502,10 +506,10 @@ describe("the copy's page", () => {
     expect(panel().querySelector("[data-dig-brief-refused]")!.textContent).toBe(V4["v4.privateCopy.refused.KEEP_PRIVATE_PLACE_NEWER"]);
     expect(againLine()).toBeNull();
     expect(panel().querySelector("[data-dig-brief-start]")).toBeNull();
-    expect(panel().textContent).not.toContain("press Start again");
+    expect(panel().textContent).not.toContain("press “Start the dig” again");
   });
 
-  it("the brief asked again comes back with no brief: the plain line beside the point's own words, never \"press Start again\"", async () => {
+  it("the brief asked again comes back with no brief: the plain line beside the point's own words, never \"press “Start the dig” again\"", async () => {
     vi.useFakeTimers();
     lane.digBrief = vi.fn(async (): Promise<unknown> => ({ source: "AI", brief: AGAIN_BRIEF }));
     lane.digBrief.mockImplementationOnce(async () => ({ source: "AI", brief: AGAIN_BRIEF })).mockImplementationOnce(async () => ({ source: "NONE" }));
@@ -513,7 +517,7 @@ describe("the copy's page", () => {
     await arrive();
     expect(panel().querySelector("[data-dig-brief-none]")).not.toBeNull();
     expect(againLine()).toBe(V4["v4.dig.failed"]);
-    expect(panel().textContent).not.toContain("press Start again");
+    expect(panel().textContent).not.toContain("press “Start the dig” again");
   });
 
   it("any other refusal of a dig pressed from its brief keeps the brief: it is not asked again", async () => {

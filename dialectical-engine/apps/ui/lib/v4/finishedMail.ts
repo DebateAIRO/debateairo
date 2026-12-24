@@ -9,7 +9,7 @@ import { throughSignIn } from "../signInAgain.js";
  */
 export async function saveFinishedMail(runId: string, on: boolean, client: Pick<ContractClient, "setFinishedMail"> = contractClient): Promise<boolean | null> {
   try {
-    return (await throughSignIn(async () => client.setFinishedMail(runId, on))).on;
+    return (await throughSignIn(async () => client.setFinishedMail(runId, on), { again: { call: "setFinishedMail", args: [runId, on] } })).on;
   } catch {
     return null;
   }

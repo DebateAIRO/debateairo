@@ -303,7 +303,7 @@ describe("a failed dig that keeps failing after two continues (Task 57m)", () =>
 
 // Migration 0261: once the team ended the dig (its read says `ended`), the panel says the owner's sentence for a dig, offers no button and no
 // tick, and no separate quota line (the sentence says it); "Write my report" stays.
-const ENDED_DIG = "Unfortunately, this dig cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and nothing has been taken from your quota. You can still write your report; it uses everything that finished.";
+const ENDED_DIG = "Unfortunately, this dig cannot continue due to a problem on our side, but don't worry, we're working on fixing it, and this dig does not count in your quota. You can still write your report; it uses everything that finished.";
 
 describe("a failed dig the team ended (0261)", () => {
   it("the owner's sentence alone (no reason line); no button, no tick, no separate quota line; 'Write my report' stays", async () => {

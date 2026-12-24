@@ -14,6 +14,7 @@ import { alreadyWaitingShown, RoomNotice } from "@/components/billing/RoomNotice
 import { useQuestionLanguageChoice } from "@/components/QuestionLanguageChoice";
 import { useQuestionRefusal } from "@/components/QuestionRefusal";
 import { V4AskGate, type V4Session } from "@/components/v4/V4AskGate";
+import { V4AskPlaceKept } from "@/components/v4/V4AskPlace";
 import { V4MoneyLines } from "@/components/v4/V4MoneyLines";
 import { V4Header } from "@/components/v4/V4Header";
 import { V4LeaveQuestion } from "@/components/v4/V4LeaveQuestion";
@@ -43,11 +44,15 @@ import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { signInTripNotSent, type Carry } from "@/lib/signInTrip";
+import { useSignInTrip } from "@/lib/useSignInTrip";
 import { signInWasDeclinedSince, throughSignIn } from "@/lib/signInAgain";
 import { signInHasEnded } from "@/lib/signInEnded";
 import { currentReturnPath, signInHrefFor } from "@/lib/signInWayBack";
 import { questionIdOf } from "@/lib/v4/beforeStartId";
-import { askHistoryOf, loadPage, stepOneAddress, stepTwoAddress, withAskHistory } from "@/lib/v4/askHistory";
+import { openOnAskPlace } from "@/lib/v4/askPlace";
+import { askHistoryOf, askStepOf, loadPage, namesAskWords, stepOneAddress, stepTwoAddress, takeQuestionOffAddress, withAskHistory, withoutAskHistory } from "@/lib/v4/askHistory";
+import { onTabForgotten, tabKeptReady } from "@/lib/v4/tabKept";
 import {
   answerCounts, answerSentenceOf, answersAcrossReadings, clarifyingQuestions, composeQuestion, GOAL_ANSWERS_MAX,
   goalChoiceCount, ownWords, purposeLinesOfGoal, sameAnswerWords
@@ -427,6 +432,16 @@ type HeldOneCompany = Readonly<{
   ask: OneCompanyAsk; sending: PendingSend; handOver: V4StartHandOver | undefined; paths: ReturnType<typeof pendingPathsOf>;
 }>;
 
+/** A press before Start that waits for the server: Next, Pick up, the paths (for "Just answer it" too: `justPaths`), or the paths once more. */
+type ReadPress = "next" | "pickUp" | "paths" | "justPaths" | "pathsAgain";
+/**
+ * What a press on its way needs to be made again after a sign-in took the tab away: the step's own document, as the account keeps it, where
+ * there is one. `savedId`: the kept question it belongs to, or for Pick up the one to pick up.
+ */
+type StartAside = Readonly<{ press: StartPress | ReadPress; words: string; level: ReadingLevel; savedId: string | null; doc: SavedQuestionDoc | null }>;
+/** How long the page back from that sign-in may take until the button can be pressed. */
+const PRESSED_AGAIN_WITHIN_MS = 20_000;
+
 /** Finding 22 (design C): no depth's room read yet. */
 const NO_DEPTH_ROOMS: Readonly<{ quick: AskRoom | null; thorough: AskRoom | null }> = Object.freeze({ quick: null, thorough: null });
 
@@ -547,9 +562,17 @@ export function V4AskClient({
    */
   kept?: V4StartKept | null;
 }>) {
+  // The question the page was opened with is its first person's: once they are gone, no page that starts afresh fills it in again, and the
+  // address does not say it either.
+  const [openedWith, setOpenedWith] = useState(initialQuestion);
+  useEffect(() => onTabForgotten(() => {
+    setOpenedWith("");
+    takeQuestionOffAddress("");
+  }), []);
   // ask-d1 D / ask-f16: the real page from the first frame, signed in or not; the session is learnt beside it (V4AskGate).
   // The accept screen reads newDebate.* keys, as on /new.
-  return (
+  return (<>
+    <V4AskPlaceKept asked={initialQuestion} />
     <V4AskGate catalog={newDebateCatalog} locale={locale}>{(session, sessionRefused) => (
       <V4AskForm
         catalog={catalog}
@@ -558,7 +581,7 @@ export function V4AskClient({
         billingCatalog={billingCatalog}
         locale={locale}
         crisisCountryHint={crisisCountryHint}
-        initialQuestion={initialQuestion}
+        initialQuestion={openedWith}
         session={session}
         sessionRefused={sessionRefused}
         againRunId={againRunId}
@@ -566,7 +589,7 @@ export function V4AskClient({
         kept={kept}
       />
     )}</V4AskGate>
-  );
+  </>);
 }
 
 function V4AskForm({
@@ -840,15 +863,25 @@ function V4AskForm({
   // shows step 1 with the entry's words and calls no AI; step 2's entry becomes step 1's, so the address says step 1 again.
   // A started question's entry shows one line with its map, the box empty, and no step 2. Task 76f (owner answer S1 A): step
   // 2's entry naming the question the account keeps reopens step 2 from the account (below), with no AI call.
-  useBrowserLayoutEffect(() => {
+  // The words come back once the server has said that the person who wrote them is still the one signed in (lib/v4/tabKept.ts).
+  const reopenEntry = useRef((): void => undefined);
+  // Back from a sign-in that took the tab away (lib/signInTrip.ts): the step as it was is put back from there, newer than what the account keeps.
+  const backFromSignIn = useRef(false);
+  reopenEntry.current = () => {
+    if (backFromSignIn.current) return;
     const held = askHistoryOf(window.history.state);
-    if (held === null) return;
+    if (held === null) {
+      // Its words went with a sign-out: the entry is a plain step 1.
+      if (namesAskWords(window.history.state)) window.history.replaceState(withoutAskHistory(window.history.state), "", stepOneAddress(window.location.pathname, window.location.search));
+      return;
+    }
     if (held.step === "started") {
       setStartedRun(held.runId);
       setQuestion("");
       return;
     }
-    setQuestion(held.words);
+    // What the person wrote while they were on their way stays.
+    setQuestion((now) => now.trim().length === 0 || now === initialQuestion ? held.words : now);
     if (held.tried !== undefined) heldTry.current = { words: held.words, tried: held.tried };
     if (held.step === "read" && held.savedId !== undefined) {
       setReopening({ id: held.savedId, words: held.words });
@@ -859,7 +892,19 @@ function V4AskForm({
         ...(held.tried === undefined ? {} : { tried: held.tried }) }), "",
         stepOneAddress(window.location.pathname, window.location.search));
     }
+  };
+  useBrowserLayoutEffect(() => {
+    openOnAskPlace();
+    const wait = namesAskWords(window.history.state) ? tabKeptReady() : null;
+    if (wait === null) reopenEntry.current();
+    else void wait.then(() => { if (alive.current) reopenEntry.current(); });
   }, []);
+  // Someone is signed in: from here on the question they came with is kept as the words they write here are.
+  const questionNow = useRef(question);
+  questionNow.current = question;
+  useEffect(() => {
+    if (session === "IN") takeQuestionOffAddress(questionNow.current);
+  }, [session]);
 
   // Intent first (plan 2026-12-21, Task 4; spec §5: "On every plan the person may answer every question shown"): Free's cap of 3
   // choices is gone, so what is sent is the goal itself on every plan (the answers stop at GOAL_ANSWERS_MAX, the wire's room,
@@ -1270,12 +1315,10 @@ function V4AskForm({
   const promise: "SHOW" | "HOLD" | "NONE" = firstVisit ? "SHOW"
     : session === "CHECKING" || (session === "IN" && shelf.load.status === "LOADING") ? "HOLD" : "NONE";
   // ask-d1: sign-in sends the person back to this page, its address as it is (the one rule of lib/signInWayBack.ts, which
-  // keeps only an allowed way back). Worked out once mounted: the server has no window. Task 75d: no level rides it; the level
-  // choice starts on Plain words again on the way back, as on every visit.
-  const [signInHref, setSignInHref] = useState("/login");
-  useEffect(() => {
-    setSignInHref(signInHrefFor(currentReturnPath()));
-  }, []);
+  // keeps only an allowed way back). No level rides it; the level choice starts on Plain words again on the way back, as on every
+  // visit. Read from the address each time it is drawn (who is signed in is known only in the browser, never on the server): once
+  // somebody was signed in, their question has left the address, and a link kept from before would hand it to whoever signs in next.
+  const signInHref = session === "OUT" ? signInHrefFor(currentReturnPath()) : "/login";
   // ask-d1 A: the sign-in panel at Next is the start-step session's. Until it lands, a signed-out visitor's Next and "Just
   // answer it" go to sign in (with the way back), and a grey line under Next says so; nothing reaches the consent screen or
   // step 2 without a session. While the session is unknown both wait.
@@ -1962,6 +2005,100 @@ function V4AskForm({
     }
   }
 
+  // The page was left for a sign-in with Google while a Start was on its way, and is back: the step opens as it was (the paths, the box and the
+  // answers, also a change the account had not kept yet), and the same button is pressed again.
+  const [pressAgainAs, setPressAgainAs] = useState<StartAside["press"] | null>(null);
+  const pickUpAgain = useRef<string | null>(null);
+  async function backToStart(left: StartAside, goes: boolean): Promise<void> {
+    const readAt = READING_LEVELS.find((one) => one === left.level);
+    if (readAt !== undefined) setLevel(readAt);
+    if (left.press === "quick" || left.press === "next" || left.press === "pickUp") {
+      setStartedRun(null);
+      setQuestion(left.words);
+      pickUpAgain.current = left.press === "pickUp" ? left.savedId : null;
+      if (goes) setPressAgainAs(left.press);
+      return;
+    }
+    const checked = SavedQuestionDocSchema.safeParse(left.doc);
+    const held = checked.success ? keptOfSaved(left.doc as SavedQuestionDoc) : null;
+    const copy = held === null || left.savedId === null ? null : await contractClient.readSavedQuestion(left.savedId).catch(() => null);
+    if (!alive.current) return;
+    if (!checked.success || held === null) {
+      setQuestion(left.words);
+      signInTripNotSent();
+      return;
+    }
+    const words = keptLineOf(held);
+    const keptTry = held.tried ?? { id: crypto.randomUUID(), at: 0 };
+    const signed = checked.data.reading;
+    setTried(keptTry);
+    heldTry.current = null;
+    setSavedExtras({ ref: signed.check.ref, language: signed.language ?? null, seats: signed.seats ?? null });
+    // What the page holds now is a change to send to the copy the account keeps, or its first save.
+    takeQuestion(copy === null ? null : { id: copy.id, revision: copy.revision, page: null });
+    setClarifyGoOn(null);
+    window.history.replaceState(withAskHistory(window.history.state, { step: "read", words, ...(copy === null ? {} : { savedId: copy.id }), tried: keptTry }), "",
+      stepTwoAddress(window.location.search));
+    // The paths were not written: the step opens as before the press for them, and asked again the server gives what it has of them already.
+    restoreStepTwo(left.press === "paths" || left.press === "justPaths" ? { ...held, listsAsked: false, listsFor: null } : held);
+    if (goes) setPressAgainAs(left.press);
+  }
+  /**
+   * The press before Start that is on its way now. The words of joined paths, and where a path of the person's own fits, belong to the card as
+   * it stands: they cannot be asked for again from the kept step, so the page is not left for them.
+   */
+  function readPressAside(): ReturnType<Carry> {
+    const aside = (press: ReadPress, savedId: string | null, doc: SavedQuestionDoc | null): ReturnType<Carry> => {
+      const left: StartAside = { press, words: question, level, savedId, doc };
+      return { for: "REQUEST", data: left };
+    };
+    if (pickingUp.current !== null) return aside("pickUp", pickingUp.current, null);
+    if (nextPressRef.current !== "IDLE" || (step === "read" && start.phase === "CHECKING")) return aside("next", null, null);
+    if (step !== "read") return null;
+    const paths = start.phase === "READING" || start.phase === "MERGING";
+    if (writingKeys.length > 0 || ((paths || start.writingAgain) && savedDoc === null)) return "STAYS";
+    if (paths) return aside(justAfterLists === null ? "paths" : "justPaths", savedIdRef.current, savedDoc);
+    return start.writingAgain ? aside("pathsAgain", savedIdRef.current, savedDoc) : null;
+  }
+  useSignInTrip("start", {
+    carry: () => {
+      const sending = pendingRef.current ?? (oneCompanyBusy ? oneCompany?.sending ?? null : null);
+      if (sending === null) return readPressAside();
+      if (sending.press !== "quick" && savedDoc === null) return "STAYS";
+      const left: StartAside = { press: sending.press, words: question, level, savedId: savedIdRef.current, doc: sending.press === "quick" ? null : savedDoc };
+      return { for: "START", data: left };
+    },
+    ready: session === "IN" && reopening === null && ask.planState !== "LOADING" && pending === null,
+    putBack: (data, goes) => {
+      backFromSignIn.current = true;
+      void backToStart(data as StartAside, goes);
+    }
+  });
+  useEffect(() => {
+    if (pressAgainAs === null) return;
+    const again: Readonly<Record<StartAside["press"], Readonly<{ ready: boolean; press: () => unknown }>>> = {
+      quick: { ready: step === "ask" && !justGreyed, press: () => justAnswer() },
+      next: { ready: step === "ask" && !nextGreyed, press: () => goOn() },
+      pickUp: { ready: onStepOne && listOffered && pickUpAgain.current !== null, press: () => pickUp(pickUpAgain.current!) },
+      paths: { ready: justWaitsOnLists, press: () => showPaths() },
+      justPaths: { ready: justWaitsOnLists, press: () => pressJustAnswer() },
+      pathsAgain: { ready: step === "read" && start.answersChanged && !start.writingAgain, press: () => { start.writeAgain(); } },
+      start: { ready: step === "read" && barState === "READY" && !busy, press: () => pressStart("PERSON") },
+      just: { ready: step === "read" && barState === "READY" && !busy, press: () => pressStart("AIS") }
+    };
+    if (!again[pressAgainAs].ready) return;
+    setPressAgainAs(null);
+    void again[pressAgainAs].press();
+  });
+  useEffect(() => {
+    if (pressAgainAs === null) return undefined;
+    // Its button stays greyed for a reason the page shows: the person presses it when they can.
+    const timer = setTimeout(() => {
+      setPressAgainAs(null);
+      signInTripNotSent();
+    }, PRESSED_AGAIN_WITHIN_MS);
+    return () => clearTimeout(timer);
+  }, [pressAgainAs]);
   /**
    * Intent first (plan 2026-12-21, Task 7; spec §5 step 2): "Show me the paths" asks for the lists, posted with the box as it stands
    * now and every answer Start would send (useStartPaths' requestLists). Crisis words in the box open the help screen instead, and
@@ -2243,10 +2380,10 @@ function V4AskForm({
    * the saved question, and step 2 opens as it was left, with no AI call (the room is read fresh). Gone: the list is read again.
    * Unreadable: step 1 with its title in the box.
    */
-  const pickingUp = useRef(false);
+  const pickingUp = useRef<string | null>(null);
   async function pickUp(id: string): Promise<void> {
-    if (pickingUp.current || pendingRef.current !== null) return;
-    pickingUp.current = true;
+    if (pickingUp.current !== null || pendingRef.current !== null) return;
+    pickingUp.current = id;
     try {
       await save.flush();
       let read: SavedQuestionRead;
@@ -2265,7 +2402,7 @@ function V4AskForm({
         if (title !== undefined) setQuestion(title);
       }
     } finally {
-      pickingUp.current = false;
+      pickingUp.current = null;
     }
   }
 
@@ -2451,7 +2588,11 @@ function V4AskForm({
         return;
       }
     }
-    if (arrived === null) return;
+    if (arrived === null) {
+      // The tab no longer has this place's words, as after a sign-out elsewhere: the page has what stands on it, and goes to that step with it.
+      if (namesAskWords(state)) setStep(readLine !== null && askStepOf(state) === "read" ? "read" : "ask");
+      return;
+    }
     if (arrived.step === "started") {
       setStartedRun(arrived.runId);
       setStep("ask");
