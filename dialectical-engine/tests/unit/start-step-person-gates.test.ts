@@ -400,14 +400,16 @@ describe("a gate with no place free", () => {
     expect([one.calls.length, one.ends]).toEqual([3, []]);
   });
 
-  it("calls held together count once more beside those that are not: with one of ours held, two more go and no third", async () => {
+  it("ours that are held together count once more beside those that are not: with one held, two more go and no third", async () => {
     const one = world({ places: 3 });
     one.ask("a");
-    await one.pass(GATE_READING.settlesMs + 2 * LOOK);
-    one.others(2);
-    for (const name of ["b", "c", "d"]) one.ask(name);
+    await one.pass(GATE_READING.settlesMs + LOOK);
+    one.ask("b");
+    await one.pass(0);
+    one.others(1);
+    for (const name of ["c", "d", "e"]) one.ask(name);
     await one.pass(5_000);
-    expect(one.calls.map(({ held }) => held)).toEqual([true, false, false]);
+    expect(one.calls.map(({ held }) => held)).toEqual([true, true, false]);
   });
 
   it("nothing of it ever answered: a waiting call is told after eighty seconds, and none waits for ever", async () => {
@@ -460,6 +462,20 @@ describe("a vendor out of reach, however the calls fall", () => {
       }
     }
   }
+});
+
+describe("the calls that are not a press before Start", () => {
+  it.each([[0, 1], [1, 1], [2, 0], [3, 0], [4, 0]])("at a count of %i, %i of them goes, however long ago the last failure was", async (count, sent) => {
+    let now = 1_000_000;
+    const gate = { state: async () => ({ provider: "anthropic", state: "active", windowOpen: true, counts: { unsent_streak: count, in_flight: 0 } }) as never, places: async () => 10 };
+    const guard = createPersonGates({ anthropic: gate }, async (ms) => { now += ms; }, () => now);
+    const next = vi.fn(async () => new Response("{}"));
+    const other = guard.behind(next as never, PERSON_GATE.othersUpTo);
+    const call = () => other("https://a.example", { method: "POST", body: JSON.stringify({ model: "claude-haiku-5-5" }) }).catch(() => undefined);
+    if (count > 1) { await call(); now += 10 * THIRD_TRY; }
+    await call();
+    expect(next).toHaveBeenCalledTimes(sent);
+  });
 });
 
 describe("the fetch a press uses", () => {

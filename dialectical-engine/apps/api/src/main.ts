@@ -66,7 +66,7 @@ import { onePassAtATime } from "../../../packages/db/src/one-pass.js";
 import { RunRepository as ReportRunRepository, withOwnerAskAdmissionLease as withReportRunAdmissionLease } from "@debateai/db";
 import { createStartGates } from "./start-step/gates.js";
 import { createStartTransport } from "./start-step/transport.js";
-import { createPersonGates, personGatePortsOf } from "./start-step/person-gates.js";
+import { PERSON_GATE, createPersonGates, personGatePortsOf } from "./start-step/person-gates.js";
 import { createGateCountLog } from "./start-step/gate-count-log.js";
 import { continuedRunWake, runHandoverOf } from "./month-pause.js";
 // V4 start step, Task 57f: Continue on a failed debate, and the room for the rest.
@@ -701,6 +701,9 @@ const personGates = previewGate === undefined ? undefined : createPersonGates(ga
 const pressFetch = personGates === undefined || previewFetch === undefined ? undefined : personGates.behind(previewFetch);
 const pressLanguageCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
   : personGates.behind(previewLanguageCheckFetch);
+// The content checks' and the support chat's: not a press before Start, so they leave a gate that has counted twice alone.
+const contentCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined
+  : personGates.behind(previewLanguageCheckFetch, PERSON_GATE.othersUpTo);
 // Fresh-site estimate (owner rulings 2026-10-22): the estimate's trusted minimum and per-depth starting figures, sealed as
 // the optional costEstimateStartPolicy row. Hosted only (only the room estimates); absent = null = today's estimate (20
 // samples, the run's maximum while short); a malformed row refuses this boot (COST_ESTIMATE_START_POLICY_INVALID).
@@ -1962,7 +1965,7 @@ supportCredentialReads.clear();
 // of them ahead of the debates' own calls and the question check, which share the gate's slots.
 const publicationCheckPolicy = await boot.run("publication-check-policy", () => readPublicationCheckPolicy(pool, environment.REGISTER_VERSION));
 const contentCheckRoute = contentCheckRouteFor(previewGate === undefined ? null
-  : { fetch: pressLanguageCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
+  : { fetch: contentCheckFetch, anthropicSocket: previewProviderSocket(previewGate, "anthropic") });
 const backgroundCheckDeadlineMs = contentCheckBackgroundDeadlineMs(contentCheckRoute, publicationCheckPolicy.deadlineMs);
 // The support chat on the gate (support/gate-model.ts): with the preview gate the support target stays absent, so the
 // chat answers through the same Anthropic gate as the content checks, under the gate's ref, which the support

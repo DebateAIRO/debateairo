@@ -39,14 +39,15 @@ describe("the guard before the gates (person-gates.ts)", () => {
     expect(code).toContain("const pressLanguageCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined : personGates.behind(previewLanguageCheckFetch);");
     // Where it is made, the look whether there is one, and the guard. (The question's language takes its guarded one under this member name.)
     expect(code.replaceAll("previewFetch: press", "").match(/\bpreviewFetch\b/gu)).toHaveLength(3);
-    expect(code.match(/\bpreviewLanguageCheckFetch\b/gu)).toHaveLength(3);
+    expect(code).toContain("const contentCheckFetch = personGates === undefined || previewLanguageCheckFetch === undefined ? undefined : personGates.behind(previewLanguageCheckFetch, PERSON_GATE.othersUpTo);");
+    expect(code.match(/\bpreviewLanguageCheckFetch\b/gu)).toHaveLength(5);
     expect(code.match(/\bpreviewGateFetches\b/gu)).toHaveLength(3);
     expect(code.split("createPreviewGuardedFetch(").length - 1).toBe(0);
   });
 
   it("the calls each road makes are the guard's: the language, the clarifying questions, the dig's brief, Start's own look, the content checks and the chat", () => {
     for (const [road, fetch, times] of [["previewFetch: ", "pressLanguageCheckFetch", 1], ["previewFetch: ", "pressFetch", 2], ["fetchImplementation: ", "pressFetch!", 1],
-      ["{ fetch: ", "pressLanguageCheckFetch", 1], ["{ fetch: ", "pressFetch", 2]] as const) {
+      ["{ fetch: ", "contentCheckFetch", 1], ["{ fetch: ", "pressFetch", 2]] as const) {
       expect(code.split(`${road}${fetch},`).length - 1, `${road}${fetch}`).toBe(times);
     }
   });

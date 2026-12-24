@@ -14,6 +14,7 @@ import {
 import { createProviderDiscoveryResolver, type ProviderDiscoveryProbeStore } from "../../apps/api/src/provider-discovery.js";
 import { createContentCheckGateCall } from "../../apps/api/src/publication-check/gate-transport.js";
 import type { SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
+import { PERSON_GATE } from "../../apps/api/src/start-step/person-gates.js";
 import { newStartTryRef } from "../../apps/api/src/start-step/signing.js";
 import { supportDraftAnswerInstruction } from "../../apps/api/src/support/answer.js";
 import { buildSupportDraftAnswerPrompt } from "../../apps/api/src/support/prompt.js";
@@ -405,18 +406,18 @@ describe("a person's own presses with a vendor out of reach", () => {
     }
   }, 60_000);
 
-  it("a check made every minute for five hours beside a press every ten (an owner's Publish, a sweep, the chat): the gate never stops", async () => {
-    const send = createContentCheckGateCall({ fetch: server.personGates.behind(vendorFetch(["anthropic"])) });
+  for (const [name, pressed, count] of [["alone", false, 2], ["beside a press every ten minutes", true, 4]] as const) it(`a content check made every minute for five hours, ${name}: the gate comes to ${String(count)} and never stops`, async () => {
+    const send = createContentCheckGateCall({ fetch: server.personGates.behind(vendorFetch(["anthropic"]), PERSON_GATE.othersUpTo) });
     const { packet } = buildSupportDraftAnswerPrompt({ instruction: supportDraftAnswerInstruction("[S1] Open the new debate page.", "en"), visitorMessage: "How do I start?" });
     server.outOfReach.add("anthropic");
     const ends = new Set<string>();
     for (let at = 0; at < 5 * 60; at += 1) {
       vi.setSystemTime(Date.now() + MINUTE);
       await send({ packet, signal: new AbortController().signal }).then(() => ends.add("answered"), (error: { kind: string; billed: boolean }) => ends.add(`${error.kind} ${String(error.billed)}`));
-      if (at % 10 === 0) await press(at, ["anthropic"]);
+      if (pressed && at % 10 === 0) await press(at, ["anthropic"]);
     }
     expect([...ends]).toEqual(["REFUSED false"]);
-    expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count: 4 });
+    expect(await gates.figures("anthropic")).toEqual({ ...ACTIVE, count });
   }, 120_000);
 
   it("twenty-five minutes with every vendor out, a press each minute, and nobody else on the site: no gate comes to four, and the presses themselves find the vendors back", async () => {

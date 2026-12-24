@@ -236,7 +236,7 @@ const counted = (value: unknown): value is number => typeof value === "number" &
  * One check call through the Anthropic gate: Claude Haiku 5.5, the gate's lowest level, no key header, the exact Messages URL
  * the guarded fetch routes to that gate.
  *
- * `fetch` is the guarded fetch over gate ports that half-close on an abort (main.ts: pressLanguageCheckFetch). The caller's
+ * `fetch` is the guarded fetch over gate ports that half-close on an abort (main.ts: contentCheckFetch). The caller's
  * signal goes to it, so a call still waiting in the gate's queue when the check's time runs out is cancelled before the gate
  * sends it (nothing paid), and a call the gate already sent is delivered and dropped, never cut off: a gate whose paid reply
  * cannot be delivered halts. The time limit is raced here too, so the check ends on time whatever the port does.

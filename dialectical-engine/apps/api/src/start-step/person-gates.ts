@@ -21,14 +21,17 @@ import { GATE_READING } from "./gates.js";
  *  - at none all of them go, but never so many beside each other that all of them failing could bring the count to more than three: one press
  *    at the start of an outage then leaves the gate its last try.
  *
+ * The calls nobody pressed for before Start (the content checks, the chat) get none from a count of two on (`othersUpTo`): made again and
+ * again, they would use up the tries that a person's press finds the vendor back with.
+ *
  * A call that is not let through ends as one to a gate that is shut does (PersonGateHeld): nothing sent, nothing paid, not sent again.
  * One book for all the presses of this process; the count is the gate's own, so it holds across restarts.
  */
 export interface PersonGates {
-  /** One call to a gate, when the gate may have it. `signal`: the caller no longer wants it. */
-  send<T>(gate: PreviewGateName, call: () => Promise<T>, signal?: AbortSignal): Promise<T>;
-  /** `fetch` for the calls of a press: each of its calls to a model goes through `send`. */
-  behind(send: typeof fetch): typeof fetch;
+  /** One call to a gate, when the gate may have it. `signal`: the caller no longer wants it. `upTo`: the highest count at which it may be the try. */
+  send<T>(gate: PreviewGateName, call: () => Promise<T>, signal?: AbortSignal, upTo?: number): Promise<T>;
+  /** `fetch` whose calls to a model each go through `send`. */
+  behind(send: typeof fetch, upTo?: number): typeof fetch;
 }
 
 /** A call the guard did not let through. Every reader takes it for a gate that is shut; unlike that one, it surely reserved nothing. */
@@ -41,6 +44,8 @@ export type PersonGatePorts = Readonly<Partial<Record<PreviewGateName, PersonGat
 export const PERSON_GATE = Object.freeze({
   /** The highest count, with everything of ours that is out and could still fail by itself, at which one call more may go. */
   lastTryAt: 3,
+  /** The highest count at which a call of another road than a press before Start may go. */
+  othersUpTo: 1,
   /** The same for a gate that counts none. */
   lastAtNone: 2,
   /** How long after the last failure a try may go, at a count of one, two and three. */
@@ -126,7 +131,7 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
     const places = await ports[gate]!.places().catch(() => 0);
     if (inFlight + before.length <= places) for (const one of before) one.heldAt = now();
   };
-  const send = async <T>(gate: PreviewGateName, call: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
+  const send = async <T>(gate: PreviewGateName, call: () => Promise<T>, signal?: AbortSignal, upTo: number = PERSON_GATE.lastTryAt): Promise<T> => {
     const book = bookOf(gate);
     const began = now();
     /** The count this call found first, when there was one, and when. */
@@ -137,7 +142,7 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
       const unsent = book.unsent;
       const asked = now();
       const { counts: { unsent_streak: count, in_flight: inFlight } } = await stateOf(gate);
-      if (count > PERSON_GATE.lastTryAt) throw new PersonGateHeld();
+      if (count > Math.min(upTo, PERSON_GATE.lastTryAt)) throw new PersonGateHeld();
       await markHeld(gate, book, asked, inFlight);
       signal?.throwIfAborted();
       // One of ours failed during the reading: it may not be in it.
@@ -192,9 +197,9 @@ export function createPersonGates(ports: PersonGatePorts, pause: (ms: number) =>
   };
   return Object.freeze({
     send,
-    behind: (next: typeof fetch): typeof fetch => (input, init) => {
+    behind: (next: typeof fetch, upTo?: number): typeof fetch => (input, init) => {
       const gate = gateOf(init);
-      return gate === null ? next(input, init) : send(gate, () => next(input, init), init?.signal ?? undefined);
+      return gate === null ? next(input, init) : send(gate, () => next(input, init), init?.signal ?? undefined, upTo);
     }
   });
 }
