@@ -4831,6 +4831,7 @@ it("discloses exactly 0292's grants and takes none back: the finish's writer to 
   for (const statement of actual) expect(created, statement).toContain(/ ON (?:FUNCTION )?([a-z_.0-9]+)/u.exec(statement)![1]);
   expect(actual.filter((statement) => statement.endsWith(" TO debateai_rls_all_accounts;")))
     .toEqual(["GRANT EXECUTE ON FUNCTION ledger.record_set_aside_finish(uuid) TO debateai_rls_all_accounts;"]);
+  expect(manifest.privilegeRevocations.filter((entry) => entry.source === SOURCE)).toEqual([]);
 });
 
 it("discloses exactly 0301's grant and takes none back: the state of an open point of a public page, to the API's billing role alone", async () => {
