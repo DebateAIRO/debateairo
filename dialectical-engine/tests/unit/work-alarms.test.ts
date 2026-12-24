@@ -8,7 +8,7 @@ import {
 
 /*
  * The loop that asks what waits and hands the team's emails to the mail program, with a stand-in for the database's decisions (which have
- * their own test on PostgreSQL, tests/integration/waiting-alarms-0282.test.ts).
+ * their own test on PostgreSQL, tests/integration/waiting-alarms-0284.test.ts).
  */
 const NOW = new Date("2026-10-22T14:10:00.000Z");
 const RUN = "0a0a0a0a-1111-4222-8333-444444444444";

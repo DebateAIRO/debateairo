@@ -1,0 +1,109 @@
+// tests/unit/end-game-seats.test.ts
+// The end game, stage 1 (Task 6): WHO SITS IN AN ATTACKER'S SEAT, and how an attacker's call is known everywhere a call is read. Of
+// several companies each attacker is of a company other than the writer's and than every seat before it; in a one-company debate they are
+// that company's own AIs: its other models first, then the writer's, each model once. A seat keeps the AI an earlier copy's record holds
+// at its first key (turn 0). The key is ENDGAME:ATTACK:<n + 3 × turn>, and its money is the answer's (SERVE), never walled. Data made up.
+import { describe, expect, it } from "vitest";
+import { costJobCode, costStepCode } from "@debateai/budget";
+import { TypedDomainError, debateRoleFromCallSiteKey, lengthCallStepOf } from "@debateai/kernel";
+import { previewFinalWriterRoleOf, previewThinkingStepOf } from "@debateai/providers";
+import { providerCallCostEnvelopePhase, providerCallSharedWall } from "@debateai/runner";
+import { END_GAME_ATTACK_PREFIX, endGameAttackKey, type StoryBackupCandidate, type StoryCheckerBackups } from "@debateai/story";
+import { askedFirstThenCheapest } from "../../apps/runner/src/cheapest-first.js";
+import { attackerSeats, oneCompanyAttackerSeats, type AttackerSeat } from "../../apps/runner/src/end-game-seats.js";
+
+const provider: StoryBackupCandidate["provider"] = { call: async () => { throw new Error("test: no call is made"); } };
+const member = (providerRef: string, maker: string): StoryBackupCandidate => Object.freeze({ provider, providerRef, maker });
+const seated = (seats: readonly AttackerSeat[]): readonly (readonly [number, string])[] => seats.map(({ n, seat }) => [n, seat.providerRef]);
+
+describe("attackerSeats: several companies", () => {
+  const candidates = [member("a/writer", "a"), member("a/other", "a"), member("b/x", "b"), member("c/x", "c"), member("c/y", "c"), member("d/x", "d")];
+  const fourCompanies: StoryCheckerBackups = Object.freeze({ candidates });
+
+  it("each seat is of another company than the writer's and than every seat before it, in the order given", () => {
+    expect(attackerSeats(fourCompanies, "a/writer", 3).map((entry) => entry.seat.maker)).toEqual(["b", "c", "d"]);
+    expect(seated(attackerSeats(fourCompanies, "a/writer", 2))).toEqual([[1, "b/x"], [2, "c/x"]]);
+  });
+
+  it("never more seats than the other companies there are; none for a count of 0", () => {
+    const two = Object.freeze({ candidates: candidates.slice(0, 3) });
+    expect(seated(attackerSeats(two, "a/writer", 3))).toEqual([[1, "b/x"]]);
+    expect(attackerSeats(fourCompanies, "a/writer", 0, () => ["b/x"])).toEqual([]);
+  });
+
+  it("the writer's company is left out when only the makers list knows it", () => {
+    const benched = Object.freeze({ candidates: [member("a/other", "a"), member("b/x", "b")], makers: [{ providerRef: "a/writer", maker: "a" }] });
+    expect(seated(attackerSeats(benched, "a/writer", 2))).toEqual([[1, "b/x"]]);
+  });
+
+  it("a recorded seat keeps its AI at its own number; the empty seats are filled around it", () => {
+    const seats = attackerSeats(fourCompanies, "a/writer", 2, (n) => (n === 2 ? ["b/x"] : []));
+    expect(seats[1]!.seat.providerRef).toBe("b/x");
+    expect(seated(seats)).toEqual([[1, "c/x"], [2, "b/x"]]);
+  });
+
+  it("a recorded AI that is gone, is the writer, is of a company already seated or sits beyond the count keeps no seat", () => {
+    const at = (refs: Readonly<Record<number, string>>) => (n: number): readonly string[] => (refs[n] === undefined ? [] : [refs[n]]);
+    expect(seated(attackerSeats(fourCompanies, "a/writer", 2, at({ 1: "gone", 2: "a/writer" })))).toEqual([[1, "b/x"], [2, "c/x"]]);
+    expect(seated(attackerSeats(fourCompanies, "a/writer", 2, at({ 1: "c/x", 2: "c/y" })))).toEqual([[1, "c/x"], [2, "b/x"]]);
+    expect(seated(attackerSeats(fourCompanies, "a/writer", 2, at({ 3: "d/x" })))).toEqual([[1, "b/x"], [2, "c/x"]]);
+  });
+
+  it("the empty seats follow the order the runner gives: asked first, then cheapest", () => {
+    const ordered = askedFirstThenCheapest(candidates, (candidate) => candidate.providerRef, () => undefined, ["d/x"]);
+    expect(seated(attackerSeats({ candidates: ordered }, "a/writer", 2))).toEqual([[1, "d/x"], [2, "b/x"]]);
+  });
+});
+
+describe("oneCompanyAttackerSeats: that company's own AIs, each model once", () => {
+  const big = member("a/big", "a");
+  const small = member("a/small", "a");
+  const oneCompany: StoryCheckerBackups = Object.freeze({ candidates: [big, small] });
+  const modelOf = (ref: string): string => (ref === "a/big-again" ? "a/big" : ref);
+
+  it("the other models first, then the writer's own; no more seats than models", () => {
+    expect(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf).map((entry) => entry.seat.providerRef)).toEqual(["a/small", "a/big"]);
+    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 3, modelOf))).toEqual([[1, "a/small"], [2, "a/big"]]);
+    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 1, modelOf))).toEqual([[1, "a/small"]]);
+    expect(oneCompanyAttackerSeats(oneCompany, "a/big", 0, modelOf)).toEqual([]);
+  });
+
+  it("one model: it attacks its own answer, once; a second way to the same model takes no seat", () => {
+    expect(seated(oneCompanyAttackerSeats({ candidates: [big] }, "a/big", 3, modelOf))).toEqual([[1, "a/big"]]);
+    expect(seated(oneCompanyAttackerSeats({ candidates: [big, member("a/big-again", "a"), small] }, "a/big", 3, modelOf))).toEqual([[1, "a/small"], [2, "a/big"]]);
+  });
+
+  it("a recorded seat keeps its AI at its own number; one that is no candidate never sits", () => {
+    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf, (n) => (n === 2 ? ["a/small"] : [])))).toEqual([[1, "a/big"], [2, "a/small"]]);
+    expect(seated(oneCompanyAttackerSeats(oneCompany, "a/big", 2, modelOf, () => ["b/x"]))).toEqual([[1, "a/small"], [2, "a/big"]]);
+  });
+});
+
+describe("the attack's call key", () => {
+  it("ENDGAME:ATTACK:<n + 3 × turn>, for seats 1 to 3 and whole turns from 0; anything else is refused", () => {
+    expect([1, 2, 3].map((n) => endGameAttackKey(n, 0))).toEqual(["ENDGAME:ATTACK:1", "ENDGAME:ATTACK:2", "ENDGAME:ATTACK:3"]);
+    expect(endGameAttackKey(1, 1)).toBe("ENDGAME:ATTACK:4");
+    expect(endGameAttackKey(3, 2)).toBe("ENDGAME:ATTACK:9");
+    for (const [n, turn] of [[4, 0], [0, 0], [1.5, 0], [1, -1], [1, 0.5]] as const) {
+      expect(() => endGameAttackKey(n, turn), `${String(n)}, ${String(turn)}`).toThrow(TypedDomainError);
+    }
+    expect(endGameAttackKey(1, 0).startsWith(END_GAME_ATTACK_PREFIX)).toBe(true);
+  });
+
+  it("is an answer call everywhere it is read: the checker's job, step, size and thinking level, and the answer's money", () => {
+    for (const key of [endGameAttackKey(1, 0), endGameAttackKey(3, 1)]) {
+      const request = { callSiteKey: key, role: "EVALUATOR", lane: "served" } as const;
+      expect(debateRoleFromCallSiteKey(key)).toBe("ANSWER_CHECKER");
+      expect(lengthCallStepOf(key)).toBe("answer_checker");
+      expect(previewThinkingStepOf(request)).toBe("answer_checker");
+      expect(previewFinalWriterRoleOf(request)).toBe("ANSWER_CHECKER");
+      expect(costJobCode({ modelRole: null, callSiteKey: key })).toBe("ANSWER_CHECKER");
+      expect(costStepCode({ spendSource: "RUN", callSiteKey: key, providerRef: "preview:any" })).toBe("ENDGAME:ATTACK");
+      expect(providerCallCostEnvelopePhase(request)).toBe("SERVE");
+      expect(providerCallSharedWall(request)).toBe("EXEMPT");
+      // A broken reply put back into its form is its original's: the answer's money too.
+      expect(providerCallCostEnvelopePhase({ ...request, callSiteKey: `REPAIR:STRUCTURE:${key}` })).toBe("SERVE");
+      expect(providerCallSharedWall({ ...request, callSiteKey: `REPAIR:STRUCTURE:${key}` })).toBe("EXEMPT");
+    }
+  });
+});

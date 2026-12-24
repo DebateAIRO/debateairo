@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 
 /**
- * The team's alarms about work that waits too long (migration 0282): one look at what waits, the one email to send now and how it ended,
+ * The team's alarms about work that waits too long (migration 0284): one look at what waits, the one email to send now and how it ended,
  * and the waiting line's own counts. The database decides which level is raised and who sends its email, so two releases side by side
  * raise and send it once. All on the API's system login. Kinds, levels, counts, moments and a debate's id only.
  */

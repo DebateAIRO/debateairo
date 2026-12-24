@@ -334,6 +334,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; billing?: fa
         join: async () => { stored.push("publicJoin"); return { outcome: "JOINED" as const, digLevel: 2 }; }
       } as never,
       contributions: { recordFreeNotice, recordPicks: async () => { stored.push("recordPicks"); return "RECORDED"; } } as never,
+      readPublicPageForDig: async () => ({ debate: {} as never, endGameBase: null }),
       readPublicDebate: async (ref: string) => ref === PUBLIC_REF
         ? { ...(input.debateQuestion === undefined ? {} : { question: input.debateQuestion }), ...input.page,
           story_short: { paths: [{ position_ref: "pos-a", node_refs: [] }, { position_ref: "b1", node_refs: [] }] } } as never : null

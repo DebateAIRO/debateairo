@@ -1,5 +1,5 @@
-// tests/integration/waiting-alarms-0282.test.ts
-// Migration 0282 on real PostgreSQL, through the product's own repository on the API's system login. A line that waits is told at ten minutes
+// tests/integration/waiting-alarms-0284.test.ts
+// Migration 0284 on real PostgreSQL, through the product's own repository on the API's system login. A line that waits is told at ten minutes
 // and at one hour, once each, once a day after that and once when it is over; two senders at once; emails that fail; the real waiting line's
 // reasons; what no column can hold; and nothing that waits is changed. The clock is the test's own, always in the past.
 import { randomUUID } from "node:crypto";
@@ -308,7 +308,7 @@ describe("what the step keeps, and who may touch it", () => {
 
   it("can be applied twice", async () => {
     await look(10, 1, 0);
-    const sql = await readFile(new URL("../../migrations/0282_waiting_alarms.sql", import.meta.url), "utf8");
+    const sql = await readFile(new URL("../../migrations/0284_waiting_alarms.sql", import.meta.url), "utf8");
     await database.pool.query(`BEGIN;\n${sql}\nCOMMIT;`);
     await migrate(database.pool);
     expect(await spells()).toHaveLength(1);

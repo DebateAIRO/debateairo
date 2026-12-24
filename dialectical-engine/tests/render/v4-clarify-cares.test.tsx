@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * reply of the clarifying call (its members come with the sealed version 3 since 17 Nov; here the server is stood in with one). The care question, "What do you
  * care about most?", shows last, after the question about what the answer is for, and is answered like any other: a tap puts the
  * AI's sentence in the question box ("What I care about is: keeping bills low.") and its {question, answer} in the purpose lines; it
- * counts in Free's cap of 3, muted like any other once the cap is reached. Each offered answer's sentence is the AI's own; the site's
+ * is answered on every plan (intent first, Task 4: Free's cap of 3 is gone). Each offered answer's sentence is the AI's own; the site's
  * country comes first among the place question's answers, never ticked. A version 1 reply shows no care question and today's pairs.
  * No "what matters most" box. Every text and figure is made up.
  */
@@ -164,27 +164,19 @@ describe("the care question (Q4)", () => {
       .toEqual([{ question: "What do you care about most?", answer: "Lower bills", cares: true }]);
   });
 
-  it("on Free it is one of the 3 choices: with three answers given elsewhere its answers are muted, reachable, and a press changes nothing", async () => {
+  // Intent first (plan 2026-12-21, Task 4): Free's cap of 3 choices is gone, so the care question is answered on Free after three others.
+  it("on Free it is answered like any other: with three answers given elsewhere its answers are not muted, and its sentence goes in", async () => {
     const page = await atStepTwo("free");
     await press("The north");
     await press("Soon");
     await press("To vote");
     expect(boxLines(page)).toHaveLength(3);
-    for (const name of ["Keeping bills low", "Keeping the lights on", "Less harm to the climate", "Other…"]) {
-      const chip = [...page.querySelectorAll('.a4AskBlock[role="group"]')].at(-1)!;
-      const button = [...chip.querySelectorAll("button")].find((one) => one.textContent?.trim() === name)!;
-      expect(button.getAttribute("aria-disabled"), name).toBe("true");
-      expect(button.disabled, name).toBe(false);
-      expect(button.tabIndex, name).toBe(0);
-    }
+    const chip = [...page.querySelectorAll('.a4AskBlock[role="group"]')].at(-1)!;
+    for (const button of chip.querySelectorAll("button")) expect(button.getAttribute("aria-disabled"), button.textContent ?? "").toBeNull();
     await press("Keeping bills low");
-    expect(buttonNamed("Keeping bills low").getAttribute("aria-pressed")).toBe("false");
-    expect(boxLines(page)).toHaveLength(3);
-    expect(boxText(page)).not.toContain("What I care about is");
-    // Clearing one answer frees the care question.
-    await press("To vote");
-    await press("Keeping bills low");
-    expect(boxLines(page)).toEqual(["I mean the north of the country.", "I mean the next few years.", "What I care about is: keeping bills low."]);
+    expect(buttonNamed("Keeping bills low").getAttribute("aria-pressed")).toBe("true");
+    expect(boxLines(page)).toHaveLength(4);
+    expect(boxLines(page).at(-1)).toBe("What I care about is: keeping bills low.");
   });
 });
 

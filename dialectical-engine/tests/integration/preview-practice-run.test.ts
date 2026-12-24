@@ -1800,4 +1800,23 @@ describe("preview practice: debate mode, the start step on the stand-ins (V4 Tas
     expect(stubs.requests.every((request) => request.answer === "OK")).toBe(true);
     expect(report.web?.totals).toMatchObject({ searches: 0, searchFeeMicros: 0 });
   }, 900_000);
+
+  it("--wants-thing: the real runner writes the thing asked for as the main answer, an AI looks for faults in it, and the practice knows every call", async () => {
+    // As above, with one attacker on Free (start value 0; the Free roster has two companies), so the attack runs end to end too.
+    const own = parseDebateShapePolicy(JSON.parse(readFileSync(SHAPE_POLICY_START, "utf8")));
+    const startShape = join(folder, `wants-thing-shape-${randomUUID()}.json`);
+    await writeFile(startShape, JSON.stringify(parseDebateShapePolicy({ ...own, plans: { ...own.plans, premium: own.plans.plus },
+      startStep: debateShapeStartStepStartValues(), endGameAttackers: { free: 1, plus: 2, pro: 3, max: 3, premium: 3 } })));
+    const { stubs, env, common, quiet } = await scenario();
+    const logged: string[] = [];
+    const outcome = await runPractice(["debate", ...common, "--register-export", registerExportPath, "--register-next", "--depth", "1",
+      "--shape-policy", startShape, "--length-policy", LENGTH_POLICY_START, "--engine-policy", ENGINE_POLICY_START, "--question", "en",
+      "--start-step", "free:3", "--wants-thing"], env, { ...quiet, log: (line: string) => { logged.push(line); } });
+    const report = outcome.report as unknown as StartReport & { endGame?: Record<string, unknown> };
+    expect(report, logged.join("\n")).toMatchObject({ verdict: "PASS", exitCode: 0, reasons: [], failures: [],
+      endGame: { written: true, attackers: 1, attacksAnswered: 1 } });
+    expect({ writers: countOf(stubs.requests, "END_GAME_WRITE"), checks: countOf(stubs.requests, "END_GAME_CHECK"), attacks: countOf(stubs.requests, "END_GAME_ATTACK"),
+      ordinary: countOf(stubs.requests, "REPORT_ANSWER") }).toEqual({ writers: 1, checks: 1, attacks: 1, ordinary: 0 });
+    expect(stubs.requests.filter((request) => request.kind === "UNKNOWN")).toEqual([]);
+  }, 900_000);
 });

@@ -1,4 +1,4 @@
--- 0282 · The team hears of work that waits too long (migrations/lineage/README.md "The team hears of work that waits too long (0282)").
+-- 0284 · The team hears of work that waits too long (migrations/lineage/README.md "The team hears of work that waits too long (0284)").
 --
 -- Plain words. A debate that waits for busy AIs has no time limit, so nobody but its person would notice that the line stands still. The
 -- site looks at the line once a minute. When the oldest one has waited ten minutes the team is told, once; when one has waited an hour,
@@ -245,18 +245,18 @@ BEGIN
     FOREACH v_role IN ARRAY ARRAY['debateai_runtime','debateai_billing_runtime','debateai_authorization_runtime','debateai_erasure_runtime','debateai_replay',
       'debateai_data_export_worker','debateai_rls_all_accounts','debateai_staff_security_owner'] LOOP
       IF pg_catalog.has_table_privilege(v_role, v_name, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_ALARMS_0282_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_ALARMS_0284_DRIFT';
       END IF;
     END LOOP;
   END LOOP;
   FOREACH v_name IN ARRAY ARRAY['core.work_alarm_look(text,timestamptz,integer,timestamptz,uuid,interval,interval,interval,interval)',
     'core.claim_work_alarm_notice(text,timestamptz)','core.settle_work_alarm_notice(uuid,timestamptz,boolean)','core.read_waiting_line_counts(timestamptz)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name) AND p.prosecdef
-      AND p.proconfig = '{search_path=pg_catalog}'::text[]) THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_ALARMS_0282_DRIFT'; END IF;
+      AND p.proconfig = '{search_path=pg_catalog}'::text[]) THEN RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_ALARMS_0284_DRIFT'; END IF;
     FOREACH v_role IN ARRAY ARRAY['public','debateai_runtime','debateai_billing_runtime','debateai_authorization_runtime','debateai_erasure_runtime',
       'debateai_replay','debateai_data_export_worker','debateai_rls_all_accounts'] LOOP
       IF pg_catalog.has_function_privilege(v_role, v_name, 'EXECUTE') IS DISTINCT FROM (v_role = 'debateai_rls_all_accounts') THEN
-        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_ALARMS_0282_DRIFT';
+        RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_ALARMS_0284_DRIFT';
       END IF;
     END LOOP;
   END LOOP;

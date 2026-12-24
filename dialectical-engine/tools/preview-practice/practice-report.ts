@@ -20,6 +20,7 @@ import {
 } from "./practice-language.js";
 import { practiceInvestigationLines, type PracticeInvestigationBlock } from "./practice-investigations.js";
 import { practiceRewriteLines, type PracticeRewriteBlock } from "./practice-rewrites.js";
+import { practiceEndGameLines, type PracticeEndGameBlock } from "./practice-end-game.js";
 import { practiceWebLines, type PracticeWebBlock } from "./practice-web.js";
 import { practiceJudgeOrderLines } from "./practice-judge-order.js";
 import { practicePanelCompareLines } from "./practice-panel-compare.js";
@@ -496,7 +497,9 @@ export function debateReport(input: Readonly<{
     gatePauses: gatePauses(input.observer),
     notExercisedModels: r.admission.satOut.map((entry) => entry.model),
     busyModels: busyDuringRun,
-    shapeNotExercised: r.shape === undefined || r.shape.notExercised === null ? [] : [r.shape.notExercised],
+    // The end game, stage 1: a thing asked for that was not written is a part of the shape that was not shown.
+    shapeNotExercised: [...(r.shape === undefined || r.shape.notExercised === null ? [] : [r.shape.notExercised]),
+      ...(r.endGame === undefined || r.endGame?.written === true ? [] : [r.endGame === null ? "END_GAME_UNREAD" : "END_GAME_NOT_WRITTEN"])],
     pinsNotHeld: r.writerPins === undefined ? [] : practicePinsNotHeld(r.writerPins),
     unmappedCallSites: r.unmappedCallSites ?? [],
     // A path debate whose settings version asks for grouped scoring, yet no grouped panel call was answered.
@@ -534,6 +537,8 @@ export function debateReport(input: Readonly<{
     // W5-2: the web table and the rewrite table; absent when the run left no web row / had no dig (today's keys).
     ...(r.web === undefined ? {} : { web: r.web }),
     ...(r.rewrites === undefined ? {} : { rewrites: r.rewrites }),
+    // The end game, stage 1: only with --wants-thing (counts only).
+    ...(r.endGame === undefined ? {} : { endGame: r.endGame }),
     // Engine redesign R2 (B11): the four members, only when the debate ran on engine 2; absent otherwise (today's keys).
     ...(r.judges === undefined ? {} : r.judges),
     admission: r.admission,
@@ -635,6 +640,9 @@ export function reportMarkdown(report: PracticeReport): string {
   }
   if (report.mode === "debate" && typeof report.rewrites === "object" && report.rewrites !== null) {
     lines.push(...practiceRewriteLines(report.rewrites as PracticeRewriteBlock, usd));
+  }
+  if (report.mode === "debate" && typeof report.endGame === "object") {
+    lines.push(...practiceEndGameLines(report.endGame as PracticeEndGameBlock | null));
   }
   // Engine redesign R2 (B11): the comparing judges' block, only when the report has it (engine 2).
   if (report.mode === "debate" && Array.isArray(report.judgeVotes)) {
