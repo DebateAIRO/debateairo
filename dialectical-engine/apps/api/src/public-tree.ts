@@ -387,13 +387,18 @@ function plainEndGameBaseOf(debate: PublicDebate, harm: boolean): PublicEndGameB
  * structure and the notebook stored beside the version the page shows, while staff changed nothing. Which entries a line rests on, and how
  * the answer was written, are left out of the notebook: the check before publishing reads neither. Once staff changed the page nothing stored
  * is handed on (`servedEndGameOf` says why), and neither is a piece that is gone, does not read or is not of the text shown: the plain texts.
+ * `rewrittenAt`: when each rewritten path's shown text was written, for `page_items`; their items are the page's own (none once staff changed it).
  */
-function endGameBaseOf(debate: PublicDebate, input: Readonly<{ shown: ShownAnswer; piece: unknown; advice: boolean | null; changed: boolean; hadEndGame: boolean }>): PublicEndGameBase | null {
+function endGameBaseOf(debate: PublicDebate, input: Readonly<{ shown: ShownAnswer; piece: unknown; advice: boolean | null; changed: boolean; hadEndGame: boolean;
+  rewrittenAt: ReadonlyMap<string, string | null> }>): PublicEndGameBase | null {
   if (!input.hadEndGame) return null;
+  const itemsShown = new Map<string, readonly SettledItem[] | undefined>((debate.branches?.paths ?? []).map((path) => [path.path_id, path.settled_items]));
+  const pageItems = Object.fromEntries([...input.rewrittenAt].flatMap(([ref, at]) => (at === null ? [] : [[ref, { written_at: at, items: itemsShown.get(ref) ?? null }]])));
+  const withItems = (base: PublicEndGameBase | null): PublicEndGameBase | null => (base === null || Object.keys(pageItems).length === 0 ? base : { ...base, page_items: pageItems });
   const parsed = PublicEndGamePieceSchema.safeParse(input.piece);
   const piece = parsed.success && sameTexts(endGamePlainTexts(parsed.data.end_game), input.shown.written) ? parsed.data : null;
-  return piece !== null && !input.changed ? { end_game: piece.end_game, notebook: { ...piece.notebook, rests_on: [], written: null } }
-    : plainEndGameBaseOf(debate, piece?.end_game.harm ?? input.advice ?? true);
+  return withItems(piece !== null && !input.changed ? { end_game: piece.end_game, notebook: { ...piece.notebook, rests_on: [], written: null } }
+    : plainEndGameBaseOf(debate, piece?.end_game.harm ?? input.advice ?? true));
 }
 
 /** How many cards a path's copy says its dig put together; undefined for one card, or a number the contract does not carry. */
@@ -436,6 +441,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const addedRefs = new Set<string>();
   // What the newest rewrite of each path under the main question settled, item by item; undefined where it was written without items.
   const rewrittenItems = new Map<string, readonly SettledItem[] | undefined>();
+  // And when that rewrite was written, as its copy names the instant; none where the copy names none.
+  const rewrittenAt = new Map<string, string | null>();
   // When each change the page shows was recorded, for the reports' notice below.
   const shownAt: number[] = [];
   // The main answer's copies in the order their versions were written, each with its place in the order they reached the page.
@@ -493,7 +500,10 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
       ...(opened.one_company === true ? { one_company: true } : {}) });
     if (parsed.success) {
       contributions.push(parsed.data);
-      if ((opened.on_ref ?? null) === null) rewrittenItems.set(update.position_ref, SettledItemsSchema.safeParse(opened.settled_items).data);
+      if ((opened.on_ref ?? null) === null) {
+        rewrittenItems.set(update.position_ref, SettledItemsSchema.safeParse(opened.settled_items).data);
+        rewrittenAt.set(update.position_ref, typeof opened.written_at === "string" && Number.isFinite(Date.parse(opened.written_at)) ? new Date(opened.written_at).toISOString() : null);
+      }
       if (opened.one_company !== true) severalCompanyDigShown = true;
       contributionCounts.push({ seq: update.update_seq, counts: pageCountsIn(opened) });
       shownAt.push(Date.parse(update.recorded_at));
@@ -571,7 +581,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
     ...(unchecked ? { answer_unchecked: true as const } : {}) });
   return { severalCompanyDigShown, debate, ...(input.forDig === undefined ? {} : { endGameBase: endGameBaseOf(debate, { shown: shownAnswer, piece: pieceOfVersion(shownAnswer.piece),
     advice: advice.success ? advice.data.harm === 1 : null, changed: opened.length > 0 || input.overlay?.changed === true,
-    hadEndGame: firstPiece.success || input.forDig.hadEndGame }) }) };
+    hadEndGame: firstPiece.success || input.forDig.hadEndGame, rewrittenAt }) }) };
 }
 
 /** The places of the cards under the main question a contribution's dig took: of the path it added, and of every card it put together. */
@@ -810,7 +820,8 @@ export async function sealedDigMaterial(input: Readonly<{ page: PublicPageForDig
   if (bytes <= DIG_MATERIAL_ENVELOPE_MAX_BYTES) return whole;
   const say = (code: string, size: number): void => { (input.log ?? ((line: string) => console.error(line)))(JSON.stringify({ kind: "DEBATEAI_PUBLIC_DIG", code, bytes: size })); };
   say("DIG_MATERIAL_TOO_LARGE", bytes);
-  const plain = await sealedWith(plainEndGameBaseOf(debate, endGameBase.end_game.harm));
+  const plainBase = plainEndGameBaseOf(debate, endGameBase.end_game.harm);
+  const plain = await sealedWith(plainBase === null || endGameBase.page_items === undefined ? plainBase : { ...plainBase, page_items: endGameBase.page_items });
   const plainBytes = plain === null ? 0 : bytesOf(plain.sealed);
   // Still too large: handed on as it is, and its table decides, as for a page that never had an end game.
   if (plainBytes > DIG_MATERIAL_ENVELOPE_MAX_BYTES) say("DIG_MATERIAL_STILL_TOO_LARGE", plainBytes);

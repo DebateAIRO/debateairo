@@ -2,6 +2,7 @@ import { READING_LEVELS } from "@debateai/kernel";
 import { z } from "zod";
 import { CorrectedEndGameSchema, EndGameSchema } from "./end-game.js";
 import { NotebookSchema } from "./notebook.js";
+import { SettledItemsSchema } from "./path-outcome.js";
 import { StoryFateSchema } from "./story.js";
 import { DIG_LEVEL_MAX, LINKED_PUBLIC_CARDS_MAX, PositionRefSchema } from "./web.js";
 
@@ -57,10 +58,16 @@ export const PublicMaterialDigSchema = z.object({
  * What a dig writes the whole answer again from (the end game, stage 1): the answer as the page serves it and the page's own notebook. Once
  * staff changed the page, or where the page holds no structure of the answer it shows, `end_game` is that answer's two plain texts with its
  * advice mark (`CorrectedEndGameSchema`), and `notebook` is built afresh from the page as it reads now.
+ *
+ * `page_items`: of each path of the debate that a contribution rewrote, by its reference, when the text the page shows was written, to the
+ * instant, and the items the page shows there (null: none). So a dig starts from what the page shows also when that contribution's own row is
+ * gone, its person having deleted their account, and never from an older one. Absent: no path was rewritten. A runner of a release before this
+ * member cannot read such a copy and leaves the dig for a runner that can.
  */
 export const PublicEndGameBaseSchema = z.object({
   end_game: z.union([EndGameSchema, CorrectedEndGameSchema]),
-  notebook: NotebookSchema
+  notebook: NotebookSchema,
+  page_items: z.record(PositionRefSchema, z.object({ written_at: z.iso.datetime(), items: SettledItemsSchema.nullable() }).strict()).optional()
 }).strict();
 export type PublicEndGameBase = z.infer<typeof PublicEndGameBaseSchema>;
 

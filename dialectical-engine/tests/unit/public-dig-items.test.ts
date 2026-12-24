@@ -9,7 +9,7 @@ import { DIG_TEXT_POINTER, applyDigVersion, digCheckCallsOf, digPublicTextsOf, d
 import { itemsOfAVersion } from "../../apps/runner/src/end-game-checks.js";
 import { resultOfRewrite } from "../../apps/runner/src/path-change.js";
 import { childStatementOf } from "../../apps/runner/src/path-rewrite-material.js";
-import { publicItemsBeforeOf, settlesMemberOf } from "../../apps/runner/src/public-end-game.js";
+import { pageTextTimeOf, publicItemsBeforeOf, settlesMemberOf } from "../../apps/runner/src/public-end-game.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
 
 type Item = PathSettles["items"][number];
@@ -64,6 +64,24 @@ describe("what a path of a public page settles before a dig", () => {
     expect(publicItemsBeforeOf(start, "b2", [], true)).toEqual({ kind: "NONE" });
     // A page whose paths say what they settled in one text only: a line each, as before.
     expect(publicNotebookOf(page, game, { b1: "Flour: 500 g" }, {}).entries[1]).toMatchObject({ status: "SETTLED", text: "Flour: 500 g" });
+  });
+
+  // Final review of stage 2, F Important 2.
+  it("where the row of the page's own text is gone, the items the page shows there count, and never an older row's; a page that shows none leaves a text only", () => {
+    const shown = (items: unknown) => {
+      const page = pageWith();
+      return { ...page, end_game_base: { ...page.end_game_base!, page_items: { b1: { written_at: "2026-12-24T10:00:00.123Z", items } } } } as typeof page;
+    };
+    const page = shown([{ text: "Flour: 450 g", open: false, other: null }, { text: "Butter: 180 g", open: true, other: "200 g" }]);
+    const ofThePage = { kind: "ITEMS", settles: settles([item("Flour: 450 g"), item("Butter: 180 g", { disputed: true, other: "200 g" })]) };
+    expect(publicItemsBeforeOf(page, "b1", ["PAGE"], true)).toEqual(ofThePage);
+    expect(publicItemsBeforeOf(page, "B1", [row()], true)).toEqual(ofThePage);
+    // A newer row that says it in items counts first; a newer one nobody can tell of leaves a text only.
+    expect(publicItemsBeforeOf(page, "b1", [row({ settles: FIRST })], true)).toEqual({ kind: "ITEMS", settles: FIRST });
+    expect(publicItemsBeforeOf(page, "b1", ["LATER"], true)).toEqual({ kind: "TEXT_ONLY" });
+    expect(publicItemsBeforeOf(shown(null), "b1", ["PAGE"], true)).toEqual({ kind: "TEXT_ONLY" });
+    expect(publicItemsBeforeOf(shown([]), "b1", ["PAGE"], true)).toEqual({ kind: "NONE" });
+    expect([pageTextTimeOf(page, "B1"), pageTextTimeOf(page, "b2"), pageTextTimeOf(pageWith(), "b1")]).toEqual([Date.parse("2026-12-24T10:00:00.123Z"), null, null]);
   });
 
   it("the page's newest rewrite in items; one without items is passed over; one the page does not show yet is read by nobody and leaves a text only", () => {

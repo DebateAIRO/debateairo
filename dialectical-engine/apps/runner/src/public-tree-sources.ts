@@ -17,7 +17,7 @@ import type { PathRewriteContent, PathRewriteDig, PathRewriteSources } from "./p
 import { asThePageShows, itemsOfRow, openPublicMaterial, postgresPathRewriteSources, storedDigPathsOf, storedResultDigPathsOf } from "./path-rewrite-sources.js";
 import { readPublicDigChecked, readPublicDigSources } from "./public-dig-sources.js";
 import {
-  alsoSettledOf, noOwnPages, ownFindingsOf, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type EarlierAnswer, type PathTextRead,
+  alsoSettledOf, noOwnPages, ownFindingsOf, pageTextTimeOf, publicEndGameBasisOf, publicItemsBeforeOf, sealedPartsOf, settlesMemberOf, versionPartsOf, type EarlierAnswer,
   type StoredPathRewriteText, type VersionFound
 } from "./public-end-game.js";
 import { isUncheckedLevel, ownerOfRun, pageListsOf, pageTakesOf } from "./own-page-rows.js";
@@ -150,15 +150,21 @@ export const textOfContent = (value: unknown): RowText | null => {
  * A row of the line is a public text only when its dig's contribution is ALLOWED: the author's private rewrites and a held or refused dig never are. Nor is
  * a level above that came out unchanged (`isUncheckedLevel`): the text before it stands.
  */
-type AllowedRow = Readonly<{ entry: PathLineEntry; content: unknown; text: Readonly<{ line: string; summary: string; fate: StoryFate }> }>;
-/** A line's rows as one dig may read them, oldest first; `unsure`: other people's, left out, of which it cannot be told whether the page shows them. */
-type LineRows = Readonly<{ rows: readonly AllowedRow[]; unsure: readonly PathLineEntry[] }>;
+type AllowedRow = Readonly<{ entry: PathLineEntry; content: unknown; text: RowText }>;
+/**
+ * A line's rows as one dig may read them, oldest first; `unsure`: those left out of which it cannot be told whether the page shows them, or what they
+ * say; `gone`: the paths (lower case) whose text on the page has no row to read, so the page's copy says it.
+ */
+type LineRows = Readonly<{ rows: readonly AllowedRow[]; unsure: readonly PathLineEntry[]; gone: ReadonlySet<string> }>;
 /** Of such rows, each path's newest text. */
 const newestTextsOf = (rows: readonly AllowedRow[]): NewerTexts =>
   new Map(rows.map(({ entry, text }) => [entry.position_ref.toLowerCase(), { written_at: entry.recorded_at!, ...text }] as const));
-/** Every such row that `mayRead` lets the dig read, oldest first, with what it says and all its sealed text holds. No other is opened. */
+/**
+ * Every such row that `mayRead` lets the dig read, oldest first, with what it says and all its sealed text holds. No other is opened. `unopened` is told
+ * of one that does not open now, but not of one whose private content was erased: that one is gone.
+ */
 async function allowedRowsOf(pool: Pool, line: readonly PathLineEntry[],
-  mayRead: (entry: PathLineEntry, contribution: PublicContributionRead) => Promise<boolean>): Promise<readonly AllowedRow[]> {
+  mayRead: (entry: PathLineEntry, contribution: PublicContributionRead) => Promise<boolean>, unopened: (entry: PathLineEntry) => void): Promise<readonly AllowedRow[]> {
   const contributions = new PostgresPublicDebateRunnerRepository(pool);
   const allowed = new Map<string, PublicContributionRead | null>();
   const rows: AllowedRow[] = [];
@@ -172,7 +178,10 @@ async function allowedRowsOf(pool: Pool, line: readonly PathLineEntry[],
     }
     const contribution = allowed.get(key) ?? null;
     if (contribution === null || isUncheckedLevel(entry) || !await mayRead(entry, contribution)) continue;
-    const opened = await withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, PATH_UPDATE_CARRIER, entry.entry_id!, entry.content, null)).catch(() => null);
+    const opened = await withRunContentLease(pool, [entry.run_id], () => decryptContentForRun<unknown>(pool, entry.run_id, PATH_UPDATE_CARRIER, entry.entry_id!, entry.content, null)).catch((error: unknown) => {
+      if (!(error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED")) unopened(entry);
+      return null;
+    });
     const text = textOfContent(opened);
     if (text !== null) rows.push(Object.freeze({ entry, content: opened, text }));
   }
@@ -412,7 +421,9 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
   /**
    * The rows of a debate's paths this dig may read: its person's own, and of anybody else's only those the page shows now (`pageTakesOf`). It only
    * reads: whoever writes from what it gives notes it (`noteRead`), as `readRowsOn` does. `unsure`: the rows left out of which the page's lists do not
-   * say that they wait for its check. The page may show them, so nobody may take an older row for what it shows (`itemsBefore`).
+   * say that they wait for its check, and those that do not open now. The page may show them, so nobody may take an older row for what it shows
+   * (`itemsBefore`). A path of the debate whose text on the page has no row here any more, or none that can be read, is read from the page's own copy:
+   * the rows older than that text are none of this dig's (`pageTextTimeOf`), and `gone` names the path.
    */
   const rowsOn = async (lineRunId: string): Promise<LineRows> => {
     const lists = pageListsOf(pool, digRunId, log);
@@ -423,8 +434,16 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
       const waiting = await lists.waiting();
       if (!waiting.whole || !waiting.ids.has(entry.entry_id!.toLowerCase())) unsure.push(entry);
       return false;
-    });
-    return Object.freeze({ rows, unsure: Object.freeze(unsure) });
+    }, (entry) => { unsure.push(entry); });
+    const gone = new Set<string>();
+    const ofTheDebate = same(lineRunId, (await contributions.readContribution(digRunId))?.root_run_id ?? "");
+    const copy = ofTheDebate ? await material() : null;
+    for (const ref of Object.keys(copy?.end_game_base?.page_items ?? {})) {
+      const at = pageTextTimeOf(copy!, ref);
+      if (!rows.some(({ entry }) => same(entry.position_ref, ref) && Date.parse(entry.recorded_at!) === at)) gone.add(ref.toLowerCase());
+    }
+    const older = (entry: PathLineEntry): boolean => gone.has(entry.position_ref.toLowerCase()) && Date.parse(entry.recorded_at!) < pageTextTimeOf(copy!, entry.position_ref)!;
+    return Object.freeze({ rows: gone.size === 0 ? rows : Object.freeze(rows.filter(({ entry }) => !older(entry))), unsure: Object.freeze(unsure.filter((entry) => !older(entry))), gone });
   };
   /** The same rows for a reader that writes from their texts, noted (`noteRead`): of `onlyPath` alone when it takes no other. */
   const readRowsOn = async (lineRunId: string, onlyPath: string | null = null): Promise<LineRows> => {
@@ -440,9 +459,10 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
    * allowed; a level above it is checked by the page's own sweep. The items handed on can be an older row's than the path's newest, so each row asked
    * for them is noted by itself, by the rule for the texts (`noteRead`); a row older than the one that has them is asked by nobody. A row over it of
    * which nobody can tell whether the page shows it (`unsure`) is LATER: what the page settles is not known now, so an older list never stands for it.
-   * Of another person's row only the items are handed on, as its page shows them (`asThePageShows`).
+   * Of another person's row only the items are handed on, as its page shows them (`asThePageShows`). Where the row of the page's own text is gone
+   * (`gone`), the items the page shows count, never an older row's.
    */
-  const itemsBefore = async (lineRunId: string, positionRef: string, { rows, unsure }: LineRows) => {
+  const itemsBefore = async (lineRunId: string, positionRef: string, { rows, unsure, gone }: LineRows) => {
     const rewrites: StoredPathRewriteText[] = [];
     const unsureUntil = Math.max(...unsure.filter((entry) => same(entry.position_ref, positionRef)).map((entry) => Date.parse(entry.recorded_at!)));
     for (const row of rows.filter(({ entry }) => same(entry.position_ref, positionRef)).reverse()) {
@@ -454,6 +474,7 @@ export function publicTreePortsOf(pool: Pool, digRunId: string, log?: (event: st
     }
     // Asked only when no row over it has items.
     if (unsureUntil > -Infinity) rewrites.push("LATER");
+    else if (gone.has(positionRef.toLowerCase())) rewrites.push("PAGE");
     return settlesMemberOf(publicItemsBeforeOf(await material(), positionRef, rewrites, same(lineRunId, (await contributions.readContribution(digRunId))?.root_run_id ?? "")));
   };
   /** The path's newest public text (`publicParentPathOf`), the card's text for a path a dig adds from it; with `items`, what it settles too. */

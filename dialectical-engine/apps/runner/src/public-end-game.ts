@@ -99,14 +99,24 @@ export function alsoSettledOf(material: Pick<PublicMaterial, "paths" | "digs">, 
   return new Map([...also].map(([ref, texts]) => [ref, Object.freeze([...texts])] as const));
 }
 
-/** A rewrite of a path as a lane's own rows hold it: its sealed content, opened. LATER: a newer text is there that this lane may not read yet. */
-export type StoredPathRewriteText = Readonly<Record<string, unknown>> | "LATER";
+/**
+ * A rewrite of a path as a lane's own rows hold it: its sealed content, opened. LATER: a newer text is there that this lane may not read yet. PAGE:
+ * the page's own text is there and its row is gone, so the items the page shows count, and no older row.
+ */
+export type StoredPathRewriteText = Readonly<Record<string, unknown>> | "LATER" | "PAGE";
+
+/** When the text the page shows on a path of the debate was written, as the dig's copy names the instant; null where it names none. */
+export function pageTextTimeOf(material: Pick<PublicMaterial, "end_game_base">, positionRef: string): number | null {
+  const shown = material.end_game_base?.page_items?.[positionRef.toLowerCase()] ?? material.end_game_base?.page_items?.[positionRef];
+  return shown === undefined ? null : Date.parse(shown.written_at);
+}
 const isMark = /^(?<item>.*\S) \(\?\)$/u;
 
 /**
  * What a path of a public page settles before a dig, for both lanes, by the three cases of a private dig (`ItemsBefore`). `rewrites`: the rewrites of
  * that path the lane may read, newest first. The newest that says it in items counts, one without items is passed over; LATER before it: a text only,
- * so the path keeps what that later text settles. None in items, on a path of the first debate (`first`): the page's own notebook, as the API sealed
+ * so the path keeps what that later text settles; PAGE before it: the items the page shows there, a text only where it shows none. None in items, on
+ * a path of the first debate (`first`): the items the page shows of a rewrite of it, else the page's own notebook, as the API sealed
  * it for this dig, each settled entry of the path an item that rests on no point named here. A notebook that holds the path's own text there, since a
  * dig changed it without items, is a text only; so is a page staff corrected, whatever else it holds, and a list over the limits of what is stored.
  */
@@ -119,15 +129,20 @@ export function publicItemsBeforeOf(material: Pick<PublicMaterial, "end_game_bas
   };
   const base = material.end_game_base;
   if (base === undefined || "corrected" in base.end_game) return TEXT_ONLY;
+  const ref = positionRef.toLowerCase();
+  const shown = (base.page_items?.[ref] ?? base.page_items?.[positionRef])?.items ?? null;
+  const ofThePage = (items: NonNullable<typeof shown>): ItemsBefore => (items.length === 0 ? Object.freeze({ kind: "NONE" })
+    : asItems({ items: items.map((one) => ({ item: one.text, rests_on: [], disputed: one.open, other: one.other })), not_taken: [], nothing_settled: null }));
   for (const rewrite of rewrites) {
     if (rewrite === "LATER") return TEXT_ONLY;
+    if (rewrite === "PAGE") return shown === null ? TEXT_ONLY : ofThePage(shown);
     if (rewrite.settles !== undefined) return asItems(rewrite.settles);
   }
-  const ref = positionRef.toLowerCase();
+  if (first && shown !== null) return ofThePage(shown);
   const settled = first ? base.notebook.entries.filter((entry) => entry.kind === "SETTLED" && entry.path_id?.toLowerCase() === ref) : [];
   if (settled.length === 0) return Object.freeze({ kind: "NONE" });
   const said = new Set([...material.paths.filter((path) => path.ref.toLowerCase() === ref), ...material.digs.filter((dig) => dig.position_ref.toLowerCase() === ref),
-    ...rewrites.flatMap((rewrite) => (rewrite !== "LATER" && isRecord(rewrite.text) ? [rewrite.text] : []))]
+    ...rewrites.flatMap((rewrite) => (typeof rewrite !== "string" && isRecord(rewrite.text) ? [rewrite.text] : []))]
     .flatMap(({ line, summary }) => [line, summary]).flatMap((text) => (typeof text === "string" && text.trim() !== "" ? [text.trim()] : [])));
   if (settled.some((entry) => said.has(entry.text.trim()))) return TEXT_ONLY;
   // A disputed item is never handed on as settled: the notebook names its other side, or ends its text with the mark `settledTextOf` gives one with none.

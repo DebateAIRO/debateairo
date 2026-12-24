@@ -1106,6 +1106,10 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     };
     expect(reasonsOf(await publicRow(hers))).toContain(WHY);
 
+    // Her own next dig keeps her reasons.
+    const again = await visitorDig(debate, world({ title: "Ana again" }), { marked: true }, ana);
+    expect(reasonsOf(await publicRow(again.run))).toContain(WHY);
+
     const his = world({ title: "Bogdan's" });
     const { run } = await visitorDig(debate, his, { marked: true });
     expect(itemsGiven(his)).toEqual([["Yeast: 7 g"]]);
@@ -1113,17 +1117,43 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(his.sent.filter((packet) => JSON.stringify(packet).includes("ANAS-REASON")).map(contractOf)).toEqual([]);
     expect(reasonsOf(await publicRow(run))).not.toContain(WHY);
     expect(JSON.stringify(await page(debate))).not.toContain("ANAS-REASON");
-    await digErased(run);
 
     const authors = world({ title: "The author's" });
     const mine = await ownDig(debate, authors, true);
     expect(itemsGiven(authors)).toEqual([["Yeast: 7 g"]]);
     expect([JSON.stringify(authors.sent), JSON.stringify(await privateRow(mine))].filter((text) => text.includes("ANAS-REASON"))).toEqual([]);
+  }, 300_000);
 
-    // Ana's own next dig keeps her reasons.
-    const again = await visitorDig(debate, world({ title: "Ana again" }), { marked: true }, ana);
-    expect(reasonsOf(await publicRow(again.run))).toContain(WHY);
-  }, 60_000);
+  // Final review of stage 2, F Important 2.
+  it("the newest digger deleted their account: the next dig starts from what the page still shows, its items and its text, never from an older dig's list; so does the author's own", async () => {
+    const debate = await published();
+    const onThePage = async () => (await page(debate)).branches!.paths.find((path) => path.path_id === debate.position)!.settled_items!.map((one) => one.text);
+    await visitorDig(debate, world({ title: "Anas", line: "Partly: ANAS-LINE, the dough holds.", items: adds("Yeast: 7 g") }), { marked: true });
+    const { run } = await visitorDig(debate, world({ title: "Bogdans", line: "Partly: BOGDANS-LINE, the dough holds.", items: adds("Rise: 14 h") }), { marked: true });
+    await digErased(run);
+    expect(await onThePage()).toEqual([BUTTER, "Yeast: 7 g", "Rise: 14 h"]);
+    const next = world({ title: "Carmens", line: "Partly: CARMENS-LINE, the dough holds." });
+    await visitorDig(debate, next, { marked: true });
+    expect(itemsGiven(next)).toEqual([[BUTTER, "Yeast: 7 g", "Rise: 14 h"]]);
+    const read = readBy(next);
+    expect([read.includes("BOGDANS-LINE"), read.includes("ANAS-LINE")]).toEqual([true, false]);
+    const mine = world({ title: "The author's" });
+    await ownDig(debate, mine, true);
+    expect(itemsGiven(mine)).toEqual([[BUTTER, "Yeast: 7 g", "Rise: 14 h"]]);
+  }, 300_000);
+
+  it("a newest text that does not open now: the next dig says it as a text alone, never an older dig's list, and never the older text", async () => {
+    const debate = await published();
+    await visitorDig(debate, world({ title: "Anas", line: "Partly: ANAS-LINE, the dough holds.", items: adds("Yeast: 7 g") }), { marked: true });
+    const { run } = await visitorDig(debate, world({ title: "Bogdans", line: "Partly: BOGDANS-LINE, the dough holds.", items: adds("Rise: 14 h") }), { marked: true });
+    // Its key alone is gone: nothing says that its person deleted it.
+    await runKeys.destroy(run);
+    const next = world({ title: "Carmens", line: "Partly: CARMENS-LINE, the dough holds." });
+    await visitorDig(debate, next, { marked: true });
+    expect([itemsGiven(next), next.sent.map(contractOf).includes(ITEMS_WRITE)]).toEqual([[], false]);
+    const read = readBy(next);
+    expect([read.includes("BOGDANS-LINE"), read.includes("ANAS-LINE")]).toEqual([true, false]);
+  }, 300_000);
 
   it("the digger's version without an item the check refused: the item from before the dig is back, and the next dig reads it", async () => {
     const debate = await published();
