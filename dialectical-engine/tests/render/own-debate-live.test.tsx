@@ -110,6 +110,8 @@ async function writeAView(): Promise<void> {
   await click(buttonNamed(CATALOG["v4.suggest.ownView"]!, panel()));
   await typeInto(ownBox()!, VIEW);
 }
+/** What the page was scrolled to. */
+let scrolledTo: Element[] = [];
 const kept = (): string => page().querySelector("[data-words-kept]")?.textContent ?? "";
 const mark = (): string | null => page().querySelector("[data-public-stage]")?.getAttribute("data-public-stage") ?? null;
 
@@ -122,6 +124,8 @@ beforeEach(() => {
   signIn("a", "ana");
   api.reads = [];
   api.loads = 0;
+  scrolledTo = [];
+  Element.prototype.scrollIntoView = function (this: Element) { scrolledTo.push(this); };
   const seeded = seededAnswer(RUN);
   oldWords = seeded.question_line;
   harness.answer = seeded;
@@ -137,6 +141,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await unmountMap();
+  delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   await vi.advanceTimersByTimeAsync(LINGER_MS + SETTLE_MS);
   expect(line.openLines).toBe(0);
   document.body.replaceChildren();
@@ -324,6 +329,8 @@ describe("Make public and Delete made elsewhere", () => {
     expect(page().querySelector(".m4MapBranch")).toBeNull();
     expect(text()).toContain(CATALOG["v4.debate.notFoundTitle"]);
     expect(kept()).toContain(VIEW);
+    // They stand above what is left: a person scrolled further down is taken to them.
+    expect(scrolledTo.at(-1)).toBe(page().querySelector("[data-words-kept]"));
     await pass(LINGER_MS + SETTLE_MS);
     expect(line.openLines).toBe(0);
   });
@@ -362,6 +369,7 @@ describe("whose page it is", () => {
     expect(text()).toContain(CATALOG["v4.debate.signedOut"]);
     expect(page().querySelector<HTMLAnchorElement>(`a[href^="/login"]`)?.getAttribute("href")).toContain(encodeURIComponent(`/debates/${RUN}`));
     expect(kept()).toContain(VIEW);
+    expect(scrolledTo.at(-1)).toBe(page().querySelector("[data-words-kept]"));
     api.reads = [];
     await changed();
     await pass(TELL_GAP_MS * 10);

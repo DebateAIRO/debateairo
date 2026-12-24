@@ -52,6 +52,13 @@ export function V4OwnDebateSession({ catalog, children }: Readonly<{
     leaving.current = false;
     setOver(false);
   }, [session]);
+  // Words kept as their box goes stand at the top of what is left: a person scrolled further down is taken to them.
+  const { words } = wordsKept;
+  useEffect(() => {
+    if (words.length === 0) return;
+    const drawnBy = setTimeout(() => document.querySelector("[data-words-kept]")?.scrollIntoView?.({ block: "nearest" }), 0);
+    return () => clearTimeout(drawnBy);
+  }, [words]);
   // The gate has let the person in, so a session that could not be read as the page opened is no sign-out.
   if (session.signedIn !== true && (over || session.turn > 0)) {
     if (session.signedIn === null) return <V4LoadingPage catalog={catalog} />;
