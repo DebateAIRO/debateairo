@@ -27,6 +27,8 @@ import { sweepPublicReviewPurge } from "../../apps/api/src/public-flag.js";
 import { SETTLED_ITEMS_FIXTURE, SETTLES_MEMBERS, settlingOutcomeFixture } from "../support/branchesFixture.js";
 import { PUBLIC_SETTLED, endGameAnswer, publicEndGame, textsOfEndGame } from "../support/public-end-game-fixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
+import { buildApi, type AskApplication } from "@debateai/api";
+import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication } from "../support/httpSession.js";
 
 const GAME = publicEndGame();
 /** What a private dig of the owner's found, in the version in force: nothing of it may go public under the first text. */
@@ -324,6 +326,21 @@ describe("a public copy leaves out what is the owner's own, and shows what each 
     const built = await builtOf(recipe({ text: OWNERS, inForce: OWNERS }), partsOf(OWNERS));
     expect(built.body.end_game).toEqual(PLAIN);
     expect(JSON.stringify(built)).not.toMatch(MARKS);
+  });
+
+  it("a reader who is not signed in: the page's data holds no `changed` at all, on its first answer, on a later version, and in its reports", async () => {
+    const snapshot = await firstCopy();
+    const pages = { first: merged(snapshot, { pieces: { ...ALL, first: pieceOf(OWNERS) }, reports: [reportRow(REPORT_COPY)] }),
+      later: merged(snapshot, { updates: [updateRow(1, answerCopy(OWNERS))], pieces: { ...ALL, first: pieceOf(OWNERS), [UPDATE_ID]: pieceOf(OWNERS, {}) }, reports: [reportRow(REPORT_COPY)] }) };
+    for (const [name, page] of Object.entries(pages)) {
+      const api = buildApi({ application: {} as AskApplication, sessions: testSessionApplication([testHttpIdentity("nobody-signed-in")]), allowedOrigin: TEST_APP_ORIGIN,
+        publications: { readPublicDebate: async () => page } as never });
+      const response = await api.inject({ method: "GET", url: `/v1/public/debates/${PUBLICATION}` });
+      expect(response.statusCode, name).toBe(200);
+      expect(response.json().end_game, name).toEqual(PLAIN);
+      expect(response.body, name).not.toMatch(/"changed"|"only_you"|"dig":/u);
+      await api.close();
+    }
   });
 
   it("a later version's piece keeps where a point is found, its entry and its path, never whose side it is on; nor what a dig changed, how it was written, or whose run read a page", () => {
