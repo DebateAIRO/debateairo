@@ -1014,6 +1014,7 @@ html:has(.supportWidget[data-widget-state="collapsed"]):has(.appShell .consentBa
 .m4DigCards .pk-ti--whole{font-weight:500}
 .m4DigCards .pk-below{grid-column:2;padding-inline-start:12px}
 .m4DigCards .pk-below:empty{display:none}
+.m4DigCards .pk-below > :first-child:not(.link,.mp-pUnder){margin-top:8px}
 .m4DigCards .pk-below > .mp-pUnder{margin-inline-start:0}
 .m4DigCards .pk-below > .link{min-height:44px}
 .m4DigCards .pk-gRows .pk-below{padding-bottom:6px}

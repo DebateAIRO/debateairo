@@ -105,7 +105,8 @@ export function V4LinkedCards({ questions, list, onOpen, onDigOne, catalog, loca
     };
   };
   const full = actions.planTier === "free" ? t(catalog, "v4.suggest.freeCap", { count: picksMax("free") }) : t(catalog, "v4.pick.ownFull");
-  const canUndo = plan.undo.length > 0;
+  // While a press waits out its own Undo, that one is the only one on screen.
+  const canUndo = plan.undo.length > 0 && !locked;
   const allHeld = cards.every(({ card }) => list.taken.has(card.ref));
   return (
     <div className="m4DigCards" role="group" aria-label={t(catalog, "v4.pick.a11y.cards")} data-several-cards="" ref={root} tabIndex={-1}

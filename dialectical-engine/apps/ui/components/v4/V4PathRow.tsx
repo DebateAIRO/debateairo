@@ -109,7 +109,7 @@ export function V4PathRow(props: V4PathRowProps) {
   } else if (role === "TARGET") {
     second = <div className="pk-lk pk-lk--here" aria-hidden="true"><span><LinkIcon /></span>{t(catalog, "v4.pick.linkHere")}</div>;
   } else if (linking === null && linkedOf !== null && (linkedOf > 2 || props.held !== undefined)) {
-    second = <SecondControl act="out" plain label={t(catalog, "v4.pick.takeOut")} name={t(catalog, "v4.pick.a11y.takeOut", { title })} onPress={() => acts.takeOut(key)}><UnlinkIcon /></SecondControl>;
+    second = <SecondControl act="out" plain label={t(catalog, "v4.pick.takeOut")} name={props.held === undefined ? t(catalog, "v4.pick.a11y.takeOut", { title }) : `${t(catalog, "v4.pick.takeOut")}: ${title}`} onPress={() => acts.takeOut(key)}><UnlinkIcon /></SecondControl>;
   } else if (linking === null && linkedOf === null && ticked && linkable) {
     second = <SecondControl act="link" plain={false} label={t(catalog, "v4.pick.link")} name={t(catalog, "v4.pick.a11y.link", { title })} onPress={() => acts.startLinking(key)}><LinkIcon /></SecondControl>;
   } else if (linking === null && own && !ticked) {

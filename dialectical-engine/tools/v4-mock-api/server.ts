@@ -249,8 +249,10 @@ function mockReviewPage(ref: string, debate: any, row: MockReview) {
 let publicMode: PublicMode = choice("MOCK_PUBLIC", process.env.MOCK_PUBLIC, PUBLIC_MODES, "OPEN");
 /** Owner screen review (public-f26): where the asker's debates are on their way to a public page (the click-test's switch). */
 let publicState: PublicState = choice("MOCK_PUBLIC_STATE", process.env.MOCK_PUBLIC_STATE, PUBLIC_STATES, "PRIVATE");
-/** The cards under a public debate's main question: linked freely, not offered to be linked, or one of them being dug: `/__mock/set?publiccards=…`. */
-const PUBLIC_CARDS_MODES = ["LINK", "NO_LINK", "DIGGING"] as const;
+/** The cards under a public debate's main question: linked freely, more of them, not offered to be linked, or one of them being dug: `/__mock/set?publiccards=…`. */
+const PUBLIC_CARDS_MODES = ["LINK", "MORE", "NO_LINK", "DIGGING"] as const;
+/** With any of them set, the first public page has these objections too, so there is something to choose from. */
+const MORE_OBJECTIONS = ["Drivers were not asked.", "Winter was left out.", "Night buses were not counted."] as const;
 let publicCardsMode: (typeof PUBLIC_CARDS_MODES)[number] = choice("MOCK_PUBLIC_CARDS", process.env.MOCK_PUBLIC_CARDS, PUBLIC_CARDS_MODES, "LINK");
 /** Which seeded page a PUBLISHED question names (public-seed.ts PUBLIC_PAGES): `/__mock/set?publicpage=…`. */
 let publicPage: PublicPage = choice("MOCK_PUBLIC_PAGE", process.env.MOCK_PUBLIC_PAGE, PUBLIC_PAGES, "FIRST");
@@ -1972,6 +1974,11 @@ function publicDigRefusal(parent: any, planTier: string): Readonly<{ status: num
   return null;
 }
 
+function withMoreObjections(): void {
+  const answer = publicDebates.get(PUBLIC_REF)?.answer;
+  if (answer !== undefined) answer.residual_objections = [...new Set([...answer.residual_objections, ...MORE_OBJECTIONS])];
+}
+
 /** Whether a dig already took this card: its path is on the page. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function publicCardIsDug(debate: any, card: string): boolean {
@@ -2536,6 +2543,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
         if (mixedSetting !== null) mixedMode = choice("mixed", mixedSetting, MIXED_MODES, mixedMode);
         const publicCardsSetting = url.searchParams.get("publiccards");
         if (publicCardsSetting !== null) publicCardsMode = choice("publiccards", publicCardsSetting, PUBLIC_CARDS_MODES, publicCardsMode);
+        if (publicCardsSetting !== null) withMoreObjections();
         const publicDigCheckSetting = url.searchParams.get("publicdigcheck");
         if (publicDigCheckSetting !== null) publicDigCheckMode = choice("publicdigcheck", publicDigCheckSetting, PUBLIC_DIG_CHECK_MODES, publicDigCheckMode);
         const digStaleAtSetting = url.searchParams.get("digstaleat");

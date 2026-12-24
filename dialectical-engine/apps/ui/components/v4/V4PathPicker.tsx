@@ -115,6 +115,14 @@ export function V4PathPicker(props: V4PathPickerProps) {
     say(text);
   };
 
+  /** Those no dig can take now: out of a link they are no path of their own, their tick goes too. */
+  const heldOf = (keys: readonly string[]): readonly string[] => keys.filter((key) => {
+    const path = [...plan.paths, ...plan.more].flatMap((one) => one.linked?.from ?? [one]).find((one) => one.key === key);
+    return path !== undefined && props.extras?.(path).held !== undefined;
+  });
+  const unticked = (keys: readonly string[], count: number): string =>
+    t(catalog, "v4.pick.say.unticked", { title: keys.map(titleOf).join(" + "), total: total(count - keys.length) });
+
   const acts: RowActs = {
     toggle(key, on) {
       if (!on) {
@@ -153,15 +161,18 @@ export function V4PathPicker(props: V4PathPickerProps) {
     },
     takeOut(key) {
       const others = pathsIn(rowOf(rows, key)!).filter((one) => one !== key);
-      change({ type: "TAKE_OUT", key }, key, { part: "BESIDE", path: key }, (after, count) =>
-        t(catalog, "v4.pick.say.takenOut", { title: titleOf(key), total: total(count) }) + outOfDate(rowOf(after, others[0]!)));
+      const rests = heldOf([key]).length > 0;
+      change({ type: "TAKE_OUT", key }, key, { part: "BESIDE", path: rests ? others[0]! : key }, (after, count) =>
+        (rests ? unticked([key], count) : t(catalog, "v4.pick.say.takenOut", { title: titleOf(key), total: total(count) })) + outOfDate(rowOf(after, others[0]!)));
     },
     takeApart(key) {
       const row = rowOf(rows, key);
       if (row === undefined || row.kind !== "LINKED") return;
       const stood = row.path.linked!.at;
-      change({ type: "TAKE_APART", key }, stood, { part: "BESIDE", path: stood }, (_after, count) =>
-        t(catalog, "v4.pick.say.apart", { titles: nameOf(row), total: total(count) }));
+      const resting = heldOf(pathsIn(row));
+      const free = pathsIn(row).find((one) => !resting.includes(one));
+      change({ type: "TAKE_APART", key }, stood, { part: "BESIDE", path: resting.includes(stood) ? free ?? stood : stood }, (_after, count) =>
+        resting.length > 0 ? unticked(resting, count) : t(catalog, "v4.pick.say.apart", { titles: nameOf(row), total: total(count) }));
     },
     remove(key) {
       const place = rows.findIndex((row) => row.key === key);

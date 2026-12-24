@@ -434,7 +434,7 @@ describe("a card another dig took", () => {
     await type(field("TITLE")!, "Mine");
     await click(startButton());
     await undoRunsOut();
-    const said = V4["v4.cards.linkedDigging"]!.replace("{card}", OBJECTIONS[2]!);
+    const said = V4["v4.cards.linkedDigging"]!.replace("{card}", "Winter was left out");
     expect(notes()[0]!.textContent).toContain(said);
     expect(inGroup()).toEqual(["o:1", "o:2", "o:3"]);
     expect(field("TITLE")!.value).toBe("Mine");
@@ -443,6 +443,7 @@ describe("a card another dig took", () => {
     await click(startButton());
     await undoRunsOut();
     expect(lane.submit).toHaveBeenCalledTimes(1);
+    expect(act_(row("o:2"), "out")!.getAttribute("aria-label")).toBe("Take out: Winter was left out");
     await click(act_(row("o:2"), "out"));
     expect(inGroup()).toEqual(["o:1", "o:3"]);
     expect(find("[data-several-stopped]")).toBeNull();
@@ -458,11 +459,14 @@ describe("a card another dig took", () => {
     await link("o:0", "o:1");
     await click(startButton());
     await undoRunsOut();
-    expect(find("[data-several-stopped='DUG']")!.textContent).toBe(V4["v4.cards.linkedDug"]!.replace("{card}", OBJECTIONS[1]!));
+    expect(find("[data-several-stopped='DUG']")!.textContent).toBe(V4["v4.cards.linkedDug"]!.replace("{card}", "Drivers were not asked"));
     expect(row("o:1").querySelector("[data-card-dug]")!.textContent).toBe(V4["v4.public.card.dug"]);
     await click(act_(row("o:1"), "out"));
     expect(find("[data-pick-row='o:1']")).toBeNull();
     expect(ticked()).toEqual(["o:0"]);
+    // Read out as what it is: its tick went, it is no path of its own. Focus stays in the list, on the card that is left.
+    expect(find("[data-several-cards] p.sr[role=status]")!.textContent).toBe("Unticked: Drivers were not asked. 1 path in all.");
+    expect(row("o:0").contains(document.activeElement)).toBe(true);
     expect(find("[data-several-one]")).not.toBeNull();
   });
 
@@ -488,7 +492,7 @@ describe("a card another dig took", () => {
     await click(act_(group(), "write"));
     await arrive();
     expect(lane.readPublicDebate).toHaveBeenCalled();
-    expect(find("[data-several-stopped]")!.textContent).toContain(OBJECTIONS[2]);
+    expect(find("[data-several-stopped]")!.textContent).toContain("“Winter was left out”");
   });
 });
 

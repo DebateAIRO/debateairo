@@ -946,6 +946,7 @@ apps/ui/components/v4/V4KeepPrivateBox.tsx
 apps/ui/components/v4/V4LeaveQuestion.tsx
 apps/ui/components/v4/V4LevelTabs.tsx
 apps/ui/components/v4/V4LevelTrail.tsx
+apps/ui/components/v4/V4LinkedCards.tsx
 apps/ui/components/v4/V4LiveShare.tsx
 apps/ui/components/v4/V4LoadingOutline.tsx
 apps/ui/components/v4/V4MainAnswer.tsx
@@ -1341,6 +1342,7 @@ apps/ui/lib/v4/finishedMail.ts
 apps/ui/lib/v4/foldMove.ts
 apps/ui/lib/v4/highlight.ts
 apps/ui/lib/v4/homeList.ts
+apps/ui/lib/v4/linkedCards.ts
 apps/ui/lib/v4/liveLine.ts
 apps/ui/lib/v4/liveReading.ts
 apps/ui/lib/v4/liveWire.ts
@@ -1404,6 +1406,7 @@ apps/ui/lib/v4/useDigsBelow.ts
 apps/ui/lib/v4/useFailedDigs.ts
 apps/ui/lib/v4/useFocusHandOff.ts
 apps/ui/lib/v4/useLeaveGuard.ts
+apps/ui/lib/v4/useLinkedCards.ts
 apps/ui/lib/v4/useLiveChanges.ts
 apps/ui/lib/v4/useMapKeys.ts
 apps/ui/lib/v4/useOpenSide.ts

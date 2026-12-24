@@ -3,7 +3,7 @@ import { cutPathText, START_STEP_LIMITS } from "@debateai/kernel";
 import {
   pathPlanReduce, pathPlanReworded, pathPlanRows, pathPlanToWrite, type PathPlan, type PathPlanRow, type PlanPath
 } from "./pathPlan.js";
-import { byCardOrder, type PublicPathView } from "./publicPage.js";
+import { byCardOrder, cardNamed, type PublicPathView } from "./publicPage.js";
 import type { CardTaken } from "./severalDigs.js";
 
 /*
@@ -21,7 +21,7 @@ export type CardDig = Readonly<{ key: string; cards: readonly PublicPathView[]; 
 function rowOf(card: PublicPathView): PlanPath | null {
   const pick = openQuestionPickOf({ place: card.ref, text: card.line });
   return pick === null ? null : {
-    key: card.ref, title: cutPathText(pick.text, START_STEP_LIMITS.pathTitleMaxChars), question: pick.text,
+    key: card.ref, title: cutPathText(cardNamed(pick.text), START_STEP_LIMITS.pathTitleMaxChars), question: pick.text,
     viewpoints: [{ key: card.ref, source: { kind: "PICK", pickNo: 1 }, title: null, question: pick.text, angleId: null }],
     wording: "AI", combineRef: null, menuPathRef: null, isNew: false, tag: null, askReword: false
   };

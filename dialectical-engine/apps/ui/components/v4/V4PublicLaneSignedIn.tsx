@@ -21,7 +21,7 @@ import { NOT_DRAWN, type ReadPageAgain } from "@/lib/v4/pageRedraw";
 import { cardLabel, firstByOf } from "@/lib/v4/mapLooks";
 import { digTypicalShare, sharePeriodOf, typicalShareLine } from "@/lib/v4/money";
 import { publicDigParentKey, publicDigShare, publicSuggestionsFor, rememberPublicDig, waitingPublicDig } from "@/lib/v4/publicDig";
-import { linkedCardTakenWords, pressPublicReport, publicDigAsk, publicLinkedDigAsk, publicReportWaitLine, type PublicPathView } from "@/lib/v4/publicPage";
+import { cardNamed, linkedCardTakenWords, pressPublicReport, publicDigAsk, publicLinkedDigAsk, publicReportWaitLine, type PublicPathView } from "@/lib/v4/publicPage";
 import { timesShare } from "@/lib/v4/severalDigs";
 import type { DigMode, PendingDig } from "@/lib/v4/types";
 import { useDigClickCheck } from "@/lib/v4/useDigClickCheck";
@@ -194,7 +194,7 @@ export function SignedInActions({ debate, lane, returnPath, onActions }: Readonl
     const goesPrivate = inCopy !== null || press.keepPrivate === true;
     // A dig on a still-argued point rewrites the point's whole path: its outcome is read against that path's line.
     const before = path.point?.pathLine ?? path.line;
-    const first = linked !== undefined ? linked.cards.map((card) => cardLabel(card.line)).join(" + ") : digTargetQuestions(sent.target)[0] ?? "";
+    const first = linked !== undefined ? linked.cards.map((card) => cardNamed(cardLabel(card.line))).join(" + ") : digTargetQuestions(sent.target)[0] ?? "";
     const firstIsAi = firstByOf(sent.target) === "AI";
     // V, 2026-09-30 / V, 2026-09-29 (dig-f9): the person's own views read for crisis words, then the one-time consent, both
     // now, while this page can show them; the words are exactly the ones the send reads. Nothing waits until both pass.
