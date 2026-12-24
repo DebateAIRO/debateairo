@@ -258,13 +258,13 @@ describe("which question the calls before Start were made for", () => {
     await until("the AIs to be asked", () => server.asked("LIST") === 5 && keptHere());
     await reload();
     server.letGo("LIST");
-    await until("the paths", () => paths() === 5);
+    await until("the paths", () => pathCount() === 5);
     await quiet();
     expect(charged).toEqual(Array.from({ length: 8 }, () => tryOf(question)));
 
     await back();
     await ask(B);
-    await until("the other question's paths", () => paths() === 5 && server.asked("CLARIFY") === 2);
+    await until("the other question's paths", () => pathCount() === 5 && server.asked("CLARIFY") === 2);
     await quiet();
     const other = tried()!;
     expect(other).not.toBe(question);
