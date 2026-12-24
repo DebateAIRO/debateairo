@@ -99,13 +99,56 @@ export function pathSettlesTexts(draft: PathSettlesDraft): readonly Readonly<{ p
     ...at(["nothing_settled"], draft.nothing_settled)
   ];
 }
+/**
+ * The texts an AI writes afresh in every reply: held to the rule that no text says how the answer was made. An item and its other side are
+ * not: a path rewritten after a dig gives an item it keeps as it was.
+ */
+export const PATH_SETTLES_FRESH_PROSE = Object.freeze(["not_taken.*.what", "not_taken.*.why", "nothing_settled"] as const);
 /** The same texts as the reply-language check names them. */
-export const PATH_SETTLES_PROSE = Object.freeze(["items.*.item", "items.*.other", "not_taken.*.what", "not_taken.*.why", "nothing_settled"] as const);
+export const PATH_SETTLES_PROSE = Object.freeze(["items.*.item", "items.*.other", ...PATH_SETTLES_FRESH_PROSE] as const);
 
 /** The refs of `direct` (the points that speak directly against the path's answer) that neither an item rests on nor `not_taken` names. */
 export function objectionsLeftOut(draft: PathSettlesDraft, direct: ReadonlySet<string>): readonly string[] {
   const given = new Set([...draft.items.flatMap((one) => one.rests_on), ...draft.not_taken.map((one) => one.point)]);
   return Object.freeze([...direct].filter((ref) => !given.has(ref)));
+}
+
+/* ----------------------------------------------------------------- the items a path held before a dig */
+
+type KeptItem = Pick<PathSettlesDraft["items"][number], "item" | "disputed" | "other">;
+/**
+ * The items a path held before this rewrite, and where a reply has each of them, in their order: the place of the item it came back as (as it
+ * was or changed), NOT_TAKEN where the reply gave the reason it went, null where it is in neither place. `path`: the path's id, for the log.
+ */
+export type EarlierItems = Readonly<{ path: string; items: readonly KeptItem[];
+  placesIn: (draft: PathSettlesDraft) => readonly (number | "NOT_TAKEN" | null)[] }>;
+
+/** The earlier items (by their place) that a reply neither gives again nor gives the reason of. */
+export function earlierItemsLeftOut(draft: PathSettlesDraft, earlier: EarlierItems): readonly number[] {
+  return Object.freeze(earlier.placesIn(draft).flatMap((place, at) => (place === null ? [at] : [])));
+}
+
+/**
+ * The reply with every item it left out put back exactly as it was, right after the earlier item it followed: a path never loses an item
+ * because an AI forgot it. A put back item rests on nothing here (what it rested on before is the runner's to give back). The same object when
+ * nothing was left out; null when both do not fit together, which the caller must refuse.
+ */
+export function withEarlierItemsPutBack<D extends PathSettlesDraft>(draft: D, earlier: EarlierItems): Readonly<{ draft: D; putBack: readonly number[] }> | null {
+  const places = earlier.placesIn(draft);
+  const putBack = places.flatMap((place, at) => (place === null ? [at] : []));
+  if (putBack.length === 0) return { draft, putBack };
+  const after = new Map<number, KeptItem[]>();
+  let last = -1;
+  places.forEach((place, at) => {
+    if (typeof place === "number") last = place;
+    else if (place === null) after.set(last, [...after.get(last) ?? [], earlier.items[at]!]);
+  });
+  const again = (at: number): PathSettlesDraft["items"] =>
+    (after.get(at) ?? []).map((one) => ({ item: one.item, rests_on: [], disputed: one.disputed, other: one.other }));
+  const items = [...again(-1), ...draft.items.flatMap((one, at) => [one, ...again(at)])];
+  const whole: D = Object.freeze({ ...draft, items, nothing_settled: null });
+  const fits = items.length <= L.settlesItemsMax && settledTextOf(pathSettlesOf(whole, () => undefined)).length <= L.settledMaxChars;
+  return fits ? { draft: whole, putBack } : null;
 }
 
 /** The members as they are stored: each point by its id (`idOf`, each once in an item), and the path a refusal belongs to as `path_id`. */

@@ -931,12 +931,18 @@ describe("a result debate: the answer so far also says what the path settles, it
       [{ items: [{ ...SALT, item: "Salt: 8 g, because of P1" }] }, "PATH_SETTLES_REF_IN_TEXT"], [{ items: [{ ...BUTTER, other: "200 g (W1)" }] }, "PATH_SETTLES_REF_IN_TEXT"],
       [{ not_taken: [refusing("P2", { what: "The fix of P2" })] }, "PATH_SETTLES_REF_IN_TEXT"], [{ not_taken: [refusing("P2", { why: "P1 says no." })] }, "PATH_SETTLES_REF_IN_TEXT"],
       [{ items: [], nothing_settled: "P1 settled nothing." }, "PATH_SETTLES_REF_IN_TEXT"], [{ summary: "As P2 shows, it falls by half." }, "PATH_SETTLES_REF_IN_TEXT"],
-      [{ what_changed: [{ text: WRITTEN_TEXT.sentence, rests_on: ["P9"] }] }, "PATH_OUTCOME_REF_NOT_IN_THE_MATERIAL"]
+      [{ what_changed: [{ text: WRITTEN_TEXT.sentence, rests_on: ["P9"] }] }, "PATH_OUTCOME_REF_NOT_IN_THE_MATERIAL"],
+      // What is written afresh never says how the answer was made.
+      [{ not_taken: [refusing("P2", { what: "Steam, as in the earlier answer" })] }, "TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE"],
+      [{ not_taken: [refusing("P2", { why: "The material does not say how much." })] }, "TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE"],
+      [{ items: [], nothing_settled: "Like the earlier answer, nothing." }, "TEXT_DESCRIBES_HOW_THE_ANSWER_WAS_MADE"]
     ] as const) {
       const refused = read(over);
       expect(codesOf(refused), JSON.stringify(over)).toEqual([code]);
       expect(contentFollowUpReasonOf(refused.parseError!, "SCHEMA_FAILED", "CONTENT")).toBe(S[code]);
     }
+    // The path's own texts are held to what they were: an item, and the line, may say it.
+    expect(read({ line: "The material does not say.", items: [{ ...SALT, item: "Salt: 8 g, not the earlier answer's" }] })).toMatchObject({ parseStatus: "PARSED" });
     // A disputed item may give no other version. A member too many, or missing, is refused as today's form refuses one.
     expect(read({ items: [{ ...BUTTER, other: null }] })).toMatchObject({ parseStatus: "PARSED" });
     for (const over of [{ settled: "Butter 180 g" }, { items: undefined }, { nothing_settled: undefined }, { items: [{ ...SALT, item: "Salt: 8 g\nSugar: 2 g" }] }]) {

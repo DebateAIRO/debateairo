@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DIG_MODEL_LIMITS, POINT_OF_VIEW_OUTCOMES, POINT_OF_VIEW_SCOPES, StoryFateSchema, type MakerLineage } from "@debateai/contract";
 import {
-  PATH_RESULT_LIMITS, START_STEP_LIMITS, TypedDomainError, backupCheckerCallSiteKey, readWithBackupCheckerKey
+  PATH_RESULT_LIMITS, START_STEP_LIMITS, TypedDomainError, backupCheckerCallSiteKey, processTalkIssues, readWithBackupCheckerKey, type ProcessTalkIssue
 } from "@debateai/kernel";
 import {
   ANTHROPIC_TOKEN_COUNT,
@@ -28,8 +28,8 @@ import {
   STORY_BACKUP_UNAVAILABLE, STORY_BACKUP_USED, pickBackupStoryteller, storyBackupCheckerOf, storyCheckerBackupSignalOf, type StoryCheckerBackups
 } from "./backup.js";
 import {
-  PATH_SETTLES_PROSE, PATH_SETTLES_REPLY_ISSUES, objectionLeftOutProblem, objectionsLeftOut, pathSettlesIssues, pathSettlesMembers, pathSettlesTexts,
-  withOneSendBack, type PathSettlesDraft, type PathSettlesIndex, type PathSettlesIssue, type PathSettlesReplyCode
+  PATH_SETTLES_FRESH_PROSE, PATH_SETTLES_PROSE, PATH_SETTLES_REPLY_ISSUES, objectionLeftOutProblem, objectionsLeftOut, pathSettlesIssues, pathSettlesMembers,
+  pathSettlesTexts, withOneSendBack, type PathSettlesDraft, type PathSettlesIndex, type PathSettlesIssue, type PathSettlesReplyCode
 } from "./path-settles.js";
 import { runStoryLoop, type StoryLoopDependencies, type StoryLoopOutcome, type StoryLoopVerdict } from "./loop.js";
 
@@ -277,6 +277,8 @@ export type PathOutcomeIndex = Readonly<{
    * item or in not_taken. Absent: today's strict reply and checker (those members are refused).
    */
   settles?: PathSettlesIndex & Readonly<{ direct: ReadonlySet<string> }>;
+  /** The question as asked: a phrase of its own is never taken for talk of how the answer was made (packages/kernel process-talk.ts). */
+  questionLine?: string;
 }>;
 
 export const PATH_OUTCOME_REPLY_ISSUES = Object.freeze({
@@ -315,8 +317,8 @@ function refsInProse(reply: PathOutcomeDraft, index: PathOutcomeIndex): readonly
 }
 
 /** Code's checks of an accepted form (the reasons a reply is refused and asked again). */
-export function pathOutcomeReplyIssues(reply: PathOutcomeDraft, index: PathOutcomeIndex): readonly (Issue | PathSettlesIssue)[] {
-  const issues: (Issue | PathSettlesIssue)[] = [];
+export function pathOutcomeReplyIssues(reply: PathOutcomeDraft, index: PathOutcomeIndex): readonly (Issue | PathSettlesIssue | ProcessTalkIssue)[] {
+  const issues: (Issue | PathSettlesIssue | ProcessTalkIssue)[] = [];
   reply.what_changed.forEach((sentence, at) => sentence.rests_on.forEach((name, on) => {
     if (!index.refs.has(name)) issues.push(issueAt(PATH_OUTCOME_REPLY_ISSUES.unknownRef, ["what_changed", at, "rests_on", on]));
   }));
@@ -327,6 +329,8 @@ export function pathOutcomeReplyIssues(reply: PathOutcomeDraft, index: PathOutco
   // Today's sentence says a ref stands only in rests_on; a result debate's form has more members made for one, so it is told its own.
   const refInText = index.settles === undefined ? PATH_OUTCOME_REPLY_ISSUES.refInProse : PATH_SETTLES_REPLY_ISSUES.refInText;
   for (const path of refsInProse(reply, index)) issues.push(issueAt(refInText, path));
+  // Last, so a reply asked again is told of one kind of slip: only the texts of what the path settles are held to this rule here.
+  if (issues.length === 0 && index.settles !== undefined) issues.push(...processTalkIssues(reply, PATH_SETTLES_FRESH_PROSE, index.questionLine));
   return Object.freeze(issues);
 }
 

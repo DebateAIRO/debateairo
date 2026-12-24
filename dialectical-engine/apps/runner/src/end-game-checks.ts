@@ -1,5 +1,5 @@
 import type { EndGame, Notebook, NotebookEntry } from "@debateai/contract";
-import type { EndGameDraft, EndGameGapKind } from "@debateai/story";
+import type { EarlierItems, EndGameDraft, EndGameGapKind, PathSettlesDraft } from "@debateai/story";
 import { amountRunsOf } from "./result-amounts.js";
 
 /**
@@ -66,7 +66,7 @@ export function itemOf(line: string): Item | null {
 }
 
 /** A text as names are compared: one form of each character, no upper or lower case, no dot leaders, single spaces. */
-const nameForm = (text: string): string =>
+export const nameForm = (text: string): string =>
   text.normalize("NFKC").toUpperCase().toLowerCase().replace(/\.{3,}/gu, " ").replace(/\s+/gu, " ").trim();
 const isDigitAt = (text: string, at: number): boolean => /^\p{Nd}$/u.test(text.charAt(at));
 
@@ -81,6 +81,50 @@ function holdsName(text: string, name: string): boolean {
     if (!cutsNumber) return true;
   }
   return false;
+}
+
+/* A settled item as it is looked for in a later reply: its name, without its list marker; the same with the number before it, which may tell two
+   items of one name apart; and what stands before its colon or its dots, whether or not an amount follows. */
+const itemNameOf = (text: string): string => nameForm(itemOf(text)?.name ?? leadOf(text).rest);
+const numberedItemNameOf = (text: string): string => {
+  const { number } = leadOf(text);
+  return number === null ? itemNameOf(text) : nameForm(numberedText(number, itemNameOf(text)));
+};
+const labelOf = (text: string): string | null => {
+  const { rest } = leadOf(text);
+  const name = (LEADER.exec(rest) ?? COLON.exec(rest))?.[1]?.trim() ?? "";
+  return name === "" ? null : nameForm(name);
+};
+const NUMBERS = /[~≈<>±]?\p{Nd}+(?:[.,:/⁄]\p{Nd}+)*/gu;
+
+/**
+ * WHERE EACH ITEM A PATH HELD STANDS IN A LATER REPLY (`EarlierItems.placesIn`), each item of the reply answering for one of them at most. An
+ * item is found by its text, else by its name ("Butter: 170 g" is "Butter: 180 g" changed; "Butter: none" too). One with no amount after its
+ * name ("Bake 30 minutes at 230 °C") has no name apart from its words, so there an item with the same words and other numbers is the same one
+ * changed, only when it rests on a point of the dig (`digRefs`), as a changed item must. NOT_TAKEN: a refusal names it. Anything less sure is
+ * null, so that at worst an item stands twice and never goes unnoticed.
+ */
+export function earlierItemsIn(earlier: readonly Readonly<{ item: string }>[], draft: PathSettlesDraft, digRefs: ReadonlySet<string>): ReturnType<EarlierItems["placesIn"]> {
+  const places: (number | "NOT_TAKEN" | null)[] = earlier.map(() => null);
+  const free = new Set(draft.items.keys());
+  const find = (same: (before: string, now: string) => boolean, may: (one: PathSettlesDraft["items"][number]) => boolean = () => true): void => {
+    earlier.forEach((one, at) => {
+      if (places[at] !== null) return;
+      const found = [...free].find((index) => may(draft.items[index]!) && same(one.item, draft.items[index]!.item));
+      if (found === undefined) return;
+      free.delete(found);
+      places[at] = found;
+    });
+  };
+  const by = (form: (text: string) => string | null) => (before: string, now: string): boolean => form(before) !== null && form(before) === form(now);
+  find(by(nameForm));
+  find(by(numberedItemNameOf));
+  find(by(itemNameOf));
+  find((before, now) => (itemOf(before) !== null || itemOf(now) !== null) && by(labelOf)(before, now));
+  find(by((text) => nameForm(text).replace(NUMBERS, "#")), (one) => one.rests_on.some((ref) => digRefs.has(ref)));
+  const refused = new Set(draft.not_taken.flatMap((one) => [nameForm(one.what), itemNameOf(one.what)]));
+  return Object.freeze(places.map((place, at) => place
+    ?? (refused.has(nameForm(earlier[at]!.item)) || refused.has(itemNameOf(earlier[at]!.item)) ? "NOT_TAKEN" as const : null)));
 }
 
 /** `runs` with each of `taken` left out once. */

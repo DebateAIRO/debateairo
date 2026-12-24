@@ -41,8 +41,8 @@ import { runStoryLoop, storyLoopLastRound, type StoryLoopDependencies, type Stor
 import { storyCheckerWatch } from "./path-final.js";
 import { pathSettlesOfDraft } from "./path-outcome.js";
 import {
-  PATH_SETTLES_PROSE, PATH_SETTLES_REPLY_ISSUES, objectionsLeftOut, pathSettlesIssues, pathSettlesMembers, pathSettlesTexts, rewriteObjectionLeftOutProblem,
-  withOneSendBack, withPathSettles, withPathSettlesCheck, type PathSettlesDraft, type PathSettlesIndex, type PathSettlesIssue, type PathSettlesReplyCode
+  PATH_SETTLES_FRESH_PROSE, PATH_SETTLES_PROSE, PATH_SETTLES_REPLY_ISSUES, earlierItemsLeftOut, objectionsLeftOut, pathSettlesIssues, pathSettlesMembers,
+  pathSettlesTexts, rewriteObjectionLeftOutProblem, withEarlierItemsPutBack, withOneSendBack, withPathSettles, withPathSettlesCheck, type EarlierItems, type PathSettlesDraft, type PathSettlesIndex, type PathSettlesIssue, type PathSettlesReplyCode
 } from "./path-settles.js";
 import type { StoryRoleMaker } from "./writer.js";
 
@@ -757,15 +757,17 @@ export function keptPathRewriteDraft(reply: PathRewriteDraft, index: PathRewrite
   return partsTalk || partsLanguage ? withoutParts(kept) : kept;
 }
 
+const TODAY_PROSE = Object.freeze(["line", "summary", "what_changed.*.text", "view.reason", "dig_paths.*.line"] as const);
 /**
- * The prose held to the process-talk rule: v3's, and v4's with what the dig settled and what it left open. The items' texts are not: a path's
- * first answer is not held to that rule, so an item it settled may break it, and the writer is told to give a kept item as it was.
+ * The prose held to the process-talk rule: v3's, and v4's with what the dig settled and what it left open; on a rewrite in items also what was
+ * not taken and why, and the line that says nothing was settled, which are written afresh each time. An item and its other side are not: a
+ * path's first answer is not held to that rule there, so an item it settled may break it, and the writer is told to give a kept item as it was.
  */
-const TALK_PROSE = Object.freeze(["line", "summary", "what_changed.*.text", "view.reason", "dig_paths.*.line"] as const);
+const TALK_PROSE = Object.freeze([...TODAY_PROSE, ...PATH_SETTLES_FRESH_PROSE] as const);
 const V4_PARTS_PROSE = Object.freeze(["settled", "still_open.text", "still_open.would_settle"] as const);
 const TALK_V4_PROSE = Object.freeze([...TALK_PROSE, ...V4_PARTS_PROSE] as const);
 /** The prose a reader meets, checked against the question's language after every other check; the items' texts are there on a rewrite in items. */
-export const PATH_REWRITE_PROSE = Object.freeze([...TALK_PROSE, ...PATH_SETTLES_PROSE] as const);
+export const PATH_REWRITE_PROSE = Object.freeze([...TODAY_PROSE, ...PATH_SETTLES_PROSE] as const);
 /** v4's: v3's, what the dig settled and what it left open. */
 export const PATH_REWRITE_V4_PROSE = Object.freeze([...PATH_REWRITE_PROSE, ...V4_PARTS_PROSE] as const);
 export const PATH_REWRITE_CHECKER_PROSE = Object.freeze(["problem"] as const);
@@ -867,10 +869,13 @@ export type PathRewriteRunCall = Readonly<{
    * The rewrite says what the path settles now, item by item: asked with the end game's writer and checker. What its reply is checked against:
    * the refs the material kept, each with its point's id (`refs`: the path's and the dig's; `notTaken`: the dig's alone, which a refusal may
    * name) and the other paths' ids. `direct`: on the dig's own rewrite, the refs of the dig's points that stand directly on a dig path against
-   * it, each to be named by an item or in not_taken, or the first write is sent back once; empty on a climb. `endsCopy`: the errors that end
-   * this copy of the run, which go on when met there. Absent: today's contracts and reply, byte for byte.
+   * it, each to be named by an item or in not_taken, or the first write is sent back once; empty on a climb. `earlier`: the items the path held
+   * before (null when it held none), each of which comes back or gets its reason: a first write that leaves one out is sent back too, on a climb
+   * as well, and what is still left out is put back by code. `endsCopy`: the errors that end this copy of the run, which go on when met there.
+   * Absent: today's contracts and reply, byte for byte.
    */
-  endGame?: PathSettlesIndex & Readonly<{ direct: ReadonlySet<string>; endsCopy: (error: unknown) => boolean }>;
+  endGame?: PathSettlesIndex & Readonly<{ notTaken: ReadonlySet<string>; direct: ReadonlySet<string>; earlier: EarlierItems | null;
+    endsCopy: (error: unknown) => boolean }>;
   writer: StoryRoleMaker;
   checker: StoryRoleMaker;
   backupCandidates: readonly StoryBackupCandidate[];
@@ -978,13 +983,32 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
   const endGame = call.endGame;
   const contracts = pathRewriteContractsOf(version, endGame !== undefined);
   const index: PathRewriteIndex = endGame === undefined ? call.material.index : Object.freeze({ ...call.material.index, settles: endGame });
-  /** The dig's direct objections a draft neither rests an item on nor refuses; one the material left out cannot be named, so it is not asked for. */
-  const leftOutOf = (draft: PathRewriteDraft): readonly string[] => {
+  /**
+   * What a draft leaves out: the dig's direct objections it neither rests an item on nor refuses (one the material left out cannot be named, so it
+   * is not asked for), and the earlier items it neither gives again nor gives the reason of.
+   */
+  const leftOutOf = (draft: PathRewriteDraft): Readonly<{ objections: readonly string[]; items: number; all: number }> => {
     const settles = pathSettlesOfDraft(draft);
-    if (endGame === undefined || settles === null) return [];
-    const mayName: Readonly<{ has: (ref: string) => boolean }> = endGame.notTaken ?? endGame.refs;
-    return objectionsLeftOut(settles, endGame.direct).filter((ref) => mayName.has(ref));
+    if (endGame === undefined || settles === null) return { objections: [], items: 0, all: 0 };
+    const objections = objectionsLeftOut(settles, endGame.direct).filter((ref) => endGame.notTaken.has(ref));
+    const items = endGame.earlier === null ? 0 : earlierItemsLeftOut(settles, endGame.earlier).length;
+    return { objections, items, all: objections.length + items };
   };
+  /** The draft with every earlier item still left out put back as it was; a draft that cannot hold both is a refused reply. */
+  const keepingItems = (draft: PathRewriteDraft, round: number): PathRewriteDraft => {
+    const settles = pathSettlesOfDraft(draft);
+    if (settles === null || endGame === undefined || endGame.earlier === null) return draft;
+    const { earlier } = endGame;
+    const kept = withEarlierItemsPutBack(settles, earlier);
+    if (kept === null) {
+      call.log("PATH_REWRITE_ITEMS_NOT_PUT_BACK", { round, path: earlier.path, items: earlierItemsLeftOut(settles, earlier).length });
+      throw new TypedDomainError("PATH_REWRITE_CONTENT_INVALID", "The path's items and the ones left out do not fit together");
+    }
+    for (const at of kept.putBack) call.log("PATH_REWRITE_ITEM_PUT_BACK", { round, path: earlier.path, item: at + 1 });
+    return kept.putBack.length === 0 ? draft : Object.freeze({ ...draft, ...kept.draft });
+  };
+  const cut = endGame === undefined ? 0 : [...endGame.direct].filter((ref) => !endGame.notTaken.has(ref)).length;
+  if (cut > 0) call.log("PATH_REWRITE_OBJECTIONS_CUT", { count: cut });
   const draftWriter = new Map<number, StoryRoleMaker>();
   const firstWrite: StoryFirstWrite = { failed: false, error: null };
   /** `loopWrite`: where this loop's first write records its failure (round 1, or a backup loop's first round). */
@@ -1008,19 +1032,29 @@ export async function writePathRewrite(call: PathRewriteRunCall): Promise<PathRe
           return { artifactRef: result.rawArtifactRef, callSiteKey: request.callSiteKey, lineage: lineageOf(result, author.providerRef), body };
         };
         const first = await writeOnce(revision);
-        // A first write in items that leaves out an objection of the dig is sent back once, to the maker who wrote it, at the same key.
-        const leftOut = revision === null ? leftOutOf(first.body) : [];
-        if (endGame === undefined || leftOut.length === 0) return first;
+        if (endGame === undefined) return first;
+        const whole = <W extends Readonly<{ body: PathRewriteDraft }>>(one: W): W => {
+          const body = keepingItems(one.body, round);
+          return body === one.body ? one : { ...one, body };
+        };
+        // A first write in items that leaves out an objection of the dig or an earlier item is sent back once, to the maker who wrote it, at the
+        // same key, told in the approved words. A checker's revision is not: what it leaves out is put back at once.
+        const leftOut = leftOutOf(first.body);
+        if (revision !== null || leftOut.all === 0) return whole(first);
+        const problems = [...(leftOut.objections.length === 0 ? [] : [rewriteObjectionLeftOutProblem(leftOut.objections)]),
+          ...(leftOut.items === 0 ? [] : [PATH_REWRITE_KEPT_ITEMS_PARAGRAPH])].join("\n\n");
         let after: number | null = null;
+        let better = first;
         try {
-          return await withOneSendBack(first, (one) => leftOutOf(one.body).length, async () => {
-            const again = await writeOnce({ ownDraft: pathRewriteDraftText(first.body), problems: rewriteObjectionLeftOutProblem(leftOut) });
-            after = leftOutOf(again.body).length;
+          better = await withOneSendBack(first, (one) => leftOutOf(one.body).all, async () => {
+            const again = await writeOnce({ ownDraft: pathRewriteDraftText(first.body), problems });
+            after = leftOutOf(again.body).all;
             return again;
           }, endGame.endsCopy);
         } finally {
-          call.log("PATH_REWRITE_SENT_BACK", { round, before: leftOut.length, after });
+          call.log("PATH_REWRITE_SENT_BACK", { round, before: leftOut.all, after, ...(leftOut.items === 0 ? {} : { items: leftOut.items }) });
         }
+        return whole(better);
       } catch (error) {
         if (round === loopFirstRound) {
           loopWrite.failed = true;

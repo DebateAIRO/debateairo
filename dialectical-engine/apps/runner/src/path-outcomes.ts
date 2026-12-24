@@ -250,7 +250,7 @@ function atStep(input: PathOutcomeMaterialInput, refs: ReadonlyMap<string, strin
       sourceRefs: new Set(sources.map((source) => source.ref)), ordinaryRefWords: pathOutcomeOrdinaryRefWordsOf(shared.map((entry) => entry.content)),
       // A result debate's reply must say what the path settles, and name every point kept that stands on the path itself against its answer:
       // read from the path as given, since a kept point whose own parent was cut also reads "path" above.
-      ...(input.result === true ? { settles: Object.freeze({ refs: new Map(kept.map((point) => [refOf.get(point.id)!, point.id] as const)),
+      ...(input.result === true ? { questionLine: question.line, settles: Object.freeze({ refs: new Map(kept.map((point) => [refOf.get(point.id)!, point.id] as const)),
         otherPaths: new Set<string>(others.map((other) => other.pathId)),
         direct: new Set(kept.flatMap((point) => (point.onId === null && point.side === "against" ? [refOf.get(point.id)!] : []))) }) } : {}) }),
     pointsKept: kept.length,
