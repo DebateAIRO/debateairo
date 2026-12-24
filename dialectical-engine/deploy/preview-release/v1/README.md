@@ -5202,6 +5202,13 @@ The points, each to be done first:
     `v4.report.checkedOneCompany`, `public.report.investigation.oneCompany`, `v4.paths.dotsNoteOneCompany`,
     `v4.paths.lookingPanelOneCompany`, `v4.public.wordsMeanOneCompany`, `v4.totals.ais.oneCompany`,
     `v4.failure.oneCompanyAtPickup`, `v4.digFailed.reason.oneCompanyAtPickup`;
+  - when only the same company's AI checked a point: `v4.trust.sameCompany`, `v4.trust.sameCompanyMeaning`,
+    `v4.basis.sameCompany.*`, `v4.report.checkedMixed`, `v4.report.checkedSomeSameCompany`,
+    `v4.report.word.sameCompany.STILL_ARGUED`, `v4.sure.sameCompany.*`, `v4.panel.reasonsSameCompany`,
+    `v4.panel.whyOpen.sameCompany.STILL_ARGUED`, `v4.web.ownKnowledgeSameCompany`,
+    `v4.public.ownKnowledgeSameCompany`, `public.report.storyIntroSameCompany`,
+    `public.report.point.checkAgreedSameCompany`, `public.report.point.checkDisagreedSameCompany`,
+    `public.report.point.checkUnsureSameCompany`, `public.report.trust.sameCompany`;
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
