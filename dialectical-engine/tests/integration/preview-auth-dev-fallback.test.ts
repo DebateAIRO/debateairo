@@ -13,18 +13,9 @@ import { seedInstalledAuth106 } from '../support/auth106.js';
 import { seedDevLineage108 } from '../support/devLineage108.js';
 import { identifyLineage,loadMigrationPlan } from '../../packages/db/src/migration-lineage.js';
 import { createPreviewRecoveryApiFixture } from '../support/previewRecoveryPrincipal.js';
+import { lastConnectionOf } from '../support/last-connection.js';
 const native=await import('../../deploy/'+'preview-auth-dev/v1/native-peer.mjs');
 const observation={nodeVersion:'v26.8.2',pnpmVersion:'11.20.0',sourceRevision:'a'.repeat(40),sourceTree:'b'.repeat(40),operatorSha256:'c'.repeat(64),observedAt:'2026-10-06T12:00:00.000Z'};
-/**
- * A pool that ends says so before its connections have closed, and one still open when the test's server stops is an error of the whole
- * file. Told of a pool before its first use, the answer waits, once the pool has ended, until its last connection is closed.
- */
-function lastConnectionOf(pool:pg.Pool):()=>Promise<void>{
- let open=0,told=():void=>undefined;
- pool.on('connect',()=>{open+=1;});
- pool.on('remove',()=>{open-=1;if(open<=0)told();});
- return()=>open<=0?Promise.resolve():new Promise(resolve=>{told=resolve;});
-}
 stopAfterATimeout();
 describe('isolated PG18 stage metadata principals',()=>{
  it('keeps protected metadata denied to the restricted API while checking creator identity and native ownership',async()=>{
