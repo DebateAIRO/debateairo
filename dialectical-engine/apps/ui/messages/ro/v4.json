@@ -235,6 +235,7 @@
   "v4.failed.continueReason.STOPPED": "Această dezbatere s-a oprit înainte de final din cauza unei probleme din partea noastră.",
   "v4.failed.continueReason.NOT_STARTED": "A apărut o problemă din partea noastră înainte ca această dezbatere să înceapă.",
   "v4.failed.continueReason.SET_ASIDE": "Nu am putut încheia această dezbatere din cauza unei actualizări făcute din partea noastră. Nu s-a consumat nimic din cota dumneavoastră.",
+  "v4.failed.continueCounts": "Dacă o continuați și se încheie, se va socoti atunci.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "Lucrăm la rezolvarea problemei. Apoi dezbaterea continuă de la sine, de unde s-a oprit. Dacă nu mai putem folosi ce au găsit deja modelele de IA, vă dăm înapoi ce a consumat această dezbatere din cota dumneavoastră.",
   "v4.failed.keepsFailingUntouched": "Lucrăm la rezolvarea problemei. Apoi dezbaterea continuă de la sine, de unde s-a oprit.",

@@ -235,6 +235,7 @@
   "v4.failed.continueReason.STOPPED": "Эти дебаты остановились на полпути из-за сбоя с нашей стороны.",
   "v4.failed.continueReason.NOT_STARTED": "До начала этих дебатов у нас что-то пошло не так.",
   "v4.failed.continueReason.SET_ASIDE": "Мы не смогли завершить эти дебаты из-за обновления на нашей стороне. Они не израсходовали вашу квоту.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "Наша команда разбирается в этом. Как только проблему устранят, эти дебаты сами продолжатся с того места, где остановились. Вам не нужно ничего нажимать.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

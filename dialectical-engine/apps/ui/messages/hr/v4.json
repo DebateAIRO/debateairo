@@ -235,6 +235,7 @@
   "v4.failed.continueReason.STOPPED": "Ova se rasprava zaustavila prije kraja zbog problema na našoj strani.",
   "v4.failed.continueReason.NOT_STARTED": "Na našoj je strani nešto pošlo po zlu prije nego što je ova rasprava počela.",
   "v4.failed.continueReason.SET_ASIDE": "Ovu raspravu nismo mogli dovršiti zbog ažuriranja na našoj strani. Nije iskoristila vašu kvotu.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "Naš tim to provjerava. Čim se problem otkloni, ova će se rasprava sama nastaviti ondje gdje je stala. Ne morate ništa pritisnuti.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

@@ -235,6 +235,7 @@
   "v4.failed.continueReason.STOPPED": "Ce débat s’est arrêté en cours de route à cause d’un problème de notre côté.",
   "v4.failed.continueReason.NOT_STARTED": "Un problème est survenu de notre côté avant le début de ce débat.",
   "v4.failed.continueReason.SET_ASIDE": "Nous n’avons pas pu terminer ce débat à cause d’une mise à jour de notre côté. Il n’a pas utilisé votre quota.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "Notre équipe examine le problème. Une fois qu’il sera résolu, ce débat reprendra de lui-même là où il s’est arrêté. Inutile d’appuyer sur quoi que ce soit.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

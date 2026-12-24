@@ -235,6 +235,7 @@
   "v4.failed.continueReason.STOPPED": "저희 쪽 문제로 이 토론이 중간에 멈췄습니다.",
   "v4.failed.continueReason.NOT_STARTED": "이 토론이 시작되기 전에 저희 쪽에서 문제가 발생했습니다.",
   "v4.failed.continueReason.SET_ASIDE": "저희 쪽 업데이트로 이 토론을 끝내지 못했습니다. 할당량은 사용되지 않았습니다.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "저희 팀이 살펴보고 있습니다. 문제가 해결되면 이 토론은 멈춘 곳에서 자동으로 계속됩니다. 아무것도 누를 필요가 없습니다.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

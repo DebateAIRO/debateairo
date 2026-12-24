@@ -235,6 +235,7 @@
   "v4.failed.continueReason.STOPPED": "توقفت هذه المناظرة في منتصفها بسبب مشكلة من جهتنا.",
   "v4.failed.continueReason.NOT_STARTED": "حدث خطأ من جهتنا قبل أن تبدأ هذه المناظرة.",
   "v4.failed.continueReason.SET_ASIDE": "لم نتمكن من إكمال هذه المناظرة بسبب تحديث من جهتنا. ولم تُحتسب من حصتك.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "يتابع فريقنا الأمر. وبمجرد إصلاحه، تتابع هذه المناظرة من حيث توقفت، من تلقاء نفسها. لا تحتاج إلى الضغط على أي شيء.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

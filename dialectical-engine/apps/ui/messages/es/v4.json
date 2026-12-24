@@ -235,6 +235,7 @@
   "v4.failed.continueReason.STOPPED": "Este debate se detuvo a medias por un problema por nuestra parte.",
   "v4.failed.continueReason.NOT_STARTED": "Algo salió mal por nuestra parte antes de que empezara este debate.",
   "v4.failed.continueReason.SET_ASIDE": "No pudimos terminar este debate por una actualización hecha por nuestra parte. No se descontó de su cuota.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "Nuestro equipo lo está revisando. En cuanto se solucione, este debate continuará solo desde donde se detuvo. No tiene que pulsar nada.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

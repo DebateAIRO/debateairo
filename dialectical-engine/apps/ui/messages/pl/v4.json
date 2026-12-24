@@ -235,6 +235,7 @@
   "v4.failed.continueReason.STOPPED": "Ta debata zatrzymała się w połowie z powodu problemu po naszej stronie.",
   "v4.failed.continueReason.NOT_STARTED": "Coś poszło nie tak po naszej stronie, zanim ta debata się rozpoczęła.",
   "v4.failed.continueReason.SET_ASIDE": "Nie udało nam się dokończyć tej debaty z powodu aktualizacji po naszej stronie. Nie została ona wliczona do Twojej puli.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "Nasz zespół się tym zajmuje. Gdy problem zostanie naprawiony, ta debata sama będzie kontynuowana od miejsca, w którym się zatrzymała. Nie musisz niczego naciskać.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",

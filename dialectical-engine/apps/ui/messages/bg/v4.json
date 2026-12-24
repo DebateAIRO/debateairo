@@ -235,6 +235,7 @@
   "v4.failed.continueReason.STOPPED": "Този дебат спря по средата заради проблем от наша страна.",
   "v4.failed.continueReason.NOT_STARTED": "Нещо се обърка от наша страна, преди този дебат да започне.",
   "v4.failed.continueReason.SET_ASIDE": "Не успяхме да завършим този дебат заради актуализация от наша страна. Той не е използвал нищо от квотата Ви.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "Нашият екип проверява какво става. Щом проблемът бъде отстранен, този дебат ще продължи сам оттам, където спря. Не е нужно да натискате нищо.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",
