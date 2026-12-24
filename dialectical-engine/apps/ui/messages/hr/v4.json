@@ -112,8 +112,6 @@
   "v4.ask.leaveUnsaved": "Napustiti ovu stranicu? Vaše posljednje promjene još nisu spremljene.",
   "v4.ask.started": "Ovo je pitanje pokrenuto.",
   "v4.ask.openItsMap": "Otvorite njegovu kartu",
-  "v4.ask.siteUpdated": "Ažurirali smo web-stranicu. Ponovno učitajte da dobijete najnoviju verziju; vaše pitanje i vaši pravci ostaju.",
-  "v4.ask.siteUpdatedReload": "Ponovno učitajte",
   "v4.saved.title": "Još nije pokrenuto",
   "v4.saved.pickUp": "Nastavite",
   "v4.saved.delete": "Izbrišite",

@@ -112,8 +112,6 @@
   "v4.ask.leaveUnsaved": "Kas lahkuda sellelt lehelt? Teie viimased muudatused pole veel salvestatud.",
   "v4.ask.started": "See küsimus on alanud.",
   "v4.ask.openItsMap": "Avage selle kaart",
-  "v4.ask.siteUpdated": "Uuendasime saiti. Uusima versiooni saamiseks laadige leht uuesti; teie küsimus ja suunad jäävad alles.",
-  "v4.ask.siteUpdatedReload": "Laadige uuesti",
   "v4.saved.title": "Veel alustamata",
   "v4.saved.pickUp": "Jätkake",
   "v4.saved.delete": "Kustutage",

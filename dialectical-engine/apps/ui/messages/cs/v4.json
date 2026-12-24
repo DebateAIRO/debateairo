@@ -112,8 +112,6 @@
   "v4.ask.leaveUnsaved": "Opustit tuto stránku? Vaše poslední změny ještě nejsou uloženy.",
   "v4.ask.started": "Tato otázka byla spuštěna.",
   "v4.ask.openItsMap": "Otevřít její mapu",
-  "v4.ask.siteUpdated": "Web jsme aktualizovali. Načtěte stránku znovu, abyste získali nejnovější verzi; vaše otázka i vaše cesty zůstanou.",
-  "v4.ask.siteUpdatedReload": "Znovu načíst",
   "v4.saved.title": "Ještě nespuštěno",
   "v4.saved.pickUp": "Pokračovat",
   "v4.saved.delete": "Smazat",

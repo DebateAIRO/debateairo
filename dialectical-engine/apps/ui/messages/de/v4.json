@@ -112,8 +112,6 @@
   "v4.ask.leaveUnsaved": "Diese Seite verlassen? Ihre letzten Änderungen sind noch nicht gespeichert.",
   "v4.ask.started": "Diese Frage wurde gestartet.",
   "v4.ask.openItsMap": "Karte öffnen",
-  "v4.ask.siteUpdated": "Wir haben die Website aktualisiert. Laden Sie neu, um die neueste Version zu erhalten; Ihre Frage und Ihre Pfade bleiben erhalten.",
-  "v4.ask.siteUpdatedReload": "Neu laden",
   "v4.saved.title": "Noch nicht gestartet",
   "v4.saved.pickUp": "Weitermachen",
   "v4.saved.delete": "Löschen",

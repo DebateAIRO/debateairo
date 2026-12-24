@@ -112,8 +112,6 @@
   "v4.ask.leaveUnsaved": "Išeiti iš šio puslapio? Naujausi jūsų pakeitimai dar neišsaugoti.",
   "v4.ask.started": "Šis klausimas jau pradėtas.",
   "v4.ask.openItsMap": "Atidaryti jo žemėlapį",
-  "v4.ask.siteUpdated": "Atnaujinome svetainę. Įkelkite puslapį iš naujo, kad gautumėte naujausią versiją; jūsų klausimas ir kryptys išliks.",
-  "v4.ask.siteUpdatedReload": "Įkelti iš naujo",
   "v4.saved.title": "Dar nepradėti",
   "v4.saved.pickUp": "Tęsti",
   "v4.saved.delete": "Ištrinti",

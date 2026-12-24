@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Side-by-side uploads spec 2026-10-21 §7 (plan C13): a page opened under another release sees "the site was updated"
- * instead of failing. The browser compares only the code part of the x-debateai-release header with the code
- * baked into its build; a settings-only release keeps the code part, so it shows no note.
+ * A page opened under another release hears that another version serves, or that it can no longer read an answer. The browser
+ * compares only the code part of the x-debateai-release header with the code baked into its build; a settings-only release keeps
+ * the code part, so nothing is told.
  */
 type ReleaseWatch = typeof import("../../apps/ui/lib/v3/releaseWatch.js");
 type Contract = typeof import("@debateai/contract");
@@ -69,7 +69,7 @@ describe("noteReleaseHeader", () => {
 });
 
 describe("announceNewerVersion", () => {
-  it("tells each listener once per change; the first reason wins, except that a newer build wins over a newer debate", async () => {
+  it("tells each listener once per change; the first reason stands until a second, different one: together the page cannot read", async () => {
     const watch = await freshWatch();
     const heard: string[] = [];
     const unsubscribe = watch.subscribeNewerVersion((reason) => { heard.push(reason); });
@@ -78,12 +78,15 @@ describe("announceNewerVersion", () => {
     expect(watch.newerVersionReason()).toBe("MADE_BY_NEWER");
     watch.announceNewerVersion("NEWER_BUILD");
     watch.announceNewerVersion("MADE_BY_NEWER");
-    expect(watch.newerVersionReason()).toBe("NEWER_BUILD");
-    expect(heard).toEqual(["MADE_BY_NEWER", "NEWER_BUILD"]);
+    expect(watch.newerVersionReason()).toBe("UNREADABLE");
+    expect(heard).toEqual(["MADE_BY_NEWER", "UNREADABLE"]);
     unsubscribe();
     const later = await freshWatch();
     later.announceNewerVersion("NEWER_BUILD");
-    expect(heard).toEqual(["MADE_BY_NEWER", "NEWER_BUILD"]);
+    expect(heard).toEqual(["MADE_BY_NEWER", "UNREADABLE"]);
+    later.announceNewerVersion("UNREADABLE");
+    later.announceNewerVersion("NEWER_BUILD");
+    expect(later.newerVersionReason()).toBe("UNREADABLE");
   });
 });
 
@@ -96,13 +99,13 @@ describe("withNewerVersionWatch", () => {
     };
   }
 
-  it("rethrows an answer this page cannot read unchanged, and says a newer build is out", async () => {
+  it("rethrows an answer this page cannot read unchanged, and says so", async () => {
     const watch = await freshWatch();
     const { ContractHttpError } = await contract();
     const failure = new ContractHttpError("INVALID_RESPONSE", 200, "x");
     const client = watch.withNewerVersionWatch(clientRejecting(failure));
     await expect(client.readRun("run")).rejects.toBe(failure);
-    expect(watch.newerVersionReason()).toBe("NEWER_BUILD");
+    expect(watch.newerVersionReason()).toBe("UNREADABLE");
   });
 
   it("says a newer version made it when the server says so", async () => {
@@ -145,7 +148,7 @@ describe("withNewerVersionWatch", () => {
 });
 
 describe("the browser's contract client watches every answer", () => {
-  it("a same-origin answer from another build shows the note; the client's own read still answers", async () => {
+  it("a same-origin answer from another build is noticed; the client's own read still answers", async () => {
     await freshWatch();
     const { ContractHttpError } = await contract();
     const { createBrowserContractClient } = await import("../../apps/ui/lib/api.js");

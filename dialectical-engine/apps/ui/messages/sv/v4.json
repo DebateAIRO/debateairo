@@ -112,8 +112,6 @@
   "v4.ask.leaveUnsaved": "Lämna sidan? Dina senaste ändringar är inte sparade än.",
   "v4.ask.started": "Den här frågan har startat.",
   "v4.ask.openItsMap": "Öppna dess karta",
-  "v4.ask.siteUpdated": "Vi har uppdaterat webbplatsen. Ladda om för att få den senaste versionen; din fråga och dina spår finns kvar.",
-  "v4.ask.siteUpdatedReload": "Ladda om",
   "v4.saved.title": "Inte startad ännu",
   "v4.saved.pickUp": "Fortsätt",
   "v4.saved.delete": "Ta bort",

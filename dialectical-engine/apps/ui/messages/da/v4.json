@@ -112,8 +112,6 @@
   "v4.ask.leaveUnsaved": "Forlad siden? Dine seneste ændringer er ikke gemt endnu.",
   "v4.ask.started": "Dette spørgsmål er startet.",
   "v4.ask.openItsMap": "Åbn dets kort",
-  "v4.ask.siteUpdated": "Vi har opdateret hjemmesiden. Genindlæs for at få den nyeste version; dit spørgsmål og dine argumentstier bevares.",
-  "v4.ask.siteUpdatedReload": "Genindlæs",
   "v4.saved.title": "Ikke startet endnu",
   "v4.saved.pickUp": "Genoptag",
   "v4.saved.delete": "Slet",

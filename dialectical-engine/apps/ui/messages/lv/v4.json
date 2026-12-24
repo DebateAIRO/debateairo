@@ -112,8 +112,6 @@
   "v4.ask.leaveUnsaved": "Pamest šo lapu? Jūsu pēdējās izmaiņas vēl nav saglabātas.",
   "v4.ask.started": "Šis jautājums ir sākts.",
   "v4.ask.openItsMap": "Atvērt tā karti",
-  "v4.ask.siteUpdated": "Mēs atjauninājām vietni. Pārlādējiet lapu, lai iegūtu jaunāko versiju; jūsu jautājums un ceļi saglabāsies.",
-  "v4.ask.siteUpdatedReload": "Pārlādēt",
   "v4.saved.title": "Vēl nav sākti",
   "v4.saved.pickUp": "Turpināt",
   "v4.saved.delete": "Dzēst",

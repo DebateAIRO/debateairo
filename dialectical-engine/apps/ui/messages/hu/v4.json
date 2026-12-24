@@ -112,8 +112,6 @@
   "v4.ask.leaveUnsaved": "Elhagyja ezt az oldalt? A legutóbbi módosításai még nincsenek mentve.",
   "v4.ask.started": "Ez a kérdés elindult.",
   "v4.ask.openItsMap": "A térkép megnyitása",
-  "v4.ask.siteUpdated": "Frissítettük a weboldalt. Töltse újra az oldalt a legújabb változatért; a kérdése és az útvonalai megmaradnak.",
-  "v4.ask.siteUpdatedReload": "Újratöltés",
   "v4.saved.title": "Még nem indult el",
   "v4.saved.pickUp": "Folytatás",
   "v4.saved.delete": "Törlés",
