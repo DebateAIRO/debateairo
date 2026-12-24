@@ -182,14 +182,18 @@ function DigPart({ look, titles, items }: { look: Look; titles: readonly string[
   );
 }
 
-function Dig({ look, dig }: { look: Look; dig: NonNullable<InvestigationReportPdfPath["dig"]> }): JSX.Element {
+/**
+ * The step in (`inward`) is the block's own, never a box around it: react-pdf 4.9.0 moves a box to the next page when nothing of it fits
+ * above the page's end, but one that is the only thing in another box it squeezes, whole, into what is left of the page.
+ */
+function Dig({ look, dig, inward }: { look: Look; dig: NonNullable<InvestigationReportPdfPath["dig"]>; inward: Style }): JSX.Element {
   // A dig on the person's own words alone has no pick to name: its label rides on the next part's.
   const leading = dig.picks.length === 0 ? [dig.title] : [];
   const view = dig.ownView === null ? null
     : { titles: [...leading, dig.ownView.title], items: [...dig.ownView.words, ...(dig.ownView.verdict === null ? [] : [dig.ownView.verdict])] };
   const changed = dig.changed === null ? null : { titles: [...(view === null ? leading : []), dig.changed.title], items: dig.changed.items };
   return (
-    <View style={[styles.digBox, look.digBox]}>
+    <View style={[styles.digBox, look.digBox, inward]}>
       {dig.picks.length === 0 ? null : <DigPart look={look} titles={[dig.title]} items={dig.picks} />}
       {view === null ? null : <DigPart look={look} titles={view.titles} items={view.items} />}
       {changed === null ? null : <DigPart look={look} titles={changed.titles} items={changed.items} />}
@@ -219,7 +223,7 @@ function PathRow({ look, path }: { look: Look; path: InvestigationReportPdfPath 
   const under = rtl ? { marginRight: indent + PATH_WORD_COLUMN } : { marginLeft: indent + PATH_WORD_COLUMN };
   return (
     <>
-      {path.dig === null ? null : <View style={inward}><Dig look={look} dig={path.dig} /></View>}
+      {path.dig === null ? null : <Dig look={look} dig={path.dig} inward={inward} />}
       <View style={[styles.pathRow, look.row, inward]} minPresenceAhead={path.points.length === 0 ? 0 : 36}>
         {path.trustWords === null
           ? <View style={[styles.pathWord, look.fate]} />
