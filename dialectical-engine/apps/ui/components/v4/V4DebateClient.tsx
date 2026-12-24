@@ -1639,10 +1639,11 @@ function V4Debate({
 
   // ── What this map offers to tick for a dig, and its cards as the ticked list (lib/v4/useDigCards.ts) ─────────────
   // Task 62 (spec §2.5): what the main question offers first when you dig (on a path debate, the menu paths left out).
-  // On a public debate a card is dug once: one of its own digs has it already.
+  // On a public debate a card is dug once: one of its own digs has it already, or its page has the path a dig added from it.
   const mainQuestionPicks = useMemo(() => (served === null ? [] : digSuggestionsWithMore(served.answer, [])
-    .filter((pick) => !cardsApart || pick.kind !== "MORE" || !digs.some((dig) => dig.state !== "FAILED" && dig.link.openQuestionIds.includes(pick.more.id)))),
-  [served, cardsApart, digs]);
+    .filter((pick) => !cardsApart || pick.kind !== "MORE" || (publicChanges?.dug_cards?.some((card) => card.place === pick.more.id) !== true
+      && !digs.some((dig) => dig.state !== "FAILED" && dig.link.openQuestionIds.includes(pick.more.id))))),
+  [served, cardsApart, digs, publicChanges]);
   const cardsOf = useCallback((group: string | null): readonly V4DigPick[] => (map === null ? [] : digCardsAt(map, digs, mainQuestionPicks, group)),
     [map, digs, mainQuestionPicks]);
   // Linked cards go on the public page as one dig. A press that keeps its digs private keeps each card a dig of its own.

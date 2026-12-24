@@ -22,7 +22,8 @@ describe("the digs of the cards under a public debate's main question, on the ow
   });
 
   it("one dig for each row in the list's order; a link's cards numbered in the site's order, whichever was linked first", () => {
-    const list = plan(tick(K.b), tick(K.ten), link(K.ten, K.w), link(K.ten, K.a));
+    const two = plan(tick(K.b), tick(K.ten), link(K.ten, K.w));
+    const list = pathPlanReduce(two, link(two.paths.find((path) => path.linked !== undefined)!.key, K.a)).plan;
     const picks = digCardPicks(list, CARDS, [], null);
     const digs = rootCardsDigs(list, picks)!;
     expect(placesOf(digs)).toEqual(expect.arrayContaining([["more-b"], ["w", "o:10", "more-a"]]));
