@@ -1238,7 +1238,7 @@ describe("what the account's copy holds is never lost to the page's own saves", 
     await click(pressed("Up to 2050"));
     await click(pressed("A complete plan"));
     await showPaths();
-    await until("the paths", () => paths() === 5 && keptHere());
+    await until("the paths", () => pathCount() === 5 && keptHere());
     await turn(1_300);
     const [copy] = await copies();
     const paid = bought();
@@ -1251,7 +1251,7 @@ describe("what the account's copy holds is never lost to the page's own saves", 
     await newTab();
     await until("the kept question", () => host!.querySelector("[data-saved-pick-up]") !== null);
     await click(host!.querySelector("[data-saved-pick-up]")!);
-    await until("the paths", () => paths() === 5 && says(CLARIFY_OUTCOME));
+    await until("the paths", () => pathCount() === 5 && says(CLARIFY_OUTCOME));
     const chosen = [...host!.querySelectorAll("button[aria-pressed='true'], [role='radio'][aria-checked='true']")].map((one) => one.textContent ?? "");
     for (const answer of ["Up to 2050", "A complete plan"]) expect(chosen.some((one) => one.includes(answer)), answer).toBe(true);
     await quiet();
