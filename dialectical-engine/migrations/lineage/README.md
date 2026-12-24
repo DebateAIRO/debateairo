@@ -5785,7 +5785,7 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
 
 - `0296_publish_requests.sql`, `publish-requests-forward0296.json`, `packages/db/src/migration-forward0296.ts`
   (`loadForward0296`, appended last to `STEPS`, `MIGRATION_FORWARD0296_` refusals): the table `identity.publish_refusal`, one row per copy of a debate the
-  publication check said no to (its digest, the reasons in codes, and when that press was made; it goes with the debate and with the account), so
+  publication check said no to (its digest, the reasons in codes, when that press was made and when the check said no; it goes with the debate and with the account), so
   the same copy pressed again is refused at once and no AI is asked; the table `identity.publish_request`, one row per debate,
   the latest request only (ids, codes, digests and times; no question, answer or report text, and no name), and thirty-one functions, all
   `SECURITY DEFINER`.
@@ -5803,10 +5803,11 @@ are busy. Signing out stops nothing; a removed passkey, a password reset or a re
     in a schema of its own owned by the migration executor (as 0262's `erasure_held_copy`): every release counts each function that login may
     run in the schemas it knows when it starts, so one more in `identity` would keep the release before from starting beside this step;
     `packages/db/src/account-erasure.ts` counts and pins this one. And
-    `identity.read_data_export_publish_requests(uuid,uuid)` (`debateai_data_export_worker`);
+    `identity.read_data_export_publish_requests(uuid,uuid)` (`debateai_data_export_worker`): each debate's latest press, and each earlier refused
+    one whose text's digest is still kept, never the digest;
   - the helpers no login runs: `identity.publish_request_stop_reason(uuid)`, every condition of an open request in one place;
     `serve.publish_request_review(uuid,text,integer,timestamptz)`, what the team said, and
-    `serve.publish_request_approved_since(uuid,text,timestamptz)`, whether it approved the answer since a press (which lifts a kept refusal), both
+    `serve.publish_request_approved_since(uuid,text,timestamptz)`, whether it approved the answer since a time (after a kept refusal it lifts it), both
     kept by the review tables' owner;
     `identity.publish_request_stage_shown(identity.publish_request)`, `identity.publish_request_name_digest(text)`,
     `identity.publish_request_pause(integer)`, `identity.end_publish_request_internal(uuid,text,jsonb)`,

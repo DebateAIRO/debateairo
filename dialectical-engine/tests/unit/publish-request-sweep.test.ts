@@ -150,7 +150,7 @@ describe("an answer once given is not asked for again", () => {
 
 const RUN = "11111111-1111-4111-8111-111111111111";
 const tryOf = (runId: string, tries = 1): PublishRequestTry => ({ claimId: `claim-${runId}`, runId, ownerRef: "o", userId: "u", answerId: "a", answerVersion: 1,
-  publicCopyDigest: "0".repeat(64), passedCopyDigest: null, passedCalls: [], tries, uselessAnswers: 0, refusedBefore: null });
+  publicCopyDigest: "0".repeat(64), askedAt: "2026-12-23T10:00:00.123456+00:00", passedCopyDigest: null, passedCalls: [], tries, uselessAnswers: 0, refusedBefore: null });
 
 /** A store of due requests: each is due until it is taken. */
 function store(due: string[], tries = 1, uselessAnswers = 0) {
@@ -180,7 +180,8 @@ describe("the sweep", () => {
     [{ kind: "WAITING_FOR_AIS" }, { stage: "WAITING_FOR_AIS" }], [{ kind: "NEEDS_TEAM", reviewOrigin: 3 }, { stage: "NEEDS_TEAM", reviewOrigin: 3 }],
     [{ kind: "ENDED", reason: "ANSWER_CHANGED" }, { stage: "ENDED", reason: "ANSWER_CHANGED" }],
     [{ kind: "ENDED", reason: "REFUSED", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["CONTENT"] }] },
-      { stage: "ENDED", reason: "REFUSED", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" }, refused: [{ kind: "QUESTION", refusedFor: ["CONTENT"] }] }]
+      { stage: "ENDED", reason: "REFUSED", statement: { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" },
+        refusal: { refused: [{ kind: "QUESTION", refusedFor: ["CONTENT"] }], copyDigest: "0".repeat(64), askedAt: "2026-12-23T10:00:00.123456+00:00" } }]
   ])("writes how a try ended: %j", async (outcome, written) => {
     const s = store([RUN]);
     await run(s, async () => outcome);
@@ -372,7 +373,7 @@ describe("an AI that replied, or did not", () => {
 });
 
 describe("what the pages are told", () => {
-  const read = { asked_at: "2026-12-23T10:00:00Z", stage_since: "2026-12-23T10:00:00Z", next_try_at: null, reason: null, statement: null, publication_ref: null };
+  const read = { asked_at: "2026-12-23T10:00:00Z", stage_since: "2026-12-23T10:00:00Z", next_try_at: null, reason: null, statement: null, publication_ref: null, same_text: false };
   const statement = { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
   it("each stage, and for a page that knows only the older wait, only what its words say truly", () => {
     const rows = [
@@ -382,6 +383,7 @@ describe("what the pages are told", () => {
       [{ stage: "NEEDS_TEAM" }, { state: "NEEDS_TEAM" }, "APPROVAL_REQUIRED"], [{ stage: "WITH_TEAM" }, { state: "WITH_TEAM" }, "WAITING"],
       [{ stage: "PUBLIC", publication_ref: RUN }, { state: "PUBLIC", public_ref: RUN }, null], [{ stage: "STOPPED" }, { state: "NONE" }, null],
       [{ stage: "ENDED", reason: "REFUSED", statement }, { state: "ENDED", reason: "REFUSED", statement }, "REFUSED"],
+      [{ stage: "ENDED", reason: "REFUSED", statement, same_text: true }, { state: "ENDED", reason: "REFUSED", statement, same_text: true }, "REFUSED"],
       [{ stage: "ENDED", reason: "REFUSED", statement: { outcome: "SOMETHING" } }, { state: "ENDED", reason: "NOT_ALLOWED" }, null],
       [{ stage: "ENDED", reason: "ANSWER_CHANGED" }, { state: "ENDED", reason: "ANSWER_CHANGED" }, "CHANGED"],
       // The older page would say "for example, the session was signed out" here, which is not why.

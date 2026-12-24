@@ -8,7 +8,7 @@
   },
   "migration": {
     "name": "0296_publish_requests.sql",
-    "sha256": "fc0ab04d326ec307bc31c3dd2d410b86f21f8943fca23b24d8f1bd2e37b9b0a2"
+    "sha256": "b0f4b0a5628b2915c11ffbf34e71ee9bbbf42a95535d106f3ab4a7d076e98f6d"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

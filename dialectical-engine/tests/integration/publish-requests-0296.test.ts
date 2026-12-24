@@ -194,6 +194,8 @@ type SweepInput = Readonly<{
   /** What happens while the AI calls of the pass are out: none is answered before it is over. */
   whileAsked?: () => Promise<unknown>;
 }>;
+/** What the latest refusal of a pass named, as a version of the text would be prepared from. */
+let refusedNow: unknown;
 /** One pass over the due requests, by the shipped sweep. */
 async function sweep(steps: Readonly<Record<string, JudgeStubStep>>, input: SweepInput = {}) {
   const stub = createPartJudgeStub(steps);
@@ -231,7 +233,7 @@ async function sweep(steps: Readonly<Record<string, JudgeStubStep>>, input: Swee
       takeTry: (...taken) => requests.takeTry(...taken),
       record: async (...recorded) => { if (input.dies === true) throw new Error("the server went down"); return requests.record(...recorded); }
     },
-    publishOne: async (...asked) => { const outcome = await publishOne(...asked); outcomes.push(outcome.kind === "ENDED" ? `ENDED ${outcome.reason}` : outcome.kind); return outcome; }
+    publishOne: async (...asked) => { const outcome = await publishOne(...asked); if (outcome.kind === "ENDED" && outcome.reason === "REFUSED") refusedNow = outcome.refused; outcomes.push(outcome.kind === "ENDED" ? `ENDED ${outcome.reason}` : outcome.kind); return outcome; }
   });
   swept.wake();
   await swept.idle();
@@ -404,8 +406,14 @@ describe("0296: a copy the check said no to is not asked about again", () => {
     const run = await askedRun("same-text");
     expect(await pressed(run, BLOCK)).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
     const first = await told(run);
+    const kept = async () => (await database.pool.query("SELECT * FROM identity.publish_refusal WHERE run_id=$1", [run.runId])).rows;
+    const [once, named] = [await kept(), refusedNow];
+    refusedNow = undefined;
     expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
-    expect(await told(run)).toEqual(first);
+    expect(refusedNow).toEqual(named);
+    // The page is told that this very text was refused before, which the first refusal was not.
+    expect(first).not.toHaveProperty("same_text");
+    expect(await told(run)).toEqual({ ...first, same_text: true });
     // The end-of-debate check is not asked either: with none of its answers and no AI, a press would otherwise wait.
     expect(await pressed(run, ALLOW, { end: "NONE" })).toEqual(REFUSED_AT_ONCE);
     // Nor after a press that was stopped before its try.
@@ -413,10 +421,36 @@ describe("0296: a copy the check said no to is not asked about again", () => {
     expect(await inAccountRequest(ownerToken, () => requestsOn(request).cancel(askOf(run)))).toBe("STOPPED");
     expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
     expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
-    // What is kept is a digest and codes.
-    expect((await database.pool.query("SELECT * FROM identity.publish_refusal WHERE run_id=$1", [run.runId])).rows).toEqual([{ run_id: run.runId,
+    // What is kept is a digest, codes and two times; a refusal told again changes none of it.
+    expect(await kept()).toEqual(once);
+    expect(once).toEqual([{ run_id: run.runId,
       owner_ref: owner.ownerRef, copy_digest: expect.stringMatching(/^[0-9a-f]{64}$/u), statement: (first as { statement: unknown }).statement,
-      refused: [{ kind: "QUESTION", refusedFor: [expect.stringMatching(/^(PERSONAL|CONTENT)$/u)] }], asked_at: expect.any(Date) }]);
+      refused: [{ kind: "QUESTION", refusedFor: [expect.stringMatching(/^(PERSONAL|CONTENT)$/u)] }], asked_at: expect.any(Date), refused_at: expect.any(Date) }]);
+  }, 180_000);
+
+  it("a no that comes after the person stopped the request is kept: the same text pressed again is refused at once", async () => {
+    const run = await askedRun("no-after-stop");
+    const stop = () => inAccountRequest(ownerToken, () => requestsOn(request).cancel(askOf(run)));
+    expect(await pressed(run, BLOCK, { whileAsked: stop })).toMatchObject({ outcomes: ["ENDED REFUSED"] });
+    expect(await told(run)).toEqual({ state: "NONE" });
+    expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
+    expect(await publicOf(run.runId)).toEqual({ snapshots: 0, events: [] });
+  }, 180_000);
+
+  it("a no that comes after a new press of the same text ends that press too; one of another text goes on", async () => {
+    const run = await askedRun("no-after-new-press");
+    /** The person stops it and presses again, on `next`, while the AIs of the first press still read. */
+    const stopAndPress = (first: Run, next: Run) => {
+      let once: Promise<unknown> | null = null;
+      return () => once ??= inAccountRequest(ownerToken, () => requestsOn(request).cancel(askOf(first))).then(() => { runs.set(next.runId, next); return press(next); });
+    };
+    expect(await pressed(run, BLOCK, { whileAsked: stopAndPress(run, run) })).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
+    expect(await told(run)).toMatchObject({ state: "ENDED", reason: "REFUSED" });
+    // The other text is read for itself.
+    const older = await askedRun("no-after-other-press");
+    const other = { ...older, answer: { ...older.answer, question_line: `${older.answer.question_line} Truly` } };
+    expect(await pressed(older, BLOCK, { whileAsked: stopAndPress(older, other) })).toEqual({ outcomes: ["ENDED REFUSED", "ENDED REFUSED"], judgeCalls: 2 * PARTS });
+    expect(await refusalsOf(older)).toBe(2);
   }, 180_000);
 
   it("one word more is another text and is checked; each refused text stays refused, and one that is allowed goes public", async () => {
@@ -428,6 +462,24 @@ describe("0296: a copy the check said no to is not asked about again", () => {
     expect(await pressed(second, ALLOW)).toEqual(REFUSED_AT_ONCE);
     expect(await refusalsOf(run)).toBe(2);
     expect(await pressed(reworded(run, "Now"), ALLOW)).toEqual({ outcomes: ["PUBLISHED"], judgeCalls: PARTS });
+  }, 180_000);
+
+  it("the person's download lists every refused press whose text is still kept, each once, with its codes and never the digest", async () => {
+    const run = await askedRun("in-the-download");
+    await pressed(run, BLOCK);
+    expect(await pressed(reworded(run, "Twice"), ALLOW)).toMatchObject({ outcomes: ["PUBLISHED"] });
+    const [exportId, lease] = [randomUUID(), randomUUID()];
+    await database.pool.query(`INSERT INTO identity.data_export(export_id,user_id,session_id,locale,status,requested_at,attempts,lease_owner,lease_until)
+      VALUES ($1,$2,$3,'en','PREPARING',clock_timestamp(),1,$4,clock_timestamp()+interval '1 minute')`, [exportId, owner.userId, randomUUID(), lease]);
+    const listed = async () => (await database.pool.query<{ rows: Record<string, unknown>[] }>("SELECT identity.read_data_export_publish_requests($1,$2) AS rows", [exportId, lease])).rows[0]!.rows
+      .filter((row) => row["run_id"] === run.runId);
+    const statement = { outcome: "BLOCK", parts: ["QUESTION"], ground: "TERMS", automated: true, visibility: "PRIVATE" };
+    const REFUSED = { run_id: run.runId, asked_at: expect.any(String), state: "REFUSED", ended_at: expect.any(String), refusal: statement };
+    expect(await listed()).toEqual([REFUSED, { ...REFUSED, state: "PUBLIC", ended_at: expect.any(String), refusal: null }]);
+    const alone = await askedRun("in-the-download-once");
+    await pressed(alone, BLOCK);
+    expect((await database.pool.query<{ rows: Record<string, unknown>[] }>("SELECT identity.read_data_export_publish_requests($1,$2) AS rows", [exportId, lease])).rows[0]!.rows
+      .filter((row) => row["run_id"] === alone.runId)).toEqual([{ ...REFUSED, run_id: alone.runId, ended_at: expect.any(String) }]);
   }, 180_000);
 
   it("a failure of ours is no refusal: after answers no AI gave usably, or none at all, the same text is asked about again", async () => {
@@ -442,13 +494,19 @@ describe("0296: a copy the check said no to is not asked about again", () => {
     expect(await pressed(run, ALLOW)).toEqual({ outcomes: ["PUBLISHED"], judgeCalls: PARTS });
   }, 180_000);
 
-  it("a team member's approval of the answer after the refused press lifts it once; an older approval, or the team's no, does not", async () => {
+  it("a team member's approval of the answer after the refused press lifts it once; an approval from before the check said no, or the team's no, does not", async () => {
     const run = await askedRun("approved-later");
     await review(run, 1, "APPROVE", "-1 hour");
     expect((await pressed(run, BLOCK)).judgeCalls).toBe(PARTS);
     expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
+    // Approved after the press and before the check said no.
+    const between = await askedRun("approved-between");
+    let approved: Promise<unknown> | null = null;
+    expect(await pressed(between, BLOCK, { whileAsked: () => approved ??= review(between, 1, "APPROVE") })).toMatchObject({ outcomes: ["ENDED REFUSED"] });
+    expect(await pressed(between, ALLOW)).toEqual(REFUSED_AT_ONCE);
     await review(run, 2, "APPROVE");
     expect(await pressed(run, BLOCK)).toEqual({ outcomes: ["ENDED REFUSED"], judgeCalls: PARTS });
+    expect(await told(run)).not.toHaveProperty("same_text");
     expect(await pressed(run, ALLOW)).toEqual(REFUSED_AT_ONCE);
     const declined = await askedRun("declined-later");
     expect((await pressed(declined, BLOCK)).judgeCalls).toBe(PARTS);

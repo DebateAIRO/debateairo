@@ -13,9 +13,10 @@
 -- codes, digests and times: no question, answer or report text, and no name.
 --
 -- And one row per copy the publication check said no to (identity.publish_refusal): the debate and its owner, the copy's digest, the
--- check's reasons in codes, and when the press it answered was made. AIs do not always answer the same, so a copy that was refused is not asked
+-- check's reasons in codes, when that press was made and when the check said no. AIs do not always answer the same, so a copy that was refused is not asked
 -- about again when it is pressed again unchanged: the same refusal is told at once. A copy that changed has another digest and is checked; a
--- team member's approval of the answer after that press lifts the refusal, and the copy is checked afresh; a try no AI answered usably is no
+-- team member's approval of the answer after that refusal lifts it, and the copy is checked afresh; a no that comes after the person stopped
+-- the request, or after another try took it, is kept all the same; a try no AI answered usably is no
 -- refusal and leaves no row. A row goes with its debate and with the account, and with nothing else.
 --
 -- identity.publish_wait (0237) stays as it is: the waits already open there are finished by their own sweep, and the release before,
@@ -106,6 +107,8 @@ CREATE TABLE IF NOT EXISTS identity.publish_request (
   -- The publication check's statement of reasons (codes and part names only).
   statement jsonb CONSTRAINT publish_request_statement_check
     CHECK (statement IS NULL OR (jsonb_typeof(statement) = 'object' AND octet_length(statement::text) <= 1024)),
+  -- The latest try found this very copy refused before (identity.publish_refusal): no AI was asked, and a refusal is told as such.
+  refused_before boolean NOT NULL DEFAULT false,
   ended_at timestamptz,
   -- When the owner opened the debate's page after it ended: the list no longer marks it.
   ended_seen_at timestamptz,
@@ -137,8 +140,10 @@ CREATE TABLE IF NOT EXISTS identity.publish_refusal (
   -- Every kind of text the check did not clearly allow, and what for ([{kind, refusedFor}], codes only): the statement hides a doubt beside a
   -- refusal, and what is prepared after a refusal needs both.
   refused jsonb NOT NULL CONSTRAINT publish_refusal_refused_check CHECK (jsonb_typeof(refused) = 'array' AND octet_length(refused::text) <= 1024),
-  -- When the press it answered was made: a team member's approval from then on lifts it.
+  -- When the press it answered was made, for the person's download.
   asked_at timestamptz NOT NULL,
+  -- When the check said no: only an approval by the team from then on lifts it. A refusal that is merely told again does not move it.
+  refused_at timestamptz NOT NULL,
   CONSTRAINT publish_refusal_key PRIMARY KEY (run_id, copy_digest)
 );
 CREATE INDEX IF NOT EXISTS publish_refusal_owner ON identity.publish_refusal (owner_ref);
@@ -302,7 +307,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
     ELSE (SELECT pg_catalog.jsonb_build_object('stage', identity.publish_request_stage_shown(request), 'asked_at', request.asked_at,
         'stage_since', request.stage_since,
         'next_try_at', CASE WHEN request.stage = 'WAITING_FOR_AIS' AND COALESCE(request.claimed_until <= clock_timestamp(), true) THEN request.next_try_at END,
-        'reason', request.ended_reason, 'statement', request.statement, 'publication_ref', request.publication_ref)
+        'reason', request.ended_reason, 'statement', request.statement,
+        'same_text', request.ended_reason IS NOT DISTINCT FROM 'REFUSED' AND request.refused_before, 'publication_ref', request.publication_ref)
       FROM identity.publish_request AS request WHERE request.run_id = p_run_id AND request.owner_ref = p_owner_ref
         AND (request.stage <> 'PUBLIC' OR core.current_publication_of_run(p_run_id) IS NOT DISTINCT FROM request.publication_ref)) END
 $$;
@@ -440,6 +446,7 @@ DECLARE
   v_reason text;
   v_claim uuid := gen_random_uuid();
   v_user uuid;
+  v_refused jsonb;
 BEGIN
   IF p_run_id IS NULL OR p_seconds IS NULL OR p_seconds NOT BETWEEN 30 AND 600 THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='PUBLISH_REQUEST_INVALID';
@@ -454,18 +461,19 @@ BEGIN
     PERFORM identity.end_publish_request_internal(p_run_id, v_reason, NULL);
     RETURN pg_catalog.jsonb_build_object('outcome', 'ENDED');
   END IF;
-  UPDATE identity.publish_request SET tries = v_request.tries + 1, next_try_at = v_now + identity.publish_request_pause(v_request.tries + 1),
+  SELECT pg_catalog.jsonb_build_object('statement', refusal.statement, 'refused', refusal.refused) INTO v_refused
+  FROM identity.publish_refusal AS refusal
+  WHERE refusal.run_id = p_run_id AND refusal.copy_digest = v_request.public_copy_digest
+    AND NOT serve.publish_request_approved_since(p_run_id, v_request.answer_id, refusal.refused_at);
+  UPDATE identity.publish_request SET refused_before = v_refused IS NOT NULL, tries = v_request.tries + 1, next_try_at = v_now + identity.publish_request_pause(v_request.tries + 1),
     claim_id = v_claim, claimed_until = v_now + pg_catalog.make_interval(secs => p_seconds)
   WHERE run_id = p_run_id;
   SELECT account.user_id INTO v_user FROM identity."user" AS account WHERE account.owner_ref = v_request.owner_ref;
   RETURN pg_catalog.jsonb_build_object('outcome', 'TAKEN', 'claim_id', v_claim, 'run_id', p_run_id, 'owner_ref', v_request.owner_ref, 'user_id', v_user,
     'tries', v_request.tries + 1, 'useless_answers', v_request.useless_answers,
-    'answer_id', v_request.answer_id, 'answer_version', v_request.answer_version, 'public_copy_digest', v_request.public_copy_digest,
+    'asked_at', v_request.asked_at, 'answer_id', v_request.answer_id, 'answer_version', v_request.answer_version, 'public_copy_digest', v_request.public_copy_digest,
     'passed_copy_digest', v_request.passed_copy_digest, 'passed_calls', pg_catalog.to_jsonb(v_request.passed_calls),
-    'refused_before', (SELECT pg_catalog.jsonb_build_object('statement', refusal.statement, 'refused', refusal.refused)
-      FROM identity.publish_refusal AS refusal
-      WHERE refusal.run_id = p_run_id AND refusal.copy_digest = v_request.public_copy_digest
-        AND NOT serve.publish_request_approved_since(p_run_id, v_request.answer_id, refusal.asked_at)));
+    'refused_before', v_refused);
 END
 $$;
 
@@ -502,29 +510,36 @@ $$;
 --   WAITING_FOR_SITE  the site itself failed, again: the next try after its pause;
 --   CHECKING          an AI answered and nothing usable came of it: counted, and the next try after its pause;
 --   NEEDS_TEAM        marked, with the answer version the team is asked about (p_review_origin); the tries start afresh;
---   ENDED             with its reason, and for REFUSED the check's statement and every part it refused (p_refused), both kept by the copy's digest.
+--   ENDED             with its reason, and for REFUSED the check's statement.
+-- p_refusal {refused, copy_digest, asked_at}, beside REFUSED alone and only when the check itself said no now (null: an earlier refusal told
+-- again): what to keep of it by the copy's digest. It is kept also when this try is no longer the request's, or an AI's no would be lost to a
+-- Stop and the same text asked about again; an open press of that very copy is then ended by it. Never for a debate whose request is erased.
 -- RECORDED, or NOT_TAKEN when the request is no longer this try's (the person stopped it, or it ended, meanwhile).
 CREATE OR REPLACE FUNCTION identity.record_publish_request_try(p_run_id uuid, p_claim_id uuid, p_stage text, p_reason text, p_statement jsonb,
-  p_refused jsonb, p_review_origin integer) RETURNS text
+  p_refusal jsonb, p_review_origin integer) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_now timestamptz := clock_timestamp();
+  v_request identity.publish_request%ROWTYPE;
 BEGIN
   IF p_run_id IS NULL OR p_claim_id IS NULL OR p_stage IS NULL OR p_stage NOT IN ('WAITING_FOR_AIS','WAITING_FOR_SITE','CHECKING','NEEDS_TEAM','ENDED')
     OR (p_stage = 'ENDED') <> (p_reason IS NOT NULL) OR (p_reason IS NOT DISTINCT FROM 'REFUSED') <> (p_statement IS NOT NULL)
-    OR (p_statement IS NULL) <> (p_refused IS NULL) OR (p_stage = 'NEEDS_TEAM') <> (p_review_origin IS NOT NULL) THEN
+    OR (p_refusal IS NOT NULL AND p_statement IS NULL) OR (p_stage = 'NEEDS_TEAM') <> (p_review_origin IS NOT NULL) THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='PUBLISH_REQUEST_INVALID';
   END IF;
-  PERFORM 1 FROM identity.publish_request AS request WHERE request.run_id = p_run_id AND request.claim_id = p_claim_id AND request.ended_at IS NULL FOR UPDATE;
+  SELECT * INTO v_request FROM identity.publish_request AS request WHERE request.run_id = p_run_id FOR UPDATE;
   IF NOT FOUND THEN RETURN 'NOT_TAKEN'; END IF;
+  IF p_refusal IS NOT NULL THEN
+    INSERT INTO identity.publish_refusal (run_id, copy_digest, owner_ref, statement, refused, asked_at, refused_at)
+    VALUES (p_run_id, p_refusal->>'copy_digest', v_request.owner_ref, p_statement, p_refusal->'refused', (p_refusal->>'asked_at')::timestamptz, v_now)
+    ON CONFLICT ON CONSTRAINT publish_refusal_key DO UPDATE SET owner_ref = EXCLUDED.owner_ref, statement = EXCLUDED.statement,
+      refused = EXCLUDED.refused, asked_at = EXCLUDED.asked_at, refused_at = EXCLUDED.refused_at;
+  END IF;
+  IF v_request.ended_at IS NOT NULL OR v_request.claim_id IS DISTINCT FROM p_claim_id THEN
+    IF v_request.public_copy_digest = p_refusal->>'copy_digest' THEN PERFORM identity.end_publish_request_internal(p_run_id, 'REFUSED', p_statement); END IF;
+    RETURN 'NOT_TAKEN';
+  END IF;
   IF p_stage = 'ENDED' THEN
-    IF p_reason = 'REFUSED' THEN
-      INSERT INTO identity.publish_refusal (run_id, copy_digest, owner_ref, statement, refused, asked_at)
-      SELECT request.run_id, request.public_copy_digest, request.owner_ref, p_statement, p_refused, request.asked_at
-      FROM identity.publish_request AS request WHERE request.run_id = p_run_id
-      ON CONFLICT ON CONSTRAINT publish_refusal_key DO UPDATE SET owner_ref = EXCLUDED.owner_ref, statement = EXCLUDED.statement,
-        refused = EXCLUDED.refused, asked_at = EXCLUDED.asked_at;
-    END IF;
     PERFORM identity.end_publish_request_internal(p_run_id, p_reason, p_statement);
   ELSIF p_stage = 'NEEDS_TEAM' THEN
     UPDATE identity.publish_request SET stage = 'NEEDS_TEAM', stage_since = v_now, review_origin_version = p_review_origin, tries = 0, waiting_since = NULL,
@@ -580,9 +595,10 @@ BEGIN
   IF p_run_id IS NULL OR NOT EXISTS (SELECT 1 FROM serve.private_run_erasure_tombstone AS tombstone WHERE tombstone.run_id = p_run_id) THEN
     RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='PUBLIC_DEBATE_NOT_ERASED';
   END IF;
-  DELETE FROM identity.publish_refusal AS refusal WHERE refusal.run_id = p_run_id;
+  -- The request first: a refusal is written only while its request's row is held, so none is left behind.
   DELETE FROM identity.publish_request AS request WHERE request.run_id = p_run_id;
   GET DIAGNOSTICS v_rows = ROW_COUNT;
+  DELETE FROM identity.publish_refusal AS refusal WHERE refusal.run_id = p_run_id;
   RETURN v_rows;
 END
 $$;
@@ -593,7 +609,8 @@ $$;
 
 -- Every request the account pressed (the latest one per debate), oldest press first, for the account of an export the calling worker holds
 -- the live lease of (0128's gate, as 0241's publish waits): the debate, when the person pressed, how far it is or why it ended, when it
--- ended, and the refusal's statement of reasons. Never a session, a security number, a digest, the tries or whether the page showed the ending.
+-- ended, and the refusal's statement of reasons. Beside them each other press the check refused whose copy is still kept.
+-- Never a session, a security number, a digest, the tries or whether the page showed the ending.
 CREATE OR REPLACE FUNCTION identity.read_data_export_publish_requests(p_export_id uuid, p_worker uuid) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
@@ -602,10 +619,16 @@ DECLARE
 BEGIN
   v_user := identity.data_export_lease_user(p_export_id, p_worker);
   SELECT account.owner_ref INTO v_owner_ref FROM identity."user" AS account WHERE account.user_id = v_user;
-  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', request.run_id, 'asked_at', request.asked_at,
-      'state', COALESCE(request.ended_reason, identity.publish_request_stage_shown(request)), 'ended_at', request.ended_at, 'refusal', request.statement)
-      ORDER BY request.asked_at, request.run_id)
-    FROM identity.publish_request AS request WHERE request.owner_ref = v_owner_ref), '[]'::jsonb);
+  RETURN COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('run_id', press.run_id, 'asked_at', press.asked_at,
+      'state', press.state, 'ended_at', press.ended_at, 'refusal', press.statement) ORDER BY press.asked_at, press.run_id)
+    FROM (SELECT request.run_id, request.asked_at, COALESCE(request.ended_reason, identity.publish_request_stage_shown(request)) AS state,
+        request.ended_at, request.statement
+      FROM identity.publish_request AS request WHERE request.owner_ref = v_owner_ref
+      UNION ALL SELECT refusal.run_id, refusal.asked_at, 'REFUSED', refusal.refused_at, refusal.statement
+      FROM identity.publish_refusal AS refusal WHERE refusal.owner_ref = v_owner_ref
+        AND NOT EXISTS (SELECT 1 FROM identity.publish_request AS request WHERE request.run_id = refusal.run_id AND request.asked_at = refusal.asked_at
+          AND request.ended_reason = 'REFUSED')
+    ) AS press), '[]'::jsonb);
 END
 $$;
 

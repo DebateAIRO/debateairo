@@ -1859,9 +1859,12 @@ export const PublishRequestStateSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("NEEDS_TEAM") }).strict(),
   z.object({ state: z.literal("WITH_TEAM") }).strict(),
   z.object({ state: z.literal("PUBLIC"), public_ref: z.uuid() }).strict(),
-  z.object({ state: z.literal("ENDED"), reason: PublishRequestEndReasonSchema, statement: PublicationRefusalStatementSchema.optional() }).strict()
+  z.object({ state: z.literal("ENDED"), reason: PublishRequestEndReasonSchema, statement: PublicationRefusalStatementSchema.optional(),
+    /** REFUSED at once: this very text was refused before, and it was not checked again. */
+    same_text: z.literal(true).optional() }).strict()
 ]).refine((read) => read.state !== "ENDED" || (read.reason === "REFUSED") === (read.statement !== undefined),
-  { message: "a statement goes with REFUSED alone" });
+  { message: "a statement goes with REFUSED alone" })
+  .refine((read) => read.state !== "ENDED" || read.reason === "REFUSED" || read.same_text === undefined, { message: "same_text goes with REFUSED alone" });
 export type PublishRequestState = z.infer<typeof PublishRequestStateSchema>;
 /**
  * GET /v1/runs/{id}/cleaned-version, to the debate's owner alone: the version of their debate that can go public, after a check refused it as it

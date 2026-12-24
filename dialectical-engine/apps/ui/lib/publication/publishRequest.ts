@@ -124,8 +124,8 @@ export const endedBesideTheVersion = (state: PublishRequestState | null): boolea
 /** Why the latest one ended without publishing, in the sentences there are; null where there is none, so nothing untrue is said. */
 export function endedRequestWords(state: PublishRequestState | null, catalog: MessageCatalog, penName: string | null): string | null {
   if (state?.state !== "ENDED") return null;
-  // The older wait's sentence for the same ending: one of the checks did not allow it.
-  if (state.reason === "REFUSED") return t(catalog, "v4.makePublic.waitEnded.REFUSED");
+  // The same text again, which was not checked again; else the older wait's sentence for the same ending: one of the checks did not allow it.
+  if (state.reason === "REFUSED") return t(catalog, state.same_text === true ? "v4.publishRequest.ended.SAME_TEXT" : "v4.makePublic.waitEnded.REFUSED");
   if (state.reason === "REMOVED") return t(catalog, "v4.makePublic.removed");
   if (state.reason === "PEN_NAME_CHANGED") return penName === null ? null : t(catalog, "v4.publishRequest.ended.PEN_NAME_CHANGED", { name: penName });
   return (ENDED_WORDS as readonly string[]).includes(state.reason) ? t(catalog, `v4.publishRequest.ended.${state.reason}`) : null;
