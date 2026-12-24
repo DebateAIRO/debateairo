@@ -57,7 +57,7 @@ class Served:
 GATES = {'anthropic': Served(anthropic.bridge, anthropic.KEY, lambda model, op: anthropic.envelope(anthropic.request(model=model), op),
                              lambda model: anthropic.message(model=model), provider='anthropic', enabled_models=[anthropic.HAIKU]),
          'deepinfra': Served(deepinfra, KEY, lambda model, op: envelope(body(model=model), op),
-                             lambda model: provider_response('0.01', model), enabled_models=[MODEL, DEEPSEEK, MIMO, QWEN])}
+                             lambda model: provider_response('0.00001', model), enabled_models=[MODEL, DEEPSEEK, MIMO, QWEN])}
 try:
     for line in sys.stdin:
         asked = json.loads(line)
