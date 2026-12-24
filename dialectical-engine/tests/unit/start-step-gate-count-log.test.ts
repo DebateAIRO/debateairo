@@ -1,7 +1,7 @@
 /** The line in the log when a gate comes to the count at which it gets no call any more, and when it leaves it (start-step/gate-count-log.ts). */
 import { describe, expect, it, vi } from "vitest";
 import { GATE_COUNT_LIMIT, createGateCountLog, type GateCountLine } from "../../apps/api/src/start-step/gate-count-log.js";
-import { createPersonGates } from "../../apps/api/src/start-step/person-gates.js";
+import { createPersonGates } from "@debateai/providers";
 
 const AT = "2026-12-24T09:00:00.000Z";
 function watched() {
