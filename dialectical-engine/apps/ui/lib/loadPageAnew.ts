@@ -16,16 +16,25 @@ const MOVE_LIMIT_MS = 500;
 /** The ask page's own names, held to its file's by their types: this file goes with every page, and that one's own code need not. */
 const ASK_ENTRY: typeof ASK_HISTORY_KEY = "v4ask";
 const ASK_STEP: typeof ASK_STEP_PARAM = "step";
+/** The home page's box hands its question to the ask page in the address under this name. */
+const QUESTION_IN_ADDRESS = "topic";
+/** Where a page goes on to (lib/returnPath.ts): that address may be the ask page's, with a question in it. */
+const WAY_ON = "next";
 
-/** Empties the place this tab is at of a question's words and of the debate it became; the router's own part of it stays. */
+/**
+ * Empties the place this tab is at of a question's words, in its entry and in its address, and of the debate it became. The router's own part
+ * of the entry stays, unless it has the question too (it names a page by its address): the router then loads that place in full.
+ */
 function emptyThisPlace(): void {
   const state: unknown = window.history.state;
-  if (typeof state !== "object" || state === null || !(ASK_ENTRY in state)) return;
-  const { [ASK_ENTRY]: _theirs, ...rest } = state;
+  const { [ASK_ENTRY]: _theirs, ...rest } = (state ?? {}) as Readonly<Record<string, unknown>>;
   const address = new URL(window.location.href);
   address.searchParams.delete(ASK_STEP);
+  address.searchParams.delete(QUESTION_IN_ADDRESS);
+  if (address.searchParams.get(WAY_ON)?.includes(QUESTION_IN_ADDRESS) === true) address.searchParams.delete(WAY_ON);
+  const kept = JSON.stringify(rest).includes(QUESTION_IN_ADDRESS) ? {} : rest;
   // The browser's own function: the page's is stopped, and the router's would draw the page again.
-  History.prototype.replaceState.call(window.history, rest, "", address);
+  History.prototype.replaceState.call(window.history, state === null ? null : kept, "", address);
 }
 
 /**

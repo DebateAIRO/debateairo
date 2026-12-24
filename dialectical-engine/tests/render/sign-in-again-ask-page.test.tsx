@@ -686,6 +686,52 @@ describe("another account signs in while the dialog asks", () => {
     expect(states).toEqual([{ n: 4 }, { n: 2 }, { n: 1 }, { n: 0, v4ask: { step: "ask", words: `${Q} 0` } }]);
   });
 
+  /** The router's own part of an entry, as it writes it: its tree names the page by its address. */
+  const routersPart = (query: object) => ({ __NA: true, __PRIVATE_NEXTJS_INTERNALS_TREE: ["", { children: [`__PAGE__?${JSON.stringify(query)}`, {}] }] });
+  const askedInAddress = `/debates?topic=${encodeURIComponent(Q)}`;
+  const holdsQuestion = (): boolean => `${decodeURIComponent(window.location.href.replaceAll("+", " "))} ${JSON.stringify(window.history.state)}`.includes(Q);
+
+  it("a question that came in the address, at Next: the address and the entry have none of it, and the reading level stays", async () => {
+    // The page was only just opened: its place has no entry of the ask page yet.
+    window.history.replaceState(routersPart({ topic: Q, level: "plain" }), "", `${askedInAddress}&level=plain`);
+    const load = vi.fn(() => { expect(holdsQuestion()).toBe(false); });
+    await loadPageForAnotherPerson(load);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe("?level=plain");
+    expect(window.history.state).toEqual({});
+    releaseHistory();
+    // A place the router has not written yet has no state, and gets none.
+    window.history.replaceState(null, "", askedInAddress);
+    await loadPageForAnotherPerson(load);
+    expect(window.location.search).toBe("");
+    expect(window.history.state).toBeNull();
+  });
+
+  it("a question that came in the address, from step 2: no place that Back or Forward reaches has it", async () => {
+    window.history.replaceState(routersPart({ topic: Q }), "", askedInAddress);
+    window.history.pushState({ ...routersPart({ topic: Q }), v4ask: { step: "read", words: Q } }, "", "/debates?step=2");
+    window.history.pushState(routersPart({ topic: Q }), "", askedInAddress);
+    await back();
+    lists([true], [true]);
+    const load = vi.fn();
+    await loadPageForAnotherPerson(load);
+    expect(load).toHaveBeenCalledTimes(1);
+    releaseHistory();
+    const places: unknown[] = [];
+    for (const by of [-1, 1, 1]) { await back(by); places.push([window.location.search, window.history.state, holdsQuestion()]); }
+    expect(places).toEqual([["", {}, false], ["", {}, false], ["", {}, false]]);
+  });
+
+  it("a page that goes on to the ask page with a question in its address forgets that way on, and keeps any other", async () => {
+    window.history.replaceState(null, "", `/confirm-age?next=${encodeURIComponent(askedInAddress)}`);
+    await loadPageForAnotherPerson(vi.fn());
+    expect(window.location.search).toBe("");
+    releaseHistory();
+    window.history.replaceState(null, "", "/confirm-age?next=%2Fsettings");
+    await loadPageForAnotherPerson(vi.fn());
+    expect(new URLSearchParams(window.location.search).get("next")).toBe("/settings");
+  });
+
   it("a browser that does not list the places, or does not move: this one is emptied, and the page is loaded all the same", async () => {
     window.history.replaceState({ v4ask: { step: "started", runId: RUN } }, "", "/debates");
     const go = vi.spyOn(window.history, "go").mockImplementation(() => undefined);
