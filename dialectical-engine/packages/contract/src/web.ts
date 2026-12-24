@@ -144,29 +144,37 @@ export const PositionRefSchema = z.string().trim().min(1).max(160);
  * The name is derived, never random, so the page ties each card to the path dug from it, and one card adds one path. No other
  * reference of a public page holds a colon (story paths are node ids or b1..b8, a repeated one "<ref>#2"; a dig's own paths are its
  * own story's), so the prefix alone tells an added path from any other. A left-out path keeps the prefix too, though a private dig
- * names its added path by the item alone ("more-kp07"): then one test tells all three kinds apart from every other path.
+ * names its added path by the item alone ("more-kp07"): then one test tells all the kinds apart from every other path.
+ *
+ * The fourth kind is no card but an open point of the page's answer (its end game) that belongs to no path. A place by number would move
+ * with every update of the answer, so it is named by its own words: PUBLIC_OPEN_POINT_PLACE. Reworded, it is another point.
  */
 export const PUBLIC_ADDED_PATH_PREFIX = "added:";
-/** The three kinds of card a path can be added from, by their places on the map. */
-const PUBLIC_ADDED_PATH_PLACE = new RegExp(`^(?:w|o:(?:0|[1-9][0-9]*)|more-${MENU_PATH_REF_PATTERN.source.replace(/^\^|\$$/gu, "")})$`, "u");
+/**
+ * An open point that belongs to no path: "op:" and the first 32 hex signs of the SHA-256 of its text (packages/serve `publicOpenPointPlaceOf`).
+ * The server works it out from the page; the browser never makes one, and sends the point's place in the answer it shows instead.
+ */
+export const PUBLIC_OPEN_POINT_PLACE = /^op:[0-9a-f]{32}$/u;
+/** The four kinds of place a path can be added from: the three kinds of card, by their places on the map, and an open point. */
+const PUBLIC_ADDED_PATH_PLACE = new RegExp(`^(?:w|o:(?:0|[1-9][0-9]*)|more-${MENU_PATH_REF_PATTERN.source.replace(/^\^|\$$/gu, "")}|op:[0-9a-f]{32})$`, "u");
 /** What a page's rows store as a path's reference (printable characters without a quote or a backslash, at most 150). */
 const PUBLIC_STORED_REF = /^[\x21\x23-\x5b\x5d-\x7e]{1,150}$/u;
 
-/** The added path's reference for a card's place; null for a place that is none of the three kinds, or whose name would not fit. */
+/** The added path's reference for the place it is dug from; null for a place that is none of the four kinds, or whose name would not fit. */
 export function publicAddedPathRefOf(place: string): string | null {
   if (!PUBLIC_ADDED_PATH_PLACE.test(place)) return null;
   const ref = `${PUBLIC_ADDED_PATH_PREFIX}${place}`;
   return PUBLIC_STORED_REF.test(ref) ? ref : null;
 }
 
-/** The place of the card an added path was dug from; null when the reference names no added path. */
+/** The place an added path was dug from, a card's or an open point's; null when the reference names no added path. */
 export function publicAddedPathPlaceOf(ref: string): string | null {
   if (!ref.startsWith(PUBLIC_ADDED_PATH_PREFIX)) return null;
   const place = ref.slice(PUBLIC_ADDED_PATH_PREFIX.length);
   return publicAddedPathRefOf(place) === ref ? place : null;
 }
 
-/** True when the reference names a path added from a card under the main question. */
+/** True when the reference names a path added from a card under the main question or from an open point that belongs to no path. */
 export function isPublicAddedPathRef(ref: string): boolean {
   return publicAddedPathPlaceOf(ref) !== null;
 }
@@ -345,8 +353,8 @@ export const AskParentSchema = z.object({
   keep_private: z.boolean().optional(),
   /**
    * The end game, stage 2: the page showed the open point this dig starts from as one only the person sees (`EndGame.open[].dig.only_you`). The
-   * page only repeats it. The server reads it from Task 31b on: it then works it out again, and where the two differ the dig is refused as from
-   * an old page; until then it is accepted and nothing reads it. Absent: not said.
+   * page only repeats it: the server works it out again at Start, and where the two differ the dig is refused as from an old page, before a
+   * charge. It stands beside one such place alone; beside anything else the ask is malformed. Absent: not said.
    */
   only_you: z.literal(true).optional()
 }).strict();

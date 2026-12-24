@@ -117,6 +117,8 @@ export * from "./publication-review.js";
 // Plan 2026-10-30 W3-3: the web step's stored rows as the answer's sources and web status.
 export * from "./web-sources.js";
 export * from "./dig-suggestions.js";
+// The end game, stage 2: the place of an open point of a public page that belongs to no path, by its own words.
+export * from "./open-point-place.js";
 // Dig-model revision W4-5: each path's rewrites by digs, and a dig's own `dig`, as the answer serves them.
 export * from "./path-rewrites.js";
 // How many AI calls a debate's paths made, and what for (counts only).

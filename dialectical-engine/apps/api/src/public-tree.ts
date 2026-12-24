@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { readRunReceiptOneCompany } from "./web-researched.js";
 import {
-  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
+  DIG_LEVEL_MAX, FREE_DIG_PICKS_MAX, isPublicAddedPathRef, publicAddedPathPlaceOf, publicAddedPathRefOf, PUBLIC_OPEN_POINT_PLACE, InvestigationReportAnswerSchema, InvestigationReportPathSchema, InvestigationReportSourceSchema, InvestigationReportStorySchema, PublicDebateSchema,
   PublicDigSourceSchema, PublicMaterialSchema, PublicReportVersionSchema, WEB_CONTRACT_LIMITS, publicDigCheckedPoints, type PublicDigCheckedPoint, type AnswerContribution, StoryFateSchema, cutQuoteAtWordEdge, type AskParent, type DigPick, type PublicContribution, type PublicDebate, type PublicBranches, type PublicDigParent, type PublicMainAnswer, type PublicMaterial,
   OwnerPublicChangesSchema, type OwnerPublicChanges, type PublicDigRefusalCause, type PublicDigSource, type PublicMaterialPath, type PublicMaterialPoint, type PublicReportVersion, type ReadingLevel, type StoryFate,
   DIG_RESULT_LIMITS, DigResultFields, DugCardSchema, OpenNowItemSchema, openNowOf, openPointPathOf, type DigResult, type DigResultBasis, type DigStillOpen, type DugCard,
   type OpenNow, DIG_CHECK_LIMITS, PublicDigTextEditSchema, type PublicDigTextEdit,
   CorrectedEndGameSchema, PublicAdvicePieceSchema, PublicEndGameBaseSchema, PublicEndGamePieceSchema, endGamePlainTexts, publicNotebookOf, type CorrectedEndGame, type EndGame,
-  type Notebook, type PublicEndGameBase, type PublicEndGamePiece
+  type Notebook, type PublicEndGameBase, type PublicEndGamePiece, PathSettlesSchema, SettledItemsSchema, parseEndGamePlace, settledItemsOf, type EndGamePlace, type SettledItem
 } from "@debateai/contract";
 import type { CryptoEnvelope, PreparedPublicationCipher } from "@debateai/crypto";
 import {
@@ -16,9 +16,9 @@ import {
   type PublicReportCopyRead, type PublicReportOutcomeRead, type WebSealed
 } from "@debateai/db";
 import { exhaustive, parseReleaseKey } from "@debateai/kernel";
-import { locatorSourcesOf } from "@debateai/serve";
+import { locatorSourcesOf, publicOpenPointPlaceOf } from "@debateai/serve";
 import type { PoolClient } from "pg";
-import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, type DigPathIndex, type DigPickAuthor } from "./dig-admission.js";
+import { digAnchorOf, digPathIndexOf, digPicksOnOnePath, namesOpenPoint, openTextsOf, type DigPathIndex, type DigPickAuthor, type OpenPoint } from "./dig-admission.js";
 import { PUBLIC_DIG_UNMATCHED_SUGGESTION, type PublicDigPickKept } from "./question-check/typed-texts.js";
 import { ranOutOfTime, type PublicationCheckRecorder, type PublicationCheckResult, type PublicationContentCheck } from "./publication-check/check.js";
 import { digCallsOf, pageCountsCopyOf, pageCountsIn, pageTotalsOf, type PageCounts, type StoredPageCounts } from "./public-page-counts.js";
@@ -64,6 +64,8 @@ export type PublicPathCopy = Readonly<{
   basis?: DigResultBasis;
   settled?: string;
   still_open?: DigStillOpen;
+  /** The end game, stage 2: what the rewrite settled for the thing the person asked for, item by item; absent on one written without items. */
+  settled_items?: readonly SettledItem[];
   /**
    * 0250: on a dig's own rewrite, the texts its owner's version changed (`editedOfRow`). The page reads a copy member by member, so a
    * release that does not know it reads the copy as before.
@@ -174,14 +176,39 @@ const AUTHOR_GONE = "a contributor";
  */
 export function storedPublicCopyOf(debate: PublicDebate): Omit<PublicDebate, "author_pseudonym" | "author_name_gone" | "end_game" | "advice_line"> {
   const { author_pseudonym: _name, author_name_gone: _gone, end_game: _endGame, advice_line: _advice, ...stored } = debate;
-  return stored.branches === undefined ? stored : { ...stored, branches: branchesSettledBy(stored.branches, () => undefined) };
+  return stored.branches === undefined ? stored : { ...stored, branches: branchesSettledBy(stored.branches, () => ({})) };
 }
-/** The page's paths, each with what `settledOf` says it settled, last; none where it says nothing. */
-function branchesSettledBy(branches: PublicBranches, settledOf: (pathId: string) => string | undefined): PublicBranches {
-  return { ...branches, paths: branches.paths.map(({ settled: _settled, ...path }) => {
-    const settled = settledOf(path.path_id);
-    return settled === undefined ? path : { ...path, settled };
+/** The page's paths, each with what `settledOf` says it settled, as its text and item by item, last; none where it says nothing. */
+function branchesSettledBy(branches: PublicBranches, settledOf: (pathId: string) => Readonly<{ settled?: string | undefined; items?: readonly SettledItem[] | undefined }>): PublicBranches {
+  return { ...branches, paths: branches.paths.map(({ settled: _settled, settled_items: _items, ...path }) => {
+    const { settled, items } = settledOf(path.path_id);
+    return { ...path, ...(settled === undefined ? {} : { settled }), ...(items === undefined ? {} : { settled_items: items }) };
   }) };
+}
+
+/** An end game without the marks of its lines a dig changed. */
+const withoutChanged = (endGame: EndGame): EndGame =>
+  ({ ...endGame, parts: endGame.parts.map((part) => ({ ...part, lines: part.lines.map(({ changed: _changed, ...line }) => line) })) });
+/**
+ * An end game as it is sent out to anyone but its owner's own page: without which lines a dig changed, and without where a dig of its owner's
+ * starts (an open point's `dig`). `unchecked` and `shortened` stay, and one staff corrected is served as it is. The one function for it, called
+ * wherever an end game leaves: the public page and its reports (`servedEndGameOf`), the debate as it is published and as staff review it
+ * (./publications.ts), and a debate's reports (./investigation-report.ts).
+ */
+export function publicEndGameOf(endGame: EndGame): EndGame;
+export function publicEndGameOf(endGame: EndGame | CorrectedEndGame): EndGame | CorrectedEndGame;
+export function publicEndGameOf(endGame: EndGame | CorrectedEndGame): EndGame | CorrectedEndGame {
+  return "corrected" in endGame ? endGame : { ...withoutChanged(endGame), open: endGame.open.map(({ dig: _dig, ...item }) => item) };
+}
+/**
+ * A later version's piece as it is kept beside a page's copy or a person's private copy. Of an open point's `dig` its entry and its path stay
+ * (names, no text), for a later dig there to find the point by, never whose side it is on. Not which lines a dig changed, not how the answer was
+ * written, and of a page's example not where it was read (`extract` names a run).
+ */
+export function versionPieceFrom(endGame: EndGame, notebook: Notebook): PublicEndGamePiece {
+  return { v: 1, end_game: { ...withoutChanged(endGame), open: endGame.open.map((item) => (item.dig === undefined ? item
+    : { ...item, dig: { ref: item.dig.ref, path_id: item.dig.path_id } })) }, settled: {},
+    notebook: { ...notebook, written: null, entries: notebook.entries.map(({ extract: _extract, ...entry }) => entry) } };
 }
 
 /**
@@ -268,6 +295,14 @@ const stringsIn = (value: unknown): readonly string[] => typeof value === "strin
   : typeof value === "object" && value !== null ? Object.values(value).flatMap(stringsIn) : [];
 
 /**
+ * Whether staff changed the page so that its plain texts alone may be served (`servedEndGameOf` says why): something was corrected, or the page
+ * was changed (`changed`: also a dig taken off, a report hidden) and it shows a version after the first. `shown`: "first", or an update's id.
+ */
+export function publicPageCorrected(page: Readonly<{ corrections: readonly unknown[]; changed: boolean; shown: string }>): boolean {
+  return page.corrections.length > 0 || (page.changed && page.shown !== "first");
+}
+
+/**
  * The structure of the answer the page shows, as the page may serve it. A version's structure is served only under its own text: its two
  * plain texts are the texts that were written, else it is none.
  *
@@ -288,7 +323,7 @@ const stringsIn = (value: unknown): readonly string[] => typeof value === "strin
 function servedEndGameOf(piece: unknown, shown: ShownAnswer, plainOnly: boolean): EndGame | CorrectedEndGame | null {
   const parsed = PublicEndGamePieceSchema.safeParse(piece);
   if (!parsed.success || !sameTexts(endGamePlainTexts(parsed.data.end_game), shown.written)) return null;
-  if (!plainOnly) return parsed.data.end_game;
+  if (!plainOnly) return publicEndGameOf(parsed.data.end_game);
   if (!shown.corrected) return null;
   const [answer, details] = shown.served.map((text) => text.split(/\n{2,}/u).map((line) => line.trim()).filter((line) => line !== ""));
   const served = CorrectedEndGameSchema.safeParse({ harm: parsed.data.end_game.harm, corrected: { answer, details } });
@@ -350,6 +385,8 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const contributionCounts: Array<Readonly<{ seq: number; counts: PageCounts | null }>> = [];
   // The added paths the page shows so far: only the first contribution on a card's reference adds its path; later ones change it.
   const addedRefs = new Set<string>();
+  // What the newest rewrite of each path under the main question settled, item by item; undefined where it was written without items.
+  const rewrittenItems = new Map<string, readonly SettledItem[] | undefined>();
   // When each change the page shows was recorded, for the reports' notice below.
   const shownAt: number[] = [];
   // The main answer's copies in the order their versions were written, each with its place in the order they reached the page.
@@ -400,6 +437,7 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
       ...(opened.one_company === true ? { one_company: true } : {}) });
     if (parsed.success) {
       contributions.push(parsed.data);
+      if ((opened.on_ref ?? null) === null) rewrittenItems.set(update.position_ref, SettledItemsSchema.safeParse(opened.settled_items).data);
       if (opened.one_company !== true) severalCompanyDigShown = true;
       contributionCounts.push({ seq: update.update_seq, counts: pageCountsIn(opened) });
       shownAt.push(Date.parse(update.recorded_at));
@@ -421,17 +459,18 @@ export function mergedPublicPage(firstSnapshot: PublicDebate, input: MergedPubli
   const calls = totals === undefined ? (snapshot.calls === undefined ? undefined : publishedCalls) : { ...publishedCalls, totals };
   const pieceOfVersion = (version: string): unknown => input.added?.find((added) => added.update.update_id === version)?.piece ?? input.pieces?.get(version);
   // The end game of the version shown, never another version's; where none is served, the advice line of a debate that had one (Ruling 37).
-  const plainOnly = opened.length > 0 || (input.overlay?.changed === true && shownAnswer.piece !== "first");
+  const plainOnly = publicPageCorrected({ corrections: opened, changed: input.overlay?.changed === true, shown: shownAnswer.piece });
   const endGame = servedEndGameOf(pieceOfVersion(shownAnswer.piece), shownAnswer, plainOnly);
   const advice = PublicAdvicePieceSchema.safeParse(input.pieces?.get("advice"));
   const answerMembers = endGame !== null ? { end_game: endGame }
     : (advice.success ? advice.data.harm === 1 : input.hadEndGame === true) ? { advice_line: true as const } : {};
   // What each path settled, which staff's page does not show either: none where the page serves its plain texts alone (`plainOnly`), and none
-  // on a path a contribution under the main question rewrote.
+  // on a path a contribution under the main question rewrote, but for the items its newest rewrite settled.
   const firstPiece = PublicEndGamePieceSchema.safeParse(input.pieces?.get("first"));
-  const rewrittenPaths = new Set(contributions.filter((contribution) => (contribution.on_ref ?? null) === null).map((contribution) => contribution.position_ref));
-  const branches = snapshot.branches === undefined ? undefined : branchesSettledBy(snapshot.branches, (pathId) =>
-    !firstPiece.success || plainOnly || rewrittenPaths.has(pathId) ? undefined : (firstPiece.data.settled as Readonly<Record<string, string>>)[pathId]);
+  const of = <T>(byPath: Readonly<Partial<Record<string, T>>> | undefined, pathId: string): T | undefined => byPath?.[pathId];
+  const branches = snapshot.branches === undefined ? undefined : branchesSettledBy(snapshot.branches, (pathId) => plainOnly ? {}
+    : rewrittenItems.has(pathId) ? { items: rewrittenItems.get(pathId) }
+    : { settled: of(firstPiece.data?.settled, pathId), items: of(firstPiece.data?.settled_items, pathId) });
   const reports: PublicReportVersion[] = [];
   let newestReport: PublicReportCopyRead | null = null;
   for (const report of input.reports) {
@@ -706,7 +745,9 @@ export type PublicDigAdmission =
   | Readonly<{ kind: "NEEDS_A_PATH"; cause?: Extract<PublicDigRefusalCause, "PUBLIC_DIG_PARENT_GONE" | "PUBLIC_DIG_PLACE_GONE" | "PUBLIC_DIG_QUESTION_CHANGED"> }>
   /** One card adds one path: someone is digging it now (DIGGING), or its path is on the page, or about to be (DUG). */
   | Readonly<{ kind: "CARD_TAKEN"; state: Exclude<PublicCardState, "FREE"> }>
-  | Readonly<{ kind: "MALFORMED"; reason: "FREE_PICKS_OVER" | "PICKS_NOT_ON_ONE_PATH" }>;
+  | Readonly<{ kind: "MALFORMED"; reason: "FREE_PICKS_OVER" | "PICKS_NOT_ON_ONE_PATH"
+    /** The open point of the owner's answer it names is not one the page shows on a path of its own (or not any more). */
+    | "OPEN_POINT_GONE" }>;
 
 /**
  * The text behind the card "w": the story's line, as the public page shows it (apps/ui/lib/v4/publicMap.ts), else the snapshot's reversal
@@ -719,13 +760,24 @@ function wouldChangeTextOf(debate: PublicDebate): string {
 }
 
 /**
+ * The open point of the page's own answer whose place that is (`publicOpenPointPlaceOf`): one still open, not checked, or found and left out.
+ * One the debate settled and the answer leaves out is no question to dig. Null: the page shows no such point, or it has no end game, or staff
+ * corrected its answer, which then holds no single point.
+ */
+function publicOpenPointAt(debate: PublicDebate, place: string): string | null {
+  return [...openTextsOf(debate.end_game)].find((text) => publicOpenPointPlaceOf(text) === place) ?? null;
+}
+
+/**
  * The text of the card a dig under the main question names, from a source the person cannot write: the page for what would change the answer
  * ("w") and an objection ("o:<n>", by its place in the page's whole list, as the page numbers them); the debate's owner's own list for a path
- * left out before Start ("more-<id>"), which only `leftOutText` reads, and only for the owner. Empty: the page does not show that card.
+ * left out before Start ("more-<id>"), which only `leftOutText` reads, and only for the owner; and the page again for an open point that belongs
+ * to no path ("op:<32 signs>"), found by its own words. Empty: the page does not show that card.
  */
 export async function cardTextOf(debate: PublicDebate, place: string, leftOutText: ((place: string) => Promise<string | null>) | undefined): Promise<string> {
   if (place === "w") return wouldChangeTextOf(debate);
   if (place.startsWith("o:")) return debate.answer.residual_objections[Number(place.slice("o:".length))]?.trim() ?? "";
+  if (PUBLIC_OPEN_POINT_PLACE.test(place)) return publicOpenPointAt(debate, place)?.trim() ?? "";
   return (await leftOutText?.(place).catch(() => null))?.trim() ?? "";
 }
 
@@ -755,12 +807,17 @@ async function notFoundCause(parent: PublicDigParent, ports: Readonly<{
  * the page shows with its text (`cardTextOf`), and a card nobody is digging and whose added path the page does not show (`readCardState`). Two
  * presses in the same instant may both pass; both then join (`joinPublicDigAtStart`). A path left out before Start is read only from the owner's
  * own list: `leftOutText` is given only on a dig from the owner's own map, and reads nothing for anyone else.
+ * An open point of the owner's own answer ("eg:<version>:<index>", Ruling 103) comes alone, from their own map alone: `readOwnOpenPoint` reads
+ * it, the page must show a point of those very words, and it lands on its path, which the page must show too. Its place stays as it was sent.
+ * One of no path is refused as gone here.
  */
 export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; free: boolean }>, ports: Readonly<{
   readPublicDebate: (publicationRef: string) => Promise<PublicDebate | null>;
   tree: Pick<PostgresPublicTreeRepository, "readDigParent" | "readCardState">;
   /** The question of a path left out before Start, from the debate's owner's own stored list, read with the asking person's own access. */
   leftOutText?: (place: string) => Promise<string | null>;
+  /** The open point of the debate's owner's own answer at that place, on a dig from their own map; absent for anyone else's: every such place is gone. */
+  readOwnOpenPoint?: (place: EndGamePlace) => Promise<OpenPoint | null>;
   /** Whether the page is hidden while the team reviews it; absent, a page that is not there is refused with no cause. */
   isUnderReview?: (publicationRef: string) => Promise<boolean>;
 }>): Promise<PublicDigAdmission> {
@@ -773,10 +830,17 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   if (debate === null) return notFoundCause(parent, ports);
   const index = publicPathIndexOf(debate, parent.dig_ref ?? null);
   const shape = { parent_run_id: "00000000-0000-4000-8000-000000000000", places: parent.places, mode: parent.mode, ...(parent.picks === undefined ? {} : { picks: parent.picks }) } as AskParent;
-  if (!digPicksOnOnePath(shape, index)) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
   const admitted = (positionRef: string, card?: PublicCard): PublicDigAdmission => Object.freeze({ kind: "ADMIT", positionRef, parentRunId: read.parent_run_id,
     publicationRef: parent.public_ref, picks: parent.picks ?? [], places: parent.places, mode: parent.mode, level: read.level,
     ...(debate.reading_level === undefined ? {} : { readingLevel: debate.reading_level }), ...(card === undefined ? {} : { card }) });
+  if (namesOpenPoint(shape)) {
+    if (shape.picks !== undefined || shape.places.length !== 1) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
+    const place = parent.dig_ref === undefined ? parseEndGamePlace(shape.places[0]!) : null;
+    const point = place === null ? null : await ports.readOwnOpenPoint?.(place) ?? null;
+    const pathId = point !== null && openTextsOf(debate.end_game).has(point.text) ? (index ?? []).find((path) => path.pathId === point.pathId)?.pathId : undefined;
+    return pathId === undefined ? Object.freeze({ kind: "MALFORMED", reason: "OPEN_POINT_GONE" }) : admitted(pathId);
+  }
+  if (!digPicksOnOnePath(shape, index)) return Object.freeze({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
   const positionRef = digAnchorOf(shape, index);
   if (positionRef !== null) {
     // A place the page does not show (gone since the page was opened, or a guess) has no path to land on.
@@ -795,7 +859,8 @@ export async function admitPublicDig(input: Readonly<{ parent: PublicDigParent; 
   // Under the main question: one card, named by every place and every pick, on the debate itself.
   const places = new Set([...parent.places, ...(parent.picks ?? []).map((pick) => pick.place)]);
   const place = parent.places[0];
-  const cardRef = place === undefined || places.size !== 1 || parent.dig_ref !== undefined ? null : publicAddedPathRefOf(place);
+  // An open point's own name ("op:…") is worked out here, on the server, and never taken from outside: such a place is no card.
+  const cardRef = place === undefined || places.size !== 1 || parent.dig_ref !== undefined || PUBLIC_OPEN_POINT_PLACE.test(place) ? null : publicAddedPathRefOf(place);
   if (place === undefined || cardRef === null) {
     // One checked point the page no longer holds went with its path; a point still there that no path cites only has no path to dig.
     const node = place !== undefined && places.size === 1 && place.startsWith("p:") ? place.slice("p:".length) : null;
@@ -1227,13 +1292,16 @@ const openUnder = (pool: Pool, runId: string, carrier: string, id: string, envel
   withRunContentLease(pool, [runId], () => decryptContentForRun<unknown>(pool, runId, carrier as never, id, envelope, null));
 
 /** The strings a path's copy would put on the page, in the publication check's own lists. */
-function checkedPathSnapshot(copy: PublicPathCopy, positionRef: string): PublicDebate {
+export function checkedPathSnapshot(copy: PublicPathCopy, positionRef: string): PublicDebate {
   return { contributions: [{ position_ref: positionRef, contributor: null, contributed_on: "2000-01-01", line: copy.line, summary: copy.summary, fate: copy.fate, what_changed: [...copy.what_changed],
     dig_paths: copy.dig_paths.map((path) => ({ ...path, points: [...path.points] })),
     // What the dig gave back goes public with its path, so the check reads it too.
-    ...(copy.settled === undefined ? {} : { settled: copy.settled }), ...(copy.still_open === undefined ? {} : { still_open: copy.still_open }) }] } as unknown as PublicDebate;
+    ...(copy.settled === undefined ? {} : { settled: copy.settled }), ...(copy.still_open === undefined ? {} : { still_open: copy.still_open }) }],
+    // What it settled item by item is served on the path itself, so it stands in the paths' list.
+    ...(copy.settled_items === undefined ? {} : { branches: { paths: [{ settled_items: copy.settled_items }] } }) } as unknown as PublicDebate;
 }
-function checkedAnswerSnapshot(segments: readonly string[], moved: string | undefined, piece: PublicEndGamePiece | null): PublicDebate {
+/** The same for a version of the answer, with its piece. */
+export function checkedAnswerSnapshot(segments: readonly string[], moved: string | undefined, piece: PublicEndGamePiece | null): PublicDebate {
   // The version's end game goes public with it, so the check reads it too (material.ts's `end_game` list), and so it reads every text of the
   // notebook kept beside it, which a dig on the page starts from: they have no list of their own, so they stand in the points' list.
   return { main_answer_update: { updated_at: "2000-01-01T00:00:00.000Z", segments: segments.map((text) => ({ text })), ...(moved === undefined ? {} : { moved }) },
@@ -1242,7 +1310,7 @@ function checkedAnswerSnapshot(segments: readonly string[], moved: string | unde
 /** Every text of a piece's notebook, each once, without those its end game holds word for word (the check reads them there). */
 function notebookTextsOf(piece: PublicEndGamePiece): readonly string[] {
   const read = new Set(stringsIn(piece.end_game));
-  return [...new Set(piece.notebook.entries.flatMap((entry) => [entry.path, entry.text, entry.reason, entry.page?.title, entry.page?.site, entry.page?.link]))]
+  return [...new Set(piece.notebook.entries.flatMap((entry) => [entry.path, entry.text, entry.other, entry.what, entry.reason, entry.argument, entry.reply, entry.page?.title, entry.page?.site, entry.page?.link]))]
     .filter((text): text is string => typeof text === "string" && !read.has(text));
 }
 /**
@@ -1259,8 +1327,9 @@ async function endGamePieceOf(ports: PublicEndGameSweep, owed: PublicPageOwed, s
   const nodeIds = await ports.nodeIdsOf(owed.publication_ref);
   if (nodeIds === null) throw new Error("PUBLIC_PAGE_UNREAD");
   const listed = new Set(nodeIds);
-  return PublicEndGamePieceSchema.parse({ v: 1, end_game: endGame, settled: {},
-    notebook: { ...notebook, written: null, entries: notebook.entries.map((entry) => ({ ...entry, node_ids: entry.node_ids.filter((id) => listed.has(id)) })) } });
+  const piece = versionPieceFrom(endGame, notebook);
+  return PublicEndGamePieceSchema.parse({ ...piece,
+    notebook: { ...piece.notebook, entries: piece.notebook.entries.map((entry) => ({ ...entry, node_ids: entry.node_ids.filter((id) => listed.has(id)) })) } });
 }
 
 /** A sealed rewrite or climb row as it goes on the page: only what the page shows, the person's verdict line and the suggestions left behind. */
@@ -1288,6 +1357,7 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     return isRecord(found) && Array.isArray(found.checked) ? found.checked : [];
   };
   const result = input.ownRewrite ? digResultOfValue(value) : {};
+  const settles = PathSettlesSchema.safeParse(value.settles);
   const digChecked: Array<Readonly<{ position_ref: string; points: readonly PublicDigCheckedPoint[] }>> = [];
   // Where each of the row's own paths stands among the copy's (a path the copy leaves out has no place), for the marks of edited texts.
   const placeOf = new Map<number, number>();
@@ -1311,6 +1381,8 @@ export function pathCopyOf(value: unknown, input: Readonly<{ ownRewrite: boolean
     ...(input.ownRewrite && input.onRef === null && isPublicAddedPathRef(input.positionRef ?? "") ? { added_path: true as const } : {}),
     // What the dig gave back, on its own rewrite: what the sealed text carries of it.
     ...result,
+    // The end game, stage 2: what the path settles now, item by item, in the page's own shape; a row written without items has none.
+    ...(settles.success ? { settled_items: settledItemsOf(settles.data) } : {}),
     // 0250: the texts its owner's version changed, named as the copy places them.
     ...(input.ownRewrite ? editedOfRow(value, placeOf) : {}),
     // 0260: a dig's own rewrite served with no check says so on the page; a climb's row never carries the mark.

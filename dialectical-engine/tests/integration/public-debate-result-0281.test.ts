@@ -9,7 +9,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MemoryPublicationKeyStore, PublicationCipher, generateDek, generateVerificationToken, hashToken, loadKek, type CryptoEnvelope } from "../../packages/crypto/src/index.js";
 import { PostgresPublicFlagRepository, PostgresPublicPageRepository, createPool, migrate, type Pool, type PublicResultPieceRead } from "@debateai/db";
-import { publicAdvicePieceOf } from "@debateai/contract";
+import {
+  ANSWER_BRANCH_LIMITS, PATH_RESULT_LIMITS, PathSettlesSchema, PublicEndGamePieceSchema, pathIdOf, publicAdvicePieceOf, settledItemsOf, settledTextOf, type PathSettles
+} from "@debateai/contract";
 import { inAccountRequest, provisionRlsLogins, type RlsLogins } from "../support/rls-logins.js";
 import { createEncryptedStoryRun, provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
@@ -230,6 +232,29 @@ describe("0281: the pieces beside a public page's copies", () => {
       expect((await sqlError(() => pool.query("INSERT INTO identity.public_debate_result (publication_ref, piece, content_ciphertext) VALUES ($1, 'first', '{}'::jsonb)",
         [randomUUID()]))).code).toBe("42501");
     }
+  });
+
+  it("the end game, stage 2: a piece with the most a path can settle on every path, item by item, is stored; one without items reads as it did", async () => {
+    const LIMIT = PATH_RESULT_LIMITS;
+    // The longest items a path may hold, each with its other side, in letters of three bytes: one more is refused by the path's own limits.
+    const settles = (count: number): PathSettles => ({ items: Array.from({ length: count }, (_, at) => ({ item: `${String(at)}${"パ".repeat(Math.floor(LIMIT.settledMaxChars / LIMIT.settlesItemsMax / 2) - 5)}`,
+      rests_on: [], disputed: true, other: "ネ".repeat(Math.floor(LIMIT.settledMaxChars / LIMIT.settlesItemsMax / 2) - 5) })), not_taken: [], nothing_settled: null });
+    let count: number = LIMIT.settlesItemsMax;
+    while (!PathSettlesSchema.safeParse(settles(count)).success) count -= 1;
+    expect(count).toBeGreaterThan(0);
+    const fullest = settles(count);
+    const paths = Array.from({ length: ANSWER_BRANCH_LIMITS.pathsMax }, (_, at) => pathIdOf(at + 1));
+    const settled = settledTextOf(fullest);
+    const entry = { kind: "SETTLED", status: "SETTLED", path: "A path", attack: null, page: null, reason: null, node_ids: [] };
+    const piece = PublicEndGamePieceSchema.parse({ ...RESULT, settled: Object.fromEntries(paths.map((path) => [path, settled])),
+      settled_items: Object.fromEntries(paths.map((path) => [path, settledItemsOf(fullest)])),
+      notebook: { v: 1, rests_on: [], written: null, entries: paths.flatMap((path) => settled.split("\n").map((text) => ({ ...entry, path_id: path, text }))).map((one, at) => ({ ...one, ref: `N${String(at + 1)}` })) } });
+    for (const value of [piece, RESULT]) {
+      const one = await published();
+      expect(await page(system).recordResult(one.ref, owner.ownerRef, await sealed(one.ref, one.run, value), await sealed(one.ref, one.run, ADVICE))).toBe("RECORDED");
+      expect(await rowsOf(one.ref)).toEqual(["advice", "first"]);
+    }
+    expect(PublicEndGamePieceSchema.parse(RESULT)).toEqual(RESULT);
   });
 
   it("an update's piece: written once for a finished version an allowed contribution on this page caused, the first debate's owner there or gone; every other version reads NOT_FOUND", async () => {

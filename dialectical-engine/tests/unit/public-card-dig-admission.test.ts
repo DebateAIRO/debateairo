@@ -5,6 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { PublicDebateSchema, PublicMaterialSchema, publicNotebookOf, type DigPick, type PublicDebate, type PublicDigParent } from "@debateai/contract";
 import type { PublicCardState } from "@debateai/db";
+import { publicOpenPointPlaceOf } from "@debateai/serve";
+import type { OpenPoint } from "../../apps/api/src/dig-admission.js";
 import { admitPublicDig, publicMaterialOf } from "../../apps/api/src/public-tree.js";
 import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { seedPublicDebates } from "../../tools/v4-mock-api/public-seed.js";
@@ -75,6 +77,16 @@ describe("a dig on a card under a public debate's main question", () => {
     expect(asked).toEqual([]);
   });
 
+  it("an open point's own name (op:<digest>) is never taken from outside, as before it had one: refused without a cause, nothing asked, the right digest too", async () => {
+    const page = PublicDebateSchema.parse({ ...PAGE, end_game: publicEndGame() });
+    const place = publicOpenPointPlaceOf("Nobody checked the salt.");
+    const { ports, asked } = portsOf(page);
+    for (const parent of [parentAt([place]), parentAt([place], [view(place)]), parentAt([], [view(place)]), parentAt(["w"], [view(place)]), parentAt([place], [], { keep_private: true })]) {
+      expect(await admitPublicDig({ parent, free: false }, ports)).toEqual({ kind: "NEEDS_A_PATH" });
+    }
+    expect(asked).toEqual([]);
+  });
+
   it("a path left out before Start: refused to anyone but the debate's owner, and when the owner's list does not hold it", async () => {
     // A public page's dig (`public_parent`): no owner's list is read at all.
     expect(await admitPublicDig({ parent: parentAt(["more-kp07"]), free: false }, portsOf(PAGE, { leftOut: "NONE" }).ports)).toEqual({ kind: "NEEDS_A_PATH" });
@@ -129,6 +141,42 @@ describe("a dig on a card under a public debate's main question", () => {
     expect(JSON.stringify(rest)).toBe(JSON.stringify(publicMaterialOf(PAGE, { now, card })));
     // Strict, as the rest of the copy is: no member of anybody's own beside the two.
     expect(PublicMaterialSchema.safeParse({ ...copy, end_game_base: { ...base, settled: {} } }).success).toBe(false);
+  });
+});
+
+describe("a dig on an open point of the owner's own answer, which the page shows too (eg:<version>:<index>; stage 2, Task 31b)", () => {
+  const page = PublicDebateSchema.parse({ ...PAGE, end_game: publicEndGame() });
+  const path = PAGE.story_short!.paths[0]!.position_ref;
+  const [SHOWN, SETTLED, OWNERS] = ["Nobody checked the salt.", "Candied peel goes in last.", "Only my own dig found it."];
+  const PLACE = "eg:first:7";
+  /** The owner's list reads `text` at that place, on the path given. */
+  const owns = (text: string, pathId: string | null = path) => async (): Promise<OpenPoint | null> => ({ version: "first", ref: "N7", pathId: pathId as OpenPoint["pathId"], text });
+  const admit = (over: Readonly<{ parent?: PublicDigParent; page?: PublicDebate; reader?: () => Promise<OpenPoint | null> }>) =>
+    admitPublicDig({ parent: over.parent ?? parentAt([PLACE]), free: true }, { ...portsOf(over.page ?? page).ports, ...(over.reader === undefined ? {} : { readOwnOpenPoint: over.reader }) });
+  const GONE = { kind: "MALFORMED", reason: "OPEN_POINT_GONE" };
+
+  it("lands on the point's path, its place as it was sent, no card asked for", async () => {
+    const { ports, asked } = portsOf(page);
+    const admitted = await admitPublicDig({ parent: parentAt([PLACE]), free: true }, { ...ports, readOwnOpenPoint: owns(SHOWN) });
+    expect(admitted).toMatchObject({ kind: "ADMIT", positionRef: path, parentRunId: ROOT, places: [PLACE], picks: [] });
+    expect(admitted).not.toHaveProperty("card");
+    expect(asked).toEqual([]);
+  });
+
+  it("gone: not on the page, settled there, on no path or on one the page does not show, a corrected page, a page without a list, under a dig, and for anyone but the owner", async () => {
+    const corrected = PublicDebateSchema.parse({ ...PAGE, end_game: { harm: false, corrected: { answer: [SHOWN], details: [] } } });
+    for (const over of [{ reader: owns(OWNERS) }, { reader: owns(SETTLED) }, { reader: owns(SHOWN, null) }, { reader: owns(SHOWN, "b9") }, { reader: async () => null }, {},
+      { reader: owns(SHOWN), page: corrected }, { reader: owns(SHOWN), page: PAGE }, { reader: owns(SHOWN), parent: parentAt(["eg:first:01"]) }]) {
+      expect(await admit(over)).toEqual(GONE);
+    }
+    const dig = seeded.contributions!.find((one) => (one.dig_paths ?? []).length > 0)!;
+    expect(await admit({ reader: owns(SHOWN), page: seeded, parent: parentAt([PLACE], [], { dig_ref: dig.update_ref }) })).toEqual(GONE);
+  });
+
+  it("comes alone: never beside another place or a pick", async () => {
+    for (const parent of [parentAt([PLACE, `path:${path}`]), parentAt(["w", PLACE]), parentAt([PLACE], [view(PLACE)]), parentAt([`path:${path}`], [view(PLACE)])]) {
+      expect(await admit({ reader: owns(SHOWN), parent })).toEqual({ kind: "MALFORMED", reason: "PICKS_NOT_ON_ONE_PATH" });
+    }
   });
 });
 

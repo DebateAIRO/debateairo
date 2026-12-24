@@ -82,7 +82,8 @@ export const PublicMaterialSchema = z.object({
   /**
    * Only on the copy of a dig on a card under the main question (its reference names the card, PUBLIC_ADDED_PATH_PREFIX): the card's place and
    * its text, as the API read it when it admitted the dig, from the page (what would change the answer, an objection) or from the debate's
-   * owner's own list (a path left out before Start), never from what the dig sent. The new path is written from it. A runner of a release
+   * owner's own list (a path left out before Start), never from what the dig sent. The new path is written from it. An open point of the
+   * page's answer that belongs to no path is such a card too: its place is its own words' name (PUBLIC_OPEN_POINT_PLACE). A runner of a release
    * before this member cannot read such a copy and leaves the dig for a runner that can.
    */
   card: z.object({ place: z.string().min(1).max(160), text: MaterialTextSchema }).strict().optional(),

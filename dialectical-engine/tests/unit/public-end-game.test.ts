@@ -6,14 +6,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AnswerSchema, CorrectedEndGameSchema, EndGameSchema, NotebookSchema, PublicAdvicePieceSchema, PublicBranchesSchema, PublicDebateSchema, PublicEndGamePieceSchema,
-  endGamePlainTexts, publicAdvicePieceOf, publicNotebookOf, type Answer, type EndGame, type PublicDebate
+  endGamePlainTexts, publicAdvicePieceOf, publicNotebookOf, settledItemsOf, type Answer, type EndGame, type Notebook, type PathSettles, type PublicDebate, type SettledItem
 } from "@debateai/contract";
 import type { CryptoEnvelope } from "@debateai/crypto";
 import type { PostgresPublicationRepository, PublicPageUpdateRead, PublicReportCopyRead, PublicResultPieceRead } from "@debateai/db";
 import { MemoryPublicationKeyStore, PublicationCipher, loadKek } from "../../packages/crypto/src/index.js";
 import { createPublicationContentCheck, PublicationJudgeFailure } from "../../apps/api/src/publication-check/check.js";
 import { CHECKED_TEXT_PATHS, extractCheckedText, packJudgeCalls } from "../../apps/api/src/publication-check/material.js";
-import { correctedPiece, mergedPublicDebate, publicAnswerCopyOf, publicDebateOfStoredCopy, storedPublicCopyOf, textPiecesOf, type PublicReviewOverlay } from "../../apps/api/src/public-tree.js";
+import {
+  checkedAnswerSnapshot, checkedPathSnapshot, correctedPiece, mergedPublicDebate, pathCopyOf, publicAnswerCopyOf, publicDebateOfStoredCopy, publicEndGameOf, publicPageCorrected,
+  storedPublicCopyOf, textPiecesOf, versionPieceFrom, type PublicReviewOverlay
+} from "../../apps/api/src/public-tree.js";
 import {
   buildPublicDebate, buildPublicDebateBody, publicCopyDigestOf, PostgresPublicationApplication, PublicDebateUnavailableError, type PublicEndGameReader, type PublicPageReader
 } from "../../apps/api/src/publications.js";
@@ -289,6 +292,112 @@ describe("mergedPublicDebate: the end game of the version whose text the page sh
   });
 });
 
+// Stage 2, Task 31b: what a dig writes for its owner stays with its owner, and what a path settled is served item by item.
+describe("a public copy leaves out what is the owner's own, and shows what each path settled item by item (stage 2)", () => {
+  /** The owner's own end game: lines a dig changed, points a dig can start from on both sides, no AI to check it, some of it never read. */
+  const OWNERS = EndGameSchema.parse({ ...GAME, unchecked: true, shortened: true,
+    parts: GAME.parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, changed: true })) })),
+    open: GAME.open.map((item, at) => (item.mark === "SETTLED_LEFT_OUT" ? item : { ...item, dig: { ref: `N${String(at + 1)}`, path_id: at === 0 ? "b1" : null, ...(at === 1 ? { only_you: true } : {}) } })) });
+  const MARKS = /"dig":|"changed":true|"only_you"/u;
+  const PLAIN = { ...GAME, unchecked: true as const, shortened: true as const };
+  const ITEMS: readonly SettledItem[] = [{ text: "Butter: 180 g", open: true, other: "200 g" }, { text: "Strong flour: 250 g", open: false, other: null }];
+  const SETTLES: PathSettles = { items: [{ item: "Butter: 190 g", rests_on: ["n1"], disputed: true, other: null }], not_taken: [{ point: "n2", what: "PRIVATE-REFUSAL", why: "PRIVATE-WHY", path_id: null }], nothing_settled: null };
+  const withItems = (answer: Answer): Answer => ({ ...answer, branches: { ...answer.branches!, paths: answer.branches!.paths.map((path) => (path.path_id === "b1" ? { ...path, settled_items: ITEMS } : path)) } }) as Answer;
+  const itemsOn = (page: PublicDebate) => page.branches!.paths.map((path) => path.settled_items);
+  const WITH_ITEMS = { ...ALL, first: { ...pieceOf(GAME), settled_items: { b1: ITEMS } } };
+
+  it("publicEndGameOf: without which lines a dig changed and where the owner's digs start; the other marks stay, and a corrected one is as it is", () => {
+    expect(publicEndGameOf(OWNERS)).toEqual(PLAIN);
+    expect(JSON.stringify(publicEndGameOf(OWNERS))).not.toMatch(MARKS);
+    expect(JSON.stringify(publicEndGameOf(GAME))).toBe(JSON.stringify(GAME));
+    const corrected = CorrectedEndGameSchema.parse({ harm: true, corrected: { answer: ["Corrected"], details: [] } });
+    expect(publicEndGameOf(corrected)).toBe(corrected);
+  });
+
+  it("no mark reaches the page, its reports, or what is published, whatever is stored beside the page", async () => {
+    const snapshot = await firstCopy();
+    const updates = [updateRow(1, answerCopy(OWNERS))];
+    const page = merged(snapshot, { updates, pieces: { ...ALL, [UPDATE_ID]: pieceOf(OWNERS, {}) }, reports: [reportRow(REPORT_COPY)] });
+    expect(page.end_game).toEqual(PLAIN);
+    expect(page.reports![0]!.end_game).toEqual(PLAIN);
+    expect(JSON.stringify(page)).not.toMatch(MARKS);
+    const built = await builtOf(recipe({ text: OWNERS, inForce: OWNERS }), partsOf(OWNERS));
+    expect(built.body.end_game).toEqual(PLAIN);
+    expect(JSON.stringify(built)).not.toMatch(MARKS);
+  });
+
+  it("a later version's piece keeps where a point is found, its entry and its path, never whose side it is on; nor what a dig changed, how it was written, or whose run read a page", () => {
+    const notebook = NotebookSchema.parse({ v: 1, rests_on: [], written: { artifact_ref: "raw", attempt: 1, check_refs: [], checked: true }, entries: [{ ref: "N1", kind: "EXAMPLE", status: "FOUND",
+      path_id: "b1", path: "Path 1", text: "A page's own words.", attack: null, page: null, reason: null, node_ids: [], extract: { dig: "PRIVATE-RUN", path_id: "b1", label: "S1-1" } }] });
+    const piece = versionPieceFrom(OWNERS, notebook);
+    expect(PublicEndGamePieceSchema.parse(piece)).toEqual(piece);
+    expect(piece.end_game.open.map((item) => item.dig)).toEqual([{ ref: "N1", path_id: "b1" }, { ref: "N2", path_id: null }, { ref: "N3", path_id: null }, undefined]);
+    expect(JSON.stringify(piece)).not.toMatch(/"only_you"|"changed":true|PRIVATE-RUN|"extract"/u);
+    expect(piece.notebook.written).toBeNull();
+    expect(piece.notebook.entries[0]).toMatchObject({ kind: "EXAMPLE", text: "A page's own words." });
+  });
+
+  it("the check before publishing reads every text of that notebook, and every item a dig's rewrite settled", () => {
+    const entry = { path_id: "b1", path: "Path 1", attack: null, page: null, node_ids: [] };
+    const notebook: Notebook = NotebookSchema.parse({ v: 1, rests_on: [], written: null, entries: [
+      { ...entry, ref: "N1", kind: "GAP", status: "OPEN", text: "TEXT-ONE", reason: "REASON-ONE", other: "OTHER-SIDE", leftover: "UNTAKEN_FIX", argument: "ARGUMENT-TEXT", reply: "REPLY-TEXT" },
+      { ...entry, ref: "N2", kind: "GAP", status: "SET_ASIDE", text: "TEXT-TWO", reason: "REASON-TWO", what: "WHAT-NOT-TAKEN" }] });
+    const read = new Set(extractCheckedText(checkedAnswerSnapshot(["One."], undefined, versionPieceFrom(GAME, notebook))).map((one) => one.text));
+    for (const text of ["TEXT-ONE", "REASON-ONE", "OTHER-SIDE", "ARGUMENT-TEXT", "REPLY-TEXT", "WHAT-NOT-TAKEN", "REASON-TWO"]) expect(read.has(text), text).toBe(true);
+    const row = { v: 1, text: { line: "A line.", summary: "A summary.", fate: "HELD_UP" }, what_changed: [], settles: { ...SETTLES, items: [{ ...SETTLES.items[0]!, other: "OTHER-ITEM" }] } };
+    const copy = pathCopyOf(row, { ownRewrite: true, writtenAt: AT, onRef: null, positionRef: "b1" })!;
+    const texts = extractCheckedText(checkedPathSnapshot(copy, "b1")).map((one) => one.text);
+    expect(texts).toEqual(expect.arrayContaining(["Butter: 190 g", "OTHER-ITEM"]));
+  });
+
+  it("what a path settled item by item: published with the debate and read by the check, beside the page's first copy and never in it", async () => {
+    const page = await pageOf(withItems(recipe()));
+    expect(itemsOn(page)).toEqual([ITEMS, undefined]);
+    expect(extractCheckedText(page).map((one) => one.text)).toEqual(expect.arrayContaining(["Butter: 180 g", "200 g"]));
+    const stored = storedPublicCopyOf(page);
+    expect(JSON.stringify(stored)).toBe(JSON.stringify(storedPublicCopyOf(await pageOf(recipe()))));
+    expect(itemsOn(merged(PublicDebateSchema.parse({ ...stored, author_pseudonym: "Quiet Heron" }), { pieces: WITH_ITEMS }))).toEqual([ITEMS, undefined]);
+    // An answer that is no end game publishes none, as it publishes no settled line.
+    expect(JSON.stringify((await builtOf(withItems(recipe({ adviceLine: true })), NO_PARTS)).body)).not.toContain("settled_items");
+  });
+
+  it("on a path a dig rewrote: that rewrite's own items, the newest one's, and none where it was written without them; never what was not taken", async () => {
+    const snapshot = await firstCopy();
+    const sealed = { v: 1, text: { line: "A line.", summary: "A summary.", fate: "HELD_UP" }, what_changed: [], settles: SETTLES };
+    const copy = pathCopyOf(sealed, { ownRewrite: true, writtenAt: AT, onRef: null, positionRef: "b1" })!;
+    expect(copy.settled_items).toEqual(settledItemsOf(SETTLES));
+    expect(JSON.stringify(copy)).not.toMatch(/PRIVATE|"settles"|"rests_on"/u);
+    const { settles: _settles, ...older } = sealed;
+    expect(pathCopyOf(older, { ownRewrite: true, writtenAt: AT, onRef: null, positionRef: "b1" })).not.toHaveProperty("settled_items");
+    const dug = pathRow(1, "b1", { settled_items: copy.settled_items });
+    expect(itemsOn(merged(snapshot, { updates: [dug], pieces: WITH_ITEMS }))).toEqual([settledItemsOf(SETTLES), undefined]);
+    expect(merged(snapshot, { updates: [dug], pieces: WITH_ITEMS }).branches!.paths[0]).not.toHaveProperty("settled");
+    expect(itemsOn(merged(snapshot, { updates: [dug, pathRow(2, "b1")], pieces: WITH_ITEMS }))).toEqual([undefined, undefined]);
+    // A dig under a dig changes that dig's own path, not the debate's.
+    expect(itemsOn(merged(snapshot, { updates: [pathRow(1, "b2"), pathRow(2, "b1", { on_ref: UPDATE_ID, settled_items: ITEMS.slice(1) })], pieces: WITH_ITEMS }))).toEqual([ITEMS, undefined]);
+  });
+
+  it("a piece stored before there were items reads as before, and one that has them is written whole", async () => {
+    const snapshot = await firstCopy();
+    expect(JSON.stringify(merged(snapshot, { pieces: ALL }))).not.toContain("settled_items");
+    expect(PublicEndGamePieceSchema.parse(WITH_ITEMS.first)).toEqual(WITH_ITEMS.first);
+  });
+
+  it("once staff changed the page as one question decides it, no path has items: not the first copy's, not a rewrite's", async () => {
+    const snapshot = await firstCopy();
+    const dug = pathRow(1, "b1", { settled_items: ITEMS });
+    const updates = [dug, updateRow(2, answerCopy())];
+    const pieces = { ...WITH_ITEMS, "c6000000-0000-4000-8000-000000000002": pieceOf(LATER, {}) };
+    for (const correction of [{ pointer: "/question", text: "Another question" }, { pointer: FIRST_TEXT, text: "Corrected" }, { kind: "UPDATE" as const, key: UPDATE_ID, pointer: "/line", text: "Corrected" }]) {
+      const read = JSON.stringify(merged(snapshot, { updates, pieces, corrections: [correction] }));
+      expect(read, correction.pointer).not.toMatch(/"settled_items"|"would_change"|"set_aside"|"shortened"/u);
+    }
+    // A dig taken off, and a later version shown: changed, and nothing corrected.
+    const taken = mergedPublicDebate(snapshot, { updates, reports: [], open: (envelope) => envelope, pieces: new Map(Object.entries(pieces)), overlay: { changed: true, corrections: [] } });
+    expect(JSON.stringify(taken)).not.toMatch(/"settled_items"|"would_change"/u);
+  });
+});
+
 // Texts from before the end game stay as they were: staff's page does not show each path's `outcome.text.line` and `.summary`, its
 // `outcome.what_changed[]`, `story_short.confidence`, or the short codes, and a visitor still reads them.
 describe("after any correction by staff a visitor reads no text of the end game that staff's page does not show", () => {
@@ -311,6 +420,14 @@ describe("after any correction by staff a visitor reads no text of the end game 
     for (const shown of [page, ...(page.reports ?? [])]) expect(Object.keys(shown.end_game ?? {}).filter((key) => key !== "harm" && key !== "corrected"), what).toEqual([]);
   };
   const ADA = "Ada Lovelace";
+
+  it("one question decides it: anything corrected, on whichever version; or the page changed without a correction, once a later version is shown", () => {
+    const one = [{ pointer: FIRST_TEXT }];
+    for (const [corrections, changed, shown, corrected] of [[[], false, "first", false], [[], false, UPDATE_ID, false], [[], true, "first", false], [[], true, UPDATE_ID, true],
+      [one, true, "first", true], [one, true, UPDATE_ID, true], [one, false, "first", true]] as const) {
+      expect(publicPageCorrected({ corrections, changed, shown }), JSON.stringify([corrections.length, changed, shown])).toBe(corrected);
+    }
+  });
 
   it("the hidden texts are what the two plain texts do not hold: what was asked, a line's reason, the pages it builds on", () => {
     expect(HIDDEN).toEqual(expect.arrayContaining([GAME.asked_for, "Two paths weigh the crumb differently.", "https://bakery.example/panettone"]));

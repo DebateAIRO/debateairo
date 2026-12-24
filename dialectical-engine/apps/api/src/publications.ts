@@ -29,7 +29,7 @@ import {
   type ReadingLevel,
   type PurposeLines
 } from "@debateai/contract";
-import { PublicRunCallsSchema, type PublicRunCalls, type RunTotals } from "@debateai/contract";
+import { PublicRunCallsSchema, type PublicRunCalls, type RunTotals, type SettledItem } from "@debateai/contract";
 import { readRunCallRows, readRunTotals, runCallsOf } from "@debateai/serve";
 import {
   hashToken,
@@ -54,7 +54,7 @@ import { TypedDomainError } from "@debateai/kernel";
 import type { AuthenticatedSession } from "./sessions.js";
 import { MadeByNewerReleaseError, madeByNewerRelease } from "./made-by-newer-release.js";
 import {
-  mergedPublicPage, publicDebateOfStoredCopy, storedPublicCopyOf, type AddedPageUpdate, type PublicPageForDig, type PublicPageRead, type PublicReviewOverlay
+  mergedPublicPage, publicDebateOfStoredCopy, publicEndGameOf, storedPublicCopyOf, type AddedPageUpdate, type PublicPageForDig, type PublicPageRead, type PublicReviewOverlay
 } from "./public-tree.js";
 import { questionWithPurposeLines } from "./purpose-lines.js";
 import { createPublicKeyAlarm, type PublicKeyFault } from "./public-key-alarm.js";
@@ -489,7 +489,7 @@ async function readPublishableEndGame(input: PublicBodyInput): Promise<Readonly<
   const plain = endGamePlainTexts(first);
   const same = plain.length === answer.composed_text.length && answer.composed_text.every((segment, at) => segment.text === plain[at]);
   if (!same) tell("NOT_THE_TEXT");
-  return { endGame: same ? first : null, advice };
+  return { endGame: same ? publicEndGameOf(first) : null, advice };
 }
 
 /** The same owner-scoped body is used for a published copy and a staff review snapshot. */
@@ -532,7 +532,7 @@ export async function buildPublicDebate(input: PublicBodyInput): Promise<Readonl
     // V4 start step, Task 63 (spec 2026-11-03 §7): a path debate publishes its paths, the person's own among them, and the publication
     // check reads them (material.ts). Never the "+ N more" list, the point-of-view line, the carry-on box, the evidence or the root's
     // node id (publicBranchesOf). An R22 answer has no paths, so its snapshot keeps its bytes.
-    ...(input.answer.branches === undefined ? {} : { branches: publicBranchesOf(input.answer.branches, endGame === null ? {} : settledOf(input.answer.branches.paths)) }),
+    ...(input.answer.branches === undefined ? {} : { branches: publicBranchesOf(input.answer.branches, ...settledOf(endGame === null ? [] : input.answer.branches.paths)) }),
     // V4 start step, Task 75d: the level the debate was asked at, last; none for a debate asked without one.
     ...(readingLevel === null ? {} : { reading_level: readingLevel }),
     // Each path's AI calls (contract run-calls.ts), counts only, on a path debate; none when they cannot be read.
@@ -543,9 +543,11 @@ export async function buildPublicDebate(input: PublicBodyInput): Promise<Readonl
   });
   return Object.freeze({ body, advice });
 }
-/** What each path settled for the thing the person asked for, by its path id. */
-const settledOf = (paths: NonNullable<Answer["branches"]>["paths"]): Readonly<Record<string, string>> =>
-  Object.fromEntries(paths.flatMap((path) => path.outcome?.settled === undefined ? [] : [[path.path_id, path.outcome.settled]]));
+/** What each path settled for the thing the person asked for, by its path id: its text, and the same item by item. */
+const settledOf = (paths: NonNullable<Answer["branches"]>["paths"]): readonly [Readonly<Record<string, string>>, Readonly<Record<string, readonly SettledItem[]>>] => [
+  Object.fromEntries(paths.flatMap((path) => path.outcome?.settled === undefined ? [] : [[path.path_id, path.outcome.settled]])),
+  Object.fromEntries(paths.flatMap((path) => path.settled_items === undefined ? [] : [[path.path_id, path.settled_items]]))
+];
 
 /**
  * FIX-HS2-p1 sd-B1 (ruling R-P): how the publish path holds the run's private-content lease. `run` opens one lease
@@ -575,7 +577,9 @@ function sealedPiecesOf(cipher: Readonly<{ encrypt(value: unknown): CryptoEnvelo
   if (debate.end_game === undefined) return { first: null, advice };
   try {
     const settled = Object.fromEntries((debate.branches?.paths ?? []).flatMap((path) => path.settled === undefined ? [] : [[path.path_id, path.settled]]));
-    return { first: cipher.encrypt(PublicEndGamePieceSchema.parse({ v: 1, end_game: debate.end_game, settled, notebook: publicNotebookOf(debate, debate.end_game, settled) })), advice };
+    const items = (debate.branches?.paths ?? []).flatMap((path) => path.settled_items === undefined ? [] : [[path.path_id, path.settled_items]]);
+    return { first: cipher.encrypt(PublicEndGamePieceSchema.parse({ v: 1, end_game: debate.end_game, settled,
+      ...(items.length === 0 ? {} : { settled_items: Object.fromEntries(items) }), notebook: publicNotebookOf(debate, debate.end_game, settled) })), advice };
   } catch (error) {
     console.error(JSON.stringify({ event: "api.publication.result_not_recorded", id: staged.publicationRef, diagnostic: storyReadDiagnostic(error) }));
     return { first: null, advice };
@@ -647,7 +651,7 @@ type StagedPublication = Readonly<{ publicDebate: PublicDebate; advice: boolean 
 function plainTextOf(staged: StagedPublication): StagedPublication {
   const { end_game: _endGame, ...debate } = staged.publicDebate;
   return Object.freeze({ ...staged, publicDebate: { ...debate, ...(debate.branches === undefined ? {} : { branches: { ...debate.branches,
-    paths: debate.branches.paths.map(({ settled: _settled, ...path }) => path) } }) } });
+    paths: debate.branches.paths.map(({ settled: _settled, settled_items: _items, ...path }) => path) } }) } });
 }
 
 /** Migration 0237: what a Publish that waited for its checks needs to go public without a session: the sweep's own two steps. */

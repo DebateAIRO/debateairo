@@ -292,6 +292,13 @@ describe("the owner's report read", () => {
     expect(line.asked).toEqual([ROOT]);
   });
 
+  it("hands out no end game with the marks that are the owner's page's alone: which lines a dig changed, where their digs start (stage 2, Task 31b)", async () => {
+    const marked = { ...END_GAME, parts: END_GAME.parts.map((part) => ({ ...part, lines: part.lines.map((line) => ({ ...line, changed: true as const })) })),
+      open: END_GAME.open.map((item) => ({ ...item, dig: { ref: "N1", path_id: null, only_you: true as const } })) };
+    const [version] = await readOf({ readReportEndGames: kept(marked) }, ["READY"]);
+    expect(membersOf([version!])).toEqual([[END_GAME, undefined]]);
+  });
+
   it("says no line on a debate whose lines name no harm, nor on one that asked for no thing: today's members", async () => {
     const today = await readOf({});
     expect(membersOf(today)).toEqual([[undefined, undefined], [undefined, undefined], [undefined, undefined]]);

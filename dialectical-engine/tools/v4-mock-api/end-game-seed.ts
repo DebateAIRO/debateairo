@@ -6,7 +6,8 @@
  * them, README.md names each address. The recipe and the Hebrew loaf have a finished report too, whose version carries the thing.
  */
 import {
-  endGamePlainTexts, mainAnswerTrustWordOf, pathIdOf, type AnswerBranches, type AnswerWeb, type EndGame, type EndGameLineState, type RunProjection, type TrustWord
+  endGamePlainTexts, mainAnswerTrustWordOf, parseEndGamePlace, pathIdOf, type AnswerBranches, type AnswerWeb, type EndGame, type EndGameLineState, type RunProjection,
+  type TrustWord
 } from "../../packages/contract/src/index.js";
 import { webOfPaths } from "./branches.js";
 import type { WebCase } from "./web-seed.js";
@@ -24,8 +25,11 @@ export type EndGameScene = Readonly<{
   paths: readonly ScenePath[]; endGame: EndGame; dug: SceneDug | null;
 }>;
 
-const line = (text: string, state: EndGameLineState = "SETTLED", more: Readonly<{ other?: string; why?: string; unargued?: boolean }> = {}): EndGame["parts"][number]["lines"][number] =>
-  ({ text, state, other: more.other ?? null, why: more.why ?? null, unargued_amount: more.unargued === true });
+const line = (text: string, state: EndGameLineState = "SETTLED", more: Readonly<{ other?: string; why?: string; unargued?: boolean; changed?: true }> = {}): EndGame["parts"][number]["lines"][number] =>
+  ({ text, state, other: more.other ?? null, why: more.why ?? null, unargued_amount: more.unargued === true, ...(more.changed === true ? { changed: true as const } : {}) });
+
+/** What a dig from an open point needs: its notebook entry, and the scene's path it belongs to (1, 2, …; null: none). */
+const dig = (ref: string, path: number | null): NonNullable<EndGame["open"][number]["dig"]> => ({ ref, path_id: path === null ? null : pathIdOf(path) });
 
 const RECIPE_PATHS: readonly ScenePath[] = [
   { title: "Flour and dough", question: "Which flour, and how much of everything, makes a dough a home oven can bake?",
@@ -80,11 +84,11 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
         what_next: "Bake it once a week before the contest."
       },
       open: [
-        { text: "Butter: 180 g (200 g) — The richer dough tastes better and may collapse in a home oven.", mark: "STILL_OPEN", would_change: null },
-        { text: "Yeast: 7 g — Less yeast needs a longer night.", mark: "STILL_OPEN", would_change: null },
-        { text: "Whether a hand mixer can knead this dough", mark: "NOT_CHECKED", would_change: null },
+        { text: "Butter: 180 g (200 g) — The richer dough tastes better and may collapse in a home oven.", mark: "STILL_OPEN", would_change: null, dig: dig("N5", 1) },
+        { text: "Yeast: 7 g — Less yeast needs a longer night.", mark: "STILL_OPEN", would_change: null, dig: dig("N8", 2) },
+        { text: "Whether a hand mixer can knead this dough", mark: "NOT_CHECKED", would_change: null, dig: dig("N14", null) },
         { text: "A starter gives a longer shelf life", mark: "SETTLED_LEFT_OUT", would_change: null },
-        { text: "A glaze of almonds and sugar on top", mark: "FOUND_LEFT_OUT", would_change: null }
+        { text: "A glaze of almonds and sugar on top", mark: "FOUND_LEFT_OUT", would_change: null, dig: dig("N21", 3) }
       ],
       set_aside: [
         { what: "A three-day recipe with a sourdough starter", why: "It cannot be ready in two days.", reason: null },
@@ -117,8 +121,8 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
       ],
       choices: [],
       reasons: { why_this_version: "It begins low enough to keep.", stands_against: "", what_next: "Write down your blood pressure once a week." },
-      open: [{ text: "Weeks 5 to 8: 30 minutes on most days (40 minutes on three days) — Both lowered it about as much.", mark: "STILL_OPEN", would_change: null },
-        { text: "Whether hills help more than flat ground", mark: "NOT_CHECKED", would_change: null }],
+      open: [{ text: "Weeks 5 to 8: 30 minutes on most days (40 minutes on three days) — Both lowered it about as much.", mark: "STILL_OPEN", would_change: null, dig: dig("N4", 1) },
+        { text: "Whether hills help more than flat ground", mark: "NOT_CHECKED", would_change: null, dig: dig("N9", null) }],
       set_aside: [], checking_changed: null, builds_on: null, harm: true
     }
   },
@@ -142,7 +146,7 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
       ],
       choices: [{ choice: "לילה במקרר", why: "הטעם עמוק יותר והבוקר קל יותר." }],
       reasons: { why_this_version: "זו הגרסה שהצליחה גם במטבח קר.", stands_against: "היא לוקחת יומיים.", what_next: "להאכיל את המחמצת ערב קודם." },
-      open: [{ text: "מים: 350 גרם (380 גרם) — בצק רטוב יותר אוורירי, וקשה יותר ללישה.", mark: "STILL_OPEN", would_change: null }, { text: "אם קמח מלא מתאים", mark: "NOT_CHECKED", would_change: null }],
+      open: [{ text: "מים: 350 גרם (380 גרם) — בצק רטוב יותר אוורירי, וקשה יותר ללישה.", mark: "STILL_OPEN", would_change: null, dig: dig("N3", 1) }, { text: "אם קמח מלא מתאים", mark: "NOT_CHECKED", would_change: null, dig: dig("N10", null) }],
       set_aside: [{ what: "אפייה בלי סיר", why: "הקרום יצא רך.", reason: null }, { what: "ספר לחמים ארוך", why: null, reason: "NOT_READ_IN_FULL" }],
       checking_changed: "זמן ההתפחה הוארך, כי הבצק לא תפח מספיק במטבח קר.", builds_on: [], harm: false
     }
@@ -168,12 +172,12 @@ export const END_GAME_SCENES: readonly EndGameScene[] = Object.freeze([
       asked_for: "a plan we can follow", title: "A tool library in three months",
       parts: [
         { heading: "Month one", lines: [line("Ask the town for a place on the square"), line("Ask every house for 20 euros a year")] },
-        { heading: "Month two", lines: [line("Put up a shed with a code lock"), line("Collect the tools nobody uses", "STILL_OPEN", { other: "buy ten good ones", why: "Old tools are free, and some need repair first." })] },
+        { heading: "Month two", lines: [line("Put up a shed with a code lock", "SETTLED", { changed: true }), line("Collect the tools nobody uses", "STILL_OPEN", { other: "buy ten good ones", why: "Old tools are free, and some need repair first." })] },
         { heading: "Month three", lines: [line("Open on Saturday mornings"), line("Name two people who repair things", "NOT_ARGUED")] }
       ],
       choices: [{ choice: "A shed on the square", why: "It is seen every day." }],
       reasons: { why_this_version: "A place people walk past is used.", stands_against: "The town may say no.", what_next: "Ask the town this week." },
-      open: [{ text: "Collect the tools nobody uses (buy ten good ones) — Old tools are free, and some need repair first.", mark: "STILL_OPEN", would_change: null }],
+      open: [{ text: "Collect the tools nobody uses (buy ten good ones) — Old tools are free, and some need repair first.", mark: "STILL_OPEN", would_change: null, dig: dig("N11", 2) }],
       set_aside: [], checking_changed: null, builds_on: [{ title: "Tool libraries that lasted", site: "streets.example", link: null }], harm: false
     }
   }
@@ -231,6 +235,8 @@ export function endGameAnswerPart(scene: EndGameScene, web?: AnswerWeb) {
     branches,
     ...(web === undefined ? {} : { web: webOfPaths(branches, web) }),
     composed_text: segmentsOf(dug === null ? texts : [dug.firstAnswer.join("\n\n")]),
+    // Its version, which the place of an open point names: the first answer, or the one the dig's update wrote.
+    end_game_version: dug === null ? "first" : "b5000000-0000-4000-8000-0000000000e1",
     end_game: structuredClone(scene.endGame),
     ...(dug === null || rewritten === null || version === null ? {} : {
       path_rewrites: {
@@ -250,6 +256,15 @@ export function endGameAnswerPart(scene: EndGameScene, web?: AnswerWeb) {
 export function endGameAnswerOf(seed: Readonly<{ answer(input: any): any }>, scene: EndGameScene): any {
   const base = seed.answer({ answerId: scene.answerId, runRef: scene.runRef, question: scene.question, askedAt: scene.askedAt, servedAt: scene.settledAt, web: scene.web });
   return { ...base, ...endGameAnswerPart(scene, base.web) };
+}
+
+/**
+ * The open point a place "eg:<version>:<index>" names in an answer, as the API finds it: `path_id` the path it belongs to, null for none.
+ * Null when the answer no longer shows it there, or when no dig starts from it.
+ */
+export function openPointOfAnswer(answer: Readonly<{ end_game?: EndGame | undefined; end_game_version?: string | undefined }> | null | undefined, place: string): Readonly<{ path_id: string | null }> | null {
+  const named = parseEndGamePlace(place);
+  return named === null || named.version !== answer?.end_game_version ? null : answer.end_game?.open[named.index]?.dig ?? null;
 }
 
 /** What the failed debate's run read carries beside a failed run's: its paths, done, with what each settled. */
@@ -280,8 +295,8 @@ export function askedEndGameOf(lines: Readonly<{ answers?: readonly Readonly<{ a
       line("Next: try the smallest version of it for two weeks", "STILL_OPEN", { other: "for a month", why: "Two weeks may be too short to see a difference." }), line("After that: keep what worked and drop what did not")
     ] }],
     choices: [], reasons: { why_this_version: "It is the smallest plan that shows whether the idea works.", stands_against: "", what_next: "Write the one sentence today." },
-    open: [{ text: "Next: try the smallest version of it for two weeks (for a month) — Two weeks may be too short to see a difference.", mark: "STILL_OPEN", would_change: null },
-      { text: "What it would cost", mark: "NOT_CHECKED", would_change: null }],
+    open: [{ text: "Next: try the smallest version of it for two weeks (for a month) — Two weeks may be too short to see a difference.", mark: "STILL_OPEN", would_change: null, dig: dig("N2", null) },
+      { text: "What it would cost", mark: "NOT_CHECKED", would_change: null, dig: dig("N6", null) }],
     set_aside: [], checking_changed: null,
     builds_on: web === "FREE" ? null : [{ title: "Small steps first", site: "plans.example", link: null }], harm: lines?.harm === true
   };

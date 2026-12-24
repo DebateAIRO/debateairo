@@ -117,7 +117,10 @@ export const DIG_BRIEF_POINT_KINDS = Object.freeze({
   OBJECTION: "an objection still standing against the answer",
   LEFT_OUT_PATH: "a path left out before the debate started",
   STILL_ARGUED: "a point still argued under a path",
-  PATH: "a whole path"
+  PATH: "a whole path",
+  /** An open point of the answer (its end game) that belongs to no path. */
+  // OWNER WORDING
+  OPEN_POINT: "a point the answer left open"
 } as const);
 export type DigBriefPointKind = keyof typeof DIG_BRIEF_POINT_KINDS;
 

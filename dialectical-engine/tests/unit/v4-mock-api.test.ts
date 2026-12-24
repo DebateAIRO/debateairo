@@ -9,7 +9,7 @@ import {
   WebSourceSchema
 } from "../../packages/contract/src/index.js";
 import {
-  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf, endGameSceneInvestigation, SEED_NODE_IDS
+  askedEndGameOf, createSeed, END_GAME_FAILED, END_GAME_SCENES, endGameAnswerOf, endGameFailedRunOf, endGameSceneInvestigation, openPointOfAnswer, SEED_NODE_IDS
 } from "../../tools/v4-mock-api/seed.js";
 import { resultRowOf, v4EndGameOf } from "../../apps/ui/lib/v4/endGameModel.js";
 import {
@@ -1208,14 +1208,29 @@ describe("V4 mock API: the debates whose answer is the thing asked for (the end 
       const lines = endGame.parts.flatMap((part) => part.lines);
       const open = lines.filter((line) => line.state === "STILL_OPEN");
       expect(open.length, key).toBeGreaterThan(0);
-      expect(endGame.open.slice(0, open.length), key).toEqual(open.map((line) =>
+      expect(endGame.open.slice(0, open.length).map(({ dig: _dig, ...item }) => item), key).toEqual(open.map((line) =>
         ({ text: `${line.text}${line.other === null ? "" : ` (${line.other})`} — ${line.why!}`, mark: "STILL_OPEN", would_change: null })));
       expect(open.every((line) => line.why !== null), key).toBe(true);
       expect(endGame.open.every((item) => item.would_change === null), key).toBe(true);
+      // Each names what a dig from it needs, but for one the debate settled: none is started from there.
+      for (const item of endGame.open) expect(item.dig === undefined, `${key}: ${item.text}`).toBe(item.mark === "SETTLED_LEFT_OUT");
       // A settled line with an amount nothing holds is stored as not argued, and a line not argued marks its amount.
       for (const line of lines.filter((one) => one.unargued_amount)) expect(line.state, `${key}: ${line.text}`).not.toBe("SETTLED");
       for (const line of lines.filter((one) => one.state === "NOT_ARGUED")) expect(line.unargued_amount, `${key}: ${line.text}`).toBe(/\p{Nd}/u.test(line.text));
     }
+  });
+
+  it("the open point a place names is found in the version it names, with its path; gone from there, or settled, there is none", () => {
+    const recipe = AnswerSchema.parse(endGameAnswerOf(seed, endGameOf("RECIPE")));
+    expect(recipe.end_game_version).toBe("first");
+    expect(["eg:first:0", "eg:first:1", "eg:first:2", "eg:first:3", "eg:first:4", "eg:first:9", "path:b1", "w"].map((place) => openPointOfAnswer(recipe, place)?.path_id))
+      .toEqual(["b1", "b2", null, undefined, "b3", undefined, undefined, undefined]);
+    // After a dig the answer has another version: the first one's places name nothing any more. The line that dig changed says so.
+    const dug = AnswerSchema.parse(endGameAnswerOf(seed, endGameOf("DUG")));
+    expect(openPointOfAnswer(dug, "eg:first:0")).toBeNull();
+    expect(openPointOfAnswer(dug, `eg:${dug.end_game_version!}:0`)).toMatchObject({ path_id: "b2" });
+    expect(dug.main_answer!.current!.dug_by).toBe("OWNER");
+    expect(dug.end_game!.parts.flatMap((part) => part.lines).filter((line) => line.changed === true)).toHaveLength(1);
   });
 
   it("the recipe and the Hebrew loaf are served a finished report whose version carries the thing asked for; the other two have none", () => {
@@ -1284,7 +1299,7 @@ describe("a new question whose answers ask for a thing gets the mock's made-up e
     const server = readFileSync(resolve(import.meta.dirname, "../../tools/v4-mock-api/server.ts"), "utf8");
     expect(server).toContain("const newQuestion = parent === null && publicParent === undefined;");
     expect(server).toContain("const askedEndGame = newQuestion ? askedEndGameOf(startLines, web) : null;");
-    expect(server).toContain("if (askedEndGame !== null) run.answer.end_game = askedEndGame;");
+    expect(server).toContain("if (askedEndGame !== null) Object.assign(run.answer, { end_game_version: \"first\", end_game: askedEndGame });");
     expect(server).toContain('answer_step: ');
   });
 });

@@ -67,15 +67,18 @@ export function mockDigBrief(place: string, scene: DigBriefScene = "AI"): DigBri
 /**
  * The route's answer: a status and a body (checked against the contract before it is sent), or a wait. `openPointUnder`: whether the
  * debate the request names shows a narrower point left open under a path; a place "open:<path ref>" with none there has no point to
- * read, so its brief is NONE, as the API answers it.
+ * read, so its brief is NONE, as the API answers it. `answerHolds`: the same for an open point of the answer ("eg:<version>:<index>"), whose
+ * brief is a disputed point's.
  */
 export function mockDigBriefAnswer(body: unknown, scene: DigBriefScene,
-  openPointUnder: (request: DigBriefRequest, under: string) => boolean = () => true): Readonly<{ status: number; body: unknown; delayMs: number }> {
+  openPointUnder: (request: DigBriefRequest, under: string) => boolean = () => true,
+  answerHolds: (request: DigBriefRequest) => boolean = () => true): Readonly<{ status: number; body: unknown; delayMs: number }> {
   const asked = DigBriefRequestSchema.safeParse(body);
   if (!asked.success) return { status: 400, body: { error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" }, delayMs: 0 };
   if (scene === "TAKEN") return { status: 409, body: { error: "PUBLIC_DIG_CARD_DIGGING", message: "PUBLIC_DIG_CARD_DIGGING" }, delayMs: 0 };
   const under = openPointPathOf(asked.data.place);
   if (under !== null && !openPointUnder(asked.data, under)) return { status: 200, body: { source: "NONE" }, delayMs: 0 };
+  if (asked.data.place.startsWith("eg:") && !answerHolds(asked.data)) return { status: 200, body: { source: "NONE" }, delayMs: 0 };
   const brief = scene === "NONE" ? null : mockDigBrief(asked.data.place, scene);
   const answer: DigBriefResponse = brief === null ? { source: "NONE" } : { source: "AI", brief, candidate_paths: mockCandidatePaths(asked.data.place, brief) };
   // A brief takes a few seconds, as the real call does; SLOW waits past the page.

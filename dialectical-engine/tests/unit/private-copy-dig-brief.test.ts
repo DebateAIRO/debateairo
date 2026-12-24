@@ -7,7 +7,7 @@
 // copy's brief, a public dig never takes it, and a dig that makes the copy takes the page's brief as before. Made-up words and ids.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApi, type AdmissionView, type AskApplication } from "@debateai/api";
-import { DigBriefResponseSchema, PublicDebateSchema, type AskRequest, type DigBriefCandidatePath, type PublicDebate, type StartPaths } from "@debateai/contract";
+import { DIG_OPEN_POINT_GONE, DigBriefResponseSchema, PublicDebateSchema, type AskRequest, type DigBriefCandidatePath, type PublicDebate, type StartPaths } from "@debateai/contract";
 import type { DigBriefMaterial } from "@debateai/judgement";
 import {
   BILLING_PLANS_DEPLOYMENT_REGISTER_ROW, billingPlansFromValue, debateShapePolicyStartValues, debateShapeStartStepStartValues,
@@ -236,6 +236,16 @@ describe("a dig's brief inside the private copy", () => {
       expect(words(h.seen[0])).toContain("OWN-DIG-PATH-LINE");
       // Checked under that dig of the copy, as Start's reservation checks a dig under it.
       expect(h.checked).toEqual([{ ownerRef: OWNER, publicationRef: PUBLIC_REF, parentRunId: OWN_RUN, parentRef: null, positionRef: "x1" }]);
+      await h.api.close();
+    }
+  });
+
+  it("under one of the person's own digs no open point of the debate's answer is found (stage 2, Task 31b): out of date, nothing reserved, no AI asked", async () => {
+    for (const payload of [copyAt("eg:first:0", { dig_ref: OWN_ROW }), { parent_run_id: OWN_RUN, place: "eg:first:0", reads_words_ref: true }]) {
+      const h = apiOver();
+      const response = await h.brief(payload);
+      expect([response.statusCode, response.json()], JSON.stringify(payload)).toEqual([400, { error: DIG_OPEN_POINT_GONE, message: DIG_OPEN_POINT_GONE }]);
+      expect([h.seen, h.submitted, h.touched.includes("reserveDig")]).toEqual([[], [], false]);
       await h.api.close();
     }
   });
