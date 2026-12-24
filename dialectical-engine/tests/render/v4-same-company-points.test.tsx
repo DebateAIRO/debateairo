@@ -594,7 +594,7 @@ describe("the public page and its list row", () => {
     expect(lead(publicReadsDebate())).toBe(CATALOG["v4.report.checkedSecondAi"]);
   });
 
-  it("the page and its report read the same from the marks a public read carries in place of the companies' names", () => {
+  it("the marks alone (withCompanyMarks): the page and its report draw from them what they draw from the companies' names; that every read gives the marks is tests/unit/s8-publication.test.ts's", () => {
     const named = (debate: PublicDebate): PublicDebate => {
       const names = new Map<string, string>();
       const real = ["Anthropic", "Z.AI", "DeepSeek", "OpenAI"];

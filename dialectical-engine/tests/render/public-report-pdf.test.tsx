@@ -99,7 +99,7 @@ describe("the report button's state and its addresses", () => {
 });
 
 describe("GET and HEAD /public/debate/{public_ref}/report/pdf", () => {
-  it("the PDF is made from nothing that names the AI company or the model of a point, even from a read that still names them", async () => {
+  it("the PDF's own guard, whatever the read holds: it is made from nothing that names the AI company or the model of a point, even from a read that names both", async () => {
     const page = twoReports();
     const lineage = { maker: "Anthropic", model_id: "claude-haiku-5-5" };
     const named = PublicDebateSchema.parse({ ...page, answer: { ...page.answer, nodes: page.answer.nodes!.map((node) => ({ ...node,
