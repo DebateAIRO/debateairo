@@ -6450,6 +6450,38 @@ async function delegate(): Promise<Actor> {
     expect((await page(checked.ref)).end_game).toEqual(later);
   }, 180_000);
 
+  it("a text the check let through is not checked again while a later read or write keeps failing; companies that cannot be read past the give-up leave it off the page, once", async () => {
+    let checks = 0;
+    const counting: PublicationContentCheck = { check: async () => { checks += 1; return { outcome: "ALLOW" }; } };
+    /** The receipt that says how many companies ran the dig cannot be read; everything else can. */
+    const unread = new Proxy(api, { get: (pool, name) => {
+      const value = Reflect.get(pool, name, pool) as unknown;
+      if (name === "query") return (text: unknown, ...rest: unknown[]) => String(text).startsWith("SELECT envelope_basis AS basis FROM core.run")
+        ? Promise.reject(new Error("connection reset")) : (value as (...all: unknown[]) => unknown).call(pool, text, ...rest);
+      return typeof value === "function" ? (value as () => unknown).bind(pool) : value;
+    } });
+    const ordinary = await endGamePage({ first: null, inForce: null });
+    const waits = await newerVersion(ordinary, null);
+    const memory = publicPageSweepMemory();
+    for (let pass = 0; pass < 4; pass += 1) await pageSweep(counting, { memory, pool: unread });
+    expect(checks).toBe(1);
+    expect((await updatesOf(ordinary.ref)).map((row) => row.update_id)).not.toContain(waits);
+    // Read again: the copy goes, with the answer the check gave.
+    await pageSweep(counting, { memory });
+    expect(checks).toBe(1);
+    expect((await updatesOf(ordinary.ref)).map((row) => row.update_id)).toContain(waits);
+    expect(memory.allowed.size).toBe(0);
+    // Never read: past the give-up it is left off the page with its reason, and is not looked at again.
+    const never = await newerVersion(ordinary, null);
+    await pageSweep(counting, { memory, pool: unread });
+    await pageSweep(counting, { memory, pool: unread, giveUpMs: 0 });
+    await pageSweep(counting, { memory });
+    expect(checks).toBe(2);
+    expect((await updatesOf(ordinary.ref)).map((row) => row.update_id)).not.toContain(never);
+    expect((await database.pool.query<{ code: string }>("SELECT code FROM identity.public_page_skip WHERE source_id=$1", [never])).rows).toEqual([{ code: "COMPANIES_UNREAD" }]);
+    expect(memory.allowed.size).toBe(0);
+  }, 180_000);
+
   it("a quiet dig's answer written as the thing asked for never goes public unchecked: not after a check that ran out of time, not when its parts cannot be read past the give-up, not on a page staff changed; with no answer from the check it ends off the page, once; an ordinary answer goes as before", async () => {
     const later = publicEndGame({ title: "Overnight panettone", harm: true });
     // Every dig is one with nothing new to check, and every version says that the page showed all it was written on.

@@ -1324,10 +1324,10 @@ export type PublicEndGameSweep = Readonly<{
 }>;
 
 /**
- * What the sweep remembers of the versions still owed to a page, by their ids, from one pass to the next; a restart starts anew. `allowed`: a
- * version whose texts with its end game passed the check, by the digest of what was read, so a write that fails afterwards does not buy the
- * same check again. `plain`: a version whose check ran out of time with its end game; it is asked next, and goes on the page, as its plain
- * text. Ids and digests only; a version is forgotten once it is on the page, skipped or no longer owed.
+ * What the sweep remembers of the texts still owed to a page, by their ids, from one pass to the next; a restart starts anew. `allowed`: a
+ * text that passed the check, a version with its end game, by the digest of what was read, so a read or a write that fails afterwards does
+ * not buy the same check again. `plain`: a version whose check ran out of time with its end game; it is asked next, and goes on the page, as its plain
+ * text. Ids and digests only; a text is forgotten once it is on the page, skipped or no longer owed.
  */
 export type PublicPageSweepMemory = Readonly<{ allowed: Map<string, string>; plain: Set<string> }>;
 export const publicPageSweepMemory = (): PublicPageSweepMemory => Object.freeze({ allowed: new Map<string, string>(), plain: new Set<string>() });
@@ -1612,9 +1612,9 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
       if (!judged && !unchecked) {
         const snapshot = owed.kind === "PATH" ? checkedPathSnapshot(content as PublicPathCopy, owed.position_ref ?? owed.source_id)
           : checkedAnswerSnapshot((content as PublicAnswerCopy).segments, (content as PublicAnswerCopy).moved, piece);
-        // The very texts an earlier pass had allowed, before a write failed: that answer stands, and no judge is paid again.
-        const digest = piece === null ? null : createHash("sha256").update(JSON.stringify(snapshot), "utf8").digest("hex");
-        const result: PublicationCheckResult = digest !== null && memory.allowed.get(owed.source_id) === digest ? { outcome: "ALLOW" }
+        // The very texts an earlier pass had allowed, before a read or a write failed: that answer stands, and no judge is paid again.
+        const digest = createHash("sha256").update(JSON.stringify(snapshot), "utf8").digest("hex");
+        const result: PublicationCheckResult = memory.allowed.get(owed.source_id) === digest ? { outcome: "ALLOW" }
           : await deps.contentCheck.check({ runId: owed.dig_run_id, turnKey: `${PAGE_UPDATE_TURN_PREFIX}${owed.source_id}`, snapshot });
         if (refused(result)) {
           await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "REFUSED");
@@ -1632,7 +1632,7 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
           }
           continue;
         }
-        if (digest !== null) memory.allowed.set(owed.source_id, digest);
+        memory.allowed.set(owed.source_id, digest);
       }
       // The totals line counts what the page shows: each copy keeps its dig's counts and those of the debate as published, read
       // now on this sweep's own login. A read that fails is tried on the next pass; past the give-up the copy goes without them
@@ -1647,7 +1647,8 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
         }
       }
       // Whether the dig this copy comes from ran on one company, from its own receipt, kept with the copy: the page's later-dig rule
-      // reads it (a first debate's one-company notes drop once a several-company dig is on it). A read that fails waits for the next pass.
+      // reads it (a first debate's one-company notes drop once a several-company dig is on it). A read that fails waits for the next pass; past
+      // the give-up the copy never goes, as after a check that never came: it could not say truly how many companies wrote it.
       // Beside it, for a main-answer version, whether another company's AI checked it.
       let oneCompany: boolean;
       let checkedElsewhere = false;
@@ -1657,6 +1658,11 @@ export async function sweepPublicPage(deps: PublicPageSweepDeps): Promise<Readon
           && (await versionsCheckedElsewhere(deps.pool, [{ update_id: owed.source_id, trigger_run_id: owed.dig_run_id }])).size > 0;
       } catch (error) {
         log("PUBLIC_PAGE_ONE_COMPANY_UNREAD", { sourceId: owed.source_id, code: error instanceof Error ? error.name : "UNTYPED" });
+        if (tooOld(owed.recorded_at, giveUp)) {
+          await deps.page.recordSkip(owed.source_id, owed.publication_ref, owed.kind, "COMPANIES_UNREAD");
+          forget(owed.source_id);
+          skipped += 1;
+        }
         continue;
       }
       // How many cards the dig that adds or changes a card's path was made of, kept with the copy. A read that fails is tried on the next
