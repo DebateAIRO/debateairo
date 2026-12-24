@@ -5209,6 +5209,8 @@ The points, each to be done first:
     `v4.public.ownKnowledgeSameCompany`, `public.report.storyIntroSameCompany`,
     `public.report.point.checkAgreedSameCompany`, `public.report.point.checkDisagreedSameCompany`,
     `public.report.point.checkUnsureSameCompany`, `public.report.trust.sameCompany`;
+  - when another company's AI came back and checked: `v4.report.word.joined.STILL_ARGUED`,
+    `public.report.investigation.otherCompanyChecked`;
   - choosing and linking paths: `v4.pick.*`;
   - the ticked list on a new question: `v4.start.ticked.*`, `v4.start.narrowed.*`, `v4.start.ways.noRoom`;
   - several cards of a public debate, dug with one press: `v4.cards.*`;
