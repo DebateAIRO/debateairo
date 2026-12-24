@@ -689,8 +689,8 @@ describe("the model providers page lists the companies the API's targets reach (
     const jobs = new Set(texts(view.querySelectorAll(".lg-prov td li")));
     expect([...jobs].sort()).toEqual(
       [
-        "Debate text: to write the arguments",
-        "Debate text: to judge and check the arguments",
+        "Debate text: to write the arguments and the answer",
+        "Debate text: to judge and check the arguments and the answer",
         "The finished debate: to write the verdict story",
         "Search questions the models write from the debate: to find evidence on the web",
         "The text of the web pages a search found, with the question and the answer being examined: to read them for evidence",
