@@ -1,4 +1,4 @@
-import { publicAddedPathPlaceOf, type StoryFate } from "@debateai/contract";
+import { cutQuoteAtWordEdge, publicAddedPathPlaceOf, type StoryFate } from "@debateai/contract";
 import { TypedDomainError, withQuestionLanguageField, withReaderField, type QuestionLanguage, type ReadingLevel } from "@debateai/kernel";
 import { buildFramedPrompt, underLineByCount, type FramedMaterialField, type PromptPacket, type SentPacketCount } from "@debateai/providers";
 import {
@@ -25,6 +25,9 @@ import {
  * (`pathRewriteGuard`). THE LADDER (W0-1's whole-statement rule, never a cut inside a text): the first step that fits is
  * used; each step keeps fewer whole points (disputed points first) and only the extracts of the points kept; the question,
  * the path's text, the picks and every path's statement always stay whole. Nothing fits: TOO_LARGE, the rewrite fails.
+ * A dig that names COMPLETE EXAMPLES (a recipe, up to 16,000 bytes; the end game, stage 2, Task 28d) has two steps more before any point is left
+ * out: each example's text once in the whole rewrite, naming every point that cites it; then each cut to the short quote people are shown, as the
+ * story cuts it, and so on every later step. A dig without one has the steps it always had.
  */
 
 export const PATH_REWRITE_TOKEN_LINE = 100_000 as const;
@@ -91,6 +94,8 @@ export type PathRewriteExtract = Readonly<{
   pointId: string; label: string; site: string; title: string | null; quote: string;
   /** Decision 8: reader 1's note on the page; absent when it wrote none. */
   note?: string;
+  /** Task 28d (true only): `quote` is a complete example of what the person asked for, whole. Never sent: it decides only how often its text is. */
+  example?: true;
 }>;
 
 export type PathRewriteParentPath = Readonly<{
@@ -178,7 +183,7 @@ export type PathRewriteMaterial =
     /** P-ref → point id, D-ref → the dig path's position ref. */
     pointIds: ReadonlyMap<string, string>;
     digPathRefs: ReadonlyMap<string, string>;
-    /** The ladder step used, 1 (everything whole) to 5. */
+    /** The ladder step used, 1 (everything whole) to 5; to 7 on a dig that names complete examples (`stepsOf`). */
     ladderStep: number;
     /** The first round's writer body, as the guard measures it. */
     bodyBytes: number;
@@ -193,6 +198,20 @@ export const PATH_REWRITE_LADDER = Object.freeze([
   Object.freeze({ digPoints: 2, parentPoints: 6 }),
   Object.freeze({ digPoints: 0, parentPoints: 3 })
 ]);
+
+/** How a step writes complete examples: whole for every point that cites one, whole once for all of them, or once and cut to the shown quote. */
+type ExampleForm = "EACH" | "ONCE" | "CUT";
+type LadderStep = (typeof PATH_REWRITE_LADDER)[number] & Readonly<{ examples: ExampleForm }>;
+
+/** The steps of one rewrite: the ladder's, and for a dig that names complete examples the two that keep every point (Task 28d). */
+function stepsOf(input: PathRewriteMaterialInput): readonly LadderStep[] {
+  const [whole, ...fewer] = PATH_REWRITE_LADDER;
+  if (!input.digPaths.some((path) => path.extracts.some((extract) => extract.example === true))) {
+    return PATH_REWRITE_LADDER.map((step) => ({ ...step, examples: "EACH" }));
+  }
+  return [{ ...whole!, examples: "EACH" }, { ...whole!, examples: "ONCE" }, { ...whole!, examples: "CUT" },
+    ...fewer.map((step): LadderStep => ({ ...step, examples: "CUT" }))];
+}
 
 /* ----------------------------------------------------------------- the build */
 
@@ -236,22 +255,46 @@ function pointsJson(points: readonly PathRewritePoint[], refs: Refs, ownRef: str
   }));
 }
 
-/** Only the extracts the kept points cite, in the order given. */
-function sourcesJson(extracts: readonly PathRewriteExtract[], kept: readonly PathRewritePoint[], refs: Refs) {
+/**
+ * Only the extracts the kept points cite, in the order given. `examples`: the points of the whole rewrite that cite each complete example, by its
+ * label; then an example stands once, under the first path that cites it, `point` naming them all (each entry is taken out of the map as it is
+ * written). Absent: every point with its own.
+ */
+function sourcesJson(extracts: readonly PathRewriteExtract[], kept: readonly PathRewritePoint[], refs: Refs, examples?: Map<string, string[]>, cut = false) {
   const keptIds = new Set(kept.map((point) => point.id));
-  return extracts.filter((extract) => keptIds.has(extract.pointId)).map((extract) => ({
+  return extracts.filter((extract) => keptIds.has(extract.pointId)).flatMap((extract) => {
+    const once = examples !== undefined && extract.example === true;
+    const citing = once ? examples.get(extract.label) : [refs.pointRef.get(extract.pointId)!];
+    if (once) examples.delete(extract.label);
+    return citing === undefined ? [] : [{ extract, citing, quote: once && cut ? cutQuoteAtWordEdge(extract.quote) : extract.quote }];
+  }).map(({ extract, citing, quote }) => ({
     ref: extract.label,
-    point: refs.pointRef.get(extract.pointId)!,
+    point: citing.join(", "),
     site: extract.site,
     ...(extract.title === null ? {} : { title: extract.title }),
-    quote: extract.quote,
+    quote,
     ...(extract.note === undefined ? {} : { note: extract.note })
   }));
 }
 
 type Step = Readonly<{ fields: readonly FramedMaterialField[]; keptRefs: ReadonlySet<string> }>;
 
-function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PATH_REWRITE_LADDER)[number]): Step {
+/** The kept points of the dig's paths that cite each complete example, by its label, each once, in their order. */
+function examplePointsOf(digPaths: readonly PathRewriteDigPath[], cap: number, refs: Refs): Map<string, string[]> {
+  const citing = new Map<string, string[]>();
+  for (const path of digPaths) {
+    const kept = new Set(keptPoints(path.points, cap).map((point) => point.id));
+    for (const extract of path.extracts) {
+      if (extract.example !== true || !kept.has(extract.pointId)) continue;
+      const named = citing.get(extract.label) ?? [];
+      const ref = refs.pointRef.get(extract.pointId)!;
+      if (!named.includes(ref)) citing.set(extract.label, [...named, ref]);
+    }
+  }
+  return citing;
+}
+
+function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: LadderStep): Step {
   const question = input.question;
   const parentPoints = keptPoints(input.parent.points, step.parentPoints);
   const kept = new Set(parentPoints.map((point) => refs.pointRef.get(point.id)!));
@@ -265,12 +308,13 @@ function fieldsAt(input: PathRewriteMaterialInput, refs: Refs, step: (typeof PAT
     points: pointsJson(parentPoints, refs, "path"),
     sources: sourcesJson(input.parent.extracts, parentPoints, refs)
   };
+  const examples = step.examples === "EACH" ? undefined : examplePointsOf(input.digPaths, step.digPoints, refs);
   const digPaths = input.digPaths.map((digPath, at) => {
     const ownRef = refs.digRef.get(digPath.positionRef)!;
     const keptHere = keptPoints(digPath.points, step.digPoints);
     for (const point of keptHere) kept.add(refs.pointRef.get(point.id)!);
     return { ref: ownRef, place: at + 1, statement: digPath.statement, ...(digPath.verdict === undefined ? {} : { verdict: digPath.verdict }),
-      points: pointsJson(keptHere, refs, ownRef), sources: sourcesJson(digPath.extracts, keptHere, refs) };
+      points: pointsJson(keptHere, refs, ownRef), sources: sourcesJson(digPath.extracts, keptHere, refs, examples, step.examples === "CUT") };
   });
   return Object.freeze({ keptRefs: kept, fields: Object.freeze([
     field("question", question.line),
@@ -303,7 +347,7 @@ export function buildPathRewriteMaterial(input: PathRewriteMaterialInput, option
   const refs = refsOf(input);
   const personWords = input.picks.some((pick) => pick.by !== "AI_SUGGESTION");
   let bodyBytes = 0;
-  for (const [at, step] of PATH_REWRITE_LADDER.entries()) {
+  for (const [at, step] of stepsOf(input).entries()) {
     if (at + 1 < (options.fromStep ?? 1)) continue;
     const { fields, keptRefs } = fieldsAt(input, refs, step);
     const writer = closing(input, fields);

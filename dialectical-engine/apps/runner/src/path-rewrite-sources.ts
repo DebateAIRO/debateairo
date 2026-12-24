@@ -115,7 +115,9 @@ async function extractsOfPoints(pool: Pool, runId: string, pointIds: readonly st
       const id = callerId.get(pointId.toLowerCase()) ?? pointId;
       result.set(id, [...(result.get(id) ?? []), Object.freeze({ pointId: id, label, site: about.site,
         title: typeof about.title === "string" ? about.title : null, quote: quote.quote,
-        ...(isRecord(opened) && typeof opened.note === "string" && opened.note !== "" ? { note: opened.note } : {}) })]);
+        ...(isRecord(opened) && typeof opened.note === "string" && opened.note !== "" ? { note: opened.note } : {}),
+        // Task 28d: a complete example, whole; the shown quote is short already.
+        ...(extract !== undefined && quote.example === true ? { example: true as const } : {}) })]);
     }
     await cipher.assertLive();
   } finally {

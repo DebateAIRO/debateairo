@@ -643,6 +643,17 @@ describe("the end game, stage 2, Task 28c: who argues a path reads its own examp
     expect(legAt(dig, "b1")).not.toHaveProperty("ownExamples");
   });
 
+  // Task 28d: the one page a debate kept stands there for an example too long for the packs, so no pack is shown to anybody.
+  it("the only page kept is an example's and the packs cannot show it: its own path still reads it, beside an empty list of packs; nobody else changes", () => {
+    const only = (asked: boolean) => packsWithOwnExamples(debateWebPacks([{ pathRef: "b1", pages: [joined("j", 1)], extracts: [{ label: "S1-1", pageId: "j", quote: recipe(13_000), example: true }] }],
+      pathsPackShares([{ pathRef: "b1", label: "One" }, { pathRef: "b2", label: "Two" }]))!, { asked, recorded: [], pathRefs: ["b1", "b2"] });
+    const leg = legAt(only(true), "b1");
+    expect(leg.sources).toBe("[]");
+    expect(read(leg).extracts).toEqual([{ id: "S1-1", page: 1, quote: recipe(13_000) }]);
+    expect(legAt(only(true), "b2")).toBe(POINT);
+    expect(legAt(only(false), "b1")).toBe(POINT);
+  });
+
   it("the packs every path reads stay the same bytes on every path", () => {
     const marked = debate(5, [16_000]);
     expect(new Set(REFS.slice(0, 5).map((ref) => legAt(marked, ref).sources)).size).toBe(1);

@@ -15,6 +15,7 @@ import { GraphRepository } from "@debateai/graph";
 import { LedgerRepository } from "@debateai/ledger";
 import { mergedPublicDebate, pathCopyOf, publicMaterialOf } from "../../apps/api/src/public-tree.js";
 import { publicPointsOf } from "../../apps/runner/src/path-climb.js";
+import { postgresPathRewriteSources } from "../../apps/runner/src/path-rewrite-sources.js";
 import { readPublicDigChecked, readPublicDigSources } from "../../apps/runner/src/public-dig-sources.js";
 import { postgresWebStepPorts, webStepRowId } from "../../apps/runner/src/web-step.js";
 import { publicPathViews } from "../../apps/ui/lib/v4/publicPage.js";
@@ -77,7 +78,7 @@ async function review(runId: string, nodeId: string, outcome: "agree" | "dispute
 }
 
 /** The web step as it stores a dig's evidence: per group a search, its pages, reader 1's note, the extracts (labelled S<group>-<n>) and their shown quotes. */
-async function webStep(runId: string, groups: readonly (readonly string[])[]): Promise<void> {
+async function webStep(runId: string, groups: readonly (readonly string[])[], exampleSite?: string): Promise<void> {
   const ports = await postgresWebStepPorts(database.pool, runId);
   try {
     const { store, cipher } = ports;
@@ -94,7 +95,7 @@ async function webStep(runId: string, groups: readonly (readonly string[])[]): P
           line: cipher.seal(WEB_EVIDENCE_CARRIERS.reading, readingId, { line: `${site}: its own counts.`, language: "en" }), settingsVersion: 4 })).toBe("RECORDED");
         const label = `S${String(group + 1)}-${String(at + 1)}`;
         const extractId = webStepRowId(runId, "extract", label);
-        expect(await store.recordExtract({ runId, extractId, pageId, label, foundBy: [1], quote: cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: passage(site) }) })).toBe("RECORDED");
+        expect(await store.recordExtract({ runId, extractId, pageId, label, foundBy: [1], quote: cipher.seal(WEB_EVIDENCE_CARRIERS.extract, extractId, { quote: passage(site), ...(site === exampleSite ? { example: true } : {}) }) })).toBe("RECORDED");
         const shown = await withRunContentLease(runner, [runId], () => encryptAttestedContentForRun(runner, runId, WEB_SHOWN_QUOTE_CARRIER, extractId, { quote: cutQuoteAtWordEdge(passage(site)) }));
         expect(await new PostgresPassageRetentionRepository(runner).recordShownQuote(runId, extractId, shown!)).toBe("RECORDED");
       }
@@ -194,5 +195,17 @@ describe("a public dig's sources, from its kept extracts to the page", () => {
     const page: PublicDebate = PublicDebateSchema.parse(mergedPublicDebate(snapshot as PublicDebate, { updates: [update], reports: [], open: (content) => content }));
     expect(page.contributions![0]!.dig_paths![0]!.checked).toEqual([{ place: 1, extract_id: "S1-1" }]);
     expect(publicPathViews(page).flatMap((view) => view.digs.flatMap((one) => one.paths)).map((path) => path.checked)).toEqual([[{ place: 1, extract_id: "S1-1" }]]);
+  });
+
+  // The end game, stage 2, Task 28d: what tells the rewrite that a passage is a complete example, so many points naming it carry its text once.
+  it("the dig's own rewrite reads each cited passage whole, and which of them is a complete example", async () => {
+    const dig = await createEncryptedStoryRun(database.pool, owner, "Which croissant recipe for a home kitchen?");
+    await persistTerminalRun({ pool: database.pool, runId: dig, fixtureKey: randomUUID(), factBundle: FACTS });
+    await webStep(dig, [["recipes.example.org", "boats.example.org"]], "recipes.example.org");
+    const ids = [await point(dig, "Rest the dough a day.", "S1-1"), await point(dig, "Fold it three times.", "S1-1, S1-2")];
+    const extracts = await postgresPathRewriteSources(runner).digExtractsOf!(dig, ids);
+    expect(ids.map((id) => extracts.get(id)!.map((extract) => [extract.label, extract.quote, extract.example]))).toEqual([
+      [["S1-1", passage("recipes.example.org"), true]],
+      [["S1-1", passage("recipes.example.org"), true], ["S1-2", passage("boats.example.org"), undefined]]]);
   });
 });

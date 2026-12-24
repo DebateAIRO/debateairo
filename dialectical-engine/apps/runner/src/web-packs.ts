@@ -400,7 +400,8 @@ export function packsWithOwnExamples(packs: DebateWebPacks, input: Readonly<{ as
  * its path's pack; a defender or critic, the pack of the path its chain is under; a cross-reply, its own path's then the
  * rival's. A path debate's root (V4 start step, Task 48) reads its path's, under `path_question` (with `pathsPackShares`, every path's).
  * Every other leg (today's openings, an assigned root without engine 2) reads none. A path's opening and every point argued on it read the
- * path's own examples beside its packs (`ownExamplesText`), but for a leg in stage 1's words (`result`), which keeps the table it has.
+ * path's own examples beside its packs (`ownExamplesText`), but for a leg in stage 1's words (`result`), which keeps the table it has. Where
+ * no pack shows anything (Task 28d: the only page kept stands there for an example too long for them), that path's list of packs is empty.
  */
 export function legWithWebSources(leg: JudgeLeg, packs: DebateWebPacks | null,
   paths: Readonly<{ own: string | null; rival?: string | null }>): JudgeLeg {
@@ -414,10 +415,10 @@ export function legWithWebSources(leg: JudgeLeg, packs: DebateWebPacks | null,
         : leg.kind === "path-root"
           ? webSourcesText(packs, [{ pathRef: paths.own, for: "path_question" }])
           : undefined;
-  if (sources === undefined) return leg;
   const ownExamples = leg.kind === "path-root" || ((leg.kind === "support" || leg.kind === "attack") && leg.result !== true)
     ? ownExamplesText(packs, paths.own) : undefined;
-  return Object.freeze({ ...leg, sources, ...(ownExamples === undefined ? {} : { ownExamples }) });
+  if (sources === undefined && ownExamples === undefined) return leg;
+  return Object.freeze({ ...leg, sources: sources ?? "[]", ...(ownExamples === undefined ? {} : { ownExamples }) });
 }
 
 /* ----------------------------------------------------------------- what the readers of a point see */
