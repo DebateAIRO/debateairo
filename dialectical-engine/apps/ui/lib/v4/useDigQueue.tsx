@@ -20,7 +20,7 @@ import { askParentOf, digPickKeysOf, placesOf, removePick } from "./suggestions.
 import { countedBeforeDig, typedInBrief } from "./digBrief.js";
 import { rootCardPlace } from "./digCardPlan.js";
 import { pickPath, pickViewpoint } from "./digPathPlan.js";
-import { linkedCardTakenWords } from "./publicPage.js";
+import { cardNamedShort, linkedCardTakenWords } from "./publicPage.js";
 import { redrawnDigCauseKey } from "./digPageChange.js";
 import { NOT_DRAWN, type ReadPageAgain } from "./pageRedraw.js";
 import { findPath } from "./mapModel.js";
@@ -302,12 +302,14 @@ export function useDigQueue(input: Readonly<{
       }
       if (outcome.pageChanged === undefined) return { kind: "REFUSED", message };
       // This map is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of.
-      const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, null) ?? NOT_DRAWN : NOT_DRAWN;
+      // The list the linked cards are in keeps the words in its own boxes over a drawing, so those do not hold it back.
+      const list = linked === null ? null : document.querySelector("[data-dig-cards='']");
+      const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, list) ?? NOT_DRAWN : NOT_DRAWN;
       const redrawn = redrawnDigCauseKey(outcome.pageChanged, shown, askParentOf(parentRunId, dig.target, dig.mode)?.places ?? []);
       const typed = typedIn(dig);
       // "Its path is on the page now" is said only once the map shows what was read.
       const taken = outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME" ? undefined : outcome.cardTaken;
-      return { kind: "REFUSED", message: taken !== undefined && takenCard !== undefined ? linkedCardTakenWords(taken, takenCard, catalog) : redrawn === null ? message : t(catalog, redrawn),
+      return { kind: "REFUSED", message: taken !== undefined && takenCard !== undefined ? linkedCardTakenWords(taken, cardNamedShort(takenCard), catalog) : redrawn === null ? message : t(catalog, redrawn),
         ...(typed.length === 0 ? {} : { typed }), ...(taken === undefined ? {} : { cardTaken: taken }), ...(taken === undefined || takenCard === undefined ? {} : { takenCard }),
         ...(shown.kind === "GONE" ? { debateGone: true as const } : {}) };
     }

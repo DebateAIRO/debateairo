@@ -399,6 +399,15 @@ export function publicLinkedDigAsk(input: Readonly<{
 /** A card's words as a sentence names it: without the full stop of their own. */
 export const cardNamed = (line: string): string => line.trim().replace(/(?<![.])\.$/u, "");
 
+const CARD_NAME_MAX = 72;
+/** The same, cut at a word where it is long, for the bar and the notes at the foot of a phone, which have little room. */
+export function cardNamedShort(line: string): string {
+  const words = cardNamed(line).replace(/\s+/gu, " ");
+  if (words.length <= CARD_NAME_MAX) return words;
+  const at = words.lastIndexOf(" ", CARD_NAME_MAX - 1);
+  return `${words.slice(0, at > CARD_NAME_MAX / 2 ? at : CARD_NAME_MAX - 1).replace(/[\s,;:.]+$/u, "")}…`;
+}
+
 /** Why a path of linked cards cannot be dug: which of them another dig took, how, and what to do about it. `card`: its words. */
 export function linkedCardTakenWords(how: CardTaken, card: string, catalog: MessageCatalog): string {
   return t(catalog, how === "DUG" ? "v4.cards.linkedDug" : "v4.cards.linkedDigging", { card: cardNamed(card) });

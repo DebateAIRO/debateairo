@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { rootCardPlace, rootCardsAfter, rootCardsDigs, rootLinkNumbers, digCardPicks, digCardPlan } from "../../apps/ui/lib/v4/digCardPlan.js";
 import { pathPlanReduce, type PathLinkAction, type PathPlan } from "../../apps/ui/lib/v4/pathPlan.js";
+import { cardNamedShort } from "../../apps/ui/lib/v4/publicPage.js";
 import { morePick, openPick } from "../../apps/ui/lib/v4/suggestions.js";
 import type { V4DigPick } from "../../apps/ui/lib/v4/types.js";
 
@@ -48,5 +49,13 @@ describe("the digs of the cards under a public debate's main question, on the ow
     expect(other.paths.map((path) => path.key)).toEqual([K.one]);
     expect(other.more.map((path) => path.key)).toEqual(expect.arrayContaining([K.a, K.b]));
     expect(rootCardsAfter(list, new Set())).toBe(list);
+  });
+
+  it("a long card is named by its first words, cut at a word; a short one whole, without its own full stop", () => {
+    expect(cardNamedShort("Two short words.")).toBe("Two short words");
+    const long = cardNamedShort("Nuclear waste storage and public acceptance were raised but not argued through, in some countries.");
+    expect(long).toBe("Nuclear waste storage and public acceptance were raised but not argued…");
+    expect(long.length).toBeLessThanOrEqual(72);
+    expect(cardNamedShort("x".repeat(200))).toHaveLength(72);
   });
 });

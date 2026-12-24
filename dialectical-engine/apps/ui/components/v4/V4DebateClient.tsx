@@ -116,7 +116,7 @@ import { updatedByOwnersDig, v4EndGameOf } from "@/lib/v4/endGameModel";
 import { wordsOfMap } from "@/lib/v4/trust";
 import { clearHandOff, handOffFor, type StartHandOff } from "@/lib/v4/startHandOff";
 import { RUN_SHARE_READS_MAX, RUN_SHARE_RETRY_MS, borrowLines, limitLine, limitLineWhileReportWaits, readRunShare, runShareLines, typicalShareLine, type MoneyLine, type RunShareRead } from "@/lib/v4/money";
-import { linkedCardTakenWords } from "@/lib/v4/publicPage";
+import { cardNamedShort, linkedCardTakenWords } from "@/lib/v4/publicPage";
 import { cardDigsOf, severalFit, type CardTaken } from "@/lib/v4/severalDigs";
 import { digAgainTarget } from "@/lib/v4/digRetry";
 import { useRunningNow } from "@/lib/v4/useCardTicks";
@@ -1842,7 +1842,7 @@ function V4Debate({
     const alone = rootCardsOf(target);
     if (alone.length === 1 && takenRootCards.get(alone[0]!.replace(/^(?:open|more):/u, "")) === "DIGGING") return t(catalog, "v4.cards.held");
     if (!ofCards(target)) return null;
-    if (digCards.stopped !== null) return linkedCardTakenWords(digCards.stopped.how, digCards.stopped.card, catalog);
+    if (digCards.stopped !== null) return linkedCardTakenWords(digCards.stopped.how, cardNamedShort(digCards.stopped.card), catalog);
     return digCards.over === 0 ? null : tPlural(catalog, "v4.start.ticked.overLine", digCards.over, locale, { max: digCards.max });
   };
   const digNote = (target: DigTarget): string | null => (digCards.toWrite === 0 || !ofCards(target) ? null
