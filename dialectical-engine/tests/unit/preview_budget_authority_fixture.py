@@ -10,7 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -213,6 +213,13 @@ class Gate:
         options.update(kwargs)
         request = envelope(value if value is not None else body(), operation_id)
         return self.bridge.execute_request(self.private, self.go_path, request, **options)
+
+    def own_call(self, dispatch, after=30, key=KEY, **options):
+        """The gate's own next call, as its server makes it: `after` seconds on (30: the first at the last count before the
+        halt), answered by `dispatch`. What came of it, or None when none was due."""
+        self.clock.moment += timedelta(seconds=after)
+        return self.bridge.run_trial(self.private, self.go_path, options.pop('slots', self.slots), dispatch=dispatch,
+                                     key_loader=lambda _private: key, host=HOST, platform='linux', now=self.clock, **options)
 
     def status(self):
         return self.bridge.status(self.private, now=self.clock)

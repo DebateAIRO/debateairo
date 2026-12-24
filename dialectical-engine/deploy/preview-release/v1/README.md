@@ -3587,6 +3587,12 @@ README's paragraph right after its step 6 ("Restart the runner only after BOTH g
 a runner reads each gate only at its own start, and piece 1 changes nothing it read. The new release's runner reads
 every gate at its start (SB11; on the drained path, DR6).
 
+**On the upload that brings the gate that opens itself again** piece 1 runs for every gate that is `active` before it,
+because `preview_budget_authority.py` changed. A gate that is not `active` then (one that was switched off, for example) is
+left exactly as it is, without any of the six steps: step 6 would open it. GATESTAND shows both, before and after; it only
+reads. It is safe before the switch: the running release reads the new gate as before. GATESTAND, what the change does, and
+the way back are in `deploy/preview-gate/v3/README.md`, "A gate that opens itself again: installing this change".
+
 Then GATES4, run as a script (`set -euo pipefail` first, as MAIN-SITE.md says under "How to run a server step"). It
 only reads, so it may run on every upload, piece 1 or not:
 

@@ -3,6 +3,10 @@
 // the state is read strictly and kept byte for byte where a re-open names it; a re-open sends exactly the halt it means and
 // reads back the gate's new state; the gate's REOPEN_* code comes back as a typed refusal; every other failure (no answer in
 // time, the opaque stop, a shape that is not the gate's) is PREVIEW_GATE_UNREACHABLE; and nothing is sent twice. Made-up data.
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createPreviewGateStateRpcPort, parsePreviewGateState, PREVIEW_GATE_UNREACHABLE, PreviewGateReopenRefusal } from "@debateai/providers";
 import { startPreviewGateStubs, stubGateState, type GateProvider, type PreviewGateStubs } from "../support/preview-gate-stubs.js";
@@ -25,6 +29,81 @@ async function stubs(input: Omit<Parameters<typeof startPreviewGateStubs>[0], "s
 }
 const port = (gates: PreviewGateStubs, provider: GateProvider, timeouts: Readonly<{ stateMs?: number; reopenMs?: number }> = {}) =>
   createPreviewGateStateRpcPort({ budget_socket: gates.sockets[provider], scope_id: SCOPE }, timeouts);
+
+/** A gate on a real socket that answers each `/state` by what it was asked. */
+async function askedGate(answer: (body: Readonly<Record<string, unknown>>) => Readonly<{ status: number; body: unknown }>) {
+  const folder = await mkdtemp(join(tmpdir(), "pgs-"));
+  const asked: unknown[] = [];
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+      asked.push(body);
+      const said = answer(body);
+      response.writeHead(said.status, { "content-type": "application/json" });
+      response.end(JSON.stringify(said.body));
+    });
+  });
+  const socket = join(folder, "g.sock");
+  await new Promise<void>((done) => server.listen(socket, done));
+  return { asked, state: () => createPreviewGateStateRpcPort({ budget_socket: socket, scope_id: SCOPE }, {}, { details: true }).state(),
+    close: async () => { await new Promise<void>((done) => server.close(() => done())); await rm(folder, { recursive: true, force: true }); } };
+}
+
+describe("a gate's own trial calls and the calls it turned away", () => {
+  const trials = { holding_back: false, waiting: true, next_at: "2026-12-06T09:16:03+00:00", asked: 1, last_at: HALTED_AT, last_result: "not_reached", today: 1,
+    reopened: [{ at: "2026-12-05T09:16:03+00:00", halted_at: "2026-12-05T09:14:03+00:00" }] };
+  const turned = { since: "2026-12-06T00:00:01+00:00", reasons: [{ why: "gate_shut", count: 3, last_at: HALTED_AT }, { why: "a_newer_word", count: 1, last_at: HALTED_AT }] };
+  const limit = { today: 12, since: "2026-12-06T07:42:07+00:00", last_at: HALTED_AT, why: "DAY_BUDGET", without_running: true };
+  const none = { today: 0, since: null, last_at: null, why: null, without_running: null };
+  const rest = { limit_refusals: limit, ended_share: 9730 };
+
+  it("are asked for, read strictly, and a word this release does not know is left out", async () => {
+    const gate = await askedGate(() => ({ status: 200, body: { ...halted("anthropic"), trials, turned_away: turned, ...rest } }));
+    try {
+      const state = await gate.state();
+      expect(gate.asked).toEqual([{ scope_id: SCOPE, details: true }]);
+      expect(state.trials).toEqual({ holdingBack: false, waiting: true, nextAt: trials.next_at, asked: 1, lastAt: HALTED_AT, lastResult: "not_reached", today: 1,
+        reopened: [{ at: "2026-12-05T09:16:03+00:00", haltedAt: "2026-12-05T09:14:03+00:00" }] });
+      expect(state.turnedAway).toEqual({ since: turned.since, reasons: [{ why: "gate_shut", count: 3, lastAt: HALTED_AT }] });
+      expect(state.limitRefusals).toEqual({ today: 12, since: limit.since, lastAt: HALTED_AT, why: "DAY_BUDGET", withoutRunning: true });
+      expect(state.endedShare).toBe(9730);
+    } finally { await gate.close(); }
+    for (const broken of [{ trials: { ...trials, amount_usd: "1" }, turned_away: turned }, { trials: { ...trials, waiting: false }, turned_away: turned },
+      { trials: { ...trials, last_result: "else" }, turned_away: turned }, { trials, turned_away: null }, { trials },
+      ...[{ ...limit, why: "ELSE" }, { ...limit, today: 0 }, { ...limit, why: null }, { ...none, today: 1 }, { ...limit, amount_usd: "1" }, null]
+        .map((limit_refusals) => ({ trials, turned_away: turned, limit_refusals })),
+      ...[-1, 10_001, 0.5, "9730", null].map((ended_share) => ({ trials, turned_away: turned, ended_share }))]) {
+      expect(parsePreviewGateState({ ...halted("anthropic"), ...rest, ...broken }, true)).toBeUndefined();
+    }
+    expect(parsePreviewGateState({ ...halted("anthropic"), trials, turned_away: turned, limit_refusals: none, ended_share: 0 }, true)?.limitRefusals)
+      .toEqual({ today: 0, since: null, lastAt: null, why: null, withoutRunning: null });
+    // Not asked for: a reader of the plain answer takes none of them, which is why the gate sends them only to a request that asks.
+    for (const one of [{ trials }, { turned_away: turned }, { limit_refusals: limit }, { ended_share: 1 }]) {
+      expect(parsePreviewGateState({ ...halted("anthropic"), ...one })).toBeUndefined();
+    }
+  });
+
+  it("are absent from a gate that does not know the question: it is asked once more the old way", async () => {
+    const gate = await askedGate((body) => "details" in body ? { status: 409, body: { error: "PREVIEW_TEST_AUTHORITY_STOPPED" } }
+      : { status: 200, body: halted("anthropic") });
+    try {
+      const state = await gate.state();
+      expect(state.state).toBe("halted");
+      expect(["trials", "turnedAway", "limitRefusals", "endedShare"].filter((name) => name in state)).toEqual([]);
+      expect(gate.asked).toEqual([{ scope_id: SCOPE, details: true }, { scope_id: SCOPE }]);
+    } finally { await gate.close(); }
+  });
+
+  it("are not asked again after any other failure", async () => {
+    const gate = await askedGate(() => ({ status: 200, body: { nothing: true } }));
+    try {
+      await expect(gate.state()).rejects.toMatchObject({ code: PREVIEW_GATE_UNREACHABLE });
+      expect(gate.asked).toHaveLength(1);
+    } finally { await gate.close(); }
+  });
+});
 
 describe("a gate's state", () => {
   it("is read from /state with exactly the scope, and kept as the gate wrote it", async () => {

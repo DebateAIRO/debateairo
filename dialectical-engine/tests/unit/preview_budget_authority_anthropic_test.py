@@ -861,11 +861,11 @@ class UnbilledAndUnsentTests(AnthropicTest):
                 self.call(gate, 'op-%d' % number, reply=missing, status=404)
             self.assertEqual((gate.status()['state'], gate.status()['unsent_streak'], gate.status()['cooling']),
                              ('active', number, {}))
-        with self.refused('PROVIDER_ERROR_UNBILLED'):
-            self.call(gate, 'op-5', reply=missing, status=404)
+        self.assertEqual(gate.own_call(lambda _sent, _key: (404, missing), key=KEY), 'refused')
         status = gate.status()
         self.assertEqual((status['state'], status['reason'], status['unsent_streak'], status['today_unbilled_releases'],
-                          status['today_spend_usd'], status['in_flight']), ('halted', 'provider_unreachable', 5, 5, '0', 0))
+                          status['today_spend_usd'], status['in_flight']), ('halted', 'provider_unreachable', 5, 4, '0', 0))
+        self.assertIsNone(status['trial'])  # Answered errors: this halt waits for the Owner.
         sent = []
         with self.refused('AUTHORITY_HALTED'):
             self.call(gate, 'op-6', dispatch=lambda *args: sent.append(args))
@@ -873,7 +873,7 @@ class UnbilledAndUnsentTests(AnthropicTest):
 
     def test_a_settled_reply_resets_the_not_busy_streak_and_busy_refusals_neither_grow_nor_reset_it(self):
         gate = self.ready()
-        for number in range(1, 5):
+        for number in range(1, 4):
             with self.refused('PROVIDER_ERROR_UNBILLED'):
                 self.call(gate, 'bad-%d' % number, reply=self.error('invalid_request_error'), status=400)
         self.call(gate, 'ok-1')
@@ -890,11 +890,11 @@ class UnbilledAndUnsentTests(AnthropicTest):
     def test_400_and_413_never_cool_the_model(self):
         gate = self.ready()
         replies = ((400, self.error('invalid_request_error')), (413, self.error('request_too_large')),
-                   (400, self.error('invalid_request_error')), (413, self.error('request_too_large')))
+                   (400, self.error('invalid_request_error')))
         for number, (status, reply) in enumerate(replies, start=1):
             with self.refused('PROVIDER_ERROR_UNBILLED'):
                 self.call(gate, 'op-%d' % number, reply=reply, status=status)
-        self.assertEqual((gate.status()['state'], gate.status()['cooling'], gate.status()['unsent_streak']), ('active', {}, 4))
+        self.assertEqual((gate.status()['state'], gate.status()['cooling'], gate.status()['unsent_streak']), ('active', {}, 3))
         sent = []
 
         def answered(raw, _key):
