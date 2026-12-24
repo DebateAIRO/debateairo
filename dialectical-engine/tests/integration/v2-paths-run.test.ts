@@ -6,7 +6,7 @@
 // change (tests/ci-integration-auth.txt). Every name, question and page is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  PostgresDigModelRepository, PostgresPathResultsRepository, PostgresStartPathsStore, migrate, type PathProgressStore, type PathResultsStore, type Pool
+  PostgresDigModelRepository, PostgresPathProgressRepository, PostgresPathResultsRepository, PostgresStartPathsStore, migrate, type PathProgressStore, type PathResultsStore, type Pool
 } from "@debateai/db";
 import { mapPromptContractHash } from "@debateai/map";
 import {
@@ -47,7 +47,7 @@ import { STORY_CHARTS_CALL_SITE_KEY } from "@debateai/story";
 import { laterStepContent } from "../support/gate-later-steps.js";
 // The end game, stage 1: the answer is what the person asked for; a debate that failed is retried and carried on.
 import { WorkItemRepository } from "@debateai/battery";
-import { TypedDomainError } from "@debateai/kernel";
+import { TypedDomainError, type PathId } from "@debateai/kernel";
 import type { ProviderCallRequest } from "@debateai/providers";
 // Intent first, part 3a, Task 3: the answer carries the result.
 import { readFileSync } from "node:fs";
@@ -1902,6 +1902,45 @@ describe("the answer is what the person asked for (the end game, stage 1)", () =
     expect(await answerCalls(debate.runId)).toEqual([]);
     expect(await parts(debate.runId)).toEqual([]);
   }, 900_000);
+
+  /** The upload that comes once this copy goes on to the answer, before its next call. */
+  const beforeTheAnswer = (then: () => void): PathResultsStore => new (class extends PostgresPathResultsRepository {
+    override async readEndGameTurn(...asked: Parameters<PathResultsStore["readEndGameTurn"]>): ReturnType<PathResultsStore["readEndGameTurn"]> {
+      const turn = await super.readEndGameTurn(...asked);
+      then();
+      return turn;
+    }
+  })(database.pool);
+  // Repairs of stage 1, Task 30.
+  it.each(["last", "first"] as const)("a debate that asks for a thing does not use up its %s try on a stop", async (which) => {
+    let down = true;
+    const options: PathsDebateOptions = { label: `end-game-stop-${which}-try`, owner: own(), endGameAttackers: 0, purposeLines: RESULT_LINES, money: chargedMoney(),
+      before: (request, chat) => down && request.kind === "END_GAME_WRITE" ? { content: "not an answer" } : faultless(request, chat) };
+    const debate = which === "last" ? await toTheLastTurn(options) : (await admittedPathsRun(harness, database.pool, options)).debate;
+    down = false;
+    // On this try the answer is written, and the copy is lost before it is checked: the writing is on record.
+    const lost = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (request.callSiteKey.startsWith("POST_COMPOSE_R9:")) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      return request;
+    } });
+    expect(await endedWith(lost.composed, debate.workItemId), "the copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    await lapse(debate.workItemId);
+    const told = lastTries();
+    const upload = createRunnerRetirementSignal();
+    const stopped = await composedPathsRunner(harness, debate, { ...options, retirement: upload, pathResults: beforeTheAnswer(() => { upload.stopCalls(); }) });
+    expect(await endedWith(stopped.composed, debate.workItemId)).toMatchObject({ code: "RUNNER_RETIRING" });
+    expect([told, await compositions(debate.runId), await parts(debate.runId)]).toEqual([[], [], []]);
+    await lapse(debate.workItemId);
+    const paidBefore = await answerCharges(debate.runId);
+    const next = await composedPathsRunner(harness, debate, options);
+    const result = await harness.completedRun(next.composed, debate, next.gates);
+    expect(kindsOf(next.gates.requests), "the writing is read back, only its check is asked").toEqual(["END_GAME_CHECK"]);
+    expect(await servedTexts(result.answerId)).toEqual([...endGamePlainTexts((await storedEndGame(debate.runId))!)]);
+    // One writing and one check are the person's, whatever tries went before.
+    const person = (await answerCharges(debate.runId)).filter((charge) => charge.person).map((charge) => charge.key);
+    expect(person).toHaveLength(2);
+    expect(paidBefore.filter((charge) => charge.person)).toHaveLength(1);
+  }, 1_800_000);
 });
 
 /*
@@ -2046,6 +2085,100 @@ describe("a stop is never stored as a result (repairs of stage 1, Tasks 21 and 3
     expect(run.result.kind).toBe("COMPLETED");
     expect(await gapRows(debate.runId)).toHaveLength(1);
     expect(await gapPoints(debate.runId)).toEqual([]);
+  }, 900_000);
+
+  /** One path, so that no other path's calls are still being made when the stop comes. */
+  const onePath = async (label: string) => {
+    const options: PathsDebateOptions = { label, owner: own(), paths: 1, money: money() };
+    return { options, debate: (await admittedPathsRun(harness, database.pool, options)).debate };
+  };
+  /** A first copy lost at its first call whose site starts with `site`: what it got answered before stays on record. */
+  const lostAt = async (debate: AdmittedRun, options: PathsDebateOptions, site: string) => {
+    const copy = await composedPathsRunner(harness, debate, { ...options, reword: (request) => {
+      if (request.callSiteKey.startsWith(site)) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+      return request;
+    } });
+    expect(await ended(copy, debate), "the first copy was lost").toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+    await lapse(debate.workItemId);
+  };
+  const outcomeRows = async (runId: string) => (await q(database.pool, `SELECT path_id, state FROM core.path_outcome WHERE run_id=$1 ORDER BY path_id`, runId))
+    .map((row) => `${String(row.path_id)} ${String(row.state)}`);
+  const answersOf = (runId: string) => q(database.pool, `SELECT fact_bundle_id FROM serve.fact_bundle WHERE run_id=$1`, runId);
+  /** The upload that comes once the path's answer is about to be written: its row was looked for twice, by its chain and by its writing. */
+  const beforeThePathIsWritten = (then: () => void): PathResultsStore => {
+    let looked = 0;
+    return new (class extends PostgresPathResultsRepository {
+      override async readPathOutcomes(...asked: Parameters<PathResultsStore["readPathOutcomes"]>): ReturnType<PathResultsStore["readPathOutcomes"]> {
+        const stored = await super.readPathOutcomes(...asked);
+        looked += 1;
+        if (looked === 2) then();
+        return stored;
+      }
+    })(database.pool);
+  };
+
+  it("a stop met while a path's recorded answers are read back is kept: nothing is stored for the path, and the copy ends with that stop; the next copy then writes that path from the recorded answer: no second call, no second charge", async () => {
+    const { debate, options } = await onePath("stop-path-read-back");
+    await lostAt(debate, options, "PATH_OUTCOME:CHECKER:");
+    expect(await chargesAt(debate.runId, /PATH_OUTCOME:/u)).toEqual(["PATH_OUTCOME:WRITER:1:1 person"]);
+    expect(await outcomeRows(debate.runId)).toEqual([]);
+    const upload = createRunnerRetirementSignal();
+    const stopped = await composedPathsRunner(harness, debate, { ...options, retirement: upload, pathResults: beforeThePathIsWritten(() => { upload.stopCalls(); }) });
+    expect(await ended(stopped, debate)).toMatchObject({ code: "RUNNER_RETIRING" });
+    expect(await outcomeRows(debate.runId), "a stop is no answer of the path").toEqual([]);
+    expect(await answersOf(debate.runId)).toEqual([]);
+    const next = await goesOn(debate, options);
+    expect(next.gates.requests.filter((request) => request.kind.startsWith("PATH_OUTCOME_")).map((request) => request.kind)).toEqual(["PATH_OUTCOME_CHECKER"]);
+    expect(await outcomeRows(debate.runId)).toEqual(["b1 READY"]);
+    expect(await chargesAt(debate.runId, /PATH_OUTCOME:/u)).toEqual(["PATH_OUTCOME:WRITER:1:1 person", "PATH_OUTCOME:CHECKER:1:1 person"]);
+  }, 900_000);
+
+  it("a stop before the main answer's next call: no answer is served, never the paths' own lines; the next copy finishes the answer it holds", async () => {
+    const { debate, options } = await onePath("stop-main-answer");
+    await lostAt(debate, options, "POST_COMPOSE_R9:");
+    const MAIN = /^(?:REPAIR:STRUCTURE:)?(?:COMPOSER|POST_COMPOSE_R9):/u;
+    expect(await chargesAt(debate.runId, MAIN)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 person"]);
+    // The upload comes once the path is done (its last marks are written) and before the main answer's first call.
+    const upload = createRunnerRetirementSignal();
+    const marked = new (class extends PostgresPathProgressRepository {
+      override async recordPathPointMark(...asked: Parameters<PathProgressStore["recordPathPointMark"]>): ReturnType<PathProgressStore["recordPathPointMark"]> {
+        const recorded = await super.recordPathPointMark(...asked);
+        if (asked[0].mark === "FOUND") upload.stopCalls();
+        return recorded;
+      }
+    })(database.pool);
+    const stopped = await composedPathsRunner(harness, debate, { ...options, retirement: upload, pathProgress: marked });
+    expect(await ended(stopped, debate)).toMatchObject({ code: "RUNNER_RETIRING" });
+    expect(upload.callsStopped()).toBe(true);
+    expect(await answersOf(debate.runId), "nothing is served").toEqual([]);
+    const next = await goesOn(debate, options);
+    expect(next.gates.requests.filter((request) => request.kind.startsWith("REPORT_ANSWER")).map((request) => request.kind)).toEqual(["REPORT_ANSWER_CHECK"]);
+    const served = (await new ServeRepository(database.pool).readAnswerProjection(next.result.answerId, { ownerRef: own().ownerRef, legacyAskerId: null }))!;
+    const line = (await repository().readPathOutcomes(debate.runId)).get("b1" as PathId)!.text!.line;
+    expect(served.composed_text.map((segment) => segment.text)).not.toEqual([line]);
+    expect(await chargesAt(debate.runId, MAIN)).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 person", "POST_COMPOSE_R9:EVALUATOR:1 person"]);
+  }, 900_000);
+
+  it("a stop met by the arguing's recorded answers ends the arguing, and no judge is recorded as failed for it", async () => {
+    const { debate, options } = await onePath("stop-arguing");
+    await lostAt(debate, options, "JUDGE:review:");
+    const nodes = () => q(database.pool, `SELECT node_id FROM core.node WHERE run_id=$1`, debate.runId);
+    const judged = () => q(database.pool, `SELECT node_id FROM ledger.reduced_judgement WHERE run_id=$1`, debate.runId);
+    const panel = async () => (await harness.modelCalls(debate.runId)).filter((call) => call.call_site_key.startsWith("PANEL:"));
+    const before = { nodes: (await nodes()).length, judged: (await judged()).length };
+    expect(await panel()).not.toEqual([]);
+    // The path's opening is read back from the record; the upload comes before its first judge is.
+    let asked = 0;
+    const stopped = await composedPathsRunner(harness, debate, { ...options, retirement: { claimsStopped: () => false, callsStopped: () => (asked += 1) > 1 } });
+    expect(await ended(stopped, debate)).toMatchObject({ code: "RUNNER_RETIRING" });
+    expect(asked).toBeGreaterThan(1);
+    expect(stopped.gates.requests.filter((request) => request.kind !== "PROBE")).toEqual([]);
+    expect({ nodes: (await nodes()).length, judged: (await judged()).length }, "nothing of this copy is saved").toEqual(before);
+    expect(await outcomeRows(debate.runId)).toEqual([]);
+    expect(await answersOf(debate.runId)).toEqual([]);
+    await goesOn(debate, options);
+    const answered = (await panel()).filter((call) => call.outcome === "OK").map((call) => `${call.call_site_key} ${call.actor_ref}`);
+    expect(answered.filter((call, at) => answered.indexOf(call) !== at), "no judge is asked twice").toEqual([]);
   }, 900_000);
 });
 

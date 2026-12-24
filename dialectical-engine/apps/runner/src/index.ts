@@ -11700,7 +11700,8 @@ export class WalkingSkeletonRunner {
           // asked follow cheapest first (`askedFirstThenCheapest`), as the main answer's backups.
           const book = await readReplayBook(this.pool, run.runId, pathOutcomeSubjectOf(pathId));
           const gateway: ProviderGateway = book.pending === 0 && (book.redoCredits ?? 0) === 0 ? pathOutcomesBase.gateway
-            : replayingGateway(book, pathOutcomesBase.gateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+            // Task 30 (repairs of stage 1): the guard outermost, so a stop met while a recorded answer is read back is kept too.
+            : pathsStops.guard(replayingGateway(book, pathOutcomesBase.gateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));
           const backupsOf = (answered: readonly string[]): StoryCheckerBackups => Object.freeze({ ...pathsCheckerBackups,
             candidates: Object.freeze(askedFirstThenCheapest(pathsCheckerBackups.candidates, (candidate) => candidate.providerRef,
               (candidate) => pathsFinalMembers.find((member) => member.providerRef === candidate.providerRef)?.model, answered)
@@ -13146,7 +13147,8 @@ export class WalkingSkeletonRunner {
         const mainAnswerCallsOnce = async () => {
           const mainAnswerBook = await mainAnswerBookOnce();
           const mainAnswerGateway: ProviderGateway = mainAnswerBook.pending === 0 && (mainAnswerBook.redoCredits ?? 0) === 0 ? pathsGateway
-            : replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls);
+            // Task 30 (repairs of stage 1): the guard outermost, as for a path's answer.
+            : pathsStops.guard(replayingGateway(mainAnswerBook, pathsGateway, () => keepAlive.assertMayCall(), structureReplay, waiveCalls));
           // Who an earlier copy already asked as a backup writer, or as a backup checker, and got answered, comes first, in the
           // order it was asked, so its recorded answer is handed back whatever a newer release's price rows say; the members
           // never asked follow cheapest first (`askedFirstThenCheapest`).
