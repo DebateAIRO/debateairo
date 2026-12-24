@@ -45,6 +45,9 @@ type Stage = Readonly<{
   /** How wide before a plan lands. */
   width?: number;
   noneLine?: StartNoneLine | null;
+  /** The answers changed since the list was written, and why the last rewriting brought nothing. */
+  answersChanged?: boolean;
+  againLine?: StartNoneLine | null;
   room?: StartStepRoom;
   /** The room's widest after a site update (narrowedTo while the plan holds more). */
   widest?: number | null;
@@ -125,6 +128,8 @@ function Holder({ initial }: Readonly<{ initial: Stage }>) {
     width,
     noneReason: null,
     noneLine: stage.noneLine ?? null,
+    answersChanged: stage.answersChanged ?? false,
+    againLine: stage.againLine ?? null,
     checkedLine: START_FIXTURE_QUESTION,
     fitOwn,
     markStale: () => undefined,
@@ -369,6 +374,18 @@ describe("the lines above and below the list", () => {
     // Without the page's reset line, the quota line still says why.
     await act(async () => control!.stage({ quotaLine: null }));
     expect(card()!.querySelector(".a4StartMissing")?.textContent).toBe(CATALOG[startNoneLineKey("QUOTA")]);
+  });
+
+  it("a list that could not be written again because the quota is used up: the page's own line, with its time, else the plain one", async () => {
+    const quotaLine: MoneyLine = { key: "v4.money.startsWait.PERSON_DAY", values: { time: "08:00" } };
+    const why = (): string | undefined => card()!.querySelector(".a4StartAgainWhy")?.textContent ?? undefined;
+    await mount({ phase: "READY", plan: pathPlanFromMenu(NUCLEAR_MENU, 5, false), answersChanged: true, againLine: "QUOTA", quotaLine });
+    expect(why()).toBe("You've used what today allows. New questions and digs can start after 08:00. Anything already running will finish.");
+    await act(async () => control!.stage({ quotaLine: null }));
+    expect(why()).toBe(CATALOG[startNoneLineKey("QUOTA")]);
+    // Any other reason has its own line, whatever the quota says.
+    await act(async () => control!.stage({ againLine: "OFFLINE", quotaLine }));
+    expect(why()).toBe(CATALOG[startNoneLineKey("OFFLINE")]);
   });
 
   it("REFUSED and STALE say their one line", async () => {
