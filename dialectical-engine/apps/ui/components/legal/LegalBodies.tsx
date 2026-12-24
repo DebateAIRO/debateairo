@@ -432,16 +432,27 @@ function ProviderEntry({ legalCatalog, entry }: { legalCatalog: MessageCatalog; 
   );
 }
 
+/**
+ * What stands between two company names. Not `Intl.ListFormat`: its lists put nothing between names in Chinese, a bare space in Japanese,
+ * Korean, Lithuanian, Russian and Turkish, and an "and" glued to each brand name in Arabic, so two companies would read as one. A comma, as
+ * the script writes it, is a list in every language and touches no name.
+ */
+const NAME_SEPARATORS: Readonly<Partial<Record<LocaleCode, string>>> = { ar: "، ", ja: "、", zh: "、" };
+
 /** The companies added to and removed from the Register, the latest change first, each with the day it went live. */
 function RegisterChanges({ legalCatalog, locale, changes }: { legalCatalog: MessageCatalog; locale: LocaleCode; changes: readonly RegisterChange[] }) {
-  const names = new Intl.ListFormat([locale], { type: "unit", style: "short" });
+  const separator = NAME_SEPARATORS[locale] ?? ", ";
+  /** The change's sentence, each company's name isolated, so that a right-to-left page keeps the names and the commas in order. */
+  const words = (kind: RegisterChange["kind"], companies: readonly string[]): ReactNode[] =>
+    t(legalCatalog, CHANGE_KEYS[kind]).split(/(\{companies\})/u).flatMap((part): ReactNode[] =>
+      part === "{companies}" ? companies.flatMap((name, index) => [...(index === 0 ? [] : [separator]), <bdi key={name}>{name}</bdi>]) : [part]);
   return (
     <section className="lg-changes" aria-labelledby="legal-provider-changes">
       <h2 className="h-sec lg-h" id="legal-provider-changes">{t(legalCatalog, "legal.providers.changes.title")}</h2>
       <KvTable
         rows={[...changes].reverse().map(({ date, kind, companies }, index) => [
           <time dateTime={date} key="date">{formatDate(locale, date, { dateStyle: "long", timeZone: "UTC" })}</time>,
-          withFacts(t(legalCatalog, CHANGE_KEYS[kind]), { companies: names.format(companies) }),
+          words(kind, companies),
           `${date}-${kind}-${index}`
         ] as const)}
       />

@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import en from "../../apps/ui/messages/en/legal.json";
 import ro from "../../apps/ui/messages/ro/legal.json";
+import type { LocaleCode } from "../../apps/ui/lib/i18n/locales.js";
 import { LegalProvidersBody } from "../../apps/ui/components/legal/LegalBodies.js";
 import { legalRegister } from "../../apps/ui/lib/legal/pages.js";
 import { REGISTER_CHANGES, type RegisterChange } from "../../apps/ui/lib/legal/registerChanges.js";
@@ -79,5 +80,17 @@ describe("the dated list of changes to the Provider Register", () => {
     expect(rows(en, "en", changes)).toEqual(["1 February 2027 | Removed: One", "14 January 2027 | Added: Three", "25 December 2026 | The list starts: One, Two"]);
     expect(rows(ro, "ro", changes)).toEqual(["1 februarie 2027 | Eliminate: One", "14 ianuarie 2027 | Adăugate: Three", "25 decembrie 2026 | Începutul listei: One, Two"]);
     expect(rows(en, "en").at(-1)).toMatch(/ \| The list starts: Anthropic, DeepInfra, OpenAI, Perplexity, NETOPIA Payments$/u);
+  });
+
+  it.each(readdirSync(resolve(process.cwd(), "apps/ui/messages")).map((locale) => [locale as LocaleCode]))("%s: a comma stands between every two companies, never nothing and never a space alone", (locale) => {
+    const catalog = JSON.parse(read(`apps/ui/messages/${locale}/legal.json`)) as Record<string, string>;
+    const companies = ["Anthropic", "OpenAI", "NETOPIA Payments"];
+    const html = renderToStaticMarkup(<LegalProvidersBody legalCatalog={catalog} locale={locale} entries={[]} changes={[{ date: "2026-12-25", kind: "started", companies }]} />);
+    const cell = /<td[^>]*>([\s\S]*?)<\/td>/u.exec(html.slice(html.indexOf('id="legal-provider-changes"')))![1]!;
+    const text = cell.replace(/<[^>]+>/gu, "");
+    const [, ...gaps] = companies.map((name, index) => (index === 0 ? "" : text.slice(text.indexOf(companies[index - 1]!) + companies[index - 1]!.length, text.indexOf(name))));
+    for (const gap of gaps) expect(gap).toMatch(/^(?:, |، |、)$/u);
+    // Each name is isolated, so a right-to-left sentence keeps their order.
+    for (const name of companies) expect(cell, name).toContain(`<bdi>${name}</bdi>`);
   });
 });
