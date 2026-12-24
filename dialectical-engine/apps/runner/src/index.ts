@@ -8731,6 +8731,11 @@ export class WalkingSkeletonRunner {
           await gapCaller.settled();
           throw error;
         }
+        // Repairs of stage 1, Task 21: a stop of this copy met inside the round is no round: it leaves as it came, nothing is stored, and the
+        // next copy reads back what was answered and asks the rest.
+        await gapCaller.settled();
+        const gapLeft = gapCaller.abandoned();
+        if (gapLeft !== null) throw gapLeft.error;
         const gapStop = gapCaller.spendStop();
         if (gapStop !== null) mapSpendStop ??= gapStop;
         const written = await pathResults.recordPathGapRound({ runId: run.runId, roundCount: asked.roundCount, round: asked.round });

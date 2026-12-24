@@ -17,6 +17,7 @@ import { debateShapePolicyStartValues, resolveDebateShapeV2, type DebateShapePla
 import type { DebateShapeSettings } from "@debateai/contract";
 import { postgresPurposeLines } from "../../apps/api/src/purpose-lines.js";
 import { searchCallSubject } from "../../apps/runner/src/call-lane-gateway.js";
+import type { RunnerRetirementSignal } from "../../apps/runner/src/runner-retirement.js";
 import type { WebStepRunnerSettings } from "../../apps/runner/src/web-step.js";
 import { framedPromptsOf, scriptedShapeAnswers, type ShapePrompt } from "./debate-shape-harness.js";
 import { readFramedMaterial, wirePacket } from "./framed-packet.js";
@@ -169,6 +170,8 @@ export type PathsDebateOptions = Readonly<{
   enabledModels?: Parameters<PathsHarness["startGates"]>[5];
   /** A hosted runner's money (each call charged through its guard); absent, no money bound and nothing charged. */
   money?: PreviewRunnerMoney;
+  /** The release's retirement signal (an upload stops this copy at its next call), as main.ts passes it; absent, the runner never retires. */
+  retirement?: Pick<RunnerRetirementSignal, "claimsStopped" | "callsStopped">;
   /** The path rewrite switched on, as main.ts composes it: a settled dig rewrites its parent's path in its story's place. GLM then answers. */
   pathRewrite?: true;
 }>;
@@ -257,6 +260,7 @@ export async function composedPathsRunner(harness: PathsHarness, debate: Admitte
     ...(options.resilience === true ? { resilience: RUN_RESILIENCE } : {}),
     ...(options.reword === undefined ? {} : { reword: options.reword }),
     ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
+    ...(options.retirement === undefined ? {} : { retirement: options.retirement }),
     ...(options.pathRewrite === true ? { pathRewrite: true } : {})
   });
   return { gates, composed, web };
