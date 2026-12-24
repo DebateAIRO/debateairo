@@ -1,6 +1,7 @@
 // tests/integration/answer-legs-run.test.ts: the end game, stage 2, Task 21, end to end. The arguing AIs of a debate that asks for a
 // thing are told which answer they test: on the answer itself, under a point against it, and under a point that defends it, with the
-// path's opening beside the last two. The REAL runner composed as main.ts composes it on the preview, scripted gates, a migrated embedded
+// path's opening beside the last two; and since Task 22 its judges (the reviews, the single and the grouped panel) read what the person
+// asked for beside the question. The REAL runner composed as main.ts composes it on the preview, scripted gates, a migrated embedded
 // PostgreSQL, one encrypted owner (tests/support/paths-run-harness.ts). CI's integration job runs this file on every change
 // (tests/ci-integration-auth.txt). Every name, question and page is made up.
 import { createHash } from "node:crypto";
@@ -10,9 +11,12 @@ import { migrate } from "@debateai/db";
 import { TEAM_ALARM_KIND, TypedDomainError } from "@debateai/kernel";
 import { readPromptFrame, type ProviderCallRequest } from "@debateai/providers";
 import { ROLE_ROTATION_RULE, canonicalPromptFingerprint, type RotatedRoles } from "@debateai/scorecard";
+import { engineContractHash } from "../../apps/runner/src/engine-contracts.js";
 import { ONE_AI_SKIPPED_OWN_ERROR } from "../../apps/runner/src/own-error-skip.js";
-import { DEEPSEEK, HAIKU, MIMO, QWEN, previewDebateHarness, rotationPick, type AdmittedRun } from "../support/preview-debate-harness.js";
-import { admittedPathsRun, composedPathsRunner, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import { DEEPSEEK, HAIKU, MIMO, QWEN, previewDebateHarness, rotationPick, type AdmittedRun, type PreviewGates } from "../support/preview-debate-harness.js";
+import { admittedPathsRun, composedPathsRunner, materialOf, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import { stubJudgement, type GateOverride, type GateRequest } from "../support/preview-gate-stubs.js";
+import { groupedNodesOf, scriptedAnswers } from "../support/scripted-answers.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -70,8 +74,9 @@ const ROLES: RotatedRoles = Object.freeze({
 });
 /** Every round argued, and two more on the points that need them. */
 const THOROUGH: DebateShapeSettings = Object.freeze({ depthMode: "fixed", scrutiny: "deep", answerLength: "standard" });
+const BRIEF = "A full panettone recipe with amounts, steps and times.";
 const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
-  result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+  result: true, brief: BRIEF }] }) as PurposeLines;
 const FIRST_ASK = Object.freeze({ decision_scope: "personal" });
 const PLAIN_DIG = Object.freeze({ dig_run: true });
 const MARKED_DIG = Object.freeze({ dig_run: true, dig_end_game: { version: null, ref: null }, dig_on_page: false });
@@ -100,8 +105,75 @@ const box = (leg: Leg): string => leg.fields.position_under_debate!;
 /** A leg's instruction without the parts that do not change what it argues: a point of its own to make, the claim's kind, its length. */
 const contractKind = (leg: Leg): string => leg.contractId.replace(/(?:\.consideration)?(?:\.(?:unknown|resolved))(?:\.length)?\.v\d+$/u, "");
 
+/**
+ * One call that judges, as it was sent: a point's review, a grading AI's own call on one point, or its one call on a path's round; its
+ * instruction, its boxes in their order, and everything of the request but the call's own random marks and its place.
+ */
+type JudgeForm = "REVIEW" | "SINGLE" | "GROUPED";
+type JudgeCall = Readonly<{ form: JudgeForm; site: string; by: string; contractId: string; fields: Readonly<Record<string, string>>; stamp: string; sent: string }>;
+const judgeFormOf = (site: string): JudgeForm | null => site.startsWith("JUDGE:review:") ? "REVIEW" : site.startsWith("PANEL:path:") ? "GROUPED"
+  : site.startsWith("PANEL:") ? "SINGLE" : null;
+const judgesAsked = (requests: readonly ProviderCallRequest[]): readonly JudgeCall[] => requests.flatMap((request) => {
+  const form = judgeFormOf(request.callSiteKey);
+  if (form === null) return [];
+  const frame = readPromptFrame(request.packet);
+  return [{ form, site: request.callSiteKey, by: request.providerRef, contractId: frame.contractId, fields: Object.fromEntries(frame.fields.map((field) => [field.name, field.content])),
+    stamp: request.contractHash, sent: JSON.stringify([form, canonicalPromptFingerprint(request.packet.messages), request.contractHash, request.modelRole, request.bound, request.guidedWords]) }];
+});
+/** Each form's instruction that names the answer, and the stamp each form's calls have always carried. */
+const TOLD: Readonly<Record<JudgeForm, string>> = Object.freeze({ REVIEW: "judge.review.answer", SINGLE: "judge.panel.answer", GROUPED: "judge.panel.path.answer" });
+const STAMPS: Readonly<Record<JudgeForm, string>> = Object.freeze({ REVIEW: "contract:judge:busy-model", SINGLE: "contract:judge:busy-model", GROUPED: engineContractHash() });
+
+/** Every call that judges in a run that works for an answer: told what the person asked for, right after the question as they asked it. */
+function expectTheJudgesTold(judges: readonly JudgeCall[], question: string, forms: readonly JudgeForm[]) {
+  expect([...new Set(judges.map((call) => call.form))].sort()).toEqual([...forms].sort());
+  for (const call of judges) {
+    const sourced = call.form === "GROUPED" ? call.fields.nodes!.includes("cited_extract") : call.fields.cited_extract !== undefined;
+    expect(call.contractId, call.site).toBe(`${TOLD[call.form]}${sourced ? ".sources" : ""}.v1`);
+    expect(Object.keys(call.fields).slice(0, 2), call.site).toEqual(["question_line", "wanted"]);
+    expect([call.fields.question_line, call.fields.wanted], call.site).toEqual([question, BRIEF]);
+    expect(call.stamp, call.site).toBe(STAMPS[call.form]);
+  }
+}
+/** A grouped panel's reply that leaves out the last point it was shown: that point is then graded by today's single call. */
+const dropLast = (request: GateRequest, chat: string): GateOverride | null => {
+  const nodes = request.kind === "PANEL" ? groupedNodesOf(chat) : null;
+  if (nodes === null || nodes.length < 2) return null;
+  const assessment = { steelman: { summary: "Fair to it.", fidelity: 0.6 }, critic: { summary: "One counter.", counterargumentStrength: 0.4, basis: "PLAUSIBLE_COUNTER" },
+    evidence: { quality: 0.5, relevance: 0.5 }, context: { fit: 0.5, ambiguityFlags: [] }, fallacy: { severity: 0.2, fatalFlags: [] } };
+  return { content: JSON.stringify({ assessments: nodes.slice(0, -1).map((node) => ({ node: node.id, ...assessment })) }) };
+};
+/** Every point says it was looked up, in the first quote its AI was shown. */
+const looksUp = (request: GateRequest): GateOverride | null => {
+  if (request.kind !== "JUDGE") return null;
+  const packs = JSON.parse(materialOf(request).fields.find((field) => field.name === "sources")?.content ?? "[]") as { extracts?: { id: string }[] }[];
+  const id = packs.flatMap((pack) => pack.extracts ?? [])[0]?.id;
+  if (id === undefined) return null;
+  const said = createHash("sha256").update(JSON.stringify(materialOf(request).fields.filter((field) => field.name !== "question_line"))).digest("hex").slice(0, 12);
+  return { content: JSON.stringify({ ...(JSON.parse(stubJudgement(`The proving time matters, reading ${said}.`)) as object), way_of_knowing: "LOOKED_UP", locator: id }) };
+};
+/**
+ * The graders are split on the two openings, and the reviewers dispute them; on every other point all of them agree. So the two rounds argued
+ * after the plan go under the openings whatever words the judges are asked in (the scripted grades are otherwise read off those words).
+ */
+const openingsContested = (question: string) => (request: GateRequest, chat: string): GateOverride | null => {
+  if (request.kind !== "JUDGE" && request.kind !== "PANEL" && request.kind !== "REVIEW") return null;
+  const scripted = scriptedAnswers(question)(request, chat);
+  if (scripted === null || !("content" in scripted)) throw new Error("test: the script answers every call that argues or judges");
+  const reply = JSON.parse(scripted.content) as { statement: string; steelman: { fidelity: number }; critic: { counterargumentStrength: number } };
+  const frame = materialOf(request);
+  const opening = request.kind === "JUDGE" ? frame.contractId.startsWith("judge.path-root.")
+    : frame.fields.find((field) => field.name === "statement")!.content.startsWith("Opening: ");
+  if (request.kind === "REVIEW") return { content: JSON.stringify({ ...reply, outcome: opening ? "dispute" : "agree" }) };
+  const high = !opening || /haiku|mimo/iu.test(request.model);
+  return { content: JSON.stringify({ ...reply, ...(request.kind === "JUDGE" && opening ? { statement: `Opening: ${reply.statement}` } : {}),
+    steelman: { ...reply.steelman, fidelity: high ? 0.9 : 0.1 }, critic: { ...reply.critic, counterargumentStrength: high ? 0.1 : 0.9 } }) };
+};
+/** Grouped grading, each round's last point graded alone: the three forms of judge in one debate. */
+const GROUPED = Object.freeze({ panelScoring: "PER_PATH", before: dropLast, depth: 2 } as const);
+
 const optionsOf = (label: string, runNo: number, over: Partial<PathsDebateOptions> = {}): PathsDebateOptions => ({ label, owner: owner!, paths: 2, depth: 3,
-  settings: THOROUGH, pin: ROLES, question: `preview-busy-model-answer-legs-${String(runNo)}`, runId: `21b00000-0000-4000-8000-00000000000${String(runNo)}`,
+  settings: THOROUGH, pin: ROLES, question: `preview-busy-model-answer-legs-${String(runNo)}`, runId: `21b00000-0000-4000-8000-${String(runNo).padStart(12, "0")}`,
   askContract: FIRST_ASK, ...over });
 const WANTS_A_THING = Object.freeze({ purposeLines: RESULT_LINES, endGameAttackers: 2 });
 
@@ -116,7 +188,7 @@ async function debated(options: PathsDebateOptions) {
   const { debate } = await admittedPathsRun(harness, database.pool, options);
   const copy = await copyOf(debate, options);
   const result = await harness.completedRun(copy.composed, debate, copy.gates);
-  return { debate, result, legs: legsAsked(copy.sent), plan: built.plan!, more: built.more };
+  return { debate, result, legs: legsAsked(copy.sent), judges: judgesAsked(copy.sent), plan: built.plan!, more: built.more };
 }
 type Debated = Awaited<ReturnType<typeof debated>>;
 
@@ -164,15 +236,31 @@ describe("every round tests the answer itself (the end game, stage 2)", () => {
     const run = await debated(optionsOf("answer-legs-first", 4, WANTS_A_THING));
     expect(run.more.length).toBeGreaterThan(0);
     expectTheAnswerTested(run);
+    // One review of every point, and its grades, one call each.
+    expectTheJudgesTold(run.judges, run.debate.question, ["REVIEW", "SINGLE"]);
+    expect(new Set(run.judges.filter((call) => call.form === "REVIEW").map((call) => call.site)).size).toBe(run.legs.size);
   }, 900_000);
 
   it("a dig in such a debate asks the same; a deeper round that stands on the opening itself tests the answer as a point does", async () => {
-    const run = await debated(optionsOf("answer-legs-dig", 5, { source: "DIG_PICKS", askContract: MARKED_DIG, purposeLines: RESULT_LINES }));
+    const asked = optionsOf("answer-legs-dig", 5, { source: "DIG_PICKS", askContract: MARKED_DIG, purposeLines: RESULT_LINES });
+    const run = await debated({ ...asked, before: openingsContested(asked.question!) });
     expectTheAnswerTested(run);
+    expectTheJudgesTold(run.judges, run.debate.question, ["REVIEW", "SINGLE"]);
     const onTheOpening = run.more.filter((leg) => leg.parentIndex < run.plan.rootCount);
-    expect(onTheOpening.map((leg) => leg.kind)).toEqual(["REPLY"]);
-    expect(contractKind(run.legs.get(onTheOpening[0]!.childIndex)!)).toBe("judge.attack.answer");
+    expect(onTheOpening.map((leg) => leg.kind)).toEqual(["REPLY", "REPLY"]);
+    expect(onTheOpening.map((leg) => contractKind(run.legs.get(leg.childIndex)!))).toEqual(["judge.attack.answer", "judge.attack.answer"]);
   }, 900_000);
+
+  it.each([["a first debate that asks for a thing", 8, { ...WANTS_A_THING, ...GROUPED }],
+    ["a dig in such a debate", 9, { source: "DIG_PICKS", askContract: MARKED_DIG, purposeLines: RESULT_LINES, ...GROUPED }],
+    ["one that read the web, each point with the quote it names", 10, { ...WANTS_A_THING, ...GROUPED, web: { webPlan: "PLUS", planSearch: true },
+      before: (request: GateRequest, chat: string) => dropLast(request, chat) ?? looksUp(request) }]] as const)(
+    "grouped grading, %s: the grouped call and the single calls it falls back to say the same as the reviews", async (_name, runNo, over) => {
+      const run = await debated(optionsOf(`answer-judges-${String(runNo)}`, runNo, over));
+      expectTheJudgesTold(run.judges, run.debate.question, ["GROUPED", "REVIEW", "SINGLE"]);
+      const sourced = new Set(run.judges.filter((call) => call.contractId.includes(".sources.")).map((call) => call.form));
+      expect([...sourced].sort()).toEqual(runNo === 10 ? ["GROUPED", "REVIEW", "SINGLE"] : []);
+    }, 900_000);
 
   /** The legs of the three debates that keep their words, as they were sent before this change: how many of each kind, and all their bytes. */
   const TODAY: Readonly<Record<string, unknown>> = Object.freeze({
@@ -183,12 +271,40 @@ describe("every round tests the answer itself (the end game, stage 2)", () => {
     digOfAJudgementDebate: { kinds: { "judge.attack": 60, "judge.path-root": 2, "judge.support": 4 },
       bytes: "12d83c7bb4af66d721128c7c93099ef1b491fee172503a08f24b11eaa7ebac4e" }
   });
+  /** Their judges, as they were sent before Task 22: how many of each instruction, and all their bytes; `Grouped`: graded a path's round at a time. */
+  const JUDGES_TODAY: Readonly<Record<string, unknown>> = Object.freeze({
+    judgementRun: { kinds: { "judge.panel.length.v1": 198, "judge.review.length.v1": 66 },
+      bytes: "ea4dc86c3265e2691ca0f81adc51aa1c2406ffdfd3cccebed88e31ab62f18eb8" },
+    switchOffRun: { kinds: { "judge.panel.length.v1": 198, "judge.review.length.v1": 66 },
+      bytes: "ea395798bee28b1228ab5b88dc5fcafecaf511e54fe8059e56b36e6db1032539" },
+    digOfAJudgementDebate: { kinds: { "judge.panel.length.v1": 198, "judge.review.length.v1": 66 },
+      bytes: "9991aee6b06657ebb6b521c936bb8e4831eba7ee35b9e1efe32711f498583ad5" },
+    judgementRunGrouped: { kinds: { "judge.panel.length.v1": 112, "judge.panel.path.length.v1": 14, "judge.review.length.v1": 50 },
+      bytes: "7da51a152b2079f4673332cc8ba48d53372640d602f7c33b86ada33c180618bd" },
+    switchOffRunGrouped: { kinds: { "judge.panel.length.v1": 112, "judge.panel.path.length.v1": 14, "judge.review.length.v1": 50 },
+      bytes: "cb3886cd88c6fa16c7779f3e954747039e443e13f8d807a7978d5acb1cc5947d" },
+    digOfAJudgementDebateGrouped: { kinds: { "judge.panel.length.v1": 112, "judge.panel.path.length.v1": 14, "judge.review.length.v1": 50 },
+      bytes: "f78ba24d9a7cc3647dea9b1a8e5b1a764fdb5562c2e0402a2ad1ee1a99762b8c" }
+  });
+  const judgedAs = (judges: readonly JudgeCall[]) => {
+    const kinds: Record<string, number> = {};
+    for (const call of judges) kinds[call.contractId] = (kinds[call.contractId] ?? 0) + 1;
+    // A review's place is its point's random id, so the calls are put in the order of their own words.
+    return { kinds: Object.fromEntries(Object.entries(kinds).sort(([left], [right]) => left < right ? -1 : 1)),
+      bytes: createHash("sha256").update(JSON.stringify(judges.map((call) => call.sent).sort())).digest("hex") };
+  };
   it.each([["judgementRun", 1, {}], ["switchOffRun", 2, { purposeLines: RESULT_LINES }],
     ["digOfAJudgementDebate", 3, { source: "DIG_PICKS", askContract: PLAIN_DIG }]] as const)("%s sends every leg to the byte as before", async (name, runNo, over) => {
-    const { legs } = await debated(optionsOf(`answer-legs-${name.toLowerCase()}`, runNo, over));
+    const { legs, judges } = await debated(optionsOf(`answer-legs-${name.toLowerCase()}`, runNo, over));
     const kinds: Record<string, number> = {};
     for (const leg of legs.values()) kinds[contractKind(leg)] = (kinds[contractKind(leg)] ?? 0) + 1;
     expect({ kinds, bytes: createHash("sha256").update(JSON.stringify([...legs.values()].map((leg) => [leg.site, leg.sent]))).digest("hex") }).toEqual(TODAY[name]);
+    expect(judgedAs(judges)).toEqual(JUDGES_TODAY[name]);
+  }, 900_000);
+  it.each([["judgementRunGrouped", 11, {}], ["switchOffRunGrouped", 12, { purposeLines: RESULT_LINES }],
+    ["digOfAJudgementDebateGrouped", 13, { source: "DIG_PICKS", askContract: PLAIN_DIG }]] as const)("%s sends every judge to the byte as before", async (name, runNo, over) => {
+    const { judges } = await debated(optionsOf(`answer-judges-${name.toLowerCase()}`, runNo, { ...over, ...GROUPED }));
+    expect(judgedAs(judges)).toEqual(JUDGES_TODAY[name]);
   }, 900_000);
 
   it("a copy lost in its third round: the next copy puts every recorded leg in the same words, the path's opening included, and so buys none of them again", async () => {
@@ -220,6 +336,47 @@ describe("every round tests the answer itself (the end game, stage 2)", () => {
     expect(new Set(sites).size).toBe(sites.length);
     expect(sites).toHaveLength(built.plan!.rootCount + built.plan!.legs.length + built.more.length);
   }, 900_000);
+
+  /** Once the calls a lost copy had already sent have landed, as a crashed copy writes nothing more. */
+  const settled = async (gates: PreviewGates, runId: string): Promise<void> => {
+    let seen = -1;
+    for (const until = Date.now() + 30_000; ;) {
+      const now = (await harness.modelCalls(runId)).length;
+      if (now === seen && gates.arrivals.every((arrival) => arrival.answeredAt !== null)) return;
+      if (Date.now() > until) throw new Error("test: the lost copy's calls did not settle within 30 s");
+      seen = now;
+      await new Promise((resolve) => { setTimeout(resolve, 500); });
+    }
+  };
+  it.each([["one call for each point", 14, {}, ["REVIEW", "SINGLE"]], ["a path's round at a time", 15, { panelScoring: "PER_PATH", before: dropLast }, ["GROUPED", "REVIEW", "SINGLE"]]] as const)(
+    "a copy lost in its third round, graded %s: the next copy finds every answered judge again and buys none twice; both copies say the same wish", async (_name, runNo, over, forms) => {
+      const options = optionsOf(`answer-judges-lost-${String(runNo)}`, runNo, { ...WANTS_A_THING, ...over });
+      const { debate } = await admittedPathsRun(harness, database.pool, options);
+      const lost = await copyOf(debate, { ...options, reword: (request) => {
+        if (/^JUDGE:(?:defender|critic):root\d+:r3:/u.test(request.callSiteKey)) throw new TypedDomainError("RUNNER_CLAIM_LOST", "test-layer: another copy holds the work item");
+        return request;
+      } });
+      expect(await lost.composed.runner.executeWorkItem(debate.workItemId).then((result): unknown => result, (error: unknown) => error)).toMatchObject({ code: "RUNNER_CLAIM_LOST" });
+      await settled(lost.gates, debate.runId);
+      const judged = async () => (await harness.modelCalls(debate.runId)).filter((call) => judgeFormOf(call.call_site_key) !== null && call.outcome === "OK")
+        .map((call) => `${call.call_site_key} ${call.actor_ref}`);
+      const bought = await judged();
+      expect([...new Set(bought.map((call) => judgeFormOf(call)))].sort()).toEqual([...forms].sort());
+
+      await database.pool.query(`UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1`, [debate.workItemId]);
+      const next = await copyOf(debate, options);
+      await harness.completedRun(next.composed, debate, next.gates);
+      const again = judgesAsked(next.sent);
+      expect(again.length).toBeGreaterThan(0);
+      expect(again.map((call) => `${call.site} ${call.by}`).filter((call) => bought.includes(call))).toEqual([]);
+      const all = await judged();
+      expect(new Set(all).size).toBe(all.length);
+      // One review of each point, whichever copy asked it.
+      const reviews = (await harness.modelCalls(debate.runId)).filter((call) => call.outcome === "OK" && judgeFormOf(call.call_site_key) === "REVIEW").map((call) => call.call_site_key);
+      expect(new Set(reviews).size).toBe(reviews.length);
+      expect(reviews).toHaveLength(built.plan!.rootCount + built.plan!.legs.length + built.more.length);
+      expectTheJudgesTold([...judgesAsked(lost.sent), ...again], debate.question, forms);
+    }, 900_000);
 
   it("a leg marked with a word no instruction exists for: that AI's turn is skipped before any call is paid, the team is told, and the debate goes on to its answer", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);

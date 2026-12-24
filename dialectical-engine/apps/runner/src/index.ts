@@ -363,7 +363,7 @@ import {
 import { purposeLinesOf } from "./path-rewrite-sources.js";
 import { publicDigWish } from "./public-dig-wish.js";
 // Intent first, part 2: which arguing leg of a result debate takes the result wording.
-import { answerLegOf, answerRoleOfRun, type RunAnswerRole } from "./result-debate.js";
+import { answerLegOf, answerRoleOfRun, judgesWantedOf, type JudgesWanted, type RunAnswerRole } from "./result-debate.js";
 import { keepAliveProviderGateway, runKeepAliveScope, startRunKeepAlive, type RunnerTaskControl } from "./run-keep-alive.js";
 import type { RunnerRetirementSignal, TaskExecutionCounter } from "./runner-retirement.js";
 import {
@@ -7790,6 +7790,7 @@ export class WalkingSkeletonRunner {
               subjectItemId: claimed.workItemId,
               callSiteKey,
               questionLine: input.questionLine,
+              ...judgesWanted,
               argumentLanguageName: run.argumentLanguageName,
               ...shapeLanguageInput,
               ...lengthGuideOf("judge_panel"),
@@ -8586,6 +8587,8 @@ export class WalkingSkeletonRunner {
      * of each path's opening and of every leg under it (`answerLegOf`).
      */
     let answerRole: RunAnswerRole | null = null;
+    /** Task 22: what every judge of this run reads beside the question (`judgesWantedOf`), settled with the role; nothing on every other run. */
+    let judgesWanted: JudgesWanted = {};
     let pathsSetStored: StoredStartPathSet | null = null;
     /** V4 start step, Task 54: the gap round kept (paid plans), read for the story's "also raised"; null without one. */
     let pathsGapRound: PathGapRound | null = null;
@@ -8614,6 +8617,7 @@ export class WalkingSkeletonRunner {
         startedAt: claimedAtMs, now: Date.now,
         log: (event, detail) => { console.warn(JSON.stringify({ ...detail, kind: "DEBATEAI_ANSWER_ROLE", event, runId: run.runId })); } });
       resultDebate = answerRole?.role === "FIRST";
+      judgesWanted = judgesWantedOf(answerRole, lengthGuidance !== null);
       const lines = pathsPurposeLines;
       pathsQuestionLine = questionWithPurposeLines(run.questionLine, lines, { answersSaid: true });
       /** The seats in the shape's root order (distinct companies first): the list writers, the planner and the gap round sit here. */
@@ -9943,6 +9947,7 @@ export class WalkingSkeletonRunner {
               subjectItemId: claimed.workItemId,
               callSiteKey: memberCallSiteKey,
               questionLine: run.questionLine,
+              ...judgesWanted,
               argumentLanguageName: run.argumentLanguageName,
               ...shapeLanguageInput,
               ...lengthGuideOf("reviewer"),
@@ -10782,7 +10787,7 @@ export class WalkingSkeletonRunner {
             const single = guidedCallBound(settings.judgeBound, "judge_panel", lengthGuidance);
             const answered = await new PanelPathJudge(member.provider).assessPath({
               runId: run.runId, subjectItemId: claimed.workItemId, callSiteKey: `PANEL:path:${pathRef}:${providerRef}`,
-              questionLine: run.questionLine, argumentLanguageName: run.argumentLanguageName, ...shapeLanguageInput,
+              questionLine: run.questionLine, ...judgesWanted, argumentLanguageName: run.argumentLanguageName, ...shapeLanguageInput,
               ...lengthGuideOf("judge_panel"), pathRef, providerRef, contractHash: engineSeal, nodes,
               // One assessment's room per argument, within the most a grouped call asks.
               bound: Object.freeze({ ...single, tokenCeiling: Math.min(PANEL_PATH_CALL_LIMITS.tokenCeilingMax,

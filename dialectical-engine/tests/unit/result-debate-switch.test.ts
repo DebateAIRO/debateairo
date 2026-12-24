@@ -15,7 +15,7 @@ import { RESULT_LEG_SEALED_CONTRACTS, WEB_RESULT_SEALED_CONTRACTS } from "@debat
 import { START_LIST_RESULT_SEALED_CONTRACTS } from "@debateai/map";
 import { END_GAME_SEALED_CONTRACTS, PATH_OUTCOME_RESULT_SEALED_CONTRACTS } from "@debateai/story";
 import { ENGINE_SEALED_CONTRACT_IDS, engineSealedContracts } from "../../apps/runner/src/engine-contracts.js";
-import { DIG_RUN_ASK_CONTRACT_MEMBER, answerLegOf, answerRoleOfRun, digRunOfAskContract, resultDebateOf } from "../../apps/runner/src/result-debate.js";
+import { DIG_RUN_ASK_CONTRACT_MEMBER, answerLegOf, answerRoleOfRun, digRunOfAskContract, judgesWantedOf, resultDebateOf } from "../../apps/runner/src/result-debate.js";
 import { digAskContractMember } from "../../apps/api/src/start-paths-at-ask.js";
 import { readmittedAskContract, type ReadmissionPlan } from "../../apps/api/src/readmission.js";
 import type { PurposeLines } from "@debateai/contract";
@@ -49,6 +49,29 @@ describe("answerLegOf: what an arguing leg stands on, in a path debate that work
       expect(answerLegOf({ role: "FIRST", pathsRun: false, kind, parentAgainst }), kind).toBeUndefined();
       expect(answerLegOf({ role: "DIG", pathsRun: false, kind, parentAgainst }), kind).toBeUndefined();
     }
+  });
+});
+
+describe("judgesWantedOf: what the judges of a run read beside the question", () => {
+  it("under either role, the wish as it is; only on a debate that guides its lengths, since an unlengthed call that names it is refused", () => {
+    for (const role of ["FIRST", "DIG"] as const) {
+      expect(judgesWantedOf({ role, wanted: "A full recipe." }, true)).toEqual({ wanted: "A full recipe." });
+      expect(judgesWantedOf({ role, wanted: "A full recipe." }, false)).toEqual({});
+    }
+    expect(judgesWantedOf(null, true)).toEqual({});
+    expect(judgesWantedOf(null, false)).toEqual({});
+  });
+
+  it("the runner settles it once, where the role is read, and hands that one value to the review, the single panel and the grouped panel", () => {
+    expect(RUNNER.split("judgesWantedOf(")).toHaveLength(2);
+    expect(RUNNER).toContain("judgesWanted = judgesWantedOf(answerRole, lengthGuidance !== null);");
+    expect(RUNNER.indexOf("judgesWanted = judgesWantedOf(")).toBeGreaterThan(RUNNER.indexOf("answerRole = await answerRoleOfRun({"));
+    expect(RUNNER.split("...judgesWanted,")).toHaveLength(4);
+    expect(sliceOf("member.judge.assess({", "statement:")).toContain("...judgesWanted,");
+    expect(sliceOf(".judge.review({\n              runId: run.runId,", "statement:")).toContain("...judgesWanted,");
+    expect(sliceOf("new PanelPathJudge(member.provider).assessPath({", "nodes,")).toContain("...judgesWanted,");
+    // The catch-up review, a tool with no run to read a wish from, stays as it is.
+    expect(sliceOf("attempt: (maxAttempts) => reviewer.review({", "statement:")).not.toContain("judgesWanted");
   });
 });
 

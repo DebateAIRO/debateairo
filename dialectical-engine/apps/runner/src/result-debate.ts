@@ -165,3 +165,16 @@ export function answerLegOf(input: Readonly<{ role: AnswerRole | null; pathsRun:
     default: return exhaustive(input.kind);
   }
 }
+
+/**
+ * The end game, stage 2, Task 22 (plan Rulings 45 and 46) — WHAT THE JUDGES OF A RUN READ BESIDE THE QUESTION, pure: in a run with a role,
+ * FIRST or DIG, what the person asked for, as they put it, so that a point is judged by what it is worth to that answer. Its presence is what
+ * picks the wording of the three judging calls (packages/judgement `answer-judge-prompts.ts`), so THIS IS THE ONE PLACE where a run's judges get
+ * one wording or the other; the runner settles it once, before any judge is asked, and every review, single panel call and grouped panel call
+ * takes that one value. The same stored ask and lines give it again on a resumed copy, which so finds every recorded judge again. Nothing
+ * without a role, and nothing on a run whose receipt guides no lengths (`lengthed`): the wording that names the answer always states a length.
+ */
+export type JudgesWanted = Readonly<{ wanted?: string }>;
+export function judgesWantedOf(role: RunAnswerRole | null, lengthed: boolean): JudgesWanted {
+  return role === null || !lengthed ? {} : Object.freeze({ wanted: role.wanted });
+}
