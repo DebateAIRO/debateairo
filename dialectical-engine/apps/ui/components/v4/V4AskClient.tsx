@@ -707,9 +707,9 @@ function V4AskForm({
   // its line is read); null once another line is read.
   const [restored, setRestored] = useState<V4StartKept | null>(null);
   /**
-   * The restored step 2's clarifying questions had not come. JOIN: the server may still have them, so the page listens and asks no AI; ASK:
-   * they are asked for, by the call Next makes (the server lets it join one still on its way): the person pressed Next, or no path was asked
-   * for yet, and the questions come before the paths; null: the page shows none.
+   * The restored step 2's clarifying questions had not come. JOIN: the server may still have them, or the kept copy may by now, so the page
+   * listens and asks no AI; ASK: the person pressed Next, and they are asked for (the server lets it join a call still on its way); null: the
+   * page shows none. Stage 1 repairs (Task 4b): opening a kept question never asks an AI.
    */
   const [clarifyGoOn, setClarifyGoOn] = useState<"JOIN" | "ASK" | null>(null);
   // Task 76f (owner answers S1 A, S3 A): the question the account keeps for the step 2 this page holds (its first save's answer,
@@ -890,11 +890,20 @@ function V4AskForm({
   // Task 76e (read-f23): a restored step 2's questions as shown come back without a call while its line is the one read.
   // None had come when the person left: they are waited for while the server still has them, and otherwise the page shows none.
   const clarifySeed = restored !== null && clarifyLine === restored.readLine ? restored.clarify ?? (clarifyGoOn !== null ? undefined : NO_CLARIFY) : undefined;
+  /** Task 4b: the reply the account's copy of this question holds by now, read again before the page says there are no questions. */
+  async function keptClarifyAnswer(): Promise<AskClarifyResponse | null> {
+    if (savedIdRef.current === null) return null;
+    const { doc } = await contractClient.readSavedQuestion(savedIdRef.current);
+    const kept = SavedQuestionDocSchema.safeParse(doc).success ? keptOfSaved(doc as SavedQuestionDoc) : null;
+    return kept !== null && kept.readLine === clarifyLine ? kept.clarify : null;
+  }
+  // Task 4b: what the paths were asked for with, as `start` (below) holds it: Start's lines are worked out before it.
+  const [writtenFor, setWrittenFor] = useState<V4StartKept["listsFor"]>(null);
   const clarify = useAskClarify({ active: step === "read" && clarifyLine !== null, question: clarifyLine ?? "", mayCall: consented, earlier,
-    joinOnly: clarifyGoOn === "JOIN",
+    joinOnly: clarifyGoOn === "JOIN", goOnMs: site.latestRoom?.clarify_go_on_ms, keptAnswer: keptClarifyAnswer,
     ...(clarifySeed === undefined ? {} : { seed: clarifySeed }) });
   // Task 76f: the clarifying reply as the account keeps it. Questions that could not be had (nobody asked, or the call failed or was refused)
-  // are kept as not come yet: a late reply still goes into the copy, and the next opening asks once more while no path was asked for. A copy
+  // are kept as not come yet: a late reply still goes into the copy, and the person's own Next asks once more. A copy
   // that already says "no questions" goes on saying it.
   const clarifyToKeep = clarify.line === null || clarify.line !== clarifyLine || clarify.waiting ? null
     : clarify.answered ? clarify.reply : clarifySeed === undefined ? null : restored!.clarify;
@@ -1028,6 +1037,7 @@ function V4AskForm({
     // Task 76e: a restored step 2 opens as kept, and nothing is posted for it.
     ...(restored === null ? {} : { kept: restored })
   });
+  if (writtenFor !== start.listsFor) setWrittenFor(start.listsFor);
   const plan = start.plan;
   // The path being linked, for the list and for the bar under it, while the list shows; and the joined words Start found empty.
   const [linkingPath, setLinkingPath] = useState<string | null>(null);
@@ -1903,11 +1913,11 @@ function V4AskForm({
    * unanswered, whether or not the sentence shows (outcomeAssumedAnswerOf; the sentence's stretch for it is then not sent again),
    * and the reply's `harm` mark rides lines that have something to carry it. Intent first (Task 8): the assumptions are the server's
    * own reading of the reply (assumedAnswersLeft over assumedPurposeAnswersOf), so a person who changes nothing sends exactly the
-   * answers the server assumes for them.
+   * answers the server assumes for them. Task 4b: of questions that came after the paths were asked for, none until the person ticks it.
    */
   function startPurposeLines(): PurposeLines | undefined {
     const reply = clarifyReplyShown !== null && shown.seen?.reply === clarifyReplyShown ? clarifyReplyShown : null;
-    const lines = withAssumedAnswers(purposeLinesOfGoal(goal, caresAsked), assumedAnswersLeft(reply, goal, !boxStands));
+    const lines = withAssumedAnswers(purposeLinesOfGoal(goal, caresAsked), assumedAnswersLeft(reply, goal, !boxStands, writtenFor));
     return lines !== undefined && reply?.source === "AI" && reply.harm === true ? { ...lines, harm: true } : lines;
   }
   const askForThing = purposeLinesAskForResult(startPurposeLines());
@@ -2007,7 +2017,8 @@ function V4AskForm({
   // so nothing asks the lists again by itself.
   const [justAfterLists, setJustAfterLists] = useState<"WAITING" | "ASKED" | null>(null);
   const justWaitsOnLists = step === "read" && start.phase === "CHECKED" && start.online && !helpFirstTwo && showPathsReady && !waitingShown;
-  const justAsksLists = justWaitsOnLists && !clarify.waiting;
+  // Task 4b: the press waits as long as the button for the paths does (15 s, the server's setting), and then goes without them.
+  const justAsksLists = justWaitsOnLists && clarify.mayGoOn;
   async function pressJustAnswer(): Promise<void> {
     if (justWaitsOnLists) {
       // Final review A6: crisis words in the box open the help screen first and nothing is asked, as "Show me the paths" does
@@ -2190,7 +2201,7 @@ function V4AskForm({
    * verifies (NEEDS_READING), marked to be read again (Back, then Next). Pick up puts step 1's entry behind step 2's (`push`);
    * a reload is already on step 2's entry. A reading that had not finished goes on from where it was (startGoOnOf). `by`: how the person
    * came to it. Only Next with its words ("NEXT", `typed` as the person typed them) asks for what is missing, and only for that; a reload
-   * and Pick up ask no AI, but for clarifying questions that never came to a question whose paths were not asked for yet.
+   * and Pick up ask no AI.
    */
   async function openSaved(read: SavedQuestionRead, by: "PICK_UP" | "RELOAD" | "NEXT", typed?: string): Promise<"OPENED" | "UNREADABLE" | "HELP"> {
     const checked = SavedQuestionDocSchema.safeParse(read.doc);
@@ -2232,9 +2243,9 @@ function V4AskForm({
     const otherCapitals = typed !== undefined && sameWords(typed) !== sameWords(words);
     takeQuestion({ id: read.id, revision: read.revision,
       page: how === "AGAIN" || otherCapitals ? null : pageHalfText(read.doc) ?? null });
-    // Questions that were lost, or failed, before any path was asked for are asked for now, once: the button for the paths would else come without them.
+    // Opening never asks for the questions. While no path was asked for, the page listens for them first: the button for the paths would else come without them.
     const questionsFirst = kept.clarify === null && kept.listsAsked === false && read.state === "READY";
-    setClarifyGoOn(by === "NEXT" || questionsFirst ? "ASK" : startJoinable(kept, now) ? "JOIN" : null);
+    setClarifyGoOn(by === "NEXT" ? "ASK" : questionsFirst || startJoinable(kept, now) ? "JOIN" : null);
     staleOnOpen.current = read.state === "NEEDS_READING" && how === null ? kept.check.ref : null;
     if (!restoreStepTwo(kept)) return "UNREADABLE";
     if (otherCapitals) {
@@ -2970,10 +2981,10 @@ function V4AskForm({
                 locale={locale}
               />
               {/* Intent first (plan 2026-12-21, Task 7; spec §5 step 2): no path is written yet. At the bottom of the questions, once
-                  the check passed and they are on screen, "Show me the paths" asks for them from the question and the answers; again
+                  the check passed and they are on screen (or the page waited long enough for them: mayGoOn), "Show me the paths" asks for them from the question and the answers; again
                   after a lists call that broke or whose check could not run (final review A5: useStartPaths' startListsAskAgain). */}
               {(start.phase === "CHECKED" || startListsAskAgain(start.phase, start.noneReason, start.listsFor !== null))
-                && !clarify.waiting ? (
+                && clarify.mayGoOn ? (
                 <p className="a4ReadShowPaths">
                   <button type="button" className="btn out a4ReadShowPathsBtn" disabled={!showPathsReady} onClick={() => void showPaths()}
                     {...(showPathsReady || stepTwoWhy === undefined ? {} : { "aria-describedby": stepTwoWhy })}>

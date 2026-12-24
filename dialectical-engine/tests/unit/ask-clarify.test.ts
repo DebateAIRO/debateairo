@@ -658,6 +658,24 @@ describe("POST /v1/asks/clarify", () => {
     expect(response.headers[AI_GENERATED_HEADER]).toBe(AI_GENERATED_HEADER_VALUE);
     await api.close();
   });
+  // Stage 1 repairs, Task 4b: the call may take two minutes and outlive this process's stop, so a page that only listens is sent on to the next one.
+  it("a page that only listens is let go with 503 within a second or so of the process draining; it had nothing here, and the call runs on", async () => {
+    let draining = false;
+    let heard: Readonly<{ listening?: () => boolean }> | undefined;
+    const api = buildApi({ application, sessions: { ...testSessionApplication([IDENTITY]), readSensitiveDataConsent: async () => "given" as const }, allowedOrigin: TEST_APP_ORIGIN,
+      askClarify: { read: async () => { throw new Error("not asked"); },
+        joined: (_owner: string, _question: string, _outcome: boolean, listener: typeof heard) => { heard = listener; return new Promise(() => undefined); } },
+      readiness: { readiness: () => { throw new Error("not read"); }, draining: () => draining } } as never);
+    let answered = false;
+    const listening = api.inject({ method: "POST", url: "/v1/asks/clarify", headers, payload: { question_line: QUESTION, join_only: true } })
+      .then((response) => { answered = true; return response; });
+    await new Promise((done) => setTimeout(done, 1_200));
+    expect([answered, heard?.listening?.()]).toEqual([false, true]);
+    draining = true;
+    const response = await listening;
+    expect([response.statusCode, response.json(), heard?.listening?.()]).toEqual([503, { error: "DRAINING", message: "DRAINING" }, false]);
+    await api.close();
+  });
   it("with room in the pool, the call goes", async () => {
     const { api, seen } = apiOver({ pool: async () => ({ empty: false, funding: null }) });
     expect((await post(api, QUESTION)).json()).toEqual({ source: "AI", questions: [], purpose: PURPOSE });
