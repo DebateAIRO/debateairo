@@ -482,9 +482,9 @@ function withoutTheDebate({ typed, takenCard, ...refused }: Refused): Refused {
   const own = onlyTyped(typed ?? []);
   return { ...refused, ...(takenCard === undefined ? {} : { message: takenCard.without }), debateGone: true, ...(own.length === 0 ? {} : { typed: own }) };
 }
-/** A dig that will not be sent again, without what it was to look into. */
-const unnamed = ({ mode, sendsAt }: PendingDig): Pick<DigUndoEntry, "dig" | "targetKey"> =>
-  ({ dig: Object.freeze({ target: { kind: "open" as const, questions: [] }, mode, sendsAt }), targetKey: "" });
+/** A dig that will not be sent again, without what it was to look into, and with nothing left to press it again with. */
+const unnamed = ({ mode, sendsAt }: PendingDig): Pick<DigUndoEntry, "dig" | "targetKey" | "again"> =>
+  ({ again: undefined, dig: Object.freeze({ target: { kind: "open" as const, questions: [] }, mode, sendsAt }), targetKey: "" });
 /** The public debates that left their page while it stayed open. */
 const goneDebates = new Set<string>();
 
