@@ -171,13 +171,13 @@ afterEach(async () => {
 });
 
 describe("the owner's map: a further report on a public debate says when it can start", () => {
-  it("first_closing_left false and a used-up day: 'Write a report' greyed with the line beside it; a press sends nothing; the rail says it too", async () => {
+  it("first_closing_left false and a used-up day: 'Write my report' greyed with the line beside it; a press sends nothing; the rail says it too", async () => {
     const runId = crypto.randomUUID();
     harness.room = usedUpDay();
     reports.load = async () => investigation(runId, false);
     await mountMap(1600, runId);
     const button = topButton()!;
-    expect(flat(button)).toContain(CATALOG["v4.public.report.write"]);
+    expect(flat(button)).toContain(CATALOG["v4.rail.writeReport"]);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.disabled).toBe(false);
     const line = describedBy(button)!;
@@ -440,7 +440,7 @@ describe("the report page's write button", () => {
   });
 });
 
-describe("the public page's 'Write a report'", () => {
+describe("the public page's 'Write my report'", () => {
   let root: Root | null = null;
   let host: HTMLDivElement | null = null;
   const debate = (at: number): PublicDebate => PublicDebateSchema.parse(seedPublicDebates()[at]);

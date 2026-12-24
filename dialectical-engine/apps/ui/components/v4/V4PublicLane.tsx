@@ -47,7 +47,7 @@ import { useIsOwnPrivateRow, usePrivateCopyLane } from "@/lib/v4/privateCopy";
 
 /*
  * Decisions 13, 16 and 22 of 31 Oct on a public page. Under each path: who added to it and when, the digs on it with their own paths, and "Dig into this";
- * the report button under the answer, with "Write a report". A signed-in stranger digs and writes on their own quota. The dig goes through the one ask hook (consent, room,
+ * the report button under the answer, with "Write my report". A signed-in stranger digs and writes on their own quota. The dig goes through the one ask hook (consent, room,
  * refusals), so the page starts nothing another way. Its words come from the reader's V4 catalogue, like V4's other labels.
  * Owner screen review (3 Nov): the map's dig flow (public-f11, dig-f25): Quick look, with Thorough on paid plans; the share before the press when the room read
  * says one; the site's one Undo window, during which nothing is sent or used (lib/v4/digUndo.ts). After it the person stays on the page, with a card under
@@ -83,7 +83,7 @@ const REPORT_HIDDEN_PAUSE_MS = 24 * 60 * 60_000;
  * debate twice in a row.
  */
 const REPORT_READ_GAP_MS = 1_000;
-/** The report button's place under the answer: where "Write a report" brings a visitor back to after signing in. */
+/** The report button's place under the answer: where "Write my report" brings a visitor back to after signing in. */
 const REPORT_ANCHOR = "public-report";
 
 export type V4PublicLaneConfig = Readonly<{
@@ -946,7 +946,7 @@ function fewerReadersKey(oneCompany: boolean): string {
 }
 
 /**
- * public-f9: what "Write a report" came to on this page. PRESSING: the button says it is starting. WRITING: the card under the report button, from this tab's
+ * public-f9: what "Write my report" came to on this page. PRESSING: the button says it is starting. WRITING: the card under the report button, from this tab's
  * press (`mine`) or, after a reload or on another device, from the server's optional `report_writing` (lib/v4/publicReport.ts). READY: the new version
  * arrived (the "ready" line, once). FAILED: the server said the version could not be written.
  */
@@ -1098,7 +1098,7 @@ function ReportWriting({ debate, version, startedAt, catalog, locale, onSettled,
   );
 }
 
-/** Where "Write a report" stands on this page, and the press: the card's state and the button's. */
+/** Where "Write my report" stands on this page, and the press: the card's state and the button's. */
 function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressState; press: () => Promise<void>; settle: (state: ReportSettled) => void }> {
   const actions = useContext(LaneContext);
   const readPageAgain = useContext(ReadPageAgainContext);
@@ -1127,7 +1127,7 @@ function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressStat
 }
 
 /**
- * The press itself: "Write a report" and its terms beside it (it says it is starting while the press is sent; after a failed report it offers to write it
+ * The press itself: "Write my report" and its terms beside it (it says it is starting while the press is sent; after a failed report it offers to write it
  * again), or the signed-out choice. While a report is written the card at the top says so, and the button waits for it.
  * V4 start step, Task 56c (public-f25; owner answer Q20 B): signed in, once a report already shows and new starts wait for the reset, the button stays,
  * greyed but focusable, with "This report can start after 08:00." under it; a press shows the line again and sends nothing. With no report shown it is
@@ -1135,8 +1135,8 @@ function useReportPress(debate: PublicDebate): Readonly<{ state: ReportPressStat
  */
 function ReportButton({ state, press, write, catalog }: Readonly<{
   state: ReportPressState; press: () => Promise<void>;
-  /** The button's words: "Write a report", or "Write a newer one" beside an older report. */
-  write: "v4.public.report.write" | "v4.reportButton.writeNewer";
+  /** The button's words: "Write my report", or "Write a newer one" beside an older report. */
+  write: "v4.rail.writeReport" | "v4.reportButton.writeNewer";
   catalog: MessageCatalog;
 }>) {
   const actions = useContext(LaneContext);
@@ -1174,7 +1174,7 @@ function ReportButton({ state, press, write, catalog }: Readonly<{
 }
 
 /**
- * The report is one button near the top of the page, beside the question, in one of three states: no report yet, "Write a report"; a current
+ * The report is one button near the top of the page, beside the question, in one of three states: no report yet, "Write my report"; a current
  * report, "Read the report", which opens its full page (with the PDF, for everyone); a report older than the debate's latest change (the API
  * works it out at each read, `report_older`), "The report is older than this debate." with "Write a newer one" and "Read the older report".
  * Only the newest report is offered here; the earlier ones are listed on the report page. The press keeps its rules: its terms line, the line
@@ -1239,7 +1239,7 @@ export function V4PublicReportBar({ debate, catalog, locale, keptOffReports = []
         </div>
       ) : null}
       {offerWrite || shown === "OLDER"
-        ? <ReportButton state={state} press={press.press} write={shown === "OLDER" ? "v4.reportButton.writeNewer" : "v4.public.report.write"} catalog={catalog} />
+        ? <ReportButton state={state} press={press.press} write={shown === "OLDER" ? "v4.reportButton.writeNewer" : "v4.rail.writeReport"} catalog={catalog} />
         : null}
       {state.kind === "WRITING" ? (
         <ReportWriting debate={debate} version={state.version} startedAt={state.startedAt} catalog={catalog} locale={locale}

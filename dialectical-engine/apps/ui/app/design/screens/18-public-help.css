@@ -13,7 +13,7 @@
 .v4HeadReport > *{min-width:0;max-width:100%}
 .v4HeadReport > .v4Extras{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .v4HeadReport .m4RepStrip-top{max-width:100%}
-/* on a computer the strip "Write a report" opened by that button hangs under it, over the page, so the block keeps its height and
+/* on a computer the strip "Write my report" opened by that button hangs under it, over the page, so the block keeps its height and
    nothing under it moves; on a phone it stays in the block's flow */
 @media (min-width:760px){
   .v4HeadReport .m4RepStrip-top{position:absolute;top:calc(100% + 8px);left:0;z-index:6;max-width:calc(100vw - var(--gut) * 2)}

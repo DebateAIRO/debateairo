@@ -173,6 +173,16 @@ describe("dig-f29 / map-f15: the report moment", () => {
     }
   });
 
+  it("the words name the button under the answer by what it says", async () => {
+    const runId = crypto.randomUUID();
+    recordDig(runId, openQuestions(runId).map((question) => question.id));
+    harness.digView = sure;
+    await mountMap(1600, runId);
+    const button = page().querySelector("[data-debate-under-answer] .m4DebReportLabel > span")!.textContent!;
+    expect(button).toBe("Write my report");
+    expect(page().querySelector(".m4DebRailGoodTime")!.textContent).toContain(`“${button}” below the answer`);
+  });
+
   it("after a dig that found nothing new, says so neutrally and leaves the button plain", async () => {
     const runId = crypto.randomUUID();
     // One question that is not the star: the star was not looked into, so this is not yet the good time.
