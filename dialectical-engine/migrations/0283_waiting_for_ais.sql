@@ -249,7 +249,8 @@ BEGIN
     OR EXISTS (SELECT 1 FROM ledger.call_prompt AS prompt WHERE prompt.run_id = p_run_id) THEN
     RETURN false;
   END IF;
-  SELECT hold.opened_at INTO v_started FROM ledger.model_spend_hold AS hold WHERE hold.run_id = p_run_id;
+  -- Whole milliseconds, as every other place in line has: the site pages through the line by them, and would read a finer one again and again.
+  SELECT pg_catalog.date_trunc('milliseconds', hold.opened_at) INTO v_started FROM ledger.model_spend_hold AS hold WHERE hold.run_id = p_run_id;
   IF NOT FOUND THEN RETURN false; END IF;
   BEGIN
     INSERT INTO core.run_wait (run_id, waiting_since) VALUES (p_run_id, v_started) ON CONFLICT (run_id) DO NOTHING;

@@ -542,6 +542,9 @@ describe("0283: a debate that started and found its AIs away goes back in line",
     await foundThemAway(run);
     expect([await inLine(run), await forAis(run), await jobs(run), await held()]).toEqual([true, "BUSY", [], 0]);
     expect(await readRunQuotaUsed(database.pool, { ownerRef: ana.ownerRef, runId: run })).toBe("NONE");
+    // Its place is the moment it started, in whole milliseconds: the site pages through the line by them, and a finer one would come back for ever.
+    expect(await one<boolean>(`SELECT line.waiting_since = date_trunc('milliseconds', hold.opened_at) AS value FROM core.run_in_line_v AS line
+      JOIN ledger.model_spend_hold AS hold ON hold.run_id = line.run_id WHERE line.run_id = $1`, [run])).toBe(true);
     // Its earlier release, which reads the line without this, sees a run that started, and leaves it alone.
     expect(await waits(run)).toBe(false);
     expect(await read(ana, run)).toMatchObject({ state: "WAITING", waits_for_ais: "BUSY" });
