@@ -89,7 +89,8 @@ describe("what it digs", () => {
     expect(linkedCombineRequest("ref", one, "plain")).toEqual(linkedCombineRequest("ref", other, "plain"));
     expect(linkedCombineRequest("ref", one, "plain").context).toMatchObject({ places: ["w", "o:10"] });
     expect(pathPlanMembersKey(one)).toBe(pathPlanMembersKey(other));
-    const three = act(plan(), tick("o:2"), link("o:2", "o:0"), link("o:2", "w")).paths[0]!;
+    const two = act(plan(), tick("o:2"), link("o:2", "o:0"));
+    const three = act(two, link(two.paths[0]!.key, "w")).paths[0]!;
     expect(linkedCombineRequest("ref", three, "plain")).toMatchObject({ context: { places: ["w", "o:0", "o:2"] },
       members: [{ pick_no: 1, question: "Change." }, { pick_no: 2, question: "Zero." }, { pick_no: 3, question: "Two." }] });
     // Other cards are other words.
