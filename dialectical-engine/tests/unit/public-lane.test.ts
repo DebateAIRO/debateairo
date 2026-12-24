@@ -78,7 +78,7 @@ describe("the public page's words", () => {
     // r2-15's line was untrue for a report stopped before any check (the DSA notices, D5 of 6 Nov): one line, true for every refusal.
     "v4.public.flag.NOT_FOUND": "We have not acted on this report: it was stopped automatically, and no person has read it. If you think that is wrong, write to support@dezbatere.ro and a person will read it, or complain to office@dezbatere.ro within six months; you can also go to a certified out-of-court body or to court.",
     // A dig with nothing typed and no web page read goes public with no check, so the line names that case.
-    "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page, unless you typed nothing of your own and it read no web pages.",
+    "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
     "v4.public.dig.howItWorks": "How this works",
     "v4.public.signedOut.createAccount": "Create a free account",
     "v4.public.signedOut.signIn": "Sign in",
@@ -103,6 +103,15 @@ describe("the public page's words", () => {
   };
   it("the briefed sentences, word for word", () => {
     for (const [key, words] of Object.entries(OWNER_WORDS)) expect(CATALOG[key], key).toBe(words);
+  });
+  // Owner, 24 December 2026: "Approve both pairs". The other languages show the approved English until it is translated.
+  it("the dig box's check line is the approved one in every language", () => {
+    const locales = readdirSync(messages, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+    expect(locales).toHaveLength(35);
+    const romanian = "Aprofundarea consumă din propria dumneavoastră cotă. Un model de IA o verifică înainte ca ea să poată modifica această pagină publică. Într-un singur caz se poate să nu existe verificare: atunci când nu ați scris nimic de la dumneavoastră și aprofundarea nu a citit nicio pagină web.";
+    for (const locale of locales) {
+      expect(read(locale, "v4")["v4.public.dig.terms"], locale).toBe(locale === "ro" ? romanian : OWNER_WORDS["v4.public.dig.terms"]);
+    }
   });
   it.each(["en", "ro"])("no refusal and no line of the lane says a number, a price or an engine word (%s)", (locale) => {
     const lane = Object.entries(read(locale, "v4")).filter(([key]) => key.startsWith("v4.public.") || key.startsWith("v4.contribution."));

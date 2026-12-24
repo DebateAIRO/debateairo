@@ -964,7 +964,7 @@
   "v4.public.signedOut.createAccount": "Δημιουργία δωρεάν λογαριασμού",
   "v4.public.signedOut.signIn": "Σύνδεση",
   "v4.public.oneMoment": "Μια στιγμή…",
-  "v4.public.dig.terms": "Αυτό χρησιμοποιεί τη δική σας ποσόστωση. Ένα μοντέλο ΤΝ το ελέγχει πριν μπορέσει να αλλάξει αυτή τη δημόσια σελίδα, εκτός αν δεν πληκτρολογήσατε τίποτα δικό σας και η εμβάθυνση δεν διάβασε καμία ιστοσελίδα.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Πώς λειτουργεί",
   "v4.public.dig.termsMore": "Αν δεν περάσει τον έλεγχο, μένει ιδιωτικό για εσάς και η σελίδα δεν αλλάζει. Αν κάποιο μεταγενέστερο μέρος της ενημέρωσης δεν περάσει, η σελίδα κρατά το παλαιότερο κείμενό της, και αυτό το μέρος εξακολουθεί να μετράει στην ποσόστωσή σας.",
   "v4.public.dig.notJoined": "Αυτή η εμβάθυνση δεν μπόρεσε να ενταχθεί στη δημόσια αντιπαράθεση, γι' αυτό εκτελείται ως δική σας ιδιωτική αντιπαράθεση, και η δημόσια σελίδα δεν αλλάζει.",

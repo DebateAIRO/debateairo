@@ -949,7 +949,7 @@
   "v4.public.signedOut.createAccount": "무료 계정 만들기",
   "v4.public.signedOut.signIn": "로그인",
   "v4.public.oneMoment": "잠시만 기다려 주세요…",
-  "v4.public.dig.terms": "내 할당량이 사용됩니다. 이 공개 페이지를 바꾸기 전에 AI가 내용을 확인합니다. 단, 내가 직접 입력한 내용이 없고 파고들기가 웹 페이지를 하나도 읽지 않은 경우는 제외됩니다.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "작동 방식",
   "v4.public.dig.termsMore": "확인을 통과하지 못하면 나만 볼 수 있는 비공개로 남고 페이지는 바뀌지 않습니다. 업데이트의 이후 단계가 통과하지 못하면 페이지는 이전 글을 유지하며, 그 부분도 할당량에 포함됩니다.",
   "v4.public.dig.notJoined": "이 파고들기는 공개 토론에 합류하지 못해 나만의 비공개 토론으로 진행되며, 공개 페이지는 바뀌지 않습니다.",

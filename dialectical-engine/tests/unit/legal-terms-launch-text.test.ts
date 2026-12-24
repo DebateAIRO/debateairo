@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { legalText } from "../support/legalText.js";
@@ -49,7 +49,30 @@ const ENGLISH_SENTENCES = [
   "the copies in our backups, on our server and at our hosting provider, which closing an account does not delete and some of which hold those keys, so your account and your private debates can be restored from them until those copies are gone (Privacy Policy, section 7);"
 ];
 
+/** Owner, 24 December 2026: "Approve both pairs". The other languages show the approved English until it is translated. */
+const ONE_CASE_MAY_HAVE_NO_CHECK = {
+  en: "In one case there may be no check: a dig in which you typed nothing of your own and which read no web pages.",
+  ro: "Într-un singur caz se poate să nu existe verificare: o aprofundare în care nu ați scris nimic de la dumneavoastră și care nu a citit nicio pagină web."
+};
+const LANGUAGES = readdirSync(resolve(root, "apps/ui/legal"), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && entry.name !== "archive").map((entry) => entry.name);
+
 describe("Terms of Service: the launch text", () => {
+  it("covers the 35 languages", () => { expect(LANGUAGES).toHaveLength(35); });
+
+  it.each(LANGUAGES.map((code) => [code]))("%s: the check before anything goes public says in the approved words that one case may have none, right after its first sentence", (code) => {
+    const text = draft(code);
+    const approved = ONE_CASE_MAY_HAVE_NO_CHECK[code === "ro" ? "ro" : "en"];
+    expect(text.split(approved), `${code}: once`).toHaveLength(2);
+    const paragraph = paragraphs(section(text, 9)).find((line) => line.includes(approved))!;
+    const before = paragraph.slice(paragraph.indexOf("**", 2) + 2, paragraph.indexOf(approved));
+    expect(before.match(/[.。।]/gu), `${code}: one sentence stands before it`).toHaveLength(1);
+    // The old sentence said that this case always goes unchecked.
+    for (const gone of ["One case has no check: a dig in which you typed nothing of your own and which read no web pages.", "Există un caz fără verificare: o aprofundare în care nu ați scris nimic de la dumneavoastră și care nu a citit nicio pagină web."]) {
+      expect(text, code).not.toContain(gone);
+    }
+  });
+
   it("English says it in the approved words", () => {
     const text = draft("en");
     for (const sentence of ENGLISH_SENTENCES) expect(text.split(sentence), sentence.slice(0, 60)).toHaveLength(2);

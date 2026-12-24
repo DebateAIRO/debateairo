@@ -994,7 +994,7 @@
   "v4.public.signedOut.createAccount": "Створити безкоштовний обліковий запис",
   "v4.public.signedOut.signIn": "Увійти",
   "v4.public.oneMoment": "Одну мить…",
-  "v4.public.dig.terms": "Це використовує вашу власну квоту. Модель ШІ перевіряє результат, перш ніж він зможе змінити цю публічну сторінку, якщо тільки ви не ввели нічого свого і поглиблення не прочитало жодної вебсторінки.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Як це працює",
   "v4.public.dig.termsMore": "Якщо результат не пройде перевірку, він лишиться приватним для вас, а сторінка не зміниться. Якщо пізніша частина оновлення не пройде перевірку, сторінка збереже попередній текст, а ця частина все одно врахується у вашій квоті.",
   "v4.public.dig.notJoined": "Це поглиблення не змогло долучитися до публічних дебатів, тож воно проходить як ваші власні приватні дебати, а публічна сторінка не змінюється.",

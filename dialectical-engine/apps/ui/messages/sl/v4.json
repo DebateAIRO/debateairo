@@ -994,7 +994,7 @@
   "v4.public.signedOut.createAccount": "Ustvarite brezplačen račun",
   "v4.public.signedOut.signIn": "Prijavite se",
   "v4.public.oneMoment": "Trenutek …",
-  "v4.public.dig.terms": "To porabi vašo kvoto. Model UI to preveri, preden lahko spremeni to javno stran, razen če niste vnesli ničesar svojega in poglobitev ni brala nobene spletne strani.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Kako to deluje",
   "v4.public.dig.termsMore": "Če ne prestane preverjanja, ostane vidno samo vam, stran pa se ne spremeni. Če kak poznejši del posodobitve ne prestane preverjanja, stran ohrani svoje starejše besedilo, ta del pa se vseeno šteje v vašo kvoto.",
   "v4.public.dig.notJoined": "Te poglobitve ni bilo mogoče vključiti v javno razpravo, zato teče kot vaša zasebna razprava, javna stran pa ostane nespremenjena.",

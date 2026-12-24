@@ -949,7 +949,7 @@
   "v4.public.signedOut.createAccount": "Tạo tài khoản miễn phí",
   "v4.public.signedOut.signIn": "Đăng nhập",
   "v4.public.oneMoment": "Chờ một chút…",
-  "v4.public.dig.terms": "Việc này dùng hạn mức của bạn. Một AI sẽ kiểm tra trước khi nó có thể thay đổi trang công khai này, trừ khi bạn không tự nhập gì và lần đào sâu không đọc trang web nào.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Cách việc này hoạt động",
   "v4.public.dig.termsMore": "Nếu không vượt qua kiểm tra, nó vẫn riêng tư đối với bạn và trang công khai không thay đổi. Nếu một phần sau của cập nhật không vượt qua kiểm tra, trang giữ văn bản cũ hơn và phần đó vẫn được tính vào hạn mức của bạn.",
   "v4.public.dig.notJoined": "Lần đào sâu này không thể tham gia cuộc tranh luận công khai, nên nó chạy như cuộc tranh luận riêng tư của bạn và trang công khai không thay đổi.",

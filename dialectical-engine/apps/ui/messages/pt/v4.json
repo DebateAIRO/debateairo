@@ -979,7 +979,7 @@
   "v4.public.signedOut.createAccount": "Criar uma conta gratuita",
   "v4.public.signedOut.signIn": "Iniciar sessão",
   "v4.public.oneMoment": "Um momento…",
-  "v4.public.dig.terms": "Isto usa a sua própria quota. Uma IA verifica-o antes de poder mudar esta página pública, a menos que não tenha escrito nada seu e o aprofundamento não tenha lido nenhuma página web.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Como funciona",
   "v4.public.dig.termsMore": "Se não passar a verificação, fica privado, visível só para si, e a página não muda. Se uma parte posterior da atualização não passar, a página mantém o texto anterior, e essa parte conta na mesma para a sua quota.",
   "v4.public.dig.notJoined": "Este aprofundamento não se pôde juntar ao debate público, por isso corre como debate privado seu e a página pública não muda.",

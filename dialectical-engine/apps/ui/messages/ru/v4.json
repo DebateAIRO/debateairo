@@ -994,7 +994,7 @@
   "v4.public.signedOut.createAccount": "Создать бесплатную учётную запись",
   "v4.public.signedOut.signIn": "Войти",
   "v4.public.oneMoment": "Минутку…",
-  "v4.public.dig.terms": "Это расходует вашу квоту. Модель ИИ проверяет разбор, прежде чем он сможет изменить эту публичную страницу, если только вы не ввели ничего своего и разбор не прочитал ни одной веб-страницы.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Как это работает",
   "v4.public.dig.termsMore": "Если разбор не пройдёт проверку, он останется приватным для вас, а страница не изменится. Если более поздняя часть обновления не пройдёт проверку, страница сохранит прежний текст, а эта часть всё равно засчитается в вашу квоту.",
   "v4.public.dig.notJoined": "Этот разбор не смог войти в публичные дебаты, поэтому он идёт как ваши собственные приватные дебаты, а публичная страница не меняется.",

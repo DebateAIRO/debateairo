@@ -964,7 +964,7 @@
   "v4.public.signedOut.createAccount": "Looge tasuta konto",
   "v4.public.signedOut.signIn": "Logige sisse",
   "v4.public.oneMoment": "Üks hetk…",
-  "v4.public.dig.terms": "See kulutab teie enda kvooti. Tehisintellekt kontrollib seda, enne kui see saab seda avalikku lehte muuta, välja arvatud juhul, kui te ei sisestanud midagi omalt poolt ja süvauuring ei lugenud ühtegi veebilehte.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Kuidas see toimib",
   "v4.public.dig.termsMore": "Kui see kontrolli ei läbi, jääb see teile privaatseks ja leht ei muutu. Kui uuenduse mõni hilisem osa kontrolli ei läbi, jääb lehele selle varasem tekst ja see osa läheb ikkagi teie kvoodi arvesse.",
   "v4.public.dig.notJoined": "See süvauuring ei saanud avaliku väitlusega liituda, seega toimub see teie enda privaatse väitlusena ja avalik leht ei muutu.",

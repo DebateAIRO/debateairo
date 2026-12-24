@@ -984,7 +984,7 @@
   "v4.public.signedOut.createAccount": "Creați un cont gratuit",
   "v4.public.signedOut.signIn": "Autentificați-vă",
   "v4.public.oneMoment": "Un moment…",
-  "v4.public.dig.terms": "Aprofundarea consumă din propria dumneavoastră cotă. Un model de IA o verifică înainte ca ea să poată modifica această pagină publică, cu excepția cazului în care nu ați scris nimic de la dumneavoastră și aprofundarea nu a citit nicio pagină web.",
+  "v4.public.dig.terms": "Aprofundarea consumă din propria dumneavoastră cotă. Un model de IA o verifică înainte ca ea să poată modifica această pagină publică. Într-un singur caz se poate să nu existe verificare: atunci când nu ați scris nimic de la dumneavoastră și aprofundarea nu a citit nicio pagină web.",
   "v4.public.dig.howItWorks": "Cum funcționează",
   "v4.public.dig.termsMore": "Dacă nu trece verificarea, aprofundarea rămâne privată, doar pentru dumneavoastră, iar pagina nu se schimbă. Dacă o parte ulterioară a actualizării nu trece verificarea, pagina își păstrează textul anterior, iar acea parte consumă totuși din cota dumneavoastră.",
   "v4.public.dig.notJoined": "Această aprofundare nu s-a putut alătura dezbaterii publice, așa că rulează ca propria dumneavoastră dezbatere privată, iar pagina publică rămâne neschimbată.",

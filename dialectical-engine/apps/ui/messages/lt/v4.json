@@ -994,7 +994,7 @@
   "v4.public.signedOut.createAccount": "Susikurkite nemokamą paskyrą",
   "v4.public.signedOut.signIn": "Prisijungti",
   "v4.public.oneMoment": "Akimirką…",
-  "v4.public.dig.terms": "Tam naudojama jūsų pačių kvota. DI modelis tai patikrina, ir tik tada tai gali pakeisti šį viešą puslapį, išskyrus atvejus, kai nieko savo neįvedėte ir gilinimasis neskaitė jokių tinklalapių.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Kaip tai veikia",
   "v4.public.dig.termsMore": "Jei tai neišlaiko patikros, tai lieka privatu tik jums, o puslapis nepasikeičia. Jei vėlesnė atnaujinimo dalis neišlaiko patikros, puslapyje lieka senesnis tekstas, o ta dalis vis tiek įskaitoma į jūsų kvotą.",
   "v4.public.dig.notJoined": "Šis gilinimasis negalėjo prisijungti prie viešų debatų, todėl jis vyksta kaip jūsų privatūs debatai, o viešas puslapis nepasikeičia.",

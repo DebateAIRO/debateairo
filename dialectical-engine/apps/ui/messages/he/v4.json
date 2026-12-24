@@ -984,7 +984,7 @@
   "v4.public.signedOut.createAccount": "יצירת חשבון חינמי",
   "v4.public.signedOut.signIn": "התחברות",
   "v4.public.oneMoment": "רגע אחד…",
-  "v4.public.dig.terms": "זה מנצל את המכסה שלכם. מודל בינה מלאכותית בודק את זה לפני שזה יוכל לשנות את הדף הציבורי הזה, אלא אם לא הקלדתם שום דבר משלכם וההעמקה לא קראה אף דף אינטרנט.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "איך זה עובד",
   "v4.public.dig.termsMore": "אם זה לא עובר את הבדיקה, זה נשאר פרטי אצלכם והדף לא משתנה. אם חלק מאוחר יותר של העדכון לא עובר, הדף שומר על הנוסח הקודם שלו, והחלק הזה עדיין נספר במכסה שלכם.",
   "v4.public.dig.notJoined": "ההעמקה הזו לא הצליחה להצטרף לדיון הציבורי, ולכן היא רצה כדיון פרטי שלכם והדף הציבורי לא משתנה.",

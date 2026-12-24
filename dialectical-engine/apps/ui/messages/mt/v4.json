@@ -1009,7 +1009,7 @@
   "v4.public.signedOut.createAccount": "Oħloq kont b’xejn",
   "v4.public.signedOut.signIn": "Idħol fil-kont",
   "v4.public.oneMoment": "Mument wieħed…",
-  "v4.public.dig.terms": "Dan juża l-kwota tiegħek stess. Mudell tal-IA jiċċekkjah qabel ma jkun jista’ jibdel din il-paġna pubblika, ħlief jekk ma ttajpjajt xejn tiegħek u t-tħaffira ma qrat l-ebda paġna tal-web.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Kif jaħdem dan",
   "v4.public.dig.termsMore": "Jekk ma jgħaddix mill-verifika, jibqa’ privat għalik u l-paġna ma tinbidilx. Jekk parti aktar tard tal-aġġornament ma tgħaddix, il-paġna żżomm it-test l-antik tagħha u dik il-parti xorta tgħodd fil-kwota tiegħek.",
   "v4.public.dig.notJoined": "Din it-tħaffira ma setgħetx tingħaqad mad-dibattitu pubbliku, għalhekk issir bħala dibattitu privat tiegħek u l-paġna pubblika ma tinbidilx.",

@@ -964,7 +964,7 @@
   "v4.public.signedOut.createAccount": "Luo maksuton tili",
   "v4.public.signedOut.signIn": "Kirjaudu sisään",
   "v4.public.oneMoment": "Hetki…",
-  "v4.public.dig.terms": "Tämä käyttää omaa kiintiötäsi. Tekoälymalli tarkistaa sen, ennen kuin se voi muuttaa tätä julkista sivua, paitsi jos et kirjoittanut mitään omaa eikä syväluotaus lukenut yhtään verkkosivua.",
+  "v4.public.dig.terms": "This uses your own quota. An AI checks it before it can change this public page. In one case there may be no check: when you typed nothing of your own and it read no web pages.",
   "v4.public.dig.howItWorks": "Näin tämä toimii",
   "v4.public.dig.termsMore": "Jos se ei läpäise tarkistusta, se näkyy vain sinulle, eikä sivu muutu. Jos myöhempi osa päivityksestä ei läpäise tarkistusta, sivu säilyttää vanhemman tekstinsä, ja se osa lasketaan silti kiintiöösi.",
   "v4.public.dig.notJoined": "Tämä syväluotaus ei päässyt mukaan julkiseen väittelyyn, joten se toimii omana yksityisenä väittelynäsi, eikä julkinen sivu muutu.",
