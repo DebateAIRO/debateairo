@@ -121,7 +121,7 @@ describe("what goes public: the first text with the first structure, checked who
     expect(new Set(CHECKED_TEXT_PATHS.map((one) => one.path)).size).toBe(CHECKED_TEXT_PATHS.length);
   });
 
-  it("a path that settled its items goes public as its text alone: no item, what one rests on or what was not taken is built, checked or stored", async () => {
+  it("a path that settled its items goes public with those items, only as the page's check has read them; what one rests on or what was not taken is not built, and none is stored in the first copy", async () => {
     const answer = recipe();
     const settling = settlingOutcomeFixture();
     const { settles: _settles, ...outcome } = settling;
@@ -129,10 +129,12 @@ describe("what goes public: the first text with the first structure, checked who
     const settled = AnswerSchema.parse({ ...answer, branches: { ...answer.branches!, paths: [{ ...first!, outcome, settled_items: SETTLED_ITEMS_FIXTURE }, ...others] } });
     const built = await builtOf(settled);
     expect(built.body.branches!.paths[0]!.settled).toBe(settling.settled);
-    for (const text of [JSON.stringify(built.body), JSON.stringify(storedPublicCopyOf(await pageOf(settled)))]) {
-      expect(text).not.toMatch(SETTLES_MEMBERS);
-      expect(text).not.toContain("settled_items");
-    }
+    expect(built.body.branches!.paths[0]!.settled_items).toEqual(SETTLED_ITEMS_FIXTURE);
+    const checked = new Set(extractCheckedText(built.body as unknown as PublicDebate).map((one) => one.text));
+    for (const text of SETTLED_ITEMS_FIXTURE.flatMap((one) => [one.text, ...(one.other === null ? [] : [one.other])])) expect(checked.has(text), text).toBe(true);
+    const stored = JSON.stringify(storedPublicCopyOf(await pageOf(settled)));
+    for (const text of [JSON.stringify(built.body), stored]) expect(text).not.toMatch(SETTLES_MEMBERS);
+    expect(stored).not.toContain("settled_items");
   });
 
   it("the stored first copy keeps today's members and bytes: no end game, no settled line, no advice line", async () => {
@@ -365,6 +367,22 @@ describe("a public copy leaves out what is the owner's own, and shows what each 
     const copy = pathCopyOf(row, { ownRewrite: true, writtenAt: AT, onRef: null, positionRef: "b1" })!;
     const texts = extractCheckedText(checkedPathSnapshot(copy, "b1")).map((one) => one.text);
     expect(texts).toEqual(expect.arrayContaining(["Butter: 190 g", "OTHER-ITEM"]));
+  });
+
+  it("of a level above a dig the check reads every text of what that rewrite settled, which a later dig there may read; never a point's id, and the page shows none of what was not taken", async () => {
+    const levelOf = (settles: PathSettles) => pathCopyOf({ v: 1, text: { line: "A line.", summary: "A summary.", fate: "HELD_UP" }, what_changed: [], settles }, { ownRewrite: false, writtenAt: AT, onRef: null, positionRef: "b1" })!;
+    const readOf = (settles: PathSettles) => extractCheckedText(checkedPathSnapshot(levelOf(settles), "b1")).map((one) => one.text);
+    const settled: PathSettles = { items: [{ item: "LEVEL-ITEM", rests_on: ["ITEM-POINT-ID"], disputed: true, other: "LEVEL-OTHER" }],
+      not_taken: [{ point: "REFUSED-POINT-ID", what: "LEVEL-WHAT", why: "LEVEL-WHY", path_id: "b2" }], nothing_settled: null };
+    expect(readOf(settled)).toEqual(expect.arrayContaining(["LEVEL-ITEM", "LEVEL-OTHER"]));
+    expect(JSON.stringify([levelOf(settled), checkedPathSnapshot(levelOf(settled), "b1")])).not.toMatch(/POINT-ID/u);
+    const shown = JSON.stringify(merged(await firstCopy(), { updates: [pathRow(1, "b1", levelOf(settled))], pieces: WITH_ITEMS }));
+    expect(shown).toContain("LEVEL-ITEM");
+    expect(shown).not.toMatch(/LEVEL-WHAT|LEVEL-WHY/u);
+    expect(readOf(settled)).toEqual(expect.arrayContaining(["LEVEL-WHAT", "LEVEL-WHY"]));
+    expect(readOf({ items: [], not_taken: [], nothing_settled: "LEVEL-NOTHING" })).toContain("LEVEL-NOTHING");
+    // Staff review reads and corrects the same texts of the copy.
+    expect(textPiecesOf(levelOf(settled)).map((one) => one.text)).toEqual(expect.arrayContaining(["LEVEL-ITEM", "LEVEL-OTHER", "LEVEL-WHAT", "LEVEL-WHY"]));
   });
 
   it("what a path settled item by item: published with the debate and read by the check, beside the page's first copy and never in it", async () => {
