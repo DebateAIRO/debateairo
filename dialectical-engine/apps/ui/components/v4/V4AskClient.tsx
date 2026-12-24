@@ -1415,8 +1415,9 @@ function V4AskForm({
     switch (outcome.kind) {
       case "STARTED": {
         // Task 76f (spec §3.7): the page removes the saved copy too, in case the server's removal failed; it never holds the
-        // debate up, and a refused or stopped Start deletes nothing.
-        const startedFrom = handOver?.savedQuestionId;
+        // debate up, and a refused or stopped Start deletes nothing. A debate that waits has not started: its question stays kept by
+        // the server until it does, and comes back if the person takes the debate back.
+        const startedFrom = outcome.waiting === true ? undefined : handOver?.savedQuestionId;
         if (startedFrom !== undefined) {
           void (async () => {
             try {

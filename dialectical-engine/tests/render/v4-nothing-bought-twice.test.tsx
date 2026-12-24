@@ -85,10 +85,11 @@ let server: BeforeStartServer;
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
-async function open(finishesKept = true, outcome = false, clarifyLimits?: Readonly<{ perHour: number; perDay: number }>): Promise<void> {
+async function open(finishesKept = true, outcome = false, clarifyLimits?: Readonly<{ perHour: number; perDay: number }>,
+  waiting?: NonNullable<Parameters<typeof beforeStartServer>[0]>["waiting"]): Promise<void> {
   charged.length = 0;
   server = await beforeStartServer({ finishesKept, outcome, ...(clarifyLimits === undefined ? {} : { clarifyLimits }),
-    money: { record: async (entry) => { charged.push(entry.tryRef); } } });
+    ...(waiting === undefined ? {} : { waiting }), money: { record: async (entry) => { charged.push(entry.tryRef); } } });
   const real = server.fetchAs(server.maria);
   const api = createContractClient("http://server.test/", ((input: unknown, init: RequestInit = {}) => {
     const mine = new AbortController();
@@ -1226,6 +1227,35 @@ describe("what the account's copy holds is never lost to the page's own saves", 
     expect([...host!.querySelectorAll("button[aria-pressed='true'], [role='radio'][aria-checked='true']")].some((one) => one.textContent?.includes("Up to 2050"))).toBe(true);
     await quiet();
     expect(bought()).toEqual(ONE_READING);
+  });
+
+  it("its debate waited and was taken back: under \"Not started yet\" again, and Pick up opens it with its answers and paths, nothing asked again", async () => {
+    const away = new Set<string>();
+    await open(true, true, undefined, { holdQuestion: async (_owner, id) => { away.add(id); return "HELD"; }, questionsAway: async () => away, startedQuestions: async () => [] });
+    await mount();
+    await read(A);
+    await until("the questions", () => says(CLARIFY_OUTCOME) && says("Up to 2050"));
+    await click(pressed("Up to 2050"));
+    await click(pressed("A complete plan"));
+    await showPaths();
+    await until("the paths", () => pathCount() === 5 && keptHere());
+    await turn(1_300);
+    const [copy] = await copies();
+    const paid = bought();
+    await server.service.hold!(caller(), copy!.id, "44444444-4444-4444-8444-444444444444");
+    await newTab();
+    await quiet();
+    expect(host!.querySelector("[data-saved-pick-up]")).toBeNull();
+    away.clear();
+    later();
+    await newTab();
+    await until("the kept question", () => host!.querySelector("[data-saved-pick-up]") !== null);
+    await click(host!.querySelector("[data-saved-pick-up]")!);
+    await until("the paths", () => pathCount() === 5 && says(CLARIFY_OUTCOME));
+    const chosen = [...host!.querySelectorAll("button[aria-pressed='true'], [role='radio'][aria-checked='true']")].map((one) => one.textContent ?? "");
+    for (const answer of ["Up to 2050", "A complete plan"]) expect(chosen.some((one) => one.includes(answer)), answer).toBe(true);
+    await quiet();
+    expect(bought()).toEqual(paid);
   });
 
   it("what another window changed is never overwritten: this page stops saving and says so", async () => {

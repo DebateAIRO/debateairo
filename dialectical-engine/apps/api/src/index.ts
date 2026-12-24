@@ -14,7 +14,7 @@ import { addToResearched, readRunReceiptOneCompany } from "./web-researched.js";
 import { readOneCompanyShown, withMainAnswerCompanies } from "./one-company-tree.js";
 import { continuePausedRun, monthPauseOf, type ContinuedRunWake, type MonthPausePort, type MonthRoomReader, type RunHandoverPort } from "./month-pause.js";
 // V4 start step, Task 57f: Continue also continues the person's own failed debate where it stopped.
-import { continueFailedRun, readFailedRunMark, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
+import { continueFailedRun, readFailedRunMark, RUN_CANCELLED_BY_PERSON, RUN_SETUP_CODES, type FailedRunContinueOptions, type RunSetupCode } from "./run-continue.js";
 import {
   readInvestigationReports, reopenInvestigation, withPublicReports, writeInvestigationReport, type InvestigationReportPorts
 } from "./investigation-report.js";
@@ -200,7 +200,11 @@ import {
   RunContinueRequestSchema,
   FinishedMailRequestSchema,
   FinishedMailResponseSchema,
+  RUN_NOT_WAITING,
+  RunCancelRequestSchema,
+  RunCancelledSchema,
   RunContinuedSchema,
+  RunNotCancelledSchema,
   InvestigationCloseRequestSchema,
   InvestigationReopenRequestSchema,
   InvestigationReopenedSchema,
@@ -259,7 +263,7 @@ import {
   PostgresPublicTreeRepository as PublicTreeOfRunReader, type RunLoadingProjection
 } from "@debateai/db";
 // V4 start step, Task 56b: Task 53a's counts of a public debate's report versions, for the person's own closings of it.
-import type { OwnClosingsStore } from "@debateai/db";
+import type { OwnClosingsStore, RunWaitRepository } from "@debateai/db";
 // V4 start step, Task 79c: a dig's first pick (0135), for its card on "Your maps" when it was made on someone else's public page.
 import { PostgresDigPicksRunnerRepository } from "@debateai/db";
 import { WEB_CONTRACT_LIMITS, type DigPick, type QuestionCheckTypedText } from "@debateai/contract";
@@ -1753,6 +1757,8 @@ export const authorizationPolicyInventory = Object.freeze([
   { route: "GET /v1/runs/{id}/calls", auth: "user", resource: "run-owner", action: "read-calls" },
   // R22 W3-8 (the money rule): Continue on a month-paused debate, owner-scoped in the database (0134's resume_paused_run).
   { route: "POST /v1/runs/{id}/continue", auth: "user", resource: "run-owner", action: "continue-run" },
+  // Migration 0293: the person takes back a debate or a dig that waits, owner-scoped in the database.
+  { route: "POST /v1/runs/{id}/cancel", auth: "user", resource: "run-owner", action: "cancel-waiting-run" },
   // Migration 0257: "Email me when it has finished" on a debate or dig that no longer offers Continue, owner-scoped in the database.
   { route: "POST /v1/runs/{id}/finished-mail", auth: "user", resource: "run-owner", action: "finished-mail" },
   // R22 W5-1: the final report over an investigation (0133's closings, 0136's report versions), owner-scoped in the database.
@@ -2326,6 +2332,8 @@ export interface ApiOptions {
    * rest), and the FAILED read's `continuable`. Absent: Continue is the month wall's alone, and no read says `continuable`.
    */
   readonly failedRunContinue?: FailedRunContinueOptions;
+  /** Migration 0293: the person's Cancel of a debate or a dig that waits (`RunWaitRepository.cancel`). Absent: the route answers 404. */
+  readonly waitingRunCancel?: Pick<RunWaitRepository, "cancel">;
   /**
    * Migration 0257: the person's "Email me when it has finished" tick, read and written inside their own request (identity's own
    * definers check whose connection it is). Absent: the FAILED read never says `finished_mail`, and the route answers 404.
@@ -5823,11 +5831,17 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // Task 39e (saved questions spec 2026-11-04 §3.7; owner answer S4 A): the debate is accepted and now holds the question, so the
     // question not started yet it came from goes, exactly as Delete removes it (the caller's own only, its key destroyed first). A
     // refusal above removed nothing; a failure here never changes the 202, and its line names no word (the page deletes it too).
+    // 0293: a debate that waits has not started, so its question stays kept, away from the list, until it does; its person may take the
+    // debate back, and then the question is theirs again. One that could not be put away stays in the list: seen twice, never lost.
     if (savedQuestionId !== undefined && owner !== null && options.savedQuestions !== undefined) {
+      const caller = Object.freeze({ ownerRef: owner.ownerRef, userId: owner.userId });
+      const holds = accepted.status === "WAITING" && options.savedQuestions.hold !== undefined;
       try {
-        await options.savedQuestions.remove(Object.freeze({ ownerRef: owner.ownerRef, userId: owner.userId }), savedQuestionId);
+        if (holds) await options.savedQuestions.hold!(caller, savedQuestionId, accepted.run_ref);
+        else await options.savedQuestions.remove(caller, savedQuestionId);
       } catch {
-        console.error(JSON.stringify(Object.freeze({ event: "api.saved_question.remove_failed", saved_question_id: savedQuestionId })));
+        console.error(JSON.stringify(Object.freeze({ event: holds ? "api.saved_question.hold_failed" : "api.saved_question.remove_failed",
+          saved_question_id: savedQuestionId })));
       }
     }
     // Security review F2 (0171): a dig is never published, and is known as one by its own row (identity.dig_run), which the submit's run creation
@@ -6844,9 +6858,12 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     // A dig of the copy that a review hid is left out of the list while it is hidden, as every read of its run answers not found.
     const hiddenDigs = await hiddenCopyDigsOf(options.privateCopy, runRefs, copyDigsRead);
     const listed = (row: Readonly<{ run_ref: string }>) => !hiddenDigs.has(row.run_ref.toLowerCase());
+    // 0293: a debate or a dig its person took back before it started is no debate of theirs: its question is back among the ones not started.
+    // Like a hidden dig it still counts in the page's total, so a reader that pages through the list misses nothing.
+    const takenBack = (row: Readonly<{ terminal_reason?: string | null }>) => row.terminal_reason === RUN_CANCELLED_BY_PERSON;
     return reply.send(AnswerIndexSchema.parse({ ...index,
       items: items.filter(listed).map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, true), ...waitPart(row.run_ref), ...copyPart(row.run_ref) })),
-      open_runs: index.open_runs.filter(listed).map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false), ...copyPart(row.run_ref) })) }));
+      open_runs: index.open_runs.filter((row) => listed(row) && !takenBack(row)).map((row) => ({ ...row, ...publicPart(row.run_ref), ...listPart(row.run_ref, false), ...copyPart(row.run_ref) })) }));
   });
 
   api.get<{ Params: { id: string }; Querystring: { version?: string } }>("/v1/answers/:id", routePolicy("GET /v1/answers/{id}"), async (request, reply) => {
@@ -7607,6 +7624,43 @@ export function buildApi(options: ApiOptions): FastifyInstance {
       case "TRY_AGAIN": return reply.status(503).send({ error: "RUN_CONTINUE_TRY_AGAIN", message: "RUN_CONTINUE_TRY_AGAIN" });
       case "UNTIL_RESET": return reply.status(409).send(RunContinueRefusedSchema.parse({
         error: RUN_PAUSED_UNTIL_RESET, message: RUN_PAUSED_UNTIL_RESET, until: outcome.until }));
+      default: return exhaustive(outcome);
+    }
+  });
+  // A Cancel waits in the database for the decision of a start of the same person, on the connections every reader of the site shares: so
+  // each person has one there at a time. A second press on the same run is answered with the first one's answer, another run's waits here.
+  type WaitingRunCancel = Awaited<ReturnType<RunWaitRepository["cancel"]>>;
+  const cancelling = new Map<string, Readonly<{ last: Promise<unknown>; runs: Map<string, Promise<WaitingRunCancel>> }>>();
+  const cancelInTurn = (line: Pick<RunWaitRepository, "cancel">, { ownerRef, runId }: Readonly<{ ownerRef: string; runId: string }>): Promise<WaitingRunCancel> => {
+    const before = cancelling.get(ownerRef);
+    const running = before?.runs.get(runId);
+    if (running !== undefined) return running;
+    const answer = (before?.last ?? Promise.resolve()).then(() => line.cancel(ownerRef, runId));
+    const runs = before?.runs ?? new Map<string, Promise<WaitingRunCancel>>();
+    runs.set(runId, answer);
+    // Never rejects: the next one in turn goes on whatever became of this one.
+    const last = answer.then(() => undefined, () => undefined).then(() => {
+      runs.delete(runId);
+      if (runs.size === 0) cancelling.delete(ownerRef);
+    });
+    cancelling.set(ownerRef, { last, runs });
+    return answer;
+  };
+  // Migration 0293: Cancel on a debate or a dig that waits. The database decides it against a start of the same moment; this only says what
+  // came of it: another account's is the closed 404, one that has started, or that was closed for another reason, 409 with which of the two.
+  api.post<{ Params: { id: string } }>("/v1/runs/:id/cancel", credentialRoutePolicy("POST /v1/runs/{id}/cancel"), async (request, reply) => {
+    const target = memoryRunOf(request);
+    if (target === null || options.waitingRunCancel === undefined) return reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    if (!RunCancelRequestSchema.safeParse(request.body ?? {}).success) {
+      return reply.status(400).send({ error: "MALFORMED_REQUEST", message: "MALFORMED_REQUEST" });
+    }
+    if (!admitOrRefuse(reply, "publicVotes", "POST /v1/runs/{id}/cancel", target.ownerRef)) return reply;
+    const { outcome, questionKept } = await cancelInTurn(options.waitingRunCancel, target);
+    switch (outcome) {
+      case "CANCELLED": return reply.send(RunCancelledSchema.parse({ state: "CANCELLED", question_kept: questionKept }));
+      case "STARTED":
+      case "CLOSED": return reply.status(409).send(RunNotCancelledSchema.parse({ error: RUN_NOT_WAITING, message: RUN_NOT_WAITING, state: outcome }));
+      case "NOT_FOUND": return reply.status(404).send({ error: "RUN_NOT_FOUND" });
       default: return exhaustive(outcome);
     }
   });

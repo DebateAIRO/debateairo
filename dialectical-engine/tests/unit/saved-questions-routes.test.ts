@@ -31,7 +31,8 @@ const ask = (extra: Partial<AskRequest> = {}): AskRequest => ({ question_line: S
   tier_provenance_ref: "asker:start", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "start from a saved question",
   as_of: "2026-11-05T00:00:00.000Z", steering_presets: [], plan_tier: "premium", steering_annotations: [], ...extra });
 
-type Over = Readonly<{ service?: "NONE"; outcome?: QuestionCheckOutcome }>;
+/** `waits`: the ask waits for its turn; the ids held for it are away until `back` (0293's rows, in memory). */
+type Over = Readonly<{ service?: "NONE"; outcome?: QuestionCheckOutcome; waits?: true; holdFails?: true }>;
 /** The UI's proof: the edge's country is honoured only from a request that carries it. */
 const UI_PROOF = "q".repeat(43);
 
@@ -44,10 +45,17 @@ async function harness(over: Over = {}) {
   const lines: string[] = [];
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
   const submitted: unknown[][] = [];
-  const service = createSavedQuestionService({ store, keys, key: KEY,
+  const away = new Map<string, string>();
+  const waiting = { holdQuestion: async (_owner: string, id: string, runId: string) => {
+    if (over.holdFails === true) throw new Error("DOWN");
+    away.set(id, runId);
+    return "HELD" as const;
+  }, questionsAway: async () => new Set(away.keys()), startedQuestions: async () => [] };
+  const service = createSavedQuestionService({ store, keys, key: KEY, waiting,
     report: (code: string, id?: string) => { console.error(JSON.stringify({ event: code, ...(id === undefined ? {} : { saved_question_id: id }) })); } });
   const application = {
-    submit: async (...args: unknown[]) => { submitted.push(args); return { run_ref: RUN_ID, status: "QUEUED" as const }; },
+    submit: async (...args: unknown[]) => { submitted.push(args); return over.waits === true
+      ? { run_ref: RUN_ID, status: "WAITING" as const, waits_until: "2026-12-01T00:00:00.000Z", waiting_scope: "PERSON_MONTH" as const } : { run_ref: RUN_ID, status: "QUEUED" as const }; },
     readRunAnswer: async () => null
   } as unknown as AskApplication;
   const api = buildApi({
@@ -74,7 +82,7 @@ async function harness(over: Over = {}) {
       return decrypt(key, store.rows.get(id)!.title, savedQuestionAad("title", id, person.ownerRef)).toString("utf8") === SAVED_Q;
     } finally { key.fill(0); }
   };
-  return { api, store, keys, lines, submitted, send, create, opens };
+  return { api, store, keys, lines, submitted, send, create, opens, away };
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -376,6 +384,30 @@ describe("the removal at Start", () => {
     expect(failed).toHaveLength(1);
     expect(failed[0]).not.toMatch(/nuclear|Romania/iu);
     expect(h.store.rows.has(id)).toBe(true);
+    await h.api.close();
+  });
+
+  it("a debate that waits has not started: 202, the question is away from the list with its key, held for that debate, and back once it is let go", async () => {
+    const h = await harness({ waits: true });
+    const id = await h.create(ANA, savedDocOf(ANA_SIGNS));
+    const started = await h.send(ANA, "POST", "/v1/asks", ask({ saved_question_id: id }));
+    expect([started.statusCode, started.json().status]).toEqual([202, "WAITING"]);
+    expect([...h.away]).toEqual([[id, RUN_ID]]);
+    expect((await h.send(ANA, "GET", BASE)).json().questions).toEqual([]);
+    expect(await h.opens(ANA, id)).toBe(true);
+    h.away.clear();
+    expect((await h.send(ANA, "GET", BASE)).json().questions.map((question: { id: string }) => question.id)).toEqual([id]);
+    await h.api.close();
+  });
+
+  it("a question that could not be put away stays in the list, never lost: still 202, one line with no words", async () => {
+    const h = await harness({ waits: true, holdFails: true });
+    const id = await h.create(ANA, savedDocOf(ANA_SIGNS));
+    expect((await h.send(ANA, "POST", "/v1/asks", ask({ saved_question_id: id }))).statusCode).toBe(202);
+    const failed = h.lines.filter((line) => line.includes("api.saved_question."));
+    expect(failed.map((line) => JSON.parse(line))).toEqual([{ event: "api.saved_question.hold_failed", saved_question_id: id }]);
+    expect(await h.opens(ANA, id)).toBe(true);
+    expect((await h.send(ANA, "GET", BASE)).json().questions).toHaveLength(1);
     await h.api.close();
   });
 
