@@ -1252,11 +1252,11 @@ allow-listed: open the pricing page, choose Plus, pick the United States as the 
 "Do you live in …" question with yes, give a state, press **Subscribe and pay**, and on NETOPIA's
 sandbox page pay with the test card 9900 0048 1022 5098 (any future expiry, CVV 111). Expect: back on
 the site, the plan active within seconds; the confirmation (M1) and the receipt (M2) at that
-allow-listed inbox. M1 attaches the Terms the account accepted when the archive holds that text: an
-account that accepted Terms 1.0 (every account made since the launch texts went live) gets the file;
-an account made before them gets M1 without a file, saying where the current Terms are online, and the
+allow-listed inbox. M1 attaches the Terms the account accepted when the archive holds that very text: an
+account made since the Terms text now online went live gets the file; an account that accepted an earlier
+text, also one numbered 1.0, gets M1 without a file, saying where the current Terms are online, and the
 API's journal shows `billing.mail.attachment_missing` with `MAIL_TERMS_NOT_ARCHIVED` (expected, not a
-fault); Settings shows the saved card; the invoice in Quaderno's
+fault: "Changed texts that stay version 1.0", in "Side-by-side release"); Settings shows the saved card; the invoice in Quaderno's
 sandbox. Then, on a second allow-listed account (the first already has Plus), the 3-D Secure test card
 9900 0091 8421 4768: write down how the bank's check looked. A Romanian buyer's purchase goes to the
 dummy SmartBill and fails harmlessly: do not pay as one here. Renewals need the moved billing clock,
@@ -5179,10 +5179,11 @@ WB2 ("Side-by-side release", the way back).
 
 ### Before the first upload with results
 
-**The stop below stands.** On 24 December 2026 the owner answered three questions, and none of the answers is the yes that
-it asks for: the shared branch may be uploaded before that yes; this work may go live without its second stage, once it is
-repaired; no trial with real AIs, point (b), is ordered. The first answer and the stop meet when an upload from the shared
-branch holds this work: ask the owner before that upload.
+**The stop below stands.** What the owner answered on 24 December 2026: the shared branch may be uploaded before the yes for
+this work; this work may go live without its second stage, once it is repaired; no trial with real AIs, point (b), is ordered.
+Asked the same day whether the first answer also covers switching the new results on at the next upload, the owner said:
+"Yes, switch on". That is for the next upload, and for no later one. It does not replace the yes that is asked before each
+upload as always (SB6, or the one before DR2), and it strikes none of the points (a) to (i): the operator still does them.
 
 **The first upload that carries this work (the end game: database steps 0280 and 0281) does NOT begin without the owner's
 written yes for that upload, given after every point below is done.** An upload of anything else from the shared branch
@@ -6651,6 +6652,19 @@ archive copy in `OREV`'s commit (the live release, from the release lock, read i
 the day it has in that commit; any other text must carry today (Bucharest). A text that does not stops PRECHECK with
 `legal-date`. The main-site runbook (`deploy/preview-auth-dev/v1/MAIN-SITE.md`) follows the same rule in both places it
 checks the day: 1.8 step 3, in the preparation, and 2.1 step 1, on the upload day before the downtime.
+
+**Changed texts that stay version 1.0.** The words of the Terms and of the Privacy Policy changed after the upload of 16
+December 2026, and both kept version 1.0 and their date. The owner decided on 24 December 2026 that they stay version 1.0,
+because at that time nobody but the team used the site. What follows from it:
+- The archive holds one 1.0 text for each language, the newest. The earlier ones are no longer in it.
+- A person who accepted an earlier 1.0 text and buys a plan afterwards gets the purchase mail (M1) without the file. It says
+  only where the current Terms are online, and the API's journal shows `MAIL_TERMS_NOT_ARCHIVED`. This is expected.
+- That person is not asked to accept again: the site asks only below version 1.0.
+- `/terms/versions/<hash of an earlier 1.0 text>` answers "not found", and so does the same address of the Privacy Policy.
+- Knowingly not met: section 14 of both texts (a new version with a summary of what changed; the earlier versions stay
+  available), and section 3 of the Terms (we email the version the person accepted).
+
+The next change of either text that comes when people outside the team use the site takes a new version number.
 
 ### SB1. Names, the archive `$S` and the copies the way back needs
 
@@ -9111,10 +9125,10 @@ missing one reads as a restore. `database-roles` on a database 0178 has not reac
 evidence would refuse: stop and ask either way. `legal-date` means a text with a new version
 does not carry the upload day, or a text the live release already carries does not keep its day there: stop, a new
 day needs a new commit ("The legal texts' day", before SB1). The `legal day:` lines say how each text was read.
-The Privacy Policy whose words changed on 24 December 2026 kept version 1.0 and its date, so it stops here with `legal-date`
-when the live release holds the older words: a changed text reads as new. Side by side nothing asks it. Here, ask the owner. The way through is
-`pnpm run legal:redate --date <upload day>`, by a pull request: the number stays 1.0, and the day moves on every text that
-the live release does not hold word for word, the Terms too if they are among them.
+The Terms and the Privacy Policy changed and kept version 1.0 and their date ("Changed texts that stay version 1.0", in the
+same place), so they stop here with `legal-date` when the live release holds the older words: a changed text reads as new.
+Side by side nothing asks it. Here, ask the owner. The way through is `pnpm run legal:redate --date <upload day>`, by a pull
+request: the number stays 1.0, and the day moves on every text that the live release does not hold word for word.
 `open-transactions` names the program that holds the transaction: close it, then PRECHECK again. `release-lock`: run SB4
 again (with the lock full it stops before the release check and names the retired release to archive), then SB15 with
 that label on the owner's yes, then PRECHECK again. Every other subject: stop and ask; it is a reviewed step before any

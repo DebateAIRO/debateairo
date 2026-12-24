@@ -4121,11 +4121,20 @@ describe('the end game in the guide: the way back, what people and the team see'
     expect(stopList).not.toMatch(/\/Users\/|\/home\/|~\//u);
   });
 
-  it('names the owner\'s three answers of 24 December beside the stop, and takes none of them for the yes', () => {
-    const told = flat(stopList);
-    for (const sentence of ['**The stop below stands.**', 'none of the answers is the yes that it asks for', 'the shared branch may be uploaded before that yes',
-      'may go live without its second stage, once it is repaired', 'no trial with real AIs, point (b), is ordered', 'ask the owner before that upload']) expect(told, sentence).toContain(sentence);
-    for (const text of [guide, mainSite, read('deploy/vps/README.md')]) expect(flat(text)).not.toMatch(/gave the yes for the first upload|has the owner's yes of/u);
+  it('names the owner\'s answers of 24 December beside the stop, with their limits, and says no more than was said', () => {
+    // The whole paragraph, word for word: the yes is for switching results on at the next upload, and for nothing else.
+    const answers = 'What the owner answered on 24 December 2026: the shared branch may be uploaded before the yes for this work; this work may go live without its second stage, once it is repaired; '
+      + 'no trial with real AIs, point (b), is ordered. Asked the same day whether the first answer also covers switching the new results on at the next upload, the owner said: "Yes, switch on". '
+      + 'That is for the next upload, and for no later one. It does not replace the yes that is asked before each upload as always (SB6, or the one before DR2), '
+      + 'and it strikes none of the points (a) to (i): the operator still does them.';
+    const paragraph = stopList.split('\n\n').map(flat).find(part => part.startsWith('**The stop below stands.**'));
+    expect(paragraph).toBe(`**The stop below stands.** ${answers}`);
+    // Said once, there, and no paper says more: not that the yes for an upload was given, not that a point fell away.
+    expect(flat(guide).split('"Yes, switch on"')).toHaveLength(2);
+    for (const text of [guide, mainSite, read('deploy/vps/README.md')]) {
+      expect(flat(text)).not.toMatch(/gave the yes for the first upload|has the owner's yes of|None of these points waits for the owner|No trial with real AIs is asked for/u);
+    }
+    for (const text of [mainSite, read('deploy/vps/README.md')]) expect(flat(text)).not.toContain('"Yes, switch on"');
   });
 
   it('the clarifying call\'s setting waits until the release before cannot come back, and its start values are the code\'s', async () => {
@@ -4153,9 +4162,26 @@ describe('the end game in the guide: the way back, what people and the team see'
     for (const text of [mainSite, vps]) expect(flat(text.slice(0, text.indexOf('\n## ')))).toContain('`deploy/preview-release/v1/README.md`');
   });
 
-  it('the drained way says what to do when the changed privacy page stops it', () => {
+  it('says what follows from the changed legal texts that stay version 1.0, and promises the file to nobody who accepted an earlier one', () => {
+    const told = flat(sideBySide);
+    for (const sentence of ['**Changed texts that stay version 1.0.**', 'The owner decided on 24 December 2026 that they stay version 1.0, because at that time nobody but the team used the site.',
+      'The archive holds one 1.0 text for each language, the newest.',
+      'A person who accepted an earlier 1.0 text and buys a plan afterwards gets the purchase mail (M1) without the file.',
+      'That person is not asked to accept again: the site asks only below version 1.0.', 'answers "not found"',
+      'Knowingly not met: section 14 of both texts', 'takes a new version number']) expect(told, sentence).toContain(sentence);
+    expect(flat(guide)).not.toContain('an account that accepted Terms 1.0 (every account made since the launch texts went live) gets the file');
+    expect(flat(guide)).toContain('an account that accepted an earlier text, also one numbered 1.0, gets M1 without a file');
+    // What makes it true: one archived text for each language, and a floor that every 1.0 meets.
+    const manifest = JSON.parse(read('packages/legal-manifest/src/manifest.json')) as { archive: Record<'TERMS' | 'PRIVACY', Record<string, Record<string, { version: string }>>>; reacceptance: Record<string, string> };
+    for (const kind of ['TERMS', 'PRIVACY'] as const) {
+      expect(manifest.reacceptance[kind]).toBe('1.0');
+      for (const [locale, texts] of Object.entries(manifest.archive[kind])) expect(Object.values(texts).filter(({ version }) => version === '1.0'), `${kind} ${locale}`).toHaveLength(1);
+    }
+  });
+
+  it('the drained way says what to do when the changed legal texts stop it', () => {
     const told = flat(sectionOf(guide, DRAINED));
-    for (const sentence of ['The Privacy Policy whose words changed on 24 December 2026 kept version 1.0 and its date, so it stops here with `legal-date`',
+    for (const sentence of ['The Terms and the Privacy Policy changed and kept version 1.0 and their date', 'so they stop here with `legal-date` when the live release holds the older words',
       'Side by side nothing asks it.', 'ask the owner', '`pnpm run legal:redate --date <upload day>`']) expect(told, sentence).toContain(sentence);
   });
 
