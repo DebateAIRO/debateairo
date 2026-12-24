@@ -21,6 +21,7 @@ import {
   createContentCheckGateCall, createPreviewPublicationJudgeTransport, previewPublicationBackupJudges
 } from "../../apps/api/src/publication-check/gate-transport.js";
 import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
+import { createPersonGates } from "../../apps/api/src/start-step/person-gates.js";
 import { runSynthesisCheck, type SynthesisCheckDeps } from "../../apps/api/src/synthesis-check/check.js";
 import { createSynthesisPublishGate } from "../../apps/api/src/synthesis-check/publish-gate.js";
 import { createPreviewSynthesisCheckTransport, previewSynthesisCheckBackups } from "../../apps/api/src/synthesis-check/transport.js";
@@ -502,6 +503,14 @@ describe("the synthesis check through the Anthropic gate", () => {
       expect(gate.state.envelopes, refuse).toHaveLength(sends);
       expect(records, refuse).toHaveLength(sends);
     }
+  });
+
+  it("a call the server's own guard kept from the gate is recorded nowhere and not sent a second time: an outage of a vendor never fills the site's day", async () => {
+    const gate = await standInGate({ vendor: agree });
+    const atFour = { state: async () => ({ provider: "anthropic", state: "active", windowOpen: true, counts: { unsent_streak: 4, in_flight: 0 } }) as never, places: async () => 10 };
+    const { run, records } = synthesis(createPersonGates({ anthropic: atFour }).behind(gate.fetch));
+    expect(await run()).toMatchObject({ outcome: { verdict: "UNAVAILABLE", failureCode: "TRANSPORT_FAILED" }, callCount: 1 });
+    expect([gate.state.envelopes.length, records]).toEqual([0, []]);
   });
 
   it("an owner's Publish waits for the worker's check that may still run on the gate past D, and does not call the model beside it", async () => {

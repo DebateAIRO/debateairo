@@ -719,7 +719,7 @@ describe("the application writes the pieces beside the first copy right after ea
     expect(calls.recorded).toEqual([]);
   });
 
-  type Answered = Readonly<{ outcome: "ALLOW" }> | Readonly<{ outcome: "UNAVAILABLE"; cause: string; not_asked?: true }>;
+  type Answered = Readonly<{ outcome: "ALLOW" }> | Readonly<{ outcome: "UNAVAILABLE"; cause: string; not_asked?: true; debate_gone?: true }>;
   const OUT_OF_TIME: Answered = { outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" };
   /** A check that answers in turn, and what each asking was given to read. */
   const answering = (...answers: readonly Answered[]) => {
@@ -843,6 +843,22 @@ describe("the application writes the pieces beside the first copy right after ea
     // Published: nothing is remembered of it.
     expect(await freePublish(application, recipe(), { contentCheck: check })).toBe("PUBLISHED");
     expect(withStructure(seen.at(-1)!)).toBe(true);
+  });
+
+  it("a debate deleted while its publication check runs: neither the Free sweep nor a waiting Publish tries it again, and nothing is published", async () => {
+    const calls: PageCalls = { recorded: [] };
+    const application = applicationOf(pageReader(calls));
+    const gone: Answered = { outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED", debate_gone: true };
+    const { check } = answering(gone, gone);
+    let stored = 0;
+    expect(await freePublish(application, recipe(), { contentCheck: check, stored: () => { stored += 1; } })).toBe("NOT_WAITING");
+    const digest = await application.publicCopyDigest({ runId: RUN, answer: recipe(), authenticated: AUTHENTICATED, source: SOURCE });
+    expect(await application.publishWaitingDebate({
+      runId: RUN, answerId: recipe().answer_id, answerVersion: recipe().answer_version, owner: { ...OWNER }, source: SOURCE, publicCopyDigest: digest!,
+      contentCheck: check, endCheck, lease: leaseOf(recipe()),
+      store: { prepare: async () => ({ outcome: "PREPARED", grantTokenHash: "hash" }), publish: async () => { stored += 1; return "PUBLISHED"; } }
+    })).toEqual({ kind: "ENDED" });
+    expect([stored, calls.recorded]).toEqual([0, []]);
   });
 });
 

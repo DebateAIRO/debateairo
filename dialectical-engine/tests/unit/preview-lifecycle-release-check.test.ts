@@ -2,16 +2,18 @@
 // no infrastructure maintenance while a release drains) and §5 (a release whose steps are not all n1 expand takes the
 // drained path). Every host read goes through `deps`; nothing here touches a server.
 import { afterAll, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { PREVIEW_LINE_UP_POLICY_ROW_KEY, SETTINGS_ROW_KINDS } from '@debateai/register';
 const check = await import('../../deploy/' + 'preview-lifecycle/v1/release-check.mjs');
 const common = await import('../../deploy/' + 'preview-lifecycle/v1/common.mjs');
 const releaseSwitch = await import('../../deploy/' + 'preview-lifecycle/v1/release-switch.mjs');
 
-const { releaseCheck, releaseStatus, statusBad, writeRetirementReceipt, maintenanceAllowed, portRefuses, CHECK_NAMES, RECEIPT_SCHEMA, N1_BASELINE_PATH, main } = check;
+const { releaseCheck, releaseStatus, statusBad, writeRetirementReceipt, maintenanceAllowed, portRefuses, CHECK_NAMES, RECEIPT_SCHEMA, N1_BASELINE_PATH, SEAT_ROW_KEYS, main } = check;
 const LAYOUT = common.LAYOUT;
 const { gateFilesPathFor, GATE_FILES_SCHEMA } = releaseSwitch;
 
@@ -524,6 +526,161 @@ describe('a gate with a switch of its own whose boot drop-in is out (OpenAI befo
     expect(named(r, 'GATES_ACTIVE')).toEqual({ name: 'GATES_ACTIVE', ok: false,
       detail: `skipped by its own switch (boot drop-in out): openai: unknown; pin ${NEW} first, so the check can read whether the version in force seats their AIs` });
   });
+
+  /** The upload's register proposal (native-operator.mjs), made from version 19, which is in force. */
+  const REVISION = '1'.repeat(40);
+  const PROPOSAL = { sourceRevision: REVISION, baseRegisterVersion: '19', rowKeys: [...SEAT_ROW_KEYS, 'configuredProviderSet', 'engineContractHash'], delta: [{ rowKey: 'engineContractHash' }] };
+  /** The check before the pin, with NanoGPT switched off, asked with a proposal; `needed` answers for the version in force. */
+  const beforePin = async (proposal: unknown, needed: () => string[] = () => [], options: Options = {}, inPlace: string[] = ['openai']) => {
+    const { fake, args } = input({ proposal }, { gates: { nanogpt: 'halted' }, settingsStatus: { pointer: 19 }, ...options });
+    const asked: unknown[] = [];
+    const r = await releaseCheck({ ...args, newerManifest: { ...args.newerManifest, sourceRevision: REVISION }, deps: { ...fake.deps, bootDropInPresent: async (path: string) => inPlace.some(gate => dropIn(gate) === path),
+      checkGatesLive: async () => { throw new Error('not asked'); }, gatesNeeded: async (question: unknown) => { asked.push(question); return needed(); } } });
+    return { r, asked, line: named(r, 'GATES_ACTIVE') as unknown as { ok: boolean; detail: string } };
+  };
+  const LEFT = 'skipped by its own switch (boot drop-in out): nanogpt: halted';
+
+  it('before the pin, a proposal that keeps every seat of the version in force lets that version answer: the running release is asked', async () => {
+    const { r, asked, line } = await beforePin(PROPOSAL);
+    expect(line).toEqual({ name: 'GATES_ACTIVE', ok: true, detail: `the others active; ${LEFT}; version 19 seats none of their AIs, and the plan of ${NEW} keeps its seats` });
+    expect(asked).toEqual([{ label: OLD, version: 19, gates: ['nanogpt'] }]);
+    expect(r.verdict).toBe('SIDE_BY_SIDE');
+    // No version activated yet: the running release's own site version is the one in force.
+    const site = await beforePin(PROPOSAL, undefined, { settingsStatus: { pointer: null } });
+    expect(site.line.ok).toBe(true);
+    // With no version activated, a proposal made from another version than that one answers nothing.
+    const other = await beforePin({ ...PROPOSAL, baseRegisterVersion: '18' }, undefined, { settingsStatus: { pointer: null } });
+    expect([other.line.ok, other.line.detail, other.asked]).toEqual([false, `${LEFT}; the proposal is made from version 18, not from version 19, which is in force`, []]);
+    // A pinned release is asked as before, whatever proposal is named.
+    const pinned = await checkWith({ gates: { nanogpt: 'halted' } }, ['openai'], null, { proposal: PROPOSAL });
+    expect(pinned.asked).toEqual([{ label: NEW, version: 19, withhold: ['nanogpt'] }]);
+  });
+
+  it('before the pin, a version in force that needs the gate, or an answer that cannot be read, is a miss', async () => {
+    const needs = await beforePin(PROPOSAL, () => ['nanogpt']);
+    expect(needs.line).toEqual({ name: 'GATES_ACTIVE', ok: false, detail: `${LEFT}; version 19, which the plan of ${NEW} keeps the seats of, needs them: nanogpt` });
+    expect(needs.r.verdict).toBe('NOT_READY');
+    const unread = await beforePin(PROPOSAL, () => { throw fail('SETTINGS_GATES_NEEDED_UNREAD'); });
+    expect(unread.line).toEqual({ name: 'GATES_ACTIVE', ok: false, detail: 'SETTINGS_GATES_NEEDED_UNREAD' });
+  });
+
+  it('before the pin, a proposal of another release, from another version, or that changes or drops a seat row answers nothing', async () => {
+    const cases: [string, unknown, string][] = [
+      ['another release', { ...PROPOSAL, sourceRevision: '2'.repeat(40) }, `${LEFT}; the proposal is not this release's`],
+      ['another version', { ...PROPOSAL, baseRegisterVersion: '18' }, `${LEFT}; the proposal is made from version 18, not from version 19, which is in force`],
+      ...SEAT_ROW_KEYS.map((key: string) => [`${key} changed`, { ...PROPOSAL, delta: [...PROPOSAL.delta, { rowKey: key }] }, `${LEFT}; the plan changes which AIs can be seated: ${key}`] as [string, unknown, string]),
+      ['a row dropped', { ...PROPOSAL, rowKeys: PROPOSAL.rowKeys.filter(key => key !== 'previewLineUpPolicy') }, `${LEFT}; the plan changes which AIs can be seated: previewLineUpPolicy`],
+      ['no proposal', {}, 'PROPOSAL_REFUSED'],
+      ['no changes list', { ...PROPOSAL, delta: undefined }, 'PROPOSAL_REFUSED'],
+      ['a version that is not text', { ...PROPOSAL, baseRegisterVersion: 19 }, 'PROPOSAL_REFUSED'],
+      ['a version that is no version', { ...PROPOSAL, baseRegisterVersion: '019' }, 'PROPOSAL_REFUSED']
+    ];
+    for (const [name, proposal, detail] of cases) {
+      const { asked, line } = await beforePin(proposal);
+      expect([line.ok, line.detail, asked], name).toEqual([false, detail, []]);
+    }
+  });
+
+  /**
+   * The proposal as the upload writes it: composed by the publish kit over a version 19 that the kit's own rows make, printed
+   * by the native operator, saved the way the guide's root shell saves it. `edit` changes the base (what is in force) first.
+   */
+  const writtenProposal = async (folder: string, edit: (row: { rowKey: string; valueJsonText: string; sourceRef: string }) => typeof row = row => row) => {
+    const register = await import('@debateai/register');
+    const staff = await import('../../packages/register/src/staff-access-policy.js');
+    const kit = await import('../../deploy/' + 'preview-auth-dev/v1/publish-register-v3.ts');
+    const operator = await import('../../deploy/' + 'preview-auth-dev/v1/native-operator.mjs');
+    const { TEST_OWNER_LIMIT_ROWS } = await import('../support/hostedRegisterRows.js');
+    const hosted = { billing: 'on', perRunCeilingMicros: 3_300_000, dailyCeilingMicros: 11_000_000, askRoomReads: { limit: 60, windowMs: 60_000, capacity: 65_536 }, ...TEST_OWNER_LIMIT_ROWS };
+    const rowsAt = async (sourceRevision: string, observedAt: string) => [...await kit.buildPreviewSourceRowsV3(await register.loadBootstrapRegister(),
+      { nodeVersion: 'v26.8.2', pnpmVersion: '11.20.0', sourceRevision, sourceTree: 'b'.repeat(40), operatorSha256: 'c'.repeat(64), observedAt }, hosted, { checker: 'deepseek', deepseekEnabledOnGate: true })];
+    const lineUp = { free_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'], premium_model_ids: ['zai-org/GLM-5.3-Flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'claude-haiku-5-5'], thinking_levels: null };
+    const base = [...await rowsAt('9'.repeat(40), '2026-10-13T12:00:00.000Z'),
+      ...[staff.STAFF_ACCESS_POLICY_REGISTER_ROW, staff.INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW].map(entry => ({ rowKey: entry.rowKey, valueJsonText: register.canonicalRegisterJson(entry.valueAst), sourceRef: entry.sourceRef })),
+      ...[register.engineVersionPolicyRow(register.engineVersionPolicyStartValues(), 'in force (test fixture)'), register.lengthGuidancePolicyRow(register.lengthGuidancePolicyStartValues(), 'in force (test fixture)'),
+        register.previewLineUpPolicyRow(lineUp as never, 'in force (test fixture)')].map(({ rowKey, valueJsonText, sourceRef }) => ({ rowKey, valueJsonText, sourceRef }))
+    ].map(edit).sort((x, y) => x.rowKey.localeCompare(y.rowKey, 'en'));
+    const observedAt = '2026-10-22T07:00:00.000Z';
+    const snapshot = kit.composePreviewSnapshotV3({ sourceRows: await rowsAt(REVISION, observedAt), baseRows: base, baseRegisterVersion: '19', baseSnapshotSha256: register.computeRegisterSnapshotSha256(base as never) });
+    const proposal = operator.snapshotProposal({ runtimeObservedAt: observedAt, source: { sourceRevision: REVISION, sourceTree: 'b'.repeat(40) }, plan: { operatorManifestSha256: 'c'.repeat(64) }, snapshot });
+    const path = join(folder, 'register-proposal.json');
+    writeFileSync(path, `${JSON.stringify(proposal)}\n`);
+    chmodSync(path, 0o644);
+    return { path, proposal };
+  };
+  /** The guide's whole SB4 script, run with the real check behind `lc`: both questions, from the proposal on disk. */
+  const throughSb4 = async (options: { drained?: boolean; edit?: Parameters<typeof writtenProposal>[1]; mode?: number; needed?: string[] } = {}) => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'release-check-sb4-')));
+    chmodSync(folder, 0o755);
+    try {
+      const { path, proposal } = await writtenProposal(folder, options.edit);
+      if (options.mode !== undefined) chmodSync(path, options.mode);
+      const newer = { ...(options.drained ? withMigration('0124_side_drained.sql', 'ALTER TABLE core.run DROP COLUMN x;\n') : NEWER), sourceRevision: REVISION };
+      const older = join(folder, 'old-source.json'), manifests: Record<string, object> = { [older]: OLDER, [join(folder, 'candidate-api-source.json')]: newer };
+      const asked: unknown[] = [];
+      const answer = async (more: string[]) => {
+        const text: string[] = [];
+        const stream = { write: (line: string) => { text.push(line); return true; } };
+        const { deps } = host({ gates: { nanogpt: 'halted' }, settingsStatus: { pointer: 19 } });
+        const code = await main(['check', '--label', NEW, '--older-manifest', older, '--newer-manifest', join(folder, 'candidate-api-source.json'), ...more],
+          { platform: 'linux', uid: 0, layout: { ...LAYOUT, ownerUid: process.getuid!() }, stdout: stream, stderr: stream, deps: { ...deps, readManifest: async (file: string) => manifests[file],
+            bootDropInPresent: async (file: string) => file === dropIn('openai'), checkGatesLive: async () => { throw new Error('not asked'); }, gatesNeeded: async (question: unknown) => { asked.push(question); return options.needed ?? []; } } });
+        return { code, text: text.join('') };
+      };
+      const first = await answer([]), second = await answer(['--proposal', path]);
+      writeFileSync(join(folder, 'first'), first.text);
+      writeFileSync(join(folder, 'second'), second.text);
+      writeFileSync(join(folder, 'lock'), JSON.stringify({ releases: { [OLD]: {} } }));
+      const guide = readFileSync('deploy/preview-release/v1/README.md', 'utf8').split('\n');
+      const from = guide.findIndex(line => line.startsWith('# SB4: ')), script = guide.slice(from, guide.indexOf('```', from));
+      const { stdout } = spawnSync('bash', ['-c', ['set -euo pipefail', `LABEL=${NEW}; ART='${folder}'; OART='${folder}/older'; S='${folder}'; LOCK='${folder}/lock'; L=/installed; CAPI='${resolve('..')}'`,
+        'psqlq() { echo 0; }',
+        `lc() { case "$2 $*" in status*) echo '{}';; *--proposal*) [ "$L $*" = "$CAPI/dialectical-engine/deploy/preview-lifecycle/v1 release-check.mjs check --label ${NEW} --older-manifest $OART/candidate-api-source.json --newer-manifest $ART/candidate-api-source.json --proposal ${path}" ] || { echo "asked otherwise: $L $*"; return 1; }; cat "$S/second"; return ${second.code};; *) [ "$L" = /installed ] || return 1; cat "$S/first"; return ${first.code};; esac; }`,
+        ...script].join('\n')], { encoding: 'utf8' });
+      return { proposal, asked, lines: stdout.trim().split('\n') };
+    } finally { rmSync(folder, { recursive: true, force: true }); }
+  };
+  const PLANNED = `OK  GATES_ACTIVE, asked with the plan of this upload: the others active; ${LEFT}; version 19 seats none of their AIs, and the plan of ${NEW} keeps its seats`;
+
+  it('the proposal the native operator writes, over what is in force, takes the guide\'s SB4 to its end', async () => {
+    const { proposal, asked, lines } = await throughSb4();
+    // The operator's own shape: the version it is made from is text, and every seat row is listed and unchanged.
+    expect(proposal.baseRegisterVersion).toBe('19');
+    expect([proposal.addedKeys, proposal.changedKeys]).toEqual([[], ['nodeRuntimeVersion']]);
+    expect(asked).toEqual([{ label: OLD, version: 19, gates: ['nanogpt'] }]);
+    expect(lines).toContain(`BAD GATES_ACTIVE: ${LEFT}; pin ${NEW} first, so the check can read whether the version in force seats their AIs`);
+    expect(lines.slice(-2)).toEqual([PLANNED, 'SB4_DONE']);
+    // On the drained path it ends in the one expected stop.
+    expect((await throughSb4({ drained: true })).lines.slice(-2)).toEqual([PLANNED, 'SB4_NOT_DONE: DRAINED_PATH (expected on a drained upload): no other check is BAD: use "Drained upload on the template layout"']);
+  });
+
+  it('a written proposal that moves a seat, that others could have changed, or whose base version needs the gate stops SB4', async () => {
+    const stop = /^SB4_NOT_DONE: NOT_READY, BAD: GATES_ACTIVE: /;
+    const said = async (options: Parameters<typeof throughSb4>[0]) => {
+      const { asked, lines } = await throughSb4(options);
+      expect(lines.at(-1)).toMatch(stop);
+      return [lines.at(-2)!.replace('BAD GATES_ACTIVE, asked with the plan of this upload: ', ''), asked.length];
+    };
+    const moved = await said({ edit: row => (row.rowKey === 'evaluatorRoleRef' ? { ...row, valueJsonText: row.valueJsonText.replace(/"providerRef":"[^"]+"/, '"providerRef":"preview:fixture-b"') } : row) });
+    expect(moved).toEqual([`${LEFT}; the plan changes which AIs can be seated: evaluatorRoleRef`, 0]);
+    for (const mode of [0o664, 0o646]) {
+      const [line, asked] = await said({ mode });
+      expect([JSON.parse(line as string).reason, asked]).toEqual(['PROPOSAL_UNREADABLE', 0]);
+    }
+    expect(await said({ needed: ['nanogpt'] })).toEqual([`${LEFT}; version 19, which the plan of ${NEW} keeps the seats of, needs them: nanogpt`, 1]);
+  });
+
+  it('before the pin, a proposal excuses no gate that is not switched off by its own switch', async () => {
+    const plain = await beforePin(PROPOSAL, undefined, { gates: { nanogpt: 'halted', anthropic: 'halted' } });
+    expect([plain.line.ok, plain.line.detail, plain.asked]).toEqual([false, 'anthropic: halted', []]);
+    const inPlace = await beforePin(PROPOSAL, undefined, {}, ['openai', 'nanogpt']);
+    expect([inPlace.line.ok, inPlace.line.detail, inPlace.asked]).toEqual([false, 'nanogpt: halted', []]);
+  });
+
+  it('the seat rows are every register row that names who sits: the line-up row and each role reference', () => {
+    const roles = Object.keys(SETTINGS_ROW_KINDS).filter(key => key.endsWith('RoleRef'));
+    expect([...SEAT_ROW_KEYS].sort()).toEqual([PREVIEW_LINE_UP_POLICY_ROW_KEY, ...roles].sort());
+  });
 });
 
 describe('status, maintenance and the retirement receipt (side-by-side spec §4)', () => {
@@ -717,10 +874,10 @@ describe('status, maintenance and the retirement receipt (side-by-side spec §4)
 describe('the command line', () => {
   const lines = () => { const text: string[] = []; return { text, stream: { write: (chunk: string) => { text.push(chunk); return true; } } }; };
   const manifests: Record<string, object> = { '/opt/debateai-v3-preview/artifacts/old/api-source.json': OLDER, '/opt/debateai-v3-preview/artifacts/new/api-source.json': NEWER };
-  const cli = async (argv: string[], options: Options = {}, env: { platform?: string; uid?: number } = {}) => {
+  const cli = async (argv: string[], options: Options = {}, env: { platform?: string; uid?: number } = {}, more: Record<string, unknown> = {}) => {
     const { deps } = host(options);
     const out = lines(), err = lines();
-    const code = await main(argv, { platform: env.platform ?? 'linux', uid: env.uid ?? 0, layout: LAYOUT, deps: { ...deps, readManifest: async (path: string) => manifests[path] ?? Promise.reject(fail('MANIFEST_UNREADABLE')) }, stdout: out.stream, stderr: err.stream });
+    const code = await main(argv, { platform: env.platform ?? 'linux', uid: env.uid ?? 0, layout: LAYOUT, deps: { ...deps, readManifest: async (path: string) => manifests[path] ?? Promise.reject(fail('MANIFEST_UNREADABLE')), ...more }, stdout: out.stream, stderr: err.stream });
     return { code, out: out.text.map(line => JSON.parse(line)), err: err.text.map(line => JSON.parse(line)) };
   };
   const CHECK = ['check', '--label', NEW, '--older-manifest', '/opt/debateai-v3-preview/artifacts/old/api-source.json', '--newer-manifest', '/opt/debateai-v3-preview/artifacts/new/api-source.json'];
@@ -737,6 +894,16 @@ describe('the command line', () => {
   it('takes --activate <v> for the settings line (S15), after the other options', async () => {
     expect((await cli([...CHECK, '--lifecycle-reviewed', '--activate', '21'])).code).toBe(0);
     for (const argv of [[...CHECK, '--activate'], [...CHECK, '--activate', '021'], [...CHECK, '--activate', '21', '--lifecycle-reviewed']]) {
+      expect((await cli(argv)).err[0].reason, argv.join(' ')).toBe('ARGUMENTS_REFUSED');
+    }
+  });
+
+  it('takes --proposal <file> last, and refuses one it cannot read', async () => {
+    const PLAN = '/opt/debateai-v3-preview/artifacts/new/register-proposal.json';
+    expect((await cli([...CHECK, '--activate', '21', '--proposal', PLAN], {}, {}, { readProposal: async () => ({}) })).code).toBe(0);
+    const unread = await cli([...CHECK, '--proposal', PLAN], {}, {}, { readProposal: async () => { throw fail('ENOENT'); } });
+    expect([unread.code, unread.err[0].reason]).toEqual([1, 'PROPOSAL_UNREADABLE']);
+    for (const argv of [[...CHECK, '--proposal'], [...CHECK, '--proposal', 'relative.json'], [...CHECK, '--proposal', PLAN, '--activate', '21']]) {
       expect((await cli(argv)).err[0].reason, argv.join(' ')).toBe('ARGUMENTS_REFUSED');
     }
   });

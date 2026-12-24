@@ -94,10 +94,14 @@
 .appShell:has(> .runDock):has(.mp-sStackPhone):not(:has(.consentBar)) .supportWidget .sw-panel{max-height:min(638px,calc(100vh - 112px - var(--v4-stack-room,0px) - var(--run-dock-room,0px)))}
 /* A control the keyboard reaches is scrolled clear of the bar and of what sits above it (Help's 90px, base.css). */
 html:has(.appShell > .runDock):not(:has(.appShell .consentBar)){scroll-padding-block-end:calc(var(--run-dock-room,0px) + max(90px,calc(var(--v4-start-bar-room,0px) + 8px),calc(var(--v4-stack-room,0px) + 8px),var(--v4-note-foot,0px)))}
-/* A phone has no room for the tall start bar and this one together: the start bar stays in the page, as under the cookie notice (10-ask.css). */
+/* A phone has no room for the tall start bar and this one together: the start bar stays in the page, as under the cookie notice (10-ask.css). While a path is being linked it is short, and says what to press: pinned. */
 @media (max-width:640px){
-  .appShell:has(> .runDock) .ap-start{position:static}
+  .appShell:has(> .runDock) .ap-start:not(:has(.ap-startLink)){position:static}
   html:has(.appShell > .runDock):not(:has(.appShell .consentBar)){scroll-padding-block-end:calc(var(--run-dock-room,0px) + max(90px,calc(var(--v4-stack-room,0px) + 8px),var(--v4-note-foot,0px)))}
+  /* While a path is being linked, Help stands in that short bar's corner, and the keyboard's room above the bar. */
+  .appShell:has(> .runDock):has(.ap-phone:not([data-aside]) .ap-startLink):not(:has(.consentBar)) .supportWidget.sw-dock{bottom:calc(var(--run-dock-room,0px) + var(--v4-start-bar-room,0px) - 58px)}
+  .appShell:has(> .runDock):has(.ap-phone:not([data-aside]) .ap-startLink):not(:has(.consentBar)) .supportWidget.sw-dock .sw-launch{height:48px;padding:0 3px}
+  html:has(.appShell > .runDock):has(.ap-phone:not([data-aside]) .ap-startLink):not(:has(.appShell .consentBar)){scroll-padding-block-end:calc(var(--run-dock-room,0px) + max(calc(var(--v4-start-bar-room,0px) + 12px),var(--v4-note-foot,0px)))}
 }
 /* The debate's own page on a phone: its own pinned bar holds the meter (V4BottomStack), so this one steps back. */
 .appShell:has(.mp-sStackPhone) .rdRun.own{display:none}

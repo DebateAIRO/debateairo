@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, type Dispatch, type ReactNode, type Set
 import type { StartPaths } from "@debateai/contract";
 import type { AskRoom } from "@/lib/billing/room";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
+import { signInWasDeclinedSince } from "@/lib/signInAgain";
 import { recordDig } from "./accountMemory.js";
 import { crisisWordsOf, digLanguageOf, digQuestion, digTargetQuestions, ownWords } from "./askText.js";
 import {
-  addDig, DIG_UNDO_MS, digTargetKey, readDigUndo, undoDig as undoWaitingDig, useDigUndo, waitingDigFor, type DigTypedWords, type DigUndoEntry,
-  type DigUndoResult
+  addDig, addDigs, DIG_UNDO_MS, digTargetKey, readDigUndo, undoDig as undoWaitingDig, useDigUndo, waitingDigFor, type DigTypedWords, type DigUndoEntry,
+  type AddDigInput, type DigUndoResult
 } from "./digUndo.js";
 import type { V4DigQuota } from "./digQuota.js";
 import { firstByOf, questionsByOf } from "./mapLooks.js";
@@ -52,6 +53,12 @@ export const startedThisVisit = new Map<string, VisitDig>();
 
 type DigAsk = Pick<ReturnType<typeof useV4Ask>, "submit" | "ensureConsent" | "offerCrisisHelp">;
 
+/** The tray's keys of what a dig digs (picks, or open questions dug from their own panel). */
+function digPickedKeys(target: DigTarget): readonly string[] {
+  if (target.kind === "picks") return target.picks.map((pick) => pick.key);
+  return target.kind === "open" ? target.questions.map((question) => `open:${question.id}`) : [];
+}
+
 const STOPPED: DigUndoResult = Object.freeze({ kind: "STOPPED" });
 
 export type DigQueue = Readonly<{
@@ -64,6 +71,11 @@ export type DigQueue = Readonly<{
    * `keepPrivate`: the box was ticked on the author's map of their public debate.
    */
   startDig: (target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true) => void;
+  /**
+   * Several digs of one press, each of these a dig of its own: one consent and one Undo window for all of them. `mode`: theirs, where it is
+   * not the page's own choice, and then what each of them takes (null, not known). `keepPrivate`: the box was ticked, for every one of them.
+   */
+  startDigs: (targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true) => void;
   undoDig: (id: number) => void;
 }>;
 
@@ -114,6 +126,8 @@ export function useDigQueue(input: Readonly<{
    * copy, where it shows. Nothing of it is kept as a dig of this map.
    */
   onKeptPrivate?: () => void;
+  /** Where that private copy opens. The note of several digs offers it while some of them did not start, for the page then stays. */
+  keptPrivateHref?: string | null;
   /**
    * A dig of a public debate was refused because this map is out of date: the page reads what it shows of the debate again and redraws, and
    * answers once that is on screen, or could not be read, or waits for an open box. Never rejects.
@@ -125,11 +139,13 @@ export function useDigQueue(input: Readonly<{
     setVisitLinks, ask, onCounting, aboutOf, digsRest, settlePaths, catalog, locale, debateLanguage, onSending, digsGoPublic
   } = input;
   const keptPrivateRef = useRef(input.onKeptPrivate);
+  const keptPrivateHrefRef = useRef(input.keptPrivateHref);
   const pageChangedRef = useRef(input.onPageChanged);
   const mapRef = useRef(map);
   useEffect(() => {
     mapRef.current = map;
     keptPrivateRef.current = input.onKeptPrivate;
+    keptPrivateHrefRef.current = input.keptPrivateHref;
     pageChangedRef.current = input.onPageChanged;
   });
   const restRef = useRef(digsRest);
@@ -145,7 +161,32 @@ export function useDigQueue(input: Readonly<{
   }, []);
   const waitingDigs = useDigUndo();
 
-  const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string): Promise<DigUndoResult> => {
+  // The brief closed at Start, so what was written in it goes with the note of a dig that did not start. A view still picked at a place the
+  // map still shows stays there and is not said twice; one whose path went from the map has no other place left.
+  const typedIn = (dig: PendingDig): readonly DigTypedWords[] => {
+    const placeShown = dig.target.kind !== "picks" || dig.target.path === null
+      || (mapRef.current !== null && findPath(mapRef.current, dig.target.path.id) !== null);
+    const onTray = new Set(mounted.current && placeShown ? draftRef.current.picks.map((pick) => pick.key) : []);
+    const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
+      (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
+    return [...views, ...typedInBrief(dig.brief)];
+  };
+  const notStarted = (message: string, typed: readonly DigTypedWords[]): DigUndoResult => ({ kind: "REFUSED", message, ...(typed.length === 0 ? {} : { typed }) });
+
+  /**
+   * Leaves for the author's private copy. Going there loads the page anew, so it waits until the dig that just started has settled in the
+   * site's list: while one is still being sent, the browser would ask whether to leave.
+   */
+  const leaveForCopy = (): void => {
+    setTimeout(() => {
+      if (mounted.current) keptPrivateRef.current?.();
+    }, 0);
+  };
+
+  /** `press`: the digs kept private that one press started together, and those of them that have started. */
+  const send = async (dig: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): Promise<DigUndoResult> => {
+    // The sign-in this dig needs was asked for and declined after its press (for another dig): it is not asked for twice.
+    if (dig.oneCompany === undefined && signInWasDeclinedSince(dig.sendsAt - DIG_UNDO_MS)) return notStarted(t(catalog, "v4.undo.cancelled"), typedIn(dig));
     let outcome: V4AskOutcome;
     // The paths as they go now (a combined question written during the Undo window goes with them).
     const paths = dig.paths === undefined ? undefined : settlePaths?.(dig.paths) ?? dig.paths;
@@ -184,8 +225,17 @@ export function useDigQueue(input: Readonly<{
     if (outcome.kind === "STARTED" && dig.keepPrivate === true) {
       // On the author's private copy, not a dig of this map: nothing of it is kept here; the author goes to their copy.
       const started: DigUndoResult = { kind: "STARTED", childRunId: outcome.runId, startedAt: new Date().toISOString() };
-      if (mounted.current) keptPrivateRef.current?.();
-      return started;
+      if (press === undefined) {
+        leaveForCopy();
+        return started;
+      }
+      // One of several: the page stays until every one of them has started, since the ones still to be sent, and the note that says why one
+      // did not start, would go with it. Its card is no pick any more, so it is not dug twice.
+      press.started.add(digTargetKey(dig.target));
+      if (press.started.size === press.size) leaveForCopy();
+      else if (mounted.current) commitDraft(digPickedKeys(dig.target).reduce((left, key) => removePick(left, key), draftRef.current));
+      const href = keptPrivateHrefRef.current ?? null;
+      return href === null ? started : { ...started, privateCopyHref: href };
     }
     if (outcome.kind === "STARTED") {
       const startedAt = new Date().toISOString();
@@ -214,29 +264,26 @@ export function useDigQueue(input: Readonly<{
       // Shown at once (as working); the dig loop reads its real state straight away.
       setVisitLinks((previous) => [...previous.filter((known) => known.childRunId !== link.childRunId), link]);
       // The picks it was made of are taken off the tray (picks made during the send stay).
-      const sentKeys = new Set(dig.target.kind === "picks"
-        ? dig.target.picks.map((pick) => pick.key)
-        : dig.target.kind === "open" ? dig.target.questions.map((question) => `open:${question.id}`) : []);
-      if (sentKeys.size > 0) {
-        commitDraft([...sentKeys].reduce((left, key) => removePick(left, key), draftRef.current));
-      }
+      const sentKeys = digPickedKeys(dig.target);
+      if (sentKeys.length > 0) commitDraft(sentKeys.reduce((left, key) => removePick(left, key), draftRef.current));
       // dig-f10: the person stays where they are; the note says it started, with [See it].
       return started;
     }
     if (outcome.kind === "REFUSED") {
+      if (outcome.signInEnded === true) return notStarted(outcome.message, typedIn(dig));
+      // A card another dig took cannot be dug again, so it is no pick any more.
+      if (outcome.cardTaken !== undefined && mounted.current) {
+        commitDraft(digPickedKeys(dig.target).reduce((left, key) => removePick(left, key), draftRef.current));
+      }
       if (outcome.pageChanged === undefined) return { kind: "REFUSED", message: outcome.message };
       // This map is out of date: it is read again and redrawn first, so the reason is said beside what it speaks of.
       const shown = mounted.current ? await pageChangedRef.current?.(outcome.pageChanged, null) ?? NOT_DRAWN : NOT_DRAWN;
       const redrawn = redrawnDigCauseKey(outcome.pageChanged, shown, askParentOf(parentRunId, dig.target, dig.mode)?.places ?? []);
-      // The brief closed at Start, so what was written in it goes with the note. A view still picked at a place the map still shows stays
-      // there and is not said twice; one whose path went from the map has no other place left.
-      const placeShown = dig.target.kind !== "picks" || dig.target.path === null
-        || (mapRef.current !== null && findPath(mapRef.current, dig.target.path.id) !== null);
-      const onTray = new Set(mounted.current && placeShown ? draftRef.current.picks.map((pick) => pick.key) : []);
-      const views = dig.target.kind !== "picks" ? [] : dig.target.picks.flatMap((pick): readonly DigTypedWords[] =>
-        (pick.kind === "OWN_VIEW" && !onTray.has(pick.key) ? [{ of: "VIEW", text: pick.text }] : []));
-      const typed = [...views, ...typedInBrief(dig.brief)];
-      return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }) };
+      const typed = typedIn(dig);
+      return { kind: "REFUSED", message: redrawn === null ? outcome.message : t(catalog, redrawn), ...(typed.length === 0 ? {} : { typed }),
+        // "Its path is on the page now" is said only once the map shows what was read.
+        ...(outcome.cardTaken === undefined || (outcome.cardTaken === "DUG" && shown.kind !== "DRAWN" && shown.kind !== "SAME") ? {} : { cardTaken: outcome.cardTaken }),
+        ...(shown.kind === "GONE" ? { debateGone: true as const } : {}) };
     }
     // Only one company's AIs can be reached: the dig's note shows the notice, and may send this same dig again.
     if (outcome.oneCompany !== undefined) return { kind: "REFUSED", message: t(catalog, "v4.oneCompany.dig.body"), oneCompany: outcome.oneCompany };
@@ -252,6 +299,30 @@ export function useDigQueue(input: Readonly<{
   // dig-f9: the crisis check and the one-time consent at the press (lib/v4/useDigClickCheck.ts, shared with a public
   // page's dig box): one consent question at a time, and a second press on the same place while it is open does nothing.
   const clickCheck = useDigClickCheck({ ensureConsent: ask.ensureConsent, offerCrisisHelp: ask.offerCrisisHelp });
+
+  /** A dig as it enters the site's list, priced from the quota as it reads now. */
+  const waitingInput = useCallback((dig: PendingDig, parentRunId: string, parentQuestionLine: string, press?: Readonly<{ size: number; started: Set<string> }>): AddDigInput => {
+    const quota = digQuotaRef.current;
+    const sharePeriod = sharePeriodOf(quota.room);
+    return {
+      parentRunId,
+      runIds: aboveRunIds,
+      dig,
+      // dig-f5 / dig-f8: the note repeats the share of the button that was pressed, of its own window (public-f14:
+      // Free's is of this month; the server may name another, map-f33).
+      // One path for each candidate: the share of that many paths, never one path's.
+      sharePercent: dig.sharePercent !== undefined ? dig.sharePercent : dig.brief?.paths === undefined ? quota.quota.share(dig.target) : digPathsPercentOf(quota.room, dig.brief.paths.paths.length),
+      ...(sharePeriod === "PERSON_DAY" ? {} : { sharePeriod }),
+      showMode: planTier !== "free",
+      // journey-f8: Free's share is of this month.
+      period: sharePeriod === "PERSON_MONTH" ? "month" : "today",
+      // The page may be gone by then: the send works from its last state (useV4Ask reads through refs).
+      send: (waiting) => sendRef.current(waiting, parentRunId, parentQuestionLine, press),
+      failedLine: t(catalog, "v4.dig.failed"),
+      unconfirmedLine: t(catalog, "v4.dig.unconfirmed"),
+      alive: () => mounted.current
+    };
+  }, [aboveRunIds, digQuotaRef, planTier, catalog]);
 
   const queueDig = useCallback((dig: PendingDig): void => {
     // W3-4: nothing is dug from the deepest level (the page offers no button there; this holds it). report-d2: nor while
@@ -272,29 +343,29 @@ export function useDigQueue(input: Readonly<{
       if (!agreed) return;
       // The same holds after the answer: one waiting dig per place, nothing while new digs wait or the report is written.
       if (restRef.current || waitingDigFor(readDigUndo(), parentRunId, dig.target) !== null) return;
-      const quota = digQuotaRef.current;
-      if (quota.quota.waitLine !== null) return;
-      const sharePeriod = sharePeriodOf(quota.room);
-      addDig({
-        parentRunId,
-        runIds: aboveRunIds,
-        dig: { ...dig, sendsAt: Date.now() + delay },
-        // dig-f5 / dig-f8: the note repeats the share of the button that was pressed, of its own window (public-f14:
-        // Free's is of this month; the server may name another, map-f33).
-        // One path for each candidate: the share of that many paths, never one path's.
-        sharePercent: dig.brief?.paths === undefined ? quota.quota.share(dig.target) : digPathsPercentOf(quota.room, dig.brief.paths.paths.length),
-        ...(sharePeriod === "PERSON_DAY" ? {} : { sharePeriod }),
-        showMode: planTier !== "free",
-        // journey-f8: Free's share is of this month.
-        period: sharePeriod === "PERSON_MONTH" ? "month" : "today",
-        // The page may be gone by then: the send works from its last state (useV4Ask reads through refs).
-        send: (waiting) => sendRef.current(waiting, parentRunId, parentQuestionLine),
-        failedLine: t(catalog, "v4.dig.failed"),
-        unconfirmedLine: t(catalog, "v4.dig.unconfirmed"),
-        alive: () => mounted.current
-      });
+      if (digQuotaRef.current.quota.waitLine !== null) return;
+      addDig(waitingInput({ ...dig, sendsAt: Date.now() + delay }, parentRunId, parentQuestionLine));
     });
-  }, [map, canDig, servedRunId, servedQuestionLine, aboveRunIds, digQuotaRef, planTier, catalog, clickCheck, digsRest]);
+  }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, waitingInput]);
+
+  const startDigs = useCallback((targets: readonly DigTarget[], as?: Readonly<{ mode: DigMode; shareOf: (target: DigTarget) => number | null }>, keepPrivate?: true): void => {
+    if (map === null || !canDig || servedRunId === null || servedQuestionLine === null || digsRest) return;
+    const parentRunId = servedRunId;
+    const parentQuestionLine = servedQuestionLine;
+    const mode = as?.mode ?? sentDigMode;
+    // A card whose own dig already waits is that dig, never a second one: the press then starts nothing.
+    const held = (): boolean => digQuotaRef.current.quota.waitLine !== null
+      || targets.some((target) => waitingDigFor(readDigUndo(), parentRunId, target) !== null);
+    if (held()) return;
+    const words = targets.flatMap((target) => crisisWordsOf("dig", "", askParentOf(parentRunId, target, mode)));
+    void clickCheck("several", words).then((agreed) => {
+      if (!agreed || restRef.current || held()) return;
+      const sendsAt = Date.now() + DIG_UNDO_MS;
+      const press = keepPrivate === true ? { size: targets.length, started: new Set<string>() } : undefined;
+      addDigs(targets.map((target) => waitingInput({ target, mode, sendsAt, ...(as === undefined ? {} : { sharePercent: as.shareOf(target) }),
+        ...(keepPrivate === true ? { keepPrivate } : {}) }, parentRunId, parentQuestionLine, press)), sendsAt);
+    });
+  }, [map, canDig, servedRunId, servedQuestionLine, digQuotaRef, clickCheck, digsRest, sentDigMode, waitingInput]);
 
   const startDig = useCallback((target: DigTarget, brief?: DigBriefChoice, keepPrivate?: true): void => {
     // How wide, one path for each candidate: the brief's signed candidates go as the dig's paths (DIG_PICKS), each the AI's.
@@ -330,5 +401,5 @@ export function useDigQueue(input: Readonly<{
     });
   }, [waitingDigs, servedRunId, setVisitLinks]);
 
-  return { waitingDigs, queueDig, startDig, undoDig };
+  return { waitingDigs, queueDig, startDig, startDigs, undoDig };
 }

@@ -203,7 +203,7 @@ export function createDebatePageRunEventConsumer(input: DebatePageRunEventConsum
 }
 
 type StreamState = {
-  /** "offline": stopped for good under the reload note (lib/v3/liveEvents.ts LiveStreamStatus, final fix wave W3). */
+  /** "offline": stopped for good, this page cannot read the stream (lib/v3/liveEvents.ts LiveStreamStatus). */
   status: "connecting" | "live" | "reconnecting" | "offline";
   retryInMs?: number;
 };
@@ -229,6 +229,8 @@ type AdaptiveDepthDryRunAsyncState =
 
 // The run-events tail's own poll (1.5 s); forty reads cover a minute after run.terminal.
 const POST_TERMINAL_READ_MS = 1_500;
+/** A page that holds no debate yet and cannot read the answer: the new version normally comes well within this; then it says so. */
+const UNREADABLE_SAID_MS = 5_000;
 const POST_TERMINAL_READS = 40;
 
 const SCORE_AWARE_FILTERS = [
@@ -709,6 +711,8 @@ export default function DebatePageClient({
   );
   const [error, setError] = useState<string | null>(initialError);
   const [streamState, setStreamState] = useState<StreamState>({ status: "connecting" });
+  /** A read or the stream answered something this build cannot read. */
+  const [unreadable, setUnreadable] = useState(false);
   const [scoringState, setScoringState] = useState<ScoringAsyncState>({ status: "idle", data: null, error: null });
   const [scoringRefreshState, setScoringRefreshState] = useState<ScoringRefreshState>({
     status: "idle",
@@ -861,11 +865,12 @@ export default function DebatePageClient({
         if (removedByCheckRef.current) return;
       }
       // Side-by-side spec §7 (final fix wave W1): an answer this build cannot read (INVALID_RESPONSE) or one a newer
-      // release made (MADE_BY_NEWER_RELEASE) is the reload note's to tell: no DEBATE_READ banner beside it, and the
-      // page keeps what it already shows. Announced here too, so the note shows whichever client made the read.
+      // release made (MADE_BY_NEWER_RELEASE) brings the new version (lib/v3/newVersionLoad.ts): no DEBATE_READ banner, and
+      // the page keeps what it already shows. Announced here too, so it comes whichever client made the read.
       const newerVersion = newerVersionReasonOf(exc);
       if (newerVersion !== null) {
         announceNewerVersion(newerVersion);
+        setUnreadable(true);
         return;
       }
       // S01: a held debate never shows through a failure, and a debate no longer found leaves the screen. Any other
@@ -1058,7 +1063,7 @@ export default function DebatePageClient({
         })
         .catch((failure) => {
           if (!active) return;
-          // Final fix wave W1: the reload note tells this one; no "replay unavailable: INVALID_RESPONSE" line.
+          // The new version is on its way; no "replay unavailable: INVALID_RESPONSE" line.
           const newerVersion = newerVersionReasonOf(failure);
           if (newerVersion !== null) {
             announceNewerVersion(newerVersion);
@@ -1086,7 +1091,10 @@ export default function DebatePageClient({
       consume,
       refresh: (answerExpected) => { void refresh(answerExpected); },
       isTerminal: () => liveRef.current.runPhase === "terminal",
-      onStatus: setStreamState,
+      onStatus: (status) => {
+        setStreamState(status);
+        if (status.status === "offline") setUnreadable(true);
+      },
       // Live stream (re)connected: clear any stale transient error so
       // recovered data is never masked by an old banner/fatal screen.
       onLive: () => setError(null),
@@ -1101,6 +1109,16 @@ export default function DebatePageClient({
       gate: liveGateRef.current
     });
   }, [actingRunRef,answer?.run_ref,composeCatalog,debateChromeCatalog,debateTerminal,held,privateDeletionStatus,refresh,removedByCheck]);
+
+  // No newer version came (the website is the one this page is from): a page with nothing to show says that it could not read it.
+  const nothingToShow = debate === null;
+  useEffect(() => {
+    if (!unreadable || !nothingToShow) return undefined;
+    const timer = setTimeout(() => {
+      setError(requestFailureMessage("DEBATE_READ", new ContractHttpError("INVALID_RESPONSE", 200, "UNREADABLE"), debateChromeCatalog));
+    }, UNREADABLE_SAID_MS);
+    return () => clearTimeout(timer);
+  }, [unreadable, nothingToShow, debateChromeCatalog]);
 
   // Honesty surfaces: the execution-ledger digest rides every settled answer.
   useEffect(() => {
@@ -1580,17 +1598,16 @@ export default function DebatePageClient({
     );
   }
   if (!debate) {
-    // Final fix wave W3: once the stream is offline for good, the reload note speaks; no progress line stays under it.
-    const pending = initialPending ? localizedPendingProgressCopy(live, streamState, debateChromeCatalog, locale) : null;
+    // Once the stream is offline for good its progress is no longer known: the plain loading line stays until the new version comes.
+    const pending = initialPending && streamState.status !== "offline"
+      ? localizedPendingProgressCopy(live, streamState, debateChromeCatalog, locale) : null;
     return (
       <div className="main narrow cl-page" id="page-content" tabIndex={-1}>
-        {streamState.status === "offline" ? null : (
-          <div className="cl-nf">
-            <SwapCard icon="chat" run h="h-sec" tag="p" role="status" focus="heading" focusRef={swapRef}
-              title={pending === null ? t(debateChromeCatalog, "debateChrome.loading") : pending.title}
-              text={pending?.note ?? null} />
-          </div>
-        )}
+        <div className="cl-nf">
+          <SwapCard icon="chat" run h="h-sec" tag="p" role="status" focus="heading" focusRef={swapRef}
+            title={pending === null ? t(debateChromeCatalog, "debateChrome.loading") : pending.title}
+            text={pending?.note ?? null} />
+        </div>
       </div>
     );
   }

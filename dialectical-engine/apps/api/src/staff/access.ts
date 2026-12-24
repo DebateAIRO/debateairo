@@ -10,7 +10,8 @@ export type StaffAuthentication = Readonly<{
     expiresAt: Date;
 }>;
 export interface StaffAccessApplication {
-    authenticate(baseSession: AuthenticatedSession, staffToken: string, now?: Date): Promise<StaffAuthentication | null>;
+    /** Null for whoever is not staff now, and for a check that could not be made: `failed` is told that error, a refusal or a fault (`isAuthorityFault`). */
+    authenticate(baseSession: AuthenticatedSession, staffToken: string, now?: Date, failed?: (error: unknown) => void): Promise<StaffAuthentication | null>;
     readInvitationContext(baseSession: AuthenticatedSession, invitationToken: string): Promise<InvitationContext | null>;
     readOwnerPossessionContext(baseSession: AuthenticatedSession, commandId: string, nonce: string, selectedCredentialId: string, prerequisiteHandle: string): Promise<OwnerPossessionContext | null>;
     requireCapability(auth: StaffAuthentication, capability: StaffCapability | TeamLimitAuthority, binding?: ActionBinding): Promise<void>;
@@ -19,7 +20,8 @@ export interface StaffAccessApplication {
     registerPrivilegedConnection(auth: StaffAuthentication, abort: () => void): () => void;
     assertCurrent(auth: StaffAuthentication, signal?: AbortSignal): Promise<void>;
 }
-const denied = () => new Error('STAFF_AUTHORITY_INVALID');
+/** The one refusal, whatever went wrong. `cause`: what did, for `isAuthorityFault`; it is never answered or logged. */
+const denied = (cause?: unknown) => new Error('STAFF_AUTHORITY_INVALID', cause === undefined ? undefined : { cause });
 const hashPattern = /^sha256:[0-9a-f]{64}$/;
 /** Same canonical unpadded 32-byte token and SHA256(string) convention as Task3. */
 export function staffTokenHash(value: unknown): string | null {
@@ -48,7 +50,7 @@ export class StaffAccessService implements StaffAccessApplication {
             && Array.isArray(record.context.capabilities) && hashPattern.test(record.csrfTokenHash)
             && record.expiresAt instanceof Date && Number.isFinite(record.expiresAt.getTime());
     }
-    async authenticate(baseSession: AuthenticatedSession, staffToken: string, _now?: Date): Promise<StaffAuthentication | null> {
+    async authenticate(baseSession: AuthenticatedSession, staffToken: string, _now?: Date, failed?: (error: unknown) => void): Promise<StaffAuthentication | null> {
         try {
             const staffHash = staffTokenHash(staffToken);
             if (staffHash === null)
@@ -59,7 +61,8 @@ export class StaffAccessService implements StaffAccessApplication {
                 return null;
             return Object.freeze({ ...record, baseSession });
         }
-        catch {
+        catch (error) {
+            failed?.(error);
             return null;
         }
     }
@@ -76,8 +79,8 @@ export class StaffAccessService implements StaffAccessApplication {
         try {
             await this.current(auth, signal);
         }
-        catch {
-            throw denied();
+        catch (error) {
+            throw denied(error);
         }
     }
     async requireCapability(auth: StaffAuthentication, capability: StaffCapability | TeamLimitAuthority, binding?: ActionBinding): Promise<void> {
@@ -89,8 +92,8 @@ export class StaffAccessService implements StaffAccessApplication {
             if (binding !== undefined && (!/^[0-9a-f]{64}$/.test(binding.bodySha256) || !Number.isSafeInteger(binding.expectedRevision) || binding.expectedRevision < 0))
                 throw denied();
         }
-        catch {
-            throw denied();
+        catch (error) {
+            throw denied(error);
         }
     }
     async readActionProof(auth: StaffAuthentication, proofHandle: string, binding: ActionBinding): Promise<StaffProof | null> {

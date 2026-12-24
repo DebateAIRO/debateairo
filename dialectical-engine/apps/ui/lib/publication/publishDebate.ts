@@ -1,4 +1,5 @@
 import { ContractHttpError, type ContractClient, type PublicationRefusalStatement } from "@debateai/contract";
+import { signInHasEnded } from "../signInEnded.js";
 
 /*
  * Publishing a debate, as every page that offers it presses it: the owner's own debate page, the older debate page's Visibility card and
@@ -28,6 +29,8 @@ export type PublishOutcome =
   | Readonly<{ kind: "LIMIT" }>
   /** A dig, which is never published (409). */
   | Readonly<{ kind: "DIG" }>
+  /** The person's sign-in ended, said before the route's own work: nothing was checked or published. */
+  | Readonly<{ kind: "SIGNED_OUT" }>
   /**
    * Any other refusal of the request (a 4xx). The route answers 404 alike for a grant it did not accept, a debate that is not the
    * person's, and a debate that is ALREADY public (it never publishes twice), so this alone does not say the debate is private.
@@ -43,6 +46,7 @@ export function publishFailureOf(failure: unknown): PublishFailure {
   if (!(failure instanceof ContractHttpError)) return { kind: "UNKNOWN" };
   if (failure.serverCode === "DEBATE_REMOVED_BY_CHECK") return { kind: "REMOVED" };
   if (failure.serverCode === "PUBLICATION_APPROVAL_REQUIRED") return { kind: "APPROVAL_REQUIRED" };
+  if (signInHasEnded(failure)) return { kind: "SIGNED_OUT" };
   if (failure.statement !== null) return { kind: "REFUSED", statement: failure.statement };
   if (failure.serverCode === "PUBLICATION_CHECK_UNAVAILABLE") return { kind: "CHECK_UNAVAILABLE" };
   if (failure.serverCode === "PUBLICATION_UNAVAILABLE") return { kind: "PUBLISHING_UNAVAILABLE" };

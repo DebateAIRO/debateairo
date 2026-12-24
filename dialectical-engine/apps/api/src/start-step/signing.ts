@@ -20,7 +20,7 @@ import type { QuestionLanguageLock } from "../question-language/decider.js";
  * (`r`, null when there was no rewrite), and (Task 57d) its reading's try (`y`, last; none in a check signed without one).
  * Intent first (Task 6): a list and a menu also carry the hash of the box material the lists were written from (`b`).
  * A combined question binds its context (the menu or the dig), its members' hash and its own title and question, and no
- * question, plan or version.
+ * plan or version; one asked on a menu also carries the hash of the question it was written for (`q`; none on one signed without it).
  *
  * Task 26b: no reference has a lifetime, and none carries an expiry (one Task 26 wrote is ignored). The owner's answer
  * Q8 of 4 Nov ("Your rule, no time limit"): suggestions never go out of date by time, and a site update keeps the paths,
@@ -47,6 +47,9 @@ export type StartRefCheck = Readonly<{ ownerScope: string; questionLine: string 
  * brief's route for one path of its own (the debate the dig digs and the point dug; its members' hash is `startBriefCandidateHash`).
  */
 export type StartCombineContext = Readonly<{ kind: "MENU"; menuId: string } | { kind: "DIG"; parentRunId: string }
+  // A dig on somebody else's public debate: the debate as a value only this site can work out (startPublicDigContextOf). A reference's
+  // payload can be read by whoever holds it, and the run behind a public page is never told.
+  | { kind: "PUBLIC_DIG"; dig: string }
   | { kind: "BRIEF"; parentRunId: string; place: string }
   // A brief written from the person's private copy of a public debate: the copy, its version, the page change it rests on and the page's
   // text revision beside the debate and point, so its candidates never verify for a public dig, a public brief's never for a dig on the
@@ -65,14 +68,14 @@ type BoundPayload = Readonly<{ v: 1; t: "CHECK" | "LIST" | "MENU"; o: string; q:
  * kept for public text); absent when it was judged as every other line, as every check signed before it existed.
  */
 type CheckPayload = BoundPayload & Readonly<{ l: LockWithoutOriginal; r: string | null; y?: string; j?: "PUBLIC_TEXT" }>;
-type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string }>;
+type CombinePayload = Readonly<{ v: 1; t: "COMBINE"; o: string; c: string; m: string; h: string; q?: string }>;
 /** A dig brief's own lines (`w`, one hash each), bound to the person and to the debate and point the brief was written for (`c`). */
 /**
  * `s`: the brief's lines by their place in a dig's question (`DigBriefSlots`, each a line's hash), signed only for a brief written from the
  * public page itself; absent on any other.
  */
 type BriefWordsPayload = Readonly<{ v: 1; t: "BRIEF_WORDS"; o: string; c: string; h: string; w: readonly string[]; a: number;
-  s?: Readonly<{ g: string; n: readonly string[]; q: readonly (readonly string[])[]; c: string; r: boolean }> }>;
+  s?: Readonly<{ g: string; n: readonly string[]; q: readonly (readonly string[])[]; c: string; r: boolean; p?: string }> }>;
 type Payload = BoundPayload | CheckPayload | CombinePayload | BriefWordsPayload;
 
 type RefusalCode = typeof START_PATHS_INVALID | typeof START_PATHS_STALE;
@@ -168,7 +171,7 @@ function payloadOf(key: StartStepKey, ref: unknown): Payload | null {
   }
   // Task 26b: no `e` is required; one a Task 26 reference carries is ignored.
   if (!isRecord(value) || value.v !== 1 || !isText(value.o) || !isText(value.h)) return null;
-  if (value.t === "COMBINE") return isText(value.c) && isText(value.m) ? value as Payload : null;
+  if (value.t === "COMBINE") return isText(value.c) && isText(value.m) && (value.q === undefined || isText(value.q)) ? value as Payload : null;
   if (value.t === "BRIEF_WORDS") return isText(value.c) && Array.isArray(value.w) && value.w.every(isText) && isWhole(value.a) ? value as Payload : null;
   if (value.t !== "CHECK" && value.t !== "LIST" && value.t !== "MENU") return null;
   if (!isText(value.q) || !isText(value.p) || !isWhole(value.s)) return null;
@@ -324,14 +327,23 @@ export function startDigTryRefOf(key: StartStepKey, input: Readonly<{ ownerScope
   return tryOf(key, `${ownerOf(input.ownerScope)}\0dig:${input.parentRunId}`);
 }
 
+/** What a combined question of a dig on somebody else's public debate is bound to: this person's dig of that debate. */
+export function startPublicDigContextOf(key: StartStepKey, input: Readonly<{ ownerScope: string; parentRunId: string }>): StartCombineContext {
+  return Object.freeze({ kind: "PUBLIC_DIG", dig: createHmac("sha256", key.bytes)
+    .update(`debateai:start-step-public-dig:v1\0${ownerOf(input.ownerScope)}\0${input.parentRunId}`, "utf8").digest("hex") });
+}
+
 const combineWords = (title: string, question: string): string => sha(`${title}\0${question}`);
 
-/** A combined question, bound to its context, its members and its own words (Task 33 reads it as AI_COMBINED). */
+/**
+ * A combined question, bound to its context, its members and its own words (Task 33 reads it as AI_COMBINED). `questionLine`: the
+ * question it was written for, on a menu; it lets the words of paths that are all the person's own outlive the menu.
+ */
 export function signStartCombine(key: StartStepKey, b: Readonly<{
-  ownerScope: string; context: StartCombineContext; membersHash: string; title: string; question: string;
+  ownerScope: string; context: StartCombineContext; membersHash: string; title: string; question: string; questionLine?: string;
 }>): string {
   const payload: CombinePayload = { v: 1, t: "COMBINE", o: ownerOf(b.ownerScope), c: startCanonicalJson(b.context), m: b.membersHash,
-    h: combineWords(b.title, b.question) };
+    h: combineWords(b.title, b.question), ...(b.questionLine === undefined ? {} : { q: questionOf(b.questionLine) }) };
   return seal(key, payload);
 }
 
@@ -343,6 +355,20 @@ export function verifyStartCombine(key: StartStepKey, b: Readonly<{
     refuse(START_PATHS_INVALID);
   }
   if (payload.o !== ownerOf(b.ownerScope)) refuse(START_PATHS_INVALID);
+}
+
+/**
+ * The same on whatever menu it was signed, for paths that are ALL the person's own (the caller sees to that): such paths name nothing of
+ * a menu, so the words written for them hold when the list of paths is written again. The person, the question (`questionHash`, as
+ * startQuestionHashOf gives it), the members and the words are the signed ones, else START_PATHS_INVALID; one signed without its
+ * question, or over a dig, never passes.
+ */
+export function verifyStartCombineOfOwnPaths(key: StartStepKey, b: Readonly<{
+  ownerScope: string; questionHash: string; membersHash: string; title: string; question: string; ref: string;
+}>): void {
+  const payload = opened(key, b.ref, "COMBINE") as CombinePayload;
+  if (payload.o !== ownerOf(b.ownerScope) || payload.q === undefined || payload.q !== b.questionHash || !payload.c.startsWith('{"kind":"MENU",')
+    || payload.m !== b.membersHash || payload.h !== combineWords(b.title, b.question)) refuse(START_PATHS_INVALID);
 }
 
 /**
@@ -430,7 +456,8 @@ export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines
   const hashes = [...new Set(lines.map(briefLineHash))];
   const payload: BriefWordsPayload = { v: 1, t: "BRIEF_WORDS", o: ownerOf(b.ownerScope), c: briefWordsContext(b), h: sha(hashes.join(",")), w: hashes,
     a: now.getTime(), ...(slots === undefined ? {} : { s: { g: briefLineHash(slots.goal), n: slots.notes.map(briefLineHash),
-      q: slots.answers.map((offered) => offered.map(briefLineHash)), c: briefCandidatesHash(slots.candidates), r: slots.reviewed } }) };
+      q: slots.answers.map((offered) => offered.map(briefLineHash)), c: briefCandidatesHash(slots.candidates), r: slots.reviewed,
+      ...(slots.pageMark === null ? {} : { p: slots.pageMark }) } }) };
   return seal(key, payload);
 }
 
@@ -438,12 +465,21 @@ export function signDigBriefWords(key: StartStepKey, b: BriefWordsBinding, lines
  * A brief's lines by the place a dig's question holds each in, as the page writes them (apps/ui/lib/v4/askText.ts briefParts): its goal
  * question first; then at most one offered answer of each of its questions, in their order; then one of its notes for the debaters. Beside
  * them, the brief's candidates (the only paths of one path per candidate that this brief vouches for) and whether the public page it was
- * written from had been changed after a review (`changed_after_review`), so a brief written before a review never vouches after one.
+ * written from had been changed after a review (`changed_after_review`), so a brief written before a review never vouches after one. Of a
+ * page so changed, `pageMark` says which page it was (`briefPageMarkOf`), so a brief written between two reviews never vouches after the
+ * second; null: the page was not changed, or its mark could not be read, and then the brief vouches for no changed page.
  */
 export type DigBriefSlotLines = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[]; candidates: readonly string[];
-  reviewed: boolean }>;
+  reviewed: boolean; pageMark: string | null }>;
 /** The same as a reference carries them: each line as its hash (`briefLineHash`), the candidates as one hash (`briefCandidatesHash`). */
-export type DigBriefSlots = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[]; candidates: string; reviewed: boolean }>;
+export type DigBriefSlots = Readonly<{ goal: string; notes: readonly string[]; answers: readonly (readonly string[])[]; candidates: string; reviewed: boolean;
+  pageMark: string | null }>;
+/**
+ * What a public page shows by reference (its corrections, and the digs, reports and main answer on it) as one short hash; null when it could
+ * not be read. A review step that corrects or takes something out changes it; so does a dig that lands, and the brief is then only judged.
+ */
+export const briefPageMarkOf = (mark: Readonly<{ corrections: string; pieces: readonly string[] }> | null): string | null =>
+  mark === null ? null : sha(`brief-page:${JSON.stringify([mark.corrections, [...mark.pieces].sort()])}`).slice(0, 32);
 /** A brief's whole list of candidates as one hash: each trimmed, in order. */
 export const briefCandidatesHash = (candidates: readonly string[]): string => briefLineHash(JSON.stringify(candidates.map((candidate) => candidate.trim())));
 
@@ -457,7 +493,7 @@ export function digBriefSlotsOf(key: StartStepKey, b: BriefWordsBinding, ref: un
   if (!isRecord(slots) || !isText(slots.g) || !Array.isArray(slots.n) || !slots.n.every(isText) || !Array.isArray(slots.q)
     || !slots.q.every((offered) => Array.isArray(offered) && offered.every(isText)) || !isText(slots.c) || typeof slots.r !== "boolean") return null;
   return Object.freeze({ goal: slots.g, notes: Object.freeze([...slots.n]), answers: Object.freeze(slots.q.map((offered) => Object.freeze([...offered]))),
-    candidates: slots.c, reviewed: slots.r });
+    candidates: slots.c, reviewed: slots.r, pageMark: isText(slots.p) ? slots.p : null });
 }
 
 /**
