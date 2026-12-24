@@ -65,6 +65,10 @@ export type DigCardsInput = Readonly<{
   apart: boolean;
   /** On a public debate: the cards under its main question may be linked, at most this many together; each other one is a dig of its own. Null: no. */
   rootLink?: number | null;
+  /** The server has answered that those cards may not be linked (any more), where null alone may also mean that it has not answered yet. */
+  noRootLink?: boolean;
+  /** Words the person typed for a link that this page draws no box for any more: they stand on the page, to be copied. */
+  wordsLost?(words: readonly DigTypedWords[]): void;
   /** The cards under that question no dig can take now, by their places on the public page. */
   taken?: ReadonlyMap<string, CardTaken>;
 }>;
@@ -196,6 +200,16 @@ export function useDigCards(input: DigCardsInput): DigCards {
   // leaves this page mounted with nothing of the debate drawn, and its lists then hold no words the person can see.
   useWordsInBox(() => input.parentRunId === null ? [] : [...new Map([...lists, ...(plan === null ? [] : [[placeKey(group), plan] as const])]).values()]
     .flatMap((list) => list.paths).flatMap((path) => typedInLink(typedOver.current, path)));
+  // Links kept from when the main question's cards could be linked have no list to stand in once they cannot: their typed words are handed over, once.
+  const handedOver = useRef(new Set<string>());
+  const { noRootLink, wordsLost } = input;
+  const rootList = apart ? lists.get(placeKey(null)) : undefined;
+  useEffect(() => {
+    if (noRootLink !== true || wordsLost === undefined || rootList === undefined) return;
+    const lost = rootList.paths.flatMap((path) => typedInLink(typedOver.current, path)).filter((words) => words.text.trim() !== "" && !handedOver.current.has(words.text));
+    for (const words of lost) handedOver.current.add(words.text);
+    if (lost.length > 0) wordsLost(lost);
+  }, [noRootLink, wordsLost, rootList]);
   const typedOf = useRef(new WeakMap<StartPaths, readonly DigTypedWords[]>());
   useEffect(() => {
     const [now, waited] = [asking.current, awaited.current];
