@@ -16,8 +16,9 @@ export { isUncheckedLevel };
  * others:
  *  - what their private digs wrote, always;
  *  - what their own public digs wrote, by when it was written, whatever the page's check said of it: they paid for it, and it stays on their page,
- *    but a version of the answer written on a visitor's path text the page does not show, or after a visitor's version it does not show, and a path's text that
- *    climbed after or from one, may hold that one's words, so they are judged as a visitor's are;
+ *    but one that names rows it was written on which the page does not show may hold a visitor's words, so it is judged as a visitor's is. One that says the
+ *    page showed all of it is theirs at once, whatever stands before it. Only one that says neither, from a release before the signs, is judged by what stood
+ *    before it: a version by the visitors' path texts and versions the page does not show, a path's text by those of its path;
  *  - what anybody else's public dig wrote, only while the public page shows it, by when the page took it. Refused, never checked, still waiting, on
  *    a page that is hidden, or on a list that cannot be read: it is passed over, and the row before it stands.
  * Once the debate holds a private dig of its author's, nothing a public dig wrote after that dig joined is on the page.

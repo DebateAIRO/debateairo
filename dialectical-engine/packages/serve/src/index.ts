@@ -125,7 +125,7 @@ export * from "./path-rewrites.js";
 export * from "./own-page.js";
 export * from "./own-page-reader.js";
 import {
-  isOnOwnPage, isPaidByAuthor, isUncheckedLevel, isVersionOnOwnPage, mayHoldUnshown, ownVersionsResting, pathTextsRestingOnUnshown, unshownReadBy, type OwnPageReadText,
+  authorsListOf, isOnOwnPage, isPaidByAuthor, isUncheckedLevel, isVersionOnOwnPage, mayHoldUnshown, ownVersionsResting, pathTextsRestingOnUnshown, unshownReadBy, type OwnPageReadText,
   type UnshownRead
 } from "./own-page.js";
 import { PostgresOwnPageReader, climbedTextKey, type OwnPageRead } from "./own-page-reader.js";
@@ -4256,7 +4256,16 @@ export class ServeRepository {
         }
       }
     }
-    ({ onLine, onParentLine } = turnsOf((line) => line?.filter((entry) => !closed.has(entry.run_id.toLowerCase()) && !anothers.has(entry.run_id.toLowerCase()) && onPage(entry)) ?? null));
+    // A private dig's own rewrite has its fates in 0134's reader, not on the line.
+    const rewriteFates = new Map([...read.paths, ...parentTurns].map((entry) => [entry.run_id.toLowerCase(), entry] as const));
+    ({ onLine, onParentLine } = turnsOf((line) => line === null ? null : authorsListOf(line, {
+      listed: (entry) => !entry.held && !entry.hidden && !closed.has(entry.run_id.toLowerCase()) && !anothers.has(entry.run_id.toLowerCase()) && onPage(entry),
+      finished: (entry) => entry.state === "READY" || entry.state === "READY_WITH_RESERVATION",
+      fatesOf: (entry) => {
+        const { fate_before: before, fate_after: after } = entry.source === "PATH_REWRITE" ? rewriteFates.get(entry.run_id.toLowerCase()) ?? entry : entry;
+        return { before, after };
+      }
+    })));
     const scope = [...new Set([runId, ...onLine.map((turn) => turn.entry.run_id), ...(own === null ? [] : [own.parent_run_id]),
       ...onParentLine.map((turn) => turn.entry.run_id)].map((id) => id.toLowerCase()))];
     try {

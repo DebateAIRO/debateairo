@@ -13,6 +13,7 @@ import {
   PostgresDigPicksRepository, PostgresInvestigationRepository, type Pool
 } from "@debateai/db";
 import { createPostgresProviderGateway } from "@debateai/runner";
+import { ServeRepository } from "@debateai/serve";
 import { StoryRepository } from "@debateai/story";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { retryOf } from "../../packages/serve/src/path-rewrites.js";
@@ -237,6 +238,23 @@ describe("0197: a private dig's rewrite gets another try", () => {
     await sweepPathRewrites({ ...rewrite.sweep, now: () => new Date() });
     expect(await rowsOf(dig)).toEqual([{ attempt: 1, outcome: "FAILED", failure_code: "PATH_REWRITE_INPUT_UNREAD" }, { attempt: 2, outcome: "READY", failure_code: null }]);
     expect(team.writes()).toBeGreaterThanOrEqual(1);
+  });
+
+  it("the person's own page lists the path's texts, a dig that came out on its second attempt once, and the dig's own answer has its text", async () => {
+    const { parent, position } = await parentDebate();
+    const { dig, workItemId } = await settledDig(parent, position);
+    let unusable = true;
+    const team = vendors(() => unusable);
+    const rewrite = composed(team.members, "r-0197-own-page");
+    await runDigPathRewrite(later(rewrite.settings, DAY + 60_000), snapshotOf(dig, workItemId, team.members));
+    unusable = false;
+    await openAttemptsAfterRelease(rewrite.publicTree);
+    await sweepPathRewrites({ ...rewrite.sweep, now: () => new Date() });
+    expect((await rowsOf(dig)).map((row) => row.outcome)).toEqual(["FAILED", "READY"]);
+    const read = async (run: string) => (await new ServeRepository(database.pool).readRunAnswerProjection(run, { ownerRef: owner.ownerRef, legacyAskerId: null }))!;
+    const answer = await read(parent);
+    expect(answer.path_rewrites?.paths.map((path) => [path.position_ref, path.history.map((one) => [one.dig_run_id, one.dig_level, one.state])])).toEqual([[position, [[dig, 1, "READY"]]]]);
+    expect((await read(dig)).dig?.rewrite).toMatchObject({ dig_run_id: dig, state: "READY" });
   });
 
   it("the rules: at most three attempts, one per release, none while the newest row is not FAILED; the third FAILED reads NOT_FINISHED; erasing the debate takes the attempts", async () => {
