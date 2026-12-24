@@ -1021,12 +1021,13 @@ describe("the backup AIs: only the calls still without a verdict, one wave each,
     } };
     return { judge, sent, state };
   };
-  const checker = async (judge: PublicationJudgePort, backups: readonly PublicationJudgePort[], options: Readonly<{ deadlineMs?: number; secondSend?: boolean }> = {}) => {
+  const checker = async (judge: PublicationJudgePort, backups: readonly PublicationJudgePort[], options: Readonly<{ deadlineMs?: number; secondSend?: boolean; mayStillSend?: (run: string) => Promise<boolean> }> = {}) => {
     const c = await import("../../apps/api/src/publication-check/check.js");
     const rows: PublicationCheckRecord[] = [], reports: { event: string; code: string }[] = [], usage: unknown[] = [];
     const check = c.createPublicationContentCheck({ judge: () => judge, backups, clock: () => now, deadlineMs: options.deadlineMs ?? D,
       recorder: { async record(row) { rows.push(row); } }, report: line => { reports.push({ ...line }); }, recordUsage: async row => { usage.push(row); },
-      ...(options.secondSend === undefined ? {} : { secondSend: options.secondSend }) });
+      ...(options.secondSend === undefined ? {} : { secondSend: options.secondSend }),
+      ...(options.mayStillSend === undefined ? {} : { mayStillSend: options.mayStillSend }) });
     return { run: () => check.check({ runId, snapshot: twoParts }), rows, reports, usage };
   };
   const NOT_JSON = "I cannot help";
@@ -1206,6 +1207,55 @@ describe("the backup AIs: only the calls still without a verdict, one wave each,
     const { run } = await checker(first.judge, [deepseek.judge], { secondSend: false });
     expect(await run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_ANSWER_NOT_JSON" });
     expect([first.sent.length, deepseek.sent.length]).toEqual([2, 0]);
+  });
+
+  /** The debate is deleted the moment this many calls were sent, whichever AI they went to. */
+  const deletedAfter = (sends: number, ...ais: readonly Readonly<{ sent: readonly unknown[] }>[]) =>
+    async (run: string) => { expect(run).toBe(runId); return ais.reduce((sum, one) => sum + one.sent.length, 0) < sends; };
+
+  it("a debate deleted before the first call, between two sends, before a backup or between two backups: no call after that; what was sent is counted, and nothing is recorded about the debate", async () => {
+    const failing = { question: [NOT_JSON, NOT_JSON], summary: [NOT_JSON, NOT_JSON] };
+    for (const [sends, expected] of [[0, [0, 0, 0]], [2, [2, 0, 0]], [4, [4, 0, 0]], [6, [4, 2, 0]], [8, [4, 2, 2]], [99, [4, 2, 2]]] as const) {
+      const total = expected[0] + expected[1] + expected[2], gone = sends !== 99;
+      const first = await ai("anthropic", "claude-haiku-5-5", failing), deepseek = await ai("deepinfra", DEEPSEEK, failing), luna = await ai("nanogpt", LUNA);
+      const { run, rows, reports, usage } = await checker(first.judge, [deepseek.judge, luna.judge], { mayStillSend: deletedAfter(sends, first, deepseek, luna) });
+      // At 8 every call was sent and the last ones even allowed it: a debate that is gone gets no verdict all the same.
+      expect(await run(), String(sends)).toEqual(gone ? { outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED", debate_gone: true } : { outcome: "ALLOW" });
+      expect([first.sent.length, deepseek.sent.length, luna.sent.length], String(sends)).toEqual(expected);
+      expect(rows, String(sends)).toHaveLength(gone ? 0 : 1);
+      expect(usage).toMatchObject(total === 0 ? [] : [{ judge_call_count: total }]);
+      expect(reports.filter(line => line.event === "api.publication_check.stopped")).toEqual(gone ? [{ event: "api.publication_check.stopped", code: "PRIVATE_CONTENT_ERASED" }] : []);
+      if (gone) expect(reports.map(line => line.event)).not.toContain("api.publication_check.backups_failed");
+    }
+  });
+
+  it("deleted while the first calls were on their way: a refusal they bring back decides nothing about it", async () => {
+    let live = true;
+    const judge: PublicationJudgePort = { providerRef: "anthropic", modelId: "claude-haiku-5-5", complete: async () => { live = false; return { text: NOT_JSON }; } };
+    const { run, rows, reports } = await checker(judge, [], { mayStillSend: async () => live });
+    expect(await run()).toMatchObject({ outcome: "UNAVAILABLE", debate_gone: true });
+    expect(rows).toEqual([]);
+    expect(reports.map(line => line.event)).toEqual(["api.publication_check.stopped"]);
+  });
+
+  it("a debate deleted while a wave of more calls than may be in flight goes out: the calls still in the line are not sent", async () => {
+    const c = await import("../../apps/api/src/publication-check/check.js");
+    const first = await ai("anthropic", "claude-haiku-5-5", {}, 5);
+    const judged = await c.judgeParts({ judge: first.judge, deadlineMs: D, maxMaterialCodePoints: 1, maxConcurrentCalls: 2, mayStillSend: async () => first.sent.length < 2 },
+      [{ kind: "ARGUMENTS", text: "abcdef" }]);
+    expect(first.sent.length).toBeLessThanOrEqual(3);
+    expect(judged).toMatchObject({ result: { outcome: "UNAVAILABLE", debate_gone: true }, judgeCallCount: first.sent.length });
+  });
+
+  it("whether it was deleted cannot be read, or not in time: that call is not sent, and the check ends as one that could not run", async () => {
+    const first = await ai("anthropic", "claude-haiku-5-5");
+    const unread = await checker(first.judge, [], { mayStillSend: async () => { throw new Error("the database is away"); } });
+    expect(await unread.run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_TRANSPORT_FAILED" });
+    expect(unread.rows).toHaveLength(1);
+    const open = await checker(first.judge, [], { deadlineMs: 30, mayStillSend: () => new Promise<boolean>(() => {}) });
+    expect(await open.run()).toEqual({ outcome: "UNAVAILABLE", cause: "JUDGE_DEADLINE" });
+    expect([...unread.reports, ...open.reports].filter(line => line.event === "api.publication_check.stopped")).toEqual([]);
+    expect(first.sent).toEqual([]);
   });
 
   it("the joined identifiers keep the record's grammar (migrations/0082), and one AI keeps its own identifiers", async () => {

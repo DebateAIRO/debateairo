@@ -29,6 +29,8 @@ import { canonicalHelpChatReaderBinding, HelpChatReadHttpError, isHelpChatReader
 import { gateReopenBinding, GatesHttpError, isGateReopenIntent, registerGateRoutes, type GateReopenIntent, type GatesStaffService } from './gates.js';
 import { registerToolsUnlockRoutes, TOOLS_UNLOCK_AUDIT_REFERENCE, ToolsUnlockHttpError, type ToolsUnlockStaffService } from './tools-unlock.js';
 import { FailedTaskDoorHttpError, registerFailedTaskDoorRoutes, type FailedTaskDoorStaffService } from './failed-task-door.js';
+import { isAuthorityFault } from '../authority-fault.js';
+import { registerRightNowRoutes, RIGHT_NOW_ROUTE, RightNowHttpError, type RightNowStaffService } from './right-now.js';
 import { registerTeamAlarmRoutes, TeamAlarmsHttpError, type TeamAlarmsStaffService } from './team-alarms.js';
 export const staffAuthorizationPolicyInventory = Object.freeze([
     { route: 'GET /v1/admin/enrollment', auth: 'user', resource: 'staff-self', action: 'enrollment' },
@@ -128,7 +130,8 @@ export const staffAuthorizationPolicyInventory = Object.freeze([
     // it is offered, asked inside the database before anything is read; and the team alarms' list, under the late-work list's rule.
     { route: 'GET /v1/admin/failed-task-content/{run}', auth: 'staff', resource: 'staff-team', action: 'failed-task-content-read' },
     { route: 'POST /v1/admin/failed-task-content/{run}/{kind}/{item}/open', auth: 'staff', resource: 'staff-team', action: 'failed-task-content-open' },
-    { route: 'GET /v1/admin/team-alarms', auth: 'staff', resource: 'staff-team', action: 'team-alarms-read' }
+    { route: 'GET /v1/admin/team-alarms', auth: 'staff', resource: 'staff-team', action: 'team-alarms-read' },
+    { route: 'GET /v1/admin/right-now', auth: 'staff', resource: 'staff-team', action: 'right-now-read' }
 ] as const);
 /** Explicit v2 composition only. No ready flags, command prepare/commit, or private content readers. */
 export interface StaffHttpApplication {
@@ -165,6 +168,7 @@ export interface StaffHttpApplication {
     failedTaskDoor?: FailedTaskDoorStaffService;
     /** The team alarms kept as rows (0258); absent, the route answers 404. */
     teamAlarms?: TeamAlarmsStaffService;
+    rightNow?: RightNowStaffService;
     /** The Owner's spending gates (one port per gate socket of the preview's settings); absent off the preview, where the routes answer 404. */
     gates?: GatesStaffService;
     /** The key touch unlocks the team tools (0245): the member's note and root's request service; absent without the server's
@@ -393,7 +397,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
                 catch (error) {
                     if (error instanceof StaffHttpRefusal)
                         return reply.code(error.status).send({ error: error.code });
-                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof AiWorkReadHttpError || error instanceof HelpChatReadHttpError || error instanceof GatesHttpError || error instanceof LateWorkHttpError || error instanceof FailedTasksHttpError || error instanceof ToolsUnlockHttpError || error instanceof FailedTaskDoorHttpError || error instanceof TeamAlarmsHttpError)
+                    if (error instanceof TeamLimitHttpError || error instanceof TeamAllowanceHttpError || error instanceof PublicReviewHttpError || error instanceof PreviewBuyerHttpError || error instanceof RecoveryPermitHttpError || error instanceof FailedStepsHttpError || error instanceof AiCostHttpError || error instanceof AiProblemsHttpError || error instanceof AiWorkReadHttpError || error instanceof HelpChatReadHttpError || error instanceof GatesHttpError || error instanceof LateWorkHttpError || error instanceof FailedTasksHttpError || error instanceof ToolsUnlockHttpError || error instanceof FailedTaskDoorHttpError || error instanceof TeamAlarmsHttpError || error instanceof RightNowHttpError)
                         return reply.code(error.status).send({ error: error.code });
                     if (error instanceof PublicationReviewRefusal) {
                         const status = error.code === 'PUBLICATION_REVIEW_NOT_FOUND' ? 404
@@ -407,6 +411,9 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
                     if (error instanceof StaffAlertError || error instanceof Error && error.message === 'STAFF_UNAVAILABLE') {
                         return reply.code(503).send({ error: 'STAFF_UNAVAILABLE' });
                     }
+                    // This read says only a real refusal as one: a check around it that could not be made is a passing fault.
+                    if (`${method} ${path}` === RIGHT_NOW_ROUTE && isAuthorityFault(error))
+                        return reply.code(503).send({ error: 'STAFF_UNAVAILABLE' });
                     return reply.code(403).send({ error: 'STAFF_REQUEST_REFUSED' });
                 }
             } });
@@ -552,6 +559,7 @@ export function registerStaffRoutes(api: FastifyInstance, application: StaffHttp
     registerFailedTaskDoorRoutes(route, () => application!.failedTaskDoor, () => application!.access, () => application!.intents, auth,
         async () => { try { await requireUnlocked(); return true; } catch { return false; } });
     registerTeamAlarmRoutes(route, () => application!.teamAlarms, () => application!.access, auth);
+    registerRightNowRoutes(route, () => application!.rightNow, auth);
     // Unlocked only with a fresh alert proof the runtime read now; with no readiness composed the tools never read as unlocked.
     registerToolsUnlockRoutes(route, () => application!.toolsUnlock, () => application!.access, auth,
         async () => application!.readiness !== undefined && await application!.readiness.readIndependentAlertReadiness() === 'READY');

@@ -8,19 +8,22 @@ import { buildPreviewSourceRows,composePreviewSnapshot,publishPreviewRegister,re
 import { refusePendingForwardSteps,verifyNativeState } from '../../deploy/preview-auth-dev/v1/verify-native.js';
 import { startTestDatabase } from '../support/testDatabase.js';
 import { FORWARD_STEPS } from '../support/forward-chain-steps.js';
+import { stopAfterATimeout,wholeChainLimit } from '../support/whole-chain-limit.js';
 import { seedInstalledAuth106 } from '../support/auth106.js';
 import { seedDevLineage108 } from '../support/devLineage108.js';
 import { identifyLineage,loadMigrationPlan } from '../../packages/db/src/migration-lineage.js';
 import { createPreviewRecoveryApiFixture } from '../support/previewRecoveryPrincipal.js';
+import { lastConnectionOf } from '../support/last-connection.js';
 const native=await import('../../deploy/'+'preview-auth-dev/v1/native-peer.mjs');
 const observation={nodeVersion:'v26.8.2',pnpmVersion:'11.20.0',sourceRevision:'a'.repeat(40),sourceTree:'b'.repeat(40),operatorSha256:'c'.repeat(64),observedAt:'2026-10-06T12:00:00.000Z'};
+stopAfterATimeout();
 describe('isolated PG18 stage metadata principals',()=>{
  it('keeps protected metadata denied to the restricted API while checking creator identity and native ownership',async()=>{
-  const db=await startTestDatabase();let selected:pg.Pool|undefined;const clients:pg.Client[]=[];
+  const db=await startTestDatabase();let selected:pg.Pool|undefined,closed:(()=>Promise<void>)|undefined;const clients:pg.Client[]=[];
   try{
    await db.pool.query("CREATE ROLE debateai_prod_migrator LOGIN SUPERUSER CREATEROLE CREATEDB INHERIT NOBYPASSRLS NOREPLICATION PASSWORD 'synthetic-stage-creator-only'");
    await db.pool.query('ALTER DATABASE debateai_s00 OWNER TO debateai_prod_migrator');
-   selected=new pg.Pool({connectionString:db.connectionString,options:'-c role=debateai_prod_migrator',max:2});
+   selected=new pg.Pool({connectionString:db.connectionString,options:'-c role=debateai_prod_migrator',max:2});closed=lastConnectionOf(selected);
    await seedInstalledAuth106(selected);await migrate(selected);
    const restrictedUrl=await createPreviewRecoveryApiFixture(selected,db.connectionString),creatorUrl=new URL(db.connectionString);creatorUrl.username='debateai_prod_migrator';creatorUrl.password='synthetic-stage-creator-only';
    const restricted=new pg.Client({connectionString:restrictedUrl}),creator=new pg.Client({connectionString:creatorUrl.toString()});clients.push(restricted,creator);await restricted.connect();await creator.connect();
@@ -49,15 +52,15 @@ describe('isolated PG18 stage metadata principals',()=>{
    try{await expect(stage.assertStageDatabaseConnections(restricted,creator,target)).rejects.toThrow('PREVIEW_NATIVE_IDENTITY_REFUSED');}finally{await creator.query('ALTER ROLE debateai_prod_migrator NOBYPASSRLS');}
    await expect(stage.assertStageDatabaseConnections(restricted,creator,target)).resolves.toBe(true);
    await expect(restricted.query("SELECT current_setting('data_directory')")).rejects.toMatchObject({code:'42501'});
-  }finally{for(const client of clients)await client.end();await selected?.end();await db.stop();}
- },120000);
+  }finally{for(const client of clients)await client.end();await selected?.end();await closed?.();await db.stop();}
+ },wholeChainLimit());
 });
 describe('isolated PG18 native preview publication (source evidence, not Linux startup)',()=>{
  it('uses the anchored creator on every acquisition, preserves AUTH106 history, publishes next-unused complete snapshot and replays the actual receipt',async()=>{
-  const db=await startTestDatabase();let selected:pg.Pool|undefined;
+  const db=await startTestDatabase();let selected:pg.Pool|undefined,closed:(()=>Promise<void>)|undefined;
   try{
    await db.pool.query('CREATE ROLE debateai_prod_migrator LOGIN SUPERUSER CREATEROLE CREATEDB INHERIT NOBYPASSRLS');
-   selected=new pg.Pool({connectionString:db.connectionString,options:'-c role=debateai_prod_migrator',max:2});
+   selected=new pg.Pool({connectionString:db.connectionString,options:'-c role=debateai_prod_migrator',max:2});closed=lastConnectionOf(selected);
    await seedInstalledAuth106(selected);
    const history=(await selected.query('SELECT name,applied_at FROM public.debateai_schema_migration ORDER BY name')).rows;
    const metadata=(await selected.query("SELECT current_database() database,current_setting('port')::int port,current_setting('cluster_name') cluster,current_setting('data_directory') data_directory,session_user session")).rows[0];
@@ -86,7 +89,7 @@ describe('isolated PG18 native preview publication (source evidence, not Linux s
     const receipt=await publishPreviewRegister(pool,input);
     expect(receipt.registerVersion).toBe('5');expect(receipt.rowCount).toBe(70);expect(receipt.publicationKind).toBe('GENERAL');expect(receipt.requestSha256).toMatch(/^[a-f0-9]{64}$/);
     expect(await publishPreviewRegister(pool,input)).toEqual(receipt);
-    const singleConnection=new pg.Pool({connectionString:db.connectionString,options:'-c role=debateai_prod_migrator',max:1,connectionTimeoutMillis:5000});
+    const singleConnection=new pg.Pool({connectionString:db.connectionString,options:'-c role=debateai_prod_migrator',max:1,connectionTimeoutMillis:5000});const singleClosed=lastConnectionOf(singleConnection);
     await native.withGuardedPool(singleConnection,async(c:any)=>{acquisitions++;await native.assertNativeConnection(c,target,plan.manifest.cohorts.auth106);},async(verifierPool:any)=>{
      const binding={sourceRevision:observation.sourceRevision,sourceTree:observation.sourceTree,nativeSourceSha256:'d'.repeat(64),publication:receipt};
      const verified=await verifyNativeState(verifierPool,binding);
@@ -98,20 +101,20 @@ describe('isolated PG18 native preview publication (source evidence, not Linux s
      expect(singleConnection.idleCount).toBe(1);expect(singleConnection.waitingCount).toBe(0);
      expect((await verifyNativeState(verifierPool,binding)).currentContractVerified).toBe(true);
      expect(singleConnection.idleCount).toBe(1);expect(singleConnection.waitingCount).toBe(0);
-    });
+    });await singleClosed();
     expect(await readSealedSnapshot(pool,'4')).toEqual(sealedBefore);
     await expect(publishPreviewRegister(pool,{...input,publicationId:randomUUID(),approval:{...approval,deltaSha256:'0'.repeat(64)}})).rejects.toThrow('PREVIEW_REGISTER_SNAPSHOT_REFUSED');
     const row=(await pool.query("SELECT r.oid::int oid,(SELECT proowner::int FROM pg_proc WHERE oid='billing.owner_age_frozen(uuid)'::regprocedure) owner FROM pg_roles r WHERE r.rolname=current_user")).rows[0];expect(row.owner).toBe(row.oid);
    });selected=undefined;expect(acquisitions).toBeGreaterThan(8);
-  }finally{await selected?.end().catch(()=>{});await db.stop();}
- },120000);
+  }finally{await selected?.end().catch(()=>{});await closed?.();await db.stop();}
+ },wholeChainLimit());
 });
 describe('the preview verify never applies a database step (PR-57)',()=>{
  it('refuses a database at 0108 that lacks 0110 and 0111 without applying either, and passes after the explicit apply step',async()=>{
-  const db=await startTestDatabase();let selected:pg.Pool|undefined;
+  const db=await startTestDatabase();let selected:pg.Pool|undefined,closed:(()=>Promise<void>)|undefined;
   try{
    await db.pool.query('CREATE ROLE debateai_prod_migrator LOGIN SUPERUSER CREATEROLE CREATEDB INHERIT NOBYPASSRLS');
-   selected=new pg.Pool({connectionString:db.connectionString,options:'-c role=debateai_prod_migrator',max:2});
+   selected=new pg.Pool({connectionString:db.connectionString,options:'-c role=debateai_prod_migrator',max:2});closed=lastConnectionOf(selected);
    // A database as dev's lineage left it before #101: through 0108, no forward step after it. migrate() would apply
    // dev's 0110 and then the chain (0111), so verify must refuse both (PR-57, F10).
    await seedDevLineage108(selected);
@@ -146,8 +149,8 @@ describe('the preview verify never applies a database step (PR-57)',()=>{
    const verified=await verifyNativeState(selected,binding);
    expect(verified.currentContractVerified).toBe(true);expect(verified.forwardCount).toBe(1);expect(verified.publication).toEqual(receipt);
    expect(verified.ledgerCount).toBe(before.length+pending.length);
-  }finally{await selected?.end();await db.stop();}
- },120000);
+  }finally{await selected?.end();await closed?.();await db.stop();}
+ },wholeChainLimit());
 });
 describe('the general preview guard on each complete 0108 lineage (PR-59)',()=>{
  // Each lineage is built as the suites build it: integrated-original-108 is dev's state (devLineage108.ts) taken through
@@ -194,5 +197,5 @@ describe('the general preview guard on each complete 0108 lineage (PR-59)',()=>{
    }finally{await client.query('ROLLBACK');client.release();}
    expect(await ledger()).toEqual(complete);
   }finally{await db.stop();}
- },180000);
+ },wholeChainLimit());
 });

@@ -19,6 +19,7 @@ import {
   type StartCheckEvent,
   type StartCheckRequest,
   type StartFitRequest,
+  type StartFitResponse,
   type StartListsEvent,
   type StartListsRequest,
   type StartMergeRequest,
@@ -28,18 +29,24 @@ import {
   type StartStepRoom
 } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
+import { throughSignIn } from "../signInAgain.js";
+import { signInHasEnded } from "../signInEnded.js";
 import { SHARE_DELTA_SHOW_MS, startPathsShare } from "./money.js";
 import {
   combineMembersKey,
+  isOwnMembersKey,
   isPersonPath,
   pathPlanChanged,
   pathPlanCombineMembers,
   pathPlanFromMenu,
   pathPlanFromMenuForPurpose,
+  pathPlanMembersKey,
   pathPlanWithOwnFrom,
   pathPlanOwnWords,
   pathPlanReduce,
   pathPlanToStartPaths,
+  pathPlanToWrite,
+  pathPlanWidthFor,
   pathPlanWithRevision,
   type PathPlan,
   type PathPlanAction,
@@ -74,15 +81,16 @@ import { useBrowserLayoutEffect } from "./useBrowserLayoutEffect.js";
  *    new paths go to the end of "+ N more", marked new, and never onto the list. Lists wait while there is no menu yet or a
  *    late merge runs, and go with Start (late_lists) until merged. A late merge that brings nothing is asked once more with
  *    the same lists; none after revision 9.
- *  - Each new path being written gets one combine call; the AI's words are kept in the page's memory for this reading, so
- *    putting the same viewpoints together again (after Undo, say) asks nothing. No words, a failure or the combine wait:
- *    the joined words stay (FALLBACK), and the next time asks again.
+ *  - No change of the list asks an AI, linking and Undo included. Only the person's "Write the joined path" does, one combine call
+ *    for that path, and Start, one for each linked path with no words of the person's and none of an AI's for the paths it now
+ *    has. The AI's words are kept in the page's memory for this reading, so linking the same paths again asks nothing. No words,
+ *    a failure or the combine wait: the joined words stay (FALLBACK), and the next time asks again.
  *  - A stale reading starts no new call (the calls already asked finish), and is read again on Back, then Next (read-f1).
  *  - "Use my words instead" (ask-f13): after an accepted rewrite, the person's own words are read fresh with KEEP_MINE.
  * Task 76e (owner answers Q8 and S1 A; saved-questions spec §3.5): a kept step 2 (`kept`, from the account through the page's
  * restore) opens as it was, READY with its menu, lists and plan, or NONE (also when the person had left before the list),
- * and posts nothing: no lists, no merge, no combine. A path still being written shows its joined words (no call; combining
- * again is the person's choice) and nothing is left picked. `reading` is what the server signed for this reading, which
+ * and posts nothing: no lists, no merge, no combine. A path still being written is one with no words yet again (no call) and
+ * nothing is left picked. `reading` is what the server signed for this reading, which
  * Task 76f saves.
  * Intent first (plan 2026-12-21, Task 7; spec §5 step 2 and §6 part 2; owner: "the paths are not waiting for the clarifying
  * questions"): Next posts only the check (`startPathCheck`: the check, the language offer or the refusal), and the reading waits at
@@ -127,7 +135,7 @@ export const START_PAGE_WAITS = Object.freeze({
 export type StartCardPhase =
   "OFF" | "IDLE" | "CHECKING" | "LANGUAGE_CHOICE" | "CHECKED" | "READING" | "MERGING" | "READY" | "NONE" | "REFUSED" | "STALE";
 /** Why the list is missing, as one line (choose-f11, choose-f3). */
-export type StartNoneLine = "PASSING" | "NOT_OFFERED" | "QUOTA" | "OFFLINE" | "SIGNED_OUT" | "TOO_SLOW";
+export type StartNoneLine = "PASSING" | "NOT_OFFERED" | "QUOTA" | "OFFLINE" | "SIGNED_OUT" | "TOO_SLOW" | "BUSY";
 
 export type V4StartCardState = Readonly<{
   phase: StartCardPhase;
@@ -178,6 +186,8 @@ export type V4StartCardState = Readonly<{
    * since, which neither the plan nor its Undo steps hold (Task 76f saves them, so Undo and combine again stays free after Pick up).
    */
   written: readonly V4StartWritten[];
+  /** The linked paths an AI's words are here for, or on their way, by pathPlanMembersKey: asking for them again counts nothing. */
+  asked: ReadonlySet<string>;
   /**
    * Intent first (Task 7, "Show me the paths"): at CHECKED, posts the lists with the box as it is now (`box`), frozen into
    * `listsFor`; in any other phase it does nothing.
@@ -282,6 +292,8 @@ type Reading = Readonly<{
   carried: readonly SignedStartList[];
   /** Task 76m: the run's `written` as it stands, for the card's state (every change to it goes through `commit`). */
   written: readonly V4StartWritten[];
+  /** The linked paths an AI is being asked to write now, by their members. */
+  asking: readonly string[];
   /** Intent first (Task 7): the lists were asked ("Show me the paths"), and the box material they were asked for (null: not known). */
   listsAsked: boolean;
   listsFor: V4StartListsFor | null;
@@ -350,13 +362,15 @@ const WAITING: ReadonlySet<ReadingPhase> = new Set(["CHECKING", "READING", "MERG
 /** The phases in which a list may still land (a language offer goes back to the check when answered; CHECKED waits for the press). */
 const MAY_STILL_LAND: ReadonlySet<ReadingPhase> = new Set(["CHECKING", "LANGUAGE_CHOICE", "CHECKED", "READING", "MERGING"]);
 const NO_WRITTEN: readonly V4StartWritten[] = Object.freeze([]);
+const NO_ASKING: readonly string[] = Object.freeze([]);
+const NONE_ASKED: ReadonlySet<string> = new Set();
 
 function freshReading(line: string, choiceMade: boolean, level: ReadingLevel): Reading {
   return {
     line, phase: "CHECKING", progress: null, checkRef: null, checkedLine: null, originalLine: null, rewrite: null, choiceMade,
     languageOffer: null, refusal: null, lists: [], late: [], merging: false, menu: null, plan: null, wantedWidth: null, landedKeys: [],
     noneReason: null,
-    noneLine: null, justLanded: false, level, language: null, seats: null, leftEarly: false, choice: undefined, carried: NO_LISTS, written: NO_WRITTEN,
+    noneLine: null, justLanded: false, level, language: null, seats: null, leftEarly: false, choice: undefined, carried: NO_LISTS, written: NO_WRITTEN, asking: NO_ASKING,
     listsAsked: false, listsFor: null, again: null, againLine: null, ownLeftOut: 0
   };
 }
@@ -386,18 +400,23 @@ function writtenOf(written: ReadonlyMap<string, Written>): readonly V4StartWritt
 }
 
 /**
- * Task 76e (saved-questions spec §3.5): the kept plan as it opens. A path still being written takes its joined words (FALLBACK:
- * no call; combining again is the person's choice and is counted), and nothing stays picked. Neither is an Undo step.
+ * Task 76e (saved-questions spec §3.5): the kept plan as it opens. A path still being written takes the person's own words again, or
+ * the joined ones (no call: writing it again is the person's choice, or Start's, and is counted), with no failure told, as it was
+ * only stopped; and nothing stays picked. One whose words are in the kept step 2 (`written`) has them at once. Neither is an Undo step.
  */
-function settledPlan(plan: PathPlan): PathPlan {
-  const writing = [...plan.paths, ...plan.more].filter((path) => path.wording === "WRITING").map((path) => path.key);
-  const answered = writing.reduce((held, key) => pathPlanReduce(held, { type: "COMBINE_FAILED", key }).plan, plan);
+function settledPlan(plan: PathPlan, written: ReadonlyMap<string, Written>): PathPlan {
+  const writing = [...plan.paths, ...plan.more].filter((path) => path.wording === "WRITING");
+  const answered = writing.reduce((held, path) => {
+    const words = written.get(pathPlanMembersKey(path));
+    return pathPlanReduce(held, words === undefined ? { type: "COMBINE_FAILED", key: path.key, quiet: true }
+      : { type: "COMBINE_WRITTEN", key: path.key, ...words }).plan;
+  }, plan);
   return pathPlanReduce(answered, { type: "CLEAR_SELECTION" }).plan;
 }
 
 /** The kept plan with whatever its menu brings that it has not shown: the server may have finished a late list after the page had gone. */
 function planOfKept(kept: V4StartKept): PathPlan {
-  const plan = settledPlan(kept.plan);
+  const plan = settledPlan(kept.plan, keptWritten(kept));
   if (kept.menu === null) return plan;
   try {
     return pathPlanWithRevision(plan, kept.menu.menu);
@@ -445,7 +464,7 @@ function keptReading(kept: V4StartKept, line: string, level: ReadingLevel, writt
     noneReason: ready || kept.end === "LEFT_EARLY" ? null : reason,
     noneLine: ready ? null : kept.end === "LEFT_EARLY" || reason === null ? "PASSING" : noneLineOf(reason),
     justLanded: false, level, language: null, seats: null, leftEarly: !ready && kept.end === "LEFT_EARLY",
-    choice: kept.choice, carried: NO_LISTS, written
+    choice: kept.choice, carried: NO_LISTS, written, asking: NO_ASKING
   };
 }
 
@@ -474,8 +493,12 @@ function keptWritten(kept: V4StartKept): ReadonlyMap<string, Written> {
   const { plan } = kept;
   for (const step of [...plan.undo, plan]) {
     for (const path of [...step.paths, ...step.more]) {
-      if (path.wording !== "COMBINED" || path.combineRef === null) continue;
-      written.set(combineMembersKey(pathPlanCombineMembers(path)), { title: path.title, question: path.question, combineRef: path.combineRef });
+      // A linked path keeps the AI's words also under the person's own: they are for these members only while they are not out of date.
+      const ai = path.linked?.ai ?? null;
+      const inDate = ai !== null && path.linked!.from.length === ai.paths.length && path.linked!.from.every((one) => ai.paths.includes(one.key));
+      const words = path.wording === "COMBINED" && path.combineRef !== null ? { title: path.title, question: path.question, combineRef: path.combineRef }
+        : inDate ? { title: ai.title, question: ai.question, combineRef: ai.combineRef } : null;
+      if (words !== null) written.set(pathPlanMembersKey(path), words);
     }
   }
   return written;
@@ -505,6 +528,28 @@ function callOf(run: Run): AbortController {
   return call;
 }
 
+/** The page's own limit on one answer: `stop` lets it stand still, `again` starts it anew. */
+type PressWait = Readonly<{ stop: () => void; again: () => void }>;
+
+/**
+ * One call of a press. When its sign-in has ended, the person is asked to sign in over the page and the call goes once more after it; the
+ * page's own limit on the answer (`wait`, running when this is called) stands still meanwhile and starts again with that second send. What
+ * the page asks by itself (a page that only listens, a late merge) never comes here: only a press asks for a sign-in.
+ */
+function sentByPress<T>(call: () => Promise<T>, wait: PressWait): Promise<T> {
+  let sent = false;
+  return throughSignIn(async () => {
+    if (sent) wait.again();
+    sent = true;
+    try {
+      return await call();
+    } catch (failure) {
+      if (signInHasEnded(failure)) wait.stop();
+      throw failure;
+    }
+  });
+}
+
 /** One call's wait, cleared with the reading's timers. */
 function waitOn(run: Run, ms: number, then: () => void): Timer {
   const timer = setTimeout(() => {
@@ -523,7 +568,7 @@ function clearWait(run: Run, timer: Timer): void {
 /** The path being written with this key, on the list or in more, when it still holds the members its call was asked for. */
 function writingWith(plan: PathPlan, key: string, members: string): boolean {
   const path = [...plan.paths, ...plan.more].find((one) => one.key === key && one.wording === "WRITING");
-  return path !== undefined && combineMembersKey(pathPlanCombineMembers(path)) === members;
+  return path !== undefined && pathPlanMembersKey(path) === members;
 }
 
 /** The server's reason as the card's one line: not offered here, the quota used up, too slow, or a passing fault. */
@@ -548,7 +593,7 @@ function browserOffline(): boolean {
 
 /** A failed call as the card's missing-list line (choose-f11): signed out, offline, or a passing fault. */
 function failureLineOf(error: unknown): StartNoneLine {
-  if (error instanceof ContractHttpError && error.status === 401) return "SIGNED_OUT";
+  if (signInHasEnded(error) || (error instanceof ContractHttpError && error.status === 401)) return "SIGNED_OUT";
   if (error instanceof TypeError || (error instanceof ContractHttpError && error.code === "NETWORK_FAILURE") || browserOffline()) return "OFFLINE";
   return "PASSING";
 }
@@ -579,11 +624,37 @@ export function widthBeforeLanding(wanted: number | null, room: StartStepRoom | 
   return pendingWidthOf(room, freePlan);
 }
 
+/** The most paths the person's plan allows of the widths the site offers (Free 3). */
+export function startPathsMax(widths: StartStepRoom["widths"], freePlan: boolean): number {
+  const widest = Math.max(...widths.options);
+  return freePlan ? Math.min(widest, START_STEP_LIMITS.freePathsMax) : widest;
+}
+
 /** The most paths the room allows now (Free 3); null without a room. */
 function widestOf(room: StartStepRoom | null, freePlan: boolean): number | null {
-  if (room === null) return null;
-  const widest = Math.max(...room.widths.options);
-  return freePlan ? Math.min(widest, START_STEP_LIMITS.freePathsMax) : widest;
+  return room === null ? null : startPathsMax(room.widths, freePlan);
+}
+
+/** The width Start sends: the smallest one offered that holds the ticked paths (Free: at most 3). */
+function sentWidthOf(plan: PathPlan, room: StartStepRoom | null, freePlan: boolean): number {
+  const width = pathPlanWidthFor(plan.paths.length, room?.widths.options);
+  return freePlan ? Math.min(width, START_STEP_LIMITS.freePathsMax) : width;
+}
+
+/** The keys of the linked paths Start would ask an AI to write, by the paths they are made of. */
+function toWriteBy(plan: PathPlan): ReadonlyMap<string, string> {
+  return new Map(pathPlanToWrite(plan).map((path) => [pathPlanMembersKey(path), path.key]));
+}
+
+/** A change's plan, with the AI's words this reading already has for paths the change has just linked: nothing is asked again. */
+function withKnownWords(before: PathPlan, after: PathPlan, written: ReadonlyMap<string, Written>): PathPlan {
+  const had = toWriteBy(before);
+  let plan = after;
+  for (const [members, key] of toWriteBy(after)) {
+    const words = had.has(members) ? undefined : written.get(members);
+    if (words !== undefined) plan = pathPlanReduce(plan, { type: "JOINED_WORDS_KNOWN", key, ...words }).plan;
+  }
+  return plan;
 }
 
 function narrowedToOf(plan: PathPlan | null, room: StartStepRoom | null, freePlan: boolean): number | null {
@@ -903,13 +974,21 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       question_line: current.checkedLine, check_ref: current.checkRef, reading_level: run.level ?? latest.current.readingLevel, lists: [...lists],
       ...(answers === undefined || answers.length === 0 ? {} : { clarify: { answers: [...answers] } }), ...(run.joining === null ? {} : { join_only: true })
     };
-    run.merge = setTimeout(() => {
+    const arm = (): void => {
+      run.merge = setTimeout(() => {
+        run.merge = null;
+        if (readingRef.current?.phase !== "MERGING" || runRef.current !== run) return;
+        run.controller.abort();
+        endNone(run, "DEADLINE", "TOO_SLOW");
+      }, START_PAGE_WAITS.mergeMs);
+    };
+    arm();
+    const send = (): Promise<StartMergeResponse> => contractClient.startPathMerge(request, run.controller.signal);
+    (run.joining !== null ? send() : sentByPress(send, { again: arm, stop: () => {
+      clearGiveUp(run);
+      if (run.merge !== null) clearTimeout(run.merge);
       run.merge = null;
-      if (readingRef.current?.phase !== "MERGING" || runRef.current !== run) return;
-      run.controller.abort();
-      endNone(run, "DEADLINE", "TOO_SLOW");
-    }, START_PAGE_WAITS.mergeMs);
-    contractClient.startPathMerge(request, run.controller.signal).then((answer) => {
+    } })).then((answer) => {
       if (run.controller.signal.aborted || runRef.current !== run || readingRef.current?.phase !== "MERGING") return;
       if (answer.source !== "NONE") land(run, answer.menu);
       else if (run.joining !== null) showKept(run);
@@ -919,7 +998,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       if (run.joining !== null) showKept(run);
       else endFailed(run, error);
     });
-  }, [endFailed, endNone, land, showKept]);
+  }, [clearGiveUp, endFailed, endNone, land, showKept]);
 
   /** The stream ended (its `end`, or the connection closed): with no cut, no list came; a running merge decides by itself. */
   const settleEnd = useCallback((run: Run, reason: StartStepNoneReason): void => {
@@ -971,10 +1050,9 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     }
   }, [clearGiveUp, commit, endNone, merge, mergeLate, settleEnd, showKept]);
 
-  /** One post's number and its give-up: after the stream's whole life (the 215-second line) the reading ends TOO_SLOW. */
-  const armPost = useCallback((run: Run): number => {
+  /** A post's give-up: after the stream's whole life (the 215-second line) the reading ends TOO_SLOW. */
+  const armGiveUp = useCallback((run: Run): void => {
     clearGiveUp(run);
-    run.posts += 1;
     run.giveUp = setTimeout(() => {
       run.giveUp = null;
       const current = readingRef.current;
@@ -982,8 +1060,13 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       run.controller.abort();
       endNone(run, "DEADLINE", "TOO_SLOW");
     }, START_PAGE_WAITS.giveUpMs);
-    return run.posts;
   }, [clearGiveUp, endNone]);
+  /** One post's number, its give-up running. */
+  const armPost = useCallback((run: Run): number => {
+    armGiveUp(run);
+    run.posts += 1;
+    return run.posts;
+  }, [armGiveUp]);
 
   /**
    * Intent first (Task 7): one check post, at Next or after the language choice. Its signed check makes the reading CHECKED (no
@@ -994,7 +1077,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
    * (with the refusal, or null) and leave the reading as it is.
    */
   const postCheck = useCallback((run: Run, request: StartCheckRequest, then?: (check: CheckSigned) => void,
-    failed?: (refusal: ContractHttpError | null, line: StartNoneLine | null) => void): void => {
+    failed?: (refusal: ContractHttpError | null, line: StartNoneLine | null) => void, wait?: PressWait): void => {
     const postNo = armPost(run);
     if (then === undefined) run.checkRequest = request;
     let checked = false;
@@ -1042,13 +1125,17 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       } else if (event.event === "none") {
         const current = readingRef.current;
         if (current === null || !WAITING.has(current.phase) || current.merging) return;
-        endNone(run, event.data.reason, noneLineOf(event.data.reason));
+        // At Next the question itself was not checked, and Start asks the same check: the AIs are busy, and the line may not promise that
+        // Start works. Once the paths were asked for, that check has passed, and the line is that of any passing fault.
+        endNone(run, event.data.reason, event.data.reason === "CHECK_UNAVAILABLE" && !current.listsAsked ? "BUSY" : noneLineOf(event.data.reason));
       } else if (event.event === "end") {
         if (event.data.reason === "LANGUAGE_CHOICE" || event.data.reason === "REFUSED") return;
         settleEnd(run, event.data.reason === "DRAINING" ? "DRAINING" : "NO_LISTS");
       }
     };
-    contractClient.startPathCheck(request, onCheck, run.controller.signal).then(() => {
+    sentByPress(() => contractClient.startPathCheck(request, onCheck, run.controller.signal), {
+      stop: () => { clearGiveUp(run); wait?.stop(); }, again: () => { armGiveUp(run); wait?.again(); }
+    }).then(() => {
       if (run.controller.signal.aborted || run.posts !== postNo) return;
       if (failed !== undefined) fail(null, null);
       else settleEnd(run, "TRANSPORT");
@@ -1063,7 +1150,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       if (!WAITING.has(current.phase) || current.merging) return;
       endFailed(run, error);
     });
-  }, [armPost, clearGiveUp, commit, endFailed, endNone, endStale, settleEnd]);
+  }, [armGiveUp, armPost, clearGiveUp, commit, endFailed, endNone, endStale, settleEnd]);
 
   /**
    * One lists post (Task 7: "Show me the paths"): the line read at Next, its check, and the box material frozen at the press. A
@@ -1080,7 +1167,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const postNo = armPost(run);
     const request: StartListsRequest = { ...listsRequestOf(run, latest.current, current.checkedLine, current.checkRef, current.listsFor),
       ...(run.joining === null ? {} : { join_only: true as const }) };
-    contractClient.startPathLists(request, (event) => { onEvent(run, postNo, event); }, run.controller.signal).then(() => {
+    const send = (): Promise<void> => contractClient.startPathLists(request, (event) => { onEvent(run, postNo, event); }, run.controller.signal);
+    (run.joining !== null ? send() : sentByPress(send, { stop: () => { clearGiveUp(run); }, again: () => { armGiveUp(run); } })).then(() => {
       if (!run.controller.signal.aborted && run.posts === postNo) settleEnd(run, "TRANSPORT");
     }, (error: unknown) => {
       const now = readingRef.current;
@@ -1098,7 +1186,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       }
       endFailed(run, error);
     });
-  }, [armPost, endFailed, endNone, endStale, onEvent, postCheck, settleEnd, showKept]);
+  }, [armGiveUp, armPost, clearGiveUp, endFailed, endNone, endStale, onEvent, postCheck, settleEnd, showKept]);
 
   /**
    * Intent first (Task 8): the end of a write-again that brought no new menu: the old menu stays, and the lists call's refusal (if
@@ -1111,10 +1199,25 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     commit(run, (now) => now.again?.no !== no ? now : { ...now, again: null, againLine, ...(refusal === null ? {} : { refusal }) });
   }, [commit, dropAgain]);
 
+  /** A write-again's own limit: the lists' whole life; it stands still while the page asks for a sign-in (sentByPress). */
+  const againWait = useCallback((run: Run, no: number): PressWait => {
+    const stop = (): void => {
+      if (run.againGiveUp !== null) clearTimeout(run.againGiveUp);
+      run.againGiveUp = null;
+    };
+    return { stop, again: () => {
+      stop();
+      run.againGiveUp = setTimeout(() => {
+        run.againGiveUp = null;
+        endAgain(run, no, null);
+      }, START_PAGE_WAITS.giveUpMs);
+    } };
+  }, [endAgain]);
+
   /**
    * Intent first (Task 8): the menu written again replaces the old one, with its lists, late lists and material, at the width the
-   * person has; the old menu's combines and their words go (they name its paths), its stream says nothing more, and its late merges
-   * are let go. Then the new reading's own late merges.
+   * person has; the old menu's combines and their words go (they name its paths; not those of the person's own paths alone), its
+   * stream says nothing more, and its late merges are let go. Then the new reading's own late merges.
    */
   const swapAgain = useCallback((run: Run, no: number, menu: SignedStartMenu): void => {
     const current = readingRef.current;
@@ -1140,15 +1243,20 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     run.menus += 1;
     run.lateBusy = false;
     run.lateAsked.clear();
-    for (const { call } of run.combining.values()) call.abort();
-    run.combining.clear();
-    run.written.clear();
+    // An AI's words for the person's own paths stay good, here or on their way; those for the old menu's paths go with it.
+    for (const [key, { members, call }] of [...run.combining]) {
+      if (isOwnMembersKey(members)) continue;
+      call.abort();
+      run.combining.delete(key);
+    }
+    for (const members of [...run.written.keys()]) if (!isOwnMembersKey(members)) run.written.delete(members);
     if (run.landed !== null) clearTimeout(run.landed);
     const check = again.check;
     commit(run, (now) => ({ ...now, menu, plan, lists: again.lists, late: again.late, carried: NO_LISTS, listsFor: again.listsFor, again: null, refusal: null, againLine: null,
       ownLeftOut: carried.leftOut,
       ...(check === null ? {} : { checkRef: check.check_ref, language: check.language, seats: check.seats }),
-      wantedWidth: null, landedKeys: [...plan.paths, ...plan.more].map((path) => path.key), justLanded: true, written: NO_WRITTEN }));
+      wantedWidth: null, landedKeys: [...plan.paths, ...plan.more].map((path) => path.key), justLanded: true,
+      written: writtenOf(run.written), asking: [...run.combining.values()].map((one) => one.members) }));
     run.landed = setTimeout(() => {
       run.landed = null;
       commit(run, (now) => ({ ...now, justLanded: false }));
@@ -1184,12 +1292,20 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       ...(answers.length === 0 ? {} : { clarify: { answers: [...answers] } })
     };
     const call = callOf(run);
-    run.againMerge = setTimeout(() => {
+    const wait = againWait(run, no);
+    const arm = (): void => {
+      run.againMerge = setTimeout(() => {
+        run.againMerge = null;
+        call.abort();
+        endAgain(run, no, null);
+      }, START_PAGE_WAITS.mergeMs);
+    };
+    arm();
+    sentByPress(() => contractClient.startPathMerge(request, call.signal), { again: arm, stop: () => {
+      wait.stop();
+      if (run.againMerge !== null) clearTimeout(run.againMerge);
       run.againMerge = null;
-      call.abort();
-      endAgain(run, no, null);
-    }, START_PAGE_WAITS.mergeMs);
-    contractClient.startPathMerge(request, call.signal).then((answer) => {
+    } }).then((answer) => {
       if (run.again?.no !== no || run.again.swapped || runRef.current !== run) return;
       if (answer.source === "NONE") endAgain(run, no, null);
       else landAgain(run, no, answer.menu);
@@ -1198,7 +1314,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       // Task 8 review: a stale merge ends only the write-again (the old menu and its check still go at Start).
       endAgain(run, no, null, isStale(error) ? null : failureLineOf(error));
     });
-  }, [endAgain, landAgain]);
+  }, [againWait, endAgain, landAgain]);
 
   /** Intent first (Task 8): the write-again stream's events; once its menu replaced the old one, its lists are the reading's late lists. */
   const onAgainEvent = useCallback((run: Run, no: number, event: StartListsEvent): void => {
@@ -1245,7 +1361,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     run.again.call = call;
     const request = listsRequestOf(run, latest.current, current.checkedLine, checkRef, again.listsFor);
     const merging = (): boolean => readingRef.current?.again?.no === no && (readingRef.current.again.merging || readingRef.current.again.landed !== null);
-    contractClient.startPathLists(request, (event) => { onAgainEvent(run, no, event); }, call.signal).then(() => {
+    sentByPress(() => contractClient.startPathLists(request, (event) => { onAgainEvent(run, no, event); }, call.signal), againWait(run, no)).then(() => {
       if (!merging()) endAgain(run, no, null);
     }, (error: unknown) => {
       if (run.again?.no !== no || run.again.swapped || runRef.current !== run || isAbort(error) || merging()) return;
@@ -1257,14 +1373,14 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
           postCheck(run, asked, (check) => {
             commit(run, (now) => now.again?.no !== no ? now : { ...now, again: { ...now.again, check } });
             postAgain(run, no, true);
-          }, (refusal, line) => { endAgain(run, no, refusal, line); });
+          }, (refusal, line) => { endAgain(run, no, refusal, line); }, againWait(run, no));
         }
         return;
       }
       const refusal = refusalIn(error);
       endAgain(run, no, refusal, refusal !== null || isStale(error) ? null : failureLineOf(error));
     });
-  }, [endAgain, onAgainEvent, postCheck]);
+  }, [againWait, endAgain, onAgainEvent, postCheck]);
 
   /** A new reading of `line`; with `choice` ("Use my words instead"), the language choice goes with its one check post. */
   const begin = useCallback((line: string, choice?: QuestionLanguageChoice): void => {
@@ -1331,13 +1447,9 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const no = run.againNo;
     run.again = { no, call: callOf(run), swapped: false };
     commit(run, (now) => ({ ...now, refusal: null, againLine: null, again: { no, listsFor, lists: [], late: [], merging: false, landed: null, check: null } }));
-    if (run.againGiveUp !== null) clearTimeout(run.againGiveUp);
-    run.againGiveUp = setTimeout(() => {
-      run.againGiveUp = null;
-      endAgain(run, no, null);
-    }, START_PAGE_WAITS.giveUpMs);
+    againWait(run, no).again();
     postAgain(run, no, false);
-  }, [commit, endAgain, postAgain]);
+  }, [againWait, commit, postAgain]);
 
   /**
    * A kept reading goes on: the same lists post as before ("Show me the paths" was pressed), with the words and the answers it was asked
@@ -1423,7 +1535,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
 
   // Effects read primitives only. A new read line stops the old reading; the line is read once, when active with the step on.
   // read-f1: a stale reading is read again when the page makes the hook inactive and then active with the same line (Back,
-  // then Next): the only way the same line is read again.
+  // then Next), and so is one whose check at Next found the AIs busy: the only ways the same line is read again. Once its paths
+  // were asked for, the question's own check has passed: it stays, and "Show me the paths" asks again with it.
   const away = useRef(false);
   useEffect(() => {
     if (readingRef.current !== null && readingRef.current.line !== questionLine) {
@@ -1444,7 +1557,7 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       }
       return;
     }
-    if (back && readingRef.current?.phase === "STALE") stop();
+    if (back && (readingRef.current?.phase === "STALE" || (readingRef.current?.phase === "NONE" && readingRef.current.noneLine === "BUSY"))) stop();
     const going = runRef.current?.goOn ?? null;
     if (going !== null) {
       goOn(runRef.current!, going);
@@ -1489,6 +1602,11 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
   const noneLine = own?.phase === "NONE" ? own.noneLine : null;
   const startReady = startReadyOf(phase, noneLine, online, narrowedTo);
 
+  const written = own?.written ?? NO_WRITTEN;
+  const askingNow = own?.asking ?? NO_ASKING;
+  const asked = useMemo(() => written.length + askingNow.length === 0 ? NONE_ASKED
+    : new Set([...written.map((one) => one.members), ...askingNow]), [written, askingNow]);
+
   // Task 69: a change of the share while the plan is on screen shows its grey change for 2 s (the landing itself is no change).
   const [shareDelta, setShareDelta] = useState<number | null>(null);
   const lastShare = useRef<Readonly<{ planned: boolean; percent: number | null }>>({ planned: false, percent: null });
@@ -1509,53 +1627,63 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     if (deltaTimer.current !== null) clearTimeout(deltaTimer.current);
   }, []);
 
-  /** COMBINE_FAILED (the joined words stay) for the path still being written with the members its call was asked for. */
-  const failCombine = useCallback((run: Run, key: string, members: string): void => {
+  /** COMBINE_FAILED (the person's own words are back, or the joined ones stay) for the path still being written with these members. */
+  const failCombine = useCallback((run: Run, key: string, members: string, quiet = false): void => {
     commit(run, (current) => {
       if (current.plan === null || !writingWith(current.plan, key, members)) return current;
-      const plan = pathPlanReduce(current.plan, { type: "COMBINE_FAILED", key }).plan;
+      const plan = pathPlanReduce(current.plan, { type: "COMBINE_FAILED", key, ...(quiet ? { quiet: true as const } : {}) }).plan;
       return plan === current.plan ? current : { ...current, plan };
     });
   }, [commit]);
 
   /**
    * The paths being written (choose-d2, choose-f10): the AI's words already written in this reading for the same members land
-   * at once (COMBINE_WRITTEN, no call); a path on the list with none and no call for its members gets one combine call, with
-   * the read line, the check and the menu id. Its AI words are kept for these members and land; NONE, a failure or the
-   * combine wait (the call stopped first, so a late answer cannot land) keep the joined words (FALLBACK), and the next time
-   * asks again. A stale reading starts no call; a call already asked finishes.
+   * at once (COMBINE_WRITTEN, no call). `may`: the person pressed "Write the joined path", or Start: a path on the list with no
+   * words and no call for its members then gets one combine call, with the read line, the check and the menu id. Its AI words are
+   * kept for these members and land; NONE, a failure or the combine wait (the call stopped first, so a late answer cannot land)
+   * keep the joined words (FALLBACK), and the next time asks again. A stale reading starts no call; a call already asked finishes.
+   * A path left with no call (an Undo back to a writing that failed since) is not being written any more: it says so at once.
    */
-  const combine = useCallback((run: Run): void => {
+  const combine = useCallback((run: Run, may: boolean): void => {
+    const asking = (of: Run): void => commit(of, (now) => ({ ...now, asking: [...of.combining.values()].map((one) => one.members) }));
     const current = readingRef.current;
     if (current === null || runRef.current !== run || current.plan === null) return;
     /** One combine call for one path being written. */
     const ask = (key: string, members: readonly StartCombineMember[], membersKey: string, context: StartCombineRequest["context"]): void => {
       const call = callOf(run);
+      const menus = run.menus;
+      /** The list was written again since: these words are of use only when every path they are for is the person's own. */
+      const replaced = (): boolean => runRef.current !== run || (run.menus !== menus && !isOwnMembersKey(membersKey));
       run.combining.set(key, { members: membersKey, call });
+      asking(run);
       let done = false;
       const settle = (answer: StartCombineResponse | null): void => {
         if (done) return;
         done = true;
         clearWait(run, wait);
         if (run.combining.get(key)?.call === call) run.combining.delete(key);
-        if (runRef.current !== run) return;
+        if (replaced()) return;
+        asking(run);
         if (answer !== null && answer.source === "AI") {
           run.written.set(membersKey, { title: answer.title, question: answer.question, combineRef: answer.combine_ref });
           // Task 76m: the card's state holds them too (saved even when the path was undone before they came).
           commit(run, (now) => ({ ...now, written: writtenOf(run.written) }));
-          combine(run);
+          combine(run, false);
         } else {
           failCombine(run, key, membersKey);
         }
       };
-      const wait = waitOn(run, START_PAGE_WAITS.combineMs, () => {
+      const arm = (): Timer => waitOn(run, START_PAGE_WAITS.combineMs, () => {
         call.abort();
         settle(null);
       });
+      let wait = arm();
       const request: StartCombineRequest = { context, reading_level: latest.current.readingLevel, members: [...members] };
-      contractClient.startPathCombine(request, call.signal).then(settle, (error: unknown) => {
+      sentByPress(() => contractClient.startPathCombine(request, call.signal), {
+        stop: () => { clearWait(run, wait); }, again: () => { wait = arm(); }
+      }).then(settle, (error: unknown) => {
         if (done || runRef.current !== run) return;
-        if (isStale(error)) endStale(run);
+        if (isStale(error) && run.menus === menus) endStale(run);
         settle(null);
       });
     };
@@ -1573,9 +1701,12 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
         });
         continue;
       }
+      if (run.combining.get(path.key)?.members === membersKey) continue;
       const now = readingRef.current;
-      if (!onList.has(path) || run.combining.get(path.key)?.members === membersKey || now === null || now.phase === "STALE"
-        || now.menu === null || now.checkRef === null || now.checkedLine === null) continue;
+      if (!may || !onList.has(path) || now === null || now.phase === "STALE" || now.menu === null || now.checkRef === null || now.checkedLine === null) {
+        failCombine(run, path.key, membersKey, !may);
+        continue;
+      }
       ask(path.key, members, membersKey, { kind: "MENU", question_line: now.checkedLine, check_ref: now.checkRef, menu_id: now.menu.menu.menu_id });
     }
   }, [commit, endStale, failCombine]);
@@ -1592,11 +1723,15 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       }
       return null;
     }
-    const result = pathPlanReduce(current.plan, action);
-    if (result.plan !== current.plan) {
-      commit(run, (now) => ({ ...now, plan: result.plan }));
-      combine(run);
+    const before = current.plan;
+    const result = pathPlanReduce(before, action);
+    if (result.plan !== before) {
+      // Undo gives back what was there: words that came since are not put into it.
+      const plan = action.type === "UNDO" ? result.plan : withKnownWords(before, result.plan, run.written);
+      commit(run, (now) => ({ ...now, plan }));
+      combine(run, action.type === "WRITE_JOINED");
     }
+    // An own path a full list left unticked is both: the changed plan, and why.
     return result.refusal;
   }, [combine, commit]);
 
@@ -1648,9 +1783,13 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     const request: StartFitRequest = { question_line: current.checkedLine, check_ref: current.checkRef, reading_level: latest.current.readingLevel,
       own_text: ownText, paths: current.plan.paths.map((path) => ({ key: path.key, title: path.title, question: path.question })) };
     const wait: { timer: ReturnType<typeof setTimeout> | null } = { timer: null };
-    const slow = new Promise<null>((resolve) => { wait.timer = setTimeout(() => { resolve(null); }, START_PAGE_WAITS.fitMs); });
     try {
-      const answer = await Promise.race([contractClient.startPathFit(request, run.controller.signal), slow]);
+      const answer = await new Promise<StartFitResponse | null>((resolve, reject) => {
+        const stop = (): void => { if (wait.timer !== null) clearTimeout(wait.timer); };
+        const arm = (): void => { wait.timer = setTimeout(() => { resolve(null); }, START_PAGE_WAITS.fitMs); };
+        arm();
+        sentByPress(() => contractClient.startPathFit(request, run.controller.signal), { stop, again: arm }).then(resolve, reject);
+      });
       if (answer === null || answer.source !== "AI" || answer.fits_key === null || runRef.current !== run) return null;
       const key = answer.fits_key;
       return readingRef.current?.plan?.paths.some((path) => path.key === key) === true ? key : null;
@@ -1663,10 +1802,17 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
   }, [endStale]);
 
   /**
-   * Paths still being written get at most the combine wait, then their joined words (FALLBACK). Each one's call (Task 71) is
-   * stopped first, so an answer for its members cannot land on it later.
+   * Start asks an AI for every linked path that has no words, or an AI's words for other paths; never for one in the person's own.
+   * Paths still being written then get at most the combine wait, then their joined words (FALLBACK), so nothing that fails here
+   * holds the debate back. Each one's call (Task 71) is stopped first, so an answer for its members cannot land on it later.
    */
   const writtenOrJoined = useCallback(async (run: Run): Promise<void> => {
+    commit(run, (now) => {
+      if (now.plan === null) return now;
+      const plan = pathPlanToWrite(now.plan).reduce((held, path) => pathPlanReduce(held, { type: "WRITE_JOINED", key: path.key, atStart: true }).plan, now.plan);
+      return plan === now.plan ? now : { ...now, plan };
+    });
+    combine(run, true);
     const writing = (): boolean => readingRef.current?.plan?.paths.some((path) => path.wording === "WRITING") === true;
     if (writing()) {
       await new Promise<void>((resolve) => {
@@ -1688,11 +1834,11 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
       const result = pathPlanReduce(current.plan, { type: "COMBINE_FAILED", key });
       if (result.plan !== current.plan) commit(run, (now) => ({ ...now, plan: result.plan }));
     }
-  }, [commit]);
+  }, [combine, commit]);
 
   /**
    * What Start sends (Task 68's V4StartHandOver). `questionLine` is the box's line; the check is the read line's, exactly as
-   * it was given. PERSON at READY: the plan (paths still being written wait at most the combine wait). AIS ("Just answer
+   * it was given. PERSON at READY: the plan (paths being written, asked now or before, wait at most the combine wait). AIS ("Just answer
    * it"): the menu's top paths at How wide, never the shaped plan. With no list: the check alone; before the reading: the
    * line alone. Never asked while Start is greyed (answer Q10).
    */
@@ -1731,7 +1877,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     // Review of Task 71: a late merge may land during the wait, so the menu, the plan and late_lists are all read now, from
     // one reading: the menu from before the wait with late_lists counted against the newer one would hold a list nowhere.
     const late = lateListsOf(now);
-    const startPaths: StartPaths = { source: "MENU", menu: now.menu, paths: [...pathPlanToStartPaths(plan)], width: plan.width, chosen_by: "PERSON",
+    const startPaths: StartPaths = { source: "MENU", menu: now.menu, paths: [...pathPlanToStartPaths(plan)],
+      width: sentWidthOf(plan, given.room, given.freePlan), chosen_by: "PERSON",
       ...(late.length === 0 ? {} : { late_lists: [...late] }),
       ...(plan.questionSwap === null ? {} : { question_swap: { card_id: plan.questionSwap.cardId, original_question_line: plan.questionSwap.original } }) };
     return { questionLine: questionLineOut, ...withCheck, startPaths, ownWords: [...pathPlanOwnWords(plan)] };
@@ -1783,7 +1930,8 @@ export function useStartPaths(input: V4StartPathsInput): V4StartCardState {
     // Task 71: what the page's leave rule reads (Task 76c); the hook itself adds no beforeunload listener.
     shaped: plan !== null && (pathPlanChanged(plan) || plan.paths.some(isPersonPath)),
     reading: signed,
-    written: own?.written ?? NO_WRITTEN,
+    written,
+    asked,
     requestLists,
     listsFor: own?.listsFor ?? null,
     answersChanged: own !== null && own.phase === "READY" && own.listsFor !== null && !sameMaterial(materialOf(input.box, own), own.listsFor),
