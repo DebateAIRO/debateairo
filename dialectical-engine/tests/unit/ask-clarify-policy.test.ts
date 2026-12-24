@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import type { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
 import {
-  ASK_CLARIFY_CALL_LIMIT_MAX_MS, ASK_CLARIFY_CALL_LIMIT_MIN_MS, ASK_CLARIFY_GO_ON_MAX_MS, ASK_CLARIFY_GO_ON_MIN_MS, ASK_CLARIFY_POLICY_ROW_KEY, askClarifyPolicyRow, askClarifyPolicyStartValues,
+  ASK_CLARIFY_POLICY_BOUNDS, ASK_CLARIFY_POLICY_ROW_KEY, askClarifyPolicyRow, askClarifyPolicyStartValues,
   parseAskClarifyPolicy, readAskClarifyPolicy
 } from "@debateai/register";
 
@@ -38,7 +38,7 @@ describe("the clarifying call's two waits", () => {
   });
 
   it("the person may go on after 5 to 20 seconds, both bounds taken", () => {
-    expect([ASK_CLARIFY_GO_ON_MIN_MS, ASK_CLARIFY_GO_ON_MAX_MS]).toEqual([5_000, 20_000]);
+    expect([ASK_CLARIFY_POLICY_BOUNDS.goOnMinMs, ASK_CLARIFY_POLICY_BOUNDS.goOnMaxMs]).toEqual([5_000, 20_000]);
     for (const go_on_ms of [5_000, 20_000]) expect(parseAskClarifyPolicy({ ...START, go_on_ms })).toEqual({ ...START, go_on_ms });
   });
 
@@ -51,7 +51,7 @@ describe("the clarifying call's two waits", () => {
   });
 
   it("both bounds are taken: 10 000 and 180 000", () => {
-    expect([ASK_CLARIFY_CALL_LIMIT_MIN_MS, ASK_CLARIFY_CALL_LIMIT_MAX_MS]).toEqual([10_000, 180_000]);
+    expect([ASK_CLARIFY_POLICY_BOUNDS.callLimitMinMs, ASK_CLARIFY_POLICY_BOUNDS.callLimitMaxMs]).toEqual([10_000, 180_000]);
     for (const call_limit_ms of [10_000, 180_000]) expect(parseAskClarifyPolicy({ ...START, call_limit_ms })).toEqual({ ...START, call_limit_ms });
   });
 

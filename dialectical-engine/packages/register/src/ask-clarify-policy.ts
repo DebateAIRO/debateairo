@@ -10,12 +10,11 @@ import { canonicalDecimal, canonicalRegisterJson, type CanonicalRegisterJson } f
  */
 export const ASK_CLARIFY_POLICY_ROW_KEY = "askClarifyPolicy" as const;
 
-/** The bounds of `call_limit_ms`: below the first, an ordinary answer would be cut; the page's own wait is reckoned from the second. */
-export const ASK_CLARIFY_CALL_LIMIT_MIN_MS = 10_000;
-export const ASK_CLARIFY_CALL_LIMIT_MAX_MS = 180_000;
-/** The bounds of `go_on_ms`. The website's wait for POST /v1/asks (its ASK_UPSTREAM_TIMEOUT_MS) has room for the second and no more. */
-export const ASK_CLARIFY_GO_ON_MIN_MS = 5_000;
-export const ASK_CLARIFY_GO_ON_MAX_MS = 20_000;
+/**
+ * The bounds of `call_limit_ms`: below the first, an ordinary answer would be cut; the page's own wait is reckoned from the second. And those of
+ * `go_on_ms`: the website's wait for POST /v1/asks (its ASK_UPSTREAM_TIMEOUT_MS) has room for the second and no more.
+ */
+export const ASK_CLARIFY_POLICY_BOUNDS = Object.freeze({ callLimitMinMs: 10_000, callLimitMaxMs: 180_000, goOnMinMs: 5_000, goOnMaxMs: 20_000 });
 /** The owner's numbers (23 December 2026): the AI may take up to two minutes; after 15 seconds the person may go on. */
 const START = Object.freeze({ call_limit_ms: 120_000, go_on_ms: 15_000 });
 
@@ -31,8 +30,8 @@ export type AskClarifyPolicy = Readonly<{
 const schema = z.object({
   kind: z.literal("ASK_CLARIFY_POLICY"),
   version: z.literal(1),
-  call_limit_ms: z.number().int().min(ASK_CLARIFY_CALL_LIMIT_MIN_MS).max(ASK_CLARIFY_CALL_LIMIT_MAX_MS).default(START.call_limit_ms),
-  go_on_ms: z.number().int().min(ASK_CLARIFY_GO_ON_MIN_MS).max(ASK_CLARIFY_GO_ON_MAX_MS).default(START.go_on_ms)
+  call_limit_ms: z.number().int().min(ASK_CLARIFY_POLICY_BOUNDS.callLimitMinMs).max(ASK_CLARIFY_POLICY_BOUNDS.callLimitMaxMs).default(START.call_limit_ms),
+  go_on_ms: z.number().int().min(ASK_CLARIFY_POLICY_BOUNDS.goOnMinMs).max(ASK_CLARIFY_POLICY_BOUNDS.goOnMaxMs).default(START.go_on_ms)
 }).strict();
 
 const invalid = (path: string): never => { throw new TypeError(`ASK_CLARIFY_POLICY_INVALID:${path}`); };

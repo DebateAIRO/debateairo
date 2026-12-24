@@ -19,7 +19,7 @@ import {
 } from "@debateai/judgement";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { ASK_CLARIFY_SITE_SPEND_REF, ASK_CLARIFY_SPEND_REF, type AskClarifyReportLine } from "../../apps/api/src/ask-clarify.js";
-import { createDigBrief, DIG_BRIEF_PAGE_STOPS_MS, digBriefTransportFor, readDigBriefReply, type DigBriefListener, type DigBriefPort } from "../../apps/api/src/dig-brief.js";
+import { createDigBrief, DIG_BRIEF_PAGE, digBriefTransportFor, readDigBriefReply, type DigBriefListener, type DigBriefPort } from "../../apps/api/src/dig-brief.js";
 import { startClientGoneOf } from "../../apps/api/src/start-step/stream.js";
 import { createBeforeStartLinks } from "../../apps/api/src/start-step/before-start.js";
 import * as websiteRoute from "../../apps/ui/app/api/[...path]/route.js";
@@ -424,7 +424,7 @@ describe("a brief that failed or that nobody got is the site's cost, and its rea
   });
 
   it("a page that has stopped waiting never pays, also when the server was not told that it left", async () => {
-    expect(DIG_BRIEF_PAGE_STOPS_MS).toBe(DIG_BRIEF_PAGE_WAIT_MS);
+    expect(DIG_BRIEF_PAGE.stopsWaitingMs).toBe(DIG_BRIEF_PAGE_WAIT_MS);
     for (const [ms, whose] of [[DIG_BRIEF_PAGE_WAIT_MS - 1, [1, 0]], [DIG_BRIEF_PAGE_WAIT_MS, [0, 1]]] as const) {
       const { port, persons, sites } = stage([{ after: ms, text: good }]);
       await after(port.read(OWNER, MATERIAL, null, { tryRef: null }, here), ms);

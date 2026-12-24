@@ -27,7 +27,7 @@ import type { FastCheckUsage } from "./question-language/transport.js";
  * window within the memory's time gets the brief from there, free: one the site paid for stays the site's. A record or a reservation that
  * cannot be written stops the calls until a restart (never spend unrecorded).
  *
- * A slow brief is not lost: the page stops waiting after DIG_BRIEF_PAGE_STOPS_MS and offers the point's own words, the call runs on to the
+ * A slow brief is not lost: the page stops waiting after DIG_BRIEF_PAGE.stopsWaitingMs and offers the point's own words, the call runs on to the
  * clarifying call's limit (the register's askClarifyPolicy row; never less than 20 s), and the brief then waits in the memory for that person. A restart of the API
  * loses the memory and the calls still running: the next opening is a new call, which the person pays for when they get its brief.
  *
@@ -44,7 +44,7 @@ const DIG_BRIEF_LIMIT_MS = askClarifyPolicyStartValues().call_limit_ms;
  * When the website's page stops waiting for a brief (its DIG_BRIEF_PAGE_WAIT_MS; a test holds the two together). A page that has asked for longer
  * did not get the brief, whether or not the server was told that it left, so it never pays for one.
  */
-export const DIG_BRIEF_PAGE_STOPS_MS = 22_000;
+export const DIG_BRIEF_PAGE = Object.freeze({ stopsWaitingMs: 22_000 });
 
 /**
  * What the call is sent with: the clarifying call's model and effort, with room for a brief of the contract's lengths. The largest reply
@@ -317,7 +317,7 @@ export function createDigBrief(deps: Readonly<{
       }
       const answer: DigBriefResponse = Object.freeze({ source: "AI", brief: read.brief });
       const received = listeners.some(({ one, since }) => one?.listening === undefined
-        || (performance.now() - since < DIG_BRIEF_PAGE_STOPS_MS && one.listening()));
+        || (performance.now() - since < DIG_BRIEF_PAGE.stopsWaitingMs && one.listening()));
       await settle(received ? read.at : null);
       deps.report({ event: "api.dig_brief.answered", code: "AI", cause: received ? "RECEIVED" : "NOBODY", ms, tries: tries.length });
       cache.set(key, Object.freeze({ at: deps.clock().getTime(), answer, paidBy: { tryRef } }));

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { questionCheckPolicyFromValue } from "../../packages/register/src/question-check-policy.js";
 import { parseQuestionLanguagePolicy, questionLanguagePolicyStartValues } from "../../packages/register/src/question-language-policy.js";
-import { ASK_CLARIFY_GO_ON_MAX_MS } from "../../packages/register/src/ask-clarify-policy.js";
+import { ASK_CLARIFY_POLICY_BOUNDS } from "../../packages/register/src/ask-clarify-policy.js";
 import * as route from "../../apps/ui/app/api/[...path]/route.js";
 
 const original = {
@@ -27,7 +27,7 @@ describe("ordinary ask proxy ceiling", () => {
     const source = readFileSync(join(process.cwd(), "apps/ui/app/api/[...path]/route.ts"), "utf8");
     const constant = source.match(/const ASK_UPSTREAM_TIMEOUT_MS = ([\d_]+);/u);
     expect(constant, "a separate ask ceiling is declared").not.toBeNull();
-    expect(Number(constant![1]!.replaceAll("_", ""))).toBeGreaterThanOrEqual(15_000 + 15_000 + ASK_CLARIFY_GO_ON_MAX_MS + 20_000);
+    expect(Number(constant![1]!.replaceAll("_", ""))).toBeGreaterThanOrEqual(15_000 + 15_000 + ASK_CLARIFY_POLICY_BOUNDS.goOnMaxMs + 20_000);
   });
 
   it("uses 70 seconds for ordinary asks without changing other timeout classes", async () => {
