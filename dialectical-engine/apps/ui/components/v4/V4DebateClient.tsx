@@ -2609,9 +2609,10 @@ function V4Debate({
               its head, below). */}
           {firstRun !== null && !runningFirst ? <V4Steps current="map" shape="line" catalog={catalog} /> : null}
           {load === null ? <V4WordsKept typed={wordsKept.words} onClose={wordsKept.forget} catalog={catalog} /> : null}
-          {/* A debate that is not there may be one the end-of-debate check removed: its owner is told here, with where to find help. */}
+          {/* A debate that is not there may be one the end-of-debate check removed: its owner is told here, with where to find help. Its
+              Close leaves this page open: the words that were being typed are on it, to copy. */}
           {load === null && askedToDelete === "NONE"
-            ? <RemovalNoticeTake key={runId} catalog={homeCatalog} locale={locale} countryHint={crisisCountryHint} closeTo="/?tab=yours" /> : null}
+            ? <RemovalNoticeTake key={runId} catalog={homeCatalog} locale={locale} countryHint={crisisCountryHint} /> : null}
           {load === null || load.kind !== "RUN" ? (
             <StatusScreen
               problem={loadProblem}
