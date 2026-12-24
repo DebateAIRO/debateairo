@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -28,6 +28,18 @@ function contrast(one: string, two: string): number {
   const [high, low] = [light(one), light(two)].sort((a, b) => b - a);
   return (high! + 0.05) / (low! + 0.05);
 }
+
+describe("a page hidden as a whole", () => {
+  it("shows nothing through: an open fold, and whatever else is hidden by a rule of its own, takes its page's visibility", () => {
+    expect(app).toContain(".fold.open > .foldB > *{visibility:inherit;transition-delay:0s}");
+    // What says "visible" for itself would be seen all the same. The landing (.de), the plans' questions and the language menu are never on a public debate.
+    const elsewhere = /^(?:\.de |\.pl-faq |\.languageSwitcherRow)/u;
+    const loud = readdirSync(DESIGN, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".css"))
+      .flatMap((file) => [...read(file).matchAll(/([^{}]+)\{[^{}]*visibility:\s*visible/gu)].map((rule) => rule[1]!.trim()));
+    expect(loud.length).toBeGreaterThan(0);
+    expect(loud.filter((selector) => !elsewhere.test(selector))).toEqual([]);
+  });
+});
 
 describe("the updated answer on the slab", () => {
   it("draws its first part in the slab's own ink and its later parts in the slab's second ink, never the page's grey", () => {

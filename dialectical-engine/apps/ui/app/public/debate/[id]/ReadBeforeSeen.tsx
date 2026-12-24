@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { UNSEEN_ATTRIBUTE } from "@/components/DocumentTitle";
 import { focusIsLost } from "@/lib/focusGuard";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import type { FirstRead } from "@/lib/v4/usePublicPageLive";
@@ -28,7 +29,7 @@ export function ReadBeforeSeen({ first, tryAgain, signedIn, v4Catalog, children 
           retry={<button type="button" className="btn" data-public-retry="" onClick={tryAgain}>{t(v4Catalog, "v4.common.retry")}</button>} />
       ) : null}
       {/* Until it has been read again it is there but not seen, so that the reading place, and what stands in its boxes, are kept. */}
-      <div style={{ display: first === "FAILED" ? "none" : "contents", ...(first === "READING" ? { visibility: "hidden" } : {}) }}>{children}</div>
+      <div {...(first === null ? {} : { [UNSEEN_ATTRIBUTE]: "" })} style={{ display: first === "FAILED" ? "none" : "contents", ...(first === "READING" ? { visibility: "hidden" } : {}) }}>{children}</div>
     </>
   );
 }

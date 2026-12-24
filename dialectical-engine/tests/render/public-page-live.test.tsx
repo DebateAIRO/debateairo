@@ -49,6 +49,7 @@ vi.mock("@/lib/v4/useV4Ask", () => ({
 
 import { PublicDebatePageClient } from "../../apps/ui/app/public/debate/[id]/PublicDebatePageClient.js";
 import { UnderReviewNote } from "../../apps/ui/app/public/debate/[id]/UnderReviewNote.js";
+import { DocumentTitle } from "../../apps/ui/components/DocumentTitle.js";
 import { announceSessionChange, installSessionChangeReceiver } from "../../apps/ui/components/support/sessionChange.js";
 import { HIDDEN_CLOSE_MS, LINGER_MS, LOOK_EVERY_MS, RETURN_LONGEST_MS, SETTLE_MS, SILENT_DEAD_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { addDig, addRefusedDig, DIG_UNDO_MS, readDigUndo, resetDigUndo } from "../../apps/ui/lib/v4/digUndo.js";
@@ -704,6 +705,43 @@ describe("a page the router kept, on the screen again by Back", () => {
     expect(seen()).toContain(V4["v4.public.underReview"]);
     expect(onScreen()).not.toContain(drawn.question);
     expect(outline()).toBeNull();
+  });
+
+  describe("the tab's title", () => {
+    let titled: Root;
+    const show = async (): Promise<void> => { await act(async () => titled.render(<DocumentTitle brand="Dialectical Engine" />)); };
+    beforeEach(() => { titled = createRoot(document.createElement("div")); });
+    afterEach(async () => { await act(async () => titled.unmount()); document.title = ""; });
+
+    it("does not name a debate that may not be seen yet, nor one that is gone; it does once it has been read", async () => {
+      await mount(token, drawn);
+      host.id = "main-content";
+      await show();
+      expect(document.title).toBe(`${drawn.question} — Dialectical Engine`);
+      const read = waiting();
+      lane.readPublicDebate.mockImplementation(() => read.answer);
+      // Put away by the browser: no timer runs there.
+      await act(async () => { window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })); });
+      expect(document.title).toBe("Dialectical Engine");
+      await act(async () => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+      await flush();
+      expect(document.title).toBe("Dialectical Engine");
+      await read.says(page(NEW));
+      expect(document.title).toBe(`${NEW} — Dialectical Engine`);
+    });
+
+    it("nor on a page the router kept, whether the read is on its way or did not come through", async () => {
+      await mount(token, drawn);
+      await leave();
+      const read = waiting();
+      await back(read.answer);
+      host.id = "main-content";
+      await show();
+      expect(document.title).toBe("Dialectical Engine");
+      await read.fails(new ContractHttpError("SERVER_FAILURE", 503, "x"));
+      expect(note()).toBe("could-not-load");
+      expect(document.title).toBe(`${V4["v4.public.couldNotLoad"]} — Dialectical Engine`);
+    });
   });
 
   it("a debate that is there: seen as soon as it is read, in its newest version", async () => {
