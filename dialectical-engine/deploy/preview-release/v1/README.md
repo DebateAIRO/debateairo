@@ -5212,6 +5212,7 @@ The points, each to be done first:
     `v4.failed.keepsFailingUntouched`, `v4.failed.stoppedKept`, `v4.digFailed.keepsFailingUntouched`,
     `v4.digFailed.stoppedKept`, `v4.digBrief.preparedAgain`;
   - Make public, when the site finishes it by itself: `v4.publishRequest.*`;
+  - the version of a refused debate that can go public: `v4.cleaned.*`, `v4.listPublish.YOUR_ANSWER`;
   - single lines: `v4.web.oneReader`, `v4.wordsKept`.
 - **(g) Close the open faults that the final review of 23 December placed before any upload.** They are in the file
   `final-review-stage1.md`, under "Pile 2", in the build ledger `2026-12-21-intent-first` (kept outside this repository).
