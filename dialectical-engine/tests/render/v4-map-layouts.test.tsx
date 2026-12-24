@@ -159,6 +159,20 @@ describe("dig-f29 / map-f15: the report moment", () => {
     expect(page().querySelector(".m4DebRailOpen")!.textContent).toBe(CATALOG["v4.rail.openLeftLine"]!.replace("{count}", "0"));
   });
 
+  it("on a phone the button is in the bar at the foot of the screen, so the words do not point below the answer; with no bar there they do", async () => {
+    for (const width of [375, 800] as const) {
+      const runId = crypto.randomUUID();
+      recordDig(runId, openQuestions(runId).map((question) => question.id));
+      harness.digView = sure;
+      await mountMap(width, runId);
+      const phone = width === 375;
+      const words = [CATALOG["v4.rail.goodTimeTitle"]!, CATALOG["v4.rail.goodTimeNoneOpen"]!, ...(phone ? [] : [" ", CATALOG["v4.rail.goodTimeHint"]!])];
+      expect(page().querySelector(".m4DebRailGoodTime")!.textContent, String(width)).toBe(words.join(""));
+      expect(page().querySelector(".m4StackPhone")?.textContent.includes(CATALOG["v4.rail.writeReport"]!) ?? false, String(width)).toBe(phone);
+      await unmountMap();
+    }
+  });
+
   it("after a dig that found nothing new, says so neutrally and leaves the button plain", async () => {
     const runId = crypto.randomUUID();
     // One question that is not the star: the star was not looked into, so this is not yet the good time.

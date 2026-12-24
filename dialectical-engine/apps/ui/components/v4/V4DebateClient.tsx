@@ -2782,6 +2782,7 @@ function V4Debate({
       usageNotes={borrowLines(borrowed)}
       // Review of Task 56c: no "Good time to write your report" while the report waits for the reset (its step says when instead).
       moment={moment === "GOOD" && report.waitLine !== null ? null : moment}
+      reportAtFoot={layout === "phone"}
       {...(report.rail === undefined ? {} : { report: report.rail })}
       reportHref={reportHref}
       catalog={catalog}
