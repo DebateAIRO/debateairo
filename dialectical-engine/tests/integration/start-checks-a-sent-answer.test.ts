@@ -3,7 +3,7 @@
 // real API over HTTP (tests/support/r22-world.ts), as a signed-in person nobody knows, on Free and on Plus: the question is read at Next and
 // its paths are written, then the ask the site's own wire builder makes is sent with what the page would never put in it.
 // The AIs are scripted: the question check refuses made-up words, so a Start that did not read them would be accepted. No vendor is
-// contacted; all data is made up. As every suite of this world, it is run by hand, alone.
+// contacted; all data is made up. CI's integration job runs this file on every change (tests/ci-integration-auth.txt).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PurposeAnswer, PurposeLines } from "@debateai/contract";
 import { readPromptFrame, type PromptPacket } from "@debateai/providers";
