@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiscoveredPanelMember, ProviderProbeRecord } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import { PROVIDER_PROBE_UNBILLED_REFUSAL, previewModelRow, type PreviewGateRemaining, type PreviewGateState } from "@debateai/providers";
+import { PROVIDER_PROBE_GATE_UNAVAILABLE, PROVIDER_PROBE_UNBILLED_REFUSAL, previewModelRow, type PreviewGateRemaining, type PreviewGateState } from "@debateai/providers";
 import { computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepStartValues, engineVersionPolicyStartValues,
   lengthGuidancePolicyStartValues } from "@debateai/register";
 import { askShapesForPanel } from "../../apps/api/src/debate-shape-ask.js";
@@ -225,6 +225,12 @@ describe("an AI whose last check did not answer", () => {
     later(2 * MINUTE);
     expect(await look()).toBe("BUSY");
     later(MINUTE);
+    expect(await look()).toBe("TRY");
+    // The same where the server kept the check from a gate that had counted.
+    spell(PROVIDER_PROBE_GATE_UNAVAILABLE);
+    later(1);
+    answered(site.now);
+    later(3 * MINUTE);
     expect(await look()).toBe("TRY");
     // The company took the check and the AI itself gave no answer: that another call was answered says nothing about this AI.
     spell("PROVIDER_PROBE_TIMED_OUT");

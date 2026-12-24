@@ -1,7 +1,7 @@
 import { receiptIsOneCompany } from "@debateai/budget";
 import type { DiscoveredPanelMember, ProviderProbeRecord } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import { gatesClearTheirCounts, previewModelRow, PROVIDER_PROBE_UNBILLED_REFUSAL, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
+import { gatesClearTheirCounts, previewModelRow, PROVIDER_PROBE_GATE_UNAVAILABLE, PROVIDER_PROBE_UNBILLED_REFUSAL, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
 import { assertPreviewBudgetAdmits, type PreviewBudgetGateSettings, type PreviewStoryTier } from "./preview-budget-estimate.js";
 import type { AisStanding } from "./ask-room.js";
 import { carriedPanelOf } from "./waiting-handover.js";
@@ -21,9 +21,10 @@ import { carriedPanelOf } from "./waiting-handover.js";
  * An AI can be counted on when this release asks the same model at the same address, its gate is on, its window open, the model allowed,
  * calls left for the day and nothing counted, and its last health check answered, or none is known.
  * An AI whose last check did not answer is worth a try once it was left alone for a while: from three minutes to half an hour, longer the
- * longer it has been away. Where the check never reached the company, or was turned away unpaid, and the gate says the company answered
- * a call since, three minutes are enough however long the spell was. A run that needs one starts as a try (TRY), one on the whole site at a time: the room counts, under the lock of
- * every start, the runs that started from the line and have not asked an AI yet. All others start in one look.
+ * longer it has been away. Where the check was never sent, never reached the company, or was turned away unpaid, and the gate says the
+ * company answered a call since, three minutes are enough however long the spell was. A run that
+ * needs one starts as a try (TRY), one on the whole site at a time: the room counts, under the lock of every start, the runs that started
+ * from the line and have not asked an AI yet. All others start in one look.
  */
 export interface WaitingAisPort {
   /** The AIs of these models as this release asks them, for a run admitted without a health check; models with no address are left out. */
@@ -58,6 +59,9 @@ export const WAITING_AIS_RULES = Object.freeze({
   /** How often the room looks at a run whose AIs are still away, and writes its reason again: well within the reason's own next look. */
   wholeLookMs: 600_000
 });
+
+/** The checks whose failure says nothing of the AI itself: not sent, never at its company, or turned away unpaid. */
+const NOTHING_SAID_OF_THE_AI: ReadonlySet<string | null> = new Set([PROVIDER_PROBE_GATE_UNAVAILABLE, PROVIDER_PROBE_UNBILLED_REFUSAL]);
 
 /** An address a company is asked at: the runner's own three facts of a target. */
 export type AiAddress = Readonly<{ providerRef: string; maker: string; model: string }>;
@@ -110,7 +114,7 @@ export function createWaitingAis(input: Readonly<{
     // A gate opened again after the last check: what that check met may be over, and one run finds out.
     if (state.activatedAt !== null && Date.parse(state.activatedAt) > checkedAt) return "TRY";
     const answeredAt = state.trials?.lastAnsweredAt ?? null;
-    const companyIsBack = latest.failureCode === PROVIDER_PROBE_UNBILLED_REFUSAL && answeredAt !== null && Date.parse(answeredAt) > checkedAt;
+    const companyIsBack = NOTHING_SAID_OF_THE_AI.has(latest.failureCode) && answeredAt !== null && Date.parse(answeredAt) > checkedAt;
     const since = companyIsBack ? checkedAt : (await input.readAbsentSince(latest.providerRef))?.getTime() ?? checkedAt;
     const quiet = Math.min(WAITING_AIS_RULES.quietToMs, Math.max(WAITING_AIS_RULES.quietFromMs, checkedAt - since));
     return clock().getTime() - checkedAt >= quiet ? "TRY" : "AWAY";

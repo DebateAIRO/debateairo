@@ -3845,6 +3845,7 @@ export {
   observeProviderTarget,
   previewProbeRoundBusy,
   probeTarget,
+  PROVIDER_PROBE_GATE_UNAVAILABLE,
   PROVIDER_PROBE_UNBILLED_REFUSAL,
   type ProviderProbeObservation,
   type ProviderProbeRecorder
