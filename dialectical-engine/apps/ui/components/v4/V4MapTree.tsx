@@ -23,7 +23,7 @@ import { useMapKeys } from "@/lib/v4/useMapKeys";
 import type { DigView, TrustWord, V4Branch, V4Map, V4MoreItem, V4OpenQuestion, V4Path, V4Selection } from "@/lib/v4/types";
 import type { PickRefusal } from "@/lib/v4/suggestions";
 import {
-  DigHereTooLeaf, pickReasonPlaces, PickRoom, refusalLine, SuggestionLeaves, V4PickReason, type PickGroup, type PickReasonPlace, type V4DigChoice
+  digsApart, pickName, DigHereTooLeaf, pickReasonPlaces, PickRoom, refusalLine, SuggestionLeaves, V4PickReason, type PickGroup, type PickReasonPlace, type V4DigChoice
 } from "./V4DigSuggest";
 import { useDigSeeds, V4DigSeedLeaves } from "./V4DigSeed";
 import { V4RewriteCardNote } from "./V4PathRewrite";
@@ -453,7 +453,7 @@ export function PickBox(props: Readonly<{
       <span className="chkBox" aria-hidden="true"><I.tick /></span>
       <span className="sm" aria-hidden="true">{pickWord(props.catalog)}</span>
       <span className="sr">
-        {t(props.catalog, "v4.map.pick", { question: shortText(props.question.text) })}
+        {pickName(shortText(props.question.text), digsApart(props.choice, props.question.pathId), props.catalog)}
         {reason === null ? null : ` ${reason}`}
       </span>
     </label>
@@ -465,9 +465,9 @@ export function openKindWords(question: V4OpenQuestion, catalog: MessageCatalog)
   return question.stillOpen !== undefined ? t(catalog, "v4.digResult.openKind") : t(catalog, `v4.map.openKind.${question.kind}`);
 }
 
-/** The one-line note under an open question: picked, else what kind of open question it is. */
-export function openNote(question: V4OpenQuestion, picked: boolean, catalog: MessageCatalog): string {
-  if (picked) return t(catalog, "v4.map.picked");
+/** The one-line note under an open question: picked to dig with others, else what kind of open question it is. */
+export function openNote(question: V4OpenQuestion, picked: boolean, choice: V4DigChoice | undefined, catalog: MessageCatalog): string {
+  if (picked && !digsApart(choice, question.pathId)) return t(catalog, "v4.map.picked");
   return openKindWords(question, catalog);
 }
 
@@ -902,7 +902,7 @@ function OpenCard(props: Readonly<{
         aria-current={selected ? "true" : undefined}
         onClick={(event) => pieces.onSelect(id, viaKeyboard(event))}
       >
-        <span className="sm mut m4MapOpenKind"><span data-pick-note="">{openNote(question, picked, pieces.catalog)}</span></span>
+        <span className="sm mut m4MapOpenKind"><span data-pick-note="">{openNote(question, picked, pieces.choice, pieces.catalog)}</span></span>
         {question.star ? (
           <span className="sm b m4MapStarWords"><span className="mp-star m4MapStar" aria-hidden="true">★</span> {t(pieces.catalog, "v4.map.starHint")}</span>
         ) : null}

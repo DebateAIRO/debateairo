@@ -243,7 +243,7 @@ describe('the addresses the window opens', () => {
     const contract = read('packages/contract/src/client.ts');
     expect(contract).toContain('readSession: () => request("/v1/session", SessionSchema)');
     expect(quiet).toContain('{http.request.orig_uri} == "/api/v1/session"');
-    expect(read('apps/ui/components/support/availability.ts')).toContain('fetch("/api/v1/geo/availability", {');
+    expect(read('apps/ui/components/support/availability.ts')).toContain('pageFetch("/api/v1/geo/availability", {');
     expect(quiet).toContain('{http.request.orig_uri} == "/api/v1/geo/availability"');
     for (const path of ['/v1/billing/cancel-link', '/v1/billing/cancel-by-token']) {
       expect(contract).toContain(`"${path}"`);
