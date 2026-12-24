@@ -156,6 +156,9 @@ describe("the estimate prices both: the one-company pricing and its attackers", 
         const attacks = BigInt(Math.min(END_GAME_ATTACKERS_START[plan], models.length)) * both;
         expect(sum(withAttackers, "END_GAME_ATTACK"), `${models.join()} ${plan}`).toBe(attacks);
         expect(sum(without, "END_GAME_ATTACK")).toBe(0n);
+        // Three checks beside three writes. The new kind of answer has one write and one repair, so there is room for the check by the
+        // writer's own model when the other one's fails.
+        expect(sum(withAttackers, "ANSWER_CHECKER"), `${models.join()} ${plan}`).toBeGreaterThanOrEqual(3n * both);
         expect(sum(withAttackers, "UNBILLED_RETRY") - sum(without, "UNBILLED_RETRY"), `${models.join()} ${plan}`).toBe(attacks);
         for (const type of new Set([...withAttackers.shares, ...without.shares].map((share) => share.type))) {
           if (type !== "END_GAME_ATTACK" && type !== "UNBILLED_RETRY") expect(sum(withAttackers, type), type).toBe(sum(without, type));

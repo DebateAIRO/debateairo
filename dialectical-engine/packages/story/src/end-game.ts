@@ -590,7 +590,9 @@ export async function writeEndGame(call: EndGameCall): Promise<EndGameWritten> {
         const signal = storyCheckerBackupSignalOf(error);
         const next = signal === null || !backups ? null : storyBackupCheckerOf<Draft>({
           candidates: call.checkerBackups.candidates, makers: call.checkerBackups.makers, checkerRef: call.checker.providerRef, avoidRefs: first.failedRefs,
-          limit: ANSWER_BACKUP_POLICY.perSite, step: `END_GAME_${step}`, checkWith: (maker) => checkWith(step, maker, true), log
+          // A one-company debate's list is asked to its end, where the writer's own model stands, as for its ordinary answer.
+          ...(call.checkerBackups.sameCompany === true ? { sameCompany: true } : { limit: ANSWER_BACKUP_POLICY.perSite }),
+          step: `END_GAME_${step}`, checkWith: (maker) => checkWith(step, maker, true), log
         })({ round, writerRef: first.maker.providerRef, signal, failedRefs: failedCheckers });
         const maker = call.checkerBackups.candidates.find((member) => member.providerRef === next?.providerRef);
         // Nobody left for this reading: a second one starts from the planned checker again, never from a backup that failed.
