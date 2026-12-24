@@ -2141,6 +2141,31 @@ describe("a visitor's version the page's own check did not let through is not on
       expect((await ownPage(debate)).path_rewrites?.paths.flatMap((path) => path.history.map((one) => "text" in one ? one.text.line : one.state))).toEqual(["Only my own crumb."]);
     }, 600_000);
 
+  it("the author digs on a path of the public page, then privately on the same path: their page lists both texts in order, each at its dig's level; the public page and its reader get what they got", async () => {
+    const debate = await published();
+    const first = await visitorDig(debate, world({ title: "Mine for all", line: "Partly: mine, for everybody." }), {}, debate.author);
+    const below = { under: { run: first.run, position: await placeUnder(debate, first.run) } };
+    const second = await visitorDig(debate, world({ title: "Mine below", line: "Partly: mine, from below." }), below, debate.author);
+    const visitors = await visitorDig(debate, world({ title: "Theirs", line: "Partly: theirs, for everybody." }));
+    const before = await page(debate);
+    const mine = await ownDig(debate, world({ title: "Only for me", line: "Partly: only for me." }));
+    const answer = await ownPage(debate);
+    expect(answer.path_rewrites?.paths.map((path) => [path.position_ref, path.history.map((one) => [one.dig_run_id, one.dig_level, one.cause ?? "DIG", "text" in one ? one.text.line : one.state])]))
+      .toEqual([[debate.position, [[first.run, 1, "DIG", "Partly: mine, for everybody."], [second.run, 2, "CHILD_PATH", "Partly: mine, from below."], [mine, 1, "DIG", "Partly: only for me."]]]]);
+    expect(answer.path_rewrites!.paths[0]!.current?.line).toBe("Partly: only for me.");
+    // A visitor's row is not in this list, on the page and in the download, whose login sees that person's run.
+    expect(JSON.stringify(answer.path_rewrites)).not.toContain("theirs, for everybody");
+    const download = (await exported(debate)).text;
+    for (const line of ["Partly: mine, for everybody.", "Partly: mine, from below.", "Partly: only for me."]) expect(download).toContain(line);
+    expect(download).not.toContain("theirs, for everybody");
+    expect(await page(debate)).toEqual(before);
+    expect(JSON.stringify(before)).not.toMatch(/dig_level|path_rewrites/u);
+    // Nobody else reads this list at all.
+    for (const who of [visitors.who, await account()]) {
+      expect(await asOwner(who, () => new ServeRepository(request).readRunAnswerProjection(debate.root, { ownerRef: who.ownerRef, legacyAskerId: null }))).toBeNull();
+    }
+  }, 600_000);
+
   // The same for a path's text, which only a dig under another dig's path can bring there unchecked: it climbed up from below.
   it("the author's own text of a path that climbed there on top of a visitor's waiting one is off their page, whatever became of the visitor's, unless the public page showed it", async () => {
     const debate = await published();

@@ -4208,7 +4208,7 @@ export class ServeRepository {
     // W5-1: each written version's newest covered rewrite (0136), the "changed since" count's cut-off.
     const coveredByVersion = new Map<number, string | null>(investigation === null ? [] : ((await new PostgresInvestigationReportRunnerRepository(this.pool)
       .readOfRun(runId).catch(() => null))?.reports ?? []).map((entry) => [entry.report_version, entry.covered_rewrite_recorded_at] as const));
-    const levels = digLevelsOf(members);
+    const levels = new Map(digLevelsOf(members));
     const levelOf = (digRunId: string): number | null => levels.get(digRunId.toLowerCase()) ?? null;
     const own = read.own;
     const parentTurns = own === null ? [] : ((await store.readPathRewrites(own.parent_run_id))?.paths ?? [])
@@ -4239,7 +4239,24 @@ export class ServeRepository {
       .filter((id) => !known.has(id)));
     // Nor is a row a public dig wrote since the author's own page stands still, their own public dig's too.
     const onPage = await ownPage.pathTexts([ownLine ?? [], parentLine ?? []]);
-    ({ onLine, onParentLine } = turnsOf((line) => line?.filter((entry) => !closed.has(entry.run_id.toLowerCase()) && onPage(entry)) ?? null));
+    // A public dig is no member of the investigation (0263), and a row without a level leaves its whole path out. One of the author's own is told by where its
+    // row stands: one below the debate whose path it was dug on, and one more for each level the row climbed. Another person's row is never listed here, also
+    // for a reader whose login sees that person's run (the data download's): its words may be ones the page does not show.
+    const outside = [...(ownLine ?? []), ...(parentLine ?? [])].filter((entry) => !known.has(entry.run_id.toLowerCase()));
+    const authors = outside.length === 0 ? null : await ownPage.read();
+    const isAuthors = (id: string): boolean => authors!.publicDigs.has(id) || authors!.privateDigs.has(id);
+    const anothers = new Set(authors === null ? [] : outside.map((entry) => entry.run_id.toLowerCase()).filter((id) => !isAuthors(id)));
+    const digsOwn = new Set<string>();
+    if (authors !== null) {
+      for (const [debate, line] of [[runId, ownLine], [own?.parent_run_id ?? runId, parentLine]] as const) {
+        const above = levelOf(debate) ?? 0;
+        for (const { run_id: dug, entry_id: entryId, climb_step: step } of (line ?? []).filter((entry) => outside.includes(entry) && isAuthors(entry.run_id.toLowerCase()))) {
+          levels.set(dug.toLowerCase(), above + 1 + (step ?? 0));
+          if (step === 0 && entryId !== null) digsOwn.add(entryId.toLowerCase());
+        }
+      }
+    }
+    ({ onLine, onParentLine } = turnsOf((line) => line?.filter((entry) => !closed.has(entry.run_id.toLowerCase()) && !anothers.has(entry.run_id.toLowerCase()) && onPage(entry)) ?? null));
     const scope = [...new Set([runId, ...onLine.map((turn) => turn.entry.run_id), ...(own === null ? [] : [own.parent_run_id]),
       ...onParentLine.map((turn) => turn.entry.run_id)].map((id) => id.toLowerCase()))];
     try {
@@ -4253,7 +4270,8 @@ export class ServeRepository {
             return pickStore.read(digRunId).catch((error: unknown) => { if (error instanceof TypeError) return null; throw error; });
           };
           const turnOf = async ({ entry, climbed, changed }: (typeof onLine)[number]): Promise<RewriteTurn> => {
-            const marked = climbed ? { climbed: { changed } } : {};
+            // A public dig's own rewrite stands among the climbed rows, but it is the dig's: nothing below it changed the path.
+            const marked = climbed && (entry.rewrite_id === null || !digsOwn.has(entry.rewrite_id.toLowerCase())) ? { climbed: { changed } } : {};
             if ((entry.state !== "READY" && entry.state !== "READY_WITH_RESERVATION") || entry.rewrite_id === null) {
               return { entry, opened: null, ownWords: null, ...marked };
             }
