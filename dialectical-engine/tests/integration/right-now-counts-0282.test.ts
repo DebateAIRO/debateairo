@@ -1,5 +1,5 @@
-// tests/integration/right-now-counts-0280.test.ts
-// Migration 0280 on real PostgreSQL. A scripted afternoon (tests/support/rightNowAfternoon.ts) runs through the real writer, one pass a
+// tests/integration/right-now-counts-0282.test.ts
+// Migration 0282 on real PostgreSQL. A scripted afternoon (tests/support/rightNowAfternoon.ts) runs through the real writer, one pass a
 // minute from 09:05 to 15:10 on a driven clock: calls in the call record, checks of the AIs, a line that grows, gates that say what a real
 // gate says. The team's read at 14:10 and the emails of 12:55, 14:08 and 14:58 are then what the owner accepted, number for number. Then:
 // two writers at once, a pause, the early email once a company a day, who may call what, what no column can hold, the thirty days' removal,
@@ -140,7 +140,7 @@ beforeAll(async () => {
 }, 900_000);
 afterAll(async () => { await api?.end(); await system?.end(); await fixture?.stop(); });
 
-describe("0280: the scripted afternoon, read at 14:10", () => {
+describe("0282: the scripted afternoon, read at 14:10", () => {
   let now: RightNowPage;
   beforeAll(async () => { now = await page("14:10"); });
 
@@ -202,7 +202,7 @@ describe("0280: the scripted afternoon, read at 14:10", () => {
   });
 });
 
-describe("0280: the emails of the afternoon", () => {
+describe("0282: the emails of the afternoon", () => {
   const params = (mail: RightNowMail) => ({ subject: mail.subject, headline: mail.headline, body: JSON.stringify(mail.blocks) });
   // The same emails composed from the script itself, without a database (tests/unit/right-now-mail.test.ts holds them word for word).
   const scripted = (now: string) => alarmFactsOf(afternoonFacts(now), lineUp, at(now), NEXT_MIDNIGHT);
@@ -231,7 +231,7 @@ describe("0280: the emails of the afternoon", () => {
   });
 });
 
-describe("0280: one writer a minute, and a pause", () => {
+describe("0282: one writer a minute, and a pause", () => {
   it("of two writers at the same minute one writes, the other learns that it did not, and one early email goes out", async () => {
     // Another company passes 80% in the very minute both count.
     clock = at("15:11");
@@ -280,7 +280,7 @@ describe("0280: one writer a minute, and a pause", () => {
   });
 });
 
-describe("0280: the early email, at most once a company a day", () => {
+describe("0282: the early email, at most once a company a day", () => {
   const claim = (day: string, now: string, gate: string = WELL) => repository().claimEarlyMail(gate, day, at(now));
   it("is claimed once; a failed try may be made again after 1, 5, 15 and 45 minutes, five in all; a sent one never", async () => {
     expect([await claim("2026-12-17", "16:20"), await claim("2026-12-17", "16:21")]).toEqual([true, false]);
@@ -310,7 +310,7 @@ describe("0280: the early email, at most once a company a day", () => {
   });
 });
 
-describe("0280: a gate with little room left", () => {
+describe("0282: a gate with little room left", () => {
   /** A call of the third company that ended half a minute before `clock`. */
   const call = (minute: string, outcome: string, seconds: number, artifact: string | null): Promise<void> => {
     const ended = at(minute).getTime() - 30_000;
@@ -410,7 +410,7 @@ describe("0280: a gate with little room left", () => {
   });
 });
 
-describe("0280: who may read and write", () => {
+describe("0282: who may read and write", () => {
   it("the team reads, the Owner or not; a signed-in person outside it, an ended session and a member taken off it get nothing", async () => {
     expect((await page("14:10", owner)).as_of).toBe(iso("14:10"));
     expect((await page("14:10", member)).as_of).toBe(iso("14:10"));
@@ -455,7 +455,7 @@ describe("0280: who may read and write", () => {
   });
 });
 
-describe("0280: the real waiting line, and the writer's cost", () => {
+describe("0282: the real waiting line, and the writer's cost", () => {
   it("counts what the line's own view says, by reason, and never lets an id out", async () => {
     const runs = [await fixture.createLegacyRun("A made-up question"), await fixture.createLegacyRun("Another made-up question"), await fixture.createLegacyRun("A third made-up question")];
     await seeded(runs.flatMap((runId, index) => [
@@ -473,6 +473,30 @@ describe("0280: the real waiting line, and the writer's cost", () => {
     expect(await new RightNowWriter(bare).pass()).toBe("WRITTEN");
     expect((await page("17:00")).waiting).toMatchObject({ debates: 0, digs: 0, for_other_reasons: { debates: 3, digs: 0 } });
   });
+  it("a run that waits for AIs is never counted as waiting for its person's own quota, which is what the line keeps for it", async () => {
+    const present = async (signature: string) => (await db().query<{ found: boolean }>("SELECT to_regprocedure($1) IS NOT NULL AS found", [signature])).rows[0]!.found;
+    const [quota, busy, chose] = [await fixture.createLegacyRun("A question for next month"), await fixture.createLegacyRun("A question for busy AIs"), await fixture.createLegacyRun("A question for another company")];
+    await seeded([quota, busy, chose].flatMap((runId, index) => [
+      ["INSERT INTO core.run_wait (run_id, waiting_since) VALUES ($1,$2)", [runId, at(["17:01", "17:02", "17:03"][index]!)]] as const,
+      ["INSERT INTO core.run_wait_reason (reason_id, run_id, waits_for, person_recheck_at, evaluated_at, recorded_at) VALUES ($1,$2,'PERSON',$3,$4,$4)", [randomUUID(), runId, at("18:00"), at("17:04")]] as const]));
+    const counted = async () => {
+      const { waiting } = await repository().measure(at("17:05"), gateOfEveryRef(), SEARCH, at("17:00"), 5000);
+      return waiting.filter(({ reason }) => reason === "AIS" || reason === "PERSON").sort((a, b) => a.reason.localeCompare(b.reason)).map((row) => [row.reason, row.debates, row.people, row.oldest_seconds]);
+    };
+    // Nothing says yet that any of them waits for AIs: all three are what the line keeps.
+    expect(await counted()).toEqual([["PERSON", 3, 3, 240]]);
+    // The step that keeps it, once this chain has it; until then a function of its name and answer in its place.
+    const kept = await present("core.record_run_ais_wait(uuid,text,timestamptz)");
+    if (!kept) {
+      await db().query(`CREATE FUNCTION core.run_waits_for_ais(p_run_id uuid) RETURNS text LANGUAGE sql STABLE AS
+        $$ SELECT CASE p_run_id WHEN '${busy}'::uuid THEN 'BUSY' WHEN '${chose}'::uuid THEN 'ONE_COMPANY' END $$`);
+    } else {
+      for (const [runId, why] of [[busy, "BUSY"], [chose, "ONE_COMPANY"]]) await db().query("SELECT core.record_run_ais_wait($1,$2,$3)", [runId, why, at("17:04")]);
+    }
+    try {
+      expect(await counted()).toEqual([["AIS", 2, 2, 180], ["PERSON", 1, 1, 240]]);
+    } finally { if (!kept) await db().query("DROP FUNCTION core.run_waits_for_ais(uuid)"); }
+  });
   it("asked each gate its two reads once a minute and nothing else", () => {
     const passes = minutesOf("15:10") - minutesOf("09:05") + 1;
     expect(Object.keys(asked).sort()).toEqual(AFTERNOON_GATES.flatMap((gate) => [`${gate} /remaining`, `${gate} /state`]).sort());
@@ -482,7 +506,7 @@ describe("0280: the real waiting line, and the writer's cost", () => {
   });
 });
 
-describe("0280: thirty days, and the step itself", () => {
+describe("0282: thirty days, and the step itself", () => {
   it("what is older than thirty days goes with the hour's pass of the site itself, and nothing younger", async () => {
     const left = async () => (await db().query(`SELECT (SELECT count(*)::int FROM core.right_now_minute) AS minutes, (SELECT count(*)::int FROM core.right_now_gate) AS gates,
       (SELECT count(*)::int FROM core.right_now_calls) AS calls, (SELECT count(*)::int FROM core.right_now_mail) AS mails`)).rows[0];
@@ -509,7 +533,7 @@ describe("0280: thirty days, and the step itself", () => {
   it("applies a second time and changes nothing", async () => {
     const state = async () => (await db().query("SELECT count(*)::int AS n, max(minute) AS last FROM core.right_now_minute")).rows[0];
     const before = await state();
-    await db().query(await readFile(new URL("../../migrations/0280_right_now_counts.sql", import.meta.url), "utf8"));
+    await db().query(await readFile(new URL("../../migrations/0282_right_now_counts.sql", import.meta.url), "utf8"));
     expect(await state()).toEqual(before);
   });
   it("stays quick with thirty days of counts and a long call record", async () => {
@@ -537,7 +561,7 @@ describe("0280: thirty days, and the step itself", () => {
     expect((await db().query("SELECT min(minute) AS first FROM core.right_now_calls WHERE minute > $1", [at("16:45")])).rows[0].first.toISOString()).toBe(iso("16:55"));
   });
 });
-describe("0280: a used-up gate as the real gate program tells it, minute by minute", () => {
+describe("0282: a used-up gate as the real gate program tells it, minute by minute", () => {
   const NEARLY = "nearly", AT = "used up";
   /**
    * What the page says of the third company in each minute from `from` on, and the day's lines about its limit in them. In the minute before,

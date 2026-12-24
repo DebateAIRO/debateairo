@@ -131,7 +131,7 @@ export const API_DATABASE_POOLS = Object.freeze({
   // The pass that finishes what a Next before Start began holds one while it runs (one-pass.ts), a few minutes at a time and only when a
   // reading had stopped; one server of all makes it, single-flight.
   // The lines of open pages (0276) add one loop here, one connection at a time however many pages are open, so it needs no more.
-  // The counts of each minute (0280) add one more, one short statement at a time once a minute and none held while the gates are asked or an
+  // The counts of each minute (0282) add one more, one short statement at a time once a minute and none held while the gates are asked or an
   // email is sent, so it needs no more either.
   system: budget("api:system", 8, 5_000),
   // The security review's 0171 (X36): inside a signed-in request too, what hands out a sign-in's secret, a passkey's credential

@@ -1,11 +1,13 @@
 import { PLAN_TIER_ROSTERS } from "@debateai/contract";
 import {
   plannedCallsOfPathDebate, type ExpectedCostEstimator, type ExpectedFigure, type ExpectedReadyEstimator, type ExpectedRunKind,
-  type PlannedCall, type ReadyMinutesFigure
+  type PlannedCall, type PlannedDebate, type ReadyMinutesFigure
 } from "@debateai/budget";
-import { previewModelRow, previewModelRowForRef, previewPlanTierRosters, type PreviewProviderTestConfig } from "@debateai/providers";
 import {
-  engineSettingsOf, pathRunInvestigations, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type EngineVersionPolicy
+  PREVIEW_V2_FINAL_SEATS, previewModelRow, previewModelRowForRef, previewPlanTierRosters, type PreviewProviderTestConfig
+} from "@debateai/providers";
+import {
+  engineSettingsOf, pathRunInvestigations, policyWritesEndGame, resolveDebateShapeV2, webSitesOf, type DebateShapePolicy, type EngineVersionPolicy
 } from "@debateai/register";
 import type { ExpectedQuestion, ExpectedRoomEstimator } from "./ask-room.js";
 
@@ -15,8 +17,9 @@ import type { ExpectedQuestion, ExpectedRoomEstimator } from "./ask-room.js";
  * debate, and engine 2's judges and look-ups. From those it works out the question's kind and its planned calls, the same way for a
  * room read and for the ask, and asks the estimator.
  *
- * A question that is not a path debate on this version (no shape row in force, or a panel of fewer than two makers: today's
- * single position) gets no expected figure (null), and the room keeps today's figures for it.
+ * A question that is not a path debate on this version (no shape row in force, or a panel of one maker: today's single position) gets no
+ * expected figure (null), and the room keeps today's figures for it. The one exception: a debate's start that asks for a thing, on a
+ * version that writes end games, is a path debate on one company's AIs too, and has its figure.
  */
 export function expectedRoomEstimatorOf(input: Readonly<{
   estimator: ExpectedCostEstimator;
@@ -64,9 +67,25 @@ export function expectedModelOfProviderRef(providerRef: string): string {
 }
 
 /**
- * The question's planned calls on this version, or null where it is not a path debate (no shape row, fewer than two makers on the
- * plan's panel, or sizes the row refuses for it). Its sizes are admission's (`resolveDebateShapeV2` for the panel's makers), its web
- * part the receipt's (`webSitesOf`, a pack per path, from a start or a dig), engine 2's judges and look-ups the row's for those makers.
+ * The end game's attackers (`resolved`: how many admission resolves, the receipt's `end_game_attackers`) and the AIs they are of, by the
+ * seat rules (apps/runner/src/end-game-seats.ts). Several companies: the panel's AIs of companies other than the writer's (the fixed
+ * final writer; not on this panel: every company's, since any may write). One company: its own AIs, each model at most once.
+ */
+function endGameOf(resolved: number, panelModels: readonly string[], oneCompany: boolean): NonNullable<PlannedDebate["endGame"]> {
+  const models = [...new Set(panelModels)];
+  if (oneCompany) return Object.freeze({ attackers: Math.min(resolved, models.length), attackerModels: models });
+  const { writer } = PREVIEW_V2_FINAL_SEATS;
+  const attackerModels = models.includes(writer) ? models.filter((model) => makerOf(model) !== makerOf(writer)) : models;
+  return Object.freeze({ attackers: resolved, attackerModels });
+}
+
+/**
+ * The question's planned calls on this version, or null where it is not a path debate (no shape row, one maker on the plan's panel
+ * for a question that asks for no thing, or sizes the row refuses for it). Its sizes are admission's (`resolveDebateShapeV2` for the
+ * panel's makers), its web part the receipt's (`webSitesOf`, a pack per path, from a start or a dig), engine 2's judges and look-ups the
+ * row's for those makers. The end game (stage 1): a start that asks for a thing (`question.result`) plans the calls that give it, its
+ * attackers among them (`endGameOf`); a dig of a debate that has one (`question.rootResult`) plans the calls that write it
+ * again.
  */
 export function expectedPlanOf(input: Readonly<{
   question: ExpectedQuestion;
@@ -77,11 +96,13 @@ export function expectedPlanOf(input: Readonly<{
   const { question } = input;
   const settings = question.settingsClass;
   const makers = new Set(input.panelModels.map(makerOf)).size;
-  if (input.shapePolicy === null || makers < 2) return null;
+  const thing = question.result === true && question.origin === "START";
+  const oneCompany = makers === 1;
+  if (input.shapePolicy === null || makers < 1 || (oneCompany && !(thing && policyWritesEndGame(input.shapePolicy)))) return null;
   let shape;
   try {
     shape = resolveDebateShapeV2(input.shapePolicy, settings.shape.plan, { depthMode: settings.shape.depthMode, scrutiny: settings.shape.scrutiny,
-      answerLength: settings.shape.answerLength, paths: question.paths, pathsSource: question.pathsSource }, makers);
+      answerLength: settings.shape.answerLength, paths: question.paths, pathsSource: question.pathsSource, result: thing }, makers, oneCompany);
   } catch {
     return null;
   }
@@ -93,6 +114,8 @@ export function expectedPlanOf(input: Readonly<{
     // A paid path debate looks up at least one point a path; Free keeps the row's cap.
     investigations: settings.shape.plan === "free" ? engine.sites.investigations
       : pathRunInvestigations(engine.sites.investigations, question.paths),
-    web, origin: question.origin, digLevel: question.digLevel
+    web, origin: question.origin, digLevel: question.digLevel,
+    ...(shape.endGameAttackers === undefined ? {} : { endGame: endGameOf(shape.endGameAttackers, input.panelModels, oneCompany) }),
+    ...(question.origin === "DIG" && question.rootResult === true ? { endGameUpdate: true as const } : {})
   });
 }

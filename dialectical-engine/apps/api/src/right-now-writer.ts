@@ -12,7 +12,7 @@ import { alarmFactsOf, earlyLimitMail, sendRightNowMail } from "./right-now-mail
 
 /**
  * THE COUNTS OF EACH MINUTE. Once a whole minute, on the release that takes the traffic, one pass reads how each company's gate stands and
- * what the database knows, and writes one row for the minute (migration 0280). The Team page and the alarm emails are made from these rows.
+ * what the database knows, and writes one row for the minute (migration 0282). The Team page and the alarm emails are made from these rows.
  *
  * It never asks an AI and never makes a gate ask one: of a gate it can reach only the two reads handed to it (`/state` and `/remaining`),
  * which the gate answers from its own book under a shared lock. That matters more than tidiness, because a gate stops itself after five

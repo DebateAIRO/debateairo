@@ -1,4 +1,4 @@
--- 0280 · The counts behind "What is going on right now" (migrations/lineage/README.md "The counts of each minute (0280)").
+-- 0282 · The counts behind "What is going on right now" (migrations/lineage/README.md "The counts of each minute (0282)").
 --
 -- Plain words. Once a minute the site writes down a few counts, so that the team can see on one page whether debates can start, how many
 -- wait, which company answers and how much of its day each company's gate has used, and can say since when. The counts are kept 30 days
@@ -133,18 +133,24 @@ CREATE OR REPLACE FUNCTION core.right_now_measure(p_minute timestamptz, p_gates 
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
   v_waiting jsonb; v_running integer; v_calls jsonb; v_complete timestamptz; v_seconds jsonb; v_checks jsonb; v_previous jsonb;
-  v_last timestamptz;
+  v_last timestamptz; v_for_ais uuid[] := '{}';
 BEGIN
   IF p_minute IS NULL OR pg_catalog.date_trunc('minute', p_minute, 'UTC') <> p_minute OR p_gates IS NULL OR pg_catalog.jsonb_typeof(p_gates) <> 'object'
     OR p_since IS NULL OR p_since > p_minute OR p_since < p_minute - interval '70 minutes' OR p_rows IS NULL OR p_rows NOT BETWEEN 1 AND 50000 THEN
     RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='RIGHT_NOW_INPUT_INVALID';
+  END IF;
+  -- The line keeps a run that waits for AIs as one that waits for its own person, so that it holds nobody else back. What it really waits for is
+  -- core.run_waits_for_ais's to say, which a later step brings: looked up at each call, so its runs leave the person's own quota from then on.
+  IF pg_catalog.to_regprocedure('core.run_waits_for_ais(uuid)') IS NOT NULL THEN
+    SELECT COALESCE(pg_catalog.array_agg(wait.run_id), '{}') INTO v_for_ais FROM core.run_waiting_v AS wait
+      WHERE wait.waiting_since <= p_minute AND core.run_waits_for_ais(wait.run_id) IS NOT NULL;
   END IF;
   SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('reason', counted.reason, 'debates', counted.debates, 'digs', counted.digs,
       'people', counted.people, 'oldest_seconds', counted.oldest_seconds)), '[]'::jsonb) INTO v_waiting
   FROM (SELECT line.reason, pg_catalog.count(*) FILTER (WHERE NOT line.dig) AS debates, pg_catalog.count(*) FILTER (WHERE line.dig) AS digs,
       pg_catalog.count(DISTINCT line.person) AS people,
       GREATEST(0, pg_catalog.floor(EXTRACT(epoch FROM p_minute - pg_catalog.min(line.waiting_since))))::integer AS oldest_seconds
-    FROM (SELECT CASE WHEN wait.waits_for IN ('AIS','SITE','PERSON','SITE_BUSY','SWITCHING') THEN wait.waits_for ELSE 'OTHER' END AS reason,
+    FROM (SELECT CASE WHEN wait.run_id = ANY (v_for_ais) THEN 'AIS' WHEN wait.waits_for IN ('AIS','SITE','PERSON','SITE_BUSY','SWITCHING') THEN wait.waits_for ELSE 'OTHER' END AS reason,
         COALESCE(identity.run_is_dig(wait.run_id), false) AS dig, COALESCE(wait.owner_ref::text, wait.legacy_asker_id) AS person, wait.waiting_since
       FROM core.run_waiting_v AS wait WHERE wait.waiting_since <= p_minute) AS line
     GROUP BY line.reason) AS counted;

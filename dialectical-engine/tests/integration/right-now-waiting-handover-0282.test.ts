@@ -1,5 +1,5 @@
-// tests/integration/right-now-waiting-handover-0280.test.ts
-// The counts of each minute (0280) while work in line meets an upload (0279), on real PostgreSQL and the product's own logins. Two releases'
+// tests/integration/right-now-waiting-handover-0282.test.ts
+// The counts of each minute (0282) while work in line meets an upload (0279), on real PostgreSQL and the product's own logins. Two releases'
 // applications share one database: r16 places a debate and a dig in line because their people have no quota left, r17 becomes current and
 // its waker starts the same runs in the next month. Each release's own writer counts every minute it is current. The debate and the dig
 // are one wait each, as old as they are, before the upload, after it and until they start, and so says the alarm email. People, debates
@@ -133,7 +133,7 @@ afterAll(async () => {
   if (secretRoot !== undefined) await rm(secretRoot, { recursive: true, force: true });
 });
 
-describe("0280: a wait that meets an upload", () => {
+describe("0282: a wait that meets an upload", () => {
   it("is one wait with its own beginning, before the upload, after it and until it starts on the same run", async () => {
     const [ed, cy] = [await account(), await account()];
     const parent = await createEncryptedStoryRun(database.pool, cy, "Should Harbour Town build a second ferry pier?");

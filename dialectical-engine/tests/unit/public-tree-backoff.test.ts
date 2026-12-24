@@ -47,6 +47,20 @@ describe("a judge that is down is no cost loop", () => {
     expect(calls()).toBe(3);
   });
 
+  it("a check that called no judge says so, so its caller never takes the wait for a judge that ran out of time", async () => {
+    const { gated } = world([down]);
+    expect(await gated.check(request)).toEqual(down);
+    expect(await gated.check(request)).toEqual({ ...down, not_asked: true });
+    let clock = 0;
+    const failing: PublicationContentCheck = { check: async () => down };
+    const turns = checksInTurn(backedOffContentCheck(failing, { now: () => clock }), { now: () => clock });
+    const [first, second] = await turns.pass(async () => [await turns.check.check(request), await turns.check.check({ ...request, runId: "another" })]);
+    expect(first).toEqual(down);
+    expect(second).toEqual({ ...down, not_asked: true });
+    clock += 1;
+    expect(await turns.pass(() => turns.check.check(request))).toEqual({ ...down, not_asked: true });
+  });
+
   it("a check that throws counts as down", async () => {
     let calls = 0;
     let clock = 0;
