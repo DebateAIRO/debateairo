@@ -10,6 +10,8 @@ import { gateTakesCalls } from "./other-company-checkers.js";
 
 /** Checks of another model's words that may be under way one by one at a gate, of every debate: were they all lost, the writer's own model could still be asked. */
 const OTHERS_WORDS_AT_ONCE = 2;
+/** How far apart the checks of an answering model leave for a gate, of every debate: the news of a loss reaches the next before it leaves. */
+const LEAVES_APART_MS = 1_000;
 
 /** What this runner knows of a gate before the gate's own answer shows it. */
 interface GateNews {
@@ -24,6 +26,8 @@ interface GateNews {
   answeredAt: number;
   /** The checks under way that left one by one; `young` for a turn's seconds. */
   readonly underWay: Set<{ young: boolean }>;
+  /** A check of those that need not go alone left less than `LEAVES_APART_MS` ago and has not ended. */
+  leaving: boolean;
   /** Settles at the next change of either; then there is a new one. */
   changed: Promise<void>;
   tell: () => void;
@@ -40,6 +44,8 @@ export interface GateLook {
   /** The checks under way that have a place, and those of them that left a moment ago. */
   readonly underWay: number;
   readonly young: number;
+  /** One of them is a check that need not go alone and left within the last second. */
+  readonly leaving: boolean;
   /** Settles at the next news of the gate after this look; at once when there was some while the gate was read. */
   readonly changed: Promise<void>;
 }
@@ -62,9 +68,10 @@ export interface GateBook {
   /**
    * A place for one more check of a one-company debate, or null when it is not to be sent. A check of the writer's own model must not be
    * the call that closes the gate; one of another model's words is sent only to an open gate that counts nothing. The one that got a place
-   * gives it back when it ended. `together`: one of those that leave together, which take no place while nothing is lost.
+   * gives it back when it ended. `goAlone`: it is one of those that only leave a while apart, as long as nothing is lost; once something is,
+   * it goes alone as every other, and this waits for its turn. Null: it has its turn.
    */
-  placeAt(gate: string, together: boolean, turnMs: number, ownWords?: boolean): Promise<(() => void) | null>;
+  placeAt(gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords?: boolean): Promise<(() => void) | null>;
   /** The gate's own answer; null when it cannot be read. */
   stateOf(gate: string): Promise<PreviewGateState | null>;
 }
@@ -83,7 +90,7 @@ export function createGateBook(input: Readonly<{
   const newsOf = (gate: string): GateNews => {
     const kept = newsByGate.get(gate);
     if (kept !== undefined) return kept;
-    const made: GateNews = { losses: [], lostAt: Number.NEGATIVE_INFINITY, answeredAt: Number.NEGATIVE_INFINITY, underWay: new Set(), changed: Promise.resolve(), tell: () => undefined };
+    const made: GateNews = { losses: [], lostAt: Number.NEGATIVE_INFINITY, answeredAt: Number.NEGATIVE_INFINITY, underWay: new Set(), leaving: false, changed: Promise.resolve(), tell: () => undefined };
     newsByGate.set(gate, made);
     expectChange(made);
     return made;
@@ -115,7 +122,8 @@ export function createGateBook(input: Readonly<{
     return decide({
       state, unsettled: unseen.length > 0,
       lost: (state === null ? news.losses.length - unseen.length : state.counts.unsent_streak) + unseen.length,
-      underWay: news.underWay.size, young: [...news.underWay].filter((one) => one.young).length,
+      underWay: news.underWay.size + (news.leaving ? 1 : 0), young: [...news.underWay].filter((one) => one.young).length + (news.leaving ? 1 : 0),
+      leaving: news.leaving,
       // One that settled while the gate was read has told its change already: the next look counts it.
       changed: unseen.every((loss) => loss.fresh) ? news.changed : Promise.resolve()
     });
@@ -128,16 +136,42 @@ export function createGateBook(input: Readonly<{
     aged.unref();
     return () => { clearTimeout(aged); news.underWay.delete(mine); tellChange(news); };
   };
-  const placeAt = async (gate: string, together: boolean, turnMs: number, ownWords = true): Promise<(() => void) | null> => {
+  /** Leaves now, a moment before the next of them may. */
+  const leave = (gate: string): (() => void) => {
+    const news = newsOf(gate);
+    news.leaving = true;
+    let gone = false;
+    const over = (): void => {
+      if (gone) return;
+      gone = true;
+      clearTimeout(apart);
+      news.leaving = false;
+      tellChange(news);
+    };
+    const apart = setTimeout(over, LEAVES_APART_MS);
+    apart.unref();
+    return over;
+  };
+  const placeAt = async (gate: string, goAlone: (() => Promise<void>) | null, turnMs: number, ownWords = true): Promise<(() => void) | null> => {
+    let turnTaken = goAlone === null;
     const room = ownWords ? GATE_COUNT.leaveAtMost : OTHERS_WORDS_AT_ONCE;
     for (;;) {
-      const next = await look(gate, (seen): Readonly<{ place: (() => void) | null }> | Readonly<{ after: Promise<void> }> => {
+      const next = await look(gate, (seen): Readonly<{ place: (() => void) | null }> | Readonly<{ after: Promise<void> }> | "ALONE" => {
         if (seen.state !== null && !ownWords && !gateTakesCalls(gate, seen.state)) return { place: null };
-        if (together && seen.lost === 0) return { place: () => undefined };
+        if (!turnTaken) {
+          if (seen.lost > 0) return "ALONE";
+          // Those that went alone a moment ago may all be lost with it: together they must not take the gate over its limit either.
+          return !seen.leaving && seen.young < GATE_COUNT.leaveAtMost ? { place: leave(gate) } : { after: seen.changed };
+        }
         const underWay = seen.lost > 0 ? seen.underWay : seen.young;
         if (seen.lost + underWay < room) return { place: take(gate, turnMs) };
         return !seen.unsettled && underWay === 0 ? { place: null } : { after: seen.changed };
       });
+      if (next === "ALONE") {
+        await goAlone!();
+        turnTaken = true;
+        continue;
+      }
       if ("place" in next) return next.place;
       await next.after;
     }
