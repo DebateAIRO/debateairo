@@ -1199,4 +1199,116 @@ describe("the sentences, as approved", () => {
     expect(dig.line()).toBe(out);
     expect(dig.field().value).toBe(TYPED);
   });
+
+  it.each([["en", "Done. You stay signed in until 22 January."], ["ro", "Gata. Rămâneți în cont până pe 22 ianuarie."]] as const)("kept signed in (%s)", async (locale, done) => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR, null, HERE, locale);
+    await press("[data-sign-in-keep]");
+    expect(under()!.textContent).toBe(done);
+  });
+});
+
+describe("kept signed in: said where the reminder stood", () => {
+  const stays = () => document.querySelector<HTMLElement>("[data-sign-in-stays]");
+  const DONE = "Done. You stay signed in until 22 January.";
+
+  it("above Send on a dig's last day, once, and to a screen reader once; coming back and typing change nothing, the next page ends it", async () => {
+    visited(ENDS - HOUR);
+    const { host, send, field } = await showDig(ENDS - HOUR);
+    await press("[data-sign-in-keep]");
+    await settle(100);
+    expect(document.querySelectorAll("[data-sign-in-stays]")).toHaveLength(1);
+    expect(host.querySelector("form [data-sign-in-stays]")).toBe(stays());
+    expect(stays()!.textContent).toBe(DONE);
+    expect(stays()!.compareDocumentPosition(send())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const announcer = document.getElementById("app-announcer")!;
+    expect(announcer.textContent).toBe(DONE);
+    announcer.textContent = "";
+    await type(field(), `${TYPED} And more.`);
+    await cameBack(ENDS);
+    await settle(2 * MINUTE);
+    expect(stays()!.textContent).toBe(DONE);
+    expect(announcer.textContent).toBe("");
+    expect(field().value).toBe(`${TYPED} And more.`);
+  });
+
+  it("under the bar two days before, with the day of that sign-in; gone on the next page", async () => {
+    const at = ENDS - 60 * HOUR;
+    visited(at);
+    const { move } = await open(at);
+    await press("[data-sign-in-keep]");
+    expect(under()!.textContent).toBe("Done. You stay signed in until 20 January.");
+    await move("/debates");
+    expect(stays()).toBeNull();
+    expect(reminder()).toBeNull();
+  });
+
+  it.each([
+    ["the check was closed", () => { device.authenticate = vi.fn(async () => { throw new DOMException("x", "NotAllowedError"); }); }],
+    ["the new end cannot be read", () => { down = "/v1/auth/sessions"; }],
+    ["it was another account's passkey", () => { passkeyOf = "BROTHER"; }]
+  ])("not said when %s", async (_name, prepare) => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    prepare();
+    await press("[data-sign-in-keep]");
+    expect(stays()).toBeNull();
+  });
+
+  it("not said on a page the reminder does not belong on, when the person went there meanwhile", async () => {
+    visited(ENDS - HOUR);
+    const { move } = await open(ENDS - HOUR);
+    let answer: (value: unknown) => void = () => undefined;
+    device.authenticate = vi.fn(() => new Promise((done) => { answer = done; }));
+    await press("[data-sign-in-keep]");
+    await move("/checkout");
+    answer({ id: "AQID", rawId: "AQID", type: "public-key", response: {} });
+    await settle();
+    expect(sessions.map((one) => one.over)).toEqual([true, false]);
+    expect(stays()).toBeNull();
+  });
+
+  it("renewed in another tab before the press: said with that sign-in's end", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    hold(begin("ANA"));
+    await press("[data-sign-in-keep]");
+    expect(device.authenticate).not.toHaveBeenCalled();
+    expect(stays()!.textContent).toBe(DONE);
+  });
+
+  it("no longer said once that sign-in is over, or another account is signed in", async () => {
+    visited(ENDS - HOUR);
+    const { leave } = await open(ENDS - HOUR);
+    await press("[data-sign-in-keep]");
+    expect(stays()).not.toBeNull();
+    held!.over = true;
+    hold(null);
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(stays()).toBeNull();
+    await leave();
+    hold(begin("ANA", ENDS - 29 * DAY - 23 * HOUR));
+    visited(ENDS);
+    await open(ENDS);
+    await press("[data-sign-in-keep]");
+    expect(stays()).not.toBeNull();
+    hold(begin("BROTHER"));
+    await act(async () => { announceSessionChange(); });
+    await settle();
+    expect(stays()).toBeNull();
+  });
+
+  it("the next reminder, on a page left open all month, takes its place, and Later does not bring it back", async () => {
+    visited(ENDS - HOUR);
+    await open(ENDS - HOUR);
+    await press("[data-sign-in-keep]");
+    const next = endsAt(held!);
+    held!.seenAt = next - HOUR;
+    await cameBack(next - HOUR);
+    expect(reminder()).not.toBeNull();
+    expect(stays()).toBeNull();
+    await press("[data-sign-in-later]");
+    expect(document.querySelector("[data-sign-in-ends], [data-sign-in-stays]")).toBeNull();
+  });
 });
