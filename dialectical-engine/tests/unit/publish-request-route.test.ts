@@ -33,7 +33,7 @@ function site(input: Readonly<{
   visibility?: Record<string, unknown> | null; granted?: boolean; copy?: null | "UNREAD"; press?: PublishRequestPress; answer?: null; state?: PublishRequestState; wait?: PublishWait | null;
   admission?: AdmissionLimiter;
   /** The cleaned versions of this site: what a press is bound to (null: the version no longer stands), whether one waits for its owner, and an Error: they cannot be read. */
-  versions?: Readonly<{ bound?: string | null; waits?: boolean | Error; shown?: Awaited<ReturnType<CleanedVersions["read"]>>; said?: "SAID" | "OUT_OF_DATE" }>;
+  versions?: Readonly<{ bound?: string | null; waits?: boolean | Error; shown?: Awaited<ReturnType<CleanedVersions["read"]>>; said?: "SAID" | "OUT_OF_DATE"; openIsFor?: string }>;
   /** What the owner's list is told of this debate by this release's store and by the one before. */
   marks?: readonly ["WAITING" | "NOT_PUBLISHED" | null, "WAITING" | "NOT_PUBLISHED" | null];
 }> = {}) {
@@ -43,6 +43,7 @@ function site(input: Readonly<{
     read: async () => input.versions!.shown ?? { state: "NONE" }, tookDetailsOut: async () => false, mayGoOnPage: async () => false,
     answer: async (_asker: unknown, press: { answer: string }) => { did.push(press.answer); return { state: input.versions!.said ?? "SAID" }; },
     pressedDigest: async (_asker: unknown, version: unknown, own: string) => { named.push(version); return input.versions!.bound === undefined ? own : input.versions!.bound; },
+    openPressIsFor: async (_asker: unknown, version: string) => version === input.versions!.openIsFor,
     waiting: async (_owner: string, runIds: readonly string[]) => { if (input.versions!.waits instanceof Error) throw input.versions!.waits; return new Set(input.versions!.waits === true ? runIds : []); }
   } as CleanedVersions;
   const publications = {
@@ -171,6 +172,20 @@ describe("a cleaned version", () => {
     expect([(await none.press({ cleaned_version: PROPOSAL })).statusCode, none.did]).toEqual([409, []]);
     const own = site({ versions: {} });
     expect([(await own.press({ cleaned_version: null })).statusCode, own.named, own.bound]).toEqual([202, [null], [OWN]]);
+  });
+
+  it("a press for it takes the place of an open one for anything else, and is never told that one is its own; an open one for it stays", async () => {
+    const state = { state: "CHECKING" } as const;
+    const other = site({ state, versions: { bound: CLEANED } });
+    expect([(await other.press({ cleaned_version: PROPOSAL })).statusCode, other.did.slice(0, 2), other.bound]).toEqual([202, ["cancelled", "wait cancelled"], [CLEANED]]);
+    const same = site({ state, versions: { bound: CLEANED, openIsFor: PROPOSAL } });
+    expect([(await same.press({ cleaned_version: PROPOSAL })).statusCode, same.did, same.bound]).toEqual([202, [], []]);
+    // One for a version that no longer stands stops nothing.
+    const gone = site({ state, versions: { bound: null } });
+    expect([(await gone.press({ cleaned_version: PROPOSAL })).statusCode, gone.did]).toEqual([409, []]);
+    // One that names no version is answered by the open one, as before.
+    const own = site({ state, versions: { bound: CLEANED } });
+    expect([(await own.press()).statusCode, own.did]).toEqual([202, []]);
   });
 
   it("is read and answered by the debate's owner alone; keeping it private stops an open press first", async () => {

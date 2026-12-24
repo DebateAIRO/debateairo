@@ -5717,8 +5717,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
           publicationRef: briefPageOf(publicAdmission.publicationRef), ...copyBinding }, extras.digBriefRef, now)).find((found) => found !== null) ?? null;
       // Once a review has changed the page, or when details were taken out before it was published, a brief written before it, or from the
       // person's own debate (which still holds the words taken out), proves nothing: its lines are judged, and so are its candidates. Only a
-      // brief of the page as it is since the newest review does: it says so of itself, by the page's mark. The mark is asked for after the page was read, so a review step in between
-      // makes the brief too old, never too new. A page that could not be read may have been changed.
+      // brief of the page as it is since the newest review does: it says so of itself, by the page's mark. The mark is asked for after the page
+      // was read, so a review step in between makes the brief too old, never too new. A page that could not be read may have been changed.
       const briefOfPageNow = debate.read && signedSlots !== null && signedSlots.reviewed === debate.changedAfterReview && (!debate.changedAfterReview
         || (signedSlots.pageMark !== null && signedSlots.pageMark === briefPageMarkOf(await options.publicTree?.readPageMark?.(publicAdmission.publicationRef).catch(() => null) ?? null)));
       const mayHoldRemovedWords = held === null && (debate.wordsTakenOut || !debate.read);
@@ -7284,11 +7284,15 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const kept = () => reply.status(202).send(PublishWaitingSchema.parse({ state: "WAITING_FOR_CHECKS" }));
     const notKept = (error: z.infer<typeof PublishNotKeptSchema>["error"]) => reply.status(409).send(PublishNotKeptSchema.parse({ error, message: error }));
     const notFound = () => reply.status(404).send({ error: "RUN_NOT_FOUND" });
+    // Migration 0299: a press for a version is never answered by an open press for something else, or the debate's own copy could go public
+    // on it. The open one is stopped, and this one takes its place.
+    const openAlready = async (): Promise<"THIS" | "ANOTHER" | null> => !await waitsAlready(runId, authenticated) ? null : typeof press.cleanedVersion !== "string"
+      || await options.cleanedVersions?.openPressIsFor({ ownerRef: authenticated.ownerRef, runId }, press.cleanedVersion) === true ? "THIS" : "ANOTHER";
     const [visibility, granted] = [await publications.readOwnedVisibility({ runId, authenticated }),
       await publications.preflightGrant({ runId, authenticated, grantToken: press.grantToken, action: "PUBLISH" })];
     if (!granted) {
       if (visibility?.state === "PUBLISHED") return notKept("ALREADY_PUBLIC");
-      if (visibility !== null && visibility.dig !== true && await waitsAlready(runId, authenticated)) return kept();
+      if (visibility !== null && visibility.dig !== true && await openAlready() === "THIS") return kept();
       await publications.auditPreflightDenial({ authenticated, requestId: request.id });
       return visibility === null || visibility.dig === true ? notFound() : notKept("CONFIRMATION_EXPIRED");
     }
@@ -7297,7 +7301,8 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     }
     if (visibility === null) return notFound();
     if (visibility.state === "PUBLISHED") return notKept("ALREADY_PUBLIC");
-    if (await waitsAlready(runId, authenticated)) return kept();
+    const open = await openAlready();
+    if (open === "THIS") return kept();
     // NV-46: each press the site takes on is counted per owner, because its checks are paid ones.
     if (!admitOrRefuse(reply, "publishChecks", "POST /v1/runs/{id}/publish", authenticated.ownerRef)) return reply;
     const contentLease = {
@@ -7323,6 +7328,10 @@ export function buildApi(options: ApiOptions): FastifyInstance {
     const agreed = options.cleanedVersions === undefined ? (typeof press.cleanedVersion === "string" ? null : copy.digest)
       : await options.cleanedVersions.pressedDigest({ ownerRef: authenticated.ownerRef, runId }, press.cleanedVersion, copy.digest);
     if (agreed === null) return notKept(PUBLISH_VERSION_CHANGED);
+    if (open === "ANOTHER") {
+      await requests.cancel({ runId, authenticated });
+      await options.publishWaits?.cancel({ runId, authenticated });
+    }
     const pressed = await requests.open({ runId, authenticated, grantToken: press.grantToken, answer, copy: { ...copy, digest: agreed } });
     switch (pressed) {
       case "ASKED": case "ALREADY": return kept();

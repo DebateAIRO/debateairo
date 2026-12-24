@@ -20,6 +20,8 @@ export type CleanedVersions = Readonly<{
    * contract's `cleaned_version`). Null: it is for a version that no longer stands, and is not kept.
    */
   pressedDigest(asker: Asker, named: string | null | undefined, copyDigest: string): Promise<string | null>;
+  /** Whether the press of Make public that is open now is for this version, and not for the debate's own copy or for another version. */
+  openPressIsFor(asker: Asker, proposalId: string): Promise<boolean>;
   /** Of these debates of theirs, those with a version that waits for their answer. */
   waiting(ownerRef: string, runIds: readonly string[]): Promise<ReadonlySet<string>>;
   /** Whether details were taken out of this public page before it was published. */
@@ -78,6 +80,10 @@ export function cleanedVersionsOf(pool: Pool, proposals: Pick<PostgresCleanedVer
       const own = await proposals.readOwn(ownerRef, runId);
       if (named === undefined && (own === null || own.accepted_digest === null || own.state === "PUBLISHED")) return copyDigest;
       return own?.state === "ACCEPTED" && (named === undefined || own.proposal_id === named.toLowerCase()) && own.copy_digest === copyDigest ? own.accepted_digest : null;
+    },
+    async openPressIsFor({ ownerRef, runId }: Asker, proposalId: string) {
+      const own = await proposals.readOwn(ownerRef, runId);
+      return own !== null && own.proposal_id === proposalId.toLowerCase() && own.accepted_digest !== null && own.open_press_digest === own.accepted_digest;
     },
     waiting: async (ownerRef: string, runIds: readonly string[]) => new Set((await proposals.readOwnList(ownerRef, runIds)).map((runId) => runId.toLowerCase())),
     tookDetailsOut: async (publicationRef: string) => await proposals.readPublicMark(publicationRef) !== null,

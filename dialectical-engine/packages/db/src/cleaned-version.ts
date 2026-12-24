@@ -57,6 +57,8 @@ export type CleanedVersionOwn = Readonly<{
   copy_digest: string; publication_ref: string | null; content: CryptoEnvelope | null;
   /** The exact copy they agreed to; only while ACCEPTED. */
   accepted_digest: string | null;
+  /** The copy their open press of Make public is bound to; null: none is open. */
+  open_press_digest: string | null;
   /** How many times own words may still be sent. Taking the version never counts. */
   tries_left: number;
   words: Readonly<{ answer_id: string; answered_at: string; result: "PASSED" | "REFUSED" | null; refused: readonly CleanedVersionRefusal[] | null; content: CryptoEnvelope }> | null;

@@ -679,11 +679,14 @@ $$;
 -- 5. The owner -----------------------------------------------------------------------------------------------------------------
 -- The newest proposal of the person's own debate, still sealed. Null: none, or not theirs to read. One the debate has moved past reads
 -- OUT_OF_DATE with no text, whether or not anything marked it yet. `tries_left`: how many times own words may still be sent.
+-- `open_press_digest`: the copy their press of Make public that is open now is bound to; null when none is.
 CREATE OR REPLACE FUNCTION cleaned_version.read_own(p_owner_ref uuid, p_run_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   SELECT pg_catalog.jsonb_build_object('proposal_id', kept.proposal_id, 'round', kept.round, 'state', shown.state, 'state_since', kept.state_since,
     'outcome', kept.outcome, 'calls', kept.calls, 'spent_micros', kept.spent_micros, 'copy_digest', kept.copy_digest,
     'publication_ref', kept.publication_ref, 'accepted_digest', kept.accepted_digest,
+    'open_press_digest', (SELECT press.public_copy_digest FROM identity.publish_request AS press
+      WHERE press.run_id = kept.run_id AND press.owner_ref = kept.owner_ref AND press.ended_at IS NULL),
     'content', CASE WHEN shown.state <> 'OUT_OF_DATE' THEN kept.content_ciphertext END,
     'tries_left', 3 - (SELECT pg_catalog.count(*)::integer FROM cleaned_version.answer AS tried
       WHERE tried.proposal_id = kept.proposal_id AND tried.words_result = 'REFUSED'),
@@ -839,7 +842,7 @@ BEGIN
     'cleaned_version.read_data_export(uuid,uuid)', 'erasure_cleaned_version.forget_erased_debate(uuid)'] LOOP
     EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', v_name, v_owner);
   END LOOP;
-  FOREACH v_name IN ARRAY ARRAY['identity."user"', 'identity.path_rewrite', 'identity.path_update', 'identity.main_answer_update', 'identity.public_review_event',
+  FOREACH v_name IN ARRAY ARRAY['identity."user"', 'identity.publish_request', 'identity.path_rewrite', 'identity.path_update', 'identity.main_answer_update', 'identity.public_review_event',
     'serve.publication_snapshot', 'serve.answer', 'serve.answer_story', 'serve.private_run_erasure_tombstone', 'core.run_content_attestation_secret'] LOOP
     IF NOT pg_catalog.has_table_privilege(v_owner, v_name, 'SELECT') THEN
       RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='CLEANED_VERSION_OWNER_UNABLE ' || v_name;

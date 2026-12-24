@@ -11,13 +11,14 @@ import { readPromptFrame, type PromptPacket } from "@debateai/providers";
 import { MemoryPublicationKeyStore, PublicationCipher, hashToken, loadKek, type AuditContextHasher, type CryptoEnvelope } from "../../packages/crypto/src/index.js";
 import {
   configureContentEncryption, contentCipherFor, migrate, PostgresCleanedVersionRepository, PostgresPathResultsRepository, PostgresPublicationCheckRecordRepository, PostgresPublicationRepository,
-  PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublishRequestRepository, type Pool
+  PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublishRequestRepository, PostgresPublishWaitRepository, type Pool
 } from "@debateai/db";
 import { cleanedVersionsOf } from "../../apps/api/src/cleaned-version/own.js";
 import { cleanedVersionForPublish, cleanedVersionSweepOf } from "../../apps/api/src/cleaned-version/wiring.js";
 import { PostgresPublicationApplication } from "../../apps/api/src/publications.js";
 import { createPublicationContentCheck, type PublicationJudgePort } from "../../apps/api/src/publication-check/check.js";
 import { PERSONAL_DETAILS_RULE_TOKEN } from "../../apps/api/src/publication-check/policy.js";
+import { publishWaitsOf } from "../../apps/api/src/publish-wait.js";
 import { createPublishRequestSweep, publishRequestsOf } from "../../apps/api/src/publish-request.js";
 import { createPublishRequestTry, type PublishRequestTryDeps } from "../../apps/api/src/publish-request-try.js";
 import type { AuthenticatedSession } from "../../apps/api/src/sessions.js";
@@ -64,7 +65,7 @@ async function freshSession(): Promise<string> {
 
 async function askedRun(label: string): Promise<Run> {
   const marker = `${label}-${randomUUID()}`;
-  const runId = await createEncryptedStoryRun(database.pool, owner, `cleaned ${marker}`, undefined, { planTier: "premium" });
+  const runId = await createEncryptedStoryRun(database.pool, owner, `cleaned ${marker}`, { tag: "en", name: "English" }, { planTier: "premium" });
   const { answerId } = await persistTerminalRun({ pool: database.pool, runId, fixtureKey: marker,
     factBundle: { facts: [`fact-${marker}`], residualObjections: [], badges: [], conditionMarks: ["DEFECT"], reversalPoint: `reversal-${marker}`,
       buildsOnPrevious: { value: false, answerRef: null }, memoryDisclosure: null } });
@@ -130,7 +131,7 @@ function site(run: Run, over: Readonly<{ allowsAll?: () => boolean; refuses?: (t
   const ORIGIN = "https://app.debateai.test", CSRF = "c".repeat(43);
   const cleanedVersions = cleanedVersionsOf(request, new PostgresCleanedVersionRepository(request));
   const api = buildApi({ application, sessions: { authenticate: async () => sessionOf(run.sessionId), verifyCsrf: () => true } as never, publications,
-    publishRequests: publishRequestsOf(requests, () => undefined), cleanedVersions, allowedOrigin: ORIGIN });
+    publishRequests: publishRequestsOf(requests, () => undefined), publishWaits: publishWaitsOf(new PostgresPublishWaitRepository(request), () => undefined), cleanedVersions, allowedOrigin: ORIGIN });
   const headers = { cookie: `${SESSION_COOKIE_NAME}=${ownerToken}; ${CSRF_COOKIE_NAME}=${CSRF}`, origin: ORIGIN, "x-csrf-token": CSRF };
   const call = (method: "GET" | "POST", what: string, payload?: Record<string, unknown>) => inAccountRequest(ownerToken, () => api.inject({ method, url: what, headers, ...(method === "POST" ? { payload: payload ?? {} } : {}) }));
   const read = async () => CleanedVersionShownSchema.parse((await call("GET", `/v1/runs/${run.runId}/cleaned-version`)).json());
@@ -246,7 +247,7 @@ describe("nothing but what the person said yes to goes public", () => {
     await on.say("PUBLISH_THIS_VERSION");
     const { proposal_id: agreed, accepted_digest: digest, copy_digest: own } = (await new PostgresCleanedVersionRepository(request).readCurrent(run.runId))!;
     const bound = async () => (await database.pool.query<{ digest: string }>("SELECT public_copy_digest AS digest FROM identity.publish_request WHERE run_id=$1 AND ended_at IS NULL", [run.runId])).rows[0]?.digest;
-    const stop = () => on.call("POST", `/v1/runs/${run.runId}/publish-wait/cancel`);
+    const stop = async () => { expect((await on.call("POST", `/v1/runs/${run.runId}/publish-wait/cancel`)).json()).toEqual({ state: "CANCELLED" }); };
     expect([await on.press(randomUUID()), await bound()]).toEqual([409, undefined]);
     expect([await on.press(agreed), await bound()]).toEqual([202, digest]);
     await stop();
@@ -257,6 +258,23 @@ describe("nothing but what the person said yes to goes public", () => {
     // The debate moved: what they said yes to is gone.
     await forced("UPDATE cleaned_version.proposal SET debate_stand=$2 WHERE run_id=$1", [run.runId, "f".repeat(64)]);
     expect([await on.press(agreed), await on.press(), await bound()]).toEqual([409, 409, undefined]);
+  }, 300_000);
+
+  it("a press for the version takes the place of an open one for the debate's own copy, which then never goes public; an open one for the version stays", async () => {
+    const { run, on } = await offered("replaces");
+    const bound = async () => (await database.pool.query<{ digest: string; asked: Date }>("SELECT public_copy_digest AS digest, asked_at AS asked FROM identity.publish_request WHERE run_id=$1 AND ended_at IS NULL", [run.runId])).rows[0];
+    expect(await on.press(null)).toBe(202);
+    await on.say("PUBLISH_THIS_VERSION");
+    const { accepted_digest: digest, copy_digest: own } = (await new PostgresCleanedVersionRepository(request).readCurrent(run.runId))!;
+    expect((await bound())?.digest).toBe(own);
+    expect(await on.press("SHOWN")).toBe(202);
+    const taken = await bound();
+    expect(taken?.digest).toBe(digest);
+    expect([await on.press("SHOWN"), await bound()]).toEqual([202, taken]);
+    // One for a version that is not there stops nothing.
+    expect([await on.press(randomUUID()), await bound()]).toEqual([409, taken]);
+    expect(await on.pass()).toEqual(["PUBLISHED"]);
+    expect(JSON.stringify(await on.page((await refOf(run.runId))!))).not.toMatch(LEAK);
   }, 300_000);
 
   it("a yes that no longer stands while the press waits ends the press: the debate's own copy is not checked and not published, though the AIs would now allow it", async () => {
