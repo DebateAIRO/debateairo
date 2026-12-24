@@ -1,9 +1,10 @@
-// A COMPANY THAT REFUSES WITHIN A MILLISECOND CLOSES NO GATE, by whatever the runner sends more than one of at the same moment beside what debates
+// A COMPANY THAT REFUSES WITHIN A MILLISECOND USES UP NO GATE'S LAST TRY, by whatever the runner sends more than one of at the same moment beside what debates
 // write: the reviews of ordinary debates, the attackers of a composed answer, the copies that rescue broken replies, all of them with a one-company
-// debate's own checks on one book, and the small calls of many pickups. On the real gate program with real threads and the real clock.
+// debate's own checks on one book, and the small calls of many pickups. On the real gate program with real threads and the real
+// clock: it holds everybody's calls back at a count of four, so calls sent as they come end there, and the runner's end at three at most.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { STRUCTURE_REPAIR_CALL_SITE_PREFIX } from "@debateai/kernel";
-import { PreviewGateUnsent, observeClaimTimeTarget, parseProviderDiscoveryTargets, previewModelRowForRef, previewTargetJsonRow, type ProviderCallRequest } from "@debateai/providers";
+import { GATE_COUNT, PreviewGateUnsent, observeClaimTimeTarget, parseProviderDiscoveryTargets, previewModelRowForRef, previewTargetJsonRow, type ProviderCallRequest } from "@debateai/providers";
 import { createChecksSpareGates } from "../../apps/runner/src/checks-spare-gates.js";
 import { createClaimProbes } from "../../apps/runner/src/claim-probes.js";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
@@ -23,15 +24,15 @@ let gates: ReturnType<typeof gateTrials>;
 beforeAll(() => { gates = gateTrials(); });
 afterAll(() => { gates.close(); });
 
-async function staysOpen(name: string, one: (gate: TrialGate, many: number, after: number) => Promise<unknown>): Promise<void> {
-  const closed: Record<string, number> = {};
+async function keepsATry(name: string, one: (gate: TrialGate, many: number, after: number) => Promise<unknown>): Promise<void> {
+  const spent: Record<string, number> = {};
   for (const [many, after] of SIZES) {
     const ends = await trialsOf(gates, TRIALS, async (gate) => { await one(gate, many, after); });
     if (process.env.REFUSED_AT_ONCE_FIGURES === "1") console.log(`FIGURES ${name} ${String(many)} at once, refused after ${String(after)} ms: ${JSON.stringify(ends)}`);
     expect(ends.lost, name).toBeGreaterThan(0);
-    closed[`${String(many)} at once, ${String(after)} ms`] = ends.closed;
+    spent[`${String(many)} at once, ${String(after)} ms`] = ends.spent;
   }
-  expect(Object.entries(closed).filter(([, gone]) => gone > 0), name).toEqual([]);
+  expect(Object.entries(spent).filter(([, gone]) => gone > 0), name).toEqual([]);
 }
 
 describe("the checks of ordinary debates", () => {
@@ -42,8 +43,8 @@ describe("the checks of ordinary debates", () => {
     ["copies that rescue a broken reply", [RESCUE], 1, false],
     ["all of them", ["JUDGE:review:a", "ENDGAME:ATTACK:1", RESCUE], 3, false],
     ["all of them, their company gone after an answer to each AI", ["JUDGE:review:a", "ENDGAME:ATTACK:1", RESCUE], 3, true]
-  ] as const)("%s: the gate stays open", async (name, keys, ais, answeredFirst) => {
-    await staysOpen(name, async (gate, many, after) => {
+  ] as const)("%s: the gate keeps its last try", async (name, keys, ais, answeredFirst) => {
+    await keepsATry(name, async (gate, many, after) => {
       const rule = createChecksSpareGates({ subjects, book: createGateBook({ readGate: () => gate.readGate() }), sleep });
       let away = !answeredFirst;
       const through = (ref: string) => rule.gateway(ref, { call: () => gate.call(modelOf(ref), !away, after) });
@@ -53,8 +54,8 @@ describe("the checks of ordinary debates", () => {
     });
   }, 1_800_000);
 
-  it("beside a one-company debate's own checks, on one book: the gate stays open", async () => {
-    await staysOpen("ordinary and own-company checks", async (gate, many, after) => {
+  it("beside a one-company debate's own checks, on one book: the gate keeps its last try", async () => {
+    await keepsATry("ordinary and own-company checks", async (gate, many, after) => {
       const book = createGateBook({ readGate: () => gate.readGate() });
       const rule = createChecksSpareGates({ subjects, book, sleep });
       const debate = createOwnCompanyChecks({ subjects, book, sleep })
@@ -86,12 +87,12 @@ describe("the small calls of many pickups at the same moment", () => {
     };
     return Promise.all(Array.from({ length: many }, async (_, n) => { for (let k = 0; k < ais; k += 1) await observe(REFS[(n + k) % ais]!); }));
   };
-  it.each([["of one AI", 1], ["of three AIs behind one gate", 3]] as const)("%s: the gate stays open", async (name, ais) => {
-    await staysOpen(`pickups ${name}`, (gate, many, after) => pickups(gate, many, after, ais, true));
+  it.each([["of one AI", 1], ["of three AIs behind one gate", 3]] as const)("%s: the gate keeps its last try", async (name, ais) => {
+    await keepsATry(`pickups ${name}`, (gate, many, after) => pickups(gate, many, after, ais, true));
   }, 1_800_000);
 
-  it("beside the reviews of debates that go on, on one book: the gate stays open", async () => {
-    await staysOpen("pickups and reviews", async (gate, many, after) => {
+  it("beside the reviews of debates that go on, on one book: the gate keeps its last try", async () => {
+    await keepsATry("pickups and reviews", async (gate, many, after) => {
       const book = createGateBook({ readGate: () => gate.readGate() });
       const rule = createChecksSpareGates({ subjects, book, sleep });
       await Promise.allSettled([pickups(gate, many, after, 3, true, book), ...Array.from({ length: many }, (_, n) =>
@@ -99,9 +100,10 @@ describe("the small calls of many pickups at the same moment", () => {
     });
   }, 1_800_000);
 
-  it("sent as they come, ten of them close it", async () => {
+  it("sent as they come, ten of them bring it to the count at which it holds everybody's calls back, and it does not close", async () => {
     const ends = await trialsOf(gates, TRIALS, async (gate) => { await pickups(gate, 10, 0, 1, false); });
     if (process.env.REFUSED_AT_ONCE_FIGURES === "1") console.log(`FIGURES pickups as they come 10 at once, refused after 0 ms: ${JSON.stringify(ends)}`);
-    expect(ends.closed).toBeGreaterThan(0);
+    expect(ends.spent).toBeGreaterThan(0);
+    expect([ends.closed, ends.most]).toEqual([0, GATE_COUNT.closesAt - 1]);
   }, 600_000);
 });
