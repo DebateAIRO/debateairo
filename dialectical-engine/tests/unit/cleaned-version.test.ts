@@ -238,10 +238,12 @@ describe("one AI's word is not taken alone", () => {
 });
 
 describe("text that may be illegal", () => {
-  it("asks no AI and proposes nothing: a person on the team looks", async () => {
-    const run = await done(MARIA, undefined, { ...cleanInputOf(MARIA), possiblyIllegal: true });
-    expect(run.version).toEqual({ outcome: "FOR_THE_TEAM", places: [], droppedSources: [], details: [], calls: 0 });
-    expect(run.sends).toBe(0);
+  it("gets a proposal as any other refused text does: the same calls, the same check, the same version", async () => {
+    const [plain, illegal] = [await done(MARIA), await done(MARIA, undefined, { ...cleanInputOf(MARIA), possiblyIllegal: true })];
+    expect(illegal.version.outcome).toBe("READY");
+    expect(illegal.version).toEqual(plain.version);
+    expect(illegal.sends).toBe(plain.sends);
+    expect(illegal.sends).toBeGreaterThan(1);
   });
   it("is decided in one place", () => {
     const source = readFileSync(new URL("../../packages/judgement/src/cleaned-version.ts", import.meta.url), "utf8");

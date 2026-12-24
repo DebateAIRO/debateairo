@@ -138,6 +138,12 @@ import {
   type PublishWaitCancelled,
   PublishRequestStateSchema,
   type PublishRequestState,
+  CleanedVersionShownSchema,
+  type CleanedVersionShown,
+  CleanedVersionAnswerPressSchema,
+  type CleanedVersionAnswerPress,
+  CleanedVersionAnswerSaidSchema,
+  type CleanedVersionAnswerSaid,
   type PublishWaiting,
   PublicationContentRefusalSchema,
   RunVisibilitySchema,
@@ -612,9 +618,12 @@ export interface ContractClient {
    * Published (201: the two visibility fields), or kept as a wait because a check could not run (202, migration 0237: it goes public by
    * itself when its checks pass; a second press while it waits answers the same).
    */
-  publishRun(runId: string, stepUpGrant: string): Promise<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null } | PublishWaiting>;
+  publishRun(runId: string, stepUpGrant: string, cleanedVersion?: string | null): Promise<{ state: "PRIVATE" | "PUBLISHED"; public_ref: string | null } | PublishWaiting>;
   /** Where the owner's latest Make public stands (migration 0296). */
   readPublishRequest(runId: string): Promise<PublishRequestState>;
+  /** The version of the owner's debate that can go public (migration 0301), and their answer to it. The answer alone publishes nothing. */
+  readCleanedVersion(runId: string): Promise<CleanedVersionShown>;
+  answerCleanedVersion(runId: string, press: CleanedVersionAnswerPress): Promise<CleanedVersionAnswerSaid>;
   /** Stops a Make public the site has not finished: CANCELLED, or NOT_WAITING when none was open. */
   cancelPublishWait(runId: string): Promise<PublishWaitCancelled>;
   requestPublicationReview(runId: string, stepUpGrant: string): Promise<{ state: "UNDER_REVIEW" }>;
@@ -1116,15 +1125,19 @@ export function createContractClient(
         return refused.success ? refused.data : null;
       }
     ),
-    publishRun: (runId: string, stepUpGrant: string) => request(
+    publishRun: (runId: string, stepUpGrant: string, cleanedVersion?: string | null) => request(
       `/v1/runs/${encodeURIComponent(runId)}/publish`,
       PublishRunResponseSchema,
       { method: "POST", body: JSON.stringify({
           step_up_grant: stepUpGrant,
-          warning_acknowledged: true
+          warning_acknowledged: true,
+          ...(cleanedVersion === undefined ? {} : { cleaned_version: cleanedVersion })
         }) }
     ),
     readPublishRequest: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/publish-request`, PublishRequestStateSchema),
+    readCleanedVersion: (runId: string) => request(`/v1/runs/${encodeURIComponent(runId)}/cleaned-version`, CleanedVersionShownSchema),
+    answerCleanedVersion: (runId: string, press: CleanedVersionAnswerPress) => request(`/v1/runs/${encodeURIComponent(runId)}/cleaned-version/answer`,
+      CleanedVersionAnswerSaidSchema, { method: "POST", body: JSON.stringify(CleanedVersionAnswerPressSchema.parse(press)) }),
     cancelPublishWait: (runId: string) => request(
       `/v1/runs/${encodeURIComponent(runId)}/publish-wait/cancel`,
       PublishWaitCancelledSchema,

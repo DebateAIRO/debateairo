@@ -179,6 +179,8 @@ const EXPECTED_AUTHORIZATION_MATRIX = Object.freeze([
   { route: "POST /v1/runs/{id}/publish", auth: "user", resource: "run-owner", action: "publish" },
   { route: "POST /v1/runs/{id}/publish-wait/cancel", auth: "user", resource: "run-owner", action: "cancel-publish-wait" },
   { route: "GET /v1/runs/{id}/publish-request", auth: "user", resource: "run-owner", action: "read-publish-request" },
+  { route: "GET /v1/runs/{id}/cleaned-version", auth: "user", resource: "run-owner", action: "read-cleaned-version" },
+  { route: "POST /v1/runs/{id}/cleaned-version/answer", auth: "user", resource: "run-owner", action: "answer-cleaned-version" },
   { route: "GET /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "read-dig-check" },
   { route: "POST /v1/runs/{id}/dig-check", auth: "user", resource: "run-owner", action: "send-dig-version" },
   { route: "POST /v1/runs/{id}/publication-review", auth: "user", resource: "run-owner", action: "request-review" },
@@ -545,7 +547,8 @@ describe("S7 deny-by-default authorization", () => {
     // The person takes back a debate or a dig that waits (0293, POST /v1/runs/{id}/cancel): 283.
     // Make public as a request the site keeps (0296): where it stands, GET /v1/runs/{id}/publish-request: 284.
     // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 286.
-    expect(contractInventory.routes).toHaveLength(286);
+    // The version of a debate that can go public (0301): GET /v1/runs/{id}/cleaned-version, POST …/cleaned-version/answer: 288.
+    expect(contractInventory.routes).toHaveLength(288);
     expect(contractInventory.routes.filter(route => route.includes("/v1/admin/internal-allowances"))).toHaveLength(2);
   });
 

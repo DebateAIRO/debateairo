@@ -215,8 +215,10 @@ describe("main.ts wires the route, the times, the calls at once and the sweeps' 
     expect(check("publicReportContentCheck")).toContain('\n  ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")\n');
     expect(check("synthesisCheckWorker")).toContain('\n  ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND"),\n');
     // The check of a press the site keeps, one call at a time like the other sweeps' (built anew for each try).
-    const kept = main.slice(main.indexOf("publishOne: createPublishRequestTry({"), main.indexOf("endGate: {", main.indexOf("publishOne: createPublishRequestTry({")));
-    expect(kept).toContain('\n        ...contentCheckCallsAtOnce(contentCheckRoute, "BACKGROUND")\n');
+    // The version made of a refused debate asks through the very same one.
+    const kept = main.slice(main.indexOf("const backgroundPublicationCheck = "), main.indexOf("\n  });", main.indexOf("const backgroundPublicationCheck = ")));
+    expect(kept).toMatch(/\n    \.\.\.contentCheckCallsAtOnce\(contentCheckRoute, "BACKGROUND"\)$/u);
+    expect(main.split("contentCheck: backgroundPublicationCheck,").length - 1).toBe(2);
     expect(main.split("contentCheckCallsAtOnce(").length - 1).toBe(5);
   });
 

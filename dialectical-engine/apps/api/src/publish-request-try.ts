@@ -1,15 +1,18 @@
+import type { PoolClient } from "pg";
 import { z } from "zod";
 import { PublicationPartKindSchema, PublicationRefusalStatementSchema, type Answer } from "@debateai/contract";
 import type { PostgresPublishRequestRepository, PublishRequestTry } from "@debateai/db";
+import type { CleanedVersionAtPublish } from "./cleaned-version/publish.js";
 import { PublicationJudgeFailure, type PublicationContentCheck, type PublicationJudgePort, type RefusedKind } from "./publication-check/check.js";
 import { ownCheckCalls } from "./publication-check/own-calls.js";
-import type { FreeEndCheck, PostgresPublicationApplication } from "./publications.js";
+import type { FreeEndCheck, PostgresPublicationApplication, PublishedCleanedVersion } from "./publications.js";
 import type { PublishTryHands, RequestedPublishOutcome } from "./publish-request.js";
 import type { StartGates } from "./start-step/gates.js";
 import type { SynthesisCheckDeps } from "./synthesis-check/check.js";
 import { SynthesisCheckFailure } from "./synthesis-check/transport.js";
 import { createSynthesisPublishGate, type SynthesisPublishDecision } from "./synthesis-check/publish-gate.js";
 
+type Published = Awaited<ReturnType<PostgresPublishRequestRepository["publish"]>>;
 type EndGate = Parameters<typeof createSynthesisPublishGate>[0];
 
 /** What one try needs of the site around it; each try builds its own two checks from it, so nothing of one request reaches another's. */
@@ -28,6 +31,10 @@ export type PublishRequestTryDeps = Readonly<{
   stateOf: FreeEndCheck["stateOf"];
   withContentLease<T>(runId: string, use: () => Promise<T>): Promise<T>;
   readAnswer(request: PublishRequestTry): Promise<Answer | null>;
+  /** The cleaned version of a refused debate: what a press may be bound to, and what a refusal starts. Absent: none is prepared. */
+  cleanedVersion?: Readonly<{ of(runId: string): CleanedVersionAtPublish;
+    /** The publish and the page's mark in one transaction (packages/db publishWithCleanedMark). */
+    publish(cleaned: PublishedCleanedVersion & Readonly<{ publicationRef: string }>, publish: (client: PoolClient) => Promise<Published>): Promise<Published | "NOT_AGREED"> }>;
 }>;
 
 const RefusedKindsSchema = z.array(z.object({ kind: PublicationPartKindSchema, refusedFor: z.array(z.enum(["PERSONAL", "CONTENT", "UNSURE"])).min(1) }).strict());
@@ -88,6 +95,7 @@ export function createPublishRequestTry(deps: PublishRequestTryDeps): (request: 
     const outcome = await deps.publications.publishRequestedDebate({
       runId: request.runId, answerId: request.answerId, answerVersion: request.answerVersion, publicCopyDigest: request.publicCopyDigest,
       owner: { userId: request.userId, ownerRef: request.ownerRef }, source: { ip: "", userAgent: "", requestId: "publish-request-sweep" },
+      ...(deps.cleanedVersion === undefined ? {} : { cleanedVersion: deps.cleanedVersion.of(request.runId) }),
       passedCopyKey: request.passedCopyDigest, keepPassed: hands.keepPassed, refusedBefore: kept === null ? null : { statement: kept.data, refused: refusedKindsOf(request.refusedBefore?.refused) },
       contentCheck: { check: async (asked) => {
         // The end-of-debate check had its answer, or this one would not have begun: only this check's own replies count from here.
@@ -97,7 +105,13 @@ export function createPublishRequestTry(deps: PublishRequestTryDeps): (request: 
       endCheck: { stateOf: deps.stateOf, decide: (target) => endGate.decide(target), markedVersion: () => marked },
       store: {
         prepare: (publicationRef) => deps.requests.prepare(request.runId, request.claimId, publicationRef),
-        publish: (input) => deps.requests.publish({ runId: request.runId, claimId: request.claimId, ...input })
+        publish: async ({ cleaned, ...input }) => {
+          const publish = (client?: PoolClient) => deps.requests.publish({ runId: request.runId, claimId: request.claimId, ...input }, client);
+          if (cleaned === undefined || deps.cleanedVersion === undefined) return publish();
+          const published = await deps.cleanedVersion.publish({ ...cleaned, publicationRef: input.publicationRef }, publish);
+          // The yes was taken back, or the debate moved, a moment before: nothing is public, and the next look ends the request for it.
+          return published === "NOT_AGREED" ? "NO_INTENT" : published;
+        }
       },
       lease: { run: (use) => deps.withContentLease(request.runId, use), readAnswer: () => deps.readAnswer(request) }
     });

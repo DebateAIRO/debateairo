@@ -402,7 +402,8 @@ describe("W1-6 inventory and the no-grade rule over every new shape", () => {
     // The person takes back a debate or a dig that waits (0293): POST /v1/runs/{id}/cancel.
     // Make public as a request the site keeps (0296): where it stands, GET /v1/runs/{id}/publish-request.
     // How far a person's Delete is, and Undo of a kept question's Delete (GET /v1/debates/{id}/deletion, POST /v1/account/saved-questions/{id}/keep): 286.
-    expect(contractInventory.routes).toHaveLength(286);
+    // The version of a debate that can go public (0301): GET /v1/runs/{id}/cleaned-version, POST …/cleaned-version/answer: 288.
+    expect(contractInventory.routes).toHaveLength(288);
   });
 });
 

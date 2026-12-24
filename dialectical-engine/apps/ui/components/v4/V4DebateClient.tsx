@@ -3096,6 +3096,7 @@ function V4Debate({
               byline={byline}
               {...(publicCopy?.vote_count === undefined ? {} : { votes: publicCopy.vote_count })}
               changedAfterReview={publicCopy?.changed_after_review === true}
+              detailsTakenOut={publicCopy?.details_taken_out === true}
               {...(oneCompany ? { oneCompany: runPhase ? "RUNNING" as const : "DONE" as const, otherChecked } : {})}
               answerUnchecked={view.answerUnchecked === true}
               owner={<V4OwnerHeadLines stage={publicStage} placeRef={markPlaceRef} catalog={catalog}

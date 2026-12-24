@@ -1447,7 +1447,7 @@ const askWith = (parent: Readonly<{ public_parent: object } | { parent: object }
 function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ root: string }>, owner: StoryEncryptedOwner, beforeRun?: () => Promise<void>,
   pages: PostgresPublicationApplication = application(),
   marks: (ref: string) => Promise<PublicPageMark | null> = (ref) => new PostgresPublicReviewRepository(api).readPageMark(ref),
-  cards: Readonly<{ linked?: boolean; beforeHold?: (ownerRef: string) => Promise<void> }> = {}) {
+  cards: Readonly<{ linked?: boolean; beforeHold?: (ownerRef: string) => Promise<void> }> = {}, cleanedVersions?: ApiOptions["cleanedVersions"]) {
   const tree = new PostgresPublicTreeRepository(api);
   const holdCards = tree.holdCards.bind(tree);
   tree.holdCards = async (input) => { await cards.beforeHold?.(input.ownerRef); return holdCards(input); };
@@ -1474,7 +1474,7 @@ function routeFor(people: readonly StoryEncryptedOwner[], debate: Readonly<{ roo
       runId === debate.root && ownership.ownerRef === owner.ownerRef ? { branches: { more: [{ more_id: "more-kp07", title: "A bridge", question: LEFT_OUT, is_new: false }] } } : null
   } as unknown as ApiOptions["application"];
   const route = buildApi({ application: app, sessions: testSessionApplication([...identities.values()]), allowedOrigin: TEST_APP_ORIGIN, publications: application() as never,
-    questionCheck: { check: async () => ({ outcome: "PASS" }) } as never,
+    questionCheck: { check: async () => ({ outcome: "PASS" }) } as never, ...(cleanedVersions === undefined ? {} : { cleanedVersions }),
     ...(cards.linked === undefined ? {} : { linkedPublicCards: cards.linked }),
     publicTree: { pool: api, tree, contributions: new PostgresPublicDebateRepository(api), readPublicDebate: (ref, read) => pages.readPublicDebate(ref, read),
       readPublicPageForDig: (ref, read) => pages.readPublicPageForDig(ref, undefined, read),
@@ -2055,6 +2055,27 @@ describe("a dig on a card under the main question, through the asks route", () =
     expect((await copyOf(run)).card).toEqual({ place: "more-kp07", text: LEFT_OUT });
     await settled(run, world);
     expect(pathLineOf(writersOf(world.sent)[0]!)).toBe(LEFT_OUT);
+    await route.close();
+  });
+
+  it("a path left out before Start whose question says a detail taken out of the public page starts nothing there, whoever asks; a question that says none does", async () => {
+    const ana = await account();
+    const debate = await publishedDebate(ana);
+    const asked: unknown[] = [];
+    let says: boolean | Error = true;
+    const versions = { tookDetailsOut: async (ref: string) => ref === debate.ref,
+      mayGoOnPage: async (...about: unknown[]) => { asked.push(about); if (says instanceof Error) throw says; return !says; } } as unknown as NonNullable<ApiOptions["cleanedVersions"]>;
+    const { route, ask, started } = routeFor([ana], debate, ana, undefined, undefined, undefined, undefined, versions);
+    const dig = () => ask(ana, { parent: { parent_run_id: debate.root, places: ["more-kp07"], mode: "quick" } });
+    for (const doubt of [true, new Error("the database went away")]) {
+      says = doubt;
+      const refused = await dig();
+      expect([refused.statusCode, refused.json().error]).toEqual([400, "PUBLIC_DIG_NEEDS_A_PATH"]);
+    }
+    expect(started).toEqual([]);
+    expect(asked[0]).toEqual([{ ownerRef: ana.ownerRef, runId: debate.root }, debate.ref, LEFT_OUT]);
+    says = false;
+    expect((await dig()).statusCode).toBe(202);
     await route.close();
   });
 });

@@ -917,6 +917,11 @@ describe("hate-speech S02 publish path", () => {
         .sort();
       expect(importers).toEqual([
         "acceptance/hs-eval-s02.ts",
+        // A version of a refused debate that can go public: its parts are judged by the same check, for what the check names.
+        "apps/api/src/cleaned-version/page.ts",
+        "apps/api/src/cleaned-version/prepare.ts",
+        "apps/api/src/cleaned-version/publish.ts",
+        "apps/api/src/cleaned-version/wiring.ts",
         "apps/api/src/index.ts",
         "apps/api/src/main.ts",
         // Decision 13: the page's sweep runs a contribution's and a report's text through the same check.
@@ -966,7 +971,13 @@ describe("hate-speech S02 publish path", () => {
       expect(kept).toMatch(/^\{\s+\.\.\.over,/u);
       const lines = (composition: string) => composition.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !/^(\{|\.\.\.over,|judge:.*|backups:.*)$/u.test(line));
       expect(lines(kept)).toEqual(lines(sweep));
-      expect(main.slice(main.indexOf("createPublishRequestTry({"), main.indexOf(kept))).toMatch(/judge: publicationJudgeSwitch\.current,\s+backupJudges: publicationBackupJudges\b/u);
+      // One check for the two that ask by themselves, the kept press and the version made of a refused debate, each with that judge and those backups.
+      expect(main).toMatch(/const backgroundPublicationCheck = \([^\n]*\) => createPublicationContentCheck\(\{\s+\.\.\.over,/u);
+      for (const asks of ["createPublishRequestTry({", "cleanedVersionSweepOf({"]) {
+        expect(main.split(asks)).toHaveLength(2);
+        expect(main.split(asks)[1]!.slice(0, 700), asks).toMatch(/judge: publicationJudgeSwitch\.current,\s+backupJudges: publicationBackupJudges,\s+contentCheck: backgroundPublicationCheck,/u);
+      }
+      expect(main.split("backgroundPublicationCheck").length - 1).toBe(3);
       for (const composition of [publish, sweep, report]) {
         expect(composition).toContain("judge: publicationJudgeSwitch.current");
         expect(composition).toContain("clock: () => new Date()");

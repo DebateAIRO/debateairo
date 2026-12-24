@@ -29,8 +29,10 @@ export type CleanPage = Readonly<{ language: string; texts: readonly CleanText[]
 
 /** Paths that hold a code or a word of the page's own, never prose of the debate. */
 const FIXED_PATH = /^answer\.(?:confidence_band|badges\[\]|nodes\[\]\.(?:base_score\.\w+|final_strength\.\w+|locator|abstention\.\w+))$/u;
+/** The lists of web pages on a page: a point's sources, and the pages the thing asked for builds on. Each holds a page's own title, site and link. */
+const SOURCE_LISTS: readonly string[] = ["sources", "builds_on"];
 /** A text inside a web source. */
-const inASource = (path: string): boolean => path.split(".").slice(0, -1).includes("sources[]");
+const inASource = (path: string): boolean => path.split(".").slice(0, -1).some((step) => SOURCE_LISTS.some((list) => step === `${list}[]`));
 /** Texts a page still makes sense without: one of several points, reasons, objections or sentences of what changed. */
 const MAY_GO_PATH = new RegExp(`^(?:${["answer\\.residual_objections\\[\\]", "answer\\.nodes\\[\\]\\.claim", "answer\\.nodes\\[\\]\\.review\\.reasons\\[\\]", "map_view\\.also_raised\\[\\]",
   "branches\\.also_raised\\[\\]", "branches\\.paths\\[\\]\\.outcome\\.what_changed\\[\\]", "contributions\\[\\]\\.what_changed\\[\\]", "contributions\\[\\]\\.dig_paths\\[\\]\\.points\\[\\]",
@@ -64,7 +66,7 @@ export function cleanPageOf(snapshot: unknown, paths: readonly Readonly<{ path: 
     for (const leaf of leavesAt(snapshot, path.split("."), "")) {
       if (role === "SOURCE") {
         const parts = leaf.pointer.split("/");
-        const own = parts.lastIndexOf("sources") + 2;
+        const own = Math.max(...SOURCE_LISTS.map((list) => parts.lastIndexOf(list))) + 2;
         const whole = parts.slice(0, own).join("/");
         const source = sources.get(whole) ?? { kind, texts: {} };
         source.texts[parts.slice(own).join("/")] = leaf.text;
