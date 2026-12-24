@@ -2,7 +2,7 @@
 // (offline), which closes at five undelivered calls in a row: none leaves from a count of two on; one pickup loses two calls at a gate at
 // most, and asks the other AIs of a gate that lost one last; an AI that was not asked is out of the debate with a failure of its own.
 import { afterEach, describe, expect, it } from "vitest";
-import { PERSON_GATE, PreviewGateUnsent, PreviewVendorRefusedUnbilled, PROVIDER_PROBE_UNBILLED_REFUSAL, previewModelRowForRef, type PreviewGateState } from "@debateai/providers";
+import { PERSON_GATE, PreviewGateUnsent, PreviewVendorRefusedUnbilled, PROVIDER_PROBE_UNBILLED_REFUSAL, createPersonGates, previewModelRowForRef, type PreviewGateState } from "@debateai/providers";
 import { createGateBook } from "../../apps/runner/src/gate-book.js";
 import { createPickupChecks, PICKUP_CHECK_NOT_SENT, type PickupCheck } from "../../apps/runner/src/pickup-checks.js";
 import { gateStateFor, realGates } from "../support/other-company-gates.js";
@@ -247,7 +247,7 @@ describe("a check at a gate that does not bring its count back by itself, by the
       observe: async (_ref, through) => through("http://gate.test/").then(() => ({ state: "HEALTHY" as const, modelId: "m", failureCode: null }),
         () => ({ state: "ABSENT" as const, modelId: null, failureCode: "LOST" })) });
     const ask = async (): Promise<string> => { const said = await checks.one(DEEPSEEK, THERE); return said.notAsked === true ? "NOT_ASKED" : said.failureCode ?? "ANSWERED"; };
-    return { gate, ask, later: (ms: number) => { now += ms; } };
+    return { gate, book, ask, later: (ms: number) => { now += ms; } };
   }
 
   it("at one it goes at once, at two after two minutes, at three after half an hour, at four never", async () => {
@@ -274,6 +274,49 @@ describe("a check at a gate that does not bring its count back by itself, by the
     gate.inFront = true;
     expect([await ask(), await ask(), gate.asked]).toEqual(["ANSWERED", "ANSWERED", 2]);
   }, 60_000);
+
+  it("what this process just lost is counted before the gate's own answer shows it", async () => {
+    const { gate, book, ask } = oldGate(1);
+    // Somebody else's loss is the gate's second; its answer shows it a second later.
+    book.lost("deepinfra", new PreviewGateUnsent());
+    setTimeout(() => { gate.unsent = 2; }, 900);
+    expect([await ask(), gate.asked]).toEqual(["NOT_ASKED", 0]);
+  }, 30_000);
+
+  it("waits out the moment after another check left for the same gate", async () => {
+    const { gate, book, ask } = oldGate(0);
+    gate.away = false;
+    const over = book.take("deepinfra", 60_000);
+    const asked = ask();
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+    expect(gate.asked).toBe(0);
+    over();
+    expect([await asked, gate.asked]).toEqual(["ANSWERED", 1]);
+  });
+
+  it("the same company away for 130 minutes, a pickup every six and a person's press every seven, each a process of its own: never a fifth, the gate stays open", async () => {
+    gates = realGates();
+    let now = 1_800_000_000_000;
+    const pause = async (ms: number) => { now += ms; };
+    const readGate = async (gate: string) => { const { counts, ...rest } = await gates.readNow(gate); return { ...rest, counts: { ...counts, in_flight: 0 } }; };
+    const lose = async (): Promise<never> => { await gates.call("deepinfra", previewModelRowForRef(MIMO)!.model, false); throw new PreviewGateUnsent(); };
+    const checks = createPickupChecks({ subjects, book: createGateBook({ readGate, now: () => now }), gates: { deepinfra: PLACES }, pause, now: () => now,
+      sleep: async (ms) => { now += ms; await settled(); }, fetch: lose as typeof fetch,
+      observe: async (_ref, through) => through("http://gate.test/").then(() => ({ state: "HEALTHY" as const, modelId: "m", failureCode: null }),
+        () => ({ state: "ABSENT" as const, modelId: null, failureCode: "LOST" })) });
+    const presses = createPersonGates({ deepinfra: { ...PLACES, state: () => readGate("deepinfra") } }, pause, () => now);
+    const started = now;
+    const counts: number[] = [];
+    for (let minute = 0; minute <= 130; minute += 1) {
+      if (minute % 6 !== 0 && minute % 7 !== 0) continue;
+      now = Math.max(now, started + minute * 60_000);
+      if (minute % 6 === 0) { await checks.one(MIMO, THERE); await settled(); }
+      if (minute % 7 === 0) { await presses.send("deepinfra", lose).catch(() => undefined); await settled(); }
+      counts.push((await gates.figures("deepinfra")).count);
+    }
+    expect(Math.max(...counts)).toBe(4);
+    expect(await gates.figures("deepinfra")).toMatchObject({ state: "active", count: 4 });
+  }, 240_000);
 
   it("a company away for over an hour and a pickup every six minutes: the real gate program counts four at most and stays open", async () => {
     gates = realGates();
