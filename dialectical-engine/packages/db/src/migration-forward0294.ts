@@ -27,6 +27,7 @@ const FUNCTIONS = [
   "core.return_run_to_line(uuid,uuid,text,timestamptz)",
   "core.start_returned_run(uuid,timestamptz,text,bigint)",
   "core.runs_restarted_since(timestamptz)",
+  "core.run_is_leaving(uuid)",
   "core.run_last_successor(uuid)",
   "identity.run_question_state(uuid)",
   "identity.hold_run_question(uuid,uuid,uuid)",

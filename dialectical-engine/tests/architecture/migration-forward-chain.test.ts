@@ -5773,7 +5773,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     }
   });
 
-  it("chains a debate or dig that waits for AIs 0294 after 0293 as an expand step of three tables, one view and fourteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
+  it("chains a debate or dig that waits for AIs 0294 after 0293 as an expand step of three tables, one view and fifteen functions, keeps 0130's verifier, amends nothing, and documents it", async () => {
     const plan = await loadMigrationPlan();
     const names = plan.forwardChain.map((entry) => entry.name);
     const at = names.indexOf("0294_waiting_for_ais.sql");
@@ -5800,7 +5800,7 @@ FOR EACH ROW EXECUTE FUNCTION ${guard};`;
     const statements = step.sql.split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("--")).join("\n");
     const added = ["core.run_ais_wait", "core.run_line_return", "core.run_line_restart", "core.run_is_back_in_line", "core.run_in_line_v",
       "core.record_run_ais_wait", "core.run_waits_for_ais", "core.count_ais_wait", "core.provider_absent_since",
-      "core.return_run_to_line", "core.start_returned_run", "core.runs_restarted_since",
+      "core.return_run_to_line", "core.run_is_leaving", "core.start_returned_run", "core.runs_restarted_since",
       "core.run_last_successor", "identity.run_question_state", "identity.hold_run_question", "identity.read_away_questions", "identity.read_served_questions", "identity.take_back_waiting_run"];
     expect([...statements.matchAll(/^CREATE (?:TABLE IF NOT EXISTS|OR REPLACE FUNCTION|OR REPLACE VIEW) ([a-z_.0-9]+)/gmu)].map((match) => match[1])).toEqual(added);
     expect(statements).not.toMatch(/\bALTER\b|\bDROP (?!TRIGGER IF EXISTS reject_mutation ON core\.run_(?:ais_wait|line_return|line_restart);)|\bUPDATE [a-z]+\.|\bbilling\./u);

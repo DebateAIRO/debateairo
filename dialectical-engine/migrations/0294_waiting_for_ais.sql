@@ -38,12 +38,13 @@
 --   identity.run_question_state        where the question of one run stands: it has served only when its run can go back in line no more.
 --   identity.read_away_questions       the person's own kept questions that are away.
 --   identity.read_served_questions     the kept questions that have served, for the API's pass that removes them.
+--   core.run_is_leaving                whether a run is being deleted by its person: nothing starts it, and it is no longer theirs to take back.
 --   core.run_last_successor            the run that took a run's place (0123), and the one after it; the run itself when none did.
 -- Codes, counts and moments only: nothing a person or a model wrote. A row leaves only with its run's own place in line, which is never deleted.
 --
 -- n1 (side-by-side spec §5, the database rule):
 -- n1: expand
---   expand          three new tables, one new view and fourteen new functions, which the release before never reads or calls; no earlier table,
+--   expand          three new tables, one new view and fifteen new functions, which the release before never reads or calls; no earlier table,
 --                   column, index, trigger, function, view or grant changes. To that release such a run is an ordinary one that waits for its own person
 --                   (0083's PERSON with its next look), which it starts, or re-admits, at that look.
 -- n1: keeps-verifier
@@ -282,7 +283,24 @@ END;
 $$;
 
 -- 8. Started again -------------------------------------------------------------------------------------------------------------------
--- STARTED, or nothing written: NOT_WAITING (it is not back in line, or not the caller's), else what 0279's move says. Without a release it
+-- The answer of the step that deletes debates, by name: until that step is applied there is no such function, and nothing is being deleted.
+CREATE OR REPLACE FUNCTION core.run_is_leaving(p_run_id uuid) RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path=pg_catalog
+AS $$
+DECLARE
+  v_leaving boolean := false;
+BEGIN
+  IF pg_catalog.to_regprocedure('debate_deletion.is_leaving(uuid)') IS NOT NULL THEN
+    EXECUTE 'SELECT debate_deletion.is_leaving($1)' INTO v_leaving USING p_run_id;
+  END IF;
+  RETURN COALESCE(v_leaving, false);
+END;
+$$;
+
+-- STARTED, or nothing written: NOT_WAITING (it is not back in line, is being deleted, or is not the caller's), else what 0279's move says. Without a release it
 -- starts where it stands; with one it moves there first, both or neither. The run's own row in line is locked first, so of two starts the
 -- second reads NOT_WAITING. The caller queues its new job in this same transaction; its hold is the one it was first started with.
 CREATE OR REPLACE FUNCTION core.start_returned_run(p_run_id uuid, p_started_at timestamptz, p_to_release_key text, p_to_register_version bigint) RETURNS text
@@ -300,7 +318,8 @@ BEGIN
   END IF;
   PERFORM 1 FROM core.run_wait AS wait WHERE wait.run_id = p_run_id FOR UPDATE;
   SELECT line.owner_ref INTO v_owner FROM core.run_in_line_v AS line WHERE line.run_id = p_run_id;
-  IF NOT FOUND OR NOT identity.request_owner_matches(v_owner) OR NOT core.run_is_back_in_line(p_run_id) THEN RETURN 'NOT_WAITING'; END IF;
+  IF NOT FOUND OR NOT identity.request_owner_matches(v_owner) OR NOT core.run_is_back_in_line(p_run_id)
+    OR core.run_is_leaving(p_run_id) THEN RETURN 'NOT_WAITING'; END IF;
   IF p_to_release_key IS NOT NULL THEN
     IF v_owner IS NULL THEN RETURN 'NOT_WAITING'; END IF;
     v_moved := identity.record_run_handover(p_run_id, p_to_release_key, p_to_register_version);
@@ -347,6 +366,7 @@ SET search_path=pg_catalog
 AS $$
   SELECT CASE
     WHEN core.run_uses_content_encryption(now_run.run_id) AND NOT core.run_private_content_is_live(now_run.run_id) THEN 'SERVED'
+    WHEN core.run_is_leaving(now_run.run_id) THEN 'SERVED'
     WHEN (EXISTS (SELECT 1 FROM core.run_wait AS wait WHERE wait.run_id = now_run.run_id)
         AND NOT EXISTS (SELECT 1 FROM core.run_wait_start AS started WHERE started.run_id = now_run.run_id))
       OR EXISTS (SELECT 1 FROM core.run_line_return AS back WHERE back.run_id = now_run.run_id
@@ -418,7 +438,7 @@ $$;
 
 -- 0293's answer, {outcome, question_kept}. A run that is not back in line is 0293's to answer, under the same two locks. One that is back in
 -- line is closed here with the person's own code: CANCELLED (a second press says the same), CLOSED when our own closing came first, NOT_FOUND
--- when its person deleted it. Every start of it waits for the person's lock and then finds it gone from the line; the way back into the line
+-- when its person deleted it, or is deleting it. Every start of it waits for the person's lock and then finds it gone from the line; the way back into the line
 -- locks the run's own row there, so a run about to go back is read either before (STARTED) or after (taken back).
 CREATE OR REPLACE FUNCTION identity.take_back_waiting_run(p_owner uuid, p_run_id uuid) RETURNS jsonb
 LANGUAGE plpgsql
@@ -439,6 +459,7 @@ BEGIN
   -- The one that took its place, when it was admitted again: that is the one that is back in line.
   v_run := core.run_last_successor(p_run_id);
   PERFORM 1 FROM core.run_wait AS wait WHERE wait.run_id = v_run FOR UPDATE;
+  IF core.run_is_leaving(v_run) THEN RETURN jsonb_build_object('outcome', 'NOT_FOUND', 'question_kept', false); END IF;
   IF NOT core.run_is_back_in_line(v_run) THEN RETURN identity.cancel_waiting_run(p_owner, p_run_id); END IF;
   IF core.run_uses_content_encryption(v_run) AND NOT core.run_private_content_is_live(v_run) THEN
     RETURN jsonb_build_object('outcome', 'NOT_FOUND', 'question_kept', false);
@@ -489,6 +510,8 @@ REVOKE ALL ON FUNCTION identity.hold_run_question(uuid,uuid,uuid)
   FROM PUBLIC,debateai_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION identity.read_away_questions(uuid)
   FROM PUBLIC,debateai_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
+REVOKE ALL ON FUNCTION core.run_is_leaving(uuid)
+  FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION core.run_last_successor(uuid)
   FROM PUBLIC,debateai_runtime,debateai_billing_runtime,debateai_authorization_runtime,debateai_erasure_runtime,debateai_replay,debateai_data_export_worker;
 REVOKE ALL ON FUNCTION identity.run_question_state(uuid)
@@ -521,7 +544,7 @@ DECLARE
 BEGIN
   FOREACH v_name IN ARRAY ARRAY['core.record_run_ais_wait(uuid,text,timestamptz)', 'core.run_waits_for_ais(uuid)', 'core.count_ais_wait(timestamptz)',
     'core.run_is_back_in_line(uuid)', 'core.return_run_to_line(uuid,uuid,text,timestamptz)', 'core.start_returned_run(uuid,timestamptz,text,bigint)',
-    'core.runs_restarted_since(timestamptz)', 'core.run_last_successor(uuid)', 'identity.run_question_state(uuid)',
+    'core.runs_restarted_since(timestamptz)', 'core.run_is_leaving(uuid)', 'core.run_last_successor(uuid)', 'identity.run_question_state(uuid)',
     'identity.hold_run_question(uuid,uuid,uuid)', 'identity.read_away_questions(uuid)', 'identity.read_served_questions(integer)',
     'identity.take_back_waiting_run(uuid,uuid)'] LOOP
     SELECT p.proowner INTO v_owner FROM pg_catalog.pg_proc AS p WHERE p.oid = pg_catalog.to_regprocedure(v_name)
@@ -549,7 +572,7 @@ BEGIN
         <> (v_role = CASE WHEN v_name IN ('core.run_waits_for_ais(uuid)', 'core.run_is_back_in_line(uuid)',
           'core.start_returned_run(uuid,timestamptz,text,bigint)', 'identity.hold_run_question(uuid,uuid,uuid)',
           'identity.read_away_questions(uuid)', 'identity.take_back_waiting_run(uuid,uuid)') THEN 'debateai_billing_runtime'
-          WHEN v_name IN ('core.run_last_successor(uuid)', 'identity.run_question_state(uuid)') THEN '' ELSE 'debateai_rls_all_accounts' END) THEN
+          WHEN v_name IN ('core.run_is_leaving(uuid)', 'core.run_last_successor(uuid)', 'identity.run_question_state(uuid)') THEN '' ELSE 'debateai_rls_all_accounts' END) THEN
         RAISE EXCEPTION USING ERRCODE='55000', MESSAGE='WAITING_FOR_AIS_0294_DRIFT';
       END IF;
     END LOOP;
