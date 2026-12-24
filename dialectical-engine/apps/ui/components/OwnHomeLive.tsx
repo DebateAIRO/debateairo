@@ -55,7 +55,7 @@ export const DRAW_AGAIN_MS = 5_000;
 export const DRAW_AGAIN_LONGEST_MS = 60_000;
 
 /** A new drawing the list asked for that is not in after this long is asked for again later. */
-const DRAWN_WITHIN_MS = 10_000;
+export const DRAWN_WITHIN_MS = 10_000;
 
 const LOOK_AGAIN_MS = 100;
 /**

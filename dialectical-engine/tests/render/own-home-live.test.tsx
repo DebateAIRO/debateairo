@@ -19,7 +19,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => lane.router }));
 vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<string, unknown>>(),
   contractClient: { readAnswerIndex: (...args: unknown[]) => lane.readAnswerIndex(...args) }, validateSession: () => lane.session() }));
 
-import { DRAW_AGAIN_MS, OwnHomeCount, OwnHomeList, OwnHomeSession } from "../../apps/ui/components/OwnHomeLive.js";
+import { DRAW_AGAIN_MS, DRAWN_WITHIN_MS, OwnHomeCount, OwnHomeList, OwnHomeSession } from "../../apps/ui/components/OwnHomeLive.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { LINGER_MS, LOOK_EVERY_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
@@ -178,6 +178,26 @@ describe("\"Your debates\" on the home page", () => {
     await pass(READ_AGAIN_MS * 1.25);
     await flush();
     expect(listed()).toEqual([]);
+  });
+
+  it("a drawing that does not come: the list is not left without reads", async () => {
+    await pass(TELL_GAP_MS);
+    serverIndex = indexOf([row(20, FERRY), row(21, TRAM)]);
+    const ends: (() => void)[] = [];
+    lane.refresh.mockImplementation(() => new Promise<void>((done) => { ends.push(done); }));
+    try {
+      await changed();
+      expect(lane.refresh).toHaveBeenCalledTimes(1);
+      const reads = lane.readAnswerIndex.mock.calls.length;
+      await pass(DRAWN_WITHIN_MS - 1_000);
+      expect(lane.readAnswerIndex).toHaveBeenCalledTimes(reads);
+      // The next try comes up to a quarter later than its time.
+      await pass(1_000 + READ_AGAIN_MS * 1.25);
+      expect(lane.readAnswerIndex).toHaveBeenCalledTimes(reads + 1);
+    } finally {
+      // A redraw left open would hold every later one of this file.
+      await act(async () => ends.forEach((end) => end()));
+    }
   });
 
   it("a waiting debate's expected start is in no list, so a change always draws the page then", () => {
