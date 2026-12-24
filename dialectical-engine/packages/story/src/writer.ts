@@ -297,10 +297,17 @@ export type StoryWriteInput = StoryRunSnapshot & {
   readonly backupMakers?: readonly StoryBackupMaker[];
   /**
    * A debate run on the AIs of one company: every candidate is that company's, so a backup storyteller is any of them but the first
-   * storyteller and the checker (`pickBackupStoryteller`'s `sameCompany`). The backup checker keeps its rule (another company than the
-   * draft's writer and the checker), so such a story has none. Absent: today's rule.
+   * storyteller and the checker (`pickBackupStoryteller`'s `sameCompany`). Its backup checkers are only `checkerBackupCandidates`.
+   * Absent: today's rule.
    */
   readonly backupSameCompany?: true;
+  /**
+   * A one-company debate: who follows the story's checker on the debate's own ordered list, asked in that order when its check cannot
+   * be completed (`pickBackupChecker`'s `sameCompany`). Absent: `backupCandidates`, by today's rule.
+   */
+  readonly checkerBackupCandidates?: readonly StoryBackupCandidate[];
+  /** The checkers among them that only this write may ask: the AIs of other companies, whom a later try (late-work.ts) leaves out. */
+  readonly firstWriteOnlyRefs?: readonly string[];
   /**
    * A path debate's story that is never told the classic way (a one-company debate: the classic story's roles are no seats of its): when
    * its `paths` could not be built, the story is FAILED (STORY_PATHS_INVALID), with no call. Absent: today's rule (no `paths`, the
@@ -1396,7 +1403,8 @@ export class StoryWriter {
   }
 
   /**
-   * The loop's backup checker for one story: the run's members as candidates (the same lists as the backup storyteller's), the
+   * The loop's backup checker for one story: the run's members as candidates (the same lists as the backup storyteller's, unless a
+   * one-company debate hands over its own, `checkerBackupCandidates`), the
    * planned checker's company excluded, and `avoidRefs` (the first storyteller, in the backup storyteller's loop) avoided too; after
    * the 100K line, only those that count a packet themselves (`countedRefs`). Logged by codes and refs only, beside the answer it is for.
    */
@@ -1406,7 +1414,8 @@ export class StoryWriter {
     checkWith: (maker: StoryRoleMaker) => StoryLoopDependencies["checkStory"];
   }>): NonNullable<StoryLoopDependencies["backupChecker"]> {
     return storyBackupCheckerOf({
-      candidates: input.backupCandidates ?? [], makers: input.backupMakers, checkerRef: args.checker.providerRef, avoidRefs: args.avoidRefs,
+      candidates: input.checkerBackupCandidates ?? input.backupCandidates ?? [], makers: input.backupMakers,
+      ...(input.checkerBackupCandidates === undefined ? {} : { sameCompany: true }), checkerRef: args.checker.providerRef, avoidRefs: args.avoidRefs,
       ...(input.countedRefs === undefined ? {} : { counted: (providerRef: string) => input.countedRefs!.includes(providerRef) }),
       step: STORY_BACKUP_STEP, checkWith: args.checkWith,
       log: (event, detail) => this.#log(event, () => ({ answerId: input.answerId, answerVersion: input.answerVersion, ...detail }))

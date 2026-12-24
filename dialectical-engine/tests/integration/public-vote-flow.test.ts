@@ -43,12 +43,18 @@ async function seeded(statements: ReadonlyArray<readonly [string, readonly unkno
 }
 const EVENT = `INSERT INTO core.run_visibility_event (run_visibility_event_id,run_id,publication_ref,state,actor_audit_token,actor_ref_version,warning_version,occurred_at,at_seq)
   VALUES ($1,$2,$3,$4,$5,2,$6,now(),ledger.allocate_sequence())`;
+/** A point written by an AI of `maker`. */
+const pointBy = (maker: string) => ({ node_id: randomUUID(), claim: `A point by ${maker}.`, way_of_knowing: "REASONING",
+  base_score: { value: 0.6, kind: "HONEST_SCORE", source: "REDACTED_OWNER_ONLY", producer: "fixture", provenance_ref: "REDACTED_OWNER_ONLY", replay_handle: "REDACTED_OWNER_ONLY" },
+  final_strength: null, provenance_ref: "REDACTED_OWNER_ONLY", maker_lineage: { maker, model_id: `${maker}-model`, transport: "test", provider_ref: `test:${maker}` },
+  review: null, locator: null, stranger_restatement: { check_status: "NOT_SAMPLED" }, defeater_refs: [], defeater_exhaustion_marked: false, disagreement: null,
+  condition_marks: [], abstention: null, staleness_state: "FRESH", relevant_as_of: "2026-01-01T00:00:00.000Z" });
 /** The run made public under a new link, as the transition writes it: a real snapshot under its own key, and the PUBLISHED event. */
-async function publish(runId: string): Promise<Debate> {
+async function publish(runId: string, makers: readonly string[] = ["company-a", "company-b"]): Promise<Debate> {
   const [ref, at] = [randomUUID(), new Date()];
   const snapshot = PublicDebateSchema.parse({ public_ref: ref, author_pseudonym: "fixture", published_at: at.toISOString(), question: "Should Harbour Town build a second ferry pier?",
     answer: { terminal: "COMPONENTS_ONLY", verdict: null, verdict_available: false, confidence_band: null, summary_segments: [{ text: "The first answer." }], badges: [],
-      residual_objections: [], reversal_point: "none", as_of: at.toISOString() } });
+      residual_objections: [], reversal_point: "none", as_of: at.toISOString(), nodes: makers.map(pointBy), edges: [] } });
   const prepared = await publicationCipher.create(ref, runId);
   const content = prepared.encrypt(snapshot);
   prepared.close();
@@ -58,8 +64,9 @@ async function publish(runId: string): Promise<Debate> {
     [EVENT, [randomUUID(), runId, ref, "PUBLISHED", randomUUID(), "PUBLIC_INDEXED_V1"]]]);
   return { ref, runId };
 }
-/** A public debate on a run of its own: `author`'s, or a freshly seeded account's. */
-const published = async (author?: RlsTestAccount): Promise<Debate> => publish((author ?? await seedSessionAccount(database.pool, "author")).runId);
+/** A public debate on a run of its own: `author`'s, or a freshly seeded account's; its points by two companies, or by `makers`. */
+const published = async (author?: RlsTestAccount, makers?: readonly string[]): Promise<Debate> =>
+  publish((author ?? await seedSessionAccount(database.pool, "author")).runId, makers);
 const unpublish = (debate: Debate) => seeded([[EVENT, [randomUUID(), debate.runId, debate.ref, "PRIVATE", randomUUID(), "COPIES_MAY_PERSIST_V1"]]]);
 /** 0150's log, as a staff step writes it: HIDE holds the debate for review, REPUBLISH lifts the hold. */
 const review = (ref: string, revision: number, action: "HIDE" | "REPUBLISH") => seeded([[`INSERT INTO identity.public_review_event (publication_ref,revision,action,actor_staff_id,operation_id,request_sha256)
@@ -289,26 +296,32 @@ describe("upvotes on public debates, over the API's routes on real PostgreSQL", 
 // The one-company fact on the public read, on the product's own logins: read from the published run's own receipt in the X10 frame,
 // as main.ts wires it (the application's receipt read on the request pool, whose cross-account target is the system login).
 describe("the public read's one-company fact, on real PostgreSQL", () => {
-  let receiptReads = 0;
+  const receiptReads: string[] = [];
   const withFact = () => new PostgresPublicationApplication(new PostgresPublicationRepository(pools.runtime, { hash: () => "sha256:0" } as never),
     publicationCipher, undefined, undefined, undefined, undefined,
     { ownReleaseKey: "r1-000000000000", readRunReleaseKey: async () => null,
-      readRunOneCompany: (runId) => { receiptReads += 1; return readRunReceiptOneCompany(pools.runtime, runId); } });
+      readRunOneCompany: (runId) => { receiptReads.push(runId); return readRunReceiptOneCompany(pools.runtime, runId); } });
   const markOneCompany = (runId: string) => seeded([["UPDATE core.run SET envelope_basis = envelope_basis || '{\"one_company\": true}'::jsonb WHERE run_id = $1", [runId]]]);
 
-  it("a published one-company run: one_company; a published several-company run: none; nothing is ever stored in the copy", async () => {
-    const one = await published();
+  it("a published one-company run: one_company, on its page and in the list; a published several-company run: none; nothing is ever stored in the copy", async () => {
+    const one = await published(undefined, ["company-a"]);
     await markOneCompany(one.runId);
     const several = await published();
+    // Its points name one company, its receipt does not say so: only the receipt decides.
+    const oneWriter = await published(undefined, ["company-a"]);
     const reads = withFact();
     expect(await reads.readPublicDebate(one.ref)).toMatchObject({ public_ref: one.ref, one_company: true });
     expect(await reads.readPublicDebate(several.ref)).not.toHaveProperty("one_company");
-    // The list's rows are counted from the same read, but carry no one-company fact: no receipt is read for them.
-    receiptReads = 0;
+    // The list's row says it as the page does. A receipt is read only for a debate whose points no two companies wrote.
+    receiptReads.length = 0;
     const listed = await reads.list(100, 0);
-    expect(listed.items.map((item) => item.public_ref)).toEqual(expect.arrayContaining([one.ref, several.ref]));
-    expect(receiptReads).toBe(0);
-    expect(JSON.stringify(listed)).not.toContain("one_company");
+    const row = (ref: string) => listed.items.find((item) => item.public_ref === ref);
+    expect(row(one.ref)).toMatchObject({ public_ref: one.ref, one_company: true });
+    for (const debate of [several, oneWriter]) {
+      expect(row(debate.ref)).toMatchObject({ public_ref: debate.ref });
+      expect(row(debate.ref)).not.toHaveProperty("one_company");
+    }
+    expect([...receiptReads].sort()).toEqual([one.runId, oneWriter.runId].sort());
     const stored = (await database.pool.query<{ content: unknown }>("SELECT content_ciphertext AS content FROM serve.publication_snapshot WHERE publication_ref = $1", [one.ref])).rows[0]!.content;
     expect(JSON.stringify(stored)).not.toContain("one_company");
   });

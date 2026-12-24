@@ -18,9 +18,9 @@ import { createProviderDiscoveryResolver, type ProviderDiscoveryProbeStore } fro
 import { pressPublicFlag, type PublicFlagPorts } from "../../apps/api/src/public-flag.js";
 import { createContentCheckGateCall, createPreviewPublicationJudgeTransport } from "../../apps/api/src/publication-check/gate-transport.js";
 import type { SavedQuestionFinished } from "../../apps/api/src/saved-questions/service.js";
+import { PERSON_GATE, createPersonGates } from "@debateai/providers";
 import { createStartCharges } from "../../apps/api/src/start-step/charge.js";
 import { createStartGates } from "../../apps/api/src/start-step/gates.js";
-import { PERSON_GATE, createPersonGates } from "../../apps/api/src/start-step/person-gates.js";
 import { newStartStepKey, newStartTryRef } from "../../apps/api/src/start-step/signing.js";
 import { createStartStep } from "../../apps/api/src/start-step/step.js";
 import { createStartTransport } from "../../apps/api/src/start-step/transport.js";

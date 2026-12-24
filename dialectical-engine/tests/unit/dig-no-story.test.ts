@@ -68,7 +68,7 @@ describe("W3-5 a dig settles with its points and answer text and no story", () =
     expect(RUNNER.split("runDigPathRewrite(")).toHaveLength(2);
     // Nothing before the branch knows about digs: a dig's answer (its points and its AI-written text) is persisted and
     // served exactly as a first debate's.
-    const lease = RUNNER.indexOf("executed = await this.#memory.withDisclosureContentLease([claimedRunId],async () => {");
+    const lease = RUNNER.indexOf("executed = await this.#memory.withDisclosureContentLease([claimedRunId], sentCallsLandAtAPause(async () => {");
     expect(lease).toBeGreaterThan(-1);
     expect(RUNNER.slice(lease, leaseClosed)).not.toMatch(/pathRewrite|PathRewrite/u);
     // The story's snapshot is still built once, after settle; a dig's rewrite reads that same snapshot.
