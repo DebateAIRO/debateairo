@@ -115,9 +115,9 @@ describe("the run read's progress and paths", () => {
     // "Email me when it has finished" tick (`finished_mail`) rides beside `keeps_failing`, so it follows it. 0261: `ended`, which replaces
     // both once the team ended the debate, follows them.
     // Finding 24: when a running one is usually ready (`ready_by`) is last. Whether only AIs from one company take part (`one_company`)
-    // follows the paths' members, the end game's `answer_step` the last of them.
-    expect(Object.keys(RunProjectionSchema.shape).slice(-15))
-      .toEqual(["branches", "path_progress", "carry_on_part", "answer_step", "one_company", "quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
+    // follows the paths' members, the end game's `answer_step` the last of them; what another company's AIs checked there follows it.
+    expect(Object.keys(RunProjectionSchema.shape).slice(-16))
+      .toEqual(["branches", "path_progress", "carry_on_part", "answer_step", "one_company", "other_company_checked", "quota_used", "continuable", "keeps_failing", "finished_mail", "ended",
         "quota_share_basis_points", "quota_expected", "quota_so_far_basis_points", "quota_own_work_basis_points", "ready_by"]);
   });
 });
