@@ -106,6 +106,8 @@ const STAYS_AS_IT_IS: ReadonlySet<string> = new Set([
   "DATABASE_POOL_FAILED", "DATABASE_AHEAD_NOT_ACCEPTED", "CONTENT_CIPHER_UNAVAILABLE", "CONTENT_CIPHERTEXT_ENVELOPE_MISSING",
   "RUN_FROZEN_HEAD_READ_FAILED", "RUN_NOT_FOUND", "RUN_HOLD_RECORDER_UNRESOLVED", "RUN_SETTINGS_VERSION_DRIFT",
   "RUN_SETTINGS_VERSION_UNKNOWN", "MADE_BY_NEWER_RELEASE",
+  // Nobody could write the debate's answer: the whole debate stops, and is tried again or carried on.
+  "END_GAME_WRITE_FAILED",
   // A reply that could not be used, and a maker asked to grade its own work (the review's own rule, which travels as before).
   "PROVIDER_CONTENT_UNACCEPTED", "PROVIDER_STRUCTURE_UNREPAIRED", "COMPARING_JUDGE_REPLY_REFUSED", "PRODUCER_GRADING_FORBIDDEN"
 ]);

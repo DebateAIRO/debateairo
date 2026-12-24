@@ -28,6 +28,7 @@ const KEYS: readonly { readonly key: string; readonly role: DebateRole | null }[
   { key: "COMPOSER:SYNTHESIZER:INITIAL:1", role: "ANSWER_WRITER" },
   { key: "COMPOSER:SYNTHESIZER:RETRY:2", role: "ANSWER_WRITER" },
   { key: "POST_COMPOSE_R9:EVALUATOR:1", role: "ANSWER_CHECKER" },
+  { key: "ENDGAME:ATTACK:1", role: "ANSWER_CHECKER" },
   { key: "JUDGE:seat:main", role: "POSITION" },
   { key: "JUDGE:root:secondary:seat:runnerUp", role: "POSITION" },
   { key: "JUDGE:cross-root:1->0:seat:runnerUp", role: "CROSS_EXCHANGE" },

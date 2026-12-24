@@ -28,6 +28,7 @@ import {
   configureContentEncryption,
   createPool,
   PostgresAccountErasureRepository,
+  PostgresPublicPageRepository,
   PostgresSessionRepository,
   PostgresPublicationRepository,
   PostgresSupportShredRepository,
@@ -48,6 +49,8 @@ import {
   LEASE_LOCK_WAITS,
   withPublicationContentLease
 } from "../../packages/db/src/index.js";
+import { publicAdvicePieceOf } from "@debateai/contract";
+import { publicEndGame } from "../support/public-end-game-fixture.js";
 import { fixtureDiscoveredPanel } from "../support/discoveredPanel.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
@@ -2805,6 +2808,67 @@ describe("DPD-S01 delete public debates at account erasure", () => {
       removed_public_snapshot_count:0,keyless_historical_snapshot_count:0
     });
     expect(await publicationCipher.exists(refs[0]!)).toBe(true);
+  });
+
+  /** 0281: the end game and the advice flag beside a published debate's first copy, under the publication's own key. */
+  async function recordPieces(identity:Identity,published:Readonly<{runId:string;ref:string}>) {
+    const key=await publicationCipher.open(published.ref,published.runId);
+    try {
+      const first=key.encrypt({ v:1,end_game:publicEndGame(),settled:{},notebook:{ v:1,entries:[],rests_on:[],written:null } });
+      expect(await new PostgresPublicPageRepository(database.pool).recordResult(published.ref,identity.ownerRef,first,key.encrypt(publicAdvicePieceOf(true)))).toBe("RECORDED");
+    } finally { key.close(); }
+  }
+  /** The rows as they stand in the table, whoever may read them. */
+  const pieceRows=async (ref:string)=>(await database.pool.query<{ piece:string;content_ciphertext:CryptoEnvelope }>(
+    "SELECT piece,content_ciphertext FROM identity.public_debate_result WHERE publication_ref=$1 ORDER BY piece",[ref])).rows;
+  const servedPieces=async (ref:string)=>(await new PostgresPublicPageRepository(database.pool).readResult(ref)).map((one)=>one.piece).sort();
+
+  it("0281: an account erased with its public debates: no piece is served and no row of any of them opens, one it had unpublished before included",async ()=>{
+    const fixture=await identityWithGrant("pieces-remove");
+    const [current,earlier]=[await publish(fixture.identity,"pieces-1"),await publish(fixture.identity,"pieces-2")];
+    for (const one of [current,earlier]) await recordPieces(fixture.identity,one);
+    const unpublishedAt=new Date();
+    const token=await grant(fixture.identity,earlier.runId,"UNPUBLISH","pieces",unpublishedAt);
+    expect(await repository.unpublish({ runId:earlier.runId,userId:fixture.identity.userId,ownerRef:fixture.identity.ownerRef,
+      sessionId:fixture.identity.sessionId,grantTokenHash:hashToken("step-up-grant",token),occurredAt:unpublishedAt,source })).toBe(earlier.ref);
+    expect(await servedPieces(current.ref)).toEqual(["advice","first"]);
+    expect(await servedPieces(earlier.ref)).toEqual([]);
+    // An unpublished page's key goes first: the erasure waits for its receipt.
+    await publications().reconcileKeyCleanup();
+    const before=new Map([[current.ref,await pieceRows(current.ref)],[earlier.ref,await pieceRows(earlier.ref)]]);
+    // A request stored with the old choice "remove" (0110). Its steps as R19 above takes them: the coordinator only checks a public debate's key since R22.
+    const scheduled=(await schedule(fixture,true))!;
+    await due(fixture.identity.userId);
+    expect(await prepare(scheduled.erasureId)).toBe("PREPARED");
+    for (const one of [current,earlier]) expect(await servedPieces(one.ref)).toEqual([]);
+    await ackNotifications();
+    const manifest=(await erasureRepository.cleanupManifest(scheduled.erasureId))!;
+    await publications().reconcileKeyCleanup();
+    expect((await erasurePool.query<{ outcome:string }>(
+      "SELECT identity.finalize_account_erasure($1,clock_timestamp(),clock_timestamp(),$2,0,1,0) AS outcome",[scheduled.erasureId,manifest.runIds.length]
+    )).rows[0]?.outcome).toBe("COMMITTED");
+    expect((await database.pool.query('SELECT 1 FROM identity."user" WHERE user_id=$1',[fixture.identity.userId])).rowCount).toBe(0);
+    for (const one of [current,earlier]) {
+      expect(await servedPieces(one.ref)).toEqual([]);
+      expect((await publicRead(one.ref)).statusCode).toBe(404);
+      expect(await publicationCipher.exists(one.ref)).toBe(false);
+      for (const row of [...before.get(one.ref)!,...await pieceRows(one.ref)]) {
+        await expect((async ()=>{ const key=await publicationCipher.open(one.ref,one.runId); try { return key.decrypt(row.content_ciphertext); } finally { key.close(); } })(),row.piece).rejects.toBeDefined();
+      }
+    }
+  });
+
+  it("0281: an account erased that keeps its public debates (R22 decision 21): their pieces stay with the page, under the page's own key",async ()=>{
+    const fixture=await identityWithGrant("pieces-keep");
+    const one=await publish(fixture.identity,"pieces-kept");
+    await recordPieces(fixture.identity,one);
+    const scheduled=(await schedule(fixture,false))!;
+    await due(fixture.identity.userId);
+    expect(await clean(scheduled.erasureId)).toBe("CLEANED");
+    expect((await publicRead(one.ref)).statusCode).toBe(200);
+    expect(await servedPieces(one.ref)).toEqual(["advice","first"]);
+    const key=await publicationCipher.open(one.ref,one.runId);
+    try { expect((await pieceRows(one.ref)).map((row)=>key.decrypt(row.content_ciphertext))[0]).toEqual(publicAdvicePieceOf(true)); } finally { key.close(); }
   });
 
   // The page reads the first author's name from the account, as it reads a contributor's; the stored copy never holds it.

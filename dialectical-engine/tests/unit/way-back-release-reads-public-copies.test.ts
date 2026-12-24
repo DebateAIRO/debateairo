@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   AnswerFloorSchema, AnswerSchema, DebateMapViewSchema, EdgeSchema, PathIdSchema, PublicBranchesSchema, PublicDigSourceSchema, PublicNodeSchema,
-  PublicStoryShortSchema, ReadingLevelSchema, StoryLanguageTagSchema, VerdictStateSchema, type Answer, type PublicDigSource
+  PublicStoryShortSchema, ReadingLevelSchema, StoryLanguageTagSchema, VerdictStateSchema, type Answer, type EndGame, type PublicDigSource
 } from "@debateai/contract";
 import type { RunTotalsRows } from "@debateai/serve";
 import { pageCountsCopyOf, pageCountsIn, pageCountsOf } from "../../apps/api/src/public-page-counts.js";
@@ -11,6 +11,7 @@ import { mergedPublicDebate, pathCopyOf, publicAnswerCopyOf, publicReportCopyOf,
 import { buildPublicDebateBody } from "../../apps/api/src/publications.js";
 import { fittedReportContent, type InvestigationReportContent } from "../../apps/runner/src/investigation-close.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
+import { PUBLIC_SETTLED, endGameAnswer, publicEndGame } from "../support/public-end-game-fixture.js";
 import { buildFairShapedAnswer } from "../support/v2uiFixtures.js";
 
 /*
@@ -35,6 +36,13 @@ const WAY_BACK_RELEASE = "208992f2a";
 const digestOf = (schema: z.ZodType): string =>
   createHash("sha256").update(JSON.stringify(z.toJSONSchema(schema, { unrepresentable: "any", io: "input" }))).digest("hex").slice(0, 16);
 
+/**
+ * The public paths as that release has them: today's without `settled`, what a path settled, which the page adds at each read (Task 13)
+ * and no stored copy holds (below). Its digest is still that release's, so any other change to the shape fails here.
+ */
+const { settled: _settled, ...releasePathShape } = PublicBranchesSchema.shape.paths.element.shape;
+const ReleaseBranchesSchema = PublicBranchesSchema.extend({ paths: z.array(z.object(releasePathShape).strict()).min(1).max(8) });
+
 const SHARED = {
   PathIdSchema: [PathIdSchema, "72b6790b7e8aaee9"],
   PublicDigSourceSchema: [PublicDigSourceSchema, "52c18b1d498381e6"],
@@ -45,7 +53,7 @@ const SHARED = {
   StoryLanguageTagSchema: [StoryLanguageTagSchema, "e246aabd01fc69b7"],
   AnswerFloorSchema: [AnswerFloorSchema, "f425699eafa5bb8a"],
   DebateMapViewSchema: [DebateMapViewSchema, "d20ea5935abdbd85"],
-  PublicBranchesSchema: [PublicBranchesSchema, "f230bcc3d21ff004"],
+  PublicBranchesSchema: [ReleaseBranchesSchema, "f230bcc3d21ff004"],
   ReadingLevelSchema: [ReadingLevelSchema, "cf2f62262cdebb86"]
 } as const satisfies Record<string, readonly [z.ZodType, string]>;
 
@@ -275,14 +283,18 @@ const rows = (tries: readonly string[], searches: readonly string[]): RunTotalsR
 const COUNTS = pageCountsOf({ publicationRef: PUBLICATION, digRunId: DIG, base: rows(["preview:claude-haiku-5-5", "preview:qwen-3-8-flash"], ["FOUND"]),
   dig: rows(["preview:claude-haiku-5-5"], ["FOUND"]), kinds: [{ kind: "WEB", calls: 1, retries: 0 }, { kind: "ARGUING", calls: 2, retries: 1 }] });
 
-/** A path debate's first snapshot, as the publish step builds and stores it: its paths, language, level and calls with their totals. */
-async function storedSnapshot(): Promise<unknown> {
+/**
+ * A path debate's first snapshot, as the publish step builds and stores it: its paths, language, level and calls with their totals; with
+ * `game`, from a debate that asked for a thing, whose answer is that end game's two plain texts.
+ */
+async function storedSnapshot(game?: EndGame, had = true): Promise<unknown> {
   const branches = branchesFixture([
     branchFixture(1, { title: "Winter ridership", question: "Does winter ridership fall?", outcome: outcomeFixture("READY", { trust: "SURE_FOR_CASE" }) }),
     branchFixture(2, { title: "The pier", question: "Is the pier needed?", author: "PERSON_OWN_VIEW", viewpoints: [{ title: null, question: "Is the pier needed?", own: true }],
       outcome: outcomeFixture("READY", { trust: "STILL_ARGUED" }) })
   ], { source: "MENU", width: 3 });
-  const answer: Answer = AnswerSchema.parse({ ...buildFairShapedAnswer(), branches });
+  const answer: Answer = game === undefined ? AnswerSchema.parse({ ...buildFairShapedAnswer(), branches })
+    : endGameAnswer({ runId: "e5000000-0000-4000-8000-000000000001", text: game, inForce: game });
   const body = await buildPublicDebateBody({
     runId: "e5000000-0000-4000-8000-000000000001", answer, owner: { userId: "user-1", ownerRef: "owner-1" },
     readers: {
@@ -292,7 +304,8 @@ async function storedSnapshot(): Promise<unknown> {
         readOwnRun: async () => ({ rows: { tries: ["JUDGE:root:0", "JUDGE:root:1", "JUDGE:root:1"].map((callSiteKey) => ({ callSiteKey })), rootPlaceOf: new Map() },
           totals: { ais: 3, calls: 41, searches: 6, pages: 9, digs: 1 } })
       } as never,
-      mapViews: { readMapView: async () => null } as never
+      mapViews: { readMapView: async () => null } as never,
+      ...(game === undefined || !had ? {} : { endGames: { readEndGame: async () => game, runHasEndGame: async () => true } })
     },
     source: { requestId: "request-1" } as never
   });
@@ -385,5 +398,27 @@ describe(`the release that must stay a way back (${WAY_BACK_RELEASE}) reads ever
     expect(stored).toMatchObject({ language: "en", reading_level: "plain", calls: { totals: { calls: 41 } } });
     expect((stored as { branches?: { paths: unknown[] } }).branches?.paths).toHaveLength(2);
     expect(issuesOf(wayBackSnapshot(stored))).toEqual([]);
+  });
+
+  // Task 13 (migration 0281): the end game and the paths' settled lines are checked with the body but never stored in the first copy; they go
+  // beside it, and that release reads the plain text it always read.
+  it("the first snapshot of a debate whose answer is an end game: stored without it, the same bytes as without its structure, spread whole it parses", async () => {
+    const game = publicEndGame({ harm: true });
+    const stored = await storedSnapshot(game);
+    for (const key of ["end_game", "advice_line", "result"]) expect(stored).not.toHaveProperty(key);
+    for (const settled of Object.values(PUBLIC_SETTLED)) expect(JSON.stringify(stored)).not.toContain(JSON.stringify(settled));
+    expect(JSON.stringify(stored)).toBe(JSON.stringify(await storedSnapshot(game, false)));
+    const read = wayBackSnapshot(stored);
+    expect(issuesOf(read)).toEqual([]);
+    expect(read.data!.answer.summary_segments[0]!.text).toContain("Butter: 180 g");
+  });
+
+  it("a main-answer version's copy whose sealed text carries more than its words keeps the words alone, and the members it picks parse", () => {
+    const sealed = { v: 1, segments: ["Keep the ferry in winter, with fewer boats."], position_ref: "added:w", trigger: "PATH_ADDED", end_game: publicEndGame() };
+    const copy = publicAnswerCopyOf(sealed, "2026-12-02T19:10:00.000Z");
+    expect(copy).not.toHaveProperty("end_game");
+    const stored = { ...copy!, ...pageCountsCopyOf(COUNTS) };
+    expect(issuesOf(wayBackMainAnswer(stored))).toEqual([]);
+    expect(issuesOf(wayBackCounts(stored))).toEqual([]);
   });
 });

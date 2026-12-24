@@ -50,7 +50,8 @@ import {
 import { TypedDomainError } from "@debateai/kernel";
 import {
   PREVIEW_GLM_GENERATION_TOKEN_FLOOR, PREVIEW_REQUEST_BODY_MAX_BYTES, buildFramedPrompt, decodeModelJson, decodedRepairsOf, estimateWindowTokens,
-  parsedWithRepairs, rememberingAcceptedReply, type ContentClassification, type FramedMaterialField, type ModelReplyFacts, type PromptPacket
+  parsedWithRepairs, rememberingAcceptedReply, type ContentClassification, type FramedMaterialField, type ModelReplyFacts, type PromptContract,
+  type PromptPacket
 } from "@debateai/providers";
 
 /** The owner's limits (2026-10-30): batches of at most 80K, every Haiku call under 100K; one follow-up round. */
@@ -178,7 +179,9 @@ function guarded(packet: PromptPacket): PromptPacket {
 
 const requestBytesOf = (packet: PromptPacket): number => Buffer.byteLength(JSON.stringify(packet.messages), "utf8");
 
-function buildBatch(input: Readonly<{ question: string; answer: string; siteLanguage: string }>, items: readonly Sendable[]): Batch {
+/** The batch's reading call, asked `input.contract` (web.read-all.v3, or a result debate's web.read-all.result.v1: the same form). */
+function buildBatch(input: Readonly<{ question: string; answer: string; siteLanguage: string; contract: PromptContract }>,
+  items: readonly Sendable[]): Batch {
   const asPage = (item: Sendable, text: string): WebPage =>
     ({ pageId: item.promptId, title: item.page.title, site: item.page.site, date: item.page.date, text });
   const common = { question: input.question, answer: input.answer, siteLanguage: input.siteLanguage };
@@ -186,7 +189,7 @@ function buildBatch(input: Readonly<{ question: string; answer: string; siteLang
   const withRefs = webReadAllMaterialFields({ ...common, pages: items.map((item) => asPage(item, item.ref)) });
   const vendorPages = asInBlock(pagesField(withTexts));
   const recordedPages = asInBlock(pagesField(withRefs));
-  const vendor = buildFramedPrompt({ contract: WEB_READ_ALL_V3_PROMPT_CONTRACT, material: withTexts }).packet;
+  const vendor = buildFramedPrompt({ contract: input.contract, material: withTexts }).packet;
   const packet = swapped(vendor, vendorPages, recordedPages);
   return Object.freeze({
     items: Object.freeze([...items]),
@@ -203,7 +206,7 @@ function buildBatch(input: Readonly<{ question: string; answer: string; siteLang
  * The pages in batches, in the order given: a batch grows while it stays within 80K and the body cap; a page that alone
  * passes 80K (but not 100K) goes alone. `tooLarge` are the pages that alone pass 100K or the body cap: never sent.
  */
-function planBatches(input: Readonly<{ question: string; answer: string; siteLanguage: string; requestBytesMax: number }>,
+function planBatches(input: Readonly<{ question: string; answer: string; siteLanguage: string; contract: PromptContract; requestBytesMax: number }>,
   items: readonly Sendable[]): Readonly<{ batches: readonly Batch[]; tooLarge: readonly Sendable[] }> {
   const batches: Batch[] = [];
   const tooLarge: Sendable[] = [];
@@ -438,6 +441,11 @@ export async function readAllPages(input: Readonly<{
    * follow-up call is sent past it. Absent: no bound (a caller with no estimate behind it).
    */
   callsMax?: number;
+  /**
+   * Intent first, part 2: the reading calls' contract, a result debate's path step's web.read-all.result.v1 (wording G, v3's form).
+   * Absent: today's web.read-all.v3 (a first debate, a dig, "Add to researched", every other path debate). The pick is always today's.
+   */
+  contract?: PromptContract;
 }>): Promise<ReaderOnePathResult> {
   if (new Set(input.pages.map((page) => page.pageId)).size !== input.pages.length
     || input.pages.some((page) => page.pageId.trim() === "")) {
@@ -447,7 +455,8 @@ export async function readAllPages(input: Readonly<{
   const allItems: readonly Sendable[] = input.pages.map((page, index) => Object.freeze({
     page, promptId: `p${String(index + 1)}`, ref: webPageTextRef(page.pageId, page.textDigest)
   }));
-  const shape = { question: input.question, answer: input.answer, siteLanguage: input.siteLanguage,
+  const contract = input.contract ?? WEB_READ_ALL_V3_PROMPT_CONTRACT;
+  const shape = { question: input.question, answer: input.answer, siteLanguage: input.siteLanguage, contract,
     requestBytesMax: input.requestBytesMax ?? WEB_READER_ONE_LIMITS.requestBytesMax };
   const results = new Map<string, ReaderOnePageResult>();
   const calls: ReaderOneCallRecord[] = [];
@@ -488,7 +497,7 @@ export async function readAllPages(input: Readonly<{
     const keyed = planned.map(({ batch }) => ({ batch, callSiteKey: webReadAllCallSiteKey(input.answerIndex, nextIndex++) }));
     const answers = await Promise.all(keyed.map(({ batch, callSiteKey }) => {
       const promptIds = batch.items.map((item) => item.promptId);
-      return ask(input.call, { callSiteKey, contractId: WEB_READ_ALL_V3_PROMPT_CONTRACT.contractId, packet: batch.packet,
+      return ask(input.call, { callSiteKey, contractId: contract.contractId, packet: batch.packet,
         vendorPacketOf: batch.vendorPacketOf, inputTokens: batch.inputTokens, outputRoom },
       (content, reply) => classifyReadAllReply(content, promptIds, reply));
     }));

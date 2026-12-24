@@ -264,6 +264,42 @@ describe("0134 the dig level", () => {
   }, 180_000);
 });
 
+describe("0280 whether the debate dug from has an end game (stage 1, Task 4)", () => {
+  it("E1 a root with an end game says so to a dig of it and to itself, also once erased; one without says no", async () => {
+    const owner = await account();
+    const digs = new PostgresDigModelRepository(asking(owner));
+    const [root, dig] = await chain(owner, 1) as [string, string];
+    const [judgementRoot, judgementDig] = await chain(owner, 1) as [string, string];
+    // A first debate not yet dug into is in no investigation: it is asked itself.
+    const lone = await run(owner);
+    const keep = async (runId: string, part: string): Promise<void> => {
+      const value = await sealed(runId, part, ENVELOPE, "core.path_result_part");
+      expect((await runner.query<{ outcome: string }>("SELECT core.record_path_result_part($1,$2,$3::jsonb,$4) AS outcome",
+        [runId, part, JSON.stringify(value.envelope), value.attestation])).rows[0]!.outcome).toBe("RECORDED");
+    };
+    expect(await digs.readDigRootHasEndGame(dig)).toBe(false);
+    await keep(root, "endgame:first");
+    await keep(lone, "endgame:first");
+    // Another kind of part is no end game; nor is one the dig itself keeps.
+    await keep(judgementRoot, "settled:b1");
+    await keep(judgementDig, "endgame:first");
+    for (const [runId, has] of [[root, true], [dig, true], [lone, true], [judgementRoot, false], [judgementDig, false]] as const) {
+      expect(await digs.readDigRootHasEndGame(runId)).toBe(has);
+    }
+    // A dig on a public page is a stranger's: asked under their own login, the page's first debate answers the same.
+    const stranger = new PostgresDigModelRepository(asking(await account()));
+    expect([await stranger.readDigRootHasEndGame(root), await stranger.readDigRootHasEndGame(judgementRoot)]).toEqual([true, false]);
+    // The name stays when nothing opens any more.
+    for (const erased of [root, judgementRoot]) {
+      await seedTombstone(erased);
+      expect((await runner.query<{ live: boolean }>("SELECT core.run_private_content_is_live($1) AS live", [erased])).rows[0]!.live).toBe(false);
+    }
+    expect(await digs.readDigRootHasEndGame(root)).toBe(true);
+    expect(await digs.readDigRootHasEndGame(dig)).toBe(true);
+    expect(await digs.readDigRootHasEndGame(judgementDig)).toBe(false);
+  });
+});
+
 describe("0134 the path rewrite", () => {
   it("P1 a settled dig takes its path's turn, writes its rewrite at the front, and only the owner reads it", async () => {
     const person = await account();

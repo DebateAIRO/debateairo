@@ -113,9 +113,14 @@ export async function publicFlagQueueOf(service: PublicFlagStaffService, rows: A
 /* ----------------------------------------------------------------- decision 36's sweep */
 
 export const PUBLIC_REVIEW_PURGE_EVERY_MS = 60 * 60_000;
-/** One pass. A piece that cannot be read is left for the next pass and logged by id; a page never loses corrected text for it: the overlay still stands. */
-export async function sweepPublicReviewPurge(deps: Readonly<{ repository: Pick<PostgresPublicFlagRepository, "readPurgeDue" | "purge" | "deleteWordsDue">;
-  withKey: <T>(publicationRef: string, runId: string, use: (cipher: PreparedPublicationCipher) => T) => Promise<T>; log?: (event: string, detail: Record<string, unknown>) => void }>): Promise<Readonly<{ purged: number; words: number }>> {
+/**
+ * One pass. A piece that cannot be read is left for the next pass and logged by id; a page never loses corrected text for it: the overlay still stands.
+ * Then (migration 0281) the end game beside every copy purged so far goes: right after this pass's pieces, and, when that fails (logged with its
+ * code), at the next pass, which finds what is left. The page never shows such a piece meanwhile: its reader leaves out a purged copy's. The page's
+ * advice flag stays.
+ */
+export async function sweepPublicReviewPurge(deps: Readonly<{ repository: Pick<PostgresPublicFlagRepository, "readPurgeDue" | "purge" | "deleteWordsDue" | "purgeResults">;
+  withKey: <T>(publicationRef: string, runId: string, use: (cipher: PreparedPublicationCipher) => T) => Promise<T>; log?: (event: string, detail: Record<string, unknown>) => void }>): Promise<Readonly<{ purged: number; words: number; results: number }>> {
   let purged = 0;
   const words = await deps.repository.deleteWordsDue();
   for (const due of await deps.repository.readPurgeDue(50)) {
@@ -126,7 +131,21 @@ export async function sweepPublicReviewPurge(deps: Readonly<{ repository: Pick<P
       deps.log?.("PUBLIC_REVIEW_NOT_PURGED", { pieceId: due.piece_id, code: error instanceof Error ? error.name : "UNTYPED" });
     }
   }
-  return Object.freeze({ purged, words });
+  let results = 0;
+  try {
+    results = await deps.repository.purgeResults(PUBLIC_RESULT_PURGE_LIMIT);
+  } catch (error) {
+    deps.log?.("PUBLIC_RESULT_NOT_PURGED", { code: purgeCodeOf(error) });
+  }
+  return Object.freeze({ purged, words, results });
+}
+/** How many of those pieces one pass deletes at most (0281's bound is 100); what is left goes at the next pass. */
+const PUBLIC_RESULT_PURGE_LIMIT = 50;
+/** The database's SQLSTATE when it gave one, else the error's name: a code, never text. */
+function purgeCodeOf(error: unknown): string {
+  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
+  if (typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code)) return code;
+  return error instanceof Error ? error.name : "UNTYPED";
 }
 /** What the row holds from now on, and the digest of what it held. The digest proves which text went, and no one can read the text from it. */
 function purgedPieceOf(due: PublicReviewPurgeDue, cipher: PreparedPublicationCipher): Readonly<{ content: CryptoEnvelope; digest: string }> {

@@ -19,7 +19,8 @@ import { ContractHttpError, QUESTION_NOT_STARTED, type PurposeLines, type StartP
 const server = vi.hoisted(() => ({
   createDebate: vi.fn(async (..._args: unknown[]): Promise<{ id: string }> => ({ id: "11111111-1111-4111-8111-111111111111" })),
   room: null as null | Record<string, unknown>,
-  roomReads: 0
+  roomReads: 0,
+  queries: [] as Record<string, unknown>[]
 }));
 vi.mock("@/components/SensitiveDataConsent", () => ({
   isSensitiveDataConsentRefusal: () => false,
@@ -29,7 +30,7 @@ vi.mock("@/components/QuestionLanguageChoice", () => ({ useQuestionLanguageChoic
 vi.mock("@/lib/api", () => ({
   COOKIE_SESSION_MARKER: "cookie",
   createDebate: (...args: unknown[]) => server.createDebate(...args),
-  contractClient: { getAskRoom: async () => { server.roomReads += 1; return server.room; } }
+  contractClient: { getAskRoom: async (query: Record<string, unknown>) => { server.roomReads += 1; server.queries.push(query); return server.room; } }
 }));
 
 import { isFreeNoticeRequired, useV4Ask, type V4AskOutcome } from "../../apps/ui/lib/v4/useV4Ask.js";
@@ -66,9 +67,11 @@ const narrowedTo = (count: number) =>
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 let ask: ReturnType<typeof useV4Ask> | null = null;
+let wantsThing: boolean | undefined;
 
 function Page(): ReactNode {
-  ask = useV4Ask({ catalog: CATALOG, homeCatalog: HOME, newDebateCatalog: NEW_DEBATE, locale: "en", crisisCountryHint: null, mode: "quick", readingLevel: "plain" });
+  ask = useV4Ask({ catalog: CATALOG, homeCatalog: HOME, newDebateCatalog: NEW_DEBATE, locale: "en", crisisCountryHint: null, mode: "quick", readingLevel: "plain",
+    ...(wantsThing === undefined ? {} : { wantsThing }) });
   return <>{ask.freePublicNotice ? <p className="notice">{NOTICE}</p> : null}{ask.dialogs}</>;
 }
 
@@ -87,7 +90,7 @@ async function press(questionLine: string, given: V4StartHandOver | undefined, p
   return outcome!;
 }
 
-beforeEach(() => { server.createDebate.mockReset(); server.createDebate.mockResolvedValue({ id: "11111111-1111-4111-8111-111111111111" }); server.room = roomOf(); server.roomReads = 0; });
+beforeEach(() => { server.createDebate.mockReset(); server.createDebate.mockResolvedValue({ id: "11111111-1111-4111-8111-111111111111" }); server.room = roomOf(); server.roomReads = 0; server.queries = []; wantsThing = undefined; });
 afterEach(async () => {
   await act(async () => root?.unmount());
   host?.remove();
@@ -124,6 +127,36 @@ describe("Start's hand-over on the wire", () => {
     const outcome = await press(Q, handOver());
     expect(outcome).toEqual({ kind: "REFUSED", message: CATALOG["v4.ask.failed"] });
     expect(server.createDebate).not.toHaveBeenCalled();
+  });
+});
+
+// The end game, stage 1 (Task 6): the price before Start is read for what Start would send, a thing or not.
+describe("the room read says whether the person asked for a thing", () => {
+  const THING: PurposeLines = { answers: [{ question: "What should the answer give you?", answer: "A plan", result: true }] };
+  const said = () => server.queries.map((query) => query.wants_thing);
+
+  it("the page's read follows the page; no word of it unless it says so", async () => {
+    await mount();
+    expect(server.queries.length).toBeGreaterThan(0);
+    for (const query of server.queries) expect(query).not.toHaveProperty("wants_thing");
+    server.queries = [];
+    wantsThing = true;
+    await act(async () => root!.render(<Page />));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(said()).toEqual(["1"]);
+    // The depth's room shown is the one read for a thing.
+    expect(ask!.depthRooms.quick).toEqual(server.room);
+  });
+
+  it("a read made again while an ask is sent follows that ask's own lines", async () => {
+    await mount();
+    server.createDebate.mockRejectedValue(refusal(409, "START_PATHS_NARROWED"));
+    server.queries = [];
+    await press(BOX, handOver(), { lines: THING });
+    expect(said()[0]).toBe("1");
+    server.queries = [];
+    await press(BOX, handOver());
+    expect(said()[0]).toBeUndefined();
   });
 });
 

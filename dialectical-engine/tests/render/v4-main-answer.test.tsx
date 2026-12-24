@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createHash } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerSchema, type Answer, type MainAnswerVersion } from "../../packages/contract/src/index.js";
@@ -156,3 +157,28 @@ describe("the card always shows the debate's own main answer", () => {
     expect(root.textContent).not.toContain("From your report");
   });
 });
+
+/*
+ * A debate whose answer is not a thing the person asked for draws the page it drew before any such answer was drawn, byte for byte.
+ */
+describe("an ordinary debate's page", () => {
+  // The page's markup with ids, the run id and the clock held still (React's own ids differ from one mount to the next).
+  const markupOf = (runId: string): string => page().innerHTML.replaceAll(runId, "RUN").replace(/«r[0-9a-z]+»|:r[0-9a-z]+:|_r_[0-9a-z]+_/gu, "ID");
+  const NO_RESULT_RUN = "aaaa2121-2121-4121-8121-212121212121";
+  const AT = new Date("2026-12-21T09:00:00.000Z");
+  // At noon UTC, so the dates the page prints are the same days from UTC-11 to UTC+11 (the Mac, CI).
+  const NOON = { as_of: "2026-10-27T12:00:00.000Z" };
+
+  it("draws today's page, byte for byte", async () => {
+    vi.setSystemTime(AT);
+    harness.answer = AnswerSchema.parse(seededAnswer(NO_RESULT_RUN, NOON));
+    await mountMap(1600, NO_RESULT_RUN);
+    const markup = markupOf(NO_RESULT_RUN);
+    expect(markup).not.toContain("m4Result");
+    // The digest of this page as dev draws it, without this branch's result (dev commit bf637dc32: the answer card's index and boxes, PR #678).
+    // A page change made on purpose for debates with no result moves it: then read the change, and set the new digest.
+    expect(createHash("sha256").update(markup).digest("hex")).toBe(TODAY_NO_RESULT_DIGEST);
+  });
+});
+
+const TODAY_NO_RESULT_DIGEST = "505169df75c0913ec59abcc3dfb10d58ed2b4f2f16fc4dee221f5fd87fc67e34";

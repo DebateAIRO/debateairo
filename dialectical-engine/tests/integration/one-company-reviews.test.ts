@@ -410,7 +410,8 @@ describe("a debate taken up again in the middle of its reviews", () => {
   }, 900_000);
 
   it("a pause met while checks wait for their turn, the company's own or another company's, and Continue at once: none of them leaves the copy that ended", async () => {
-    // Each check reads its gate's state before it leaves: from the wall on, those answers come only once the debate was continued.
+    // Each check reads its gate's state before it leaves: from the wall on, those answers come only a while after the debate met it. They
+    // come before the copy is waited for: a paused copy may end only once the calls it sent have ended.
     for (const name of ["own", "other"] as const) {
       let wall = false;
       let reviews = 0;
@@ -435,14 +436,16 @@ describe("a debate taken up again in the middle of its reviews", () => {
       } });
       const { debate } = await admittedPathsRun(harness, database.pool, opts);
       const { composed } = await composedPathsRunner(harness, debate, opts);
-      expect(await composed.runner.executeWorkItem(debate.workItemId), name).toMatchObject({ kind: "MONTH_PAUSED" });
+      const paused = composed.runner.executeWorkItem(debate.workItemId);
+      paused.catch(() => undefined);
+      await expect.poll(() => waiting, { timeout: 300_000, interval: 100 }).toBeGreaterThan(0);
       // A check that was already being sent when the debate paused still reaches the gate.
-      await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+      await new Promise((resolve) => { setTimeout(resolve, 2_000); });
       const left = reviews;
-      expect(waiting, name).toBeGreaterThan(0);
+      answerGates();
+      expect(await paused, name).toMatchObject({ kind: "MONTH_PAUSED" });
       expect(await continuePausedRun({ ...personOf(debate), now: new Date(Date.now() + 7_200_000) }, new PostgresDigModelRepository(personal),
         { monthHasRoom: async () => true }), name).toEqual({ kind: "CONTINUING" });
-      answerGates();
       await new Promise((resolve) => { setTimeout(resolve, 4_000); });
       expect(reviews, name).toBe(left);
     }

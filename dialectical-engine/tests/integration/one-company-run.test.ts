@@ -9,20 +9,30 @@
 //     is neither probed nor required for a one-company debate;
 //  4. a resumed pass and a continued pass read the same receipt and keep the same seats and rules;
 //  5. its points checked (by the same company, by another one, by nobody) beside a path that fell: the stored words, the FOUND marks and
-//     the label, and how sure the calls that write and check the main answer and the story are told they may sound: never "Sure".
-// No door writes the receipt yet: the harness mints it by hand, as the door will. Integration suites are skipped by the CI gate:
-// run this file by hand, alone. Every question is made up.
+//     the label, and how sure the calls that write and check the main answer and the story are told they may sound: never "Sure"; the
+//     same for the calls that write, check, attack and repair the thing a person asked for.
+// The harness mints the receipt with the door's own register call; the door itself is walked by one-company-ask and (for a debate that
+// hands over a thing) one-company-result-door. CI's integration job runs this file on every change (tests/ci-integration-auth.txt). Every
+// question is made up.
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ONE_COMPANY_RECEIPT_MEMBER, parseCostEnvelopeBasis } from "@debateai/budget";
-import { PostgresPathResultsRepository, migrate, type Pool } from "@debateai/db";
+import type { PurposeLines } from "@debateai/contract";
+import { DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION } from "@debateai/register";
+import { WorkItemRepository } from "@debateai/battery";
+import { PostgresDigModelRepository, PostgresPathResultsRepository, migrate, type Pool } from "@debateai/db";
+import { runnerTerminalFailureReason } from "@debateai/runner";
 import { ServeRepository } from "@debateai/serve";
-import { StoryRepository } from "@debateai/story";
+import { StoryRepository, endGameText } from "@debateai/story";
 import { postgresPublicDigCheckedReads } from "../../apps/runner/src/public-dig-sources.js";
 import { runReceiptRefusesStructureRepair } from "../../apps/runner/src/structure-repair-choice.js";
 import { postgresTrustWordReads, trustWordsOf } from "../../apps/runner/src/trust-words.js";
 import { pointChecks } from "../support/one-company-checks.js";
+import { gateStateFor, ownCompanyChecksOf } from "../support/other-company-gates.js";
 import { DEEPSEEK, GLM, HAIKU, MIMO, QWEN, previewDebateHarness } from "../support/preview-debate-harness.js";
-import { admittedPathsRun, composedPathsRunner, materialOf, refusedPathsRun, runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
+import {
+  admittedPathsRun, composedPathsRunner, materialOf, refusedPathsRun, runPathsDebate, type PathsDebateOptions
+} from "../support/paths-run-harness.js";
+import type { GateOverride, GateRecord } from "../support/preview-gate-stubs.js";
 import { provisionStoryEncryptedOwner, releaseStoryEncryptedOwner, type StoryEncryptedOwner } from "../support/storyEncryptedOwner.js";
 import { startTestDatabase, type TestDatabase } from "../support/testDatabase.js";
 
@@ -49,6 +59,8 @@ const DS_OLDER_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
 const MIMO_REF = "preview:mimo-v2-6-pro";
 /** The gates serve DeepSeek's older model too (the stubs' default serves the five reviewed ones). */
 const WITH_OLDER_DEEPSEEK = Object.freeze({ deepinfra: [GLM, DEEPSEEK, DS_OLDER_MODEL, MIMO, QWEN], anthropic: [HAIKU] });
+/** An AI of another company. */
+const MIMO_AI = Object.freeze({ providerRef: "preview:mimo-v2-6-pro", maker: "Xiaomi", model: MIMO });
 const STRONG = new Set(["SURE", "SURE_FOR_CASE"]);
 
 const q = (pool: Pool, sql: string, id: string) => pool.query(sql, [id]).then((result) => result.rows);
@@ -207,6 +219,186 @@ describe("a one-company debate claimed again reads the same receipt", () => {
   }, 900_000);
 });
 
+/** The lines of a person who asked for a thing. */
+const RESULT_LINES: PurposeLines = Object.freeze({ answers: [{ question: "What should the debate give you?", answer: "A recipe I can bake",
+  result: true, brief: "A full panettone recipe with amounts, steps and times." }] }) as PurposeLines;
+
+/*
+ * The end game × one company: the answer the person asked for is made within the company. Its writer writes and repairs it, another of its
+ * models checks it, and on a paid plan its own models attack it, each once: the other models first, then the writer's own on a fresh call, so
+ * a company of fewer models than the plan's attackers has fewer attackers, and that is no error. A one-company receipt keeps its plan's
+ * attackers, 0 to 3; one that holds more (no door writes that) is refused by the receipt's own reader before any call.
+ */
+describe("a one-company debate that asked for a thing: its answer is written, checked, attacked and repaired within the company", () => {
+  const GAP = "The answer never says how hot the oven should be.";
+  const reply = (body: unknown): GateOverride => ({ content: JSON.stringify(body) });
+  const endGameRequests = (requests: readonly GateRecord[]) => requests.filter((request) => request.kind.startsWith("END_GAME_"));
+
+  it("two models of one company, three attackers on the receipt: both models attack, the writer repairs once, the checker reads again, the story is told of it", async () => {
+    let checks = 0;
+    const run = await runPathsDebate(harness, database.pool, options("result", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK,
+      endGameAttackers: 3, purposeLines: RESULT_LINES,
+      before: (request) => {
+        if (request.kind !== "END_GAME_CHECK") return null;
+        checks += 1;
+        return checks === 1 ? reply({ gaps: [{ gap: GAP, entry: null, line: "L1", change: "Give the oven's heat." }] }) : null;
+      } }));
+    const runId = run.debate.runId;
+    // The receipt: the end game's formula, one company, no grader, the plan's attackers.
+    const stored = (await q(database.pool, "SELECT envelope_basis FROM core.run WHERE run_id=$1", runId))[0]!.envelope_basis as
+      Readonly<Record<string, unknown>> & { shape: Readonly<Record<string, unknown>> };
+    expect(stored.formula_version).toBe(DEBATE_SHAPE_V2_END_GAME_FORMULA_VERSION);
+    const basis = parseCostEnvelopeBasis(stored);
+    expect([basis.wire[ONE_COMPANY_RECEIPT_MEMBER], basis.shapeV2?.graders, basis.shapeV2?.endGameAttackers]).toEqual([true, 0, 3]);
+    // Every one-company rule of the debate holds (every call on the company's two models, no grade, review or look-up, never Sure).
+    await expectOneCompanyDebate(run, [DS, DS_OLDER]);
+    const calls = run.calls.filter((call) => /^(COMPOSER|POST_COMPOSE_R9|ENDGAME|RESULT):/u.test(call.call_site_key));
+    expect(calls.map((call) => `${call.call_site_key} ${call.outcome}`).sort()).toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1 OK", "COMPOSER:SYNTHESIZER:RETRY:2 OK",
+      "ENDGAME:ATTACK:1 OK", "ENDGAME:ATTACK:2 OK", "POST_COMPOSE_R9:EVALUATOR:1 OK", "POST_COMPOSE_R9:EVALUATOR:2 OK"]);
+    const by = (key: string) => calls.find((call) => call.call_site_key === key)!.actor_ref;
+    const [writer, checker] = [by("COMPOSER:SYNTHESIZER:INITIAL:1"), by("POST_COMPOSE_R9:EVALUATOR:1")];
+    expect(new Set([writer, checker])).toEqual(new Set([DS, DS_OLDER]));
+    expect([by("COMPOSER:SYNTHESIZER:RETRY:2"), by("POST_COMPOSE_R9:EVALUATOR:2"), by("ENDGAME:ATTACK:1"), by("ENDGAME:ATTACK:2")]).toEqual([writer, checker, checker, writer]);
+    // The answer is stored, and the story was told of it by the company's own models.
+    const endGame = await new PostgresPathResultsRepository(database.pool).readEndGame(runId, "first");
+    expect(endGame).not.toBeNull();
+    const told = run.gates.requests.filter((request) => request.kind === "STORY_PATHS").map((request) => materialOf(request).fields
+      .find((entry) => entry.name === "answer_asked_for")?.content);
+    expect(told.length).toBeGreaterThan(0);
+    expect(new Set(told)).toEqual(new Set([endGameText(endGame!)]));
+    expect(endGameRequests(run.gates.requests)).toHaveLength(6);
+  }, 900_000);
+
+  it("one model, three attackers on the receipt: one attack, the writer's own model on a fresh call", async () => {
+    const run = await runPathsDebate(harness, database.pool, options("result-one-model", { panelRefs: [DS], endGameAttackers: 3, purposeLines: RESULT_LINES }));
+    expect(run.calls.filter((call) => call.call_site_key.startsWith("ENDGAME:")).map((call) => [call.call_site_key, call.actor_ref, call.outcome]))
+      .toEqual([["ENDGAME:ATTACK:1", DS, "OK"]]);
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).not.toBeNull();
+  }, 900_000);
+
+  const attacksOf = (run: Awaited<ReturnType<typeof runPathsDebate>>) => run.calls.filter((call) => call.call_site_key.startsWith("ENDGAME:"))
+    .map((call) => [call.call_site_key, call.actor_ref, call.outcome]);
+  const writerOf = (run: Awaited<ReturnType<typeof runPathsDebate>>) => run.calls.find((call) => call.outcome === "OK" && call.call_site_key.startsWith("COMPOSER:SYNTHESIZER:"))!.actor_ref;
+  const neverSure = async (run: Awaited<ReturnType<typeof runPathsDebate>>): Promise<void> => {
+    const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null });
+    expect(answer!.composed_text.length).toBeGreaterThan(0);
+    expect(answer!.verdict_state).not.toBe("SUPPORTED");
+    expect(STRONG.has(String(answer!.branches?.main_trust))).toBe(false);
+  };
+  const TWO_MODELS = { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, endGameAttackers: 3, purposeLines: RESULT_LINES };
+
+  it.each([[1, { panelRefs: [DS], endGameAttackers: 3, purposeLines: RESULT_LINES }], [2, TWO_MODELS]] as const)(
+    "another company can be asked, %i model(s) in the debate: its AI checks and attacks first, in one of the places the price counts; the writer's own model attacks nothing", async (models, extra) => {
+      const run = await runPathsDebate(harness, database.pool, options(`result-other-${String(models)}`, { ...extra, otherCheckers: () => [MIMO_AI] }));
+      const writer = writerOf(run);
+      expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:1", MIMO_AI.providerRef, "OK"],
+        ["ENDGAME:ATTACK:2", writer === DS ? DS_OLDER : DS, "OK"]].slice(0, models));
+      expect(run.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:")).map((call) => call.actor_ref)).toContain(MIMO_AI.providerRef);
+      await neverSure(run);
+    }, 900_000);
+
+  it("a backup writer wrote it: that one's model attacks last, and the writer that failed not at all", async () => {
+    let planned: string | null = null;
+    const run = await runPathsDebate(harness, database.pool, options("result-backup-writer", { ...TWO_MODELS, otherCheckers: () => [MIMO_AI],
+      // The company's gate counts one undelivered call: only a check of a model's own words is still sent there.
+      ownChecks: ownCompanyChecksOf(async (gate) => gateStateFor(gate, { unsent: planned === null ? 0 : 1 })),
+      before: (request) => {
+        if (request.kind !== "END_GAME_WRITE") return null;
+        planned ??= request.model;
+        return request.model === planned ? { content: "not an answer" } : null;
+      } }));
+    expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:1", MIMO_AI.providerRef, "OK"], ["ENDGAME:ATTACK:2", writerOf(run), "OK"]]);
+    await neverSure(run);
+  }, 900_000);
+
+  it.each([[1, 1], [4, 0]])("its gate counts %i undelivered call(s) when the attacks start: %i sent, never another model's, and the answer is served", async (unsent, sent) => {
+    let counted = 0;
+    const run = await runPathsDebate(harness, database.pool, options(`result-gate-at-${String(unsent)}`, { ...TWO_MODELS,
+      ownChecks: ownCompanyChecksOf(async (gate) => gateStateFor(gate, { unsent: counted })),
+      before: (request) => { if (request.kind === "END_GAME_CHECK") counted = unsent; return null; } }));
+    expect(attacksOf(run)).toEqual([["ENDGAME:ATTACK:2", writerOf(run), "OK"]].slice(0, sent));
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).not.toBeNull();
+    await neverSure(run);
+  }, 900_000);
+
+  it("the new kind of answer switched off (a receipt without it): none of its calls is made, the ordinary answer is written, checked by the other company, and never sure", async () => {
+    const { endGameAttackers: _off, ...off } = TWO_MODELS;
+    const run = await runPathsDebate(harness, database.pool, options("result-off", { ...off, otherCheckers: () => [MIMO_AI] }));
+    expect(attacksOf(run)).toEqual([]);
+    expect(endGameRequests(run.gates.requests)).toEqual([]);
+    expect(run.gates.requests.filter((request) => request.kind === "REPORT_ANSWER").length).toBeGreaterThan(0);
+    expect(run.calls.filter((call) => call.call_site_key.startsWith("POST_COMPOSE_R9:")).map((call) => call.actor_ref)).toEqual([MIMO_AI.providerRef]);
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(run.debate.runId, "first")).toBeNull();
+    await neverSure(run);
+  }, 900_000);
+
+  it("its writer fails, the automatic retry too: nothing served; carried on, the third turn's keys answer and nothing answered is bought again", async () => {
+    let down = true;
+    const all = options("result-carried-on", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, endGameAttackers: 3, purposeLines: RESULT_LINES,
+      before: (request) => (down && request.kind === "END_GAME_WRITE" ? { content: "not an answer" } : null) });
+    const { debate } = await admittedPathsRun(harness, database.pool, all);
+    const work = new WorkItemRepository(database.pool, { releaseKey: "legacy", workerId: "runner:preview-busy-model" });
+    const fails = async (): Promise<unknown> => {
+      const copy = await composedPathsRunner(harness, debate, all);
+      const error: unknown = await copy.composed.runner.executeWorkItem(debate.workItemId).then((result): unknown => result, (thrown: unknown) => thrown);
+      expect(error).toMatchObject({ code: "END_GAME_WRITE_FAILED" });
+      return error;
+    };
+    await fails();
+    expect(await work.parkForRetry({ runId: debate.runId, workItemId: debate.workItemId, delaySeconds: 1 })).toBe("PARKED");
+    await database.pool.query("UPDATE core.work_item SET claim_deadline = clock_timestamp() - interval '1 second' WHERE work_item_id = $1", [debate.workItemId]);
+    const again = await fails();
+    expect(await work.recordTerminalFailure({ runId: debate.runId, workItemId: debate.workItemId, reason: runnerTerminalFailureReason(again) })).toBe(true);
+    const store = new PostgresPathResultsRepository(database.pool);
+    expect(await store.readEndGame(debate.runId, "first")).toBeNull();
+
+    expect(await new PostgresDigModelRepository(database.pool).continueFailedRun(owner!.ownerRef, debate.runId, null, null)).toBe("RECORDED");
+    down = false;
+    const next = await composedPathsRunner(harness, debate, all);
+    await harness.completedRun(next.composed, debate, next.gates);
+    const calls = await harness.modelCalls(debate.runId);
+    const ok = calls.filter((call) => call.outcome === "OK");
+    // The writer's own keys in the first two turns: its company has no third model to write in its place.
+    expect([...new Set(calls.filter((call) => call.call_site_key.startsWith("COMPOSER:")).map((call) => call.call_site_key))].slice(0, 3))
+      .toEqual(["COMPOSER:SYNTHESIZER:INITIAL:1", "COMPOSER:SYNTHESIZER:RETRY:5", "COMPOSER:SYNTHESIZER:RETRY:9"]);
+    expect(ok.filter((call) => /^(?:COMPOSER|POST_COMPOSE_R9|ENDGAME):/u.test(call.call_site_key)).map((call) => call.call_site_key).sort())
+      .toEqual(expect.arrayContaining(["COMPOSER:SYNTHESIZER:RETRY:9", "ENDGAME:ATTACK:7", "ENDGAME:ATTACK:8", "POST_COMPOSE_R9:EVALUATOR:9"]));
+    expect(new Set(calls.map((call) => call.actor_ref))).toEqual(new Set([DS, DS_OLDER]));
+    const answered = ok.map((call) => `${call.call_site_key}|${call.actor_ref}`);
+    expect(answered.filter((call, at) => answered.indexOf(call) !== at)).toEqual([]);
+    expect(await store.readEndGame(debate.runId, "first")).not.toBeNull();
+  }, 900_000);
+
+  it("a one-company receipt with more than 3 attackers is refused before any call: no answer is written or stored", async () => {
+    // Nothing mints this (the policy's own counts stop at 3, and the register's check refuses one): the minted receipt is rewritten by
+    // hand to hold 4 attackers, with the serve leg, its sites and the answer's reserve that 4 would make.
+    const opts = options("result-attackers", { panelRefs: [DS, DS_OLDER], enabledModels: WITH_OLDER_DEEPSEEK, endGameAttackers: 0, purposeLines: RESULT_LINES });
+    const { debate } = await admittedPathsRun(harness, database.pool, opts);
+    const client = await database.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query(`UPDATE core.run SET envelope_basis = envelope_basis
+        || jsonb_build_object('shape', envelope_basis->'shape' || '{"end_game_attackers":4}'::jsonb)
+        || jsonb_build_object('serve_leg', envelope_basis->'serve_leg' || '{"attack_sites":4}'::jsonb)
+        || jsonb_build_object('call_sites', envelope_basis->'call_sites'
+          || jsonb_build_object('serve', (envelope_basis->'call_sites'->>'serve')::int + 4))
+        || jsonb_build_object('serve_reserve_attempts', (envelope_basis->>'serve_reserve_attempts')::int
+          + 4 * (envelope_basis->'per_site_attempts'->>'organ')::int) WHERE run_id = $1`, [debate.runId]);
+      await client.query("COMMIT");
+    } finally { client.release(); }
+    const refused = await refusedPathsRun(harness, database.pool, { ...opts, debate });
+    const stored = (await q(database.pool, "SELECT envelope_basis FROM core.run WHERE run_id=$1", refused.runId))[0]!.envelope_basis;
+    expect(() => parseCostEnvelopeBasis(stored)).toThrow(expect.objectContaining({ code: "RUN_COST_ENVELOPE_UNRESOLVED" }));
+    // The runner's reader refuses it as this release cannot read it: set aside before any probe or call, no quota used.
+    expect([refused.code, refused.state, refused.terminalReason]).toEqual(["SETTINGS_VERSION_UNSUPPORTED", "FAILED",
+      "RUN_SET_ASIDE:ONE_COMPANY_NOT_SUPPORTED"]);
+    expect(refused.gates.requests).toEqual([]);
+    expect(refused.calls).toEqual([]);
+    expect(await q(database.pool, "SELECT run_id FROM core.path_result_part WHERE run_id=$1 AND part LIKE 'endgame:%'", refused.runId)).toEqual([]);
+  }, 900_000);
+});
+
 /** What each call that writes or checks the main answer or the story was told of how sure it may sound. */
 function toldOf(run: Awaited<ReturnType<typeof runPathsDebate>>) {
   type Told = { trust?: string | null };
@@ -215,7 +407,7 @@ function toldOf(run: Awaited<ReturnType<typeof runPathsDebate>>) {
     return { kind: String(request.kind), text: JSON.stringify(fields), field: (name: string) => JSON.parse(fields.find((entry) => entry.name === name)!.content) as unknown };
   });
   return {
-    answer: read(["REPORT_ANSWER", "REPORT_ANSWER_CHECK"]).map((call) => ({ kind: call.kind, text: call.text,
+    answer: read(["REPORT_ANSWER", "REPORT_ANSWER_CHECK", "END_GAME_WRITE", "END_GAME_CHECK", "END_GAME_ATTACK", "END_GAME_REPAIR"]).map((call) => ({ kind: call.kind, text: call.text,
       points: (call.field("first_debate") as { paths: { points?: Told[] }[] }).paths.map((path) => (path.points ?? []).map((point) => point.trust ?? null)) })),
     story: read(["STORY_PATHS", "STORY_PATHS_CHECK"]).map((call) => ({ kind: call.kind, text: call.text, main: (call.field("main_answer") as Told).trust,
       paths: (call.field("paths") as Told[]).map((path) => path.trust) }))
@@ -228,7 +420,9 @@ describe("a one-company debate whose points were checked, beside a path that fel
     if (request.kind !== "PATH_OUTCOME_WRITER") return null;
     const path = JSON.parse(materialOf(request).fields.find((entry) => entry.name === "path")!.content) as { title: string };
     return path.title !== "T2" ? null : { content: JSON.stringify({ line: "The pier did not pay for itself.", summary: "The costs were higher than the fares.",
-      fate: "FELL", what_changed: [{ text: "The arguing added the running costs.", rests_on: ["P1"] }], view: null }) };
+      fate: "FELL", what_changed: [{ text: "The arguing added the running costs.", rests_on: ["P1"] }], view: null,
+      // In a debate that asked for a thing the answer so far also says what the path settles for it.
+      ...(materialOf(request).contractId === "path.outcome.result.v1" ? { settled: "No pier in the plan." } : {}) }) };
   };
 
   it.each([
@@ -264,6 +458,32 @@ describe("a one-company debate whose points were checked, beside a path that fel
       expect(new Set(call.points.flat())).toEqual(new Set([point]));
     }
     for (const call of calls.story) expect([call.main, call.paths]).toEqual([toldMain, told]);
+    for (const call of [...calls.answer, ...calls.story]) expect(call.text).not.toMatch(/SURE|SAME_COMPANY_AGREED/u);
+  }, 900_000);
+
+  // The end game stands in the main answer's place, so its calls read the main answer's limit; its answer is the debate's all the same.
+  it.each([
+    { by: "the writer's own company", who: "OWN" as const },
+    { by: "another company", who: "ANOTHER" as const }
+  ])("a debate that asked for a thing, checked by $by: the calls that write, check, attack and repair the answer are never told they may sound sure", async ({ by, who }) => {
+    const pointsChecked = pointChecks(who);
+    // The first check names one gap, so the answer is repaired and checked again.
+    let checks = 0;
+    const oneGap: typeof secondFell = (request, chat) => request.kind !== "END_GAME_CHECK" || (checks += 1) > 1 ? secondFell(request, chat)
+      : { content: JSON.stringify({ gaps: [{ gap: "The answer never says how hot the oven should be.", entry: null, line: "L1", change: "Give the oven's heat." }] }) };
+    const run = await runPathsDebate(harness, database.pool, options(`result-checked-by-${by.replace(/[^a-z]/gu, "-")}`, { panelRefs: [DS],
+      before: (request, chat) => pointsChecked.before(request, chat) ?? oneGap(request, chat), otherCheckers: pointsChecked.otherCheckers, endGameAttackers: 3, purposeLines: RESULT_LINES }));
+    const runId = run.debate.runId;
+    expect(await new PostgresPathResultsRepository(database.pool).readEndGame(runId, "first")).not.toBeNull();
+    const outcomes = await new PostgresPathResultsRepository(database.pool).readPathOutcomes(runId);
+    expect([...outcomes.values()].map((outcome) => outcome.trust)).toEqual([null, "DIDNT_HOLD", null]);
+    const answer = await new ServeRepository(database.pool).readAnswerProjection(run.result.answerId, { ownerRef: owner!.ownerRef, legacyAskerId: null });
+    expect([answer!.branches?.main_trust, answer!.verdict_state]).toEqual([null, "CONTESTED"]);
+    const calls = toldOf(run);
+    expect(new Set(calls.answer.map((call) => call.kind))).toEqual(new Set(["END_GAME_WRITE", "END_GAME_CHECK", "END_GAME_ATTACK", "END_GAME_REPAIR"]));
+    for (const call of calls.answer) expect([call.kind, ...new Set(call.points.flat())]).toEqual([call.kind, "STILL_ARGUED"]);
+    expect(calls.story.length).toBeGreaterThan(0);
+    for (const call of calls.story) expect([call.main, call.paths]).toEqual(["STILL_ARGUED", ["STILL_ARGUED", "DIDNT_HOLD", "STILL_ARGUED"]]);
     for (const call of [...calls.answer, ...calls.story]) expect(call.text).not.toMatch(/SURE|SAME_COMPANY_AGREED/u);
   }, 900_000);
 });

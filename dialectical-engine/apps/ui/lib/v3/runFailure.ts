@@ -132,10 +132,15 @@ export const RUN_FAILURE_FULL_CODES: Readonly<Record<string, RunFailureKind>> = 
   "RUN_SETUP_FAILED:CHOICE_UNAVAILABLE": "CHOICE_GONE"
 });
 
+/** The code a failed run stored, without the runner's wrapper. */
+export function runFailureCode(reason: string): string {
+  const code = reason.trim();
+  return code.startsWith(RUNNER_WRAPPER) ? code.slice(RUNNER_WRAPPER.length) : code;
+}
+
 export function runFailureKind(reason: string | null | undefined): RunFailureKind {
   if (typeof reason !== "string") return "STOPPED";
-  const code = reason.trim();
-  const unwrapped = code.startsWith(RUNNER_WRAPPER) ? code.slice(RUNNER_WRAPPER.length) : code;
+  const unwrapped = runFailureCode(reason);
   if (Object.hasOwn(RUN_FAILURE_FULL_CODES, unwrapped)) return RUN_FAILURE_FULL_CODES[unwrapped]!;
   const head = unwrapped.split(":", 1)[0]!;
   return Object.hasOwn(RUN_FAILURE_CODES, head) ? RUN_FAILURE_CODES[head]! : "STOPPED";
