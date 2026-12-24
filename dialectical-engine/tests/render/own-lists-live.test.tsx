@@ -42,6 +42,7 @@ vi.mock("@/lib/contractClient", async (original) => ({ ...await original<Record<
 import { V4AllMaps } from "../../apps/ui/components/v4/V4AllMaps.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { HIDDEN_CLOSE_MS, LINGER_MS, RETURN_LONGEST_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
+import { useOwnListNews } from "../../apps/ui/lib/v4/useOwnListNews.js";
 import { READ_AGAIN_LONGEST_MS, READ_AGAIN_MS } from "../../apps/ui/lib/v4/liveReading.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -100,6 +101,10 @@ const signIn = (letter: string, account: string): void => {
 const signOutElsewhere = (): void => {
   cookie = "";
   api.session = async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); };
+};
+/** The browser puts the whole page away (pagehide), or takes it out again as it was (pageshow), at Back or Forward. */
+const browserKeeps = (type: "pagehide" | "pageshow", persisted = true): void => {
+  act(() => { window.dispatchEvent(Object.assign(new Event(type), { persisted })); });
 };
 /** What another tab's message, that who is signed in changed, does in this one. */
 async function anotherTabSays(): Promise<void> {
@@ -281,6 +286,44 @@ describe("a change made elsewhere", () => {
   });
 });
 
+describe("the read again itself", () => {
+  const read = vi.fn<() => Promise<string>>();
+  const draw = vi.fn();
+  function Part() {
+    useOwnListNews({ on: true, read, same: (next) => next === "as before", draw });
+    return null;
+  }
+  beforeEach(async () => {
+    read.mockReset().mockResolvedValue("as before");
+    draw.mockReset();
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => root!.render(<Part />));
+    await pass(SETTLE_MS);
+    await flush();
+    read.mockClear();
+  });
+
+  it("what the page already shows is not put on it again; anything else is", async () => {
+    await changed();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(draw).not.toHaveBeenCalled();
+    read.mockResolvedValue("something new");
+    await pass(TELL_GAP_MS);
+    await changed();
+    expect(draw.mock.calls).toEqual([["something new"]]);
+  });
+
+  it("the browser holds no session any more, and nobody has said so yet: a read put off for later is not sent", async () => {
+    read.mockRejectedValue(new Error("offline"));
+    await changed();
+    expect(read).toHaveBeenCalledTimes(1);
+    cookie = "";
+    await pass(READ_AGAIN_LONGEST_MS * 4);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a read that fails", () => {
   it("busy (429): the list stays as it is without a word, and the read is tried again later", async () => {
     await mount();
@@ -342,6 +385,7 @@ describe("who is signed in", () => {
     signOutElsewhere();
     await anotherTabSays();
     nothingOfTheirs();
+    expect(api.reads).toEqual([]);
     expect(host.querySelector<HTMLAnchorElement>(".st-gate a.btn")!.getAttribute("href")).toMatch(/^\/login/u);
     api.reads = [];
     await changed();
@@ -371,6 +415,22 @@ describe("who is signed in", () => {
     nothingOfTheirs();
   });
 
+  it("put away by the browser and taken out again: nothing of the list is on the page until it has been read again", async () => {
+    serverSaved = [keptQuestion(1, LIBRARY)];
+    await mount(true);
+    expect(notStarted()).toEqual([LIBRARY]);
+    browserKeeps("pagehide");
+    for (const words of [TRAM, FERRY, LIBRARY]) expect(host.textContent).not.toContain(words);
+    serverList = listOf([done(20, FERRY)]);
+    serverSaved = [];
+    // A browser may show the page without having told it that it was put away.
+    browserKeeps("pageshow");
+    expect(host.textContent).not.toContain(TRAM);
+    await flush();
+    expect(cards()).toEqual([FERRY]);
+    expect(notStarted()).toEqual([]);
+  });
+
   it("a session only renewed changes nothing", async () => {
     await mount();
     const before = host.innerHTML;
@@ -384,5 +444,9 @@ describe("who is signed in", () => {
     api.session = async () => { throw new Error("offline"); };
     await mount();
     expect(cards()).toEqual([TRAM, FERRY]);
+    signOutElsewhere();
+    await anotherTabSays();
+    nothingOfTheirs();
+    expect(host.querySelector(".st-gate")).not.toBeNull();
   });
 });

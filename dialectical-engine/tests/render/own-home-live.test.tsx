@@ -46,16 +46,21 @@ function Box() {
   const [text, setText] = useState("");
   return <textarea value={text} onChange={(event) => setText(event.target.value)} />;
 }
+const handOver = () => ({ account, index: serverIndex, list: { mark: homeIndexMark(serverIndex) } });
+/** The page as the router keeps it; null: the server draws it. */
+let kept: ReturnType<typeof handOver> | null = null;
 /** What the server draws, for whoever is signed in as it draws. */
 function ServerPage() {
-  const [page, setPage] = useState({ account, index: serverIndex });
-  drawAgain = () => setPage({ account, index: serverIndex });
+  const [page, setPage] = useState(() => kept ?? handOver());
+  // The router keeps the very page the server drew.
+  kept = page;
+  drawAgain = () => setPage(handOver());
   if (page.account === null) return <p id="landing">A better way to decide.</p>;
   return (
     <OwnHomeSession>
       <Box />
       <b><OwnHomeCount>{`${page.index.total} total`}</OwnHomeCount></b>
-      <OwnHomeList mark={homeIndexMark(page.index)} signedOutText={HINT}>
+      <OwnHomeList list={page.list} signedOutText={HINT} loadingText="Loading…">
         <ul>{[...page.index.open_runs, ...page.index.items].map((one) => <li key={one.run_ref}>{one.question_line}</li>)}</ul>
       </OwnHomeList>
     </OwnHomeSession>
@@ -85,11 +90,16 @@ const signOutElsewhere = (): void => {
   cookie = "";
   lane.session = async () => { throw new ContractHttpError("SESSION_REQUIRED", 401, "x", "SESSION_REQUIRED"); };
 };
+/** The browser puts the whole page away (pagehide), or takes it out again as it was (pageshow), at Back or Forward. */
+const browserKeeps = (type: "pagehide" | "pageshow", persisted = true): void => {
+  act(() => { window.dispatchEvent(Object.assign(new Event(type), { persisted })); });
+};
 const anotherTabSays = async (): Promise<void> => { await act(async () => announceSessionChange()); await flush(); };
 
 beforeEach(async () => {
   vi.useFakeTimers();
   line = new LiveLineStandIn();
+  kept = null;
   signIn("a", "ana");
   serverIndex = indexOf([row(20, FERRY)]);
   lane.refresh.mockReset().mockImplementation(() => drawAgain());
@@ -196,10 +206,55 @@ describe("who is signed in", () => {
     expect(listed()).toEqual([]);
     expect(host.textContent).toContain(HINT);
     expect(host.querySelector("b")!.textContent).toBe("");
+    await pass(LINGER_MS + SETTLE_MS);
+    const asked = line.asked.length;
+    await pass(600_000);
+    expect([line.openLines, line.asked.length]).toEqual([0, asked]);
     signIn("b", "ana");
     serverIndex = indexOf([row(30, TRAM), row(20, FERRY)]);
     await anotherTabSays();
     expect(listed()).toEqual([TRAM, FERRY]);
+    expect(box()!.value).toBe(TYPED);
+  });
+
+  it("Back to a page the router kept: a debate deleted meanwhile is never seen again; one that is still there is, after a read, without a new drawing", async () => {
+    const away = async (): Promise<void> => {
+      await act(async () => root!.render(null));
+      let answer: () => void = () => undefined;
+      lane.readAnswerIndex.mockReset().mockImplementation(async () => { await new Promise<void>((done) => { answer = done; }); return structuredClone(serverIndex); });
+      await act(async () => root!.render(<ServerPage />));
+      await flush();
+      expect(listed()).toEqual([]);
+      expect(host.textContent).toContain("Loading…");
+      await act(async () => answer());
+      await flush();
+    };
+    lane.refresh.mockClear();
+    await away();
+    expect(listed()).toEqual([FERRY]);
+    expect(lane.refresh).not.toHaveBeenCalled();
+    serverIndex = indexOf([row(30, TRAM)]);
+    await away();
+    expect(listed()).toEqual([TRAM]);
+    expect(lane.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("put away by the browser: the list is off the page by then, and comes back from a read; the typed words are still there", async () => {
+    await type(TYPED);
+    browserKeeps("pagehide", false);
+    expect(listed()).toEqual([FERRY]);
+    browserKeeps("pagehide");
+    expect(listed()).toEqual([]);
+    serverIndex = indexOf([row(30, TRAM)]);
+    let ok = false;
+    lane.readAnswerIndex.mockImplementation(async () => { if (!ok) throw new ContractHttpError("BUSY", 503, "x", "BUSY"); return structuredClone(serverIndex); });
+    browserKeeps("pageshow");
+    await flush();
+    expect(listed()).toEqual([]);
+    ok = true;
+    await pass(READ_AGAIN_MS * 1.3);
+    await flush();
+    expect(listed()).toEqual([TRAM]);
     expect(box()!.value).toBe(TYPED);
   });
 

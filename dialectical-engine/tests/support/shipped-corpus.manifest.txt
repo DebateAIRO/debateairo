@@ -707,6 +707,7 @@ apps/ui/components/NewPasskeyNotice.tsx
 apps/ui/components/NewVersionNote.tsx
 apps/ui/components/NodeDetailDrawer.tsx
 apps/ui/components/OwnHomeLive.tsx
+apps/ui/components/OwnHomeLiveLazy.tsx
 apps/ui/components/OwnerPossessionPanel.tsx
 apps/ui/components/PasswordResetFlow.tsx
 apps/ui/components/PhoneProfileCard.tsx
@@ -1307,6 +1308,7 @@ apps/ui/lib/v4/oneCompany.ts
 apps/ui/lib/v4/oneCompanyFollow.ts
 apps/ui/lib/v4/openNow.ts
 apps/ui/lib/v4/ownWords.ts
+apps/ui/lib/v4/pageKept.ts
 apps/ui/lib/v4/pageRedraw.ts
 apps/ui/lib/v4/pathPlan.ts
 apps/ui/lib/v4/personalDetailsRefusal.ts

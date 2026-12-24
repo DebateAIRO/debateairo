@@ -232,6 +232,23 @@ describe("the bar at the foot of every page", () => {
     expect(line.openLines).toBe(0);
   });
 
+  it("put away by the browser: the bar is empty by then, and says what runs now once it has been read again", async () => {
+    await mount("/pricing");
+    expect(dock()).not.toBeNull();
+    const keeps = (kind: string): void => { act(() => { window.dispatchEvent(Object.assign(new Event(kind), { persisted: true })); }); };
+    keeps("pagehide");
+    expect(dock()).toBeNull();
+    keeps("pageshow");
+    expect(dock()).toBeNull();
+    await flush();
+    await flush();
+    expect(dock()).not.toBeNull();
+    // A page the browser took out without having told it that it was put away.
+    server.signedOut = true;
+    keeps("pageshow");
+    expect(dock()).toBeNull();
+  });
+
   it("signed out, a new page asks again, as a page opened afresh does", async () => {
     await mount("/debates");
     server.signedOut = true;

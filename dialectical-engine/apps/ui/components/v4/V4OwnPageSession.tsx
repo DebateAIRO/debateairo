@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { ToLogIn } from "@/components/ToLogIn";
 import { validateSession } from "@/lib/contractClient";
 import type { MessageCatalog } from "@/lib/i18n/translate";
+import { usePutAway } from "@/lib/v4/pageKept";
 import { usePageSession } from "@/lib/v4/usePageSession";
 
 /** Read when it is called, as the page's gate does. */
@@ -12,13 +13,15 @@ const readSession = (): Promise<unknown> => validateSession();
 /**
  * Inside a signed-in page's gate, for as long as the page is open: the gate asks once who is there, and this follows. When the person signs
  * out in another tab, all of the page leaves the screen at once and the page goes where the gate sends somebody who is not signed in, with
- * the way back; when somebody else signs in, the page starts afresh for them. For a page on which nothing is typed: what is typed would go.
+ * the way back; when somebody else signs in, the page starts afresh for them; so it does when the browser takes it out again after it was
+ * put away. For a page on which nothing is typed: what is typed would go.
  */
 export function V4OwnPageSession({ catalog, children }: Readonly<{
   /** newDebate.*, as the gate reads it. */
   catalog: MessageCatalog; children: ReactNode;
 }>) {
   const [over, setOver] = useState(false);
+  const { away } = usePutAway();
   // This tab's own sign-out leaves the page by itself.
   const leaving = useRef(false);
   useEffect(() => {
@@ -40,5 +43,6 @@ export function V4OwnPageSession({ catalog, children }: Readonly<{
   if (session.signedIn !== true && (over || session.turn > 0)) {
     return session.signedIn === null || leaving.current ? null : <ToLogIn catalog={catalog} />;
   }
-  return <Fragment key={session.turn}>{children}</Fragment>;
+  // Taken off while the page is away, every part starts from its own first read when it is back.
+  return away ? null : <Fragment key={session.turn}>{children}</Fragment>;
 }

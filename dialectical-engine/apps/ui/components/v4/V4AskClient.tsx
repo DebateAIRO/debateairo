@@ -34,6 +34,9 @@ import { SHELF_MAX, useMapShelf, V4MapShelf } from "@/components/v4/V4MapShelf";
 import { V4NotStarted, V4SavedDeleteNotes } from "@/components/v4/V4NotStarted";
 import { V4TitleHead } from "@/components/v4/V4TitleFade";
 import { contractClient } from "@/lib/contractClient";
+import { same } from "@/lib/v4/pageRedraw";
+import { usePutAway } from "@/lib/v4/pageKept";
+import { useOwnListNews } from "@/lib/v4/useOwnListNews";
 import { focusIsLost } from "@/lib/focusGuard";
 import type { AskRoom } from "@/lib/billing/room";
 import { catalogLocale, isLocale, type LocaleCode } from "@/lib/i18n/locales";
@@ -82,8 +85,6 @@ import type { OneCompanyAsk } from "@/lib/v4/oneCompany";
 import { useAskClarify } from "@/lib/v4/useAskClarify";
 import { useLeaveSiteGuard } from "@/lib/v4/useLeaveGuard";
 import { savedQuestionGone, useSavedDeletes, useSavedQuestion } from "@/lib/v4/useSavedQuestion";
-import { same } from "@/lib/v4/pageRedraw";
-import { useOwnListNews } from "@/lib/v4/useOwnListNews";
 import { useStartPaths } from "@/lib/v4/useStartPaths";
 import { useV4Ask, type V4AskOutcome } from "@/lib/v4/useV4Ask";
 
@@ -1019,12 +1020,14 @@ function V4AskForm({
   // Task 76f (spec §3.4; owner card "Where shown"): "Not started yet" is read on step 1 when signed in on a site with the start
   // step: as the page opens, after each Back to step 1, and after a Pick up found its question gone. The question whose step 2
   // this page holds is not listed, nor one waiting out its Delete.
-  const listOffered = session === "IN" && startRoom !== null && reopening === null;
+  const { away } = usePutAway();
+  const listOffered = session === "IN" && startRoom !== null && reopening === null && !away;
   const onStepOne = step === "ask";
   // One kept, started or deleted elsewhere joins or leaves the list by itself; only the list is drawn again, never the question box.
   const { sent: savedReadSent, stands: savedReadStands } = useOwnListNews({ on: onStepOne && listOffered, read: () => contractClient.listSavedQuestions(),
     same: (read) => same(read.questions, savedList), draw: (read) => setSavedList(read.questions) });
   useEffect(() => {
+    if (away) setSavedList(null);
     if (!onStepOne || !listOffered) return undefined;
     let live = true;
     void (async () => {
@@ -1037,7 +1040,7 @@ function V4AskForm({
       }
     })();
     return () => { live = false; };
-  }, [onStepOne, listOffered, savedListReads, savedReadSent, savedReadStands]);
+  }, [away, onStepOne, listOffered, savedListReads, savedReadSent, savedReadStands]);
   const heldSavedId = readLine === null ? null : savedId;
   const notStartedItems = useMemo(() => (savedList ?? [])
     .filter((one) => one.id !== heldSavedId && !waitingDeletes.some((waiting) => waiting.item.id === one.id)), [savedList, heldSavedId, waitingDeletes]);

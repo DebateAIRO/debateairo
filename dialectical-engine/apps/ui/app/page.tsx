@@ -10,7 +10,7 @@ import { DebatesBuffer, PublicDebatesBuffer } from "@/components/DebatesBuffer";
 import { LibraryLists } from "@/components/LibraryLists";
 import { DebateLanguages } from "@/components/DebateLanguages";
 import { RemovalNoticeTake } from "@/components/CheckRemovalNotice";
-import { OwnHomeCount, OwnHomeList, OwnHomeSession } from "@/components/OwnHomeLive";
+import { OwnHomeCount, OwnHomeList, OwnHomeSession } from "@/components/OwnHomeLiveLazy";
 import { SynthesisHoldRefresher } from "@/components/SynthesisHoldRefresher";
 import { LandingPage } from "@/components/landing/LandingPage";
 import type { LandingPlanCards } from "@/components/landing/LandingPricing";
@@ -315,7 +315,8 @@ export default async function HomePage({
           : null}>
         {tab === "yours" ? (
           sessionConfirmed ? (
-            <OwnHomeList mark={ownRead.ok && ownRead.value.index !== undefined ? homeIndexMark(ownRead.value.index) : null} signedOutText={t(catalog, "home.signInHint")}>
+            <OwnHomeList list={{ mark: ownRead.ok && ownRead.value.index !== undefined ? homeIndexMark(ownRead.value.index) : null }}
+              signedOutText={t(catalog, "home.signInHint")} loadingText={t(v4Catalog, "v4.common.loading")}>
               {/* A finished answer's last check may end only because its time ran out, which no other sign tells. */}
               <SynthesisHoldRefresher active={debates.some((debate) => debate.synthesis_check === "CHECKING")} />
               <DebatesBuffer debates={debates} catalog={catalog} timeCatalog={timeCatalog} locale={locale} cardWords={cardWords}

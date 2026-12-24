@@ -153,6 +153,27 @@ describe("the ask page's lists", () => {
     expect(box().value).toBe(TYPED);
   });
 
+  it("put away by the browser and taken out again: the lists start from a read, the typed words are still there", async () => {
+    api.saved = [{ id: "5a1c0f3e-2b7d-4c9e-8f00-000000000001", question: "Should our library open on Sundays?", saved_at: "2026-10-20T09:00:00.000Z" }];
+    await changed();
+    expect(shelf()).toContain("Should our library open on Sundays?");
+    await type(TYPED);
+    const keeps = (kind: string): void => { act(() => { window.dispatchEvent(Object.assign(new Event(kind), { persisted: true })); }); };
+    keeps("pagehide");
+    expect(host.textContent).not.toContain(FERRY);
+    expect(host.textContent).not.toContain("Should our library open on Sundays?");
+    api.runs = [run(30, TRAM)];
+    api.saved = [];
+    keeps("pageshow");
+    expect(host.textContent).not.toContain(FERRY);
+    expect(host.textContent).not.toContain("Should our library open on Sundays?");
+    await flush();
+    expect(shelf()).toContain(TRAM);
+    expect(host.textContent).not.toContain(FERRY);
+    expect(host.textContent).not.toContain("Should our library open on Sundays?");
+    expect(box().value).toBe(TYPED);
+  });
+
   it("somebody else signed in: nothing of the last person is left, their words neither", async () => {
     await type(TYPED);
     signIn("b", "bogdan");

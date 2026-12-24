@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import type { RunProjection } from "@debateai/contract";
 import { onConversationReset } from "@/components/support/sessionChange";
 import { announce } from "@/components/Toast";
@@ -136,8 +137,6 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
-  // Signed out, or somebody else signed in, without a new page: the last person's debates leave the bar at once, and the list is read afresh
-  // for whoever holds the session now.
   /** A finished debate that is no longer there for whoever holds the session now leaves the bar. */
   const lookAtEnded = useCallback((): void => {
     if (holdsNoSession()) return;
@@ -145,6 +144,8 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
       void contractClient.readRun(runId).catch((failure: unknown) => { if (isNotFound(failure)) dismiss(runId); });
     }
   }, [dismiss]);
+  // Signed out, or somebody else signed in, without a new page: the last person's debates leave the bar at once, and the list is read afresh
+  // for whoever holds the session now. So it is when the browser puts the page away, and when it takes it out again.
   useEffect(() => {
     const over = (): void => {
       liveRef.current = [];
@@ -165,10 +166,15 @@ export function V4RunDock({ catalog, locale }: Readonly<{ catalog: MessageCatalo
     const stopHearing = onConversationReset((reason) => { if (reason === "session-change") changed(null); });
     window.addEventListener("debateai:staff-session-ended", changed);
     window.addEventListener("debateai:session-changed", over);
+    const kept = (event: PageTransitionEvent): void => { if (event.persisted) flushSync(over); };
+    window.addEventListener("pagehide", kept);
+    window.addEventListener("pageshow", kept);
     return () => {
       stopHearing();
       window.removeEventListener("debateai:staff-session-ended", changed);
       window.removeEventListener("debateai:session-changed", over);
+      window.removeEventListener("pagehide", kept);
+      window.removeEventListener("pageshow", kept);
     };
   }, [lookAtEnded]);
   // A debate that ended stays on the bar until it is pressed or closed: one deleted meanwhile, on any page, leaves it too.

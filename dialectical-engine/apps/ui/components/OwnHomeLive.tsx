@@ -7,7 +7,9 @@ import { contractClient, holdsNoSession, validateSession } from "@/lib/contractC
 import { boundedRead } from "@/lib/v4/digPageChange";
 import { HOME_INDEX_ROWS, homeIndexMark } from "@/lib/v4/homeList";
 import { useLiveReading, type LiveRedraw } from "@/lib/v4/liveReading";
+import { drawnBefore, rememberDrawn, usePutAway } from "@/lib/v4/pageKept";
 import { NEVER_DRAWN, NOT_DRAWN, writingOutside } from "@/lib/v4/pageRedraw";
+import { useBrowserLayoutEffect } from "@/lib/v4/useBrowserLayoutEffect";
 import { useLiveChanges } from "@/lib/v4/useLiveChanges";
 import { usePageSession } from "@/lib/v4/usePageSession";
 
@@ -58,9 +60,15 @@ export function OwnHomeSession({ children }: Readonly<{ children: ReactNode }>) 
  * "Your debates" as the server drew it. `mark`: what the list it was drawn from said (lib/v4/homeList.ts), null when the list also shows
  * what that read does not say. At every sign of a change the browser reads the same list first: the page is drawn again only when it says
  * something else, and a server that cannot answer just now leaves the list as it is, to be tried again. `signedOutText` takes the list's
- * place once the person has signed out.
+ * place once the person has signed out. A list that was on the screen before (kept by the router, or by the browser with the whole page)
+ * is not shown until that read is in: `loadingText` stands there.
  */
-export function OwnHomeList({ mark, signedOutText, children }: Readonly<{ mark: string | null; signedOutText: string; children: ReactNode }>) {
+export function OwnHomeList({ list, signedOutText, loadingText, children }: Readonly<{
+  /** Another object each time the server draws the page. */
+  list: Readonly<{ mark: string | null }>;
+  signedOutText: string; loadingText: string; children: ReactNode;
+}>) {
+  const { mark } = list;
   const { refresh } = useRouter();
   const theirs = useContext(StillTheirs);
   const [redrawing, startRedraw] = useTransition();
@@ -72,6 +80,11 @@ export function OwnHomeList({ mark, signedOutText, children }: Readonly<{ mark: 
   }, [redrawing]);
   useEffect(() => () => drawn.current?.(), []);
   const [readAt, setReadAt] = useState(0);
+  const { away, times } = usePutAway();
+  /** The drawing, and the time the page was taken out, for which the list may be seen. */
+  const [seen, setSeen] = useState<Readonly<{ times: number }> | null>(() => (drawnBefore(list) ? null : { times: 0 }));
+  useBrowserLayoutEffect(() => rememberDrawn(list), [list]);
+  const mayBeSeen = !away && seen?.times === times;
   const readNews = async (): Promise<LiveRedraw> => {
     if (holdsNoSession()) return NEVER_DRAWN;
     const sentAt = Date.now();
@@ -79,7 +92,10 @@ export function OwnHomeList({ mark, signedOutText, children }: Readonly<{ mark: 
       const index = await boundedRead(contractClient.readAnswerIndex(HOME_INDEX_ROWS, 0));
       if (holdsNoSession()) return NEVER_DRAWN;
       setReadAt(sentAt);
-      if (mark !== null && homeIndexMark(index) === mark) return { kind: "SAME" };
+      if (mark !== null && homeIndexMark(index) === mark) {
+        setSeen({ times });
+        return { kind: "SAME" };
+      }
     } catch (failure) {
       return failure instanceof ContractHttpError && failure.status === 401 ? NEVER_DRAWN : NOT_DRAWN;
     }
@@ -88,12 +104,17 @@ export function OwnHomeList({ mark, signedOutText, children }: Readonly<{ mark: 
       drawn.current = done;
       startRedraw(() => refresh());
     });
+    setSeen({ times });
     return { kind: "DRAWN" };
   };
   const { again } = useLiveReading(readNews, null);
   // When the server read the list is not known here, so the first look compares it.
   useLiveChanges(theirs ? { list: true, readAt } : null, again);
-  return theirs ? <>{children}</> : <p className="t2">{signedOutText}</p>;
+  useEffect(() => {
+    if (theirs && !away && !mayBeSeen) again();
+  }, [theirs, away, mayBeSeen, again]);
+  if (!theirs) return <p className="t2">{signedOutText}</p>;
+  return mayBeSeen ? <>{children}</> : <p className="t2" role="status">{loadingText}</p>;
 }
 
 /** Words that count the person's own list: gone with it. */
