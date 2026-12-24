@@ -18,7 +18,7 @@ import {
   ContentCipher, FileRunContentKeyStore, FileUserDekStore, MemoryPublicationKeyStore, PublicationCipher, generateDek, loadKek, type CryptoEnvelope
 } from "../../packages/crypto/src/index.js";
 import {
-  PostgresDigAttemptRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository,
+  PostgresDigAttemptRunnerRepository, PostgresDigCheckRunnerRepository, PostgresDigPicksRepository, PostgresInvestigationRepository, PostgresPathResultsRepository, PostgresPublicDebateRepository, PostgresPublicDebateRunnerRepository,
   PostgresPublicFlagRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository, PostgresPublicTreeRepository, PostgresPublicationRepository, PostgresStartPathsStore, 
   configureContentEncryption, contentCipherFor, createPool, migrate, type Pool
 } from "@debateai/db";
@@ -314,7 +314,7 @@ async function sweeps(by: World, check?: PublicationContentCheck, over?: SweepOv
 }
 
 type Place = Readonly<{ /** The words of an open point of the author's own answer, dug from their own page of it (stage 2): admitted by the real admission. */
-  openPoint?: string; card?: string; free?: boolean; marked?: true; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
+  openPoint?: string; card?: string; free?: boolean; marked?: true; /** Start found that nothing was typed, and the dig keeps it (0255). */ nothingTyped?: true; copyOfTheReleaseBefore?: boolean; pageUnread?: boolean; under?: Readonly<{ run: string; position: string }> }>;
 /** A visitor's dig on the page, as the asks route starts one, then settled with everything after it: on the debate's path, on a card, or under another dig. */
 async function visitorDig(debate: Debate, by: World, place: Place = {}, digger?: StoryEncryptedOwner): Promise<Readonly<{ run: string; who: StoryEncryptedOwner; material: PublicMaterial }>> {
   const dig = await visitorStarts(debate, place, digger);
@@ -342,7 +342,7 @@ async function visitorStarts(debate: Debate, place: Place = {}, digger?: StoryEn
     readPageMark: (ref: string) => marks.readPageMark(ref), pause: async () => undefined } : {};
   const said: string[] = [];
   expect(await joinPublicDigAtStart({ ownerRef: who.ownerRef, childRunId: run, admission, now: new Date(), pool: api, tree: new PostgresPublicTreeRepository(api), contributions: new PostgresPublicDebateRepository(api),
-    ...admitted, readPublicPageForDig: async (ref) => {
+    ...admitted, ...(place.nothingTyped === true ? { startDecision: { picks: [], nothingTyped: true } } : {}), readPublicPageForDig: async (ref) => {
       if (place.pageUnread === true) throw new Error("not read");
       const read = await application().readPublicPageForDig(ref);
       return read === null || place.copyOfTheReleaseBefore !== true ? read : { ...read, endGameBase: null };
@@ -904,6 +904,44 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     const mine = world({ title: "The author's own" });
     await ownDig(debate, mine, true);
     expect(JSON.stringify(mine.sent)).not.toMatch(/170 g|LEVEL-NOT-TAKEN/u);
+  }, 600_000);
+
+  it("a dig with nothing typed whose rewrite is in items goes to the one check as every dig: refused, it stays private and the page keeps its items; allowed, the page shows its own; charged as any dig's", async () => {
+    const debate = await published();
+    const over: SweepOver = { digChecks: new PostgresDigCheckRunnerRepository(api) };
+    const verdictsOf = (run: string) => rowsOf("SELECT round, verdict FROM dig_check.verdict WHERE dig_run_id=$1", [run]);
+    const itemsShown = async () => (await page(debate)).branches!.paths[0]!.settled_items;
+    const before = await itemsShown();
+    const digOf = async (by: World, place: Place) => {
+      const { run } = await visitorStarts(debate, place);
+      await settled(run, by);
+      await sweeps(by, allowEverything, over);
+      return run;
+    };
+    const kept = await digOf(world({ title: "Refused", items: adds("REFUSED-ITEM: 1 g"), refuse: "items/1/item" }), { marked: true, nothingTyped: true });
+    expect(await verdictsOf(kept)).toEqual([{ round: 1, verdict: "REFUSED" }]);
+    expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(kept))!.outcome).toBe("REFUSED");
+    expect(await itemsShown()).toEqual(before);
+    expect(JSON.stringify(await page(debate))).not.toContain("REFUSED-ITEM");
+
+    const quiet = world({ title: "Allowed", items: adds("Yeast: 7 g") });
+    const allowed = await digOf(quiet, { marked: true, nothingTyped: true });
+    // It started from the items the page kept.
+    expect(itemsGiven(quiet)).toEqual([[BUTTER]]);
+    expect(await verdictsOf(allowed)).toEqual([{ round: 1, verdict: "ALLOWED" }]);
+    expect((await itemsShown())!.map((one) => one.text)).toEqual([BUTTER, "Yeast: 7 g"]);
+    const typed = await digOf(world({ title: "Typed" }), { marked: true });
+    const checkOf = async (run: string) => [await callsOf(run, "CONTRIBUTION_CHECK"), await spentOf(run, "CONTRIBUTION_CHECK")];
+    expect((await checkOf(allowed))[0]).toBeGreaterThan(0);
+    expect(await checkOf(allowed)).toEqual(await checkOf(typed));
+
+    // Without items, nothing new is as before: no check, and no charge for one.
+    const plain = world({ title: "Without items", line: "OWN-LINE: a longer rise." });
+    const unchecked = await digOf(plain, { nothingTyped: true });
+    expect(await verdictsOf(unchecked)).toEqual([{ round: 1, verdict: "NOTHING_NEW" }]);
+    expect(plain.sent.map(contractOf)).not.toContain("public.dig-check.v1");
+    expect(await checkOf(unchecked)).toEqual([0, 0]);
+    expect(JSON.stringify(await page(debate))).toContain("OWN-LINE");
   }, 600_000);
 
   it("a page staff corrected gives no items, and a dig without the mark is written as before", async () => {

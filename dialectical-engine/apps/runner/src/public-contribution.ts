@@ -603,7 +603,9 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     const nothingTypedAtStart = await checks.readNothingTyped(digRunId).catch(() => false);
     // 0260: a rewrite served with no check, as its sealed text says, is read by the one check whatever was typed.
     const rewriteNotChecked = isRecord(own.content) && own.content.not_checked === true;
-    if (nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked })) {
+    // The end game, stage 2: nor is a rewrite in items nothing new. The page shows its items, and only ones a check has read.
+    const rewriteInItems = isRecord(own.content) && own.content.settles !== undefined;
+    if (!rewriteInItems && nothingNewCameIn({ picks: dig.picks, picksRead: dig.picksRead !== false, nothingTypedAtStart, web, rewriteNotChecked })) {
       // Nothing the person typed and no page read: the texts are the AIs' own, from the page as it is. Allowed with no check, and the record
       // says so; the database refuses the verdict when Start kept no such decision, a stored pick is the person's or the dig kept a web row.
       settings.log("PUBLIC_CONTRIBUTION_NOTHING_NEW", { runId: digRunId });
