@@ -162,12 +162,14 @@ async function allowedRowsOf(pool: Pool, line: readonly PathLineEntry[]): Promis
 /**
  * What a path's allowed rows say it settles, newest first, for a dig that rewrites it in items. The one check read a dig's own rewrite whole before it
  * was allowed; a level above it is checked by the page's own sweep, so one the page does not show yet is LATER, and its items are read by nobody but
- * the dig that wrote it, on its way up (`digRunId`).
+ * the dig that wrote it, on its way up (`digRunId`). A level that came out unchanged is passed over: the page never takes it, so it would be LATER for
+ * ever, and what the path settles is the row's before it.
  */
 async function rewritesOnThePage(pool: Pool, digRunId: string, rows: readonly AllowedRow[], positionRef: string): Promise<readonly StoredPathRewriteText[]> {
   const rewrites: StoredPathRewriteText[] = [];
   const lists = pageListsOf(pool, digRunId);
   for (const { entry, contribution, content } of rows.filter((row) => row.entry.position_ref.toLowerCase() === positionRef.toLowerCase()).reverse()) {
+    if (entry.kind === "CLIMB" && entry.changed === false) continue;
     rewrites.push(entry.kind === "PUBLIC_DIG" || same(entry.run_id, digRunId) || await pathShownAt(lists, entry, contribution) !== null ? content as Readonly<Record<string, unknown>> : "LATER");
     if (rewrites.at(-1) === "LATER") break;
   }

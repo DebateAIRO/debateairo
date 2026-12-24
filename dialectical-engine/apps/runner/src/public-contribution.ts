@@ -422,10 +422,11 @@ export function nothingNewCameIn(input: Readonly<{ picks: readonly Readonly<{ by
 /**
  * The version the owner sent for round `round`, held again to the refusal it answers (`submittedVersionOf`, as the API held it), applied
  * to the row that refusal judged: the row a round is written from. NOT_A_VERSION when what is stored is not a version it may send (the
- * round's turn then ends FAILED, and the dig stays private); a read that fails throws, for the sweep to try again.
+ * round's turn then ends FAILED, and the dig stays private); LATER while what the path settled before the dig cannot be read, for a row in
+ * items; any other read that fails throws, for the sweep to try again.
  */
 async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: string, dig: PathRewriteDig, contribution: PublicContributionRead, rounds: DigCheckRounds, round: number):
-  Promise<Readonly<{ judged: JudgedRow; applied: PathRewriteContent; dropped: ReadonlySet<string>; asIs: boolean; offer: DigVersion; writers: DigOfferWriters }> | "NOT_A_VERSION"> {
+  Promise<Readonly<{ judged: JudgedRow; applied: PathRewriteContent; dropped: ReadonlySet<string>; asIs: boolean; offer: DigVersion; writers: DigOfferWriters }> | "NOT_A_VERSION" | "LATER"> {
   const answered = rounds.verdicts.find((verdict) => verdict.round === round - 1);
   const sent = rounds.submissions.find((submission) => submission.round === round && submission.opened_at !== null);
   if (answered === undefined || answered.verdict !== "REFUSED" || answered.proposal === null || answered.judged_update_id === null || sent === undefined) return "NOT_A_VERSION";
@@ -464,21 +465,22 @@ async function roundVersionOf(settings: PublicTreeRunnerSettings, digRunId: stri
     && offer.texts.length + offer.remove_texts.length + offer.drop_sources.length > 0;
   // The result word as the version leaves the row, by the runner's own rule, on the path's text the refusal judged.
   const judgedBase = answered.judged_base_kind === null || answered.judged_base_id === null ? null : { kind: answered.judged_base_kind, id: answered.judged_base_id };
-  // A row in items needs the path's items from before the dig: without them an item taken out of the version would be lost, so that read is tried again.
+  // A row in items needs the path's items from before the dig, whatever the version changes: without them an item would be lost, so that read is tried
+  // again. The page's lists may answer nothing without failing (own-page-rows.ts): it waits for them too.
   const inItems = content.settles !== undefined;
   const parent = await treeSettingsOf(settings, digRunId).ports.parentPathOf({ parentRunId: contribution.parent_run_id, positionRef: contribution.position_ref ?? "",
     baseRewriteId: judgedBase?.kind === "PATH_REWRITE" ? judgedBase.id : null, baseUpdateId: judgedBase?.kind === "PATH_UPDATE" ? judgedBase.id : null,
-    ...(dig.endGame === undefined ? {} : { items: true as const }) }).catch((error: unknown) => { if (inItems) throw error; return null; });
+    ...(dig.endGame === undefined ? {} : { items: true as const }) }).catch((error: unknown) => {
+    if (inItems) settings.log("PUBLIC_DIG_ITEMS_UNREAD", { runId: digRunId, round, code: codeOf(error) });
+    return null;
+  });
+  if (inItems && parent?.settles === undefined) return "LATER";
   const resultOf = parent === null ? undefined : (after: Readonly<Record<string, unknown>>) => {
     const text = after.text as PathRewriteContent["text"];
     return resultOfRewrite(parent, { line: text.line, summary: text.summary, fate: text.fate,
       settled: typeof after.settled === "string" ? after.settled : undefined, still_open: (after.still_open ?? null) as PathRewriteContent["still_open"] | null,
       ...(after.settles === undefined ? {} : { settles: after.settles as NonNullable<PathRewriteContent["settles"]> }) });
   };
-  // The page's lists may answer nothing without failing (own-page-rows.ts): a version that touches an item, or the reason one went, waits for them too.
-  if (inItems && parent?.settles === undefined && [...held.version.texts.map((one) => one.pointer), ...held.version.remove_texts].some((pointer) => /^(?:items|not_taken)\//u.test(pointer))) {
-    throw new TypedDomainError("PUBLIC_TREE_SOURCE_UNREAD", "What the path settled before the dig");
-  }
   const row = content as unknown as PathRewriteContent;
   // Every text the check named on this dig so far, in whichever round: an earlier item that says one does not come back.
   const named: Readonly<{ item: boolean; text: string }>[] = [];
@@ -554,6 +556,21 @@ async function changedSinceTried(settings: PublicTreeRunnerSettings, digRunId: s
   return overlay === null || overlay.changed;
 }
 
+/**
+ * One more wait of a dig's round, or its end: given up `giveUpMs` after `from` (when what waits was written or opened), or after the newest attempt's
+ * opening when a later attempt asks it again (0196). Then the dig is settled UNAVAILABLE: it stays private, and its path is free. Else how long until
+ * the next try.
+ */
+async function waitOrGiveUp(settings: PublicTreeRunnerSettings, digRunId: string, from: string | null, checkRef: string | null, failureCode: string): Promise<number | null | "GIVEN_UP"> {
+  const now = (settings.now ?? (() => new Date()))().getTime();
+  const opened = (await new PostgresDigAttemptRunnerRepository(settings.pool).read(digRunId)).at(-1)?.opened_at;
+  const since = Math.max(from === null ? Number.NaN : Date.parse(from), opened === undefined ? Number.NEGATIVE_INFINITY : Date.parse(opened));
+  if (!Number.isFinite(since) || now - since < (settings.giveUpMs ?? DIG_RESULT_RETRY.giveUpMs)) return settings.delays?.failed(digRunId, now) ?? null;
+  settings.log("DIG_RESULT_NEEDS_A_PERSON", { runId: digRunId, failureCode, givenUp: true });
+  await new PostgresPublicDebateRunnerRepository(settings.pool).settleCheck(digRunId, "UNAVAILABLE", checkRef);
+  return "GIVEN_UP";
+}
+
 /** Its rewrite and its check, from wherever it stands. Throws only when the store itself fails: the sweep's. */
 async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: string, contribution: PublicContributionRead, lease: StepLease): Promise<void> {
   const contributions = new PostgresPublicDebateRunnerRepository(settings.pool);
@@ -592,11 +609,17 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     // Re-opened by its owner's version: a new turn at the end of the line, written from that version. A read that fails throws, and the
     // sweep tries again; a stored version that is not one ends the round's turn FAILED (below: UNAVAILABLE), so the path is never held.
     const version = await roundVersionOf(settings, digRunId, dig, contribution, rounds, round);
+    const openedAt = rounds.submissions.find((submission) => submission.round === round)?.opened_at ?? null;
+    if (version === "LATER") {
+      // Its turn is taken, so every later dig on the path waits behind it: the wait has the check's own end.
+      const wait = await waitOrGiveUp(settings, digRunId, openedAt, null, "PUBLIC_TREE_SOURCE_UNREAD");
+      if (wait !== "GIVEN_UP") settings.log("PUBLIC_DIG_VERSION_DELAYED", { runId: digRunId, round, retryInMs: wait });
+      return;
+    }
     const child = version === "NOT_A_VERSION" ? null : await tree.ports.childOf(digRunId);
     if (version !== "NOT_A_VERSION" && child === null) return;
     if (version !== "NOT_A_VERSION" && version.asIs) asProposed = Object.freeze({ base: version.judged.base, offer: version.offer, writers: version.writers });
     // A round its check could not finish is tried again as a first round is (0196's attempts, by the sweep or the team): from the same version.
-    const openedAt = rounds.submissions.find((submission) => submission.round === round)?.opened_at ?? null;
     const retries = openedAt === null ? 0 : (await new PostgresDigAttemptRunnerRepository(settings.pool).read(digRunId))
       .filter((attempt) => attempt.step === "CONTRIBUTION" && Date.parse(attempt.opened_at) > Date.parse(openedAt)).length;
     const written = await writePublicDigRound(tree, { digRunId, dig, round, retries: Math.min(retries, 2),
@@ -663,17 +686,8 @@ async function rewriteAndCheck(settings: PublicTreeRunnerSettings, digRunId: str
     // No AI could check every part: ours. Kept unsettled for a later try, until its give-up since the rewrite was written; the rewrite itself
     // is never written again. Settled UNAVAILABLE, a round is tried again as any dig's check is: the sweep's attempt after a release, or the
     // team's (0196), each judging the same row again.
-    const now = (settings.now ?? (() => new Date()))().getTime();
-    // From the rewrite's row, or from the newest attempt's opening when a later attempt asks this check again (0196).
-    const opened = (await new PostgresDigAttemptRunnerRepository(settings.pool).read(digRunId)).at(-1)?.opened_at;
-    const since = Math.max(Date.parse(own.entry.recorded_at ?? own.entry.taken_at), opened === undefined ? Number.NEGATIVE_INFINITY : Date.parse(opened));
-    if (!Number.isFinite(since) || now - since < (settings.giveUpMs ?? DIG_RESULT_RETRY.giveUpMs)) {
-      const wait = settings.delays?.failed(digRunId, now) ?? null;
-      settings.log("PUBLIC_CONTRIBUTION_CHECK_DELAYED", { runId: digRunId, retryInMs: wait });
-      return;
-    }
-    settings.log("DIG_RESULT_NEEDS_A_PERSON", { runId: digRunId, failureCode: "PUBLIC_CONTRIBUTION_CHECK_UNAVAILABLE", givenUp: true });
-    await contributions.settleCheck(digRunId, "UNAVAILABLE", checkRef);
+    const wait = await waitOrGiveUp(settings, digRunId, own.entry.recorded_at ?? own.entry.taken_at, checkRef, "PUBLIC_CONTRIBUTION_CHECK_UNAVAILABLE");
+    if (wait !== "GIVEN_UP") settings.log("PUBLIC_CONTRIBUTION_CHECK_DELAYED", { runId: digRunId, retryInMs: wait });
     return;
   }
   settings.delays?.cleared(digRunId);

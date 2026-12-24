@@ -802,12 +802,87 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(itemsGiven(next)).toEqual([["Butter: 170 g"]]);
   }, 60_000);
 
+  it("a version of a dig in items that names no item waits for the page's lists too, and not for ever: at the check's own end the dig stays private and its path is free", async () => {
+    const debate = await published();
+    const above = await visitorDig(debate, world({ title: "The dig above" }), { marked: true });
+    const under = { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref };
+    await visitorDig(debate, world({ title: "From under a dig", items: adds("Rise: 14 h"), levelItems: butterTo("170 g") }), { marked: true, under });
+    const script: Script = { title: "Something else", items: adds("Malt: 5 g"), refuse: "what_changed/0" };
+    const by = world(script);
+    const { run, who } = await visitorDig(debate, by, { marked: true });
+    delete script.refuse;
+    expect((await asOwner(who, () => sendDigVersion({ pool: request, ownerRef: who.ownerRef, runId: run, hasRoom: async () => true }, { round: 2, texts: [] }))).kind).toBe("ACCEPTED");
+    const outcome = async () => (await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome;
+    const calls = by.sent.length;
+    // A runner that waited comes back only after a pause; one started since asks at once.
+    const later = world({ title: "A later pass" });
+    const unread = vi.spyOn(PostgresPublicPageRepository.prototype, "readPageOwed").mockRejectedValue(new Error("not read"));
+    try {
+      await sweepPublicTree({ ...by.composed.publicTree, staleMs: 0 });
+      expect(await outcome()).toBeNull();
+      await sweepPublicTree({ ...later.composed.publicTree, staleMs: 0, giveUpMs: 0 });
+      expect(await outcome()).toBe("UNAVAILABLE");
+    } finally { unread.mockRestore(); }
+    expect([by.sent.length, later.sent.length]).toEqual([calls, 0]);
+    expect(by.logged.filter((line) => line.includes("PUBLIC_DIG_VERSION_DELAYED"))).toHaveLength(1);
+    expect(later.logged.filter((line) => line.includes("DIG_RESULT_NEEDS_A_PERSON"))).toEqual([JSON.stringify({ event: "DIG_RESULT_NEEDS_A_PERSON", runId: run, failureCode: "PUBLIC_TREE_SOURCE_UNREAD", givenUp: true })]);
+    const next = world({ title: "The next one" });
+    await visitorDig(debate, next, { marked: true });
+    expect(itemsGiven(next)).toEqual([["Butter: 170 g"]]);
+  }, 60_000);
+
+  /** How many levels above a dig still wait for the page's check. */
+  const levelsWaiting = async (debate: Debate) => (await new PostgresPublicPageRepository(api).readPageOwed(200)).filter((one) => one.publication_ref === debate.ref && one.kind === "PATH" && one.step !== 0).length;
+  /** A dig under a dig whose level above came out unchanged: its item says `UNREAD-NOTE` beside the same amount, which moves nothing. The page takes no such level, so no check reads it. */
+  async function levelAboveUnchanged(debate: Debate): Promise<void> {
+    const above = await visitorDig(debate, world({ title: "The dig above", items: adds("Yeast: 7 g") }), { marked: true });
+    const under = { run: above.run, position: (await page(debate)).contributions!.find((one) => one.own_rewrite === true)!.dig_paths![0]!.position_ref };
+    const { run } = await visitorDig(debate, world({ title: "From under a dig", items: adds("Rise: 14 h"),
+      levelItems: (items) => items.map((one) => ({ ...one, rests_on: [], ...(one.item === BUTTER ? { item: `${BUTTER}, UNREAD-NOTE` } : {}) })) }), { marked: true, under });
+    expect(await rowsOf("SELECT changed FROM identity.path_update JOIN identity.path_update_turn AS turn USING (update_id) WHERE turn.run_id=$1 AND turn.kind='CLIMB'", [run])).toEqual([{ changed: false }]);
+    expect(await levelsWaiting(debate)).toBe(0);
+  }
+
+  it("a level above that came out unchanged is passed over: the next dig is written in items, and a version there does not wait for it", async () => {
+    const debate = await published();
+    await levelAboveUnchanged(debate);
+    const script: Script = { title: "A changed butter", items: butterTo("160 g, says Jane Roe"), refuse: "items/0/item" };
+    const by = world(script);
+    const { run, who } = await visitorDig(debate, by, { marked: true });
+    expect(itemsGiven(by)).toEqual([[BUTTER, "Yeast: 7 g"]]);
+    delete script.refuse;
+    expect((await asOwner(who, () => sendDigVersion({ pool: request, ownerRef: who.ownerRef, runId: run, hasRoom: async () => true }, { round: 2, texts: [] }))).kind).toBe("ACCEPTED");
+    await sweeps(by);
+    expect((await new PostgresPublicDebateRunnerRepository(runner).readContribution(run))!.outcome).toBe("ALLOWED");
+  }, 60_000);
+
+  it("such a level is not taken for shown when the page shows another path of its dig under the same name: no AI of a later dig reads it, a visitor's or the author's own", async () => {
+    const debate = await published();
+    await levelAboveUnchanged(debate);
+    const read = PostgresPublicDebateRunnerRepository.prototype.readPageUpdates;
+    // Every path the page shows, under the name of the debate's own: two debates' paths may bear one name.
+    const oneName = vi.spyOn(PostgresPublicDebateRunnerRepository.prototype, "readPageUpdates")
+      .mockImplementation(async function (this: PostgresPublicDebateRunnerRepository, ref) { return (await read.call(this, ref)).map((one) => (one.kind === "PATH" ? { ...one, position_ref: debate.position } : one)); });
+    try {
+      const mine = world({ title: "Mine" });
+      await ownDig(debate, mine, true);
+      const theirs = world({ title: "Theirs" });
+      await settled((await visitorStarts(debate, { marked: true })).run, theirs);
+      for (const by of [mine, theirs]) {
+        expect(itemsGiven(by)).toEqual([[BUTTER, "Yeast: 7 g"]]);
+        expect(readBy(by)).not.toContain("UNREAD-NOTE");
+      }
+    } finally { oneName.mockRestore(); }
+  }, 60_000);
+
   it("both ways: what a visitor's dig wrote after the author's first private dig never enters a private rewrite, and nothing of a private dig enters a public one or the page", async () => {
     const debate = await published();
     await visitorDig(debate, world({ title: "Early", items: adds("EARLY-ITEM: 12 h"), line: "EARLY-LINE: a longer rise helps." }), { marked: true });
-    // Before the first private dig the visitor's items are on the author's page, so the first private dig reads them.
+    await visitorDig(debate, world({ title: "Refused", items: adds("REFUSED-ITEM: 1 g"), line: "REFUSED-LINE: no.", refuse: "items/2/item" }), { marked: true });
+    // Before the first private dig the visitor's items are on the author's page, so the first private dig reads them; never what the one check refused.
     const first = world({ title: "Mine", items: adds("PRIVATE-ITEM: 5 g"), line: "PRIVATE-LINE: malt helps." });
     await ownDig(debate, first, true);
+    expect(readBy(first)).not.toContain("REFUSED-");
     expect(itemsGiven(first)).toEqual([[BUTTER, "EARLY-ITEM: 12 h"]]);
     expect(pathOf(rewritesOf(first)[0]!).line).toBe("EARLY-LINE: a longer rise helps.");
     const late = world({ title: "Late", items: adds("LATE-ITEM: 9 g"), line: "LATE-LINE: honey helps." });
@@ -827,8 +902,6 @@ describe("a dig on a public page keeps every settled item (stage 2, Task 26c)", 
     expect(JSON.stringify([after.sent, await page(debate)])).not.toContain("PRIVATE-");
   }, 900_000);
 
-  /** How many levels above a dig still wait for the page's check. */
-  const levelsWaiting = async (debate: Debate) => (await new PostgresPublicPageRepository(api).readPageOwed(200)).filter((one) => one.publication_ref === debate.ref && one.kind === "PATH" && one.step !== 0).length;
   /** A visitor's dig under a visitor's dig, allowed: it has written the level above (its words and an item, each beginning with `mark`), and the page has not taken that yet. */
   async function levelAboveWritten(debate: Debate, mark: string): Promise<World> {
     const above = await visitorDig(debate, world({ title: "The dig above", items: adds("Yeast: 7 g") }), { marked: true });
