@@ -8,7 +8,7 @@ import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { runFailureMessage } from "@/lib/v3/runFailure";
 import { ownWords } from "@/lib/v4/askText";
 import type { DigRetry } from "@/lib/v4/digRetry";
-import { continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, quotaUntouched, stoppedKeptKey, takenBackKey } from "@/lib/v4/failedRun";
+import { continueCounts, continuingReason, digFailureMessage, failedQuotaKey, keepsFailingReason, ownFailureSentence, quotaSomeUsed, quotaUntouched, stoppedKeptKey, takenBackKey } from "@/lib/v4/failedRun";
 import { takenBack } from "@/lib/v4/takenBack";
 import type { V4Path } from "@/lib/v4/types";
 import { AiNotice } from "@/components/AiNotice";
@@ -177,6 +177,7 @@ export function V4FailedScreen({
       ? keepsFailingReason(run.terminal_reason, catalog)
       : continuing ? continuingReason(run.terminal_reason, catalog) : null)
       ?? runFailureMessage(run.terminal_reason, homeCatalog);
+  const countsThen = continueCounts(run.terminal_reason, canGoOn, catalog);
   // MapFailed: what the person keeps and what was used, as short facts (k.facts) under the reason, the way on under them.
   const facts: FactItem[] = [];
   if (quotaKey !== null && !questionEnded && !digEnded) facts.push({ key: "quota", icon: "tick", text: t(catalog, quotaKey) });
@@ -211,7 +212,7 @@ export function V4FailedScreen({
         <Spot icon="warn" kind="bad" />
         <div className="saysT">
           <h1 className="h-page m4DebStatusTitle">{t(catalog, dig === null ? "v4.debate.failedTitle" : "v4.debate.digFailedTitle")}</h1>
-          {questionEnded || digEnded ? null : <p className="t2">{reason}</p>}
+          {questionEnded || digEnded ? null : <p className="t2">{countsThen === null ? reason : `${reason} ${countsThen}`}</p>}
           {questionKeepsFailing ? <p className="t2">{t(catalog, untouched ? "v4.failed.keepsFailingUntouched" : "v4.failed.keepsFailing")}</p> : null}
           {digKeepsFailing ? <p className="t2">{t(catalog, untouched ? "v4.digFailed.keepsFailingUntouched" : "v4.digFailed.keepsFailingContinues")}</p> : null}
           {questionEnded ? <p className="t2" data-run-ended="">{t(catalog, "v4.failed.ended")}</p> : null}

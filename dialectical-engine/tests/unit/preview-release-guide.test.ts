@@ -1887,7 +1887,7 @@ describe('SB3 publishes a changed number only where the owner names it, and prin
     expect(back).toContain('After a drained upload there is no WB2: see "The numbers on the drained path"');
     expect(read('deploy/preview-auth-dev/v1/MAIN-SITE.md')).toContain('The release guide says both under "The numbers on the drained path".');
     // The order table names the two new steps between SB3 and SB4.
-    expect(sideBySide).toMatch(/\n\| SB3 \|[^\n]*\n\| SB3b \|[^\n]*\n\| SB3c \|[^\n]*\n\| SB4 \|/);
+    expect(sideBySide).toMatch(/\n\| SB3 \|[^\n]*\n\| SB3b \|[^\n]*\n\| SB3c \|[^\n]*\n\| ENDGAMEPOLICY \|[^\n]*\n\| SB4 \|/);
   });
 
   it('the file is edited as a checked copy, never in place', () => {
@@ -3818,6 +3818,8 @@ describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY
     expect(owned.at(-1)).toBe('ENDGAMEPOLICY_DONE');
     expect(owned.at(-2)).toMatch(/testers per plan Free 0, Plus 3, Pro 3, Max 3, Premium 3, the owner's own counts; from the proposal\)$/);
     expect(run(withResults, null).at(-2)).toContain("Free 0, Plus 2, Pro 3, Max 3, Premium 3, this release's start values;");
+    // The line the stop list tells the operator to look for is the one this script prints.
+    expect(section.replace(/\s+/gu, ' ')).toContain(`It prints \`${run(withResults, null).at(-2)}\`.`);
     for (const off of [run({ ...BASE, endGame: false }, null), run(null, { ...withResults, endGame: false })]) {
       expect(off.at(-2)).toMatch(/^results: off by the owner's setting under the upload's version/);
       expect(off.at(-1)).toBe('ENDGAMEPOLICY_DONE');
@@ -3826,6 +3828,22 @@ describe('the result policy in the upload\'s own settings version: ENDGAMEPOLICY
     const down = run(null, withResults, false);
     expect(down.at(-1)).toMatch(/^ENDGAMEPOLICY_NOT_DONE: the active version 23's debate shape row could not be read \(the database did not answer\)/);
   }, 120_000);
+
+  it('stands in the table of the steps, right before SB4; and the check an upload with results on adds, right after SB10', () => {
+    const table = sideBySide.split('\n').filter(line => line.startsWith('| '));
+    const at = (step: string) => table.findIndex(line => line.startsWith(`| ${step} |`));
+    expect(at('ENDGAMEPOLICY')).toBe(at('SB4') - 1);
+    expect(at('ENDGAMEPOLICY')).toBeGreaterThan(at('SB3'));
+    expect(table[at('ENDGAMEPOLICY')]).toContain('with `ENDGAME=\'on\'` it must say on ("The result policy in the upload\'s own settings version")');
+    expect(at('SITECHECK')).toBe(at('SB10') + 1);
+    expect(at('SITECHECK')).toBe(at('SB11') - 1);
+    expect(table[at('SITECHECK')]).toContain('only with `ENDGAME=\'on\'`: the check of the upload\'s own settings version, before SB11; it must say `verdict PASS`');
+    // The place the row names holds the script.
+    const place = sectionOf(guide, '### The first upload with this change (T+1)');
+    const point = place.indexOf('\n4. **After SB10 (the new release is pinned) and before SB11:');
+    expect(point).toBeGreaterThan(0);
+    expect(place.slice(point)).toContain('SITECHECK_NOT_DONE');
+  });
 
   it('is named from SB3 and SB4, which point at it by name', () => {
     expect(sectionOf(guide, '### SB3. The register plan and its proposal, in the new release\'s own native-plan file')).toContain('ENDGAMEPOLICY');
@@ -4196,6 +4214,15 @@ describe('the end game in the guide: the way back, what people and the team see'
       'It must say `verdict PASS`.']) expect(told, sentence).toContain(sentence);
     expect(guide).toContain("# T+1, and an upload with ENDGAME='on': after SB10, before SB11:");
     expect(read('apps/api/src/settings-check.ts')).toContain('BELOW: "GATE_POT_BELOW_ONE_DEBATE"');
+    // What may follow such an upload, whole: a point added to the exceptions, or a word that widens one, stops here.
+    const on = told.slice(told.indexOf('**On an upload with results on ('), told.indexOf('**An upload that leaves results off ('));
+    expect(on.slice(0, on.indexOf('What the operator types and reads there'))).toBe(['**On an upload with results on (`ENDGAME=\'on\'`), every point of the list is done first,** the pages of the new answer in (c) included.',
+      'There are two exceptions, only while nobody but the team uses the site: - (b) may follow the upload. It is then the first thing done after it, before anybody outside the team is let in.',
+      '- (d) may be a rehearsal with made-up debates, on both releases, in place of a copy of the site\'s database. One debate paused at a person\'s month limit and one failed debate are still part of it.',
+      'Once the site is open to others, (b) and (d) are both due in full before an upload with results on. The owner\'s yes for the upload says in words that results come on with it. '].join(' '));
+    // Every word the operator is told to type there is the one that switches results on.
+    expect(on).toContain('1. **SB3** with `ENDGAME=\'on\'`.');
+    expect([...on.matchAll(/ENDGAME='([^']*)'/gu)].map(match => match[1])).toEqual(['on', 'on']);
     // (h) The three files are there, and no list GitHub runs names one of them.
     const chain = [...stopPoint('h').matchAll(/`(tests\/integration\/[a-z-]+\.test\.ts)`/gu)].map(match => match[1]!);
     expect(chain).toEqual(['migration-database-ahead', 'forward-chain-replay-verifiers', 'migration-per-step'].map(name => `tests/integration/${name}.test.ts`));

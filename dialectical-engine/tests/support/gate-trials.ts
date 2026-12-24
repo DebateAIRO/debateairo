@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { PreviewGateUnsent, ProviderCallFailedError, parsePreviewGateState, type PreviewGateState, type ProviderCallResult } from "@debateai/providers";
+import { GATE_COUNT, PreviewGateUnsent, ProviderCallFailedError, parsePreviewGateState, type PreviewGateState, type ProviderCallResult } from "@debateai/providers";
 
 const RESULT = { content: "{}" } as unknown as ProviderCallResult;
 
@@ -64,7 +64,11 @@ export function gateTrials() {
   return { open, close: (): void => { worker.stdin.end(); } };
 }
 
-/** `trials` of them, each on a gate of its own, a few at a time: how many gates closed, and the counts they ended at. */
+/**
+ * `trials` of them, each on a gate of its own, a few at a time: how many gates closed, the counts they ended at, and how many were `spent`: closed,
+ * or past the most a road may leave them counting. A gate at four holds everybody's calls back and makes one of its own before it closes, and
+ * no server makes that call here: so `closed` alone would stay at none however the calls are sent, and `spent` is what tells them apart.
+ */
 export async function trialsOf(gates: ReturnType<typeof gateTrials>, trials: number, one: (gate: TrialGate) => Promise<void>) {
   const ends: { closed: boolean; count: number; lost: number }[] = [];
   let next = 0;
@@ -80,6 +84,6 @@ export async function trialsOf(gates: ReturnType<typeof gateTrials>, trials: num
       }
     }
   }));
-  return { closed: ends.filter((end) => end.closed).length, of: ends.length, most: Math.max(...ends.map((end) => end.count)),
+  return { closed: ends.filter((end) => end.closed).length, spent: ends.filter((end) => end.closed || end.count > GATE_COUNT.leaveAtMost).length, of: ends.length, most: Math.max(...ends.map((end) => end.count)),
     lost: Math.max(...ends.map((end) => end.lost)) };
 }

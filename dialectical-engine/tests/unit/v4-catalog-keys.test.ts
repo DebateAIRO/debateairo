@@ -1411,6 +1411,8 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
     "This open question has changed. The page now shows the new one.",
   "v4.failed.stoppedKept":
     "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this debate took from your quota.",
+  "v4.failed.continueCounts":
+    "If you continue it and it finishes, it counts then.",
   "v4.digFailed.stoppedKept":
     "What the AIs already found is kept, and you can continue from there. If we can't use it again, we give back what this dig took from your quota.",
   "v4.undo.cancelled":
@@ -1441,6 +1443,8 @@ const REASONS_AND_KEPT_LINES: Readonly<Record<"en" | "ro", Readonly<Record<strin
     "Această întrebare deschisă s-a schimbat. Pagina o arată acum pe cea nouă.",
   "v4.failed.stoppedKept":
     "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această dezbatere din cota dumneavoastră.",
+  "v4.failed.continueCounts":
+    "Dacă o continuați și se încheie, se va socoti atunci.",
   "v4.digFailed.stoppedKept":
     "Ce au găsit deja modelele de IA este păstrat și puteți continua de acolo. Dacă nu îl mai putem folosi, vă dăm înapoi ce a consumat această aprofundare din cota dumneavoastră.",
   "v4.undo.cancelled":
@@ -1476,7 +1480,7 @@ describe("why a dig cannot start, what a stop keeps, and what is said before Sta
   it("the new ones are in all 35 languages, in English until they are translated", () => {
     const added = ["v4.public.refusal.underReview", "v4.public.refusal.notPublic", "v4.public.refusal.digGone", "v4.public.refusal.placeGone",
       "v4.public.refusal.placeGoneRedrawn", "v4.public.refusal.questionChanged", "v4.public.refusal.questionChangedRedrawn", "v4.failed.stoppedKept",
-      "v4.digFailed.stoppedKept", "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched"];
+      "v4.digFailed.stoppedKept", "v4.wordsKept", "v4.failed.keepsFailingUntouched", "v4.digFailed.keepsFailingUntouched", "v4.failed.continueCounts"];
     const languages = readdirSync(join(ui, "messages")).filter((name) => statSync(join(ui, "messages", name)).isDirectory());
     expect(languages).toHaveLength(35);
     for (const language of languages) {

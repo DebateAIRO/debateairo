@@ -242,6 +242,7 @@
   "v4.failed.continueReason.STOPPED": "Este debate parou a meio por causa de um problema do nosso lado.",
   "v4.failed.continueReason.NOT_STARTED": "Algo correu mal do nosso lado antes de este debate começar.",
   "v4.failed.continueReason.SET_ASIDE": "Não conseguimos concluir este debate por causa de uma atualização do nosso lado. Não usou a sua quota.",
+  "v4.failed.continueCounts": "If you continue it and it finishes, it counts then.",
   "v4.failure.oneCompanyAtPickup": "When your debate was about to start, only one company's AIs could be reached, so we did not start it. It did not use your quota. Please ask your question again.",
   "v4.failed.keepsFailing": "A nossa equipa está a analisar a situação. Quando estiver resolvido, este debate continua sozinho a partir de onde parou. Não precisa de premir nada.",
   "v4.failed.keepsFailingUntouched": "We're working on fixing this. Your debate then continues on its own from where it stopped.",
