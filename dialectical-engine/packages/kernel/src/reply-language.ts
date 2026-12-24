@@ -119,7 +119,26 @@ const REPLY_FUNCTION_WORDS: Readonly<Record<string, readonly string[]>> = Object
   vi: ["bị", "cho", "các", "có", "của", "cũng", "khi", "không", "là", "một", "như", "nhưng", "nên", "nếu", "này", "người", "những", "rất", "sẽ", "theo", "thì", "trong", "tại", "từ", "và", "vì", "với", "về", "đã", "đến", "để", "được", "hoặc", "hơn"]
 });
 
-/** Letters outside the expected alphabet are clear evidence from this many on, and from 1 in 100 Latin letters. */
+/**
+ * THE EXPECTED LANGUAGE'S OWN ABBREVIATIONS that are another language's small word once lowercased: "DI" is Lithuanian
+ * for AI and Italian and Indonesian for "of"; "MI" is AI in Latvian and Hungarian and a Turkish question word. The
+ * Lithuanian "Mūsų DI paslaugų teikėjai ... valdo DI modelius" was refused as Italian for it. Listed are a language's
+ * everyday short forms for AI, the EU, the EEA and the USA where they are such a word; a new one is one entry here.
+ * `abbreviationsExcusedFrom` says when an entry counts. Not listed: the European Community of old regulation numbers
+ * ("(ES) č. 593/2008"), which no text repeats and which sister languages share, so that a Slovak reply could pass as
+ * Czech; and Indonesian "AS" (the USA), since Indonesian has no letters beyond a-z to tell its text by.
+ */
+const OWN_ABBREVIATIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  de: ["KI"],
+  et: ["EL"],
+  hu: ["MI"],
+  it: ["SEE"],
+  lt: ["DI", "ES"],
+  lv: ["ES", "MI"],
+  ro: ["SEE", "SUA"]
+});
+
+/** Letters outside a language's alphabet are clear evidence from this many on, and from 1 in 100 Latin letters. */
 const MIN_FOREIGN_LETTERS = 4;
 
 const REPLY_VOCABULARY: ReadonlyMap<string, ReadonlySet<string>> = new Map(
@@ -146,6 +165,14 @@ const EXPECTED_SCRIPT_MIN_SHARE = 0.15;
  */
 function latinWords(text: string): readonly string[] {
   return text.normalize("NFC").toLocaleLowerCase("en-US").match(/(?<![\p{L}\p{M}\p{N}])\p{Script=Latin}+(?![\p{L}\p{M}\p{N}])/gu) ?? [];
+}
+
+/** The expected language's listed abbreviations as they stand in a text, whole words in capitals only, lowercased. */
+function ownAbbreviations(tag: string, text: string): readonly string[] {
+  const listed = Object.hasOwn(OWN_ABBREVIATIONS, tag) ? OWN_ABBREVIATIONS[tag]! : [];
+  if (listed.length === 0) return [];
+  return (text.match(/(?<![\p{L}\p{M}\p{N}])\p{Lu}+(?![\p{L}\p{M}\p{N}])/gu) ?? [])
+    .filter((word) => listed.includes(word)).map((word) => word.toLocaleLowerCase("en-US"));
 }
 
 function letterCount(text: string): number {
@@ -321,6 +348,26 @@ function cjkVerdict(tag: string, text: string): ReplyLanguageVerdict {
   return "EXPECTED";
 }
 
+/** Clear evidence, from the letters alone, that a text is not in `tag`'s language. */
+function hasLettersForeignTo(tag: string, text: string): boolean {
+  const foreign = foreignLatinLetterCount(text, tag);
+  return foreign >= MIN_FOREIGN_LETTERS && foreign * 100 >= count(text, /\p{Script=Latin}/gu);
+}
+
+/**
+ * How many of the expected language's own abbreviations in a text are not to be counted as `otherTag`'s small words.
+ * Capitals alone do not tell the abbreviation from the word (an Italian reply that stresses "DI" in a Lithuanian debate
+ * must stay refused), so the text's letters decide: all of them are the expected language's, and enough of them are
+ * never written in the other language. Otherwise none is excused.
+ */
+function abbreviationsExcusedFrom(otherTag: string, tag: string, text: string, abbreviations: readonly string[]): number {
+  const other = REPLY_VOCABULARY.get(otherTag)!;
+  const expected = REPLY_VOCABULARY.get(tag)!;
+  const shared = abbreviations.filter((word) => other.has(word) && !expected.has(word)).length;
+  if (shared === 0) return 0;
+  return foreignLatinLetterCount(text, tag) === 0 && hasLettersForeignTo(otherTag, text) ? shared : 0;
+}
+
 /**
  * Each other language is weighed against the expected one on the words only ONE of the two has, so neighbours that
  * share half their small words (Spanish and French "de la que", Czech and Slovak "a v na") are told apart by the rest
@@ -331,17 +378,18 @@ function latinVerdict(tag: string, text: string): ReplyLanguageVerdict {
   const expected = REPLY_VOCABULARY.get(tag);
   if (expected === undefined) return "EXPECTED";
   const normalized = text.normalize("NFC");
-  const foreign = foreignLatinLetterCount(normalized, tag);
-  if (foreign >= MIN_FOREIGN_LETTERS && foreign * 100 >= count(normalized, /\p{Script=Latin}/gu)) return "OTHER";
+  if (hasLettersForeignTo(tag, normalized)) return "OTHER";
   const words = latinWords(normalized);
   if (words.length < MIN_LATIN_WORDS) return "UNSURE";
   const hits = (has: (word: string) => boolean): number => words.reduce((n, word) => n + (has(word) ? 1 : 0), 0);
   const own = hits((word) => expected.has(word));
+  const abbreviations = ownAbbreviations(tag, normalized);
   let strongestOther = 0;
   for (const [otherTag, vocabulary] of REPLY_VOCABULARY) {
     if (otherTag === tag) continue;
     const ownOnly = hits((word) => expected.has(word) && !vocabulary.has(word));
-    const otherOnly = hits((word) => vocabulary.has(word) && !expected.has(word));
+    const otherOnly = hits((word) => vocabulary.has(word) && !expected.has(word))
+      - abbreviationsExcusedFrom(otherTag, tag, normalized, abbreviations);
     if (otherOnly >= MIN_OTHER_HITS && otherOnly >= 3 * ownOnly + 2) return "OTHER";
     strongestOther = Math.max(strongestOther, hits((word) => vocabulary.has(word)));
   }
