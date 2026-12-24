@@ -163,6 +163,11 @@ export class DeletionWorld {
   async press(who: Person, runId: string): Promise<string> {
     return this.coordinator().press(this.pressed(who, runId, (await this.confirmation(who, runId)).hash));
   }
+  /** A Make public the site keeps (0296), open on this debate, with no more in it than its place. */
+  async keepPublishRequest(who: Person, runId: string): Promise<void> {
+    await this.asSuperuser(`INSERT INTO identity.publish_request (run_id,owner_ref,session_id,answer_id,answer_version,public_copy_digest,pen_name_digest,security_epoch,recovery_epoch,
+        asked_at,stage,stage_since,next_try_at) VALUES ($1,$2,$3,'answer',1,$4,$4,0,0,now(),'CHECKING',now(),now())`, [runId, who.ownerRef, who.sessionId, "0".repeat(64)]);
+  }
   /** Brings a request's next pass forward to now. */
   async makeDue(runId: string): Promise<void> {
     await this.asSuperuser("UPDATE debate_deletion.request SET next_try_at=now() WHERE run_id=$1", [runId]);

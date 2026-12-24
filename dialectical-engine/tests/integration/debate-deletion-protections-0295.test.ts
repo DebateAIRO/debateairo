@@ -381,18 +381,15 @@ describe("what a Delete never takes", () => {
 describe("the right to end a kept Make public, with two owners in the database", () => {
   it("the step refuses to apply, by name, when its owner may not call that function; given the right it applies and the Delete ends the Make public", async () => {
     const sql = await readFile(new URL("../../migrations/0295_debate_deletion_request.sql", import.meta.url), "utf8");
-    const [stepOwner, otherOwner] = [`step_owner_${randomBytes(5).toString("hex")}`, `other_owner_${randomBytes(5).toString("hex")}`];
-    const run = randomUUID();
+    const stepOwner = `step_owner_${randomBytes(5).toString("hex")}`;
+    const ana = await world.person("two owners");
+    const run = await world.debate("Should the bridge open at night?", ana);
+    await world.keepPublishRequest(ana, run);
     const client = await world.database.pool.connect();
     try {
-      // Everything is rolled back at the end: the two owners, the other step's function and this step applied under one of them.
+      // Everything is rolled back at the end: the new owner, and this step applied under it. The function is 0296's own, kept by another owner.
       await client.query("BEGIN");
-      await client.query(`CREATE ROLE ${stepOwner} NOSUPERUSER NOLOGIN; CREATE ROLE ${otherOwner} NOSUPERUSER NOLOGIN`);
-      await client.query(`CREATE TABLE identity.ended_request (run_id uuid, reason text); ALTER TABLE identity.ended_request OWNER TO ${otherOwner};
-        CREATE FUNCTION identity.end_publish_request_internal(p_run_id uuid, p_reason text, p_statement jsonb) RETURNS boolean LANGUAGE sql SECURITY DEFINER
-          SET search_path=pg_catalog AS 'INSERT INTO identity.ended_request VALUES (p_run_id, p_reason) RETURNING p_statement IS NULL';
-        ALTER FUNCTION identity.end_publish_request_internal(uuid,text,jsonb) OWNER TO ${otherOwner}; GRANT USAGE ON SCHEMA identity TO ${otherOwner};
-        REVOKE ALL ON FUNCTION identity.end_publish_request_internal(uuid,text,jsonb) FROM PUBLIC`);
+      await client.query(`CREATE ROLE ${stepOwner} NOSUPERUSER NOLOGIN`);
       // The step's owner may do everything else a migration login may, but it owns nothing of the other step.
       await client.query(`DROP SCHEMA debate_deletion CASCADE; DO $g$ DECLARE v text; BEGIN
         EXECUTE format('GRANT CREATE ON DATABASE %I TO ${stepOwner}', current_database());
@@ -409,7 +406,7 @@ describe("the right to end a kept Make public, with two owners in the database",
       await applyAsItsOwner();
       expect((await client.query("SELECT pg_get_userbyid(proowner) AS owner FROM pg_proc WHERE oid='debate_deletion.stop_publishing(uuid)'::regprocedure")).rows).toEqual([{ owner: stepOwner }]);
       await client.query("SELECT debate_deletion.stop_publishing($1)", [run]);
-      expect((await client.query("SELECT run_id, reason FROM identity.ended_request")).rows).toEqual([{ run_id: run, reason: "DELETED" }]);
+      expect((await client.query("SELECT stage, ended_reason FROM identity.publish_request WHERE run_id=$1", [run])).rows).toEqual([{ stage: "ENDED", ended_reason: "DELETED" }]);
     } finally { await client.query("ROLLBACK"); client.release(); }
   }, 120_000);
 });
