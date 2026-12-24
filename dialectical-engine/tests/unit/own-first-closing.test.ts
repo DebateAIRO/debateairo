@@ -110,6 +110,7 @@ function apiOver(world: World, input: Readonly<{ ownClosings?: boolean; publicFl
     // 0147's open: a version opens for the writer and is being written (the stand-in answers WRITING, so no seal needs a database).
     publicTree: {
       pool: {} as never,
+      ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
       tree: {
         readTreeOfRun: async (runId: string) => runId === RUN ? { publication_ref: PUBLICATION, dig_update_id: null } : null,
         // 0195's report states: none here (what the owner's read shows of them is tests/unit/owner-public-report-read.test.ts).

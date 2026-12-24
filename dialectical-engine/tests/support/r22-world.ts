@@ -46,7 +46,7 @@ import {
   type DebateShapePolicy
 } from "@debateai/register";
 import { buildProviderPriceMap } from "@debateai/runner";
-import { postgresEndGameReadPorts, readAdviceLine } from "@debateai/serve";
+import { PostgresOwnPageReader, postgresEndGameReadPorts, readAdviceLine } from "@debateai/serve";
 import { StoryRepository, loadStoryPack, resolveStoryPackDir } from "@debateai/story";
 import { PostgresAskApplication, buildApi, type Dispatcher, type RunCreationSettings } from "@debateai/api";
 import { STAFF_ACCESS_POLICY_REGISTER_ROW, INTERNAL_ALLOWANCE_POLICY_REGISTER_ROW } from "../../packages/register/src/staff-access-policy.js";
@@ -577,7 +577,7 @@ export async function startR22World(options: R22WorldOptions = {}) {
     // The settlement on the pool's system login, as main.ts builds it (X38): 0171 makes it the cross-account marker's alone.
     publicFlags: { limits: abuseLimits.publicFlag, repository: new PostgresPublicFlagRepository(apiPool), settlement: new PostgresPublicFlagRepository(crossAccountPool(apiPool, "X38")), judge: () => flagJudge,
       seal: (ref: string, runId: string, value: unknown) => publications.withReviewKey(ref, runId, (each) => each.encrypt(value)), readPublicDebate: (ref: string) => publications.readPublicDebate(ref) },
-    publicTree: { pool: apiPool, tree: new PostgresPublicTreeRepository(apiPool), contributions: new PostgresPublicDebateRepository(apiPool), readPublicDebate: (ref: string) => publications.readPublicDebate(ref),
+    publicTree: { pool: apiPool, tree: new PostgresPublicTreeRepository(apiPool), contributions: new PostgresPublicDebateRepository(apiPool), ownPage: new PostgresOwnPageReader(apiPool), readPublicDebate: (ref: string) => publications.readPublicDebate(ref),
       readPublicPageForDig: (ref: string) => publications.readPublicPageForDig(ref) },
     askClarify, monthRoom: askRoom,
     // Task 86, as main.ts: the step and the key it signs with, together, and the same chosen paths store the AskApplication holds.

@@ -177,6 +177,7 @@ function apiOver(setup: Setup = {}) {
     allowedOrigin: TEST_APP_ORIGIN, askBilling: billing, questionCheck,
     publicTree: {
       pool: {} as never,
+      ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
       tree: {
         readDigParent: async (ref: string) => ref === PUBLIC_REF ? { root_run_id: PUBLIC_ROOT, parent_run_id: PUBLIC_ROOT, level: setup.level ?? 1, writing: false } : null,
         readTreeOfRun: async (runId: string) => setup.parentInPublicTree === true && runId === HELD_RUN

@@ -68,7 +68,7 @@ function apiOver(input: Readonly<{ plan: Plan; view?: "ON" | "OFF"; publicTree?:
     questionCheck: { check: async (text: string) => { checked.push(text); return { outcome: "PASS" as const }; } },
     admissionView: async () => viewOf(input.view === "OFF" ? debateShapePolicyStartValues() : POLICY_ON),
     ...(billing === undefined ? {} : { askBilling: billing }),
-    ...(input.publicTree === false ? {} : { publicTree: { pool: {} as never, tree: { readTreeOfRun: async () => null } as never,
+    ...(input.publicTree === false ? {} : { publicTree: { pool: {} as never, ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null }, tree: { readTreeOfRun: async () => null } as never,
       contributions: { recordFreeNotice } as never, readPublicDebate: async () => null, readPublicPageForDig: async () => null } })
   } as never);
   const post = (payload: AskRequest, headers: Readonly<Record<string, string>> = HEADERS) =>

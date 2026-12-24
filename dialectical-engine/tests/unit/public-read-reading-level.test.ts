@@ -104,6 +104,7 @@ function publicDigApi(pageLevel: "plain" | "background" | "expert" | undefined) 
     questionCheck: { check: async () => ({ outcome: "PASS" as const }) },
     publicTree: {
       pool: {} as never,
+      ownPage: { holdsPrivateDig: async () => false, standsSince: async () => null },
       tree: { readTreeOfRun: async () => null, readDigParent: async () => ({ root_run_id: PARENT_RUN_ID, parent_run_id: PARENT_RUN_ID, level: 0, writing: false }),
         join: async () => ({ outcome: "NOT_PUBLIC" as const, digLevel: null }) } as never,
       contributions: {} as never,
