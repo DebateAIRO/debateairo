@@ -2,7 +2,7 @@ import {
   StoryFateSchema, cutQuoteAtWordEdge, isPublicAddedPathRef, publicAddedPathPlaceOf, readingLevelOf, type PublicMaterial, type PublicMaterialPath, type StoryFate
 } from "@debateai/contract";
 import {
-  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicReviewRepository,
+  MAIN_ANSWER_UPDATE_CARRIER, PATH_UPDATE_CARRIER, PostgresDigAttemptRunnerRepository, PostgresPathResultsRepository, PUBLIC_ANSWER_UPDATE_CARRIER, PUBLIC_DIG_INPUT_CARRIER, PostgresDigPicksRunnerRepository, PostgresPublicDebateRunnerRepository, PostgresPublicPageRepository, PostgresPublicReviewRepository,
   PostgresPublicTreeRunnerRepository, PostgresTreeUpdateRunnerRepository, RunRepository, decryptContentForRun, encryptAttestedContentForRun, withRunContentLease,
   type MainAnswerTimeRead, type MainAnswerUpdateRead, type PathLineEntry, type Pool, type PublicContributionRead, type WebSealed
 } from "@debateai/db";
@@ -35,7 +35,7 @@ import { readReplayBook, readTrySubjects } from "./run-replay.js";
  * key boundary. It holds in one place: `allowedTextsOf` is the only reader of those rows' text here, and it opens a row only when it is a PATH_UPDATE whose dig's contribution is ALLOWED. A 0134
  * rewrite of the author's is never opened; its id may stand as a turn's "based on", which is bookkeeping and carries no text. tests/integration/public-tree-flow.test.ts holds this.
  * THE MAIN ANSWER: while the root's key lives, 0138's row under the root's key, so its author's page shows it too. Once it is gone, 0147's row under the dig's key. Either way the API's
- * sweep copies it to the page, under the publication's key.
+ * sweep copies it to the page, under the publication's key. That sweep checks it first: a version it did not let through is never opened for a later dig (`letThrough`).
  */
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -283,6 +283,9 @@ export function withReadingLevel(input: DossierInput, readingLevel: ReadingLevel
 export const segmentsOf = (opened: unknown): readonly string[] | null => (isRecord(opened) && Array.isArray(opened.segments)
   && opened.segments.every((segment) => typeof segment === "string") ? opened.segments as readonly string[] : null);
 
+/** The most texts waiting for the page's check one read lists (0250's own bound), the oldest first. A newer one past it counts as not let through: the version before it is used. */
+const PAGE_OWED_MOST = 200;
+
 /** Whether the root's key still lives: 0138's reader answers null once it does not. */
 const rootLives = async (tree: PostgresTreeUpdateRunnerRepository, rootRunId: string): Promise<boolean> => (await tree.readMainAnswers(rootRunId)) !== null;
 
@@ -390,21 +393,56 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     return own === "REVIEWED" || (own === "NO_LINE" && await new PostgresPublicReviewRepository(pool).isHeld(contribution.publication_ref));
   };
   /**
-   * The version a public dig opens from `row`, with the run whose key it is under; null: the page's own answer stands. By `openMainAnswer`'s
-   * rules below, which every reader of a version here goes through.
+   * Whether a later dig may go on from a version, as far as the page's own check goes: it still waits for that check, or the page shows the
+   * main answer of the same dig. Any other was not let through (refused, or never checked, opened or read), and nothing of it may be read for a dig. What waits is asked
+   * first, so a version let through between the two reads is on the page by the second. A list that cannot be read shows nothing. One of these
+   * is made for each reading of the answer, after its rows were read, and asks each list once.
    */
-  const openedVersion = async (rootRunId: string, row: MainAnswerUpdateRead): Promise<Readonly<{ row: MainAnswerUpdateRead; under: string; opened: unknown }> | null> => {
+  const pageCheckReader = () => {
+    let waiting: Promise<ReadonlySet<string>> | null = null;
+    let shown: Promise<ReadonlySet<string>> | null = null;
+    return async (row: MainAnswerUpdateRead, contribution: PublicContributionRead): Promise<boolean> => {
+      waiting ??= new PostgresPublicPageRepository(pool).readPageOwed(PAGE_OWED_MOST).catch(() => [])
+        .then((owed) => new Set(owed.map((one) => one.source_id.toLowerCase())));
+      if ((await waiting).has(row.update_id.toLowerCase())) return true;
+      shown ??= contributions.readPageUpdates(contribution.publication_ref).catch(() => [])
+        .then((updates) => new Set(updates.flatMap((one) => (one.kind === "MAIN_ANSWER" && one.contributed_at !== null ? [one.contributed_at] : []))));
+      return (await shown).has(contribution.contributed_at);
+    };
+  };
+  type LetThrough = ReturnType<typeof pageCheckReader>;
+  /**
+   * The version a public dig opens from `row`, with the run whose key it is under; null: the page's own answer stands; NOT_LET_THROUGH: the
+   * page's own check did not let this one onto the page, so the one before it is asked. By `openMainAnswer`'s rules below, which every reader
+   * of a version here goes through.
+   */
+  const openedVersion = async (rootRunId: string, row: MainAnswerUpdateRead, letThrough: LetThrough):
+    Promise<Readonly<{ row: MainAnswerUpdateRead; under: string; opened: unknown }> | "NOT_LET_THROUGH" | null> => {
+    /** Why a version may not be opened; null: it may. 0150: a row older than the debate's last review step has no content: the page's copy stands for it, corrected. */
+    const closedBy = async (version: MainAnswerUpdateRead): Promise<"PAGE_STANDS" | "NOT_LET_THROUGH" | null> => {
+      const contribution = version.content === null ? null : await contributions.readContribution(version.trigger_run_id);
+      if (contribution?.outcome !== "ALLOWED") return "PAGE_STANDS";
+      return await letThrough(version, contribution) ? null : "NOT_LET_THROUGH";
+    };
     const lives = await rootLives(liveTree, rootRunId);
     // Task 56f review: a root whose owner was suspended and is back lives again, and 0138's newest (`row`) is from before; a version a public dig wrote meanwhile
     // (0147, under that dig's key) is newer, and the page shows it: the next version revises that one. Its dig's key gone since: the page's copy stands for it.
-    const meanwhile = lives ? goneVersionAfter(await publicTree.readGoneAnswers(rootRunId), row.recorded_at) : null;
+    // One the page did not let through is left out, and the one before it is asked, down to `row`.
+    let gone = lives ? await publicTree.readGoneAnswers(rootRunId) : [];
+    let meanwhile = goneVersionAfter(gone, row.recorded_at);
+    let closed = await closedBy(meanwhile ?? row);
+    while (meanwhile !== null && closed === "NOT_LET_THROUGH") {
+      const refused = meanwhile;
+      gone = gone.filter((one) => one !== refused);
+      meanwhile = goneVersionAfter(gone, row.recorded_at);
+      closed = await closedBy(meanwhile ?? row);
+    }
     // Task 56g, the mirror: a root not live again (its owner suspended again, or erased after a suspension), and `row` is 0147's newest; a version
     // written under the root's key while she was back (0138), or the page's copy of it once her erasure took 0138's rows, is newer, and the page
     // shows it: the page's copy stands for it, so the next version revises that one.
     if (!lives && keptVersionAfter(await publicTree.readMainAnswerTimes(rootRunId), row.recorded_at)) return null;
     const found = meanwhile ?? row;
-    // 0150: a row older than the debate's last review step has no content here: the page's copy stands for it, corrected.
-    if (found.content === null || (await contributions.readContribution(found.trigger_run_id))?.outcome !== "ALLOWED") return null;
+    if (closed !== null) return closed === "NOT_LET_THROUGH" ? closed : null;
     const underRoot = lives && meanwhile === null;
     const under = underRoot ? rootRunId : found.trigger_run_id;
     const open = () => withRunContentLease(pool, [under], () => decryptContentForRun<unknown>(pool, under, underRoot ? MAIN_ANSWER_UPDATE_CARRIER : PUBLIC_ANSWER_UPDATE_CARRIER,
@@ -412,15 +450,16 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
     return Object.freeze({ row: found, under, opened: meanwhile === null ? await open() : await open().catch(() => null) });
   };
   /**
-   * The newest version an allowed public dig wrote, past any the owner's private digs wrote since: those are never opened, nor their parts.
-   * Null: none, or the page's own answer stands for it.
+   * The newest version an allowed public dig wrote, past any the owner's private digs wrote since and any the page did not let through: those
+   * are never opened, nor their parts. Null: none, or the page's own answer stands for it.
    */
-  const newestPublicVersion = async (rootRunId: string): Promise<VersionFound | null> => {
+  const newestPublicVersion = async (rootRunId: string, letThrough: LetThrough = pageCheckReader()): Promise<VersionFound | null> => {
     const rows = ((await liveTree.readMainAnswers(rootRunId)) ?? await publicTree.readGoneAnswers(rootRunId))
       .filter((row) => row.outcome === "READY" || row.outcome === "READY_WITH_RESERVATION");
     for (const row of [...rows].reverse()) {
       if ((await contributions.readContribution(row.trigger_run_id))?.outcome !== "ALLOWED") continue;
-      const found = await openedVersion(rootRunId, row);
+      const found = await openedVersion(rootRunId, row, letThrough);
+      if (found === "NOT_LET_THROUGH") continue;
       const segments = segmentsOf(found?.opened);
       return found === null || segments === null ? null
         : Object.freeze({ key: found.row.update_id, version: found.row.answer_seq, segments, parts: () => versionPartsOf(pool, found.under, found.row.update_id) });
@@ -495,8 +534,12 @@ export function publicTreePortsOf(pool: Pool, digRunId: string): TreeUpdatePorts
       ? sealUnder(rootRunId, MAIN_ANSWER_UPDATE_CARRIER, updateId, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED")
       : sealUnder(digRunId, PUBLIC_ANSWER_UPDATE_CARRIER, updateId, content, "MAIN_ANSWER_ENCRYPTION_REQUIRED"),
     // Only a version a public contribution caused is ever opened here. A version from the author's private digs (0138 lists them too, for the bookkeeping of "based on") stays
-    // shut: no prompt holds it, and the page's own main answer stands in for it.
-    openMainAnswer: async (rootRunId, row) => segmentsOf((await openedVersion(rootRunId, row))?.opened),
+    // shut: no prompt holds it, and the page's own main answer stands in for it. For one the page did not let through, the newest it may open.
+    openMainAnswer: async (rootRunId, row) => {
+      const letThrough = pageCheckReader();
+      const found = await openedVersion(rootRunId, row, letThrough);
+      return found === "NOT_LET_THROUGH" ? (await newestPublicVersion(rootRunId, letThrough))?.segments ?? null : segmentsOf(found?.opened);
+    },
     // The structure and the notebook of a version, each its own part, under the key and with the run its text is under (`sealMainAnswer`).
     sealEndGameParts: async (rootRunId, updateId, parts) => {
       const under = (await rootLives(liveTree, rootRunId)) ? rootRunId : digRunId;

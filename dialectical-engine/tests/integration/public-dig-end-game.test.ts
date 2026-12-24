@@ -9,7 +9,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CostEnvelopeGuard, PostgresModelSpendStore } from "@debateai/budget";
 import {
   NotebookSchema, PublicDebateSchema, StoryBodySchema, endGamePlainTexts, publicAddedPathRefOf, publicAdvicePieceOf, publicBranchesOf, type EndGame, type Notebook, type PublicDebate, type PublicMaterial
@@ -38,7 +38,7 @@ import { PATH_REWRITE_CHECKER_MODEL, PATH_REWRITE_WRITER_MODEL, composePathRewri
 import { openPublicMaterial } from "../../apps/runner/src/path-rewrite-sources.js";
 import { runDigPathRewrite } from "../../apps/runner/src/path-rewrite.js";
 import { mainAnswerUpdateIdOf } from "../../apps/runner/src/path-climb.js";
-import { advanceClimbAttempts, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
+import { advanceClimbAttempts, advancePublicDig, sweepPublicTree } from "../../apps/runner/src/public-contribution.js";
 import { publicTreePortsOf } from "../../apps/runner/src/public-tree-sources.js";
 import { branchFixture, branchesFixture, outcomeFixture } from "../support/branchesFixture.js";
 import { DIG_NODES, SATISFIED, digSnapshot, fieldsOf, fittingRewrite, isChecker } from "../support/path-rewrite-world.js";
@@ -212,6 +212,8 @@ const inAnotherProcess = AsyncLocalStorage.snapshot();
  * `checkOwn` false: nor does the checker of a dig's own rewrite; `checkLevel` false: nor that of the level above a dig.
  */
 type Script = { title: string; line?: string; checkEndGame?: boolean; checkOwn?: boolean; checkLevel?: boolean; result?: Readonly<Record<string, unknown>>;
+  /** The text of an ordinary update. */
+  ordinary?: string;
   /** Run before each reply: what another copy of the runner does meanwhile. */
   meanwhile?: (contract: string) => Promise<void> };
 function world(script: Script) {
@@ -228,7 +230,7 @@ function world(script: Script) {
     if (contract === OWN_CHECK && script.checkOwn === false) return "not json";
     if (contract === LEVEL_CHECK && script.checkLevel === false) return "not json";
     if (contract.includes("check") || isChecker(packet)) return SATISFIED;
-    if (contract.startsWith("answer-update.")) return JSON.stringify({ segments: [{ text: "An ordinary newer answer.", rests_on: [] }], moved: "The dig weighed the winter.", settled: "", still_open: null });
+    if (contract.startsWith("answer-update.")) return JSON.stringify({ segments: [{ text: script.ordinary ?? "An ordinary newer answer.", rests_on: [] }], moved: "The dig weighed the winter.", settled: "", still_open: null });
     drafts += 1;
     return fittingRewrite(packet, { line: script.line ?? `Partly: draft ${String(drafts)} of the dough.`, ...(contract === "path-rewrite.writer.v5" ? script.result ?? {} : {}) });
   };
@@ -631,6 +633,154 @@ describe("whose finding goes where", () => {
     const after = (await results().readNotebook(second.run, await goneOf(second.run)))!;
     expect(after.entries).toEqual(expect.arrayContaining(book.entries.filter((held) => held.path_id !== debate.position)));
     expect((await page(debate)).end_game).toMatchObject({ title: "The next loaf" });
+  }, 300_000);
+});
+
+/* ----------------------------------------------------------------- a version the page's own check did not let through */
+
+describe("a version the page refused feeds no later dig (stage 1's repairs, Task 8)", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  /** What the dig whose version is refused leaves open: it stands in that version's notebook. */
+  const THEIR_OPEN = "Whether the loaf needs a colder oven.";
+  const REFUSED: Script = { title: "Refused loaf", result: { still_open: { text: THEIR_OPEN, would_settle: "Two loaves at two heats." } } };
+  /** The page's sweep decides against a version's text, as it stores that. */
+  const notLetThrough = async (debate: Debate, updateId: string, code: string): Promise<void> => {
+    expect(await new PostgresPublicPageRepository(api).recordSkip(updateId, debate.ref, "MAIN_ANSWER", code)).toBe("RECORDED");
+  };
+  /** A dig's debate ends and its own update is written, as the runner does after it: the page's sweep has not run. */
+  async function ended(run: string, by: World): Promise<void> {
+    await settled(run, by);
+    await advancePublicDig(by.composed.publicTree, run);
+  }
+  /** A visitor's dig up to its version, which the page's sweep has not looked at. */
+  async function written(debate: Debate, script: Script, place: Place = { card: "w" }): Promise<string> {
+    const { run } = await visitorStarts(debate, place);
+    await ended(run, world(script));
+    const version = await versionBy(debate, run);
+    expect(version.outcome).toBe("READY");
+    return version.update_id;
+  }
+  const answersSent = (by: World): string => JSON.stringify(by.sent.filter((packet) => /^(?:end-game\.|answer-update)/u.test(contractOf(packet))));
+
+  it.each([["REFUSED", "before the next dig began"], ["CHECK_UNAVAILABLE", "before the next dig began"], ["REFUSED", "after the next dig began"]] as const)(
+    "a version the page's own check refused is read by no later visitor's dig (%s, %s)", async (code, when) => {
+      const debate = await published();
+      const refused = await written(debate, REFUSED);
+      expect(JSON.stringify(await results().readNotebook(debate.root, refused))).toContain(THEIR_OPEN);
+      if (when.startsWith("before")) await notLetThrough(debate, refused, code);
+      const by = world({ title: "The next loaf" });
+      const next = await visitorStarts(debate);
+      if (when.startsWith("after")) await notLetThrough(debate, refused, code);
+      await ended(next.run, by);
+      await sweeps(by);
+      expect(by.written().get("earlier_answer")).toBe(endGameText(GAME));
+      for (const one of ["Refused loaf", THEIR_OPEN]) expect(JSON.stringify(by.sent), one).not.toContain(one);
+      const version = await versionBy(debate, next.run);
+      expect(version.outcome).toBe("READY");
+      expect(JSON.stringify(await results().readNotebook(debate.root, version.update_id))).not.toContain(THEIR_OPEN);
+      expect((await page(debate)).end_game).toMatchObject({ title: "The next loaf" });
+    }, 300_000);
+
+  it("the same on a debate without an end game: the refused text is in nothing the next dig's update reads", async () => {
+    const debate = await published({ game: null });
+    await notLetThrough(debate, await written(debate, { title: "Unused", ordinary: "Refused words." }), "REFUSED");
+    const by = world({ title: "Unused", ordinary: "The next words." });
+    const { run } = await visitorDig(debate, by);
+    expect(JSON.stringify(by.sent)).not.toContain("Refused words.");
+    expect(by.answerCalls()).toEqual(["answer-update.follow-ups.v1", "answer-update-check.v1"]);
+    expect((await versionBy(debate, run)).outcome).toBe("READY");
+    expect((await page(debate)).main_answer_update!.segments.map((one) => one.text)).toEqual(["The next words."]);
+  }, 300_000);
+
+  it("Ana's version is let through after Bogdan's dig began: his answer goes on from hers", async () => {
+    const debate = await published();
+    const hers = await written(debate, { title: "Ana's loaf" });
+    const his = await visitorStarts(debate);
+    expect(his.material.end_game_base!.end_game).toEqual(GAME);
+    await pageSweep();
+    expect((await page(debate)).end_game).toMatchObject({ title: "Ana's loaf" });
+    const by = world({ title: "Bogdan's loaf" });
+    await ended(his.run, by);
+    expect(by.written().get("earlier_answer")).toBe(endGameText((await results().readEndGame(debate.root, hers))!));
+  }, 300_000);
+
+  it("after a refused version the good one before it is gone on from, not the first answer", async () => {
+    const [debate, plain] = [await published(), await published({ game: null })];
+    // His copies of the pages hold the first answers only.
+    const [his, hisPlain] = [await visitorStarts(debate), await visitorStarts(plain)];
+    const good = await written(debate, { title: "The good loaf" });
+    await written(plain, { title: "Unused", ordinary: "The good words." });
+    await pageSweep();
+    await notLetThrough(debate, await written(debate, REFUSED, {}), "REFUSED");
+    await notLetThrough(plain, await written(plain, { title: "Unused", ordinary: "Refused words." }, {}), "REFUSED");
+    const [by, byPlain] = [world({ title: "Bogdan's loaf" }), world({ title: "Unused", ordinary: "Bogdan's words." })];
+    await ended(his.run, by);
+    await ended(hisPlain.run, byPlain);
+    expect(by.written().get("earlier_answer")).toBe(endGameText((await results().readEndGame(debate.root, good))!));
+    for (const one of ["Refused loaf", THEIR_OPEN]) expect(JSON.stringify(by.sent), one).not.toContain(one);
+    expect(byPlain.answerCalls()).toEqual(["answer-update.later.follow-ups.v1", "answer-update-check.v1"]);
+    expect(answersSent(byPlain)).toContain("The good words.");
+    expect(JSON.stringify(byPlain.sent)).not.toContain("Refused words.");
+  }, 300_000);
+
+  it("a version still waiting for its check is gone on from", async () => {
+    const debate = await published();
+    const waiting = await written(debate, { title: "The waiting loaf" });
+    const his = await visitorStarts(debate);
+    const by = world({ title: "Bogdan's loaf" });
+    await ended(his.run, by);
+    expect(by.written().get("earlier_answer")).toBe(endGameText((await results().readEndGame(debate.root, waiting))!));
+  }, 300_000);
+
+  it("a version closed by staff keeps today's answer: the corrected page", async () => {
+    const debate = await published();
+    await written(debate, { title: "The visitor's loaf" });
+    await pageSweep();
+    await correct(debate);
+    const by = world({ title: "After the review" });
+    const { material } = await visitorDig(debate, by);
+    const base = material.end_game_base!.end_game;
+    expect(base).toHaveProperty("corrected");
+    expect(by.written().get("earlier_answer")).toBe(endGameText(base));
+    for (const one of HIDDEN) expect(JSON.stringify(by.sent), one).not.toContain(one);
+  }, 300_000);
+
+  it("a version a dig wrote while the page's author was suspended, then refused: the one from before is gone on from", async () => {
+    const debate = await published();
+    const before = await written(debate, { title: "The loaf before" });
+    await pageSweep();
+    const state = (to: "active" | "suspended") => seeded([[`UPDATE identity."user" SET state=$2 WHERE user_id=$1`, [debate.author.userId, to]]]);
+    await state("suspended");
+    const { run } = await visitorStarts(debate);
+    await ended(run, world(REFUSED));
+    const [gone] = await rowsOf<{ update_id: string }>("SELECT update_id FROM identity.public_answer_update WHERE run_id=$1 AND outcome='READY'", [run]);
+    await notLetThrough(debate, gone!.update_id, "REFUSED");
+    await state("active");
+    const by = world({ title: "The next loaf" });
+    await visitorDig(debate, by);
+    expect(by.written().get("earlier_answer")).toBe(endGameText((await results().readEndGame(debate.root, before))!));
+    for (const one of ["Refused loaf", THEIR_OPEN]) expect(JSON.stringify(by.sent), one).not.toContain(one);
+  }, 300_000);
+
+  it("a read of the page that fails hands nothing over that was not shown to be let through, and each list is read once", async () => {
+    const debate = await published();
+    const his = await visitorStarts(debate);
+    const good = await written(debate, { title: "The good loaf" });
+    const ports = publicTreePortsOf(runner, his.run);
+    const opened = async () => ports.openMainAnswer(debate.root, (await ports.tree.readMainAnswers(debate.root))!.at(-1)!);
+    const texts = endGamePlainTexts((await results().readEndGame(debate.root, good))!);
+    expect(await opened()).toEqual(texts);
+    const owed = vi.spyOn(PostgresPublicPageRepository.prototype, "readPageOwed").mockRejectedValueOnce(new Error("test: not read"));
+    expect(await opened()).toBeNull();
+    owed.mockRestore();
+    await pageSweep();
+    const shown = vi.spyOn(PostgresPublicDebateRunnerRepository.prototype, "readPageUpdates").mockRejectedValueOnce(new Error("test: not read"));
+    expect(await opened()).toBeNull();
+    shown.mockRestore();
+    await notLetThrough(debate, await written(debate, { title: "Refused loaf" }, {}), "REFUSED");
+    const reads = [vi.spyOn(PostgresPublicPageRepository.prototype, "readPageOwed"), vi.spyOn(PostgresPublicDebateRunnerRepository.prototype, "readPageUpdates")];
+    expect(await opened()).toEqual(texts);
+    for (const read of reads) expect(read).toHaveBeenCalledTimes(1);
   }, 300_000);
 });
 
