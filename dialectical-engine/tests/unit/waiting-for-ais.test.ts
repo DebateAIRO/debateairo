@@ -85,7 +85,7 @@ describe("a waiting debate that names an AI whose company the Provider Register 
     expect(await look(run({ panel: panelOf(GLM, QWEN) }))).toBe("GONE");
     expect(await look(run({ panel: panelOf(QWEN, NANOGPT) }))).toBe("GONE");
     const pass = ais.pass(undefined);
-    expect([await pass.reachable(panelOf(GLM, NANOGPT)), await pass.reachable(panelOf(GLM, HAIKU))]).toEqual([false, true]);
+    expect([await pass.reachable(panelOf(GLM, QWEN)), await pass.reachable(panelOf(GLM, NANOGPT)), await pass.reachable(panelOf(GLM, HAIKU))]).toEqual([false, false, true]);
   });
 });
 
