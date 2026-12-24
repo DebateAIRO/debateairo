@@ -68,7 +68,8 @@ import {
   EXAMPLE_LIMITS, addressKey, digSearchSameAs, examplePage, findVerbatim, selectPathPages, siteOf
 } from "@debateai/evidence";
 import {
-  WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT, WEB_PREPICK_PROMPT_CONTRACT, WEB_READ_ALL_RESULT_PROMPT_CONTRACT, WEB_READ_TOP_RESULT_PROMPT_CONTRACT,
+  WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT, WEB_PREPICK_PROMPT_CONTRACT, WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, WEB_READ_ALL_RESULT_PROMPT_CONTRACT,
+  WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, WEB_READ_TOP_RESULT_PROMPT_CONTRACT,
   WEB_TOP_COUNT_BY_MODE, webPickCallSiteKey, webPrePickCallSiteKey, webPrePickMaterialFields, webPrePickReplySchema,
   type WebMode, type WebPlannerPoint
 } from "@debateai/judgement";
@@ -380,8 +381,10 @@ export type WebStepInput = Readonly<{
  * thing, so every path's planner asks web.plan-dig.result.v1 (wording F) and its readers web.read-all.result.v1 and web.read-top.result.v1
  * (wording G), at START only (a DIG step keeps today's); absent or false, today's contracts, byte for byte. A resumed run passes the
  * same flag, so it never mixes wordings.
- * `role` and `wanted` (the end game, stage 2, Task 20): the run's role in the person's answer and what they want of it, for a first debate that
- * writes one and for a dig in a debate that has one. Absent: no role. No wording is chosen by them yet; `result` stays the first debate's alone.
+ * `role` and `wanted` (the end game, stage 2): the run's role in the person's answer and what they want of it, for a first debate that writes
+ * one and for a dig in a debate that has one. The page readers follow them, at START and at DIG: they ask web.read-all.result.v2 and
+ * web.read-top.result.v2, which copy each page's complete examples, and are sent `wanted` (`stepReadersOf`). The planner does not: it stays
+ * with `result`. Absent, or a blank `wanted`: the readers `result` names.
  */
 export type WebStepPathsMode = Readonly<{ origin: "START" | "DIG"; cap: number; paths: readonly WebPathsPlannerPath[]; alreadyInvestigated: string;
   reuse: WebReuseSource | null; purposeLines: PurposeLines | null; result?: boolean;
@@ -564,14 +567,30 @@ type StepGroup = Readonly<{
   serves: readonly string[];
   /** The chosen words a dig's pick is kept with in its pack (the arguing reads them); null on a first debate. */
   chosen: string | null;
-  /** A result debate's path (intent first, part 2): its readers' contracts (wording G). Absent: today's, on every other group. */
-  readers?: StepReaderContracts;
+  /** What this path's page readers are asked (`stepReadersOf`). Absent: today's contracts. */
+  readers?: StepReaders;
 }>;
 
-/** The readers' contracts of a result debate's path: reader 1's and readers 2 and 3's, each today's form. */
-type StepReaderContracts = Readonly<{ readAll: PromptContract; readTop: PromptContract }>;
-const RESULT_READERS: StepReaderContracts = Object.freeze({
+/** A path's page readers: reader 1's contract, readers 2 and 3's, and what the person asked for when the two copy complete examples of it. */
+type StepReaders = Readonly<{ readAll: PromptContract; readTop: PromptContract; wanted?: string }>;
+const RESULT_READERS: StepReaders = Object.freeze({
   readAll: WEB_READ_ALL_RESULT_PROMPT_CONTRACT, readTop: WEB_READ_TOP_RESULT_PROMPT_CONTRACT });
+
+/**
+ * Which page readers a path debate's step asks (the end game, stage 2, Task 27): a run with a role in the person's answer, a dig among them,
+ * asks the readers that copy complete examples and sends them its wish as it is stored, the one thing they are told beside what every
+ * reader reads. Without a role, or with a blank wish, a first debate that asked for a thing keeps its readers and every other run today's (null).
+ */
+function stepReadersOf(paths: WebStepPathsMode, result: boolean): StepReaders | null {
+  if (paths.role !== undefined && paths.wanted !== undefined && paths.wanted.trim() !== "") {
+    return Object.freeze({ readAll: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT, readTop: WEB_READ_TOP_EXAMPLE_PROMPT_CONTRACT, wanted: paths.wanted });
+  }
+  return result ? RESULT_READERS : null;
+}
+
+/** The members a call of a path's page readers carries: its contract, with the wish when that contract names it; none for today's readers. */
+const readerAskOf = (group: StepGroup, which: "readAll" | "readTop"): Readonly<{ contract?: PromptContract; wanted?: string }> =>
+  group.readers === undefined ? {} : { contract: group.readers[which], ...(group.readers.wanted === undefined ? {} : { wanted: group.readers.wanted }) };
 
 /** What the planner decided, per branch: its kind, each path's decision, and the groups to search. */
 type StepPlan = Readonly<{
@@ -669,8 +688,10 @@ async function planDig(input: WebStepInput, dig: WebStepDig, keepRoom: Readonly<
  * for 10 results a search; DIG for 5, reusing its investigation's read pages. The same words from two paths are one search, as in a dig.
  */
 async function planPaths(input: WebStepInput, paths: WebStepPathsMode, keepRoom: Readonly<{ keepRoomMicros?: number }>): Promise<StepPlan> {
-  // Plan decision 1: only a first debate's paths (START) take the result wording; a dig's paths keep today's, whatever the flag says.
+  // Two questions. The planner's result wording is a first debate's alone (START): a dig's planner keeps today's, whatever the flag says.
+  // The page readers follow the run's role in the person's answer, which a dig may have too.
   const result = paths.result === true && paths.origin === "START";
+  const readers = stepReadersOf(paths, result);
   const plan = await planPathWebSearches({
     planId: input.planId ?? "FREE", webSwitchedOn: input.webSwitchedOn, mode: input.mode, runId: input.runId,
     subjectItemId: input.subjectItemId, question: questionWithPurposeLines(input.question, paths.purposeLines, { answersSaid: true }),
@@ -710,7 +731,7 @@ async function planPaths(input: WebStepInput, paths: WebStepPathsMode, keepRoom:
           key: search.searchId, status: search.status, text: search.text, side: "dig", scope: search.scope, language: search.language,
           country: search.country, afterDate: search.afterDate, lookBack: LOOK_BACK[search.pace], sameAs: digSearchSameAs(search) })),
         searchMode: paths.origin, reuse: paths.origin === "DIG" ? paths.reuse : null, serves: Object.freeze([path.pathRef]), chosen: null,
-        ...(result ? { readers: RESULT_READERS } : {}) }));
+        ...(readers === null ? {} : { readers }) }));
     }
     return Object.freeze({ pathId: path.pathRef, status: "PLANNED", reason: null, searchesToSend: sends.length });
   });
@@ -1093,8 +1114,8 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     },
     refOf: webReplyTextRef
   }) };
-  // A result debate's path asks its readers' result contracts (wording G) here and when a resumed run reads again; else today's.
-  const topContract = group.readers === undefined ? {} : { contract: group.readers.readTop };
+  // What readers 2 and 3 are asked, here and when a resumed run reads again.
+  const topAsk = readerAskOf(group, "readTop");
   // Readers 2 and 3's one call each (`runWebTopReaders`), through the debate's lane.
   const topCall: WebTopReaderCall = async (request) => {
     const member = context.topMembers.find((entry) => entry.providerRef === request.seat.providerRef)!;
@@ -1131,7 +1152,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     if (targets.length > 0 && context.topMembers.length > 0) {
       const readerOneMaker = context.readersOne[0]?.maker ?? "";
       const again = await runWebTopReaders({
-        pathIndex: index, mode: input.mode, question: input.question, answer: group.answer, ...topContract,
+        pathIndex: index, mode: input.mode, question: input.question, answer: group.answer, ...topAsk,
         pages: targets.map((pageId) => { const page = pageOf.get(pageId)!; return Object.freeze({ pageId, title: page.title ?? page.site,
           site: page.site, date: page.date, text: page.text, textDigest: page.textDigest }); }),
         readerOne: targets.map((pageId) => ({ pageId, grade: carried.gradeOf(pageId),
@@ -1187,7 +1208,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
     site: page.site, date: page.date, text: page.text, textDigest: page.textDigest });
   const readerOneReserve = webReaderOneCallsReserved(input);
   const read = await readAllPages({ answerIndex: index, question: input.question, answer: group.answer,
-    ...(group.readers === undefined ? {} : { contract: group.readers.readAll }),
+    ...readerAskOf(group, "readAll"),
     siteLanguage: input.siteLanguage.name, topCount: WEB_TOP_COUNT_BY_MODE[input.mode], pages: pages.map(asReaderPage), call: readerOneCall,
     callsMax: Math.max(0, readerOneReserve - readerOneChoices),
     ...(known.size === 0 ? {} : { known: new Map([...known].map(([pageId, page]) => [pageId, Object.freeze({ grade: page.grade,
@@ -1198,6 +1219,8 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   if (readerOneSent > readerOneReserve) {
     log("WEB_READER_ONE_PAST_RESERVE", { runId, path: index, calls: readerOneSent, reserved: readerOneReserve });
   }
+  // A reader asked for complete examples that left the member out did not say whether the page has one: counted, never a stop.
+  if (read.examplesNotGiven > 0) log("WEB_READER_ONE_EXAMPLES_MISSING", { runId, path: index, pages: read.examplesNotGiven });
   const pageOf = new Map(pages.map((page) => [page.pageId, page]));
 
   // Readers 2 and 3 on the top pages they have not read in the investigation; a reused top page they read is carried.
@@ -1205,7 +1228,7 @@ async function runGroup(context: GroupContext): Promise<GroupOutcome> {
   const toRead = read.top.filter((pageId) => !carriedTop.has(pageId));
   const readOf = new Map(read.pages.filter((page): page is ReaderOnePageRead => page.outcome === "READ").map((page) => [page.pageId, page]));
   const top: WebTopReadersResult = await runWebTopReaders({
-    pathIndex: index, mode: input.mode, question: input.question, answer: group.answer, ...topContract,
+    pathIndex: index, mode: input.mode, question: input.question, answer: group.answer, ...topAsk,
     pages: toRead.map((pageId) => { const page = pageOf.get(pageId)!; return Object.freeze({ pageId, title: page.title ?? page.site,
       site: page.site, date: page.date, text: page.text, textDigest: page.textDigest }); }),
     readerOne: toRead.flatMap((pageId) => { const got = readOf.get(pageId); return got === undefined ? []

@@ -12,8 +12,10 @@ import {
  * and for how that choice goes wrong in practice, and the page readers copy a complete example of the thing asked for whole. Each
  * contract here is today's counterpart (web.plan-dig.v4, web.read-all.v3, web.read-top.v2) with only the words below changed, in the
  * same answer form, so the reply is read as today's ("for" = the best example or evidence, "against" = how it goes wrong). Asked only
- * by a path debate's web step marked `result: true`; digs, "Add to researched" and every other caller keep today's contracts, byte for
- * byte. Sealed as new versions in their own frozen list, WEB_RESULT_SEALED_CONTRACTS; no existing contract changes.
+ * by a first path debate's web step marked `result: true`; "Add to researched" and every other caller keep today's contracts, byte for
+ * byte. Sealed as new versions in their own frozen list, WEB_RESULT_SEALED_CONTRACTS; no existing contract changes. Since the end game's
+ * stage 2 the page readers of every run with a role in the person's answer, a dig among them, ask the two wordings at the end of this file
+ * instead; the planner stays the first debate's.
  */
 
 /** The pair clause of web.plan-dig.v4 that wording F replaces (it ends the sentence "Otherwise write two searches …: "). */
@@ -26,13 +28,13 @@ const WORDING_F_PAIR = "one for the best published example or evidence that sett
 // OWNER WORDING — drafted 2026-12-21 in the approved design; sealed as a new version.
 const WORDING_G_EXAMPLE = "When a page holds a complete example of what the person asked for, copy the example whole, with every amount and step.";
 
-/** `instruction` with its one `clause` replaced by `by`, or a typed refusal if the sealed text does not hold the clause exactly once. */
-function withClauseReplaced(instruction: string, clause: string, by: string): string {
-  const at = instruction.indexOf(clause);
-  if (at < 0 || instruction.indexOf(clause, at + 1) >= 0) {
-    throw new TypedDomainError("WEB_DIG_PLANNER_PAIR_CLAUSE_MOVED", "An earlier wording no longer holds the clause a new one changes exactly once");
+/** `text` with its one `clause` replaced by `by`, or a refusal under `code` if the sealed text does not hold the clause exactly once. */
+function withClauseReplaced(text: string, clause: string, by: string, code: string): string {
+  const at = text.indexOf(clause);
+  if (at < 0 || text.indexOf(clause, at + 1) >= 0) {
+    throw new TypedDomainError(code, "An earlier wording no longer holds the clause a new one changes exactly once");
   }
-  return `${instruction.slice(0, at)}${by}${instruction.slice(at + clause.length)}`;
+  return `${text.slice(0, at)}${by}${text.slice(at + clause.length)}`;
 }
 
 export const WEB_DIG_PLANNER_RESULT_CONTRACT_ID = "web.plan-dig.result.v1" as const;
@@ -42,7 +44,8 @@ export const WEB_READ_TOP_RESULT_CONTRACT_ID = "web.read-top.result.v1" as const
 /** A result debate's path planner: web.plan-dig.v4 with its pair clause replaced by wording F; v4's answer form. */
 export const WEB_DIG_PLANNER_RESULT_PROMPT_CONTRACT: PromptContract = Object.freeze({
   contractId: WEB_DIG_PLANNER_RESULT_CONTRACT_ID,
-  instruction: withClauseReplaced(WEB_DIG_PLANNER_V4_PROMPT_CONTRACT.instruction, PLANNER_PAIR_CLAUSE, WORDING_F_PAIR),
+  instruction: withClauseReplaced(WEB_DIG_PLANNER_V4_PROMPT_CONTRACT.instruction, PLANNER_PAIR_CLAUSE, WORDING_F_PAIR,
+    "WEB_DIG_PLANNER_PAIR_CLAUSE_MOVED"),
   answerForm: WEB_DIG_PLANNER_V4_PROMPT_CONTRACT.answerForm
 });
 
@@ -84,7 +87,7 @@ const EXAMPLES_MEMBER = "\"examples\": [non-empty string, ...]" as const;
 
 /** v1's answer form with the member `examples` right after `extracts`, and wording L25 after its last sentence. */
 const withExamples = (answerForm: string): string =>
-  `${withClauseReplaced(answerForm, EXTRACTS_MEMBER, `${EXTRACTS_MEMBER}, ${EXAMPLES_MEMBER}`)} ${WORDING_L25_EXAMPLES}`;
+  `${withClauseReplaced(answerForm, EXTRACTS_MEMBER, `${EXTRACTS_MEMBER}, ${EXAMPLES_MEMBER}`, "WEB_READER_EXTRACTS_MEMBER_MOVED")} ${WORDING_L25_EXAMPLES}`;
 
 export const WEB_READ_ALL_EXAMPLE_CONTRACT_ID = "web.read-all.result.v2" as const;
 export const WEB_READ_TOP_EXAMPLE_CONTRACT_ID = "web.read-top.result.v2" as const;

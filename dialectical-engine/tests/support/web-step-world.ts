@@ -11,6 +11,7 @@ import {
 } from "@debateai/providers";
 import { selectPathPages } from "../../packages/evidence/src/host-filter.js";
 import type { WebSearchCostSeam } from "@debateai/budget";
+import { WEB_READ_ALL_EXAMPLE_CONTRACT_ID, WEB_READ_TOP_EXAMPLE_CONTRACT_ID } from "@debateai/judgement";
 import { canonicalPromptFingerprint } from "@debateai/scorecard";
 import type { RecordedAttempt } from "../../apps/runner/src/run-replay.js";
 import type { WebPlanPathStatus } from "../../apps/runner/src/web-planner.js";
@@ -59,9 +60,13 @@ export type Behaviour = Readonly<{ planner?: string | ((packet: PromptPacket) =>
   /** The pick: the page ids it puts on top, from the ones it was shown, in order (default: all of them, as shown). */
   pick?: (pageIds: readonly string[]) => readonly string[];
   /** Readers 2 and 3: the passages they copy from a page, by its text (default: its opening sentence). */
-  topExtracts?: (pageText: string) => readonly string[] }>;
+  topExtracts?: (pageText: string) => readonly string[];
+  /** A reader asked for complete examples: those it copies from a page, by its text (default: none); null: it leaves the member out. */
+  examples?: (pageText: string) => readonly string[] | null }>;
 
 const opening = (text: string): string => text.slice(0, text.indexOf(".") + 1);
+/** The page readers' wordings whose form has `examples` on every page. */
+const COPIES_EXAMPLES: ReadonlySet<string> = new Set([WEB_READ_ALL_EXAMPLE_CONTRACT_ID, WEB_READ_TOP_EXAMPLE_CONTRACT_ID]);
 function fieldOf(packet: PromptPacket, name: string): string {
   return readPromptFrame(packet).fields.find((field) => field.name === name)?.content ?? "[]";
 }
@@ -79,14 +84,19 @@ export function vendor(name: string, model: string, maker: string, behaviour: Be
     if (contractId.startsWith("web.plan")) return typeof behaviour.planner === "function" ? behaviour.planner(packet) : behaviour.planner ?? PLAN_BOTH;
     if (behaviour.readsGarbled === true) return "{{ not a reply at all";
     const pages = JSON.parse(fieldOf(packet, "pages")) as Array<{ page_id: string; text?: string }>;
+    const examplesOf = (page: Readonly<{ text?: string }>): object => {
+      if (!COPIES_EXAMPLES.has(contractId)) return {};
+      const examples = behaviour.examples === undefined ? [] : behaviour.examples(page.text ?? "");
+      return examples === null ? {} : { examples };
+    };
     if (contractId.startsWith("web.read-all")) {
       return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: 2, adds: "It counts ferry riders.",
-        extracts: [opening(page.text ?? "")] })) });
+        extracts: [opening(page.text ?? "")], ...examplesOf(page) })) });
     }
     if (contractId.startsWith("web.pick")) return JSON.stringify({ top: behaviour.pick?.(pages.map((page) => page.page_id)) ?? pages.map((page) => page.page_id) });
     if (contractId.startsWith("web.read-top")) {
       return JSON.stringify({ pages: pages.map((page) => ({ page_id: page.page_id, grade: behaviour.topGrade?.(page.text ?? "") ?? 3,
-        extracts: behaviour.topExtracts?.(page.text ?? "") ?? [opening(page.text ?? "")] })), worth_looking_into: ["Winter ridership numbers."] });
+        extracts: behaviour.topExtracts?.(page.text ?? "") ?? [opening(page.text ?? "")], ...examplesOf(page) })), worth_looking_into: ["Winter ridership numbers."] });
     }
     if (contractId.startsWith("web.prepick")) {
       const shown = JSON.parse(fieldOf(packet, "pages")) as Array<{ page_id: string; title: string; opening: string }>;

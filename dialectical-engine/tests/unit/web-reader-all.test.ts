@@ -637,6 +637,14 @@ describe("the end game, stage 2, Task 27: reader 1 marks complete examples (L25)
     expect(seen).toEqual([]);
   });
 
+  it("counts the pages whose entry leaves `examples` out: the reader did not say; an empty list, or a wording that never asked, counts none", async () => {
+    const pages = [page(1), page(2), page(3)];
+    const some = await read(pages, answering((id) => entryOf(id, id === "p2" ? {} : { examples: [] })), ask).result;
+    expect([some.examplesNotGiven, examplesOf(some)]).toEqual([1, [[], [], []]]);
+    expect((await read(pages, answering((id) => entryOf(id, { examples: [] })), ask).result).examplesNotGiven).toBe(0);
+    expect((await read(pages, answering((id) => entryOf(id, {})), { contract: WEB_READ_ALL_RESULT_PROMPT_CONTRACT }).result).examplesNotGiven).toBe(0);
+  });
+
   it("the wording and the wish go together: neither is sent without the other", async () => {
     const script = answering((id) => entryOf(id, { examples: [] }));
     for (const extra of [{ contract: WEB_READ_ALL_EXAMPLE_PROMPT_CONTRACT }, { ...ask, wanted: " " }, { wanted: WANTED },

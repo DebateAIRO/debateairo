@@ -144,6 +144,8 @@ export type ReaderOnePathResult = Readonly<{
   /** Every other page, in the order given: read or not, kept with reader 1's line when it has one. */
   otherPageIds: readonly string[];
   calls: readonly ReaderOneCallRecord[];
+  /** The pages read now whose entry left `examples` out though its wording asked for them: read as none, though the reader never said so. */
+  examplesNotGiven: number;
 }>;
 
 /* ----------------------------------------------------------------- the packets */
@@ -273,7 +275,9 @@ export function readerOneRoundRoom(input: Readonly<{ calls: number; roomLeft: nu
 
 /* ----------------------------------------------------------------- the replies */
 
-type ReadEntry = Readonly<{ grade: ReaderOneGrade; adds: string; note: string | null; extracts: readonly string[]; examples: readonly string[] }>;
+type ReadEntry = Readonly<{ grade: ReaderOneGrade; adds: string; note: string | null; extracts: readonly string[]; examples: readonly string[];
+  /** The wording asked for examples and the entry has no such member. */
+  examplesNotGiven: boolean }>;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -295,7 +299,8 @@ function readEntries(value: unknown, promptIds: readonly string[], contract: Pro
   for (const entry of value.pages as readonly unknown[]) {
     if (!isRecord(entry) || typeof entry.page_id !== "string" || !sent.has(entry.page_id) || entries.has(entry.page_id)) continue;
     const { grade, adds, note, extracts } = entry;
-    const examples = webReaderCopiesExamples(contract) ? entry.examples : undefined;
+    const asked = webReaderCopiesExamples(contract);
+    const examples = asked ? entry.examples : undefined;
     if (typeof grade !== "number" || !Number.isInteger(grade) || grade < 0 || grade > WEB_PROMPT_LIMITS.gradeMax) continue;
     if (typeof adds !== "string" || oneLine(adds) === "") continue;
     if (extracts !== undefined && !Array.isArray(extracts) || examples !== undefined && !Array.isArray(examples)) continue;
@@ -305,7 +310,8 @@ function readEntries(value: unknown, promptIds: readonly string[], contract: Pro
       // A page with no note keeps its reading: the note is what people read, never a reason to send the page again.
       note: typeof note === "string" && oneLine(note) !== "" ? oneLine(note) : null,
       extracts: passagesOf(extracts),
-      examples: passagesOf(examples)
+      examples: passagesOf(examples),
+      examplesNotGiven: asked && examples === undefined
     }));
   }
   return entries;
@@ -508,6 +514,7 @@ export async function readAllPages(input: Readonly<{
   const order = new Map(items.map((item, index) => [item.page.pageId, index]));
   const inSearchOrder = (list: readonly Sendable[]) => [...list].sort((a, b) => order.get(a.page.pageId)! - order.get(b.page.pageId)!);
   let nextIndex = 0;
+  let examplesNotGiven = 0;
   // The output the start estimate holds for this pack's reader-1 calls, less what was asked so far; null: no estimate.
   let roomLeft = input.callsMax === undefined ? null : input.callsMax * WEB_CALL_ALLOWANCES.readerOneOutputTokens;
   for (let round = 0; round <= WEB_READER_ONE_LIMITS.followUpRounds; round += 1) {
@@ -549,6 +556,7 @@ export async function readAllPages(input: Readonly<{
           else (cut ? rest : leftOut).push(item);
           continue;
         }
+        if (entry.examplesNotGiven) examplesNotGiven += 1;
         const checked = checkVerbatimExtracts(item.page.text, entry.extracts);
         results.set(item.page.pageId, Object.freeze({
           pageId: item.page.pageId, outcome: "READ", grade: entry.grade, adds: entry.adds, note: entry.note,
@@ -608,6 +616,7 @@ export async function readAllPages(input: Readonly<{
     top: Object.freeze([...top]),
     topChosenBy,
     otherPageIds: Object.freeze(input.pages.map((page) => page.pageId).filter((id) => !top.includes(id))),
-    calls: Object.freeze(calls)
+    calls: Object.freeze(calls),
+    examplesNotGiven
   });
 }
