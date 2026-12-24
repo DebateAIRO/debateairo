@@ -12,7 +12,7 @@ import { contractInventory, staffContractInventory, fundedStaffContractInventory
   StaffAuthenticationOptionsResponseSchema, StaffActionProofResponseSchema,
   InternalAllowanceConfigureRequestSchema, InternalAllowanceRevokeRequestSchema, SecurityReceiptSchema,
   StartListsRequestSchema, StartListsEventSchema, StartMergeRequestSchema, StartMergeEventSchema, StartCombineRequestSchema,
-  StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,
+  StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema, StartCheckRequestSchema, StartCheckEventSchema,
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
   PublicVoteRequestSchema, PublicVoteAnswerSchema, OwnPublicVotesSchema, OwnPublicDebateSchema, LiveLineFrameSchema, LiveLineLookSchema,
   PrivateCopyPageSchema, PrivateCopyOfferSchema, PrivateCopyDeleteRequestSchema, PrivateCopyDeleteAnswerSchema, PrivateCopyRetryAnswerSchema, PrivateCopyDebateSchema, PrivateCopyListSchema, PublicDebateSchema,
@@ -37,6 +37,8 @@ const endpointSchemas = {
   // V4 start step, Task 30: the four calls before Start.
   StartListsRequestSchema, StartListsEventSchema, StartMergeRequestSchema, StartMergeEventSchema, StartCombineRequestSchema,
   StartCombineResponseSchema, StartFitRequestSchema, StartFitResponseSchema,
+  // Intent first (plan 2026-12-21, Task 5): the check at Next.
+  StartCheckRequestSchema, StartCheckEventSchema,
   // V4 start step, Task 39e: the five saved-question routes.
   SavedQuestionCreateSchema, SavedQuestionSaveSchema, SavedQuestionListSchema, SavedQuestionReadSchema, SavedQuestionWrittenSchema,
   // Upvotes on public debates: the three vote routes.
@@ -155,6 +157,8 @@ const staffEndpointContracts: Record<string, Record<string, unknown>> = {
   "POST /v1/asks/clarify": { ...request(reference("AskClarifyRequestSchema")), ...response(reference("AskClarifyResponseSchema")) },
   "POST /v1/asks/dig-brief": { ...request(reference("DigBriefRequestSchema")), ...response(reference("DigBriefResponseSchema")) },
   // V4 start step, Task 30: the four calls before Start; a reference that does not verify is 400 START_PATHS_INVALID or 409 START_PATHS_STALE.
+  // Intent first (plan 2026-12-21, Task 5): the check at Next, its own call; it writes no list.
+  "POST /v1/asks/paths/check": { ...request(reference("StartCheckRequestSchema")), ...eventStream(reference("StartCheckEventSchema")) },
   "POST /v1/asks/paths/lists": { ...request(reference("StartListsRequestSchema")), ...eventStream(reference("StartListsEventSchema")) },
   "POST /v1/asks/paths/merge": { ...request(reference("StartMergeRequestSchema")), ...eventStream(reference("StartMergeEventSchema")) },
   "POST /v1/asks/paths/combine": { ...request(reference("StartCombineRequestSchema")), ...response(reference("StartCombineResponseSchema")) },

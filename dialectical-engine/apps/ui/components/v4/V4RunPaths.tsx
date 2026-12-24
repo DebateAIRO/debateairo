@@ -7,6 +7,7 @@ import type { CarryOnPart, RunProjection } from "@debateai/contract";
 import { t, type MessageCatalog } from "@/lib/i18n/translate";
 import { CARRY_ON_BUILT } from "@/lib/v4/carryOn";
 import { pauseOfRun } from "@/lib/v4/monthPause";
+import { answerStepWords } from "@/lib/v4/runDock";
 import { waitStateOfRun } from "@/lib/v4/stateWords";
 import type { V4Map, V4Selection } from "@/lib/v4/types";
 import { V4MonthPause } from "./V4MonthPause";
@@ -92,6 +93,7 @@ export function V4RunRoot(props: Readonly<{
       ) : (
         <V4WaitCard
           state={waitStateOfRun(run)}
+          word={answerStepWords(run, catalog)}
           variant="card"
           startedAt={props.startedAt}
           reconnecting={props.reconnecting}

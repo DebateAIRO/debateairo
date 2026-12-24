@@ -31,7 +31,7 @@ const ask = (extra: Partial<AskRequest> = {}): AskRequest => ({ question_line: S
   tier_provenance_ref: "asker:start", composition_budget_tier: "low", depth_params: { depth: 1 }, decision_scope: "start from a saved question",
   as_of: "2026-11-05T00:00:00.000Z", steering_presets: [], plan_tier: "premium", steering_annotations: [], ...extra });
 
-/** `waits`: the ask waits for its turn; the ids held for it are away until `back` (0283's rows, in memory). */
+/** `waits`: the ask waits for its turn; the ids held for it are away until `back` (0285's rows, in memory). */
 type Over = Readonly<{ service?: "NONE"; outcome?: QuestionCheckOutcome; waits?: true; holdFails?: true }>;
 /** The UI's proof: the edge's country is honoured only from a request that carries it. */
 const UI_PROOF = "q".repeat(43);

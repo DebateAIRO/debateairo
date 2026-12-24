@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   CRISIS_SUPPORT_OFFERED, SAVED_QUESTION_LIMITS, SavedQuestionCreateSchema, SavedQuestionDocSchema, SavedQuestionIdSchema, SavedQuestionListSchema,
-  SavedQuestionReadSchema, SavedQuestionSaveSchema, SavedQuestionWrittenSchema, detectCrisis, savedQuestionDocFits, savedQuestionOwnWords,
+  SavedQuestionReadSchema, SavedQuestionSaveSchema, SavedQuestionWrittenSchema, detectCrisis, savedClarifyOf, savedQuestionDocFits, savedQuestionOwnWords,
   savedQuestionTitleOf, START_STEP_LIMITS, startListNosOfMenu, type AskClarifyResponse, type ClarifyQuestion, type SavedQuestionDoc, type SavedQuestionList, type SavedQuestionRead,
   type SavedQuestionWritten, type SignedStartMenu
 } from "../../packages/contract/src/index.js";
@@ -98,7 +98,7 @@ export function removeSavedQuestionAtStart(id: string): void {
   kept.delete(id);
 }
 
-/** The copy of a debate that waits for its turn, away from the list until its person takes the debate back (the API's migration 0283). */
+/** The copy of a debate that waits for its turn, away from the list until its person takes the debate back (the API's migration 0285). */
 const away = new Map<string, Readonly<{ id: string; row: Kept }>>();
 export function holdSavedQuestion(id: string, runRef: string): void {
   const row = kept.get(id);
@@ -126,13 +126,14 @@ function finish(finished: MockFinished): void {
     const { none_reason: _missing, ...rest } = reading;
     const inMenu = reading.menu === null ? [] : startListNosOfMenu(reading.menu.menu);
     const fresh = (finished.lists ?? []).filter((one) => !inMenu.includes(one.list.list_no) && !reading.late_lists.some((had) => had.list.list_no === one.list.list_no));
-    const next = finished.clarify !== undefined && reading.clarify === null ? { ...reading, clarify: finished.clarify }
+    const next = finished.clarify !== undefined && reading.clarify === null ? { ...reading, clarify: savedClarifyOf(finished.clarify).clarify }
       : finished.menu !== undefined && reading.menu === null ? { ...rest, menu: finished.menu, end: "LEFT_EARLY" as const,
           late_lists: reading.late_lists.filter((one) => !startListNosOfMenu(finished.menu!.menu).includes(one.list.list_no)) }
         : fresh.length > 0 ? { ...rest, late_lists: [...reading.late_lists, ...fresh].slice(0, START_STEP_LIMITS.lateListsMax), end: reading.menu === null ? "LEFT_EARLY" as const : reading.end }
           : null;
     if (next === null) continue;
-    keep(kept, row.id, row.revision + 1, row.savedAt, row.title, { ...doc, reading: next });
+    const whole = next.clarify === reading.clarify || finished.clarify === undefined ? undefined : savedClarifyOf(finished.clarify).kept_clarify;
+    keep(kept, row.id, row.revision + 1, row.savedAt, row.title, { ...doc, reading: next, ...(whole === undefined ? {} : { page: { ...doc.page, kept_clarify: whole } }) });
     return;
   }
 }

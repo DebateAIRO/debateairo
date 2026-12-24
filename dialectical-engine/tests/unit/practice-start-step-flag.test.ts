@@ -8,10 +8,10 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startMoreOf, type Answer, type StartMenu } from "@debateai/contract";
+import { EndGameSchema, PurposeLinesSchema, purposeLinesAskForResult, startMoreOf, type Answer, type PurposeLines, type StartMenu } from "@debateai/contract";
 import { PREVIEW_PROVIDER_REF_MODELS, parsePreviewEnvironmentConfig } from "@debateai/providers";
 import {
-  computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepOf, debateShapeStartStepStartValues,
+  END_GAME_ATTACKERS_START, computeStructuralCeilingBasis, debateShapePolicyStartValues, debateShapeStartStepOf, debateShapeStartStepStartValues,
   engineVersionPolicyStartValues, parseDebateShapePolicy, resolveDebateShapeV2, type DebateShapePolicy
 } from "@debateai/register";
 import { newStartStepKey, signStartCheck, signStartList, signStartMenu } from "../../apps/api/src/start-step/signing.js";
@@ -19,7 +19,7 @@ import type { StartStepPort } from "../../apps/api/src/start-step/step.js";
 import { runPractice } from "../../tools/preview-practice/practice.js";
 import { runPracticeDebate } from "../../tools/preview-practice/practice-debate.js";
 import { PracticeGateObserver } from "../../tools/preview-practice/practice-gate-observer.js";
-import { debateReport } from "../../tools/preview-practice/practice-report.js";
+import { debateReport, reportMarkdown } from "../../tools/preview-practice/practice-report.js";
 import { practiceShapeOverrideFromArgs } from "../../tools/preview-practice/practice-shape.js";
 import { parsePracticeRegisterExport, type PracticeRegisterImportReceipt } from "../../tools/preview-practice/practice-register-import.js";
 import { composePracticeRunner } from "../../tools/preview-practice/practice-runner-composition.js";
@@ -58,7 +58,10 @@ const seen = vi.hoisted(() => ({
   basis: null as unknown,
   pathSet: [] as { source: string; author: string }[],
   projection: null as unknown,
-  story: null as unknown
+  story: null as unknown,
+  /** The end game, stage 1: what the lists were posted with (step 2's answers), and the debate's stored end game. */
+  said: [] as unknown[],
+  endGame: null as unknown
 }));
 
 vi.mock("@debateai/db", async (importOriginal) => ({
@@ -71,7 +74,11 @@ vi.mock("@debateai/db", async (importOriginal) => ({
     async join(input: unknown) { seen.digJoins.push(input); return { outcome: "JOINED", investigationId: "i".repeat(8), digLevel: 1 }; }
     async reopen() { return "ALREADY_OPEN"; }
   },
-  PostgresDigPicksRepository: class { async record(input: unknown) { seen.digPicks.push(input); return "RECORDED"; } }
+  PostgresDigPicksRepository: class { async record(input: unknown) { seen.digPicks.push(input); return "RECORDED"; } },
+  PostgresPathResultsRepository: class { async readEndGame(_runId: string, version: string) {
+    if (seen.endGame === "UNREAD") throw new Error("made up: the stored part does not open");
+    return version === "first" ? seen.endGame : null;
+  } }
 }));
 vi.mock("@debateai/register", async (importOriginal) => ({
   ...await importOriginal<typeof import("@debateai/register")>(),
@@ -111,8 +118,13 @@ vi.mock("../../tools/preview-practice/practice-throwaway-db.js", () => ({
         }
         // Task 91e: the debate's panel, its receipt and its stored set, as the practice reads them after the debate.
         if (text.includes("SELECT discovered_panel FROM core.run")) return { rows: [{ discovered_panel: seen.panel }] };
-        if (text.includes("SELECT depth_params, envelope_basis FROM core.run")) {
+        // Two readers, each by its exact query: practice-shape.ts (readPracticeShapeFacts) reads the depth too, practice-end-game.ts
+        // and the length, judge and story readers the receipt alone. Any other wording finds no row.
+        if (text === "SELECT depth_params, envelope_basis FROM core.run WHERE run_id=$1") {
           return { rows: seen.basis === null ? [] : [{ depth_params: { depth: 1 }, envelope_basis: seen.basis }] };
+        }
+        if (text === "SELECT envelope_basis FROM core.run WHERE run_id=$1") {
+          return { rows: seen.basis === null ? [] : [{ envelope_basis: seen.basis }] };
         }
         if (text.includes("core.start_path_set")) return { rows: seen.pathSet };
         return { rows: [] };
@@ -202,13 +214,20 @@ function fakeStep(key: ReturnType<typeof newStartStepKey>, menu: StartMenu): Sta
     originalQuestionLine: null, trace: { steps: [] }, recordCode: "PRACTICE", localReason: null };
   return {
     route: "PREVIEW",
+    // Intent first (Task 6): the practice drives the check at Next, then the lists posted with its answer (echoed first, as the step does).
+    async check(input, emit) {
+      const binding = { ownerScope: input.ownerScope, questionLine: input.question_line, planKey: input.planKey, settingsVersion: input.settingsVersion };
+      emit({ event: "check", data: { check_ref: signStartCheck(key, { ...binding, lock: lock as never, originalQuestionLine: null }),
+        language: { code: "en", name: "English" }, seats: 2 } });
+      emit({ event: "end", data: { reason: "DONE" } });
+    },
     resume: async () => "LEFT" as const, asks: async () => [],
     copyMade: () => undefined,
     async lists(input, emit) {
       const binding = { ownerScope: input.ownerScope, questionLine: input.question_line, planKey: input.planKey, settingsVersion: input.settingsVersion };
+      seen.said.push(input.said);
       charge(3); // the planner
-      emit({ event: "check", data: { check_ref: signStartCheck(key, { ...binding, lock: lock as never, originalQuestionLine: null }),
-        language: { code: "en", name: "English" }, seats: 2 } });
+      emit({ event: "check", data: { check_ref: input.check, language: { code: "en", name: "English" }, seats: 2 } });
       for (const listNo of [1, 2]) {
         charge(5);
         const list = { list_no: listNo } as never;
@@ -241,6 +260,8 @@ beforeEach(() => {
   seen.basis = null;
   seen.projection = null;
   seen.story = null;
+  seen.said.length = 0;
+  seen.endGame = null;
 });
 
 describe("Task 91b: --start-step and --digs, debate mode only", () => {
@@ -267,6 +288,18 @@ describe("Task 91b: --start-step and --digs, debate mode only", () => {
       const error = refusal(entries);
       expect(error?.code).toBe("PRACTICE_FLAG_VALUE_INVALID");
       expect(error?.message).toBe(`PRACTICE_FLAG_VALUE_INVALID: ${flag}`);
+    }
+  });
+
+  it("--wants-thing goes with --start-step alone, in debate mode alone; without it nothing changes", async () => {
+    expect(practiceStartStepFromArgs("debate", flags({ "--start-step": "premium:5" }), new Set(["--wants-thing"])))
+      .toEqual({ plan: "premium", paths: 5, digs: 0, wantsThing: true });
+    expect(practiceStartStepFromArgs("debate", flags({ "--start-step": "premium:5" }), new Set())).toEqual({ plan: "premium", paths: 5, digs: 0 });
+    for (const argv of [["debate", "--wants-thing"], ["openings", "--wants-thing"]]) {
+      const logged: string[] = [];
+      const outcome = await runPractice(argv, {}, { log: (line) => logged.push(line) });
+      expect(outcome.report, argv.join(" ")).toMatchObject({ reasons: ["HARNESS_ERROR:PRACTICE_FLAG_VALUE_INVALID"] });
+      expect(logged.join("\n")).toContain("practice could not run: PRACTICE_FLAG_VALUE_INVALID: --wants-thing");
     }
   });
 
@@ -315,6 +348,9 @@ describe("Task 91b: Step 4's --shape-policy file keeps its startStep", () => {
     expect(policy.plans.free).toEqual(lean.plans.free);
     expect(policy.plans.premium).toEqual(lean.plans.plus);
     expect(policy.startStep).toEqual(debateShapeStartStepStartValues());
+    // As every version this release publishes (`withEndGamePolicy`): an answer that is the thing asked for can be practised.
+    expect(policy.endGameAttackers).toEqual(END_GAME_ATTACKERS_START);
+    expect(practiceStartShapePolicyOf(exported([{ version: "5", value: { ...lean, endGame: false } }])).endGameAttackers).toBeUndefined();
     // It reads back through --shape-policy exactly as written.
     expect(practiceShapeOverrideFromArgs("debate", new Map([["--shape-policy", "/made/up"]]), () => JSON.stringify(policy))?.policy).toEqual(policy);
     // An export whose newest version holds no row: refused, nothing written.
@@ -351,7 +387,9 @@ describe("Task 91b: the practice composes the step before Start as main.ts does 
 describe("Task 91b: the month's phases", () => {
   it("each call of a debate goes to its phase: the paths' answers so far, the main answer and the story end the debate", () => {
     for (const key of ["PATH_OUTCOME:WRITER:1:1", "PATH_OUTCOME:CHECKER:3:1", "COMPOSER:SYNTHESIZER:main", "POST_COMPOSE_R9:EVALUATOR:main",
-      "STORY:STORYTELLER:1", "STORY:CHECKER:1", "STORY:CHARTS:1", "REPAIR:STRUCTURE:PATH_OUTCOME:WRITER:2:1"]) {
+      "STORY:STORYTELLER:1", "STORY:CHECKER:1", "STORY:CHARTS:1", "REPAIR:STRUCTURE:PATH_OUTCOME:WRITER:2:1",
+      // The end game, stage 1: an attacker's call checks the main answer, so it ends the debate too.
+      "ENDGAME:ATTACK:1", "REPAIR:STRUCTURE:ENDGAME:ATTACK:2"]) {
       expect(practiceStartPhaseOf(key, false), key).toBe("END_OF_DEBATE");
       expect(practiceStartPhaseOf(key, true), key).toBe("DIG");
     }
@@ -583,6 +621,93 @@ describe("Task 91b: a dry run on fake gates (Free, 3 paths, 1 dig)", () => {
       expect(seen.submits[0]!.request).toMatchObject({ plan_tier: "premium" });
       expect(result.admission.satOut.map((entry) => entry.model)).toEqual([MIMO, QWEN]);
       expect(reportOf(result).reasons).toEqual(expect.arrayContaining([`MODEL_NOT_EXERCISED:${MIMO}`, `MODEL_NOT_EXERCISED:${QWEN}`]));
+    });
+  });
+
+  /*
+   * The end game, stage 1 (Task 17): --wants-thing answers step 2's question about what the person wants to get, as a person who wants a
+   * plan would, so the practice debate writes the end game; what it wrote is told in counts and yes or no, never in words.
+   */
+  describe("--wants-thing: a practice debate whose answer is the thing asked for", () => {
+    const FIVE = [GLM, "deepseek-ai/DeepSeek-V4.1-Flash-1017", "XiaomiMiMo/MiMo-V2.6-Pro", "Qwen/Qwen3.8-Flash", HAIKU];
+    const THING_ROW = parseDebateShapePolicy({ ...STEP_ROW, endGameAttackers: END_GAME_ATTACKERS_START });
+    const line = (text: string, state: "SETTLED" | "STILL_OPEN", other: string | null) => ({ text, state, other, why: null, unargued_amount: false });
+    const WRITTEN = EndGameSchema.parse({ asked_for: "A plan", title: "A made-up plan", parts: [
+      { heading: "First month", lines: [line("Count the riders.", "SETTLED", null), line("Start with two lines.", "STILL_OPEN", "Start with four.")] },
+      { heading: null, lines: [line("Look at the numbers in June.", "SETTLED", null)] }],
+    choices: [{ choice: "Two lines first", why: "They hold the most riders." }],
+    reasons: { why_this_version: "It can be stopped.", stands_against: "", what_next: "Ask the drivers." }, open: [], set_aside: [],
+    checking_changed: "The second step moved.", builds_on: null, harm: false });
+    const attackRow = (runId: string, seat: number): LedgerRow => ({ runId, callSiteKey: `ENDGAME:ATTACK:${String(seat)}`, actorRef: refOf(FIVE[seat]!),
+      finishedAt: new Date(Date.UTC(2026, 10, 5, 9, 1, seat)), metadata: usage(4000, 300) });
+    const start = { plan: "premium", paths: 5, digs: 1, wantsThing: true } as const;
+    const practiceDebateWithStandIns = (input: { start: typeof start | { plan: "premium"; paths: number; digs: 0 }; policy?: DebateShapePolicy; attacks?: number }) => {
+      const policy = input.policy ?? THING_ROW;
+      compose();
+      (seen.composed as { startView: { debateShapePolicy: unknown } }).startView.debateShapePolicy = policy;
+      seen.writes[0] = (runId) => [...parentRows(runId), ...Array.from({ length: input.attacks ?? 2 }, (_, at) => attackRow(runId, at + 1))];
+      seen.panel.push(...FIVE.map((model) => ({ provider_ref: refOf(model), model_id: model, maker: model.split(/[-/]/u)[0]!.toLowerCase() })));
+      seen.basis = JSON.parse(JSON.stringify(computeStructuralCeilingBasis({ maxDepth: 5, judgeMaxAttempts: 3, organMaxAttempts: 3, finalRetryAttempts: 1,
+        maxRecompose: 1, maxCooldownHoldsPerRun: 2, branchingFactor: 2, compositionSegmentCap: 3, fixedOrgansPerComposition: 5, reviewerCallsPerNode: 1,
+        synthesizerMaxRounds: 3, evaluatorMaxRounds: 3, panelSize: 5, depth: 1, shapeV2: resolveDebateShapeV2(policy, "premium", { depthMode: "adaptive",
+          scrutiny: "standard", answerLength: "standard", paths: 5, pathsSource: "MENU", ...("wantsThing" in input.start ? { result: true } : {}) }, 5) })));
+      seen.pathSet.push(...Array.from({ length: 5 }, () => ({ source: "MENU", author: "AI_SUGGESTION" })));
+      seen.projection = { terminal: "SERVED", serve_state: "SERVED", verdict_state: "SETTLED", condition_mark_records: [] };
+      seen.story = { outcome: "READY", failureCode: null };
+      return runPracticeDebate({ settings: SETTINGS, sockets: SOCKETS, register: REGISTER, budgetPorts: {} as never, observer: {} as never, depth: 1,
+        questionId: "en", shape: { policy, ask: {} }, start: input.start, startMonthDirectory: out, progress: () => undefined } as Parameters<typeof runPracticeDebate>[0]);
+    };
+    const reportOf = (result: Awaited<ReturnType<typeof runPracticeDebate>>) =>
+      debateReport({ result, observer: new PracticeGateObserver(), startedAt: new Date(0), finishedAt: new Date(1_000) });
+
+    it("the wish goes to the lists and to Start, never to a dig; the end game is told in counts, every call is known, and the run proves PASS", async () => {
+      seen.endGame = WRITTEN;
+      const result = await practiceDebateWithStandIns({ start });
+      const [debate, dig] = seen.submits;
+      const lines = debate!.request.purpose_lines as PurposeLines;
+      expect(PurposeLinesSchema.parse(lines)).toEqual(lines);
+      expect(purposeLinesAskForResult(lines)).toBe(true);
+      expect(seen.said).toEqual([{ answers: lines.answers }]);
+      expect(dig!.request).not.toHaveProperty("purpose_lines");
+      expect(result).toMatchObject({ endGame: { written: true, attackers: 3, attacksAnswered: 2, parts: 2, lines: 3, linesStillOpen: 1, choices: 1, checkingChanged: true } });
+      // A call nobody told the practice about would stand here.
+      expect(result.unmappedCallSites).toEqual([]);
+      const report = reportOf(result);
+      expect(report).toMatchObject({ verdict: "PASS", reasons: [], endGame: { written: true } });
+      // The stand-in runner counts no calls at once, so that block (not this test's) is left out of the page.
+      const page = reportMarkdown({ ...report, parallel: undefined });
+      expect(page).toContain("The answer the person asked for:");
+      expect(page).toContain("2 of 3 AIs that looked for faults answered");
+      for (const words of ["Count the riders", "A made-up plan", "Ask the drivers"]) expect(JSON.stringify(report) + page).not.toContain(words);
+    });
+
+    it("asked for, and an ordinary answer came: NOT_PROVEN, never PASS", async () => {
+      const result = await practiceDebateWithStandIns({ start, attacks: 0 });
+      expect(result.endGame).toEqual({ written: false, attackers: 3, attacksAnswered: 0, parts: 0, lines: 0, linesStillOpen: 0, choices: 0, checkingChanged: false });
+      expect(reportOf(result)).toMatchObject({ verdict: "NOT_PROVEN", reasons: ["SHAPE_NOT_EXERCISED:END_GAME_NOT_WRITTEN"] });
+    });
+
+    it("an end game that cannot be read costs only its block: NOT_PROVEN, and the page says so", async () => {
+      seen.endGame = "UNREAD";
+      const report = reportOf(await practiceDebateWithStandIns({ start }));
+      expect(report).toMatchObject({ endGame: null, verdict: "NOT_PROVEN", reasons: ["SHAPE_NOT_EXERCISED:END_GAME_UNREAD"] });
+      expect(reportMarkdown({ ...report, parallel: undefined })).toContain("- could not be read");
+    });
+
+    it("without the switch nothing is asked for and the report keeps its keys", async () => {
+      const result = await practiceDebateWithStandIns({ start: { plan: "premium", paths: 5, digs: 0 }, attacks: 0 });
+      expect(seen.submits[0]!.request).not.toHaveProperty("purpose_lines");
+      expect(seen.said).toEqual([{ answers: [] }]);
+      expect(result).not.toHaveProperty("endGame");
+      expect(reportOf(result)).not.toHaveProperty("endGame");
+    });
+
+    it("a version that writes no end game is refused before any AI is asked", async () => {
+      for (const policy of [STEP_ROW, parseDebateShapePolicy({ ...THING_ROW, endGame: false })]) {
+        await expect(practiceDebateWithStandIns({ start, policy })).rejects.toMatchObject({ code: "PRACTICE_END_GAME_NOT_IN_FORCE" });
+      }
+      expect(seen.preStart).toEqual([]);
+      expect(seen.submits).toEqual([]);
     });
   });
 

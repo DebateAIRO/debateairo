@@ -10,7 +10,7 @@ import { TEST_APP_ORIGIN, testHttpIdentity, testSessionApplication, testSessionH
 
 /**
  * POST /v1/runs/{id}/cancel: a person takes back a debate or a dig that waits for its turn. The database decides it against a start of the
- * same moment (tests/integration/waiting-run-cancel-0283.test.ts); here, what the API says of each outcome and what the pages make of it.
+ * same moment (tests/integration/waiting-run-cancel-0285.test.ts); here, what the API says of each outcome and what the pages make of it.
  */
 
 const OWNER = testHttpIdentity("waiting-cancel-owner");

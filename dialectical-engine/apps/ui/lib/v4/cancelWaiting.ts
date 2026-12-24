@@ -2,7 +2,7 @@ import type { ContractClient } from "@debateai/contract";
 import { contractClient } from "../contractClient.js";
 
 /*
- * A debate or a dig that waits for its turn can be taken back by its person (POST /v1/runs/{id}/cancel, migration 0283). It then never
+ * A debate or a dig that waits for its turn can be taken back by its person (POST /v1/runs/{id}/cancel, migration 0285). It then never
  * starts. Its own page and its place on a map say so as the person's own act, never as something that went wrong.
  */
 

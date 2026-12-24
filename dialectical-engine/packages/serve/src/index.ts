@@ -39,6 +39,7 @@ import {
   withRunContentLease,
   type CryptoEnvelope,
   type DigPicksRead,
+  type AnswerVersionKey,
   type PathLineEntry,
   type PathRewriteEntry,
   type PathRewritesRead,
@@ -46,9 +47,11 @@ import {
   type RunOwnershipInput
 } from "@debateai/db";
 import { AnswerIndexSchema, ConditionMarkSchema, StoryBodySchema, ExecutionLedgerDigestSchema, PurposeLinesSchema, RunFoundPageSchema, isDigPickPathRef, type RunFoundPage, type Answer, type AnswerIndex, type ConditionMark, type DigSuggestion, type Edge, type ExecutionLedgerDigest, type RunCalls, type Inspection, type InvestigationAccepted, type Node, type VerdictState, webRanOnFree } from "@debateai/contract";
-import type { AnswerBranches, RunPathProgress } from "@debateai/contract";
+import type { AnswerBranches, RunAnswerStep, RunPathProgress } from "@debateai/contract";
 import {
-  postgresBranchReadPorts, postgresPathProgressReadPorts, readAnswerBranches, readRunPathProgress as readPathProgressOfRun, webPathRootsOfBranches
+  endGameMembersOf, postgresBranchReadPorts, postgresEndGameReadPorts, postgresPathProgressReadPorts, readAnswerBranches,
+  readAnswerStep as readAnswerStepOfRun, readRunPathProgress as readPathProgressOfRun,
+  webPathRootsOfBranches
 } from "./branches.js";
 import { projectModelAssignment, type PinnedRoleAssignmentRow } from "./model-assignment.js";
 import { judgesComparisonOf, judgesRecountApplies, servedPositionOf } from "./judges-comparison.js";
@@ -64,8 +67,8 @@ import {
 } from "./web-sources.js";
 import {
   digSuggestionsOf, debateOpenNowOf,
-  changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, ownWordsOf, pathHistoryOf, restsOnOf, serveDig, serveMainAnswer,
-  servePathRewrites, storyPathLinesOf, turnsOnTheLine, storyPathPointsOf, type DebatePoints, type PathTrustSources, type RewriteTurn,
+  changedBelowPathsOf, digLevelsOf, digsBelowOf, latestWrittenReportOf, ownWordsOf, pathHistoryOf, restsOnOf, serveDig, serveMainAnswer, servedVersionKeyOf,
+  servePathRewrites, storedVersionTextOf, storyPathLinesOf, turnsOnTheLine, storyPathPointsOf, type DebatePoints, type PathTrustSources, type RewriteTurn,
   type StoryPathPoints
 } from "./path-rewrites.js";
 import { inPathOrder, pathNodePlacesOf } from "./path-order.js";
@@ -3018,8 +3021,9 @@ export class ServeRepository {
     // Dig-model revision W4-5: the rewrites are the owner's alone (the row above is the ownership check) and are read
     // before this answer's own lease, since each is sealed under its dig's key. A read inside a caller's lease (the
     // publication's, the review catch-up's: neither shows them) and a legacy asker's read carry none.
-    const digModel = access.ownerRef === null || isRunContentLeaseHeld() ? {}
-      : { ...await this.#readPathRewrites(row.run_id), ...await this.#readMainAnswerAndLines(row.run_id) };
+    const ownReads = access.ownerRef === null || isRunContentLeaseHeld() ? null
+      : { rewrites: await this.#readPathRewrites(row.run_id), main: await this.#readMainAnswerAndLines(row.run_id) };
+    const digModel = ownReads === null ? {} : { ...ownReads.rewrites, ...ownReads.main.served };
     // W4-3 (0141): the AI's newest suggestions per path, read here for the same reason: each set is sealed under the run that paid for it.
     const pathSuggestions: PathSuggestionSets = access.ownerRef === null || isRunContentLeaseHeld() ? { sets: new Map(), failed: new Set() }
       : await this.#readPathSuggestions(row.run_id);
@@ -3109,6 +3113,13 @@ export class ServeRepository {
       readMode: currentRead ? "CURRENT" : "SEALED_VERSION"
     });
     const hasEviction = currentRead && allEvents.some((event) => event.status === "EVICTED");
+    // The end game, stage 1: the structure of the very version whose text goes out: the main answer's current version (read above, so none
+    // inside a caller's lease), else the first; with an evicted number the first text is withheld, and its structure with it.
+    const updated = ownReads?.main.version ?? "first";
+    const endGame = await endGameMembersOf(postgresEndGameReadPorts(this.pool), { runId: row.run_id, branches,
+      version: hasEviction && updated === "first" ? null : updated,
+      text: updated === "first" ? composedContent.segments.map((segment) => segment.text) : ownReads!.main.text,
+      legacyAsker: access.ownerRef === null, dig: digModel.dig !== undefined });
     const conditionMarks = row.condition_marks.map((mark) => ConditionMarkSchema.parse(mark));
     for (const candidate of answerServeState.conditionMarks) {
       const mark = ConditionMarkSchema.parse(candidate);
@@ -3342,7 +3353,9 @@ export class ServeRepository {
       ...(digModel.dig !== undefined && digSuggestionsPending({ dig: digModel.dig, web: servedWeb?.web ?? null, sets: new Set(pathSuggestions.sets.keys()), now: Date.now() })
         ? { dig: { ...digModel.dig, suggestions_pending: true as const } } : {}),
       // V4 start step, Task 58: a path debate's paths (each its own branch); absent on every R22 answer.
-      ...(branches === null ? {} : { branches })
+      ...(branches === null ? {} : { branches }),
+      // The end game, stage 1, last: `end_game` or `advice_line`; neither on a judgement debate (today's answer, byte for byte).
+      ...endGame
     };
     });
   }
@@ -3682,6 +3695,14 @@ export class ServeRepository {
     }
   }
 
+  /**
+   * The end game, stage 1: whether the answer of the owner's own running debate is being written or checked (./branches.ts `readAnswerStep`),
+   * for a run read whose paths are all done; null for another person's debate and for one whose receipt holds no end game. Nothing is opened.
+   */
+  async readRunAnswerStep(runId: string, ownership: RunOwnershipInput): Promise<RunAnswerStep | null> {
+    return await this.#ownsRun(runId, ownership) ? readAnswerStepOfRun(this.pool, runId) : null;
+  }
+
   /** Whether the debate is this person's (core.run_is_owned_by, the rule every served read applies first). */
   async #ownsRun(runId: string, ownership: RunOwnershipInput): Promise<boolean> {
     const access = normalizeRunOwnership(ownership);
@@ -3951,11 +3972,14 @@ export class ServeRepository {
     return line.length > 0 ? line : null;
   }
 
-  async #readMainAnswerAndLines(runId: string): Promise<Pick<Answer, "main_answer" | "purpose_lines">> {
+  /** `version`: whose text the answer serves with these (`servedVersionKeyOf`), so its end game is read and no other's. */
+  async #readMainAnswerAndLines(runId: string): Promise<{ served: Pick<Answer, "main_answer" | "purpose_lines">; version: AnswerVersionKey;
+    /** A newer version's texts as stored; empty for "first", whose text is the answer's own. */
+    text: readonly string[] }> {
     const tree = new PostgresTreeUpdateRunnerRepository(this.pool);
     const [versions, sealedLines, line] = await Promise.all([tree.readMainAnswers(runId), tree.readPurposeLines(runId), tree.readLine(runId)]);
     const writing = (line ?? []).some((entry) => entry.state === "WRITING");
-    if ((versions === null || versions.length === 0) && sealedLines === null && !writing) return {};
+    if ((versions === null || versions.length === 0) && sealedLines === null && !writing) return { served: {}, version: "first", text: [] };
     try {
       return await withRunContentLease(this.pool, [runId.toLowerCase()], async () => {
         const ciphers = await prepareLeasedContentEncryptionForRuns(this.pool, [runId.toLowerCase()]);
@@ -3967,13 +3991,15 @@ export class ServeRepository {
             decryptLeasedContentForRun<unknown>(cipher, RUN_PURPOSE_LINES_CARRIER, runId, sealedLines, null));
           await cipher.assertLive();
           const main = serveMainAnswer(rows, writing);
-          return { ...(main === null ? {} : { main_answer: main }), ...(lines?.success === true ? { purpose_lines: lines.data } : {}) };
+          const version = servedVersionKeyOf(rows, main);
+          return { served: { ...(main === null ? {} : { main_answer: main }), ...(lines?.success === true ? { purpose_lines: lines.data } : {}) },
+            version, text: storedVersionTextOf(rows, version) };
         } finally {
           await cipher.close();
         }
       });
     } catch (error) {
-      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return {};
+      if (error instanceof TypedDomainError && error.code === "PRIVATE_CONTENT_ERASED") return { served: {}, version: "first", text: [] };
       throw error;
     }
   }

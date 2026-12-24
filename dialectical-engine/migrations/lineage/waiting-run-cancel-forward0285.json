@@ -1,14 +1,14 @@
 {
-  "version": "waiting-run-cancel-forward0283-v1",
+  "version": "waiting-run-cancel-forward0285-v1",
   "baseRecipeSha256": "3ad4ca844799fa0e498124250dba11683d0e305a2e3571468809ec5a6cec45c2",
   "previous": {
-    "name": "0279_waiting_run_handover.sql",
-    "manifestSha256": "499f67beb26e0e9d1c0f76c5b59573445b9624d44d97867ff83f2faf5a210fb2",
+    "name": "0281_public_debate_result.sql",
+    "manifestSha256": "9f62989ca2420fd2270a954f181e5dd0b3373717329ac14f9deb38564e917d7b",
     "verifierSha256": "12eda800397d7da482e9b88b14b08d762ced9889214033ef8605163a8211fe57"
   },
   "migration": {
-    "name": "0283_waiting_run_cancel.sql",
-    "sha256": "c74fa7885138731b92197c4b4903911da12293ac108ad96df3823f6f9ae42e90"
+    "name": "0285_waiting_run_cancel.sql",
+    "sha256": "6bff763903959256cb409c3a1f0cef4a94e0d291ec5ff9f62c4703bc42014f5f"
   },
   "verifier": {
     "path": "lineage/verify-effective-capabilities-130.sql",

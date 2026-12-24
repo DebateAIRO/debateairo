@@ -1,5 +1,5 @@
-// tests/integration/waiting-run-cancel-0283.test.ts
-// Migration 0283 on real PostgreSQL, on the product's own logins: a person takes back a debate or a dig that waits for its turn. It never
+// tests/integration/waiting-run-cancel-0285.test.ts
+// Migration 0285 on real PostgreSQL, on the product's own logins: a person takes back a debate or a dig that waits for its turn. It never
 // starts, nothing is held or charged for it, its card on a public debate is free again and open pages are told; the question it was started
 // from is back among the ones not started, with its place among the twenty kept, and the calls made before Start stay counted and go with
 // the question to the next debate started from it. Cancel and start at the same moment, from two connections, in both orders: one of them
@@ -203,7 +203,7 @@ beforeEach(async () => {
   monthSpent = true;
 });
 
-describe("0283: a person takes back what waits", () => {
+describe("0285: a person takes back what waits", () => {
   it("a debate, a dig on their own debate and a dig on a public one: closed with their own code, never started, nothing held or charged, by this release or the next", async () => {
     const [ana, bo, cy, di] = [await account(), await account(), await account(), await account()];
     const debate = await publishedDebate(ana);
@@ -273,7 +273,7 @@ describe("0283: a person takes back what waits", () => {
   }, 300_000);
 });
 
-describe("0283: cancel and start at the same moment", () => {
+describe("0285: cancel and start at the same moment", () => {
   /** Waits until so many connections of the API wait for a lock. */
   const waiting = (count: number) => vi.waitFor(async () => expect(await one<number>(
     "SELECT count(*)::int AS value FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND state='active'")).toBeGreaterThanOrEqual(count),
@@ -351,7 +351,7 @@ describe("0283: cancel and start at the same moment", () => {
   }, 600_000);
 });
 
-describe("0283: what open pages show of it", () => {
+describe("0285: what open pages show of it", () => {
   const listMark = async (who: StoryEncryptedOwner) => (await new PostgresLiveMarksRepository(pools.system).ownMarks([who.ownerRef])).get(who.ownerRef);
   const ownMark = async (who: StoryEncryptedOwner, run: string) => (await new PostgresLiveMarksRepository(pools.system).debateMarks([{ ownerRef: who.ownerRef, runId: run }]))[0]!.mark;
   const publicMark = async (debate: Debate) => (await new PostgresLiveMarksRepository(pools.system).publicMarks([debate.ref])).map((each) => `${each.state} ${each.mark}`);
@@ -379,7 +379,7 @@ describe("0283: what open pages show of it", () => {
   }, 300_000);
 });
 
-describe("0283: the question the debate was started from", () => {
+describe("0285: the question the debate was started from", () => {
   const signing = newStartStepKey();
   /** The API's own service over the real store and rows, with one person's kept question; the keys are the test's. */
   async function kept(who: StoryEncryptedOwner, count = 1) {
@@ -497,7 +497,7 @@ const beforeStart = (who: StoryEncryptedOwner, run: string) => inside(who, async
 });
 const [COUNTED, GIVEN_BACK] = [[SMALL_CALL + PATH_LIST, "SOME"], [0, "NONE"]];
 
-describe("0283: the calls made before Start", () => {
+describe("0285: the calls made before Start", () => {
   it("stay counted when the person takes the debate back, are not made again for the same question, and count once when it is started again", async () => {
     const bo = await account();
     const tryRef = await askedBeforeStart(bo);
@@ -517,7 +517,7 @@ describe("0283: the calls made before Start", () => {
   }, 300_000);
 });
 
-describe("0283's functions", () => {
+describe("0285's functions", () => {
   it("are the API's login's alone, and the pass over every account's questions its own login's outside a request", async () => {
     for (const role of ["public", "debateai_runtime", "debateai_billing_runtime", "debateai_authorization_runtime", "debateai_erasure_runtime", "debateai_replay", "debateai_data_export_worker", "debateai_rls_all_accounts"]) {
       const may = async (name: string) => one<boolean>("SELECT has_function_privilege($1,$2,'EXECUTE') AS value", [role, name]);
@@ -530,6 +530,6 @@ describe("0283's functions", () => {
   });
 
   it("applies a second time over itself", async () => {
-    await database.pool.query(await readFile(new URL("../../migrations/0283_waiting_run_cancel.sql", import.meta.url), "utf8"));
+    await database.pool.query(await readFile(new URL("../../migrations/0285_waiting_run_cancel.sql", import.meta.url), "utf8"));
   });
 });

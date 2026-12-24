@@ -148,7 +148,10 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "public_climb_done", "public_contribution", "public_contribution_check",
       // 0206: the runner's check's reason for a contribution it refused, a code; it goes with its contribution.
       "public_contribution_refusal",
-      "public_debate_report", "public_debate_update",
+      "public_debate_report",
+      // 0281: the end games a public page shows and its advice flag, sealed under the publication's key beside its copies, once per piece.
+      "public_debate_result",
+      "public_debate_update",
       // 0194 upvotes on public debates: one row per account per public debate; the row leaves with the account.
       "public_debate_upvote",
       "public_dig_input",
@@ -194,7 +197,7 @@ describe("S2 identity schema on real PostgreSQL", () => {
       "social_enrollment", "social_flow", "social_identity", "staff_webauthn_metadata", "step_up_grant", "synthesis_check_erasure_binding",
       "totp_login_lockout", "unfinished_signup_key_cleanup", "user",
       "verification_delivery_reservation", "verification_token_credential",
-      // 0283: which kept question a waiting debate was started from, until it starts or its person takes it back.
+      // 0285: which kept question a waiting debate was started from, until it starts or its person takes it back.
       "waiting_question",
       // 0132 web evidence store: a debate's searches, pages, transient page texts, readings, extracts, packs, picks, choices.
       "web_extract", "web_pack", "web_page", "web_page_text",

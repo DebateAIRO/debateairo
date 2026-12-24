@@ -4,55 +4,59 @@ import type { PoolClient } from "pg";
 import type { ForwardStepAnchor, ForwardStepPlan } from "./migration-forward-chain.js";
 
 /**
- * 0283, a person takes back a debate or a dig that waits (expand; migrations/lineage/README.md "A person takes back a debate or a dig that
- * waits (0283)"): one table, which kept question a waiting run was started from, and five functions: the person's Cancel, the table's writer
- * and the person's read on the API's login, the read of the started ones on the cross-account marker, and the state they share, which no role
- * may call. No table, trigger, function or grant of an earlier step changes, so it amends none. It keeps 0130's verifier and has no
- * replayVerifierSql: its check is its postcondition, compared on every later migrate().
+ * 0280, what is kept beside a debate's answer (expand; migrations/lineage/README.md "The result a debate hands over (0280)"; intent first,
+ * part 3a, and stage 1 "one answer"): one table of sealed parts (`core.path_result_part`: each answer version's end game and notebook, what
+ * a path settles, the result a report was told of; sealed under the debate's key, bound to the part's name, insert-once) and six functions:
+ * its two content guards, its writer, its reader and two reads that open nothing (the copy's turn, whether there is an end game), the last
+ * four keeping the migration's owner and granted to the runtime only. No table, trigger, function or grant of an earlier step changes, so
+ * it amends none. It keeps 0130's verifier and has no replayVerifierSql: its check is its postcondition, compared on every later migrate().
  */
-const NAME = "0283_waiting_run_cancel.sql";
-const VERSION = "waiting-run-cancel-forward0283-v1";
-const MANIFEST_PATH = "lineage/waiting-run-cancel-forward0283.json";
+const NAME = "0280_path_result.sql";
+const VERSION = "path-result-forward0280-v1";
+const MANIFEST_PATH = "lineage/path-result-forward0280.json";
 const VERIFIER_PATH = "lineage/verify-effective-capabilities-130.sql";
 const PREVIOUS = "0279_waiting_run_handover.sql";
-/** What the step creates, digested whole. */
-const TABLES = ["identity.waiting_question"] as const;
-const FUNCTIONS = [
-  "identity.waiting_question_state(uuid)",
-  "identity.hold_waiting_question(uuid,uuid,uuid)",
-  "identity.read_waiting_questions(uuid)",
-  "identity.read_started_questions(integer)",
-  "identity.cancel_waiting_run(uuid,uuid)"
-] as const;
+/** The six functions the step creates, each digested whole (owner, definer, settings, volatility, body and ACL). */
+const FUNCTIONS: readonly string[] = [
+  "core.enforce_content_ciphertext_path_result_part()",
+  "core.enforce_content_attestation_v2_path_result_part()",
+  "core.record_path_result_part(uuid,text,jsonb,bytea)",
+  "core.read_path_result_parts(uuid,text)",
+  "core.read_end_game_turn(uuid)",
+  "core.run_has_end_game(uuid)"
+];
+/** The table the step creates, digested whole (owner, ACL, columns, constraints, indexes, triggers, rules). */
+const TABLES: readonly string[] = ["core.path_result_part"];
 const AMENDS: readonly never[] = [];
-const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0283_${detail}`); };
+const fail = (detail: string): never => { throw Error(`MIGRATION_FORWARD0280_${detail}`); };
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const exactKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const digest = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{64}$/u.test(value);
 
-/** The tables (owner, ACL, columns, constraints, indexes, triggers) and the functions. */
+/** The functions and the tables, each whole: a changed body, owner, grant, column, constraint, index or trigger moves the digest. */
 async function postconditionEvidence(client: PoolClient): Promise<string> {
-  const tables = (await client.query(`
-    SELECT relation,pg_get_userbyid(c.relowner) owner,c.relkind,c.relpersistence,c.relrowsecurity rls,c.relforcerowsecurity force_rls,
-      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT pg_get_userbyid(a.grantee)||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) g) acl,
-      (SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'required',a.attnotnull,'acl',a.attacl::text,'default',pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) columns,
-      (SELECT jsonb_agg(k.conname||':'||pg_get_constraintdef(k.oid) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) constraints,
-      (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid=c.oid) indexes,
-      (SELECT jsonb_agg(t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid) ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) triggers
-    FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) ORDER BY relation`, [TABLES])).rows;
-  if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
   const functions = (await client.query(`
     SELECT signature,pg_get_userbyid(p.proowner) owner,p.prosecdef definer,p.proconfig config,p.provolatile volatility,
       encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') definition,
       (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT coalesce(pg_get_userbyid(nullif(a.grantee,0)),'PUBLIC')||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) g) acl
     FROM unnest($1::text[]) signature JOIN pg_proc p ON p.oid=to_regprocedure(signature) ORDER BY signature`, [FUNCTIONS])).rows;
   if (functions.length !== FUNCTIONS.length) return fail("POSTCONDITION_OBJECTS");
-  return sha(JSON.stringify({ tables, functions }));
+  const tables = (await client.query(`
+    SELECT relation,pg_get_userbyid(c.relowner) owner,c.relkind,c.relpersistence,c.relrowsecurity rls,c.relforcerowsecurity force_rls,
+      (SELECT jsonb_agg(g.item ORDER BY g.item) FROM (SELECT pg_get_userbyid(a.grantee)||':'||a.privilege_type||':'||a.is_grantable::text item FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a) g) acl,
+      (SELECT jsonb_agg(jsonb_build_object('name',a.attname,'type',format_type(a.atttypid,a.atttypmod),'required',a.attnotnull,'acl',a.attacl::text,'default',pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) columns,
+      (SELECT jsonb_agg(k.conname||':'||pg_get_constraintdef(k.oid) ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) constraints,
+      (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid=c.oid) indexes,
+      (SELECT jsonb_agg(t.tgname||':'||t.tgenabled::text||':'||pg_get_triggerdef(t.oid) ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) triggers,
+      (SELECT jsonb_agg(pg_get_ruledef(r.oid) ORDER BY r.rulename) FROM pg_rewrite r WHERE r.ev_class=c.oid) rules
+    FROM unnest($1::text[]) relation JOIN pg_class c ON c.oid=to_regclass(relation) AND c.relkind='r' ORDER BY relation`, [TABLES])).rows;
+  if (tables.length !== TABLES.length) return fail("POSTCONDITION_OBJECTS");
+  return sha(JSON.stringify({ functions, tables }));
 }
 
-export async function loadForward0283(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
+export async function loadForward0280(anchor: ForwardStepAnchor): Promise<ForwardStepPlan> {
   const directory = new URL("../../../migrations/", import.meta.url);
   const bytes = await readFile(new URL(MANIFEST_PATH, directory));
   const raw: unknown = JSON.parse(bytes.toString("utf8"));
