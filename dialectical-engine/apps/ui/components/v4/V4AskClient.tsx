@@ -496,7 +496,7 @@ function FreeNotice({ words }: Readonly<{ words: string }>) {
   // The space between the sentences stays in the text (a reader that joins the lines hears the words as written); between
   // two blocks it draws nothing.
   return (
-    <div className="note tell a4AskPublicNotice" role="note">
+    <div className="note tell a4AskPublicNotice" role="note" tabIndex={-1}>
       <I.info />
       <div>
         <p className="b">{cut === null ? words : cut[1]}</p>
@@ -1352,6 +1352,8 @@ function V4AskForm({
     if (step === "read" && focusIsLost()) readHeading.current?.focus();
   }, [languageOver, step]);
 
+  /** A press was stopped for the notice that the debate is public, and the keyboard has not gone to the notice yet. */
+  const noticeHeld = useRef(false);
   /** Task 76b: a new press clears what the last one said (its refusal, its declined consent, its plan line, "Cancelled."). */
   function clearPressLines(): void {
     setRefusal(null);
@@ -1360,12 +1362,19 @@ function V4AskForm({
     setPlanUnknown(false);
     setDeclinedAtStart(null);
     setUndone(false);
+    noticeHeld.current = false;
   }
 
   // What a press is made of, as it was at the press and as it is now (planAtPress).
   const madeOf = [step, question, boxWords, goal, mode, carryOn] as const;
   const madeOfNow = useRef<Readonly<{ parts: readonly unknown[]; plan: PathPlan | null }>>({ parts: madeOf, plan });
   madeOfNow.current = { parts: madeOf, plan };
+  // A press stopped for the notice that the debate is public: the keyboard goes to the notice, once it is drawn and the button is back.
+  useEffect(() => {
+    if (!noticeHeld.current || !ask.freePublicNotice || pendingShown || checkingPlan !== null) return;
+    noticeHeld.current = false;
+    (step === "ask" ? stepOne : stepTwo).current?.querySelector<HTMLElement>(".a4AskPublicNotice")?.focus();
+  }, [ask.freePublicNotice, pendingShown, checkingPlan]);
   /**
    * Task 76b, rule 2b (read-f3, 4 Nov night): while the plan is unknown (FAILED, or not read yet on a page loaded on step 2),
    * a press first reads the room once more, with "Checking your plan…" on what was pressed and nothing waiting. A read that
@@ -1385,7 +1394,10 @@ function V4AskForm({
       setPlanUnknown(true);
       return null;
     }
-    if (roomIsFree(fresh) && !ask.freePublicNotice) return null;
+    if (roomIsFree(fresh) && !ask.freePublicNotice) {
+      noticeHeld.current = true;
+      return null;
+    }
     return { free: roomIsFree(fresh), room: fresh, readNow: true };
   }
 
@@ -1525,6 +1537,7 @@ function V4AskForm({
       const outcome = await ask.submit(handOver?.questionLine ?? sending.line, sending.mode, "ask", null, sending.purposeLines, undefined, handOver,
         { noticeShown: sending.noticeShown });
       if (settleOutcome(outcome, sending, handOver, shownPendingPaths.current ?? [])) return; // the map stays until the map page takes over
+      noticeHeld.current = outcome.kind === "STOPPED" && outcome.noticeNeeded === true;
     } catch {
       setRefusal(t(catalog, "v4.ask.failed"));
       setRefusalWaits(false);

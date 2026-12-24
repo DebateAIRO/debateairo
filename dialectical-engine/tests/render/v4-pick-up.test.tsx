@@ -1016,6 +1016,28 @@ describe("a reload on step 2 reopens it from the account (owner answer S1 A)", (
     expect(router.push).toHaveBeenCalledTimes(1);
   });
 
+  it.each([["at the press"], ["at the send"]] as const)("Start stopped %s for the notice that the debate is public: the keyboard is on the notice", async (stopped) => {
+    const kept = keptOf(reduced(shapedPlan(), { type: "UNTICK", key: "kp04" }, { type: "UNTICK", key: "kp05" }), { mode: "quick", width: 3 });
+    if (stopped === "at the press") {
+      const reads = heldReads();
+      await reloaded(kept);
+      startButton().focus();
+      await press(startButton());
+      await reads.answers(room({ plan_id: "FREE" }));
+      expect(server.createDebate).not.toHaveBeenCalled();
+    } else {
+      keep(kept);
+      await pickedUp();
+      server.createDebate.mockRejectedValueOnce(new ContractHttpError("FORBIDDEN", 403, "FREE_PUBLIC_NOTICE_REQUIRED", "FREE_PUBLIC_NOTICE_REQUIRED"));
+      startButton().focus();
+      await press(startButton());
+      expect(server.createDebate).toHaveBeenCalledTimes(1);
+    }
+    const notice = host!.querySelector(".a4StartBar .a4AskPublicNotice");
+    expect(notice).not.toBeNull();
+    expect(document.activeElement).toBe(notice);
+  });
+
   it("a question whose list never came, Start pressed before the room was read once: the saved id and the box for the report go with it", async () => {
     const reads = heldReads();
     await reloaded(keptOf(shapedPlan(), { menu: null, end: "NONE", noneReason: "DEADLINE", lateLists: [] }));
