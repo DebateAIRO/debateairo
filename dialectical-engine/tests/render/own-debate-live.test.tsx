@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ContractHttpError, type Answer, type RunProjection, type RunVisibility } from "@debateai/contract";
 import { liveLineFetch, LiveLineStandIn } from "../../tools/v4-mock-api/live-line.js";
@@ -47,6 +48,7 @@ vi.mock("@/lib/contractClient", async (original) => {
 });
 vi.mock("@/lib/loadPageAnew", () => ({ loadPageForAnotherPerson: async () => { api.loads += 1; } }));
 
+import { DocumentTitle } from "../../apps/ui/components/DocumentTitle.js";
 import { announceSessionChange } from "../../apps/ui/components/support/sessionChange.js";
 import { LINGER_MS, SETTLE_MS, TELL_GAP_MS } from "../../apps/ui/lib/v4/liveLine.js";
 import { signInDialogIsOver, signInDialogOpens } from "../../apps/ui/lib/signInMoment.js";
@@ -58,6 +60,7 @@ const RUN = "00000000-0000-4000-8000-0000000000a1";
 const PUBLIC_REF = "f1000000-0000-4000-8000-000000000001";
 /** What stands in the seeded debate, and what a dig made elsewhere wrote in its place. */
 const NEW_WORDS = "Zimnicea could store wind for nine days in old salt mines.";
+const NEWER_WORDS = "Zimnicea could store wind for twelve days in new salt mines.";
 const VIEW = "Do not forget the farmers of Teleorman.";
 
 let line: LiveLineStandIn;
@@ -194,6 +197,25 @@ describe("a change made elsewhere", () => {
     await flush();
     expect(text()).toContain(NEW_WORDS);
     expect(waitLine()).toBeNull();
+  });
+
+  it("a version that waited is not drawn over a newer one that the page's own watch has drawn meanwhile", async () => {
+    await mount();
+    await writeAView();
+    harness.fresh = changedAnswer();
+    await changed();
+    expect(waitLine()).not.toBeNull();
+    const newer = JSON.parse(JSON.stringify(changedAnswer()).replaceAll(NEW_WORDS, NEWER_WORDS)) as Answer;
+    harness.fresh = newer;
+    harness.loadAnswer = vi.fn(async (runId: string) => (runId === RUN ? newer : null));
+    await pass(READ_AGAIN_MS * 2);
+    await flush();
+    expect(text()).toContain(NEWER_WORDS);
+    harness.loadAnswer = vi.fn(async () => null);
+    await click(buttonNamed(CATALOG["v4.suggest.cancel"]!, panel()));
+    await flush();
+    expect(text()).toContain(NEWER_WORDS);
+    expect(text()).not.toContain(NEW_WORDS);
   });
 
   it("news that changes nothing on the page draws nothing and says nothing, also under something being written", async () => {
@@ -442,6 +464,44 @@ describe("whose page it is", () => {
     await flush();
     expect(page().querySelector("[data-page-unseen]")).toBeNull();
     expect(ownBox()?.value).toBe(VIEW);
+  });
+
+  describe("the tab's title", () => {
+    let titled: Root;
+    const itsTitle = async (): Promise<void> => {
+      page().id = "main-content";
+      titled = createRoot(document.createElement("div"));
+      await act(async () => titled.render(<DocumentTitle brand="Brand" />));
+    };
+    afterEach(async () => { await act(async () => titled.unmount()); document.title = ""; });
+
+    it("does not name the question while it is not known whose the new session is; it does for the same person", async () => {
+      await mount();
+      // The page's own word on how the debate stands, which goes first in the tab.
+      page().querySelector("#page-content")!.setAttribute("data-tab-prefix", "Ready");
+      await itsTitle();
+      const named = document.title;
+      expect(named).toMatch(/^Ready · /u);
+      expect(named).toContain(oldWords);
+      let says!: (session: unknown) => void;
+      cookie = SESSION("b");
+      api.session = () => new Promise((resolve) => { says = resolve; });
+      await anotherTabSays();
+      await pass(SESSION_ANSWER_LATE_MS);
+      expect(page().querySelector("[data-page-unseen]")).not.toBeNull();
+      expect(document.title).toBe("Brand");
+      await act(async () => says({ asker_id: "ana" }));
+      await flush();
+      expect(document.title).toBe(named);
+    });
+
+    it("is without it at once as the browser puts the page away, which then runs no timer", async () => {
+      await mount();
+      await itsTitle();
+      expect(document.title).toContain(oldWords);
+      await act(async () => { window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })); });
+      expect(document.title).toBe("Brand");
+    });
   });
 
   it("the sign-in dialog open over the page: the debate and what is being written stay, and stay when the same person has signed in", async () => {

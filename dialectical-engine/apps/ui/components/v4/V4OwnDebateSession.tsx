@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { UNSEEN_AFTER_ATTRIBUTE } from "@/components/DocumentTitle";
 import { V4Header } from "@/components/v4/V4Header";
 import { V4LoadingPage, V4SignInAgain } from "@/components/v4/V4LoadingOutline";
 import { V4WordsKept } from "@/components/v4/V4WordsKept";
@@ -77,8 +78,8 @@ export function V4OwnDebateSession({ catalog, children }: Readonly<{
   return (
     <>
       {unseen ? <V4LoadingPage catalog={catalog} /> : null}
-      {/* Everything after it is out of sight (12-map.css); a box around the page would come between the page and its layout's root. */}
-      {unseen ? <span hidden data-page-unseen="" /> : null}
+      {/* Everything after it is out of sight (12-map.css) and out of the tab's title; a box around the page would come between the page and its layout's root. */}
+      {unseen ? <span hidden {...{ [UNSEEN_AFTER_ATTRIBUTE]: "" }} /> : null}
       <Fragment key={session.turn}>{children({ afresh: session.turn > 0, wordsKept })}</Fragment>
     </>
   );
