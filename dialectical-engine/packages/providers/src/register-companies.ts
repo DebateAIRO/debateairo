@@ -6,7 +6,7 @@
  * version a debate runs on (`createPreviewGuardedFetch`, `createRegisterOnlyFetch`). tests/unit/register-companies.test.ts holds the
  * list equal to the website's rows (apps/ui/lib/legal/pages.ts), so a company is added in both places at once, its facts checked first.
  */
-import { previewModelRow, type PreviewModelRow, type PreviewProviderName } from "./preview-models.js";
+import { PREVIEW_MODEL_ROWS, previewModelRow, type PreviewModelRow, type PreviewProviderName } from "./preview-models.js";
 
 /** The companies by the keys the API and the website know them by. Perplexity is the web search; the others run models. */
 export const REGISTER_COMPANIES: readonly (PreviewProviderName | "perplexity")[] = Object.freeze(["anthropic", "deepinfra", "openai", "perplexity"]);
@@ -22,6 +22,15 @@ export function companyOnRegister(company: string): boolean {
  */
 export function previewRowMayBeAsked(row: PreviewModelRow): boolean {
   return companyOnRegister(row.provider) && row.partnerServed !== true;
+}
+
+/**
+ * Whether a gate serves anything that may be asked: its company is listed, and not every model of its own is kept from text. A gate that
+ * serves nothing of the kind is never waited for, whatever state it is in. The web search's gate serves no model of its own.
+ */
+export function gateMayBeAsked(gate: string): boolean {
+  const rows = PREVIEW_MODEL_ROWS.filter((row) => row.provider === gate);
+  return companyOnRegister(gate) && (rows.length === 0 || rows.some(previewRowMayBeAsked));
 }
 
 /** Whether a model may never be asked for the reason above. False for a model that is no reviewed row: a local one. */

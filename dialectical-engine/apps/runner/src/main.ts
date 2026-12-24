@@ -53,7 +53,7 @@ import {
 // ONE line on purpose: `tests/architecture/dev-runner-provider-set.test.ts` pins this
 // import line so `probeTarget` — the persisting probe — cannot enter this module under
 // any local name (codex r2 B1). A multi-line import hides the specifiers from that pin.
-import { personGatePortsOf, createPreviewGuardedFetch, createRegisterOnlyFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, type PreviewGateRemaining, type ProviderGateway } from "@debateai/providers";
+import { personGatePortsOf, createPreviewGuardedFetch, createRegisterOnlyFetch, createPreviewBudgetRpcPorts, createPreviewBusyCoordinator, learnPreviewKeepsUntaken, previewRunResilience, withPreviewProviderCallPolicy, previewProbeControls, previewSealedRoleFallbackCovered, previewTargetGatewayControls, PREVIEW_GLM_DEADLINE_MS, observeClaimTimeTarget, providerTargetGatewayControls, providerTargetPrice, previewTargetChargePrice, resolveProviderTargetCredentials, previewStructureRepairRoute, previewStructureRepairCeiling, withStructureRepair, previewFinalWriterTierUnreadLine, type PreviewFinalWriterTierUnread, gateMayBeAsked, type ProviderGateway } from "@debateai/providers";
 import {
   STORY_SHAPES_DIR_ENV_KEY,
   StoryWriter,
@@ -67,6 +67,7 @@ import { applyPreviewGateCapacities, previewCallSubjects, previewGateNames, prev
 import { runReceiptRefusesStructureRepair, runStructureRepairChoice } from "./structure-repair-choice.js";
 import { createPickupChecks } from "./pickup-checks.js";
 import { createBackInLine } from "./back-in-line.js";
+import { createLateWorkRoom } from "./late-work-room.js";
 import { createRunInFlight } from "./run-in-flight.js";
 import { createRunFinalWriterTerms, createRunnerSettingsCache, createRunSettingsVersions, finalWriterTermsResolver, loadRunnerVersionSettings, preloadRunnerSettings, readRunnerSiteContext, readRunSettingsVersionNow, createSwitchedOnSettingsReader, runCostEnvelopeGuardOf, runnerSettingsLine, runnerWebSearchSettings, runnerSettingsOfVersion, runPreviewThinkingLevelsOf, runVersionMapper, staleReadyDayAdmission } from "./run-settings.js";
 import {
@@ -412,26 +413,9 @@ assertRunnerPrimaryProviderConfiguration({
  * debate's key, instead of being stored FAILED (the story writer's own hold, below); the late-story sweep writes it again.
  */
 const lateStories = lateStoryPortsOf(pool, storyLog);
-/**
- * 0242: whether the gates have room for a late try asking these members now (all the gates, with none named): every gate that serves
- * one of them is active, its day open, with a call left and money left for its largest hold. A gate that cannot be read has none. Off
- * the preview there are no gates: always. With no room the try waits and nothing is counted; each call is still reserved by its gate
- * before it is sent.
- */
-const lateWorkRoomFor = async (providerRefs?: readonly string[]): Promise<boolean> => {
-  if (previewGate === undefined) return true;
-  const subjects = previewCallSubjects(previewGate);
-  const gates = providerRefs === undefined ? Object.keys(previewGateRemaining)
-    : [...new Set(providerRefs.map((ref) => subjects.subjectOf(ref).gate).filter((gate): gate is NonNullable<typeof gate> => gate !== null))];
-  for (const gate of gates) {
-    const read = (previewGateRemaining as Readonly<Record<string, () => Promise<PreviewGateRemaining>>>)[gate];
-    if (read === undefined) return false;
-    const remaining = await read().catch(() => null);
-    if (remaining === null || remaining.state !== "active" || !remaining.windowOpen || remaining.remainingCalls < 1
-      || remaining.remainingNanoUsd < remaining.largestReservationNanoUsd) return false;
-  }
-  return true;
-};
+/** 0242: whether a late try has room at the gates now (late-work-room.ts). Off the preview there are no gates: always. */
+const lateWorkRoomFor: (providerRefs?: readonly string[]) => Promise<boolean> = previewGate === undefined ? async () => true
+  : createLateWorkRoom({ subjects: previewCallSubjects(previewGate), remaining: previewGateRemaining });
 /**
  * VERDICT STORY: one writer for this runner, on the runner's OWN pool (the
  * content lease is borrowed by pool identity). Its boot resolver covers every
@@ -635,7 +619,7 @@ const runner = new WalkingSkeletonRunner(pool, providerTopology.primary.provider
     };
   },
   ...(pickupChecks === null ? {} : { pickupChecks }),
-  ...(previewGate === undefined ? {} : { backInLine: createBackInLine({ gates: previewGateNames(previewGate),
+  ...(previewGate === undefined ? {} : { backInLine: createBackInLine({ gates: previewGateNames(previewGate).filter(gateMayBeAsked),
     readGate: previewGateStateReader(previewGate), line: new RunWaitRepository(pool) }) }),
   // Verdict story (spec §3): written after each settled debate; never inside it.
   story: storyWriter,

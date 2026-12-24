@@ -1,7 +1,7 @@
 import { receiptIsOneCompany } from "@debateai/budget";
 import type { DiscoveredPanelMember, ProviderProbeRecord } from "@debateai/db";
 import { TypedDomainError } from "@debateai/kernel";
-import { gatesClearTheirCounts, modelKeptFromText, previewModelRow, PROVIDER_PROBE_GATE_UNAVAILABLE, PROVIDER_PROBE_UNBILLED_REFUSAL, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
+import { gateMayBeAsked, gatesClearTheirCounts, modelKeptFromText, previewModelRow, PROVIDER_PROBE_GATE_UNAVAILABLE, PROVIDER_PROBE_UNBILLED_REFUSAL, type PreviewGateName, type PreviewGateState, type PreviewGateStatePort } from "@debateai/providers";
 import { assertPreviewBudgetAdmits, type PreviewBudgetGateSettings, type PreviewStoryTier } from "./preview-budget-estimate.js";
 import type { AisStanding } from "./ask-room.js";
 import { carriedPanelOf } from "./waiting-handover.js";
@@ -96,7 +96,7 @@ export function createWaitingAis(input: Readonly<{
     };
   };
   const clearing = async (stateOf: GateStates): Promise<ReturnType<typeof gatesClearTheirCounts>> =>
-    gatesClearTheirCounts(await Promise.all((Object.keys(input.gates) as PreviewGateName[]).map(stateOf)));
+    gatesClearTheirCounts(await Promise.all((Object.keys(input.gates) as PreviewGateName[]).filter(gateMayBeAsked).map(stateOf)));
 
   const lineUp = (models: readonly string[]): readonly DiscoveredPanelMember[] => {
     const probedAt = clock().toISOString();
