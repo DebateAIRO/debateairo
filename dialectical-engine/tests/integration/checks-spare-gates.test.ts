@@ -9,6 +9,7 @@ import { firstCheckerKeyOfBackup } from "@debateai/kernel";
 import { isCheckingCall } from "../../apps/runner/src/checks-spare-gates.js";
 import { runPathsDebate, type PathsDebateOptions } from "../support/paths-run-harness.js";
 import { checksSpareGatesOf, realGates, type RealGate } from "../support/other-company-gates.js";
+import { framedField, readFramedMaterial, wirePacket } from "../support/framed-packet.js";
 import { HAIKU, MIMO, previewDebateHarness } from "../support/preview-debate-harness.js";
 import type { GateOverride, GateRequest } from "../support/preview-gate-stubs.js";
 import { reviewArtifact, withRequestDerivedBearings } from "../support/reviewBearings.js";
@@ -123,11 +124,14 @@ describe("checks that cannot reach their company", () => {
       ["two", checksOf(HAIKU, MIMO), [HAIKU_REF, MIMO_REF]]
     ] as const) {
       const seen = counting(down);
-      const told = await figures(name, seen, [await debateOf(name, { before: seen.before, checksSpareGates: checksSpareGatesOf(gates.readNow) })]);
+      const run = await debateOf(name, { before: seen.before, checksSpareGates: checksSpareGatesOf(gates.readNow) });
+      const told = await figures(name, seen, [run]);
       expect([told.closed, told.most.anthropic! <= 3, told.most.deepinfra! <= 3], name).toEqual([[], true, true]);
       expect(told.lost.anthropic + told.lost.deepinfra, name).toBeGreaterThan(0);
       expectWhole(told.by[0]!, name);
       for (const ref of away) expect(told.by[0]!.checkers.has(ref), name).toBe(false);
+      // No review waits out a hold to be tried again with the reviewer that could not be reached: its point goes to another at once.
+      expect(run.holdRecords.filter((record) => record.callSiteKey.startsWith("JUDGE:review:") && record.state.startsWith("COOLDOWN")), name).toEqual([]);
       gates.close();
     }
   }, 2_700_000);
@@ -170,16 +174,28 @@ describe("checks that cannot reach their company", () => {
 
 it("nobody is left for the points of one AI, the others away or sitting out: they end unreviewed, and the arguing and the answer go on", async () => {
   const healthy = await checkedBy(await debateOf("nobody-left-healthy", { makers: 3, panelRefs: THREE, before: counting(() => false).before }));
-  gates.close();
-  const seen = counting((request) => request.model === HAIKU && request.kind === "REVIEW");
-  // The third AI's own reviews meet a model that cools off: it sits out from its first one on.
-  const told = await figures("nobody-left", seen, [await debateOf("nobody-left", { makers: 3, panelRefs: THREE,
-    checksSpareGates: checksSpareGatesOf(gates.readNow),
-    before: (request, chat) => request.model === MIMO && request.kind === "REVIEW" ? { gateRefuses: "MODEL_COOLING" } : seen.before(request, chat) })]);
-  const by = told.by[0]!;
-  expect(by.unchecked).toBeGreaterThan(0);
-  expect(by.points.filter((point) => point.checker === null).map((point) => point.writer)).toEqual(Array(by.unchecked).fill(DEEPSEEK_REF));
-  expect([by.points.length > healthy.points.length / 2, by.served, by.story]).toEqual([true, ["SERVED"], ["READY"]]);
+  // Which of the two is asked first for a point follows the run's id: a debate where no point met the one after the other says nothing here.
+  for (let turn = 1, met = false; !met; turn += 1) {
+    expect(turn, "no debate asked the one that sits out after the one that is away").toBeLessThan(6);
+    gates.close();
+    const seen = counting((request) => request.model === HAIKU && request.kind === "REVIEW");
+    // The third AI checks until it is asked for a point the first could not be reached for: its model cools off there, and it sits out from then on.
+    const lost = new Set<string>();
+    const told = await figures("nobody-left", seen, [await debateOf(`nobody-left-${String(turn)}`, { makers: 3, panelRefs: THREE,
+      checksSpareGates: checksSpareGatesOf(gates.readNow),
+      before: (request, chat) => {
+        if (request.kind === "REVIEW") {
+          const point = framedField(readFramedMaterial(wirePacket(chat)), "statement");
+          if (request.model === HAIKU) lost.add(point);
+          if (request.model === MIMO && (met ||= lost.has(point))) return { gateRefuses: "MODEL_COOLING" };
+        }
+        return seen.before(request, chat);
+      } })]);
+    const by = told.by[0]!;
+    if (met) expect(by.unchecked).toBeGreaterThan(0);
+    expect(by.points.filter((point) => point.checker === null).map((point) => point.writer)).toEqual(Array(by.unchecked).fill(DEEPSEEK_REF));
+    expect([by.points.length > healthy.points.length / 2, by.served, by.story]).toEqual([true, ["SERVED"], ["READY"]]);
+  }
 }, 1_800_000);
 
 it("a company none of whose calls arrive, those that write included: the debate ends as it does without the rule", async () => {
