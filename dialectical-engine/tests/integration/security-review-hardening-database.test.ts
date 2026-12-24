@@ -2236,7 +2236,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
     "identity.start_waiting_run_in_release(uuid,timestamp with time zone,text,bigint)", "identity.read_waiting_dig(uuid)",
     // 0283: whether a waiting run waits for AIs, for the person's own debate page and the waiting line on the API's system login; inside a
     // request it answers only the run's owner (it asks identity.request_owner_matches), and SQL NULL to anyone else.
-    "core.run_waits_for_ais(uuid)",
+    // The same for whether a started run is back in line, and for its start from there (NOT_WAITING to anyone else).
+    "core.run_waits_for_ais(uuid)", "core.run_is_back_in_line(uuid)", "core.start_returned_run(uuid,timestamp with time zone,text,bigint)",
     // 0262: the private copy's reservation before Start, its join after, its release when unused, a dig's re-open and the owner's read of
     // what they keep private on a page; each answers only inside the owner's own signed-in request (0130's context).
     "held_copy.reserve_dig(uuid,uuid,uuid,uuid,text,uuid)", "held_copy.join_reserved(uuid,uuid,uuid)", "held_copy.release_reservation(uuid,uuid)",
@@ -2496,6 +2497,8 @@ describe("F5: a debate's own readers, its public copies, its flags and the owner
   ] as const;
   const PUBLIC = [
     "core.latest_provider_probes(text[])", "core.read_current_release()",
+    // 0283: since when an AI's checks failed, the moment alone, beside its latest check above; no person's data.
+    "core.provider_absent_since(text)",
     // 0185: the switches the site made (release keys and instants), no account's data.
     "core.read_release_history()", "core.read_release_state(text)", "core.resolve_run_ref(uuid)",
     "core.run_is_published(uuid,uuid)", "identity.outbound_mail_today()", "identity.public_author_name_gone(uuid)", "identity.public_review_held(uuid)",

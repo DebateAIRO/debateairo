@@ -289,7 +289,7 @@ BEGIN
   END IF;
   PERFORM 1 FROM core.run_wait AS wait WHERE wait.run_id = p_run_id FOR UPDATE;
   SELECT line.owner_ref INTO v_owner FROM core.run_in_line_v AS line WHERE line.run_id = p_run_id;
-  IF NOT FOUND OR NOT core.run_is_back_in_line(p_run_id) THEN RETURN 'NOT_WAITING'; END IF;
+  IF NOT FOUND OR NOT identity.request_owner_matches(v_owner) OR NOT core.run_is_back_in_line(p_run_id) THEN RETURN 'NOT_WAITING'; END IF;
   IF p_to_release_key IS NOT NULL THEN
     IF v_owner IS NULL THEN RETURN 'NOT_WAITING'; END IF;
     v_moved := identity.record_run_handover(p_run_id, p_to_release_key, p_to_register_version);
