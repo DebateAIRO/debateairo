@@ -182,8 +182,11 @@ ce0a887d101e7278ffdc88fbfcdda4f99942b19e:dialectical-engine/tests/unit/preview-l
 6f4b816a28a79a8f5a83aabc1f2b0c6f6b4051bb:dialectical-engine/tests/unit/provider-probe-failure-reason.test.ts:generic-api-key:174
 # A made-up release key in the not-served-to-us rule test's faked settings (not a secret: release keys are public labels).
 92240f05001ce4fbb2b2c32221139ab3856620a9:dialectical-engine/tests/unit/not-served-to-us-rule.test.ts:generic-api-key:105
-# Four translated page sentences of the release translations of 24 December (Hungarian, Italian twice, Polish): words about signing in and writing again, not secrets.
+# Hungarian page sentence (v4.signInAgain.ends.why): how long a sign-in lasts. Translated words, not a secret.
 6852048558ba0d82988530f87d5be0d7e0fd8f80:dialectical-engine/apps/ui/messages/hu/v4.json:generic-api-key:1755
+# Italian page sentence (v4.signInAgain.ends.keep): the tick to stay signed in. Translated words, not a secret.
 6852048558ba0d82988530f87d5be0d7e0fd8f80:dialectical-engine/apps/ui/messages/it/v4.json:generic-api-key:1807
+# Italian page sentence (v4.signInAgain.wordsSafe): the person's words are safe. Translated words, not a secret.
 6852048558ba0d82988530f87d5be0d7e0fd8f80:dialectical-engine/apps/ui/messages/it/v4.json:generic-api-key:1822
+# Polish page sentence (v4.pick.again): the button "Write it again". Translated words, not a secret.
 6852048558ba0d82988530f87d5be0d7e0fd8f80:dialectical-engine/apps/ui/messages/pl/v4.json:generic-api-key:1676
